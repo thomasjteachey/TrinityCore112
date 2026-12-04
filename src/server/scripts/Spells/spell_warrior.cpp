@@ -382,25 +382,28 @@ class spell_warr_bloodthirst : public SpellScript
     }
 };
 
-// 81513 - Dauntless Spin (Fury alternate capstone, one-hand build): $s1% of attack power to each
-// enemy struck, so weapon size doesn't matter (a % weapon damage spin favoured two-handers).
-// Same attack power math as Bloodthirst above.
+// 81513 - Dauntless Spin (Fury alternate capstone, one-hand build; needs a one-handed weapon in data):
+// 50% of both weapons combined. EFFECT_0 is 50% main hand weapon damage; this adds 50% of an
+// off-hand hit when one is equipped, before crit, armor and damage taken mods are applied.
 class spell_warr_dauntless_spin : public SpellScript
 {
     PrepareSpellScript(spell_warr_dauntless_spin);
 
-    void HandleDamage(SpellEffIndex /*effIndex*/)
+    void AddOffhand()
     {
-        uint32 APbonus = GetCaster()->GetTotalAttackPowerValue(BASE_ATTACK);
-        if (Unit* victim = GetHitUnit())
-            APbonus += victim->GetTotalAuraModifier(SPELL_AURA_MELEE_ATTACK_POWER_ATTACKER_BONUS);
+        Unit* caster = GetCaster();
+        if (!caster->haveOffhandWeapon())
+            return;
 
-        SetEffectValue(CalculatePct(APbonus, GetEffectValue()));
+        SpellEffectInfo const& effect = GetSpellInfo()->GetEffect(EFFECT_0);
+        int32 pct = effect.CalcValue(caster);
+        uint32 offhand = caster->CalculateDamage(OFF_ATTACK, false, true);
+        SetHitDamage(GetHitDamage() + int32(CalculatePct(offhand, pct)));
     }
 
     void Register() override
     {
-        OnEffectLaunchTarget += SpellEffectFn(spell_warr_dauntless_spin::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        OnHit += SpellHitFn(spell_warr_dauntless_spin::AddOffhand);
     }
 };
 
