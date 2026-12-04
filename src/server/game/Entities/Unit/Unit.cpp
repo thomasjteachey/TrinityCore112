@@ -15347,7 +15347,7 @@ void Unit::ExitVehicle(Position const* /*exitPosition*/)
     //! Coming Soon(TM)
 }
 
-void Unit::_ExitVehicle(Position const* exitPosition)
+void Unit::_ExitVehicle(Position const* exitPosition, float jumpSpeedXY, float jumpSpeedZ)
 {
     /// It's possible m_vehicle is NULL, when this function is called indirectly from @VehicleJoinEvent::Abort.
     /// In that case it was not possible to add the passenger to the vehicle. The vehicle aura has already been removed
@@ -15404,8 +15404,23 @@ void Unit::_ExitVehicle(Position const* exitPosition)
         }
     }
 
+    // Thrown off the seat (Manhandle's Hurl): the exit move IS the jump, one
+    // transport-exit spline arcing straight to the landing point. A jump
+    // launched on top of a normal exit replaced the exit spline, and the unit
+    // only dropped at the vehicle's feet (owner's test, 2026-12-04).
+    bool const thrown = exitPosition && jumpSpeedXY > 0.0f;
     std::function<void(Movement::MoveSplineInit&)> initializer = [=, this, vehicleCollisionHeight = vehicle->GetBase()->GetCollisionHeight()](Movement::MoveSplineInit& init)
     {
+        if (thrown)
+        {
+            float const moveTimeHalf = jumpSpeedZ / Movement::gravity;
+            init.MoveTo(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), false);
+            init.SetParabolic(-Movement::computeFallElevation(moveTimeHalf, false, -jumpSpeedZ), 0);
+            init.SetVelocity(jumpSpeedXY);
+            init.SetTransportExit();
+            return;
+        }
+
         float height = pos.GetPositionZ() + vehicleCollisionHeight;
 
         // Creatures without inhabit type air should begin falling after exiting the vehicle

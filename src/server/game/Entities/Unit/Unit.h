@@ -1801,7 +1801,8 @@ class TC_GAME_API Unit : public WorldObject
         void ChangeSeat(int8 seatId, bool next = true);
 
         // Should only be called by AuraEffect::HandleAuraControlVehicle(AuraApplication const* auraApp, uint8 mode, bool apply) const;
-        void _ExitVehicle(Position const* exitPosition = nullptr);
+        // jumpSpeedXY > 0: the passenger leaves the seat already on a jump arc to exitPosition (Manhandle's Hurl)
+        void _ExitVehicle(Position const* exitPosition = nullptr, float jumpSpeedXY = 0.0f, float jumpSpeedZ = 0.0f);
         void _EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* aurApp = nullptr);
 
         void BuildMovementPacket(ByteBuffer* data) const;

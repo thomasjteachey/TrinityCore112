@@ -1268,13 +1268,11 @@ class spell_warr_disarm_wrapper : public SpellScript
 // knocked back (owner).
 //
 // The carry is the stock player-vehicle arrangement of Blood-Queen Lana'thel's
-// Frenzied Bloodthirst (71474) and the ToC hammer (66904): the hold aura gives
-// the warrior a vehicle kit (aura 296: Vehicle 1001, one passive seat on the
-// head) and an override bar (aura 293: OverrideSpellData 1001, Hurl in every
-// slot). The client swaps its main bar for Hurl by itself and swaps it back
-// when the aura goes, so the server never rewrites an action button (see the
-// SMSG_ACTION_BUTTONS races in RiftProgression), and whichever main-bar key
-// grabbed is the key that throws.
+// Frenzied Bloodthirst (71474): the hold aura gives the warrior a vehicle kit
+// (aura 296: Vehicle 1001, one passive seat on the head). While it lasts, the
+// button(s) holding Manhandle show Hurl (spell_warr_manhandle_hold). An
+// override bar (aura 293) did that first, but it replaced the whole main bar
+// (owner, 2026-12-04: "it should just be the same button").
 enum ManhandleSpells
 {
     SPELL_WARRIOR_MANHANDLE         = 81518,    // talent: grab (dummy, any unit, melee range)
@@ -1375,6 +1373,48 @@ class spell_warr_manhandle_hold : public AuraScript
 {
     PrepareAuraScript(spell_warr_manhandle_hold);
 
+    // The button(s) holding Manhandle show Hurl. Only the client's copy
+    // changes: one SMSG_ACTION_BUTTONS built from the saved bars with
+    // Manhandle -> Hurl, and the real bars again when the hold ends. The saved
+    // bars never change, so a logout or crash mid-hold leaves nothing behind.
+    // Hurl is learned with the talent (spell_learn_spell 81518 -> 81519), so
+    // the client knows it; the client clears a button holding a spell it does
+    // not know and reports the clear back (RiftProgression), which would cost
+    // the real Manhandle button - hence the HasSpell guard.
+    static void SendBars(Player* player, bool holding)
+    {
+        if (!holding)
+        {
+            player->SendActionButtons(1);
+            return;
+        }
+        WorldPacket data(SMSG_ACTION_BUTTONS, 1 + MAX_ACTION_BUTTONS * 4);
+        data << uint8(1);
+        for (uint8 button = 0; button < MAX_ACTION_BUTTONS; ++button)
+        {
+            ActionButton const* ab = player->GetActionButton(button);
+            uint32 packed = ab ? ab->packedData : 0;
+            if (ab && ab->GetType() == ACTION_BUTTON_SPELL && ab->GetAction() == SPELL_WARRIOR_MANHANDLE)
+                packed = SPELL_WARRIOR_MANHANDLE_HURL | (uint32(ACTION_BUTTON_SPELL) << 24);
+            data << uint32(packed);
+        }
+        player->SendDirectMessage(&data);
+    }
+
+    void HandleBarsOn(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Player* player = GetTarget()->ToPlayer())
+            if (player->HasSpell(SPELL_WARRIOR_MANHANDLE_HURL))
+                SendBars(player, true);
+    }
+
+    void HandleBarsOff(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Player* player = GetTarget()->ToPlayer())
+            if (player->HasSpell(SPELL_WARRIOR_MANHANDLE_HURL))
+                SendBars(player, false);
+    }
+
     void CalcPeriodic(AuraEffect const* /*aurEff*/, bool& isPeriodic, int32& amplitude)
     {
         isPeriodic = true;
@@ -1409,6 +1449,8 @@ class spell_warr_manhandle_hold : public AuraScript
         DoEffectCalcPeriodic += AuraEffectCalcPeriodicFn(spell_warr_manhandle_hold::CalcPeriodic, EFFECT_2, SPELL_AURA_MOD_DECREASE_SPEED);
         OnEffectPeriodic += AuraEffectPeriodicFn(spell_warr_manhandle_hold::HandleTick, EFFECT_2, SPELL_AURA_MOD_DECREASE_SPEED);
         OnEffectRemove += AuraEffectRemoveFn(spell_warr_manhandle_hold::HandleRemoveKit, EFFECT_0, SPELL_AURA_SET_VEHICLE_ID, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectApply += AuraEffectApplyFn(spell_warr_manhandle_hold::HandleBarsOn, EFFECT_0, SPELL_AURA_SET_VEHICLE_ID, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_warr_manhandle_hold::HandleBarsOff, EFFECT_0, SPELL_AURA_SET_VEHICLE_ID, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -1509,14 +1551,15 @@ class spell_warr_manhandle_hurl : public SpellScript
         Position landing = dest->GetPosition();
         warrior->UpdateAllowedPositionZ(landing.m_positionX, landing.m_positionY, landing.m_positionZ);
 
-        // Off the seat first, so the hold's removal (which sets a still-seated
-        // unit down and frees it) finds the seat empty; the unit stays stunned
-        // in the air until it lands. The jump replaces the exit spline (same
-        // priority).
-        held->ExitVehicle();
-        warrior->RemoveAurasDueToSpell(SPELL_WARRIOR_MANHANDLE_HOLD);
+        // Off the seat straight onto the arc (Unit::_ExitVehicle's jump exit),
+        // then its ride aura (whose handler finds it already off) and the
+        // hold, so the hold's removal - which sets a still-seated unit down
+        // and frees it - finds the seat empty. The unit stays stunned in the
+        // air until it lands.
         float const flight = held->GetExactDist(landing) / MANHANDLE_THROW_SPEED_XY;
-        held->GetMotionMaster()->MoveJump(landing, MANHANDLE_THROW_SPEED_XY, MANHANDLE_THROW_SPEED_Z);
+        held->_ExitVehicle(&landing, MANHANDLE_THROW_SPEED_XY, MANHANDLE_THROW_SPEED_Z);
+        warrior->RemoveAurasByType(SPELL_AURA_CONTROL_VEHICLE, held->GetGUID());
+        warrior->RemoveAurasDueToSpell(SPELL_WARRIOR_MANHANDLE_HOLD);
         warrior->m_Events.AddEvent(new ManhandleLandingEvent(warrior, held->GetGUID(), landing),
             warrior->m_Events.CalculateTime(Milliseconds(uint32(flight * IN_MILLISECONDS) + 100)));
     }
