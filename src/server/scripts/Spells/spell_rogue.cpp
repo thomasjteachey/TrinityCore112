@@ -74,8 +74,43 @@ enum RogueSpells
     SPELL_ROGUE_GOUGE_DOT_REMOVAL_AURA          = 81410,
     SPELL_ROGUE_STEALTH_AURA_STALKER            = 81439,
     SPELL_ROGUE_VANISH_AURA                     = 89783,
-    SPELL_ROGUE_DEADLY_SHOT_INTERRUPT_TRIGGER   = 89159
+    SPELL_ROGUE_DEADLY_SHOT_INTERRUPT_TRIGGER   = 89159,
+    SPELL_ROGUE_STARTLE                         = 81510,
+    SPELL_ROGUE_DISMANTLE                       = 51722
 };
+
+// Casts the rogue poisons enchanted on weapon at target, times times each.
+static void CastWeaponPoisons(Player* player, Unit* target, Item* weapon, uint32 times = 1)
+{
+    if (!weapon)
+        return;
+
+    for (uint8 slot = 0; slot < MAX_ENCHANTMENT_SLOT; ++slot)
+    {
+        SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(weapon->GetEnchantmentId(EnchantmentSlot(slot)));
+        if (!enchant)
+            continue;
+
+        for (uint8 s = 0; s < 3; ++s)
+        {
+            if (enchant->Effect[s] != ITEM_ENCHANTMENT_TYPE_COMBAT_SPELL)
+                continue;
+
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(enchant->EffectArg[s]);
+            if (!spellInfo)
+            {
+                TC_LOG_ERROR("spells", "Player::CastItemCombatSpell Enchant {}, player (Name: {}, {}) cast unknown spell {}", enchant->ID, player->GetName(), player->GetGUID().ToString(), enchant->EffectArg[s]);
+                continue;
+            }
+
+            if (spellInfo->SpellFamilyName != SPELLFAMILY_ROGUE || spellInfo->Dispel != DISPEL_POISON)
+                continue;
+
+            for (uint32 i = 0; i < times && target->IsAlive(); ++i)
+                player->CastSpell(target, enchant->EffectArg[s], weapon);
+        }
+    }
+}
 
 // 13877, 33735, (check 51211, 65956) - Blade Flurry
 class spell_rog_blade_flurry : public AuraScript
@@ -158,44 +193,51 @@ class spell_rog_garrote : public SpellScript
         if (!player->HasAura(SPELL_ROGUE_GARROTE_POISON))
             return;
 
-        auto applyWeaponPoisons = [player, target](Item* weapon) -> void
-        {
-            if (!weapon)
-                return;
-
-            for (uint8 slot = 0; slot < MAX_ENCHANTMENT_SLOT; ++slot)
-            {
-                SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(weapon->GetEnchantmentId(EnchantmentSlot(slot)));
-                if (!enchant)
-                    continue;
-
-                for (uint8 s = 0; s < 3; ++s)
-                {
-                    if (enchant->Effect[s] != ITEM_ENCHANTMENT_TYPE_COMBAT_SPELL)
-                        continue;
-
-                    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(enchant->EffectArg[s]);
-                    if (!spellInfo)
-                    {
-                        TC_LOG_ERROR("spells", "Player::CastItemCombatSpell Enchant {}, player (Name: {}, {}) cast unknown spell {}", enchant->ID, player->GetName(), player->GetGUID().ToString(), enchant->EffectArg[s]);
-                        continue;
-                    }
-
-                    if (spellInfo->SpellFamilyName != SPELLFAMILY_ROGUE || spellInfo->Dispel != DISPEL_POISON)
-                        continue;
-
-                    player->CastSpell(target, enchant->EffectArg[s], weapon);
-                }
-            }
-        };
-
-        applyWeaponPoisons(player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND));
-        applyWeaponPoisons(player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND));
+        CastWeaponPoisons(player, target, player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND));
+        CastWeaponPoisons(player, target, player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND));
     }
 
     void Register() override
     {
         AfterHit += SpellHitFn(spell_rog_garrote::HandleAfterHit);
+    }
+};
+
+// -8676 - Ambush. Startle (81510, the Assassination alternate capstone): the
+// hit applies the main-hand poison three times and disarms for 6 sec.
+class spell_rog_ambush_startle : public SpellScript
+{
+    PrepareSpellScript(spell_rog_ambush_startle);
+
+    bool Load() override
+    {
+        return GetCaster()->GetTypeId() == TYPEID_PLAYER;
+    }
+
+    void HandleAfterHit()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Unit* target = GetHitUnit();
+        if (!player || !target || !target->IsAlive() || !player->HasAura(SPELL_ROGUE_STARTLE))
+            return;
+
+        CastWeaponPoisons(player, target, player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND), 3);
+        if (!target->IsAlive())
+            return;
+
+        // Dismantle lasts 10 sec; Startle's disarm lasts 6 (less after diminishing returns).
+        player->CastSpell(target, SPELL_ROGUE_DISMANTLE, true);
+        if (Aura* disarm = target->GetAura(SPELL_ROGUE_DISMANTLE, player->GetGUID()))
+        {
+            int32 duration = std::min(disarm->GetMaxDuration(), 6 * IN_MILLISECONDS);
+            disarm->SetMaxDuration(duration);
+            disarm->SetDuration(duration);
+        }
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_rog_ambush_startle::HandleAfterHit);
     }
 };
 
@@ -1396,6 +1438,7 @@ void AddSC_rogue_spell_scripts()
     RegisterSpellScript(spell_rog_deadly_poison);
     RegisterSpellScript(spell_rog_slice_and_dice_5cp);
     RegisterSpellScript(spell_rog_garrote);
+    RegisterSpellScript(spell_rog_ambush_startle);
     RegisterSpellScript(spell_rog_ruthlessness_bonus);
     new spell_rog_killing_spree();
     RegisterSpellScript(spell_rog_nerves_of_steel);

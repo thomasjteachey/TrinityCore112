@@ -2847,6 +2847,28 @@ void Spell::TargetInfo::DoTargetSpellHit(Spell* spell, SpellEffectInfo const& sp
     Healing = spell->m_healing;
 }
 
+namespace
+{
+    // Fatal Strike (Arms alternate capstone, ranks 81506-81509) marks its
+    // target with a dummy aura for 10 sec.
+    constexpr uint32 SPELL_FATAL_STRIKE_RANK_1 = 81506;
+
+    // The Fatal Strike mark on target whose warrior can take a heal right now.
+    AuraEffect* FindFatalStrikeMark(Unit* target)
+    {
+        for (AuraEffect* aurEff : target->GetAuraEffectsByType(SPELL_AURA_DUMMY))
+        {
+            if (aurEff->GetSpellInfo()->GetFirstRankSpell()->Id != SPELL_FATAL_STRIKE_RANK_1)
+                continue;
+
+            Unit* warrior = aurEff->GetCaster();
+            if (warrior && warrior != target && warrior->IsAlive() && warrior->IsInMap(target))
+                return aurEff;
+        }
+        return nullptr;
+    }
+}
+
 void Spell::TargetInfo::DoDamageAndTriggers(Spell* spell)
 {
     Unit* unit = spell->m_caster->GetGUID() == TargetGUID ? spell->m_caster->ToUnit() : ObjectAccessor::GetUnit(*spell->m_caster, TargetGUID);
@@ -2958,7 +2980,18 @@ void Spell::TargetInfo::DoDamageAndTriggers(Spell* spell)
             else
                 hitMask |= PROC_HIT_NORMAL;
 
-
+            // Fatal Strike: the marked target's next direct heal heals the
+            // warrior who marked it instead, and the mark is used up. HoT
+            // ticks never come through here, so they leave the mark alone.
+            if (AuraEffect* fatalMark = addhealth ? FindFatalStrikeMark(spell->unitTarget) : nullptr)
+            {
+                Unit* warrior = fatalMark->GetCaster();
+                SpellInfo const* markInfo = fatalMark->GetSpellInfo();
+                HealInfo stolen(warrior, warrior, addhealth, markInfo, markInfo->GetSchoolMask());
+                warrior->HealBySpell(stolen, IsCrit);
+                fatalMark->GetBase()->Remove();
+                addhealth = 0;
+            }
 
             healInfo = std::make_unique<HealInfo>(caster, spell->unitTarget, addhealth, spell->m_spellInfo, spell->m_spellInfo->GetSchoolMask());
             caster->HealBySpell(*healInfo, IsCrit);
@@ -6071,6 +6104,13 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1 /*= nullptr*/, uint
                 // already refused, so everyone else pays nothing.
                 if (shapeError != SPELL_CAST_OK && !T2SpellHooks::WaivesShapeshiftRestriction(unitCaster, m_spellInfo))
                     return shapeError;
+
+                // Empowered Moonkin (81514, Balance alternate capstone): no
+                // healing spells in Moonkin Form.
+                if (unitCaster->GetShapeshiftForm() == FORM_MOONKIN && unitCaster->HasAura(81514)
+                    && (m_spellInfo->HasEffect(SPELL_EFFECT_HEAL) || m_spellInfo->HasEffect(SPELL_EFFECT_HEAL_PCT)
+                        || m_spellInfo->HasAura(SPELL_AURA_PERIODIC_HEAL)))
+                    return SPELL_FAILED_NOT_SHAPESHIFT;
 
                 if (m_spellInfo->HasAttribute(SPELL_ATTR0_ONLY_STEALTHED) && !(unitCaster->HasStealthAura()))
                     return SPELL_FAILED_ONLY_STEALTHED;

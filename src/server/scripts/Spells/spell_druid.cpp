@@ -2228,6 +2228,74 @@ class spell_dru_wild_growth_aura : public AuraScript
     float _baseReduction = 2.f;
 };
 
+// -5176 Wrath, -2912 Starfire: Empowered Moonkin (81514, the Balance
+// alternate capstone). In Moonkin Form each Wrath adds a stack of Empowered
+// Starfire (81515, -1 sec Starfire cast time, up to 4), and each Starfire
+// readies Empowered Wrath (81516): the next Wrath to hit slows (81517).
+// Spell::CheckCast refuses healing spells in Moonkin Form for the holder.
+class spell_dru_empowered_moonkin : public SpellScript
+{
+    PrepareSpellScript(spell_dru_empowered_moonkin);
+
+    enum
+    {
+        SPELL_EMPOWERED_MOONKIN  = 81514,
+        SPELL_EMPOWERED_STARFIRE = 81515,
+        SPELL_EMPOWERED_WRATH    = 81516,
+        SPELL_EMPOWERED_SNARE    = 81517
+    };
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_EMPOWERED_MOONKIN, SPELL_EMPOWERED_STARFIRE, SPELL_EMPOWERED_WRATH, SPELL_EMPOWERED_SNARE });
+    }
+
+    bool IsWrath() const
+    {
+        return GetSpellInfo()->SpellFamilyFlags[0] & 0x1;
+    }
+
+    bool IsEmpowered() const
+    {
+        Unit* caster = GetCaster();
+        return caster->GetShapeshiftForm() == FORM_MOONKIN && caster->HasAura(SPELL_EMPOWERED_MOONKIN);
+    }
+
+    void HandleAfterCast()
+    {
+        Unit* caster = GetCaster();
+        if (IsWrath())
+        {
+            if (IsEmpowered())
+                caster->CastSpell(caster, SPELL_EMPOWERED_STARFIRE, true);
+            return;
+        }
+
+        // Starfire: its cast time was already taken, so the stacks are spent.
+        caster->RemoveAurasDueToSpell(SPELL_EMPOWERED_STARFIRE);
+        if (IsEmpowered())
+            caster->CastSpell(caster, SPELL_EMPOWERED_WRATH, true);
+    }
+
+    void HandleAfterHit()
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!IsWrath() || !target || !caster->HasAura(SPELL_EMPOWERED_WRATH))
+            return;
+
+        caster->RemoveAurasDueToSpell(SPELL_EMPOWERED_WRATH);
+        if (IsEmpowered() && target->IsAlive())
+            caster->CastSpell(target, SPELL_EMPOWERED_SNARE, true);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_dru_empowered_moonkin::HandleAfterCast);
+        AfterHit += SpellHitFn(spell_dru_empowered_moonkin::HandleAfterHit);
+    }
+};
+
 // 5176 - Wrath (and ranks)
 class spell_dru_wrath : public SpellScript
 {
@@ -2454,6 +2522,7 @@ void AddSC_druid_spell_scripts()
     RegisterSpellScript(spell_dru_t10_restoration_4p_bonus_dummy);
     RegisterSpellAndAuraScriptPair(spell_dru_wild_growth, spell_dru_wild_growth_aura);
     RegisterSpellScript(spell_dru_wrath);
+    RegisterSpellScript(spell_dru_empowered_moonkin);
     RegisterSpellScript(spell_dru_natures_grasp_proc);
     RegisterSpellScript(spell_dru_claw);
     RegisterSpellScript(spell_humanoid_speed_pack);
