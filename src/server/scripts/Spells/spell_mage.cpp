@@ -35,6 +35,10 @@
 #include "GridNotifiersImpl.h"
 #include "ObjectAccessor.h"
 #include "TemporarySummon.h"
+#include "ScriptedCreature.h"
+#include "MotionMaster.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 
 #include <unordered_map>
 
@@ -1703,9 +1707,219 @@ class spell_mage_polymorph_redirect_to_penguin : public SpellScript
     }
 };
 
+// Snowball (Frost alternate capstone, 2026-12-04). Spell 81600 summons this creature at the
+// mage. It rolls 30 yd along the mage's facing (stopping at the first wall), grows with distance
+// and with every enemy it picks up, and its pickup radius grows with it. Picked-up enemies are
+// stunned (81602, no mechanic, so no diminishing returns) and carried along by an effect spline
+// that lands them around the crash point when the ball arrives. On arrival everyone carried takes
+// 81601 from the mage: Frost damage + 4 sec stun.
+enum MageSnowball
+{
+    SPELL_MAGE_SNOWBALL_CRASH         = 81601,
+    SPELL_MAGE_SNOWBALL_CARRY         = 81602,
+    SNOWBALL_CRASH_VISUAL_KIT         = 160,     // Frost Nova's burst
+    SNOWBALL_ROLL_POINT               = 81600,
+    SNOWBALL_CARRY_POINT              = 81602,
+};
+
+struct npc_mage_snowball : public ScriptedAI
+{
+    static constexpr float ROLL_DISTANCE = 30.0f;
+    static constexpr float ROLL_SPEED = 12.0f;        // yd/s, 2.5 sec for a full roll
+    static constexpr float SCALE_START = 0.5f;
+    static constexpr float SCALE_PER_YARD = 0.015f;
+    static constexpr float SCALE_PER_UNIT = 0.25f;
+    static constexpr float SCALE_MAX = 2.5f;
+    static constexpr float MODEL_RADIUS = 1.85f;      // display 22728 (Missile_Snowball x5) at object scale 1
+    static constexpr uint32 MAX_ROLL_MS = 5000;
+
+    npc_mage_snowball(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(WorldObject* summoner) override
+    {
+        Unit* owner = summoner ? summoner->ToUnit() : nullptr;
+        if (!owner)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        _ownerGuid = owner->GetGUID();
+        me->SetReactState(REACT_PASSIVE);
+        me->SetFaction(owner->GetFaction());
+        me->SetLevel(owner->GetLevel());
+        me->SetObjectScale(SCALE_START);
+        _scale = SCALE_START;
+        _start = me->GetPosition();
+        _dest = owner->GetFirstCollisionPosition(ROLL_DISTANCE, 0.0f);
+        me->SetFacingTo(owner->GetOrientation());
+        _rolling = true;
+        Launch();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_rolling)
+            return;
+
+        _rollTime += diff;
+        if (_rollTime >= MAX_ROLL_MS || me->GetExactDist2d(_dest) < 0.5f || (_rollTime > 300 && me->movespline->Finalized()))
+        {
+            Crash();
+            return;
+        }
+
+        if (_tick > diff)
+        {
+            _tick -= diff;
+            return;
+        }
+        _tick = 100;
+
+        Unit* owner = ObjectAccessor::GetUnit(*me, _ownerGuid);
+        if (!owner)
+        {
+            Crash();
+            return;
+        }
+
+        bool grabbed = false;
+        for (Unit* u : FindTargets(owner))
+            grabbed |= Carry(owner, u);
+
+        float scale = std::min(SCALE_MAX, SCALE_START + SCALE_PER_YARD * _start.GetExactDist2d(me) + SCALE_PER_UNIT * float(_carried.size()));
+        if (std::fabs(scale - _scale) >= 0.03f)
+        {
+            _scale = scale;
+            me->SetObjectScale(scale);
+        }
+        if (grabbed)
+            Launch();   // re-lift the ball for its new size
+    }
+
+private:
+    float Radius() const { return MODEL_RADIUS * _scale; }
+
+    // straight ground-following line from here to `to`, sampled every 2 yd, raised by `lift`
+    Movement::PointsArray GroundLine(WorldObject const* from, Position const& to, float lift) const
+    {
+        Movement::PointsArray pts;
+        pts.emplace_back(from->GetPositionX(), from->GetPositionY(), from->GetPositionZ());
+        float dist = from->GetExactDist2d(to);
+        uint32 steps = std::max<uint32>(1, uint32(dist / 2.0f));
+        for (uint32 i = 1; i <= steps; ++i)
+        {
+            float t = float(i) / float(steps);
+            float x = from->GetPositionX() + (to.GetPositionX() - from->GetPositionX()) * t;
+            float y = from->GetPositionY() + (to.GetPositionY() - from->GetPositionY()) * t;
+            float z = from->GetPositionZ() + (to.GetPositionZ() - from->GetPositionZ()) * t + 3.0f;
+            from->UpdateGroundPositionZ(x, y, z);
+            pts.emplace_back(x, y, z + lift);
+        }
+        return pts;
+    }
+
+    void Launch()
+    {
+        Movement::PointsArray pts = GroundLine(me, _dest, Radius() * 0.8f);
+        me->GetMotionMaster()->LaunchMoveSpline([pts](Movement::MoveSplineInit& init)
+        {
+            init.MovebyPath(pts);
+            init.SetFly();
+            init.SetVelocity(ROLL_SPEED);
+        }, SNOWBALL_ROLL_POINT, MOTION_PRIORITY_HIGHEST, EFFECT_MOTION_TYPE);
+    }
+
+    std::vector<Unit*> FindTargets(Unit* owner)
+    {
+        float range = Radius() + 1.0f;
+        std::list<Unit*> nearby;
+        Trinity::AnyUnfriendlyUnitInObjectRangeCheck check(me, owner, range);
+        Trinity::UnitListSearcher<Trinity::AnyUnfriendlyUnitInObjectRangeCheck> searcher(me, nearby, check);
+        Cell::VisitAllObjects(me, searcher, range);
+
+        SpellInfo const* crash = sSpellMgr->GetSpellInfo(SPELL_MAGE_SNOWBALL_CRASH);
+        std::vector<Unit*> out;
+        for (Unit* u : nearby)
+        {
+            if (u == owner || u == me || !u->IsAlive() || _carried.count(u->GetGUID()))
+                continue;
+            if (!owner->IsValidAttackTarget(u))
+                continue;
+            if (u->GetVehicle() || u->GetVehicleKit() || u->IsInFlight())
+                continue;
+            if (Creature* c = u->ToCreature())
+                if (c->IsTotem() || c->isWorldBoss() || c->IsDungeonBoss())
+                    continue;
+            if (crash && u->IsImmunedToSpellEffect(crash, crash->GetEffect(EFFECT_1), owner))
+                continue;
+            out.push_back(u);
+        }
+        return out;
+    }
+
+    bool Carry(Unit* owner, Unit* u)
+    {
+        owner->CastSpell(u, SPELL_MAGE_SNOWBALL_CARRY, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+        if (!u->HasAura(SPELL_MAGE_SNOWBALL_CARRY, _ownerGuid))
+            return false;
+        _carried.insert(u->GetGUID());
+
+        // land around the crash point, arriving together with the ball
+        float remain = std::max(0.3f, me->GetExactDist2d(_dest) / ROLL_SPEED);
+        float angle = frand(0.0f, float(2 * M_PI));
+        float off = std::min(3.0f, Radius() * 0.6f);
+        Position to(_dest.GetPositionX() + std::cos(angle) * off, _dest.GetPositionY() + std::sin(angle) * off, _dest.GetPositionZ());
+        float vel = std::max(2.0f, u->GetExactDist2d(to) / remain);
+        Movement::PointsArray pts = GroundLine(u, to, 0.0f);
+        u->GetMotionMaster()->LaunchMoveSpline([pts, vel](Movement::MoveSplineInit& init)
+        {
+            init.MovebyPath(pts);
+            init.SetVelocity(vel);
+        }, SNOWBALL_CARRY_POINT, MOTION_PRIORITY_HIGHEST, EFFECT_MOTION_TYPE);
+        return true;
+    }
+
+    void Crash()
+    {
+        _rolling = false;
+        me->StopMoving();
+        me->SendPlaySpellVisual(SNOWBALL_CRASH_VISUAL_KIT);
+
+        Unit* owner = ObjectAccessor::GetUnit(*me, _ownerGuid);
+        std::vector<Unit*> hit;
+        if (owner)
+            for (Unit* u : FindTargets(owner))   // whoever the ball lands on
+                hit.push_back(u);
+        for (ObjectGuid const& guid : _carried)
+            if (Unit* u = ObjectAccessor::GetUnit(*me, guid))
+            {
+                u->RemoveAurasDueToSpell(SPELL_MAGE_SNOWBALL_CARRY, _ownerGuid);
+                hit.push_back(u);
+            }
+
+        if (owner)
+            for (Unit* u : hit)
+                if (u->IsAlive() && u->IsInMap(owner))
+                    owner->CastSpell(u, SPELL_MAGE_SNOWBALL_CRASH, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+
+        _carried.clear();
+        me->DespawnOrUnsummon(1s);
+    }
+
+    ObjectGuid _ownerGuid;
+    Position _start;
+    Position _dest;
+    GuidSet _carried;
+    float _scale = SCALE_START;
+    uint32 _rollTime = 0;
+    uint32 _tick = 0;
+    bool _rolling = false;
+};
 
 void AddSC_mage_spell_scripts()
 {
+    RegisterCreatureAI(npc_mage_snowball);
     RegisterSpellScript(spell_mage_arcane_potency);
     RegisterSpellScript(spell_mage_arcane_missiles);
     RegisterSpellScript(spell_mage_blast_wave);
