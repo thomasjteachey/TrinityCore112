@@ -16,7 +16,8 @@
 //      walk off a floor at its edge, never through it. Tiles are processed with
 //      their 8 neighbours loaded, so the 16 yd reach crosses tile borders.
 //   3. Output: per DJS2 tile, the legit heights of every cell (override boxes
-//      applied), encoded as described in DoubleJumpSurface.h, then decoded
+//      applied, each legit surface grown by one cell - --no-pad turns that off;
+//      Recast's navmesh stops short of every rim by the agent radius), encoded as described in DoubleJumpSurface.h, then decoded
 //      again with that header and compared (self-check).
 //
 // Build: g++ -O2 -std=c++17 -I<dir of DoubleJumpSurface.h> djsurf_tiled.cpp -o djsurf_tiled
@@ -114,6 +115,7 @@ namespace
     };
 
     bool gKeepSteep = false;
+    bool gPad = true;          // --no-pad: no one-cell growth of legit surfaces
     double gMaxSlope = 0;      // --max-slope DEG: drop polygons mostly steeper (0 = off)
 
     inline uint32_t Align4(uint32_t n) { return (n + 3) & ~3u; }
@@ -724,6 +726,7 @@ int main(int argc, char** argv)
         else if (a == "--boxes") boxesPath = next();
         else if (a == "--overview-scale") overviewScale = std::max(1, atoi(next().c_str()));
         else if (a == "--keep-steep") gKeepSteep = true;
+        else if (a == "--no-pad") gPad = false;
         else if (a == "--max-slope") gMaxSlope = atof(next().c_str());
         else if (a == "--cache") gCacheMax = std::max<size_t>(16, atoi(next().c_str()));
         else if (a == "--crop")
@@ -1054,7 +1057,7 @@ int main(int argc, char** argv)
     std::vector<DoubleJump::TileEntry> index(TILES * TILES);
     memset(index.data(), 0, index.size() * sizeof(index[0]));
     std::vector<std::vector<uint8_t>> blocks(TILES * TILES);
-    size_t legitCells = 0, heights = 0, payload = 0, overrideHits = 0;
+    size_t legitCells = 0, heights = 0, payload = 0, overrideHits = 0, padded = 0;
     gCacheMax = std::max<size_t>(16, gCacheMax);
     for (int t = 0; t < TILES * TILES; ++t)
     {
@@ -1062,6 +1065,38 @@ int main(int argc, char** argv)
             continue;
         int const tx = t % TILES, ty = t / TILES;
         Raster* r = GetRaster(tx, ty);
+        // Neighbour tiles for the edge padding (pinned while this tile is written).
+        Block blk;
+        blk.ctx = tx;
+        blk.cty = ty;
+        for (int j = 0; j < 3; ++j)
+            for (int i = 0; i < 3; ++i)
+            {
+                blk.r[j][i] = (i == 1 && j == 1) ? r : GetRaster(tx + i - 1, ty + j - 1);
+                if (blk.r[j][i])
+                    ++blk.r[j][i]->pin;
+            }
+        // Legit heights of a neighbour cell, override boxes applied at that cell.
+        auto legitAt = [&](int ngx, int ngy, std::vector<int16_t>& outZ) {
+            Raster* nr;
+            uint32_t b, e;
+            if (!blk.Cell(ngx, ngy, nr, b, e))
+                return;
+            double const nx = CellCenter(ngx), ny = CellCenter(ngy);
+            for (uint32_t k = b; k < e; ++k)
+            {
+                double const z = nr->z[k] / (double)DoubleJump::kZScale;
+                bool g = gReached[nr->isl[k]] != 0;
+                for (Box const& bx : boxes)
+                    if (nx >= std::min(bx.x1, bx.x2) && nx <= std::max(bx.x1, bx.x2) &&
+                        ny >= std::min(bx.y1, bx.y2) && ny <= std::max(bx.y1, bx.y2) &&
+                        z >= std::min(bx.z1, bx.z2) && z <= std::max(bx.z1, bx.z2))
+                        g = bx.legit;
+                if (g)
+                    outZ.push_back(nr->z[k]);
+            }
+        };
+        std::vector<int16_t> nbZ;
         std::vector<uint8_t> counts(size_t(TC) * TC, 0);
         std::vector<int16_t> zs;
         std::vector<int16_t> run;
@@ -1112,6 +1147,33 @@ int main(int argc, char** argv)
                     for (ClassMap& m : maps)
                         m.Put(gx, gy, cls);
                 }
+                if (gPad)
+                {
+                    // Recast shrinks the navmesh by the agent radius from every
+                    // edge and simplifies the outline, so the real rim of a
+                    // floor, a ledge or a roof sits 1-2 yd outside the samples,
+                    // beyond the rule's 1.5 yd reach. Grow every legit surface
+                    // by one cell so the rim counts as what it belongs to.
+                    nbZ.clear();
+                    for (int dy = -1; dy <= 1; ++dy)
+                        for (int dx = -1; dx <= 1; ++dx)
+                            if (dx || dy)
+                                legitAt(gx + dx, gy + dy, nbZ);
+                    // Only where the cell has no legit height within kUpTol: on a
+                    // slope every neighbour differs by up to ~1.5 yd, and those
+                    // add nothing but bytes. A rim differs by far more.
+                    for (int16_t z : nbZ)
+                    {
+                        bool near = false;
+                        for (size_t q = 0; q < run.size() && !near; ++q)
+                            near = std::abs(int(run[q]) - int(z)) <= int(DoubleJump::kUpTol * DoubleJump::kZScale);
+                        if (!near && (gForbid.empty() || !InForbid(wx, wy, z / (double)DoubleJump::kZScale)))
+                        {
+                            run.push_back(z);
+                            ++padded;
+                        }
+                    }
+                }
                 if (run.empty())
                     continue;
                 std::sort(run.begin(), run.end());
@@ -1127,6 +1189,10 @@ int main(int argc, char** argv)
                 counts[c] = uint8_t(n);
                 ++legitCells;
             }
+        for (int j = 0; j < 3; ++j)
+            for (int i = 0; i < 3; ++i)
+                if (blk.r[j][i])
+                    --blk.r[j][i]->pin;
         if (zs.empty())
             continue;
         heights += zs.size();
@@ -1181,8 +1247,8 @@ int main(int argc, char** argv)
                 fwrite(b.data(), 1, b.size(), f);
         fclose(f);
     }
-    printf("  wrote %s: %zu legit cells, %zu heights, %zu bytes of tiles, dataVersion %u, %zu override flips\n",
-           outPath.c_str(), legitCells, heights, payload, version, overrideHits);
+    printf("  wrote %s: %zu legit cells, %zu heights, %zu bytes of tiles, dataVersion %u, %zu override flips, %zu padding heights offered\n",
+           outPath.c_str(), legitCells, heights, payload, version, overrideHits, padded);
 
     // Read it back through the runtime class: every seed that hit the navmesh should be legit.
     {
