@@ -401,10 +401,22 @@ class spell_warr_dauntless_spin : public SpellScript
         SetHitDamage(GetHitDamage() + int32(CalculatePct(offhand, pct)));
     }
 
+    // The 8 yd dash's charge movement plays the run animation over Whirlwind's spin (cast kit 369,
+    // anim 126), and the spin doesn't resume. Replay the kit once the dash has landed (8 yd at
+    // SPEED_CHARGE is about 0.2 sec).
+    void Respin()
+    {
+        Unit* caster = GetCaster();
+        caster->m_Events.AddEventAtOffset([caster]() { caster->SendPlaySpellVisual(DAUNTLESS_SPIN_WHIRLWIND_KIT); }, 250ms);
+    }
+
     void Register() override
     {
         OnHit += SpellHitFn(spell_warr_dauntless_spin::AddOffhand);
+        AfterCast += SpellCastFn(spell_warr_dauntless_spin::Respin);
     }
+
+    static constexpr uint32 DAUNTLESS_SPIN_WHIRLWIND_KIT = 369;
 };
 
 //29131 - bloodrage
