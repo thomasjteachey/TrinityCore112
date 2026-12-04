@@ -38,6 +38,7 @@
 #include "CreatureData.h"
 #include "GridNotifiersImpl.h"
 #include "MotionMaster.h"
+#include "MovementTypedefs.h"
 #include "Vehicle.h"
 
 enum WarriorSpells
@@ -1284,8 +1285,9 @@ enum ManhandleSpells
 };
 
 float constexpr MANHANDLE_SPLASH_RADIUS = 5.0f;
-float constexpr MANHANDLE_THROW_SPEED_XY = 20.0f;
-float constexpr MANHANDLE_THROW_SPEED_Z = 10.0f;
+// Launch speed upward: the arc peaks speedZ^2 / 2g above the start, ~5.8 yd
+// (owner, 2026-12-04: higher than the first 10 = ~2.6 yd).
+float constexpr MANHANDLE_THROW_SPEED_Z = 15.0f;
 
 // "Anything that can be knocked back": Spell::EffectKnockBack's own bar
 // (no world or dungeon boss, no creature flagged immune to knockback), plus
@@ -1556,8 +1558,12 @@ class spell_warr_manhandle_hurl : public SpellScript
         // hold, so the hold's removal - which sets a still-seated unit down
         // and frees it - finds the seat empty. The unit stays stunned in the
         // air until it lands.
-        float const flight = held->GetExactDist(landing) / MANHANDLE_THROW_SPEED_XY;
-        held->_ExitVehicle(&landing, MANHANDLE_THROW_SPEED_XY, MANHANDLE_THROW_SPEED_Z);
+        // A lob: the height sets the airtime, and the unit covers the
+        // distance in exactly that time, so a short toss floats as high as a
+        // long one instead of slamming down.
+        float const flight = 2.0f * MANHANDLE_THROW_SPEED_Z / Movement::gravity;
+        float const speedXY = std::max(held->GetExactDist(landing) / flight, 1.0f);
+        held->_ExitVehicle(&landing, speedXY, MANHANDLE_THROW_SPEED_Z);
         warrior->RemoveAurasByType(SPELL_AURA_CONTROL_VEHICLE, held->GetGUID());
         warrior->RemoveAurasDueToSpell(SPELL_WARRIOR_MANHANDLE_HOLD);
         warrior->m_Events.AddEvent(new ManhandleLandingEvent(warrior, held->GetGUID(), landing),
