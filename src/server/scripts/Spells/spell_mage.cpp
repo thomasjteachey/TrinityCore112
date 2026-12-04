@@ -1711,8 +1711,10 @@ class spell_mage_polymorph_redirect_to_penguin : public SpellScript
 // mage. It rolls 30 yd along the mage's facing (stopping at the first wall), grows with distance
 // and with every enemy it picks up, and its pickup radius grows with it. Picked-up enemies are
 // stunned (81602, no mechanic, so no diminishing returns) and carried along by an effect spline
-// that lands them around the crash point when the ball arrives. On arrival everyone carried takes
-// 81601 from the mage: Frost damage + 4 sec stun.
+// that lands them around the crash point when the ball arrives. While carried they are hidden
+// from everyone (server-side visibility, like .gm visible off; spell_mage_snowball_carry). On
+// arrival the ball vanishes, they reappear, and each takes 81601 from the mage: Frost damage +
+// 4 sec stun. 81600 is cast at a ground reticle; spell_mage_snowball aims the ball at it.
 enum MageSnowball
 {
     SPELL_MAGE_SNOWBALL_CRASH         = 81601,
@@ -1731,7 +1733,7 @@ struct npc_mage_snowball : public ScriptedAI
     static constexpr float SCALE_PER_UNIT = 0.25f;
     static constexpr float SCALE_MAX = 2.5f;
     static constexpr float MODEL_RADIUS = 1.85f;      // display 22728 (Missile_Snowball x5) at object scale 1
-    static constexpr uint32 MAX_ROLL_MS = 5000;
+    static constexpr uint32 MAX_ROLL_MS = 3500;       // under 81602's 4 sec cap, so the crash always comes first
 
     npc_mage_snowball(Creature* creature) : ScriptedAI(creature) { }
 
@@ -1751,8 +1753,8 @@ struct npc_mage_snowball : public ScriptedAI
         me->SetObjectScale(SCALE_START);
         _scale = SCALE_START;
         _start = me->GetPosition();
-        _dest = owner->GetFirstCollisionPosition(ROLL_DISTANCE, 0.0f);
-        me->SetFacingTo(owner->GetOrientation());
+        // spell_mage_snowball spawns the ball facing the reticle; roll that way
+        _dest = me->GetFirstCollisionPosition(ROLL_DISTANCE, 0.0f);
         _rolling = true;
         Launch();
     }
@@ -1904,7 +1906,7 @@ private:
                     owner->CastSpell(u, SPELL_MAGE_SNOWBALL_CRASH, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
 
         _carried.clear();
-        me->DespawnOrUnsummon(1s);
+        me->DespawnOrUnsummon();
     }
 
     ObjectGuid _ownerGuid;
@@ -1917,9 +1919,67 @@ private:
     bool _rolling = false;
 };
 
+// 81600 Snowball: cast at a ground reticle; the ball starts at the mage and rolls toward it
+class spell_mage_snowball : public SpellScript
+{
+    PrepareSpellScript(spell_mage_snowball);
+
+    static constexpr uint32 NPC_MAGE_SNOWBALL = 922200;
+
+    void SummonBall()
+    {
+        Unit* caster = GetCaster();
+        WorldLocation const* dest = GetExplTargetDest();
+        if (!caster || !dest)
+            return;
+
+        Position pos = caster->GetPosition();
+        if (caster->GetExactDist2d(dest) > 0.5f)
+            pos.SetOrientation(caster->GetAbsoluteAngle(dest));
+        caster->SummonCreature(NPC_MAGE_SNOWBALL, pos, TEMPSUMMON_TIMED_DESPAWN, 6s, 0, GetSpellInfo()->Id);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_mage_snowball::SummonBall);
+    }
+};
+
+// 81602 Snowballed: hidden from everyone while inside the ball. Removal always brings the unit
+// back (crash, the 4 sec cap, death, dispel), so a lost ball can't leave anyone invisible.
+class spell_mage_snowball_carry : public AuraScript
+{
+    PrepareAuraScript(spell_mage_snowball_carry);
+
+    void Hide(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        if (!target->IsVisible())   // already hidden (a GM with visibility off): leave it alone
+            return;
+        _hid = true;
+        target->SetVisible(false);
+    }
+
+    void Show(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (_hid)
+            GetTarget()->SetVisible(true);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_mage_snowball_carry::Hide, EFFECT_0, SPELL_AURA_MOD_STUN, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_mage_snowball_carry::Show, EFFECT_0, SPELL_AURA_MOD_STUN, AURA_EFFECT_HANDLE_REAL);
+    }
+
+    bool _hid = false;
+};
+
 void AddSC_mage_spell_scripts()
 {
     RegisterCreatureAI(npc_mage_snowball);
+    RegisterSpellScript(spell_mage_snowball);
+    RegisterSpellScript(spell_mage_snowball_carry);
     RegisterSpellScript(spell_mage_arcane_potency);
     RegisterSpellScript(spell_mage_arcane_missiles);
     RegisterSpellScript(spell_mage_blast_wave);
