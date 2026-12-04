@@ -29972,6 +29972,12 @@ void Player::LearnTalent(uint32 talentId, uint32 talentRank)
         }
     }
 
+    // Double capstones: the other capstone of this tree is already taken in
+    // this talent group. Covers the talent-preview packet too, which learns
+    // its talents one by one through here, and the playerbot spenders.
+    if (GetHeldExclusiveCapstone(talentInfo, m_activeSpec))
+        return;
+
     // Find out how many points we have in this field
     //
     // Also HasTalent rather than HasSpell, and for the same reason: a tree whose
@@ -30032,6 +30038,28 @@ void Player::LearnTalent(uint32 talentId, uint32 talentRank)
 
     // Summoner's Rift: the talent's spell goes back on the button it had.
     RiftProgression::OnTalentLearned(this, spellid);
+}
+
+TalentEntry const* Player::GetHeldExclusiveCapstone(TalentEntry const* talentInfo, uint8 spec) const
+{
+    if (!talentInfo || talentInfo->TierID != TALENT_CAPSTONE_TIER)
+        return nullptr;
+
+    TalentTabEntry const* talentTabInfo = sTalentTabStore.LookupEntry(talentInfo->TabID);
+    if (!talentTabInfo || talentTabInfo->PetTalentMask)
+        return nullptr;
+
+    for (TalentEntry const* other : sTalentStore)
+    {
+        if (!other || other == talentInfo || other->TabID != talentInfo->TabID || other->TierID != TALENT_CAPSTONE_TIER)
+            continue;
+
+        for (uint8 rank = 0; rank < MAX_TALENT_RANK; ++rank)
+            if (other->SpellRank[rank] && HasTalent(other->SpellRank[rank], spec))
+                return other;
+    }
+
+    return nullptr;
 }
 
 // The activatable ranks and dependent spells a talent brings with it - what

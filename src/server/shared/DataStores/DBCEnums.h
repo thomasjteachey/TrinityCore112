@@ -430,6 +430,9 @@ enum SummonPropFlags
 };
 
 #define MAX_TALENT_RANK 5
+// The 31-point row. Its talents are pick-one within a class tree (double
+// capstones, Player::GetHeldExclusiveCapstone); pet trees are not affected.
+#define TALENT_CAPSTONE_TIER 6
 #define MAX_PET_TALENT_RANK 3                               // use in calculations, expected <= MAX_TALENT_RANK
 #define MAX_TALENT_TABS 3
 

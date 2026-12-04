@@ -301,6 +301,10 @@ public:
             if (!spellInfo || !SpellMgr::IsSpellValid(spellInfo, handler->GetSession()->GetPlayer(), false))
                 continue;
 
+            // Double capstones: keep the first capstone of each tree only.
+            if (player->GetHeldExclusiveCapstone(talentInfo, player->GetActiveSpec()))
+                continue;
+
             player->LearnSpell(spellId, false);
             player->AddTalent(spellId, player->GetActiveSpec(), true);
         }

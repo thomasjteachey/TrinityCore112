@@ -55,6 +55,7 @@ struct LootHeldItem;
 struct Mail;
 struct ScalingStatDistributionEntry;
 struct ScalingStatValuesEntry;
+struct TalentEntry;
 struct TrainerSpell;
 struct VendorItem;
 
@@ -1698,6 +1699,11 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void BuildPetTalentsInfoData(WorldPacket* data);
         void SendTalentsInfoData(bool pet);
         void LearnTalent(uint32 talentId, uint32 talentRank);
+        // Double capstones: a class tree's capstone tier (TALENT_CAPSTONE_TIER)
+        // may hold two talents, and a talent group may hold only one of them.
+        // Returns the OTHER capstone of talentInfo's tree that the given talent
+        // group already holds, or nullptr when talentInfo is free to learn.
+        TalentEntry const* GetHeldExclusiveCapstone(TalentEntry const* talentInfo, uint8 spec) const;
         void LearnPetTalent(ObjectGuid petGuid, uint32 talentId, uint32 talentRank);
         void SendTameFailure(uint8 result);
 
