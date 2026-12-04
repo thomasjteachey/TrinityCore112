@@ -18,7 +18,7 @@ if len(sys.argv) > 1 and sys.argv[1] == 'apply':
             'rooftops, wall tops or out of bounds: no - the client stops you at the edge like an invisible rail and '
             'the server refuses the landing. Not while mounted or swimming, and not after a knockback or Disengage '
             'until you land. No cooldown. Maps need surface data (WSG first).')
-    r[6] = 'Live 2026-12-04' if len(sys.argv) > 2 and sys.argv[2] == 'live' else 'Staged - not built yet (code + WSG data ready, untested in a client)'
+    r[6] = 'Server live 2026-12-04 (#284); client DLL not published yet' if len(sys.argv) > 2 and sys.argv[2] == 'live' else 'Staged - not built yet (code + WSG data ready, untested in a client)'
     r[7] = 'C++ + client DLL + per-map data'
     r[8] = 'Spells 81540 (talent), 81541 (marker); data/doublejump/489.djs'
     r[9] = ('Needs an in-client test: second jump feel, the edge rail on WSG roofs and walls, and that legit balcony '
