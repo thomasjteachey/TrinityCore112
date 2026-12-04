@@ -1,11 +1,139 @@
 {
-  "_doc": "Per map: seeds = [x,y,z] points known to be ordinarily reachable (graveyards, flag rooms, start areas). legit / forbid = [x1,y1,z1,x2,y2,z2] boxes that force navmesh samples inside them to legit or prohibited (misclassified terrain, existing exploits). Re-run djsurf_gen.py after editing.",
+  "_doc": "Per map: seeds = [x,y,z] points known to be ordinarily reachable (graveyards, flag rooms, start areas). legit / forbid (alias prohibit) = [x1,y1,z1,x2,y2,z2] boxes that force navmesh samples inside them to legit or prohibited (misclassified terrain, existing exploits); a seed inside a forbid box is dropped. crops = {name: [x0,y0,x1,y1]} full-resolution debug PNGs for tiled maps (--png). Re-run djsurf_gen.py after editing.",
   "489": {
     "seeds": [
-      [1540.423, 1481.325, 351.83],
-      [916.023, 1434.405, 345.41]
+      [
+        1540.423,
+        1481.325,
+        351.83
+      ],
+      [
+        916.023,
+        1434.405,
+        345.41
+      ]
     ],
     "legit": [],
     "forbid": []
+  },
+  "0": {
+    "legit": [],
+    "forbid": [
+      [
+        -5300,
+        -1500,
+        580,
+        -4400,
+        -600,
+        1000
+      ]
+    ],
+    "crops": {
+      "stormwind": [
+        -9150,
+        200,
+        -8350,
+        1300
+      ],
+      "ironforge": [
+        -5300,
+        -1500,
+        -4400,
+        -600
+      ],
+      "undercity": [
+        1300,
+        -100,
+        2000,
+        600
+      ]
+    },
+    "_forbid_doc": [
+      "Ironforge mountain: the dome over the city and the plateau east of it (the 'airport', z 650-900) are joined to the Dun Morogh valleys by <=55 degree navmesh, so the flood calls them legit. City floors and the gates are near z 500."
+    ]
+  },
+  "1": {
+    "legit": [],
+    "forbid": [
+      [
+        15500,
+        15500,
+        -500,
+        17066,
+        17066,
+        2000
+      ]
+    ],
+    "crops": {
+      "orgrimmar": [
+        1200,
+        -4900,
+        2200,
+        -3900
+      ],
+      "thunderbluff": [
+        -1600,
+        -300,
+        -900,
+        500
+      ],
+      "darnassus": [
+        9500,
+        1700,
+        10300,
+        2700
+      ],
+      "hyjal": [
+        3800,
+        -4500,
+        5800,
+        -2500
+      ],
+      "gmisland": [
+        16000,
+        16050,
+        16400,
+        16450
+      ]
+    },
+    "_forbid_doc": [
+      "GM island (16200, 16250): its Spirit Healer seeds it."
+    ]
+  },
+  "530": {
+    "legit": [],
+    "forbid": [],
+    "crops": {
+      "shattrath": [
+        -2200,
+        5000,
+        -1500,
+        5800
+      ],
+      "silvermoon": [
+        9300,
+        -7600,
+        10100,
+        -6800
+      ],
+      "exodar": [
+        -4300,
+        -12000,
+        -3600,
+        -11300
+      ]
+    }
+  },
+  "571": {
+    "legit": [],
+    "forbid": [],
+    "crops": {
+      "dalaran": [
+        5500,
+        300,
+        6100,
+        1000
+      ]
+    }
   }
 }

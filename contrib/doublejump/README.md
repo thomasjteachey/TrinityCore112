@@ -85,11 +85,35 @@ the double jump adds; it is not a general anticheat.
 ## Maps
 
 No `.djs` file = no air jump on that map (client and server agree). New map:
-add seeds to `djsurf_overrides.json`, run
-`python3 djsurf_gen.py --mmaps <data>/mmaps --map <id> --out out --png`, look at the
-PNG and `<id>_prohibited.json`, add override boxes, and ship the file to
-`<DataDir>/doublejump/` (server) and `<client-tweaks>\doublejump\` (client).
+add seeds to `djsurf_overrides.json` (or generate them with `djsurf_seeds.py`), run
+`python3 djsurf_gen.py --mmaps <data>/mmaps --map <id> --out out --png [--seeds seeds.json]`,
+look at the PNGs and `<id>_prohibited.json`, add override boxes, and ship the file
+to `<DataDir>/doublejump/` (server) and the client's `doublejump\` folder.
 Regenerate after any mmaps rebuild.
+
+Two formats, one rule (`DoubleJumpSurface.h`):
+
+- **DJS1** (flat grid, loaded whole): battlegrounds and arenas, written by the
+  Python path, shipped inside `client-tweaks.zip`.
+- **DJS2** (tiled): the continents 0, 1, 530 and 571. `djsurf_gen.py` hands these
+  to `djsurf_tiled.cpp` (built with g++ on first use; EK takes about 2 minutes and
+  0.5 GB). Tiles are the 64x64 ADT grid (533 cells of 1.0006 yd); each tile block
+  is compressed on its own (RLE counts, planar-predicted z in a small bit code,
+  no zlib) behind a tile index. The server and DLL read blocks on demand: the DLL
+  keeps the 3x3 around the player (`Focus` on every ground jump), the server an
+  LRU of 36 tiles per map behind a per-map lock. Shipped as the mandatory
+  launcher pack `doublejump-data` (`doublejump/<map>.djs`, extract path `.`).
+
+  Differences from the flat path, both deliberate: islands are joined across
+  tile borders (Detour external edges matched like `connectExtLinks`), and an
+  ordinary move starts only at the EDGE of a reached island (you walk off a floor
+  at its edge, not through it), which keeps a sealed cave under a legit floor
+  prohibited and makes a continent's flood take about a minute.
+
+  PNGs show the top surface: green legit, amber a prohibited roof over legit
+  ground, red nothing legit, black no navmesh. `<map>_overview.png` is 1 px per
+  4 cells; the crops listed under `crops` in the overrides are full resolution.
+  North (+x) is up, west (+y) left.
 
 ## WSG (map 489) verification, 2026-12-04
 

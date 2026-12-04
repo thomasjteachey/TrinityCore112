@@ -40,8 +40,33 @@ namespace
     std::mutex sStateLock;
     std::unordered_map<ObjectGuid::LowType, State> sStates;
 
+    // One per map with a data file. A DJS2 (tiled) surface inflates tiles as
+    // lookups need them, so every lookup takes the map's own lock (battleground
+    // instances of one map run on different threads).
+    struct MapSurface
+    {
+        std::mutex lock;
+        DoubleJump::Surface surface;
+    };
+
     std::mutex sSurfaceLock;
-    std::unordered_map<uint32, std::unique_ptr<DoubleJump::Surface>> sSurfaces; // null = no file
+    std::unordered_map<uint32, std::unique_ptr<MapSurface>> sSurfaces; // null = no file
+
+    // Tiles a DJS2 surface keeps inflated (about 1 MB each on a continent).
+    constexpr uint32 SERVER_MAX_TILES = 36;
+
+    class FileReader : public DoubleJump::Reader
+    {
+    public:
+        explicit FileReader(FILE* f) : _f(f) { }
+        ~FileReader() override { fclose(_f); }
+        bool Read(uint32_t offset, void* dst, uint32_t size) override
+        {
+            return fseek(_f, long(offset), SEEK_SET) == 0 && fread(dst, 1, size, _f) == size;
+        }
+    private:
+        FILE* _f;
+    };
 
     State* FindState(Player const* player)
     {
@@ -62,14 +87,14 @@ namespace
         sStates.erase(player->GetGUID().GetCounter());
     }
 
-    DoubleJump::Surface const* GetSurface(uint32 mapId)
+    MapSurface* GetSurface(uint32 mapId)
     {
         std::lock_guard<std::mutex> guard(sSurfaceLock);
         auto itr = sSurfaces.find(mapId);
         if (itr != sSurfaces.end())
             return itr->second.get();
 
-        std::unique_ptr<DoubleJump::Surface> surface;
+        std::unique_ptr<MapSurface> surface;
         char name[32];
         snprintf(name, sizeof(name), "doublejump/%03u.djs", mapId);
         std::string path = sWorld->GetDataPath() + name;
@@ -77,33 +102,30 @@ namespace
         {
             fseek(f, 0, SEEK_END);
             long size = ftell(f);
-            fseek(f, 0, SEEK_SET);
-            if (size > 0 && size < 64 * 1024 * 1024)
+            surface.reset(new MapSurface());
+            // Open() owns the reader (and so the FILE) from here on, also on failure.
+            if (!surface->surface.Open(new FileReader(f), size > 0 ? uint32_t(size) : 0, SERVER_MAX_TILES) ||
+                surface->surface.MapId() != mapId)
             {
-                std::unique_ptr<uint8[]> buf(new uint8[size]);
-                if (fread(buf.get(), 1, size_t(size), f) == size_t(size))
-                {
-                    surface.reset(new DoubleJump::Surface());
-                    if (!surface->Load(buf.get(), size_t(size)) || surface->MapId() != mapId)
-                    {
-                        TC_LOG_ERROR("server.loading", "DoubleJump: {} is not a valid surface file for map {}", path, mapId);
-                        surface.reset();
-                    }
-                    else
-                        TC_LOG_INFO("server.loading", "DoubleJump: loaded {} (data version {})", path, surface->DataVersion());
-                }
+                TC_LOG_ERROR("server.loading", "DoubleJump: {} is not a valid surface file for map {}", path, mapId);
+                surface.reset();
             }
-            fclose(f);
+            else
+                TC_LOG_INFO("server.loading", "DoubleJump: loaded {} ({}, data version {})", path,
+                    surface->surface.Tiled() ? "tiled" : "flat", surface->surface.DataVersion());
         }
-        DoubleJump::Surface const* result = surface.get();
+        MapSurface* result = surface.get();
         sSurfaces[mapId] = std::move(surface);
         return result;
     }
 
     bool LegitGround(Player const* player, float x, float y, float groundZ)
     {
-        DoubleJump::Surface const* surface = GetSurface(player->GetMapId());
-        return surface && surface->IsLegitGround(x, y, groundZ);
+        MapSurface* surface = GetSurface(player->GetMapId());
+        if (!surface)
+            return false;
+        std::lock_guard<std::mutex> guard(surface->lock);
+        return surface->surface.IsLegitGround(x, y, groundZ);
     }
 
     float MaxGroundSpeed(Player const* player)

@@ -16,11 +16,23 @@ What counts as legit ground (reachable WITHOUT a double jump):
 Islands never reached = prohibited (roofs, wall tops, out of bounds).
 Ground with no navmesh at all = unclassified = not legit at runtime.
 
+Big maps (--tiled, the default for the continents 0, 1, 530 and 571) run the
+same rule tile by tile in djsurf_tiled.cpp (built here with g++ on first use)
+and write the tiled DJS2 format; see that file's header for the differences
+(islands joined across tiles, moves start at island edges). --png then writes an
+overview (1 px = 4 cells) plus full-resolution crops, coloured by the TOP
+surface (green legit, amber a prohibited roof over legit ground, red nothing
+legit, black no navmesh), from the map's "crops" in
+djsurf_overrides.json (or --crop NAME X0 Y0 X1 Y1), north (+x) up, west (+y) left.
+
+Override boxes: "legit" and "forbid" (alias "prohibit"). A seed inside a forbid
+box is dropped, so a box also takes back a seed on a roof.
+
 Output format and the runtime rule: src/server/game/Movement/DoubleJumpSurface.h
 (the DLL carries an identical copy). --png writes a top-down debug image:
 green = legit, red = prohibited navmesh, black = no navmesh.
 """
-import argparse, glob, json, math, os, struct, sys, time, zlib
+import argparse, glob, json, math, os, struct, subprocess, sys, time, zlib
 from collections import defaultdict
 
 CELL = 1.0                 # yd
@@ -35,6 +47,8 @@ JUMP_REACH = 2.0           # yd sideways for a jump-up. 4 chained small islands 
                            # steep no-navmesh strips around WSG and climbed out of bounds.
 MAX_REACH = 16.0           # cap on any drop reach
 DEDUPE_Z = 0.25
+
+KEEP_STEEP = False         # --keep-steep: treat 55-70 degree navmesh as walkable (before 2026-12-04)
 
 MMAP_MAGIC = 0x4D4D4150
 DT_MAGIC = ord('D') << 24 | ord('N') << 16 | ord('A') << 8 | ord('V')
@@ -84,7 +98,10 @@ def read_tile(path):
     out = []
     for i, (pv, nei, flags, at) in enumerate(polys_raw):
         ptype = at >> 6
-        if ptype == 1 or not pv:                    # off-mesh connection
+        # off-mesh connection, or steep ground (55-70 degrees, NAV_AREA_GROUND_STEEP
+        # = 10): the mmaps generator keeps that for creatures in combat; players
+        # slide off it, and kept it carries the flood up every mountainside.
+        if ptype == 1 or not pv or (not KEEP_STEEP and (at & 0x3F) == 10):
             out.append(None)
             continue
         verts = [pv_(v) for v in pv]
@@ -135,6 +152,76 @@ def drop_reach(h):
     return min(MAX_REACH, RUN_SPEED * SPEED_FACTOR * (T_UP + math.sqrt(2 * (APEX + h) / GRAVITY)))
 
 
+TILED_MAPS = {0, 1, 530, 571}
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def in_box6(b, x, y, z):
+    return (min(b[0], b[3]) <= x <= max(b[0], b[3]) and min(b[1], b[4]) <= y <= max(b[1], b[4])
+            and min(b[2], b[5]) <= z <= max(b[2], b[5]))
+
+
+def write_palette_png(path, w, h, rows):
+    """rows: bytes of w*h class indices (0 none, 1 legit, 2 prohibited, 3 both)."""
+    def chunk(t, d):
+        c = struct.pack('>I', len(d)) + t + d
+        return c + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    pal = b'\x00\x00\x00' b'\x30\xc0\x40' b'\xd0\x20\x20' b'\xd0\xa0\x20'
+    comp = zlib.compressobj(6)
+    parts = []
+    for r in range(h):
+        parts.append(comp.compress(b'\0' + rows[r * w:(r + 1) * w]))
+    parts.append(comp.flush())
+    with open(path, 'wb') as f:
+        f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 3, 0, 0, 0)) +
+                chunk(b'PLTE', pal) + chunk(b'IDAT', b''.join(parts)) + chunk(b'IEND', b''))
+
+
+def header_dir():
+    for d in (HERE, os.path.join(HERE, '..', '..', 'src', 'server', 'game', 'Movement')):
+        if os.path.exists(os.path.join(d, 'DoubleJumpSurface.h')):
+            return os.path.abspath(d)
+    sys.exit('DoubleJumpSurface.h not found next to this script or in the source tree')
+
+
+def run_tiled(a, cfg, seeds, boxes):
+    src = os.path.join(HERE, 'djsurf_tiled.cpp')
+    hdr = header_dir()
+    exe = os.path.join(a.out, 'djsurf_tiled')
+    newest = max(os.path.getmtime(src), os.path.getmtime(os.path.join(hdr, 'DoubleJumpSurface.h')))
+    if not os.path.exists(exe) or os.path.getmtime(exe) < newest:
+        print(f'building {exe}')
+        subprocess.run(['g++', '-O2', '-std=c++17', '-Wall', '-I', hdr, src, '-o', exe], check=True)
+    sp = os.path.join(a.out, f'{a.map:03d}_seeds.txt')
+    bp = os.path.join(a.out, f'{a.map:03d}_boxes.txt')
+    with open(sp, 'w') as f:
+        for x, y, z in seeds:
+            f.write(f'{x} {y} {z}\n')
+    with open(bp, 'w') as f:
+        for kind, b in boxes:
+            f.write(kind + ' ' + ' '.join(str(v) for v in b) + '\n')
+    cmd = [exe] + (['--keep-steep'] if a.keep_steep else []) +           (['--max-slope', str(a.max_slope)] if a.max_slope else []) + ['--mmaps', a.mmaps, '--map', str(a.map), '--out', a.out, '--seeds', sp, '--boxes', bp]
+    crops = dict(cfg.get('crops', {}))
+    for name, x0, y0, x1, y1 in (a.crop or []):
+        crops[name] = [float(x0), float(y0), float(x1), float(y1)]
+    if a.png:
+        for name, (x0, y0, x1, y1) in crops.items():
+            cmd += ['--crop', name, str(x0), str(y0), str(x1), str(y1)]
+    else:
+        cmd += ['--overview-scale', '64']
+    subprocess.run(cmd, check=True)
+    for cls in sorted(glob.glob(os.path.join(a.out, f'{a.map:03d}_*.cls'))):
+        if a.png:
+            d = open(cls, 'rb').read()
+            assert d[:4] == b'DJC1', cls
+            w, h = struct.unpack_from('<2I', d, 4)
+            x0, y0, x1, y1 = struct.unpack_from('<4d', d, 12)
+            png = cls[:-4] + '.png'
+            write_palette_png(png, w, h, d[44:44 + w * h])
+            print(f'  {png}: {w}x{h}, x {x0:.0f}..{x1:.0f} (bottom..top), y {y0:.0f}..{y1:.0f} (right..left)')
+        os.remove(cls)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--mmaps', required=True)
@@ -145,7 +232,17 @@ def main():
     ap.add_argument('--png', action='store_true')
     ap.add_argument('--report', action='store_true', help='list double-jump-reachable prohibited / shortcut spots')
     ap.add_argument('--seeds', help='extra seeds from djsurf_seeds.py ({map: [[x, y, z], ...]})')
+    ap.add_argument('--tiled', action='store_true', help='tile-by-tile DJS2 (default for continents)')
+    ap.add_argument('--flat', action='store_true', help='force the flat DJS1 path')
+    ap.add_argument('--keep-steep', action='store_true',
+                    help='count steep (55-70 degree, creature-only) navmesh as walkable ground')
+    ap.add_argument('--max-slope', type=float, default=0,
+                    help='tiled: drop navmesh polygons mostly steeper than this many degrees')
+    ap.add_argument('--crop', nargs=5, action='append', metavar=('NAME', 'X0', 'Y0', 'X1', 'Y1'),
+                    help='tiled --png: extra full-resolution crop')
     a = ap.parse_args()
+    global KEEP_STEEP
+    KEEP_STEEP = a.keep_steep
 
     cfg = {}
     if os.path.exists(a.overrides):
@@ -153,6 +250,17 @@ def main():
     seeds = list(cfg.get('seeds', []))
     if a.seeds:
         seeds += json.load(open(a.seeds)).get(str(a.map), [])
+    forbid = cfg.get('forbid', []) + cfg.get('prohibit', [])
+    kept = [s for s in seeds if not any(in_box6(b, *s) for b in forbid)]
+    if len(kept) != len(seeds):
+        print(f'  {len(seeds) - len(kept)} seeds dropped by forbid/prohibit boxes')
+    seeds = kept
+
+    if (a.tiled or a.map in TILED_MAPS) and not a.flat:
+        os.makedirs(a.out, exist_ok=True)
+        boxes = [('legit', b) for b in cfg.get('legit', [])] + [('forbid', b) for b in forbid]
+        run_tiled(a, cfg, seeds, boxes)
+        return
 
     tiles = sorted(glob.glob(os.path.join(a.mmaps, f'{a.map:03d}????.mmtile')))
     if not tiles:
@@ -292,7 +400,7 @@ def main():
         return b[0] <= x <= b[3] and b[1] <= y <= b[4] and b[2] <= z <= b[5]
 
     legit_boxes = cfg.get('legit', [])
-    forbid_boxes = cfg.get('forbid', [])
+    forbid_boxes = forbid
     legit = defaultdict(list)
     bad = defaultdict(list)
     for root, lst in comp_samples.items():

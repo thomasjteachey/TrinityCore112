@@ -1,7 +1,11 @@
 # Making Wyvern's Leap work on every map
 
-Status 2026-12-04: design only. Today only WSG (489) has surface data, and a
-map without data refuses the air jump on both client and server.
+Status 2026-12-04 (evening): steps 2 and 3 implemented, not yet live. DJS2 in
+`DoubleJumpSurface.h` (server + DLL, uncommitted/unbuilt), `djsurf_tiled.cpp`
+generates the continents on the server in `~/doublejump-tiled/`, seeds from
+`djsurf_seeds.py --maps 0,1,530,571`. Launcher `FileMap` has `doublejump-data`
+(needs a launcher release). See README "Maps" for how it works and the
+measured sizes below.
 
 ## What has to change, and what does not
 
