@@ -1753,14 +1753,29 @@ struct npc_mage_snowball : public ScriptedAI
         me->SetObjectScale(SCALE_START);
         _scale = SCALE_START;
         _start = me->GetPosition();
-        // spell_mage_snowball spawns the ball facing the reticle; roll that way
-        _dest = me->GetFirstCollisionPosition(ROLL_DISTANCE, 0.0f);
-        _rolling = true;
-        Launch();
+        _facing = owner->GetOrientation();
+        _pending = true;   // launched on the first update, after spell_mage_snowball can aim it
+    }
+
+    // spell_mage_snowball: roll toward the reticle (the summon faces it) instead of the mage's facing
+    void SetData(uint32 id, uint32 /*value*/) override
+    {
+        if (id == SNOWBALL_ROLL_POINT)
+            _facing = me->GetOrientation();
     }
 
     void UpdateAI(uint32 diff) override
     {
+        if (_pending)
+        {
+            _pending = false;
+            me->SetOrientation(_facing);
+            _dest = me->GetFirstCollisionPosition(ROLL_DISTANCE, 0.0f);
+            _rolling = true;
+            Launch();
+            return;
+        }
+
         if (!_rolling)
             return;
 
@@ -1914,8 +1929,10 @@ private:
     Position _dest;
     GuidSet _carried;
     float _scale = SCALE_START;
+    float _facing = 0.0f;
     uint32 _rollTime = 0;
     uint32 _tick = 0;
+    bool _pending = false;
     bool _rolling = false;
 };
 
@@ -1936,7 +1953,9 @@ class spell_mage_snowball : public SpellScript
         Position pos = caster->GetPosition();
         if (caster->GetExactDist2d(dest) > 0.5f)
             pos.SetOrientation(caster->GetAbsoluteAngle(dest));
-        caster->SummonCreature(NPC_MAGE_SNOWBALL, pos, TEMPSUMMON_TIMED_DESPAWN, 6s, 0, GetSpellInfo()->Id);
+        if (TempSummon* ball = caster->SummonCreature(NPC_MAGE_SNOWBALL, pos, TEMPSUMMON_TIMED_DESPAWN, 6s, 0, GetSpellInfo()->Id))
+            if (ball->IsAIEnabled())
+                ball->AI()->SetData(SNOWBALL_ROLL_POINT, 1);
     }
 
     void Register() override
