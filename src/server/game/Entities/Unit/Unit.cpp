@@ -15410,46 +15410,52 @@ void Unit::_ExitVehicle(Position const* exitPosition, float jumpSpeedXY, float j
         }
     }
 
-    // Thrown off the seat (Manhandle's Hurl): the exit move IS the jump, one
-    // transport-exit spline arcing straight to the landing point. A jump
-    // launched on top of a normal exit replaced the exit spline, and the unit
-    // only dropped at the vehicle's feet (owner's test, 2026-12-04).
-    bool const thrown = exitPosition && jumpSpeedXY > 0.0f;
-    std::function<void(Movement::MoveSplineInit&)> initializer = [=, this, vehicleCollisionHeight = vehicle->GetBase()->GetCollisionHeight()](Movement::MoveSplineInit& init)
+    // Thrown off the seat (Manhandle's Hurl). The client lets go of a passenger
+    // only on a transport-exit spline, and it snaps such a spline straight to
+    // its end: an arcing exit to the landing point arrived as a teleport
+    // (owner's test, 2026-12-04). So the stock exit goes out NOW, onto the
+    // warrior's head - the motion master would only launch it on the next
+    // update, after the jump had already replaced it, and the client then
+    // kept the unit seated - and the arc follows as an ordinary jump, which
+    // launches from there on the unit's next update.
+    if (exitPosition && jumpSpeedXY > 0.0f)
     {
-        if (thrown)
+        Unit* base = vehicle->GetBase();
+        Movement::MoveSplineInit exit(this);
+        exit.MoveTo(base->GetPositionX(), base->GetPositionY(), base->GetPositionZ() + base->GetCollisionHeight(), false);
+        exit.SetFacing(GetOrientation());
+        exit.SetTransportExit();
+        exit.Launch();
+        GetMotionMaster()->MoveJump(pos, jumpSpeedXY, jumpSpeedZ);
+    }
+    else
+    {
+        std::function<void(Movement::MoveSplineInit&)> initializer = [=, this, vehicleCollisionHeight = vehicle->GetBase()->GetCollisionHeight()](Movement::MoveSplineInit& init)
         {
-            float const moveTimeHalf = jumpSpeedZ / Movement::gravity;
-            init.MoveTo(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), false);
-            init.SetParabolic(-Movement::computeFallElevation(moveTimeHalf, false, -jumpSpeedZ), 0);
-            init.SetVelocity(jumpSpeedXY);
+            float height = pos.GetPositionZ() + vehicleCollisionHeight;
+
+            // Creatures without inhabit type air should begin falling after exiting the vehicle
+            if (GetTypeId() == TYPEID_UNIT && !CanFly() && height > GetMap()->GetWaterOrGroundLevel(GetPhaseMask(), pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ() + vehicleCollisionHeight, &height))
+                init.SetFall();
+
+            // The passenger counts as MOVING until this spline finishes, which
+            // blocks mounting and stand-still casts. At default velocity (the
+            // unit's run speed) that scales with the exit offset: a stock 2 yd
+            // hop is instant, but a building-sized seat-addon offset (35 yd, out
+            // past the structure's own walls) left the player "moving" for ~5
+            // seconds after visibly landing. Cap the DURATION instead, so long
+            // exits speed up and stock exits keep their velocity untouched.
+            constexpr float maxExitDuration = 0.4f;
+            float const exitDist = GetExactDist(pos.GetPositionX(), pos.GetPositionY(), height);
+            if (exitDist > GetSpeed(MOVE_RUN) * maxExitDuration)
+                init.SetVelocity(exitDist / maxExitDuration);
+
+            init.MoveTo(pos.GetPositionX(), pos.GetPositionY(), height, false);
+            init.SetFacing(pos.GetOrientation());
             init.SetTransportExit();
-            return;
-        }
-
-        float height = pos.GetPositionZ() + vehicleCollisionHeight;
-
-        // Creatures without inhabit type air should begin falling after exiting the vehicle
-        if (GetTypeId() == TYPEID_UNIT && !CanFly() && height > GetMap()->GetWaterOrGroundLevel(GetPhaseMask(), pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ() + vehicleCollisionHeight, &height))
-            init.SetFall();
-
-        // The passenger counts as MOVING until this spline finishes, which
-        // blocks mounting and stand-still casts. At default velocity (the
-        // unit's run speed) that scales with the exit offset: a stock 2 yd
-        // hop is instant, but a building-sized seat-addon offset (35 yd, out
-        // past the structure's own walls) left the player "moving" for ~5
-        // seconds after visibly landing. Cap the DURATION instead, so long
-        // exits speed up and stock exits keep their velocity untouched.
-        constexpr float maxExitDuration = 0.4f;
-        float const exitDist = GetExactDist(pos.GetPositionX(), pos.GetPositionY(), height);
-        if (exitDist > GetSpeed(MOVE_RUN) * maxExitDuration)
-            init.SetVelocity(exitDist / maxExitDuration);
-
-        init.MoveTo(pos.GetPositionX(), pos.GetPositionY(), height, false);
-        init.SetFacing(pos.GetOrientation());
-        init.SetTransportExit();
-    };
-    GetMotionMaster()->LaunchMoveSpline(std::move(initializer), EVENT_VEHICLE_EXIT, MOTION_PRIORITY_HIGHEST);
+        };
+        GetMotionMaster()->LaunchMoveSpline(std::move(initializer), EVENT_VEHICLE_EXIT, MOTION_PRIORITY_HIGHEST);
+    }
 
     if (player)
         player->ResummonPetTemporaryUnSummonedIfAny();
