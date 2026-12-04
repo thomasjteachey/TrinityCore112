@@ -15268,7 +15268,11 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
 
     if (Player* player = ToPlayer())
     {
-        if (vehicle->GetBase()->GetTypeId() == TYPEID_PLAYER && player->IsInCombat())
+        // A seat the passenger cannot leave at will (Manhandle's carry seat on
+        // a warrior) is not a ride it chose, so combat does not refuse it.
+        auto const seat = seatId >= 0 ? vehicle->Seats.find(seatId) : vehicle->Seats.end();
+        bool const forcedSeat = seat != vehicle->Seats.end() && !seat->second.SeatInfo->CanEnterOrExit();
+        if (vehicle->GetBase()->GetTypeId() == TYPEID_PLAYER && player->IsInCombat() && !forcedSeat)
         {
             vehicle->GetBase()->RemoveAura(const_cast<AuraApplication*>(aurApp));
             return;

@@ -33,6 +33,12 @@
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "CellImpl.h"
+#include "Creature.h"
+#include "CreatureData.h"
+#include "GridNotifiersImpl.h"
+#include "MotionMaster.h"
+#include "Vehicle.h"
 
 enum WarriorSpells
 {
@@ -1253,6 +1259,253 @@ class spell_warr_disarm_wrapper : public SpellScript
     }
 };
 
+// Manhandle - Protection's alternate capstone (owner, 2026-12-04): "Can pick up
+// a unit for 3 seconds, making you move 75% slower. They are unable to act
+// during this time. Activating the ability again brings up a reticle to throw
+// them. If it's an enemy unit, they take damage when they land. If the thrown
+// unit (ally or enemy) lands on top of an enemy the enemy takes damage. Losing
+// control of your character drops the unit." Grabbable = anything that can be
+// knocked back (owner).
+//
+// The carry is the stock player-vehicle arrangement of Blood-Queen Lana'thel's
+// Frenzied Bloodthirst (71474) and the ToC hammer (66904): the hold aura gives
+// the warrior a vehicle kit (aura 296: Vehicle 1001, one passive seat on the
+// head) and an override bar (aura 293: OverrideSpellData 1001, Hurl in every
+// slot). The client swaps its main bar for Hurl by itself and swaps it back
+// when the aura goes, so the server never rewrites an action button (see the
+// SMSG_ACTION_BUTTONS races in RiftProgression), and whichever main-bar key
+// grabbed is the key that throws.
+enum ManhandleSpells
+{
+    SPELL_WARRIOR_MANHANDLE         = 81518,    // talent: grab (dummy, any unit, melee range)
+    SPELL_WARRIOR_MANHANDLE_HURL    = 81519,    // the override bar's throw (dummy, ground reticle, 15 yd)
+    SPELL_WARRIOR_MANHANDLE_HOLD    = 81520,    // warrior, 3 sec: vehicle kit + override bar + 75% slow
+    SPELL_WARRIOR_MANHANDLE_HELD    = 81521,    // carried unit: stun without a mechanic, 5 sec, removed by hand
+    SPELL_WARRIOR_MANHANDLE_LANDING = 81522,    // a thrown enemy's landing damage
+    SPELL_WARRIOR_MANHANDLE_SPLASH  = 81523     // enemies where it lands
+};
+
+float constexpr MANHANDLE_SPLASH_RADIUS = 5.0f;
+float constexpr MANHANDLE_THROW_SPEED_XY = 20.0f;
+float constexpr MANHANDLE_THROW_SPEED_Z = 10.0f;
+
+// "Anything that can be knocked back": Spell::EffectKnockBack's own bar
+// (no world or dungeon boss, no creature flagged immune to knockback), plus
+// what a seat cannot hold.
+static SpellCastResult ManhandleCheckTarget(Unit const* warrior, Unit const* target)
+{
+    if (warrior->GetVehicleKit() || warrior->GetVehicle() || warrior->IsMounted())
+        return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+    if (!target || target == warrior || !target->IsAlive() || !target->IsInWorld())
+        return SPELL_FAILED_BAD_TARGETS;
+    if (target->GetVehicle() || target->GetVehicleKit() || target->IsCharmed() || target->HasUnitState(UNIT_STATE_POSSESSED))
+        return SPELL_FAILED_BAD_TARGETS;
+    if (Creature const* creature = target->ToCreature())
+    {
+        if (creature->isWorldBoss() || creature->IsDungeonBoss() || creature->IsTotem())
+            return SPELL_FAILED_BAD_TARGETS;
+        if (creature->GetCreatureTemplate()->flags_extra & CREATURE_FLAG_EXTRA_IMMUNITY_KNOCKBACK)
+            return SPELL_FAILED_IMMUNE;
+    }
+    if (!warrior->IsFriendlyTo(target) && !warrior->IsValidAttackTarget(target))
+        return SPELL_FAILED_BAD_TARGETS;
+    return SPELL_CAST_OK;
+}
+
+static Unit* ManhandleGetHeld(Unit* warrior)
+{
+    if (!warrior->HasAura(SPELL_WARRIOR_MANHANDLE_HOLD))
+        return nullptr;
+    Vehicle* kit = warrior->GetVehicleKit();
+    return kit ? kit->GetPassenger(0) : nullptr;
+}
+
+// 81518 - Manhandle
+class spell_warr_manhandle : public SpellScript
+{
+    PrepareSpellScript(spell_warr_manhandle);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARRIOR_MANHANDLE_HOLD, SPELL_WARRIOR_MANHANDLE_HELD });
+    }
+
+    SpellCastResult CheckCast()
+    {
+        return ManhandleCheckTarget(GetCaster(), GetExplTargetUnit());
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* warrior = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!target || ManhandleCheckTarget(warrior, target) != SPELL_CAST_OK)
+            return;
+
+        if (!warrior->IsFriendlyTo(target))
+            warrior->EngageWithTarget(target);
+
+        warrior->CastSpell(warrior, SPELL_WARRIOR_MANHANDLE_HOLD, true);
+        if (!warrior->GetVehicleKit())
+        {
+            warrior->RemoveAurasDueToSpell(SPELL_WARRIOR_MANHANDLE_HOLD);
+            return;
+        }
+
+        target->InterruptNonMeleeSpells(true);
+        warrior->AddAura(SPELL_WARRIOR_MANHANDLE_HELD, target);
+        // Seat 0, forced: fully triggered, so a stunned, casting or hostile
+        // unit still boards (Unit::EnterVehicle's cast would refuse those).
+        CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+        args.AddSpellBP0(1);
+        target->CastSpell(warrior, VEHICLE_SPELL_RIDE_HARDCODED, args);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_warr_manhandle::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_warr_manhandle::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 81520 - Manhandle (the hold). Checked every 250 ms: losing control of the
+// warrior (stun, fear, confuse, charm, possess), mounting, or the seat
+// emptying ends it, and ending it sets the unit down where the warrior stands.
+class spell_warr_manhandle_hold : public AuraScript
+{
+    PrepareAuraScript(spell_warr_manhandle_hold);
+
+    void CalcPeriodic(AuraEffect const* /*aurEff*/, bool& isPeriodic, int32& amplitude)
+    {
+        isPeriodic = true;
+        amplitude = 250;
+    }
+
+    void HandleTick(AuraEffect const* aurEff)
+    {
+        Unit* warrior = GetTarget();
+        bool drop = warrior->HasUnitState(UNIT_STATE_CONTROLLED | UNIT_STATE_POSSESSED) || warrior->IsCharmed()
+            || warrior->IsMounted() || !warrior->GetVehicleKit();
+        // The seat is boarded on the next update (VehicleJoinEvent); a seat
+        // still empty after two ticks never got its unit, or lost it.
+        if (!drop && aurEff->GetTickNumber() >= 2 && !ManhandleGetHeld(warrior))
+            drop = true;
+        if (drop)
+            Remove();
+    }
+
+    // Before the vehicle kit goes (and ejects the unit at the warrior's feet):
+    // a unit still seated was not thrown, so it can act again.
+    void HandleRemoveKit(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* warrior = GetTarget();
+        if (Vehicle* kit = warrior->GetVehicleKit())
+            if (Unit* held = kit->GetPassenger(0))
+                held->RemoveAurasDueToSpell(SPELL_WARRIOR_MANHANDLE_HELD, warrior->GetGUID());
+    }
+
+    void Register() override
+    {
+        DoEffectCalcPeriodic += AuraEffectCalcPeriodicFn(spell_warr_manhandle_hold::CalcPeriodic, EFFECT_2, SPELL_AURA_MOD_DECREASE_SPEED);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_warr_manhandle_hold::HandleTick, EFFECT_2, SPELL_AURA_MOD_DECREASE_SPEED);
+        OnEffectRemove += AuraEffectRemoveFn(spell_warr_manhandle_hold::HandleRemoveKit, EFFECT_0, SPELL_AURA_SET_VEHICLE_ID, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// Enemies of the warrior where the thrown unit lands (not the thrown unit).
+struct ManhandleSplashCheck
+{
+    ManhandleSplashCheck(Unit* warrior, Unit* thrown, Position const& landing) : _warrior(warrior), _thrown(thrown), _landing(landing) { }
+
+    bool operator()(Unit* unit) const
+    {
+        return unit != _thrown && unit->IsAlive() && unit->GetExactDist(_landing) <= MANHANDLE_SPLASH_RADIUS
+            && _warrior->IsValidAttackTarget(unit)
+            && unit->IsWithinLOS(_landing.GetPositionX(), _landing.GetPositionY(), _landing.GetPositionZ() + 1.0f);
+    }
+
+    Unit* _warrior;
+    Unit* _thrown;
+    Position _landing;
+};
+
+// When the thrown unit lands: it can act again, and the damage goes out.
+class ManhandleLandingEvent : public BasicEvent
+{
+public:
+    ManhandleLandingEvent(Unit* warrior, ObjectGuid thrown, Position const& landing) : _warrior(warrior), _thrown(thrown), _landing(landing) { }
+
+    bool Execute(uint64 /*time*/, uint32 /*diff*/) override
+    {
+        Unit* thrown = ObjectAccessor::GetUnit(*_warrior, _thrown);
+        if (thrown)
+            thrown->RemoveAurasDueToSpell(SPELL_WARRIOR_MANHANDLE_HELD, _warrior->GetGUID());
+        if (!_warrior->IsAlive() || !_warrior->IsInWorld())
+            return true;
+
+        if (thrown && thrown->IsAlive() && _warrior->IsValidAttackTarget(thrown))
+            _warrior->CastSpell(thrown, SPELL_WARRIOR_MANHANDLE_LANDING, true);
+
+        std::list<Unit*> under;
+        ManhandleSplashCheck check(_warrior, thrown, _landing);
+        Trinity::UnitListSearcher<ManhandleSplashCheck> searcher(_warrior, under, check);
+        Cell::VisitAllObjects(_warrior, searcher, _warrior->GetExactDist(_landing) + MANHANDLE_SPLASH_RADIUS + 5.0f);
+        for (Unit* unit : under)
+            _warrior->CastSpell(unit, SPELL_WARRIOR_MANHANDLE_SPLASH, true);
+        return true;
+    }
+
+private:
+    Unit* _warrior;
+    ObjectGuid _thrown;
+    Position _landing;
+};
+
+// 81519 - Hurl
+class spell_warr_manhandle_hurl : public SpellScript
+{
+    PrepareSpellScript(spell_warr_manhandle_hurl);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARRIOR_MANHANDLE_HOLD, SPELL_WARRIOR_MANHANDLE_LANDING, SPELL_WARRIOR_MANHANDLE_SPLASH });
+    }
+
+    SpellCastResult CheckCast()
+    {
+        return ManhandleGetHeld(GetCaster()) ? SPELL_CAST_OK : SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* warrior = GetCaster();
+        Unit* held = ManhandleGetHeld(warrior);
+        WorldLocation const* dest = GetHitDest();
+        if (!held || !dest)
+            return;
+
+        Position landing = dest->GetPosition();
+        warrior->UpdateAllowedPositionZ(landing.m_positionX, landing.m_positionY, landing.m_positionZ);
+
+        // Off the seat first, so the hold's removal (which sets a still-seated
+        // unit down and frees it) finds the seat empty; the unit stays stunned
+        // in the air until it lands. The jump replaces the exit spline (same
+        // priority).
+        held->ExitVehicle();
+        warrior->RemoveAurasDueToSpell(SPELL_WARRIOR_MANHANDLE_HOLD);
+        float const flight = held->GetExactDist(landing) / MANHANDLE_THROW_SPEED_XY;
+        held->GetMotionMaster()->MoveJump(landing, MANHANDLE_THROW_SPEED_XY, MANHANDLE_THROW_SPEED_Z);
+        warrior->m_Events.AddEvent(new ManhandleLandingEvent(warrior, held->GetGUID(), landing),
+            warrior->m_Events.CalculateTime(Milliseconds(uint32(flight * IN_MILLISECONDS) + 100)));
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_warr_manhandle_hurl::CheckCast);
+        OnEffectHit += SpellEffectFn(spell_warr_manhandle_hurl::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 void AddSC_warrior_spell_scripts()
 {
     new spell_polearm_staff_outer_aura_loader();
@@ -1291,4 +1544,7 @@ void AddSC_warrior_spell_scripts()
     RegisterSpellScript(spell_warr_leap);
     RegisterSpellScript(spell_warr_disarm_wrapper);
     RegisterSpellScript(spell_warr_stance_switch_trigger);
+    RegisterSpellScript(spell_warr_manhandle);
+    RegisterSpellScript(spell_warr_manhandle_hold);
+    RegisterSpellScript(spell_warr_manhandle_hurl);
 }
