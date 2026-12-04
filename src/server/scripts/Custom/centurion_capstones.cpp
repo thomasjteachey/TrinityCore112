@@ -224,6 +224,8 @@ class spell_dru_burrow : public AuraScript
         Unit* target = GetTarget();
         if (_changedSelectability)
             target->RemoveUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
+        if (_hidBody)
+            target->RemoveUnitFlag2(UNIT_FLAG2_HIDE_BODY);
         if (_hidden)
             target->SetVisible(true);
         if (!target->IsInWorld())
@@ -248,21 +250,31 @@ class spell_dru_burrow : public AuraScript
 
     void HideUnderground(AuraEffect const* effect)
     {
-        if (effect->GetTickNumber() != 1 || !GetTarget()->IsVisible())
+        if (effect->GetTickNumber() != 1)
             return;
-        _hidden = true;
-        GetTarget()->SetVisible(false);
+
+        Unit* target = GetTarget();
+        // Server visibility hides the druid from observers. The caster's
+        // client keeps its own unit, so hide the bear model there too.
+        _hidBody = !target->HasUnitFlag2(UNIT_FLAG2_HIDE_BODY);
+        if (_hidBody)
+            target->SetUnitFlag2(UNIT_FLAG2_HIDE_BODY);
+
+        _hidden = target->IsVisible();
+        if (_hidden)
+            target->SetVisible(false);
     }
 
     void Register() override
     {
-        DoEffectCalcPeriodic += AuraEffectCalcPeriodicFn(spell_dru_burrow::CalcSubmergeDelay, EFFECT_0, SPELL_AURA_MOD_DECREASE_SPEED);
-        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_burrow::HideUnderground, EFFECT_0, SPELL_AURA_MOD_DECREASE_SPEED);
+        DoEffectCalcPeriodic += AuraEffectCalcPeriodicFn(spell_dru_burrow::CalcSubmergeDelay, EFFECT_2, SPELL_AURA_MOD_UNATTACKABLE);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_burrow::HideUnderground, EFFECT_2, SPELL_AURA_MOD_UNATTACKABLE);
         AfterEffectApply += AuraEffectApplyFn(spell_dru_burrow::Submerge, EFFECT_2, SPELL_AURA_MOD_UNATTACKABLE, AURA_EFFECT_HANDLE_REAL);
         AfterEffectRemove += AuraEffectRemoveFn(spell_dru_burrow::Emerge, EFFECT_2, SPELL_AURA_MOD_UNATTACKABLE, AURA_EFFECT_HANDLE_REAL);
     }
 
     bool _changedSelectability = false;
+    bool _hidBody = false;
     bool _hidden = false;
 };
 
