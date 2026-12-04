@@ -1522,7 +1522,7 @@ void Player::RecordHealthHistory()
 
     uint32 const now = GameTime::GetGameTimeMS();
     std::size_t const last = (_healthHistoryNext + _healthHistory.size() - 1) % _healthHistory.size();
-    if (_healthHistorySize && GetMSTimeDiff(_healthHistory[last].time, now) < HEALTH_HISTORY_INTERVAL_MS)
+    if (_healthHistorySize && getMSTimeDiff(_healthHistory[last].time, now) < HEALTH_HISTORY_INTERVAL_MS)
         return;
 
     _healthHistory[_healthHistoryNext] = { now, GetHealth() };
@@ -1536,7 +1536,7 @@ uint32 Player::GetHealthFiveSecondsAgo() const
     for (std::size_t i = 0; i < _healthHistorySize; ++i)
     {
         HealthSample const& sample = _healthHistory[(_healthHistoryNext + _healthHistory.size() - 1 - i) % _healthHistory.size()];
-        if (GetMSTimeDiff(sample.time, now) >= HEALTH_HISTORY_LOOKBACK_MS)
+        if (getMSTimeDiff(sample.time, now) >= HEALTH_HISTORY_LOOKBACK_MS)
             return sample.health;
     }
     return 0;
