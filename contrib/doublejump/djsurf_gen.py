@@ -144,12 +144,15 @@ def main():
                                                          'djsurf_overrides.json'))
     ap.add_argument('--png', action='store_true')
     ap.add_argument('--report', action='store_true', help='list double-jump-reachable prohibited / shortcut spots')
+    ap.add_argument('--seeds', help='extra seeds from djsurf_seeds.py ({map: [[x, y, z], ...]})')
     a = ap.parse_args()
 
     cfg = {}
     if os.path.exists(a.overrides):
         cfg = json.load(open(a.overrides)).get(str(a.map), {})
-    seeds = cfg.get('seeds', [])
+    seeds = list(cfg.get('seeds', []))
+    if a.seeds:
+        seeds += json.load(open(a.seeds)).get(str(a.map), [])
 
     tiles = sorted(glob.glob(os.path.join(a.mmaps, f'{a.map:03d}????.mmtile')))
     if not tiles:

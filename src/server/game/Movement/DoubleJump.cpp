@@ -113,7 +113,7 @@ namespace
 
     bool Refuse(Player* player, State& st, MovementInfo const& mi, char const* why)
     {
-        TC_LOG_INFO("entities.player", "DoubleJump: refused ({}) for {} ({}) on map {} at {:.2f} {:.2f} {:.2f}",
+        TC_LOG_ERROR("entities.player", "DoubleJump: refused ({}) for {} ({}) on map {} at {:.2f} {:.2f} {:.2f}",
             why, player->GetName(), player->GetGUID().ToString(), player->GetMapId(),
             mi.pos.GetPositionX(), mi.pos.GetPositionY(), mi.pos.GetPositionZ());
         Position dest = st.hasGround ? st.ground : player->GetPosition();
