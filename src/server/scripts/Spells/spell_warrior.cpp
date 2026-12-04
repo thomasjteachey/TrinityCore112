@@ -382,6 +382,28 @@ class spell_warr_bloodthirst : public SpellScript
     }
 };
 
+// 81513 - Dauntless Spin (Fury alternate capstone, one-hand build): $s1% of attack power to each
+// enemy struck, so weapon size doesn't matter (a % weapon damage spin favoured two-handers).
+// Same attack power math as Bloodthirst above.
+class spell_warr_dauntless_spin : public SpellScript
+{
+    PrepareSpellScript(spell_warr_dauntless_spin);
+
+    void HandleDamage(SpellEffIndex /*effIndex*/)
+    {
+        uint32 APbonus = GetCaster()->GetTotalAttackPowerValue(BASE_ATTACK);
+        if (Unit* victim = GetHitUnit())
+            APbonus += victim->GetTotalAuraModifier(SPELL_AURA_MELEE_ATTACK_POWER_ATTACKER_BONUS);
+
+        SetEffectValue(CalculatePct(APbonus, GetEffectValue()));
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget += SpellEffectFn(spell_warr_dauntless_spin::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
 //29131 - bloodrage
 class spell_warr_bloodrage : public AuraScript
 {
@@ -1583,6 +1605,7 @@ void AddSC_warrior_spell_scripts()
     new spell_warr_polearm_staff_inner_aura_player();
 
     RegisterSpellScript(spell_warr_bloodthirst);
+    RegisterSpellScript(spell_warr_dauntless_spin);
     RegisterSpellScript(spell_warr_bloodthirst_heal);
     RegisterSpellScript(spell_warr_charge);
     RegisterSpellScript(spell_warr_concussion_blow);
