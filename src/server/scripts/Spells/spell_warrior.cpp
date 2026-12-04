@@ -1473,7 +1473,29 @@ class spell_warr_manhandle_hurl : public SpellScript
 
     SpellCastResult CheckCast()
     {
-        return ManhandleGetHeld(GetCaster()) ? SPELL_CAST_OK : SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        Unit* warrior = GetCaster();
+        if (!ManhandleGetHeld(warrior))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        // The landing must be ground the warrior could walk to - Heroic
+        // Leap's own check (spell_warr_leap), without its combat rule (owner,
+        // 2026-12-04: "ensure you cannot throw onto invalid terrain").
+        WorldLocation const* dest = GetExplTargetDest();
+        if (!dest)
+            return SPELL_FAILED_BAD_TARGETS;
+        if (dest->GetPositionZ() - warrior->GetPositionZ() > 20.0f)
+            return SPELL_FAILED_NOPATH;
+
+        PathGenerator path(warrior);
+        if (!path.CalculatePath(dest->GetPositionX(), dest->GetPositionY(), dest->GetPositionZ()))
+            return SPELL_FAILED_NOPATH;
+
+        PathType const pathType = path.GetPathType();
+        if ((pathType & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE)) ||
+            (path.HasNavigationData() && (pathType & (PATHFIND_NOT_USING_PATH | PATHFIND_SHORTCUT))))
+            return SPELL_FAILED_NOPATH;
+
+        return SPELL_CAST_OK;
     }
 
     void HandleDummy(SpellEffIndex /*effIndex*/)
