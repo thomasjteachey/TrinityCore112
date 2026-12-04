@@ -1280,9 +1280,9 @@ enum ManhandleSpells
     SPELL_WARRIOR_MANHANDLE         = 81518,    // talent: grab (dummy, any unit, melee range)
     SPELL_WARRIOR_MANHANDLE_HURL    = 81519,    // the override bar's throw (dummy, ground reticle, 15 yd)
     SPELL_WARRIOR_MANHANDLE_HOLD    = 81520,    // warrior, 3 sec: vehicle kit + override bar + 75% slow
-    SPELL_WARRIOR_MANHANDLE_HELD    = 81521,    // carried unit: stun without a mechanic, 5 sec, removed by hand
-    SPELL_WARRIOR_MANHANDLE_LANDING = 81522,    // a thrown enemy's landing damage
-    SPELL_WARRIOR_MANHANDLE_SPLASH  = 81523     // enemies where it lands
+    SPELL_WARRIOR_MANHANDLE_HELD    = 81530,    // carried unit: stun without a mechanic, 5 sec, removed by hand
+    SPELL_WARRIOR_MANHANDLE_LANDING = 81531,    // a thrown enemy's landing damage
+    SPELL_WARRIOR_MANHANDLE_SPLASH  = 81532     // enemies where it lands
 };
 
 float constexpr MANHANDLE_SPLASH_RADIUS = 5.0f;
