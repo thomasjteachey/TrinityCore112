@@ -382,23 +382,46 @@ class spell_warr_bloodthirst : public SpellScript
     }
 };
 
+// "X% of both weapons combined": the spell's WEAPON_PERCENT_DAMAGE effect deals X% of a main hand
+// hit; this adds X% of an off-hand hit (dual-wield penalty included) when a player has one
+// equipped. Called from OnHit, so crit, armor and damage taken mods still apply to the total.
+static void AddOffhandWeaponPercent(SpellScript* script, SpellEffIndex effIndex)
+{
+    Player* caster = script->GetCaster()->ToPlayer();
+    if (!caster || !caster->haveOffhandWeapon())
+        return;
+
+    int32 pct = script->GetSpellInfo()->GetEffect(effIndex).CalcValue(caster);
+    uint32 offhand = caster->CalculateDamage(OFF_ATTACK, false, true);
+    script->SetHitDamage(script->GetHitDamage() + int32(CalculatePct(offhand, pct)));
+}
+
+// 52174 - Heroic Leap landing damage (triggered by 81271): 50% of both weapons combined.
+// EFFECT_2 is 50% main hand weapon damage.
+class spell_warr_heroic_leap_damage : public SpellScript
+{
+    PrepareSpellScript(spell_warr_heroic_leap_damage);
+
+    void AddOffhand()
+    {
+        AddOffhandWeaponPercent(this, EFFECT_2);
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_warr_heroic_leap_damage::AddOffhand);
+    }
+};
+
 // 81513 - Dauntless Spin (Fury alternate capstone, one-hand build; needs a one-handed weapon in data):
-// 50% of both weapons combined. EFFECT_0 is 50% main hand weapon damage; this adds 50% of an
-// off-hand hit when one is equipped, before crit, armor and damage taken mods are applied.
+// 95% of both weapons combined (EFFECT_0 is the main hand part).
 class spell_warr_dauntless_spin : public SpellScript
 {
     PrepareSpellScript(spell_warr_dauntless_spin);
 
     void AddOffhand()
     {
-        Unit* caster = GetCaster();
-        if (!caster->haveOffhandWeapon())
-            return;
-
-        SpellEffectInfo const& effect = GetSpellInfo()->GetEffect(EFFECT_0);
-        int32 pct = effect.CalcValue(caster);
-        uint32 offhand = caster->CalculateDamage(OFF_ATTACK, false, true);
-        SetHitDamage(GetHitDamage() + int32(CalculatePct(offhand, pct)));
+        AddOffhandWeaponPercent(this, EFFECT_0);
     }
 
     // The 8 yd dash's charge movement plays the run animation over Whirlwind's spin (cast kit 369,
@@ -1621,6 +1644,7 @@ void AddSC_warrior_spell_scripts()
 
     RegisterSpellScript(spell_warr_bloodthirst);
     RegisterSpellScript(spell_warr_dauntless_spin);
+    RegisterSpellScript(spell_warr_heroic_leap_damage);
     RegisterSpellScript(spell_warr_bloodthirst_heal);
     RegisterSpellScript(spell_warr_charge);
     RegisterSpellScript(spell_warr_concussion_blow);
