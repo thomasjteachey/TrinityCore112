@@ -1021,6 +1021,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
             AppearanceCheck appearanceCheck = AppearanceCheck::NewCharacter);
 
         void Update(uint32 time) override;
+        uint32 GetHealthFiveSecondsAgo() const;
         void NotifyDirectSpellCast(uint32 spellId);
         void NotifyFeignDeathApplied();
         void NotifyFeignDeathInterrupted(uint32 interruptFlag);
@@ -2993,6 +2994,20 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         TimeTracker m_groupUpdateTimer;
 
     private:
+        void RecordHealthHistory();
+        static constexpr uint32 HEALTH_HISTORY_INTERVAL_MS = 100;
+        static constexpr uint32 HEALTH_HISTORY_LOOKBACK_MS = 5000;
+
+        struct HealthSample
+        {
+            uint32 time;
+            uint32 health;
+        };
+
+        std::array<HealthSample, HEALTH_HISTORY_LOOKBACK_MS / HEALTH_HISTORY_INTERVAL_MS + 2> _healthHistory{};
+        std::size_t _healthHistoryNext = 0;
+        std::size_t _healthHistorySize = 0;
+
         void ApplyActiveStarfireSnare();
         void ApplyActiveStarfireSnare(UnitMoveType moveType);
         void UpdateCombatDiagnostic(uint32 diff);

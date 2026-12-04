@@ -25,6 +25,7 @@
 #include "Creature.h"
 #include "Player.h"
 #include "Random.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -1722,6 +1723,9 @@ enum MageSnowball
     SNOWBALL_CRASH_VISUAL_KIT         = 160,     // Frost Nova's burst
     SNOWBALL_ROLL_POINT               = 81600,
     SNOWBALL_CARRY_POINT              = 81602,
+    SPELL_SHAMAN_TIDAL_WAVE           = 81803,
+    SPELL_TIDAL_WAVE_HEAL             = 81805,
+    SPELL_TIDAL_WAVE_PUSH             = 81808,
 };
 
 struct npc_mage_snowball : public ScriptedAI
@@ -1734,6 +1738,8 @@ struct npc_mage_snowball : public ScriptedAI
     static constexpr float SCALE_MAX = 2.5f;
     static constexpr float MODEL_RADIUS = 1.85f;      // display 22728 (Missile_Snowball x5) at object scale 1
     static constexpr uint32 MAX_ROLL_MS = 3500;       // under 81602's 4 sec cap, so the crash always comes first
+    static constexpr uint32 NPC_TIDAL_WAVE = 922202;
+    static constexpr float WAVE_RADIUS = 3.0f;
 
     npc_mage_snowball(Creature* creature) : ScriptedAI(creature) { }
 
@@ -1750,7 +1756,9 @@ struct npc_mage_snowball : public ScriptedAI
         me->SetReactState(REACT_PASSIVE);
         me->SetFaction(owner->GetFaction());
         me->SetLevel(owner->GetLevel());
-        me->SetObjectScale(SCALE_START);
+        _tidalWave = me->GetEntry() == NPC_TIDAL_WAVE;
+        if (!_tidalWave)
+            me->SetObjectScale(SCALE_START);
         _scale = SCALE_START;
         _start = me->GetPosition();
         _facing = owner->GetOrientation();
@@ -1771,6 +1779,7 @@ struct npc_mage_snowball : public ScriptedAI
             _pending = false;
             me->SetOrientation(_facing);
             _dest = me->GetFirstCollisionPosition(ROLL_DISTANCE, 0.0f);
+            _lastWavePosition = _start;
             _rolling = true;
             Launch();
             return;
@@ -1780,7 +1789,13 @@ struct npc_mage_snowball : public ScriptedAI
             return;
 
         _rollTime += diff;
-        if (_rollTime >= MAX_ROLL_MS || me->GetExactDist2d(_dest) < 0.5f || (_rollTime > 300 && me->movespline->Finalized()))
+        bool const finished = _rollTime >= MAX_ROLL_MS || me->GetExactDist2d(_dest) < 0.5f || (_rollTime > 300 && me->movespline->Finalized());
+        if (_tidalWave)
+        {
+            UpdateWave(diff, finished);
+            return;
+        }
+        if (finished)
         {
             Crash();
             return;
@@ -1815,6 +1830,75 @@ struct npc_mage_snowball : public ScriptedAI
     }
 
 private:
+    void UpdateWave(uint32 diff, bool finished)
+    {
+        if (!finished && _tick > diff)
+        {
+            _tick -= diff;
+            return;
+        }
+        _tick = 100;
+
+        Unit* owner = ObjectAccessor::GetUnit(*me, _ownerGuid);
+        if (!owner || !owner->IsAlive() || !me->IsInMap(owner) || !me->InSamePhase(owner))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        // Sweep the whole segment travelled since the last scan, including
+        // the last step before the spline ends.
+        Position const current = me->GetPosition();
+        float const dx = current.GetPositionX() - _lastWavePosition.GetPositionX();
+        float const dy = current.GetPositionY() - _lastWavePosition.GetPositionY();
+        float const lengthSquared = dx * dx + dy * dy;
+        float const searchRadius = WAVE_RADIUS + me->GetExactDist(_lastWavePosition);
+        std::list<Unit*> nearby;
+        auto check = [this, searchRadius](Unit* unit)
+        {
+            return unit != me && unit->IsAlive() && me->GetExactDist(unit) <= searchRadius;
+        };
+        Trinity::UnitListSearcher<decltype(check)> searcher(me, nearby, check);
+        Cell::VisitAllObjects(me, searcher, searchRadius);
+        for (Unit* target : nearby)
+        {
+            if (_waveHits.count(target->GetGUID()))
+                continue;
+            float const x = target->GetPositionX() - _lastWavePosition.GetPositionX();
+            float const y = target->GetPositionY() - _lastWavePosition.GetPositionY();
+            float const along = lengthSquared > 0.0f ? std::clamp((x * dx + y * dy) / lengthSquared, 0.0f, 1.0f) : 0.0f;
+            Position const wavePoint(_lastWavePosition.GetPositionX() + dx * along,
+                _lastWavePosition.GetPositionY() + dy * along,
+                _lastWavePosition.GetPositionZ() + (current.GetPositionZ() - _lastWavePosition.GetPositionZ()) * along);
+            if (target->GetExactDist(wavePoint) > WAVE_RADIUS || !target->IsWithinLOS(wavePoint.GetPositionX(), wavePoint.GetPositionY(), wavePoint.GetPositionZ()))
+                continue;
+
+            if (owner->IsValidAssistTarget(target))
+            {
+                _waveHits.insert(target->GetGUID());
+                owner->CastSpell(target, SPELL_TIDAL_WAVE_HEAL, true);
+            }
+            else if (owner->IsValidAttackTarget(target) && !target->GetVehicle() && !target->GetVehicleKit() && !target->IsInFlight() && !target->IsFlying())
+            {
+                _waveHits.insert(target->GetGUID());
+                // Place the knockback source across the wave from the
+                // target so the usual knockback sends it sideways.
+                float const sideX = -std::sin(_facing);
+                float const sideY = std::cos(_facing);
+                float const side = x * sideX + y * sideY >= 0.0f ? 1.0f : -1.0f;
+                Position const origin(target->GetPositionX() - side * sideX, target->GetPositionY() - side * sideY, target->GetPositionZ());
+                SpellCastTargets targets;
+                targets.SetUnitTarget(target);
+                targets.SetDst(origin);
+                owner->CastSpell(std::move(targets), SPELL_TIDAL_WAVE_PUSH, true);
+            }
+        }
+
+        _lastWavePosition = current;
+        if (finished)
+            me->DespawnOrUnsummon();
+    }
+
     float Radius() const { return MODEL_RADIUS * _scale; }
 
     // straight ground-following line from here to `to`, sampled every 2 yd, raised by `lift`
@@ -1838,7 +1922,7 @@ private:
 
     void Launch()
     {
-        Movement::PointsArray pts = GroundLine(me, _dest, Radius() * 0.8f);
+        Movement::PointsArray pts = GroundLine(me, _dest, _tidalWave ? 0.0f : Radius() * 0.8f);
         me->GetMotionMaster()->LaunchMoveSpline([pts](Movement::MoveSplineInit& init)
         {
             init.MovebyPath(pts);
@@ -1928,12 +2012,15 @@ private:
     Position _start;
     Position _dest;
     GuidSet _carried;
+    Position _lastWavePosition;
+    GuidSet _waveHits;
     float _scale = SCALE_START;
     float _facing = 0.0f;
     uint32 _rollTime = 0;
     uint32 _tick = 0;
     bool _pending = false;
     bool _rolling = false;
+    bool _tidalWave = false;
 };
 
 // 81600 Snowball: cast at a ground reticle; the ball starts at the mage and rolls toward it
@@ -1953,7 +2040,8 @@ class spell_mage_snowball : public SpellScript
         Position pos = caster->GetPosition();
         if (caster->GetExactDist2d(dest) > 0.5f)
             pos.SetOrientation(caster->GetAbsoluteAngle(dest));
-        if (TempSummon* ball = caster->SummonCreature(NPC_MAGE_SNOWBALL, pos, TEMPSUMMON_TIMED_DESPAWN, 6s, 0, GetSpellInfo()->Id))
+        uint32 const entry = GetSpellInfo()->Id == SPELL_SHAMAN_TIDAL_WAVE ? npc_mage_snowball::NPC_TIDAL_WAVE : NPC_MAGE_SNOWBALL;
+        if (TempSummon* ball = caster->SummonCreature(entry, pos, TEMPSUMMON_TIMED_DESPAWN, 6s, 0, GetSpellInfo()->Id))
             if (ball->IsAIEnabled())
                 ball->AI()->SetData(SNOWBALL_ROLL_POINT, 1);
     }

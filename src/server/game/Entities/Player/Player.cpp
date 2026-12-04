@@ -1515,10 +1515,39 @@ void Player::SetDrunkValue(uint8 newDrunkValue, uint32 itemId /*= 0*/)
     SendMessageToSet(data.Write(), true);
 }
 
+void Player::RecordHealthHistory()
+{
+    if (!IsAlive())
+        return;
+
+    uint32 const now = GameTime::GetGameTimeMS();
+    std::size_t const last = (_healthHistoryNext + _healthHistory.size() - 1) % _healthHistory.size();
+    if (_healthHistorySize && GetMSTimeDiff(_healthHistory[last].time, now) < HEALTH_HISTORY_INTERVAL_MS)
+        return;
+
+    _healthHistory[_healthHistoryNext] = { now, GetHealth() };
+    _healthHistoryNext = (_healthHistoryNext + 1) % _healthHistory.size();
+    _healthHistorySize = std::min(_healthHistorySize + 1, _healthHistory.size());
+}
+
+uint32 Player::GetHealthFiveSecondsAgo() const
+{
+    uint32 const now = GameTime::GetGameTimeMS();
+    for (std::size_t i = 0; i < _healthHistorySize; ++i)
+    {
+        HealthSample const& sample = _healthHistory[(_healthHistoryNext + _healthHistory.size() - 1 - i) % _healthHistory.size()];
+        if (GetMSTimeDiff(sample.time, now) >= HEALTH_HISTORY_LOOKBACK_MS)
+            return sample.health;
+    }
+    return 0;
+}
+
 void Player::Update(uint32 p_time)
 {
     if (!IsInWorld())
         return;
+
+    RecordHealthHistory();
 
     // undelivered mail
     if (m_nextMailDelivereTime && m_nextMailDelivereTime <= GameTime::GetGameTime())
@@ -1955,6 +1984,8 @@ void Player::setDeathState(DeathState s)
             TC_LOG_ERROR("entities.player", "Player::setDeathState: Attempt to kill a dead player '{}' ({})", GetName(), GetGUID().ToString());
             return;
         }
+
+        _healthHistorySize = 0;
 
         // drunken state is cleared on death
         SetDrunkValue(0);
@@ -2653,6 +2684,7 @@ void Player::AddToWorld()
 
 void Player::RemoveFromWorld()
 {
+    _healthHistorySize = 0;
     // T2 Momentum tracker: logout and far teleport both come through here.
     // Bookkeeping only, no aura work.
     T2UnitHooks::OnPlayerRemovedFromWorld(this);
