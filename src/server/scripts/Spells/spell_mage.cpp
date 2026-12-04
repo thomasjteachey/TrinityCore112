@@ -1958,10 +1958,39 @@ class spell_mage_snowball : public SpellScript
                 ball->AI()->SetData(SNOWBALL_ROLL_POINT, 1);
     }
 
+    // The 2 sec cast is locked to its direction, like Aimed Shot: CheckCast runs when the cast
+    // starts (Spell::prepare) and again when it completes (Spell::cast), so the first call turns
+    // the mage to the reticle and the second fails it if they turned away meanwhile. The ball
+    // always rolls at the reticle anyway; this keeps the mage's throw honest to everyone watching.
+    SpellCastResult CheckFacing()
+    {
+        Unit* caster = GetCaster();
+        WorldLocation const* dest = GetExplTargetDest();
+        if (!caster || !dest || caster->GetExactDist2d(dest) < 0.5f)
+            return SPELL_CAST_OK;
+
+        if (!_faced)
+        {
+            _faced = true;
+            float const angle = caster->GetAbsoluteAngle(dest);
+            caster->SetFacingTo(angle, true);
+            caster->SetOrientation(angle);   // at once, so an instant (Presence of Mind) cast passes too
+            return SPELL_CAST_OK;
+        }
+
+        if (!caster->HasInArc(FACING_ARC, dest))
+            return SPELL_FAILED_UNIT_NOT_INFRONT;
+        return SPELL_CAST_OK;
+    }
+
     void Register() override
     {
+        OnCheckCast += SpellCheckCastFn(spell_mage_snowball::CheckFacing);
         AfterCast += SpellCastFn(spell_mage_snowball::SummonBall);
     }
+
+    static constexpr float FACING_ARC = float(M_PI) / 2.0f;   // 45 degrees either side
+    bool _faced = false;
 };
 
 // 81602 Snowballed: hidden from everyone while inside the ball. Removal always brings the unit
