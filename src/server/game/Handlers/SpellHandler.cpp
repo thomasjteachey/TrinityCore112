@@ -23,6 +23,7 @@
 #include "Log.h"
 #include "Miscellaneous/TournamentMode.h"
 #include "DBCStores.h"
+#include "DoubleJump.h"
 #include "GameClient.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
@@ -348,6 +349,10 @@ void WorldSession::HandleGameObjectUseOpcode(WorldPacket& recvData)
 
     if (GameObject* obj = GetPlayer()->GetGameObjectIfCanInteractWith(guid))
     {
+        // Survival double jump: no flag/object use from the air over forbidden ground.
+        if (DoubleJump::InForbiddenAirspace(GetPlayer()))
+            return;
+
         // ignore for remote control state
         if (GetPlayer()->IsCharmed())
             if (!(GetPlayer()->IsOnVehicle(GetPlayer()->GetCharmed()) || GetPlayer()->IsMounted()) && !obj->GetGOInfo()->IsUsableMounted())

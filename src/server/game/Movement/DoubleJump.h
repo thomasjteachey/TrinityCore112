@@ -1,0 +1,50 @@
+/*
+ * DoubleJump - Survival hunter alternate capstone: server enforcement.
+ *
+ * The client (client-tweaks doublejump.cpp) predicts and performs the jump
+ * itself; nothing here moves the player in the normal case. The server only
+ * checks what the client reports and corrects a player who breaks a rule:
+ *   - one air jump per airborne phase, only with the talent, never while
+ *     mounted / swimming / flying / rooted / on a transport / in a vehicle,
+ *     never after a knockback or other forced launch until landing;
+ *   - the air jump's launch must be an ordinary jump (vertical speed) at no more
+ *     than the player's current run speed (horizontal);
+ *   - after an air jump: no higher than one jump apex above its launch point, no
+ *     farther sideways than that speed allows, and the landing must be legit
+ *     ground (DoubleJumpSurface.h, the same rule the client applies);
+ *   - after an air jump and until landing, no spell casts or object use while
+ *     over ground that is not legit.
+ * Maps without a <DataDir>/doublejump/<map>.djs file allow no air jump.
+ */
+
+#ifndef TRINITY_DOUBLE_JUMP_H
+#define TRINITY_DOUBLE_JUMP_H
+
+#include "Define.h"
+
+class Player;
+struct MovementInfo;
+
+namespace DoubleJump
+{
+    // Talent rank spell (passive, dummy) and the hidden marker aura it links to
+    // (spell_linked_spell type 2). Clients see only non-passive auras, so the
+    // client-tweaks DLL keys on the marker.
+    static constexpr uint32 SPELL_TALENT = 81540;
+    static constexpr uint32 SPELL_MARKER = 81541;
+
+    // Every player movement packet, before it is applied or relayed.
+    // false = refused (the player has been sent back; drop the packet).
+    TC_GAME_API bool OnMovement(Player* player, uint16 opcode, MovementInfo const& movementInfo);
+
+    // The server launched the player (knockback, JumpTo): no air jump until landing.
+    TC_GAME_API void OnForcedLaunch(Player* player);
+
+    // Teleport finished / map changed: forget the airborne phase.
+    TC_GAME_API void Reset(Player* player);
+
+    // Air-jumped and currently over ground that is not legit (casts, object use).
+    TC_GAME_API bool InForbiddenAirspace(Player const* player);
+}
+
+#endif

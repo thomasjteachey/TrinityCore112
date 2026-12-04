@@ -1,0 +1,11 @@
+{
+  "_doc": "Per map: seeds = [x,y,z] points known to be ordinarily reachable (graveyards, flag rooms, start areas). legit / forbid = [x1,y1,z1,x2,y2,z2] boxes that force navmesh samples inside them to legit or prohibited (misclassified terrain, existing exploits). Re-run djsurf_gen.py after editing.",
+  "489": {
+    "seeds": [
+      [1540.423, 1481.325, 351.83],
+      [916.023, 1434.405, 345.41]
+    ],
+    "legit": [],
+    "forbid": []
+  }
+}

@@ -34,6 +34,7 @@
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "DisableMgr.h"
+#include "DoubleJump.h"
 #include "DynamicObject.h"
 #include "G3DPosition.hpp"
 #include "GameObjectAI.h"
@@ -6006,6 +6007,13 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1 /*= nullptr*/, uint
         if (Player* playerCaster = m_caster->ToPlayer())
             if (RiftProgression::IsSpellLocked(playerCaster, m_spellInfo))
                 return SPELL_FAILED_SPELL_UNAVAILABLE;
+
+    // Survival double jump: nothing cast from the air over ground the double
+    // jump may not reach (a roof or wall top seen from above).
+    if (!IsTriggered())
+        if (Player* playerCaster = m_caster->ToPlayer())
+            if (DoubleJump::InForbiddenAirspace(playerCaster))
+                return SPELL_FAILED_NOT_HERE;
 
     // check death state
     if (m_caster->ToUnit() && !m_caster->ToUnit()->IsAlive() && !m_spellInfo->IsPassive() && !(m_spellInfo->HasAttribute(SPELL_ATTR0_CASTABLE_WHILE_DEAD) || (IsTriggered() && !m_triggeredByAuraSpell)))

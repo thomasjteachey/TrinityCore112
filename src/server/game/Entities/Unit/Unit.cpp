@@ -35,6 +35,7 @@
 #include "ConditionMgr.h"
 #include "Configuration/Config.h"
 #include "Containers.h"
+#include "DoubleJump.h"
 #include "CreatureAI.h"
 #include "CreatureAIImpl.h"
 #include "CreatureGroups.h"
@@ -14868,6 +14869,9 @@ void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
         float vcos, vsin;
         GetSinCos(x, y, vsin, vcos);
 
+        if (Player* player = ToPlayer())
+            DoubleJump::OnForcedLaunch(player);           // no air jump out of a knockback
+
         WorldPacket data(SMSG_MOVE_KNOCK_BACK, (8 + 4 + 4 + 4 + 4 + 4));
         data << GetPackGUID();
         data << uint32(0);                                      // counter
@@ -15121,6 +15125,8 @@ void Unit::JumpTo(float speedXY, float speedZ, bool forward, Optional<Position> 
     {
         float vcos = std::cos(angle+GetOrientation());
         float vsin = std::sin(angle+GetOrientation());
+
+        DoubleJump::OnForcedLaunch(ToPlayer());          // Disengage etc.: no air jump until landing
 
         WorldPacket data(SMSG_MOVE_KNOCK_BACK, (8+4+4+4+4+4));
         data << GetPackGUID();

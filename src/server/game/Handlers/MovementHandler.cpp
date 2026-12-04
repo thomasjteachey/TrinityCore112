@@ -31,6 +31,7 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "DoubleJump.h"
 #include "ScriptMgr.h"
 #include "T2UnitHooks.h"
 #include "Transport.h"
@@ -199,6 +200,7 @@ bool WorldSession::ResolvePendingTeleport(bool forceNearFallback /*= true*/)
             player->SetSemaphoreTeleportNear(false);
             player->UpdatePosition(dest, true);
             player->SetFallInformation(0, player->GetPositionZ());
+            DoubleJump::Reset(player);
 
             uint32 newZone = 0;
             uint32 newArea = 0;
@@ -442,6 +444,7 @@ void WorldSession::HandleMoveTeleportAck(WorldPacket& recvData)
 
     plMover->UpdatePosition(dest, true);
     plMover->SetFallInformation(0, GetPlayer()->GetPositionZ());
+    DoubleJump::Reset(plMover);
 
     uint32 newzone, newarea;
     plMover->GetZoneAndAreaId(newzone, newarea);
@@ -558,6 +561,12 @@ void WorldSession::HandleMovementOpcodes(WorldPacket& recvData)
         plrMover->GetTransport()->RemovePassenger(plrMover);
         movementInfo.transport.Reset();
     }
+
+    // Survival double jump: count air jumps, bound the air jump's trajectory and
+    // refuse landings on ground it may not reach (DoubleJump.cpp). A refused
+    // packet is dropped; the player has already been sent back.
+    if (plrMover && mover == _player && !DoubleJump::OnMovement(plrMover, opcode, movementInfo))
+        return;
 
     // fall damage generation (ignore in flight case that can be triggered also at lags in moment teleportation to another map).
     if (opcode == MSG_MOVE_FALL_LAND && plrMover && !plrMover->IsInFlight())
