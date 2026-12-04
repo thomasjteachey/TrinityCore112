@@ -22,10 +22,11 @@
  */
 
 #include "ScriptMgr.h"
+#include "CenturionGroundForce.h"
+#include "Config.h"
 #include "Creature.h"
 #include "Player.h"
 #include "Random.h"
-#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -1739,7 +1740,10 @@ struct npc_mage_snowball : public ScriptedAI
     static constexpr float MODEL_RADIUS = 1.85f;      // display 22728 (Missile_Snowball x5) at object scale 1
     static constexpr uint32 MAX_ROLL_MS = 3500;       // under 81602's 4 sec cap, so the crash always comes first
     static constexpr uint32 NPC_TIDAL_WAVE = 922202;
-    static constexpr float WAVE_RADIUS = 3.0f;
+    static constexpr float WAVE_DEFAULT_HALF_WIDTH = 8.0f;
+    static constexpr float WAVE_DEFAULT_SPEED = 6.0f;
+    static constexpr float WAVE_GROUND_CLEARANCE = 0.65f;
+    static constexpr float WAVE_MODEL_WIDTH = 14.51f;
 
     npc_mage_snowball(Creature* creature) : ScriptedAI(creature) { }
 
@@ -1757,7 +1761,15 @@ struct npc_mage_snowball : public ScriptedAI
         me->SetFaction(owner->GetFaction());
         me->SetLevel(owner->GetLevel());
         _tidalWave = me->GetEntry() == NPC_TIDAL_WAVE;
-        if (!_tidalWave)
+        if (_tidalWave)
+        {
+            float const width = sConfigMgr->GetFloatDefault("Centurion.TidalWave.Width", 2.0f * WAVE_DEFAULT_HALF_WIDTH, true);
+            float const speed = sConfigMgr->GetFloatDefault("Centurion.TidalWave.Speed", WAVE_DEFAULT_SPEED, true);
+            _waveHalfWidth = std::isfinite(width) ? std::clamp(width * 0.5f, 3.0f, 12.0f) : WAVE_DEFAULT_HALF_WIDTH;
+            _waveSpeed = std::isfinite(speed) ? std::clamp(speed, 3.0f, 12.0f) : WAVE_DEFAULT_SPEED;
+            me->SetObjectScale(2.0f * _waveHalfWidth / WAVE_MODEL_WIDTH);
+        }
+        else
             me->SetObjectScale(SCALE_START);
         _scale = SCALE_START;
         _start = me->GetPosition();
@@ -1789,7 +1801,8 @@ struct npc_mage_snowball : public ScriptedAI
             return;
 
         _rollTime += diff;
-        bool const finished = _rollTime >= MAX_ROLL_MS || me->GetExactDist2d(_dest) < 0.5f || (_rollTime > 300 && me->movespline->Finalized());
+        uint32 const timeout = _tidalWave ? uint32(ROLL_DISTANCE / _waveSpeed * 1000.0f) + 1000 : MAX_ROLL_MS;
+        bool const finished = _rollTime >= timeout || me->GetExactDist2d(_dest) < 0.5f || (_rollTime > 300 && me->movespline->Finalized());
         if (_tidalWave)
         {
             UpdateWave(diff, finished);
@@ -1852,7 +1865,13 @@ private:
         float const dx = current.GetPositionX() - _lastWavePosition.GetPositionX();
         float const dy = current.GetPositionY() - _lastWavePosition.GetPositionY();
         float const lengthSquared = dx * dx + dy * dy;
-        float const searchRadius = WAVE_RADIUS + me->GetExactDist(_lastWavePosition);
+        float const searchRadius = _waveHalfWidth + me->GetExactDist(_lastWavePosition) + 3.0f;
+        float const forwardX = std::cos(_facing);
+        float const forwardY = std::sin(_facing);
+        float const segmentLength = dx * forwardX + dy * forwardY;
+        float const pushPercent = std::clamp(sConfigMgr->GetFloatDefault("Centurion.TidalWave.PushRunSpeedPct", 60.0f, true), 0.0f, 100.0f);
+        uint32 const pushDuration = uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.TidalWave.PushDurationMs", 750, true), 0, 2000));
+        SpellInfo const* push = sSpellMgr->GetSpellInfo(SPELL_TIDAL_WAVE_PUSH);
         std::list<Unit*> nearby;
         auto check = [this, searchRadius](Unit* unit)
         {
@@ -1866,11 +1885,16 @@ private:
                 continue;
             float const x = target->GetPositionX() - _lastWavePosition.GetPositionX();
             float const y = target->GetPositionY() - _lastWavePosition.GetPositionY();
+            float const forward = x * forwardX + y * forwardY;
+            if (forward < -1.5f || forward > segmentLength + 1.5f || std::abs(x * forwardY - y * forwardX) > _waveHalfWidth)
+                continue;
+
             float const along = lengthSquared > 0.0f ? std::clamp((x * dx + y * dy) / lengthSquared, 0.0f, 1.0f) : 0.0f;
             Position const wavePoint(_lastWavePosition.GetPositionX() + dx * along,
                 _lastWavePosition.GetPositionY() + dy * along,
                 _lastWavePosition.GetPositionZ() + (current.GetPositionZ() - _lastWavePosition.GetPositionZ()) * along);
-            if (target->GetExactDist(wavePoint) > WAVE_RADIUS || !target->IsWithinLOS(wavePoint.GetPositionX(), wavePoint.GetPositionY(), wavePoint.GetPositionZ()))
+            if (std::abs(target->GetPositionZ() - wavePoint.GetPositionZ()) > 3.0f ||
+                !target->IsWithinLOS(wavePoint.GetPositionX(), wavePoint.GetPositionY(), wavePoint.GetPositionZ()))
                 continue;
 
             if (owner->IsValidAssistTarget(target))
@@ -1878,19 +1902,15 @@ private:
                 _waveHits.insert(target->GetGUID());
                 owner->CastSpell(target, SPELL_TIDAL_WAVE_HEAL, true);
             }
-            else if (owner->IsValidAttackTarget(target) && !target->GetVehicle() && !target->GetVehicleKit() && !target->IsInFlight() && !target->IsFlying())
+            else if (push && owner->IsValidAttackTarget(target, push) && !target->IsImmunedToSpell(push, owner) &&
+                !target->IsImmunedToSpellEffect(push, push->GetEffect(EFFECT_0), owner))
             {
+                if (Creature* creature = target->ToCreature())
+                    if (creature->isWorldBoss() || creature->IsDungeonBoss() || creature->IsTotem())
+                        continue;
+
                 _waveHits.insert(target->GetGUID());
-                // Place the knockback source across the wave from the
-                // target so the usual knockback sends it sideways.
-                float const sideX = -std::sin(_facing);
-                float const sideY = std::cos(_facing);
-                float const side = x * sideX + y * sideY >= 0.0f ? 1.0f : -1.0f;
-                Position const origin(target->GetPositionX() - side * sideX, target->GetPositionY() - side * sideY, target->GetPositionZ());
-                SpellCastTargets targets;
-                targets.SetUnitTarget(target);
-                targets.SetDst(origin);
-                owner->CastSpell(std::move(targets), SPELL_TIDAL_WAVE_PUSH, true);
+                CenturionGroundForce::PushAlong(*target, _facing, pushPercent, pushDuration);
             }
         }
 
@@ -1922,12 +1942,13 @@ private:
 
     void Launch()
     {
-        Movement::PointsArray pts = GroundLine(me, _dest, _tidalWave ? 0.0f : Radius() * 0.8f);
-        me->GetMotionMaster()->LaunchMoveSpline([pts](Movement::MoveSplineInit& init)
+        Movement::PointsArray pts = GroundLine(me, _dest, _tidalWave ? WAVE_GROUND_CLEARANCE : Radius() * 0.8f);
+        float const speed = _tidalWave ? _waveSpeed : ROLL_SPEED;
+        me->GetMotionMaster()->LaunchMoveSpline([pts, speed](Movement::MoveSplineInit& init)
         {
             init.MovebyPath(pts);
             init.SetFly();
-            init.SetVelocity(ROLL_SPEED);
+            init.SetVelocity(speed);
         }, SNOWBALL_ROLL_POINT, MOTION_PRIORITY_HIGHEST, EFFECT_MOTION_TYPE);
     }
 
@@ -2014,6 +2035,8 @@ private:
     GuidSet _carried;
     Position _lastWavePosition;
     GuidSet _waveHits;
+    float _waveHalfWidth = WAVE_DEFAULT_HALF_WIDTH;
+    float _waveSpeed = WAVE_DEFAULT_SPEED;
     float _scale = SCALE_START;
     float _facing = 0.0f;
     uint32 _rollTime = 0;
@@ -2041,7 +2064,8 @@ class spell_mage_snowball : public SpellScript
         if (caster->GetExactDist2d(dest) > 0.5f)
             pos.SetOrientation(caster->GetAbsoluteAngle(dest));
         uint32 const entry = GetSpellInfo()->Id == SPELL_SHAMAN_TIDAL_WAVE ? npc_mage_snowball::NPC_TIDAL_WAVE : NPC_MAGE_SNOWBALL;
-        if (TempSummon* ball = caster->SummonCreature(entry, pos, TEMPSUMMON_TIMED_DESPAWN, 6s, 0, GetSpellInfo()->Id))
+        Milliseconds const lifetime = entry == NPC_MAGE_SNOWBALL ? 6s : 12s;
+        if (TempSummon* ball = caster->SummonCreature(entry, pos, TEMPSUMMON_TIMED_DESPAWN, lifetime, 0, GetSpellInfo()->Id))
             if (ball->IsAIEnabled())
                 ball->AI()->SetData(SNOWBALL_ROLL_POINT, 1);
     }

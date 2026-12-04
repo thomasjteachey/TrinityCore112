@@ -5994,6 +5994,15 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1 /*= nullptr*/, uint
     bool trapSuccessDebugPending = sWorld->getBoolConfig(CONFIG_TRAP_DEBUG_WHISPER_ON_SUCCESS) && IsTrapGameObject(trapCaster);
     bool deferAutoDismountForRunMount = false;
 
+    // Burrow's action button is temporarily backed by the instant surfacing
+    // cast. Even spells that ignore silence are unavailable underground.
+    constexpr uint32 SPELL_DRUID_BURROW = 81804;
+    constexpr uint32 SPELL_DRUID_SURFACE = 81809;
+    if (!IsTriggered() && m_spellInfo->Id != SPELL_DRUID_SURFACE)
+        if (Player* playerCaster = m_caster->ToPlayer())
+            if (playerCaster->HasAura(SPELL_DRUID_BURROW))
+                return SPELL_FAILED_SILENCED;
+
     // The staging lobby uses battleground flag auras as team visuals. Reject
     // every spell category that would normally force a WSG carrier to drop
     // the flag, while leaving those spells unchanged inside the actual match.

@@ -16,9 +16,10 @@
  */
 
 #include "ScriptMgr.h"
+#include "CenturionGroundForce.h"
+#include "Config.h"
 #include "Creature.h"
 #include "GameObject.h"
-#include "MotionMaster.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -35,6 +36,8 @@ namespace
 constexpr uint32 GO_WALL_OF_FAITH = 900030;
 constexpr uint32 NPC_VOID_PULL_RIFT = 922201;
 constexpr uint32 SPELL_VOID_PULL_PULSE = 81807;
+constexpr uint32 VOID_PULL_REFRESH_MS = 250;
+constexpr uint32 VOID_PULL_CLIENT_GRACE_MS = 100;
 constexpr uint32 SPELL_BURROW = 81804;
 constexpr uint32 SPELL_EMERGE = 81809;
 constexpr uint32 SPELL_EMERGE_KNOCKUP = 81811;
@@ -111,7 +114,7 @@ struct npc_centurion_void_pull : public ScriptedAI
             _untilPulse -= diff;
             return;
         }
-        _untilPulse = 500;
+        _untilPulse = VOID_PULL_REFRESH_MS;
 
         TempSummon* summon = me->ToTempSummon();
         Unit* owner = summon ? summon->GetSummonerUnit() : nullptr;
@@ -120,7 +123,11 @@ struct npc_centurion_void_pull : public ScriptedAI
             me->DespawnOrUnsummon();
             return;
         }
-        owner->CastSpell(me->GetPosition(), SPELL_VOID_PULL_PULSE, true);
+        if (summon->GetTimer() <= diff)
+            return;
+
+        uint32 const duration = std::min(summon->GetTimer() - diff, VOID_PULL_REFRESH_MS + VOID_PULL_CLIENT_GRACE_MS);
+        owner->CastSpell(me->GetPosition(), SPELL_VOID_PULL_PULSE, CastSpellExtraArgs(true).AddSpellBP0(duration));
     }
 
 private:
@@ -157,23 +164,20 @@ class spell_pri_void_pull_pulse : public SpellScript
         PreventHitDefaultEffect(effIndex);
         Unit* target = GetHitUnit();
         WorldLocation const* center = GetExplTargetDest();
-        if (!target || !center || !target->IsAlive() || target->GetVehicle() || target->GetVehicleKit() ||
-            target->IsInFlight() || target->IsFlying() || target->IsFalling() ||
-            target->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED))
+        if (!target || !center)
             return;
         if (Creature* creature = target->ToCreature())
             if (creature->IsTotem() || creature->isWorldBoss() || creature->IsDungeonBoss())
                 return;
 
-        float const distance = target->GetExactDist2d(center);
-        if (target->GetExactDist(center) > 12.0f || distance <= 0.5f ||
+        if (target->GetExactDist(center) > 12.0f ||
             !target->IsWithinLOS(center->GetPositionX(), center->GetPositionY(), center->GetPositionZ() + 1.0f))
             return;
 
-        Position const landing = target->GetFirstCollisionPosition(std::min(2.0f, distance - 0.5f), target->GetRelativeAngle(*center));
-        float const travel = target->GetExactDist2d(landing);
-        if (travel > 0.1f && std::abs(landing.GetPositionZ() - target->GetPositionZ()) <= 1.0f)
-            target->GetMotionMaster()->MoveJump(landing, travel / 0.35f, 4.0f);
+        float const percent = sConfigMgr->GetFloatDefault("Centurion.VoidPull.RunSpeedPct", 60.0f, true);
+        uint32 const duration = uint32(std::clamp(GetEffectValue(), 0, int32(VOID_PULL_REFRESH_MS + VOID_PULL_CLIENT_GRACE_MS)));
+        CenturionGroundForce::PullToward(*target, *center, std::clamp(percent, 0.0f, 100.0f),
+            std::min(VOID_PULL_REFRESH_MS, duration), duration);
     }
 
     void Register() override
