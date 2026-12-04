@@ -789,7 +789,8 @@ int main(int argc, char** argv)
         while (dirent* e = readdir(d))
         {
             std::string n = e->d_name;
-            if (n.size() == 14 && n.compare(0, 3, prefix) == 0 && n.compare(7, 7, ".mmtile") == 0)
+            size_t const pl = strlen(prefix);     // map id (3+ digits), then yyxx, then .mmtile
+            if (n.size() == pl + 11 && n.compare(0, pl, prefix) == 0 && n.compare(pl + 4, 7, ".mmtile") == 0)
                 gFiles.push_back(mmaps + "/" + n);
         }
         closedir(d);
@@ -1203,7 +1204,7 @@ int main(int argc, char** argv)
 
     for (ClassMap const& m : maps)
     {
-        std::string const p = out + "/" + std::string(name + 1, 3) + "_" + m.name + ".cls";
+        std::string const p = out + "/" + std::string(prefix) + "_" + m.name + ".cls";
         FILE* f = fopen(p.c_str(), "wb");
         if (!f)
             continue;
@@ -1221,7 +1222,7 @@ int main(int argc, char** argv)
         std::sort(v.begin(), v.end(), [](auto const& a, auto const& b) { return a.second.samples > b.second.samples; });
         if (v.size() > 3000)
             v.resize(3000);
-        std::string const p = out + "/" + std::string(name + 1, 3) + "_prohibited.json";
+        std::string const p = out + "/" + std::string(prefix) + "_prohibited.json";
         if (FILE* f = fopen(p.c_str(), "w"))
         {
             fprintf(f, "[\n");
