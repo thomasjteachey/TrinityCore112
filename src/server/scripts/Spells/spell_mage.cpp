@@ -1972,8 +1972,17 @@ class spell_mage_snowball : public SpellScript
         if (!_faced)
         {
             _faced = true;
+            // A mage already on the move is left alone: Spell::prepare's moving check runs right
+            // after this and refuses the cast as it should.
+            if (caster->isMoving() || !caster->movespline->Finalized())
+                return SPELL_CAST_OK;
+
             float const angle = caster->GetAbsoluteAngle(dest);
             caster->SetFacingTo(angle, true);
+            // MoveSplineInit::Launch marks the unit MOVEMENTFLAG_FORWARD even for this
+            // zero-distance turn, so that moving check failed every Snowball with "Can't do
+            // that while moving". The mage is standing still; say so again.
+            caster->RemoveUnitMovementFlag(MOVEMENTFLAG_FORWARD);
             caster->SetOrientation(angle);   // at once, so an instant (Presence of Mind) cast passes too
             return SPELL_CAST_OK;
         }
