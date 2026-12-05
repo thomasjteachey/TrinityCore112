@@ -1958,6 +1958,13 @@ private:
         }, SNOWBALL_ROLL_POINT, MOTION_PRIORITY_HIGHEST, EFFECT_MOTION_TYPE);
     }
 
+    static bool IsKnockbackImmune(Unit const* target)
+    {
+        auto const& immunities = target->m_spellImmune[IMMUNITY_EFFECT];
+        return immunities.find(SPELL_EFFECT_KNOCK_BACK) != immunities.end()
+            || immunities.find(SPELL_EFFECT_KNOCK_BACK_DEST) != immunities.end();
+    }
+
     std::vector<Unit*> FindTargets(Unit* owner)
     {
         float range = Radius() + 1.0f;
@@ -1975,6 +1982,8 @@ private:
             if (!owner->IsValidAttackTarget(u))
                 continue;
             if (u->GetVehicle() || u->GetVehicleKit() || u->IsInFlight())
+                continue;
+            if (IsKnockbackImmune(u))
                 continue;
             if (Creature* c = u->ToCreature())
                 if (c->IsTotem() || c->isWorldBoss() || c->IsDungeonBoss())
@@ -2028,7 +2037,7 @@ private:
 
         if (owner)
             for (Unit* u : hit)
-                if (u->IsAlive() && u->IsInMap(owner))
+                if (u->IsAlive() && u->IsInMap(owner) && !IsKnockbackImmune(u))
                     owner->CastSpell(u, SPELL_MAGE_SNOWBALL_CRASH, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
 
         _carried.clear();
