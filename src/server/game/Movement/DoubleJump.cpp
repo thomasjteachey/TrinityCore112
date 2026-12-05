@@ -8,10 +8,15 @@
 #include "GameTime.h"
 #include "Log.h"
 #include "Map.h"
+#include "MoveSpline.h"
+#include "MoveSplineInitArgs.h"
 #include "MovementInfo.h"
+#include "MovementPacketBuilder.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "Timer.h"
 #include "World.h"
+#include "WorldPacket.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -35,6 +40,9 @@ namespace
         uint32 launchClientMs = 0;
         uint32 launchServerMs = 0;
         float launchXY = 0.0f;
+        bool splinePending = false; // accepted air jump: show it to others once relayed
+        MovementInfo airJump;       // that jump packet
+        uint32 hideUntilMs = 0;     // others follow the air-jump spline until then
     };
 
     std::mutex sStateLock;
@@ -141,6 +149,8 @@ namespace
         Position dest = st.hasGround ? st.ground : player->GetPosition();
         st.airJumped = false;
         st.forced = false;
+        st.splinePending = false;
+        st.hideUntilMs = 0;
         player->NearTeleportTo(dest);
         return false;
     }
@@ -221,6 +231,8 @@ bool DoubleJump::OnMovement(Player* player, uint16 opcode, MovementInfo const& m
         st->launchClientMs = mi.time;                      // raw client clock (before clock-delta mapping)
         st->launchServerMs = GameTime::GetGameTimeMS();
         st->launchXY = mi.jump.xyspeed;
+        st->splinePending = true;
+        st->airJump = mi;
         return true;
     }
 
@@ -274,6 +286,8 @@ void DoubleJump::Reset(Player* player)
     {
         st->airJumped = false;
         st->forced = false;
+        st->splinePending = false;
+        st->hideUntilMs = 0;
         st->hasGround = false;
     }
 }
@@ -288,4 +302,104 @@ bool DoubleJump::InForbiddenAirspace(Player const* player)
     if (ground <= INVALID_HEIGHT)
         return true;                                       // over the void
     return !LegitGround(player, x, y, ground);
+}
+
+namespace
+{
+    // Other clients cannot follow a fall whose direction changes mid-air: their
+    // remote-movement code keeps extrapolating the first arc and snaps to every
+    // update (worst when the air jump turns), and no client-side replay fixed it.
+    // So they are shown the air jump as a server spline - the way they see a
+    // Charge - computed from the jumper's own launch: start, direction, speed,
+    // the stock jump speed and gravity, ending where the arc meets the ground or
+    // a wall. The jumper's client never gets it and moves itself as before.
+    uint32 SendAirJumpSpline(Player* player, MovementInfo const& mi)
+    {
+        Map const* map = player->GetMap();
+        uint32 const phase = player->GetPhaseMask();
+        float const x0 = mi.pos.GetPositionX(), y0 = mi.pos.GetPositionY(), z0 = mi.pos.GetPositionZ();
+        float const vx = mi.jump.cosAngle * mi.jump.xyspeed;
+        float const vy = mi.jump.sinAngle * mi.jump.xyspeed;
+        float const vz = std::fabs(mi.jump.zspeed);
+        float const g = DoubleJump::kGravity;
+
+        constexpr float STEP = 0.025f;
+        constexpr float MAX_T = 4.0f;
+        float px = x0, py = y0, pz = z0;
+        float endT = 0.0f;
+        G3D::Vector3 end(x0, y0, z0);
+        for (float t = STEP; t <= MAX_T + 0.001f; t += STEP)
+        {
+            float const x = x0 + vx * t, y = y0 + vy * t, z = z0 + vz * t - 0.5f * g * t * t;
+            // A wall: the spline ends where it is met; the jumper's own packets
+            // show the slide down it.
+            if (!map->isInLineOfSight(px, py, pz + 1.0f, x, y, z + 1.0f, phase, LINEOFSIGHT_ALL_CHECKS,
+                    VMAP::ModelIgnoreFlags::Nothing))
+                break;
+            endT = t;
+            end = G3D::Vector3(x, y, z);
+            float const ground = map->GetHeight(phase, x, y, z + 0.5f, true, 50.0f);
+            if (t > 0.1f && ground > INVALID_HEIGHT && z <= ground)
+            {
+                end.z = ground;
+                break;
+            }
+            px = x; py = y; pz = z;
+        }
+        if (endT < 0.1f)
+            return 0;
+
+        G3D::Vector3 const start(x0, y0, z0);
+        if ((end - start).length() < 0.3f)                 // straight up and down: give the path a length
+        {
+            end.x += 0.3f * std::cos(mi.pos.GetOrientation());
+            end.y += 0.3f * std::sin(mi.pos.GetOrientation());
+        }
+
+        static uint32 sSplineId = 0x40000000;
+        Movement::MoveSplineInitArgs args;
+        args.path.push_back(start);
+        args.path.push_back(end);
+        args.path_Idx_offset = 0;
+        args.splineId = ++sSplineId;
+        args.flags.EnableParabolic();
+        args.flags.EnableFacingAngle();                    // keep his facing: a strafing jump stays sideways
+        args.facing.angle = mi.pos.GetOrientation();
+        args.HasVelocity = true;
+        args.velocity = (end - start).length() / endT;     // so the spline lasts exactly endT
+        args.parabolic_amplitude = g * endT * endT / 8.0f; // the real arc's height above the chord at mid-time
+        args.time_perc = 0.0f;
+        if (!args.Validate(player))
+            return 0;
+
+        Movement::MoveSpline spline;
+        spline.Initialize(args);
+        WorldPacket data(SMSG_MONSTER_MOVE, 64);
+        data << player->GetPackGUID();
+        Movement::PacketBuilder::WriteMonsterMove(spline, data);
+        player->SendMessageToSet(&data, false);
+        return uint32(spline.Duration());
+    }
+}
+
+void DoubleJump::Relay(Player* player, uint16 /*opcode*/, MovementInfo const& mi, WorldPacket const& data)
+{
+    State* st = FindState(player);
+    if (st && st->hideUntilMs)
+    {
+        // Others are following the air-jump spline: the jumper's in-air packets
+        // would fight it. Landing, a wall, or the spline's end gives him back.
+        if (mi.HasMovementFlag(MOVEMENTFLAG_FALLING) && getMSTimeDiff(GameTime::GetGameTimeMS(), st->hideUntilMs) < 60000)
+            return;
+        st->hideUntilMs = 0;
+    }
+
+    player->SendMessageToSet(&data, player);
+
+    if (st && st->splinePending)
+    {
+        st->splinePending = false;                         // after the jump packet: it still plays the flip
+        if (uint32 duration = SendAirJumpSpline(player, st->airJump))
+            st->hideUntilMs = GameTime::GetGameTimeMS() + duration;
+    }
 }

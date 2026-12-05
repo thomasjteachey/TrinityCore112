@@ -597,7 +597,10 @@ void WorldSession::HandleMovementOpcodes(WorldPacket& recvData)
     LPlusShadowWraithMovement::RecordClientWraithMovement(GetPlayer(), mover, movementInfo.pos);
 
     WriteMovementInfo(&data, &movementInfo);
-    mover->SendMessageToSet(&data, _player);
+    if (plrMover && mover == _player)
+        DoubleJump::Relay(plrMover, opcode, movementInfo, data); // shows air jumps to others as a spline
+    else
+        mover->SendMessageToSet(&data, _player);
     sScriptMgr->OnMovementRelay(this, data);
 
     mover->m_movementInfo = movementInfo;

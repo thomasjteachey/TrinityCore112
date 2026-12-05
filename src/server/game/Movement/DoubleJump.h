@@ -24,6 +24,7 @@
 
 class Player;
 struct MovementInfo;
+class WorldPacket;
 
 namespace DoubleJump
 {
@@ -45,6 +46,11 @@ namespace DoubleJump
 
     // Air-jumped and currently over ground that is not legit (casts, object use).
     TC_GAME_API bool InForbiddenAirspace(Player const* player);
+
+    // Relays an accepted movement packet to other players (instead of
+    // SendMessageToSet). After an air jump it sends them the jump as a spline
+    // and holds back the jumper's in-air packets until he lands.
+    TC_GAME_API void Relay(Player* player, uint16 opcode, MovementInfo const& movementInfo, WorldPacket const& data);
 }
 
 #endif
