@@ -394,12 +394,23 @@ void DoubleJump::Relay(Player* player, uint16 /*opcode*/, MovementInfo const& mi
         st->hideUntilMs = 0;
     }
 
-    player->SendMessageToSet(&data, player);
-
     if (st && st->splinePending)
     {
-        st->splinePending = false;                         // after the jump packet: it still plays the flip
+        // The air-jump packet itself is not relayed: other clients either drop
+        // it or apply it late, and a late one cancels the spline - the snapping
+        // the spline was meant to end. They get the spline alone.
+        st->splinePending = false;
         if (uint32 duration = SendAirJumpSpline(player, st->airJump))
+        {
             st->hideUntilMs = GameTime::GetGameTimeMS() + duration;
+            TC_LOG_INFO("server.doublejump", "DoubleJump: {} air jump shown as a {} ms spline from ({:.1f}, {:.1f}, {:.1f}) facing {:.2f} hspeed {:.2f}",
+                player->GetName(), duration, mi.pos.GetPositionX(), mi.pos.GetPositionY(), mi.pos.GetPositionZ(),
+                mi.pos.GetOrientation(), mi.jump.xyspeed);
+            return;
+        }
+        TC_LOG_INFO("server.doublejump", "DoubleJump: {} air jump at ({:.1f}, {:.1f}, {:.1f}) got no spline (wall or ground at once), relayed as is",
+            player->GetName(), mi.pos.GetPositionX(), mi.pos.GetPositionY(), mi.pos.GetPositionZ());
     }
+
+    player->SendMessageToSet(&data, player);
 }
