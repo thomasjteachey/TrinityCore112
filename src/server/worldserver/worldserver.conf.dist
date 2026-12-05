@@ -7182,22 +7182,15 @@ Centurion.Rift.Scale.Base = 0.365
 Centurion.Rift.Scale.PerLevel = 0.0352
 
 #
-#    Centurion.VoidPull.RunSpeedPct
-#        Inward ground force as a percentage of each target's run speed (0-100).
-#        0 disables the force. Changes apply to the next pulse after .reload config.
+#    Centurion.VoidPull.KnockbackDistance
+#        Maximum inward knockback per pulse in yards (0-6).
+#        0 disables the knockback. Changes apply to the next pulse after .reload config.
 #
 #    Centurion.TidalWave.Width
 #    Centurion.TidalWave.Speed
 #        Full wave width in yards (6-24) and travel speed in yards per second (3-12).
 #        Changes apply to the next cast after .reload config.
 #
-#    Centurion.TidalWave.PushRunSpeedPct
-#    Centurion.TidalWave.PushDurationMs
-#        Forward force as a percentage of each target's run speed (0-100) and
-#        time it lasts after contact (0-2000 ms). 0 disables the force.
-#
-Centurion.VoidPull.RunSpeedPct = 60
+Centurion.VoidPull.KnockbackDistance = 2
 Centurion.TidalWave.Width = 16
 Centurion.TidalWave.Speed = 6
-Centurion.TidalWave.PushRunSpeedPct = 60
-Centurion.TidalWave.PushDurationMs = 750

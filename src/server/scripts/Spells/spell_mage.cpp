@@ -22,11 +22,11 @@
  */
 
 #include "ScriptMgr.h"
-#include "CenturionGroundForce.h"
 #include "Config.h"
 #include "Creature.h"
 #include "Player.h"
 #include "Random.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -1869,8 +1869,6 @@ private:
         float const forwardX = std::cos(_facing);
         float const forwardY = std::sin(_facing);
         float const segmentLength = dx * forwardX + dy * forwardY;
-        float const pushPercent = std::clamp(sConfigMgr->GetFloatDefault("Centurion.TidalWave.PushRunSpeedPct", 60.0f, true), 0.0f, 100.0f);
-        uint32 const pushDuration = uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.TidalWave.PushDurationMs", 750, true), 0, 2000));
         SpellInfo const* push = sSpellMgr->GetSpellInfo(SPELL_TIDAL_WAVE_PUSH);
         std::list<Unit*> nearby;
         auto check = [this, searchRadius](Unit* unit)
@@ -1905,12 +1903,20 @@ private:
             else if (push && owner->IsValidAttackTarget(target, push) && !target->IsImmunedToSpell(push, owner) &&
                 !target->IsImmunedToSpellEffect(push, push->GetEffect(EFFECT_0), owner))
             {
+                if (target->GetTransport() || target->GetVehicle() || target->GetVehicleKit() ||
+                    target->IsInFlight() || target->IsFlying() || target->IsFalling())
+                    continue;
                 if (Creature* creature = target->ToCreature())
                     if (creature->isWorldBoss() || creature->IsDungeonBoss() || creature->IsTotem())
                         continue;
 
                 _waveHits.insert(target->GetGUID());
-                CenturionGroundForce::PushAlong(*target, _facing, pushPercent, pushDuration);
+                Position const origin(target->GetPositionX() - forwardX, target->GetPositionY() - forwardY,
+                    target->GetPositionZ());
+                SpellCastTargets targets;
+                targets.SetUnitTarget(target);
+                targets.SetDst(origin);
+                owner->CastSpell(std::move(targets), SPELL_TIDAL_WAVE_PUSH, true);
             }
         }
 
