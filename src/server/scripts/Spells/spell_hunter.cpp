@@ -23,18 +23,25 @@
 
 #include "ScriptMgr.h"
 #include "CellImpl.h"
+#include "DBCStructure.h"
 #include "GridNotifiersImpl.h"
+#include "Item.h"
+#include "ItemTemplate.h"
 #include "Map.h"
 #include "Pet.h"
+#include "Player.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "VMapFactory.h"
+#include "VMapManager2.h"
 #include "Configuration/Config.h"
 #include "GameTime.h"
 #include "WorldPacket.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 enum HunterSpells
 {
@@ -1129,10 +1136,69 @@ class spell_hun_sniper_shot : public SpellScript
 {
     PrepareSpellScript(spell_hun_sniper_shot);
 
+    static constexpr float MaxSlope = 0.5f;
+
+    // Spell::GetMinMaxRange without a target: the ranged weapon's
+    // RangedModRange, then SPELLMOD_RANGE (Hawk Eye).
+    float ShotLength(Unit* caster) const
+    {
+        SpellInfo const* spellInfo = GetSpellInfo();
+        float range = spellInfo->RangeEntry ? spellInfo->RangeEntry->RangeMax[0] : 0.0f;
+        if (Player* player = caster->ToPlayer())
+        {
+            if (spellInfo->HasAttribute(SPELL_ATTR0_REQ_AMMO))
+                if (Item* ranged = player->GetWeaponForAttack(RANGED_ATTACK, true))
+                    range *= ranged->GetTemplate()->RangedModRange * 0.01f;
+        }
+        if (Player* modOwner = caster->GetSpellModOwner())
+            modOwner->ApplySpellMod(spellInfo->Id, SPELLMOD_RANGE, range, GetSpell());
+        return range;
+    }
+
+    // The reticle only picks a direction: the arrow always flies the spell's
+    // full range (Hawk Eye included) that way, or until it strikes a wall or a gameobject. The aim point
+    // is replaced by the end of that line once, on the first check (before
+    // SMSG_SPELL_START), so the client's missile and the hit test both use it.
     SpellCastResult CheckAim()
     {
         WorldLocation const* aim = GetExplTargetDest();
-        return aim && GetCaster()->GetExactDist2dSq(aim) >= 0.25f ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+        Unit* caster = GetCaster();
+        if (!aim || caster->GetExactDist2dSq(aim) < 0.25f)
+            return SPELL_FAILED_BAD_TARGETS;
+        if (_extended)
+            return SPELL_CAST_OK;
+        _extended = true;
+        float const shotLength = ShotLength(caster);
+
+        float const startX = caster->GetPositionX();
+        float const startY = caster->GetPositionY();
+        float const startZ = caster->GetPositionZ() + caster->GetCollisionHeight();
+        float dx = aim->GetPositionX() - startX;
+        float dy = aim->GetPositionY() - startY;
+        float const distance = std::sqrt(dx * dx + dy * dy);
+        dx /= distance;
+        dy /= distance;
+        // Aim a yard above the reticle so a shot across flat ground meets enemies' bodies.
+        float const slope = std::clamp((aim->GetPositionZ() + 1.0f - startZ) / distance, -MaxSlope, MaxSlope);
+        // Spell::CheckRange measures from the caster's feet in 3D, and the
+        // second CheckCast (Spell::cast) has no tolerance: end the line half a
+        // yard inside the range sphere. t solves |(t, h + t * slope)| = range.
+        float const h = startZ - caster->GetPositionZ();
+        float const reach = shotLength - 0.5f;
+        float const a = 1.0f + slope * slope;
+        float const t = std::max(0.0f, (-h * slope + std::sqrt(std::max(0.0f, h * h * slope * slope - a * (h * h - reach * reach)))) / a);
+        float endX = startX + dx * t;
+        float endY = startY + dy * t;
+        float endZ = startZ + slope * t;
+
+        VMAP::VMapFactory::createOrGetVMapManager()->getObjectHitPos(caster->GetMapId(),
+            startX, startY, startZ, endX, endY, endZ, endX, endY, endZ, -0.5f);
+        caster->GetMap()->getObjectHitPos(caster->GetPhaseMask(),
+            startX, startY, startZ, endX, endY, endZ, endX, endY, endZ, -0.5f);
+
+        WorldLocation end(caster->GetMapId(), endX, endY, endZ, caster->GetOrientation());
+        SetExplTargetDest(end);
+        return SPELL_CAST_OK;
     }
 
     void SelectPiercedTargets(std::list<WorldObject*>& targets)
@@ -1150,10 +1216,14 @@ class spell_hun_sniper_shot : public SpellScript
         float const startZ = caster->GetPositionZ() + caster->GetCollisionHeight();
         float const dx = aim->GetPositionX() - startX;
         float const dy = aim->GetPositionY() - startY;
-        // Aim a yard above the reticle so a shot across flat ground intersects enemies' bodies.
-        float const dz = aim->GetPositionZ() + 1.0f - startZ;
+        // CheckAim already moved the aim point to the end of the shot's line.
+        float const dz = aim->GetPositionZ() - startZ;
         float const lengthSquared = dx * dx + dy * dy;
-        constexpr float shotRadius = 0.5f;
+        // Half-width of the shot = effect 0's EffectRadiusIndex (SpellRadius.dbc,
+        // radius spellmods included). The client DLL draws the arrow this wide.
+        float shotRadius = GetSpellInfo()->GetEffect(EFFECT_0).CalcRadius(GetCaster(), GetSpell());
+        if (shotRadius <= 0.0f)
+            shotRadius = 0.5f;
 
         targets.remove_if([&](WorldObject* object)
         {
@@ -1189,6 +1259,8 @@ class spell_hun_sniper_shot : public SpellScript
         OnCheckCast += SpellCheckCastFn(spell_hun_sniper_shot::CheckAim);
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_hun_sniper_shot::SelectPiercedTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
     }
+
+    bool _extended = false;
 };
 
 // -53302 - Sniper Training

@@ -7,6 +7,7 @@ Generate Talent.dbc with helper.spMakeLPlusTalents and sniper_shot_talent.sql.
 """
 
 import argparse
+import struct
 from pathlib import Path
 import sys
 
@@ -32,7 +33,16 @@ def spell_rows(dbc):
         bonus = (dbc.i32(donor, 80) + 1) // 2
         fields = {
             16: 64, 19: 0,  # Ground target and no unit-facing requirement.
-            28: 16, 46: SNIPER_RANGE_ID, 47: 0,  # 1.5 seconds and hitscan.
+            28: 16, 46: SNIPER_RANGE_ID,  # 1.5 seconds.
+            # The arrow zips to the end of the line at 100 yd/s (Speed is a float).
+            47: struct.unpack('<I', struct.pack('<f', 100.0))[0],
+            # Stock bow shot 10197: LoadBow while casting, AttackBow on release, and
+            # Thori'dal's glowing arrow (missile 3822). Unused by any stock spell and
+            # identical in the HD spell packs (patch-G/H), so it needs no new rows.
+            131: 10197,
+            # Effect 0 radius = the shot's half-width: the server's hit test and the
+            # client DLL's arrow both read it. SpellRadius 44 = 0.5 yd; 16 = 1 yd.
+            92: 44,
             80: bonus - 1,
             86: 22, 89: 15,  # Area search around the caster for the weapon effect.
             72: 3, 87: 87,  # Dummy effect with Snowball's ground-reticle target.
