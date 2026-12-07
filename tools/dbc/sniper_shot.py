@@ -33,7 +33,7 @@ def spell_rows(dbc):
         bonus = (dbc.i32(donor, 80) + 1) // 2
         fields = {
             16: 64, 19: 0,  # Ground target and no unit-facing requirement.
-            28: 16, 46: SNIPER_RANGE_ID,  # 1.5 seconds.
+            28: 206, 46: SNIPER_RANGE_ID,  # 1.25 seconds (SpellCastTimes 206).
             # The arrow zips to the end of the line at 100 yd/s (Speed is a float).
             47: struct.unpack('<I', struct.pack('<f', 100.0))[0],
             # Stock bow shot 10197: LoadBow while casting, AttackBow on release, and
@@ -41,8 +41,8 @@ def spell_rows(dbc):
             # identical in the HD spell packs (patch-G/H), so it needs no new rows.
             131: 10197,
             # Effect 0 radius = the shot's half-width: the server's hit test and the
-            # client DLL's arrow both read it. SpellRadius 44 = 0.5 yd; 16 = 1 yd.
-            92: 44,
+            # client DLL's arrow both read it. SpellRadius 16 = 1 yd; 44 = 0.5 yd.
+            92: 16,
             80: bonus - 1,
             86: 22, 89: 15,  # Area search around the caster for the weapon effect.
             72: 3, 87: 87,  # Dummy effect with Snowball's ground-reticle target.
