@@ -292,6 +292,20 @@ void DoubleJump::Reset(Player* player)
     }
 }
 
+uint32 DoubleJump::GetDamageBonusPct(Unit const* attacker, Unit const* victim)
+{
+    if (!attacker || attacker == victim || attacker->GetTypeId() != TYPEID_PLAYER)
+        return 0;
+
+    // A completed falling spline retains its falling flag.
+    bool const airborne = attacker->HasUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR) ||
+        (attacker->IsSplineEnabled() && attacker->movespline->isFalling());
+    if (airborne && attacker->HasAura(SPELL_TALENT))
+        return 10;
+
+    return 0;
+}
+
 bool DoubleJump::InForbiddenAirspace(Player const* player)
 {
     State const* st = FindState(player);

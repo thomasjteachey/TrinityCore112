@@ -24,6 +24,7 @@
 
 class Player;
 struct MovementInfo;
+class Unit;
 class WorldPacket;
 
 namespace DoubleJump
@@ -43,6 +44,9 @@ namespace DoubleJump
 
     // Teleport finished / map changed: forget the airborne phase.
     TC_GAME_API void Reset(Player* player);
+
+    // Outgoing damage bonus while the hunter is airborne, including the first jump.
+    uint32 GetDamageBonusPct(Unit const* attacker, Unit const* victim);
 
     // Air-jumped and currently over ground that is not legit (casts, object use).
     TC_GAME_API bool InForbiddenAirspace(Player const* player);

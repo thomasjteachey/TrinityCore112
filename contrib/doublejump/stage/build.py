@@ -37,10 +37,7 @@ def clear_effect(r, i):
     r[216 + i] = fbits(1.0)
     r[229 + i] = 0
 
-DESC = ('While in the air, jump once more. The second jump takes the direction you are moving '
-        'and your current movement speed.\n\n'
-        'Not while mounted or swimming, or after being knocked back, until you land. '
-        'It cannot carry you onto rooftops, wall tops or other places you could not reach on foot.')
+DESC = 'You can jump again in the air. Your damage in the air is increased by 10%.'
 
 # Talent rank: passive dummy on Steady Hand's frame (81302 = Asphyxiate's passive frame).
 r = clone(81302, TALENT, "Wyvern's Leap", DESC, '')

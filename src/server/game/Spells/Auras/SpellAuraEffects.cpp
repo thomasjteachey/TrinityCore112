@@ -23,6 +23,7 @@
 #include "Chat.h"
 #include "Common.h"
 #include "DBCStores.h"
+#include "DoubleJump.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "Log.h"
@@ -5457,6 +5458,8 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
     else // ceil obtained value, it may happen that 10 ticks for 10% damage may not kill owner
         damage = uint32(ceil(CalculatePct<float, float>(target->GetMaxHealth(), damage)));
 
+    if (uint32 const bonus = DoubleJump::GetDamageBonusPct(caster, target))
+        AddPct(damage, bonus);
     damage = target->SpellDamageBonusTaken(caster, GetSpellInfo(), damage, DOT);
 
     // T2 Sanctified Core (90307): a target inside the middle 3 yards of the
@@ -5557,6 +5560,8 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
     // dynobj auras must always have a caster
     if (GetBase()->GetType() == DYNOBJ_AURA_TYPE)
         damage = ASSERT_NOTNULL(caster)->SpellDamageBonusDone(target, GetSpellInfo(), damage, DOT, GetSpellEffectInfo(), { }, GetBase()->GetStackAmount());
+    if (uint32 const bonus = DoubleJump::GetDamageBonusPct(caster, target))
+        AddPct(damage, bonus);
     damage = target->SpellDamageBonusTaken(caster, GetSpellInfo(), damage, DOT);
 
     bool crit = roll_chance_f(GetCritChanceFor(caster, target));
