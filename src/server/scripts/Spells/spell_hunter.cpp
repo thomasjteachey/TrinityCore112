@@ -34,14 +34,13 @@
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
-#include "VMapFactory.h"
-#include "VMapManager2.h"
 #include "Configuration/Config.h"
 #include "GameTime.h"
 #include "WorldPacket.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 
 enum HunterSpells
 {
@@ -1132,11 +1131,25 @@ class spell_hun_scatter_shot : public SpellScript
 };
 
 // -81542 - Sniper Shot
+// The reticle only picks a direction. The arrow skims the ground from the
+// hunter for the spell's full range (Hawk Eye included): it climbs any slope a
+// player could walk up, falls when the ground drops away, and stops at walls,
+// cliffs and water. Units are hit where the arrow actually passes.
 class spell_hun_sniper_shot : public SpellScript
 {
     PrepareSpellScript(spell_hun_sniper_shot);
 
-    static constexpr float MaxSlope = 0.5f;
+    static constexpr float Step = 1.0f;           // yards between path samples
+    static constexpr float MaxClimbSlope = 1.2f;  // rise per yard a walker can climb (~50 degrees)
+    static constexpr float FallSlope = 1.0f;      // the arrow drops at most a yard per yard
+    static constexpr float Hover = 1.0f;          // arrow height above the ground it skims
+    static constexpr float MaxDrop = 50.0f;       // deepest floor searched below the arrow
+    static constexpr float HitTolerance = 1.0f;   // vertical slack around a target's body
+
+    struct PathPoint
+    {
+        float X, Y, Z;    // Z = the arrow, Hover above the ground (more while falling)
+    };
 
     // Spell::GetMinMaxRange without a target: the ranged weapon's
     // RangedModRange, then SPELLMOD_RANGE (Hawk Eye).
@@ -1155,73 +1168,97 @@ class spell_hun_sniper_shot : public SpellScript
         return range;
     }
 
-    // The reticle only picks a direction: the arrow always flies the spell's
-    // full range (Hawk Eye included) that way, or until it strikes a wall or a gameobject. The aim point
-    // is replaced by the end of that line once, on the first check (before
-    // SMSG_SPELL_START), so the client's missile and the hit test both use it.
+    // Walks the arrow along the ground once, on the first check (before
+    // SMSG_SPELL_START), and moves the aim point to where it stops, so the
+    // client's missile flies there. The spell carries
+    // SPELL_ATTR2_CAN_TARGET_NOT_IN_LOS: this walk is the line-of-sight test.
     SpellCastResult CheckAim()
     {
+        if (_walked)
+            return SPELL_CAST_OK;
+
         WorldLocation const* aim = GetExplTargetDest();
         Unit* caster = GetCaster();
         if (!aim || caster->GetExactDist2dSq(aim) < 0.25f)
             return SPELL_FAILED_BAD_TARGETS;
-        if (_extended)
-            return SPELL_CAST_OK;
-        _extended = true;
+        _walked = true;
+
+        Map const* map = caster->GetMap();
+        uint32 const phaseMask = caster->GetPhaseMask();
         float const shotLength = ShotLength(caster);
+        // Spell::CheckRange measures the aim point from the caster's feet in 3D,
+        // with no tolerance on the second check (Spell::cast).
+        float const reachSq = (shotLength - 0.5f) * (shotLength - 0.5f);
 
         float const startX = caster->GetPositionX();
         float const startY = caster->GetPositionY();
-        float const startZ = caster->GetPositionZ() + caster->GetCollisionHeight();
         float dx = aim->GetPositionX() - startX;
         float dy = aim->GetPositionY() - startY;
         float const distance = std::sqrt(dx * dx + dy * dy);
         dx /= distance;
         dy /= distance;
-        // Aim a yard above the reticle so a shot across flat ground meets enemies' bodies.
-        float const slope = std::clamp((aim->GetPositionZ() + 1.0f - startZ) / distance, -MaxSlope, MaxSlope);
-        // Spell::CheckRange measures from the caster's feet in 3D, and the
-        // second CheckCast (Spell::cast) has no tolerance: end the line half a
-        // yard inside the range sphere. t solves |(t, h + t * slope)| = range.
-        float const h = startZ - caster->GetPositionZ();
-        float const reach = shotLength - 0.5f;
-        float const a = 1.0f + slope * slope;
-        float t = std::max(0.0f, (-h * slope + std::sqrt(std::max(0.0f, h * h * slope * slope - a * (h * h - reach * reach)))) / a);
 
-        // Walls stop the shot; height does not matter to it, so the wall test
-        // runs level at chest height (a downward aim can't end on a floor).
-        float hitX = startX + dx * t;
-        float hitY = startY + dy * t;
-        float hitZ = startZ;
-        VMAP::VMapFactory::createOrGetVMapManager()->getObjectHitPos(caster->GetMapId(),
-            startX, startY, startZ, hitX, hitY, startZ, hitX, hitY, hitZ, -0.5f);
-        caster->GetMap()->getObjectHitPos(caster->GetPhaseMask(),
-            startX, startY, startZ, hitX, hitY, startZ, hitX, hitY, hitZ, -0.5f);
-        t = std::min(t, std::sqrt((hitX - startX) * (hitX - startX) + (hitY - startY) * (hitY - startY)));
+        float ground = caster->GetPositionZ();
+        _path.clear();
+        _path.push_back({ startX, startY, ground + Hover });
 
-        // The slope only shapes the missile's flight.
-        WorldLocation end(caster->GetMapId(), startX + dx * t, startY + dy * t, startZ + slope * t, caster->GetOrientation());
-        SetExplTargetDest(end);
+        for (float travelled = Step; travelled <= shotLength; travelled += Step)
+        {
+            PathPoint const& at = _path.back();
+            float const nextX = startX + dx * travelled;
+            float const nextY = startY + dy * travelled;
+            // The highest floor no more than one walkable step above where the
+            // arrow is coming from (its ground, or its own height while falling).
+            float const probe = std::max(ground, at.Z - Hover) + Step * MaxClimbSlope + 0.1f;
+
+            // Terrain rising faster than a walker can climb is a cliff. Only
+            // while skimming the terrain itself: inside a building or cave the
+            // terrain overhead is a roof, and the building's walls stop the
+            // arrow through the line test below.
+            if (std::fabs(ground - map->GetGridHeight(at.X, at.Y)) < 0.5f && map->GetGridHeight(nextX, nextY) > probe)
+                break;
+
+            float const floor = map->GetHeight(phaseMask, nextX, nextY, probe, true, MaxDrop);
+            float nextZ = at.Z - Step * FallSlope;
+            if (floor > INVALID_HEIGHT)
+            {
+                nextZ = std::max(nextZ, floor + Hover);
+                ground = floor;
+            }
+            else
+                ground = nextZ - Hover;
+
+            if (!map->isInLineOfSight(at.X, at.Y, at.Z, nextX, nextY, nextZ, phaseMask, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing) ||
+                map->IsInWater(phaseMask, nextX, nextY, nextZ) ||
+                caster->GetExactDistSq(nextX, nextY, nextZ) > reachSq ||
+                caster->GetPositionZ() - nextZ > MaxDrop)
+                break;
+
+            _path.push_back({ nextX, nextY, nextZ });
+        }
+
+        if (_path.size() < 2)
+            _path.push_back({ startX + dx * 0.5f, startY + dy * 0.5f, _path.back().Z });
+
+        PathPoint const& end = _path.back();
+        WorldLocation dest(caster->GetMapId(), end.X, end.Y, end.Z, caster->GetOrientation());
+        SetExplTargetDest(dest);
         return SPELL_CAST_OK;
     }
 
     void SelectPiercedTargets(std::list<WorldObject*>& targets)
     {
-        Unit const* caster = GetCaster();
-        WorldLocation const* aim = GetExplTargetDest();
-        if (!aim || caster->GetExactDist2dSq(aim) < 0.25f)
+        if (_path.size() < 2)
         {
             targets.clear();
             return;
         }
 
-        float const startX = caster->GetPositionX();
-        float const startY = caster->GetPositionY();
-        float const startZ = caster->GetPositionZ() + caster->GetCollisionHeight();
-        float const dx = aim->GetPositionX() - startX;
-        float const dy = aim->GetPositionY() - startY;
-        // CheckAim already moved the aim point to the end of the shot's line.
-        float const lengthSquared = dx * dx + dy * dy;
+        PathPoint const& start = _path.front();
+        PathPoint const& end = _path.back();
+        float const dx = end.X - start.X;
+        float const dy = end.Y - start.Y;
+        float const length = std::sqrt(dx * dx + dy * dy);
         // Half-width of the shot = effect 0's EffectRadiusIndex (SpellRadius.dbc,
         // radius spellmods included). The client DLL draws the arrow this wide.
         float shotRadius = GetSpellInfo()->GetEffect(EFFECT_0).CalcRadius(GetCaster(), GetSpell());
@@ -1234,27 +1271,26 @@ class spell_hun_sniper_shot : public SpellScript
             if (!target || !target->IsAlive())
                 return true;
 
-            float const x = target->GetPositionX() - startX;
-            float const y = target->GetPositionY() - startY;
-            float const progress = (x * dx + y * dy) / lengthSquared;
-            if (progress <= 0.0f || progress > 1.0f)
+            float const x = target->GetPositionX() - start.X;
+            float const y = target->GetPositionY() - start.Y;
+            float const along = (x * dx + y * dy) / length;
+            if (along <= 0.0f || along > length)
                 return true;
 
-            // Height is ignored: a unit under or over the line is hit when it
-            // is within the shot's width on the ground plane.
-            float const rayX = dx * progress;
-            float const rayY = dy * progress;
             float const radius = target->GetBoundingRadius() + shotRadius;
-            float const offsetX = x - rayX;
-            float const offsetY = y - rayY;
-            if (offsetX * offsetX + offsetY * offsetY > radius * radius)
+            float const across = (x * dy - y * dx) / length;
+            if (std::fabs(across) > radius)
                 return true;
 
-            // Test the shot's path itself (the ordinary area-target LOS check can
-            // see around an edge): from the chest to the target's middle.
-            return !caster->GetMap()->isInLineOfSight(startX, startY, startZ, target->GetPositionX(), target->GetPositionY(),
-                target->GetPositionZ() + target->GetCollisionHeight() * 0.5f,
-                caster->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+            // Where the arrow was when it passed the target: hit only if that
+            // is within the target's body, so a unit on a ledge the arrow could
+            // not climb, or under it while it falls, is missed.
+            float const position = along / Step;
+            size_t const index = std::min<size_t>(size_t(position), _path.size() - 2);
+            float const fraction = std::min(1.0f, position - float(index));
+            float const arrowZ = _path[index].Z + (_path[index + 1].Z - _path[index].Z) * fraction;
+            float const z = target->GetPositionZ();
+            return arrowZ < z - HitTolerance || arrowZ > z + target->GetCollisionHeight() + HitTolerance;
         });
     }
 
@@ -1264,7 +1300,8 @@ class spell_hun_sniper_shot : public SpellScript
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_hun_sniper_shot::SelectPiercedTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
     }
 
-    bool _extended = false;
+    bool _walked = false;
+    std::vector<PathPoint> _path;
 };
 
 // -53302 - Sniper Training
