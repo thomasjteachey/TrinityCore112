@@ -952,7 +952,7 @@ void Spell::InitExplicitTargets(SpellCastTargets const& targets)
     if (neededTargets & TARGET_FLAG_DEST_LOCATION)
     {
         // and target isn't set
-        if (!m_targets.HasDst())
+        if (!m_targets.HasDst() && !m_spellInfo->HasAttribute(SPELL_ATTR0_CU_REQUIRE_GROUND_AIM))
         {
             // try to use unit target if provided
             if (WorldObject* target = targets.GetObjectTarget())
@@ -1538,8 +1538,9 @@ void Spell::SelectImplicitAreaTargets(SpellEffectInfo const& spellEffectInfo, Sp
     }
     std::list<WorldObject*> targets;
     float radius = spellEffectInfo.CalcRadius(m_caster);
-    // Workaround for some spells that don't have RadiusEntry set in dbc (but SpellRange instead)
-    if (G3D::fuzzyEq(radius, 0.f))
+    if (m_spellInfo->HasAttribute(SPELL_ATTR0_CU_REQUIRE_GROUND_AIM) && targetType.GetReferenceType() == TARGET_REFERENCE_TYPE_SRC && m_targets.HasDst())
+        radius = center->GetExactDist(m_targets.GetDstPos());
+    else if (G3D::fuzzyEq(radius, 0.f))
         radius = m_spellInfo->GetMaxRange(m_spellInfo->IsPositiveEffect(spellEffectInfo.EffectIndex), m_caster, this);
 
     radius *= m_spellValue->RadiusMod;
@@ -5990,6 +5991,9 @@ void Spell::HandleEffects(Unit* pUnitTarget, Item* pItemTarget, GameObject* pGoT
 
 SpellCastResult Spell::CheckCast(bool strict, uint32* param1 /*= nullptr*/, uint32* param2 /*= nullptr*/)
 {
+    if (m_spellInfo->HasAttribute(SPELL_ATTR0_CU_REQUIRE_GROUND_AIM) && (!m_targets.HasDst() || m_targets.HasTraj()))
+        return SPELL_FAILED_BAD_TARGETS;
+
     GameObject const* trapCaster = GetTrapGameObject();
     bool trapSuccessDebugPending = sWorld->getBoolConfig(CONFIG_TRAP_DEBUG_WHISPER_ON_SUCCESS) && IsTrapGameObject(trapCaster);
     bool deferAutoDismountForRunMount = false;

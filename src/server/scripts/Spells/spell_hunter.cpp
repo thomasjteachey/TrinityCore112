@@ -24,6 +24,7 @@
 #include "ScriptMgr.h"
 #include "CellImpl.h"
 #include "GridNotifiersImpl.h"
+#include "Map.h"
 #include "Pet.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
@@ -1123,6 +1124,73 @@ class spell_hun_scatter_shot : public SpellScript
     }
 };
 
+// -81542 - Sniper Shot
+class spell_hun_sniper_shot : public SpellScript
+{
+    PrepareSpellScript(spell_hun_sniper_shot);
+
+    SpellCastResult CheckAim()
+    {
+        WorldLocation const* aim = GetExplTargetDest();
+        return aim && GetCaster()->GetExactDist2dSq(aim) >= 0.25f ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void SelectPiercedTargets(std::list<WorldObject*>& targets)
+    {
+        Unit const* caster = GetCaster();
+        WorldLocation const* aim = GetExplTargetDest();
+        if (!aim || caster->GetExactDist2dSq(aim) < 0.25f)
+        {
+            targets.clear();
+            return;
+        }
+
+        float const startX = caster->GetPositionX();
+        float const startY = caster->GetPositionY();
+        float const startZ = caster->GetPositionZ() + caster->GetCollisionHeight();
+        float const dx = aim->GetPositionX() - startX;
+        float const dy = aim->GetPositionY() - startY;
+        // Aim a yard above the reticle so a shot across flat ground intersects enemies' bodies.
+        float const dz = aim->GetPositionZ() + 1.0f - startZ;
+        float const lengthSquared = dx * dx + dy * dy;
+        constexpr float shotRadius = 0.5f;
+
+        targets.remove_if([&](WorldObject* object)
+        {
+            Unit const* target = object->ToUnit();
+            if (!target || !target->IsAlive())
+                return true;
+
+            float const x = target->GetPositionX() - startX;
+            float const y = target->GetPositionY() - startY;
+            float const progress = (x * dx + y * dy) / lengthSquared;
+            if (progress <= 0.0f || progress > 1.0f)
+                return true;
+
+            float const rayX = dx * progress;
+            float const rayY = dy * progress;
+            float const rayZ = startZ + dz * progress;
+            float const radius = target->GetBoundingRadius() + shotRadius;
+            float const z = target->GetPositionZ();
+            float const offsetX = x - rayX;
+            float const offsetY = y - rayY;
+            if (offsetX * offsetX + offsetY * offsetY > radius * radius ||
+                rayZ < z - shotRadius || rayZ > z + target->GetCollisionHeight() + shotRadius)
+                return true;
+
+            // Test the shot's path itself. The ordinary area-target LOS check can see around an edge.
+            return !caster->GetMap()->isInLineOfSight(startX, startY, startZ, startX + rayX, startY + rayY, rayZ,
+                caster->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+        });
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_hun_sniper_shot::CheckAim);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_hun_sniper_shot::SelectPiercedTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
+
 // -53302 - Sniper Training
 class spell_hun_sniper_training : public AuraScript
 {
@@ -1943,6 +2011,7 @@ void AddSC_hunter_spell_scripts()
     RegisterSpellScript(spell_hun_readiness);
     RegisterSpellScript(spell_hun_roar_of_sacrifice);
     RegisterSpellScript(spell_hun_scatter_shot);
+    RegisterSpellScript(spell_hun_sniper_shot);
     RegisterSpellScript(spell_hun_sniper_training);
     RegisterSpellScript(spell_hun_tame_beast);
     RegisterSpellScript(spell_hun_target_only_pet_and_owner);
