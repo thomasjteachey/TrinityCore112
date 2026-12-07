@@ -36,7 +36,7 @@ def spell_rows(dbc):
             80: bonus - 1,
             86: 22, 89: 15,  # Area search around the caster for the weapon effect.
             72: 3, 87: 87,  # Dummy effect with Snowball's ground-reticle target.
-            133: 1632,  # INV_Weapon_Rifle_06.
+            133: 3408,  # Ability_Hunter_SniperTraining.
         }
         if rank == 0:
             fields.update({38: 40, 39: 40})

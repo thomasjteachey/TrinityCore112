@@ -6,7 +6,7 @@ INSERT INTO dbc.talent_temp (
     PrereqTalent_1, PrereqTalent_2, PrereqTalent_3, PrereqRank_1, PrereqRank_2,
     PrereqRank_3, Flags, RequiredSpellID, CategoryMask_1, CategoryMask_2
 )
-SELECT 2135, TabID, TierID, 2, 81542, 0, 0, 0, 0, 0, 0, 0, 0,
+SELECT 2135, TabID, TierID, ColumnIndex, 81542, 0, 0, 0, 0, 0, 0, 0, 0,
        PrereqTalent_1, PrereqTalent_2, PrereqTalent_3, PrereqRank_1, PrereqRank_2,
        PrereqRank_3, Flags, RequiredSpellID, CategoryMask_1, CategoryMask_2
 FROM dbc.talent_temp
