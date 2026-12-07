@@ -1186,17 +1186,21 @@ class spell_hun_sniper_shot : public SpellScript
         float const h = startZ - caster->GetPositionZ();
         float const reach = shotLength - 0.5f;
         float const a = 1.0f + slope * slope;
-        float const t = std::max(0.0f, (-h * slope + std::sqrt(std::max(0.0f, h * h * slope * slope - a * (h * h - reach * reach)))) / a);
-        float endX = startX + dx * t;
-        float endY = startY + dy * t;
-        float endZ = startZ + slope * t;
+        float t = std::max(0.0f, (-h * slope + std::sqrt(std::max(0.0f, h * h * slope * slope - a * (h * h - reach * reach)))) / a);
 
+        // Walls stop the shot; height does not matter to it, so the wall test
+        // runs level at chest height (a downward aim can't end on a floor).
+        float hitX = startX + dx * t;
+        float hitY = startY + dy * t;
+        float hitZ = startZ;
         VMAP::VMapFactory::createOrGetVMapManager()->getObjectHitPos(caster->GetMapId(),
-            startX, startY, startZ, endX, endY, endZ, endX, endY, endZ, -0.5f);
+            startX, startY, startZ, hitX, hitY, startZ, hitX, hitY, hitZ, -0.5f);
         caster->GetMap()->getObjectHitPos(caster->GetPhaseMask(),
-            startX, startY, startZ, endX, endY, endZ, endX, endY, endZ, -0.5f);
+            startX, startY, startZ, hitX, hitY, startZ, hitX, hitY, hitZ, -0.5f);
+        t = std::min(t, std::sqrt((hitX - startX) * (hitX - startX) + (hitY - startY) * (hitY - startY)));
 
-        WorldLocation end(caster->GetMapId(), endX, endY, endZ, caster->GetOrientation());
+        // The slope only shapes the missile's flight.
+        WorldLocation end(caster->GetMapId(), startX + dx * t, startY + dy * t, startZ + slope * t, caster->GetOrientation());
         SetExplTargetDest(end);
         return SPELL_CAST_OK;
     }
@@ -1217,7 +1221,6 @@ class spell_hun_sniper_shot : public SpellScript
         float const dx = aim->GetPositionX() - startX;
         float const dy = aim->GetPositionY() - startY;
         // CheckAim already moved the aim point to the end of the shot's line.
-        float const dz = aim->GetPositionZ() - startZ;
         float const lengthSquared = dx * dx + dy * dy;
         // Half-width of the shot = effect 0's EffectRadiusIndex (SpellRadius.dbc,
         // radius spellmods included). The client DLL draws the arrow this wide.
@@ -1237,19 +1240,20 @@ class spell_hun_sniper_shot : public SpellScript
             if (progress <= 0.0f || progress > 1.0f)
                 return true;
 
+            // Height is ignored: a unit under or over the line is hit when it
+            // is within the shot's width on the ground plane.
             float const rayX = dx * progress;
             float const rayY = dy * progress;
-            float const rayZ = startZ + dz * progress;
             float const radius = target->GetBoundingRadius() + shotRadius;
-            float const z = target->GetPositionZ();
             float const offsetX = x - rayX;
             float const offsetY = y - rayY;
-            if (offsetX * offsetX + offsetY * offsetY > radius * radius ||
-                rayZ < z - shotRadius || rayZ > z + target->GetCollisionHeight() + shotRadius)
+            if (offsetX * offsetX + offsetY * offsetY > radius * radius)
                 return true;
 
-            // Test the shot's path itself. The ordinary area-target LOS check can see around an edge.
-            return !caster->GetMap()->isInLineOfSight(startX, startY, startZ, startX + rayX, startY + rayY, rayZ,
+            // Test the shot's path itself (the ordinary area-target LOS check can
+            // see around an edge): from the chest to the target's middle.
+            return !caster->GetMap()->isInLineOfSight(startX, startY, startZ, target->GetPositionX(), target->GetPositionY(),
+                target->GetPositionZ() + target->GetCollisionHeight() * 0.5f,
                 caster->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
         });
     }
