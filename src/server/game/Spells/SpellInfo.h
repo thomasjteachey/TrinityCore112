@@ -170,6 +170,7 @@ enum SpellCustomAttributes
     SPELL_ATTR0_CU_ALLOW_STARFIRE_SNARE_CAST     = 0x02000000,
     SPELL_ATTR0_CU_ALLOW_HURRICANE_SNARE_CAST    = 0x04000000,
     SPELL_ATTR0_CU_REQUIRE_GROUND_AIM           = 0x08000000,
+    SPELL_ATTR0_CU_SKILLSHOT                    = 0x10000000, // set-distance skillshot: a ground aim beyond max range is pulled in along the aim line instead of failing
 
     SPELL_ATTR0_CU_NEGATIVE                      = SPELL_ATTR0_CU_NEGATIVE_EFF0 | SPELL_ATTR0_CU_NEGATIVE_EFF1 | SPELL_ATTR0_CU_NEGATIVE_EFF2
 };

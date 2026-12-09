@@ -6404,6 +6404,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1 /*= nullptr*/, uint
     // Triggered spells also have range check. no they don't
     /// @todo determine if there is some flag to enable/disable the check
 
+    ClampSkillshotDest();
         castResult = CheckRange(strict);
     if (castResult != SPELL_CAST_OK)
         return castResult;
@@ -7602,6 +7603,36 @@ void Spell::CheckDst()
 {
     if (!m_targets.HasDst())
         m_targets.SetDst(*m_caster);
+}
+
+// Set-distance skillshots (spell_custom_attr SPELL_ATTR0_CU_SKILLSHOT): the projectile always
+// travels its own distance, so the ground point only gives the direction. A click beyond max
+// range is moved back along the caster -> point line to just inside it, and the cast goes ahead
+// toward the reticle instead of failing with "Out of range".
+void Spell::ClampSkillshotDest()
+{
+    if (!m_spellInfo->HasAttribute(SPELL_ATTR0_CU_SKILLSHOT) || !m_targets.HasDst() || m_targets.HasTraj())
+        return;
+
+    float const maxRange = GetMinMaxRange(true).second;
+    if (maxRange <= 1.0f)
+        return;
+
+    Position const* dst = m_targets.GetDstPos();
+    float const dx = dst->GetPositionX() - m_caster->GetPositionX();
+    float const dy = dst->GetPositionY() - m_caster->GetPositionY();
+    float const dz = dst->GetPositionZ() - m_caster->GetPositionZ();
+    float const keep = maxRange - 0.5f;
+    if (dx * dx + dy * dy + dz * dz <= keep * keep)
+        return;
+
+    // Only the direction on the ground matters, so the point drops to the caster's height (a
+    // click up a cliff keeps its full heading) and is pulled in on the ground plane if needed.
+    float const flat = std::sqrt(dx * dx + dy * dy);
+    float const k = flat > keep ? keep / flat : 1.0f;
+    Position pos(m_caster->GetPositionX() + dx * k, m_caster->GetPositionY() + dy * k,
+        m_caster->GetPositionZ(), dst->GetOrientation());
+    m_targets.ModDst(pos);
 }
 
 SpellCastResult Spell::CheckRange(bool strict) const
