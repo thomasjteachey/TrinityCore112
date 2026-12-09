@@ -332,8 +332,13 @@ namespace
         Map const* map = player->GetMap();
         uint32 const phase = player->GetPhaseMask();
         float const x0 = mi.pos.GetPositionX(), y0 = mi.pos.GetPositionY(), z0 = mi.pos.GetPositionZ();
-        float const vx = mi.jump.cosAngle * mi.jump.xyspeed;
-        float const vy = mi.jump.sinAngle * mi.jump.xyspeed;
+        // MovementInfo's jump names are swapped: the client writes the launch
+        // direction as (x, y) = (cos, sin) (Wow.exe 0x4F4E82 reads +0x44 then
+        // +0x48; 0x988990 stores them as the fall's x and y), and TC reads that
+        // pair into sinAngle, cosAngle. Using the names as written mirrored the
+        // observers' arc across the x = y line.
+        float const vx = mi.jump.sinAngle * mi.jump.xyspeed;
+        float const vy = mi.jump.cosAngle * mi.jump.xyspeed;
         float const vz = std::fabs(mi.jump.zspeed);
         float const g = DoubleJump::kGravity;
 
