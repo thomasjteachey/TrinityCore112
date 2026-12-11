@@ -65,7 +65,7 @@ bool VioletHoldShop::IsEnabledInConfig()
 
 uint32 VioletHoldShop::GetShardsPerWave()
 {
-    return ReadInt("Centurion.VioletHold.Shop.ShardsPerWave", 4, 0, 1000);
+    return ReadInt("Centurion.VioletHold.Shop.ShardsPerWave", 5, 0, 1000);
 }
 
 uint32 VioletHoldShop::GetShardsPerKillingBlow()

@@ -50,7 +50,7 @@ Knob const kKnobs[] =
     { "Shop.Enable",                 Kind::Int, 0, 0, 1, 0, "1 = runs that start from now have the shop instead of brokers" },
     { "Shop.Slots",                  Kind::Int, 5, 1, 8, 0, "cards on the board (read as a run starts)" },
     { "Shop.StartingShards",         Kind::Int, 0, 0, 1000, 0, "shards everyone starts a run with" },
-    { "Shop.ShardsPerWave",          Kind::Int, 4, 0, 1000, 0, "shards a cleared wave pays everyone" },
+    { "Shop.ShardsPerWave",          Kind::Int, 5, 0, 1000, 0, "shards a cleared wave pays everyone" },
     { "Shop.ShardsPerKillingBlow",   Kind::Int, 1, 0, 1000, 0, "shards a killing blow pays its killer" },
     { "Shop.RerollChancePercent",    Kind::Int, 50, 0, 100, 0, "chance a card rerolls as a wave is cleared" },
     { "Shop.DiscountPercent",        Kind::Int, 25, 0, 100, 0, "how much cheaper a card that stays gets, per wave" },

@@ -6841,7 +6841,7 @@ Centurion.Marks.HonorCostMultiplier = 0
 #        Description: Shards every party member starts the run with, is paid for each
 #                     cleared wave, and is paid for each killing blow on a wave clone (their
 #                     pet's blows count as theirs). Live on `.reload config`.
-#        Defaults:    0 / 4 / 1
+#        Defaults:    0 / 5 / 1
 #
 #    Centurion.VioletHold.Shop.RerollChancePercent
 #        Description: Chance, as each wave is cleared, that a card on the board rerolls into
@@ -6912,7 +6912,7 @@ Centurion.VioletHold.PersonalDifficulty.ChampionResolvePercent = 40
 Centurion.VioletHold.Shop.Enable = 0
 Centurion.VioletHold.Shop.Slots = 5
 Centurion.VioletHold.Shop.StartingShards = 0
-Centurion.VioletHold.Shop.ShardsPerWave = 4
+Centurion.VioletHold.Shop.ShardsPerWave = 5
 Centurion.VioletHold.Shop.ShardsPerKillingBlow = 1
 Centurion.VioletHold.Shop.RerollChancePercent = 50
 Centurion.VioletHold.Shop.DiscountPercent = 25
