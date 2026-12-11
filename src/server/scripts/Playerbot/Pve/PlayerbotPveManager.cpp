@@ -8331,7 +8331,7 @@ namespace
         case CLASS_HUNTER:  return { 81300, 19506, 19386 };
         case CLASS_ROGUE:   return { 81302, 13750, 14185 };
         case CLASS_PRIEST:  return { 10060, 724, 15473 };
-        case CLASS_SHAMAN:  return { 16166, 17364, 16188 };
+        case CLASS_SHAMAN:  return { 16166, 81883, 16188 };
         case CLASS_MAGE:    return { 12042, 33041, 11426 };
         case CLASS_WARLOCK: return { 48181, 19028, 17962 };
         case CLASS_DRUID:   return { 24858, 18562, 17007 };

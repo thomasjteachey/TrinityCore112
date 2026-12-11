@@ -2122,7 +2122,7 @@ struct TacticalDecision
         { CLASS_HUNTER,  81300, "BM-like",            19506, "MM-like",          19386, "SV-like"          },
         { CLASS_ROGUE,   81302, "Assassination-like", 13750, "Combat-like",      14185, "Subtlety-like"    },
         { CLASS_PRIEST,  10060, "Discipline-like",    724,   "Holy-like",        15473, "Shadow-like"      },
-        { CLASS_SHAMAN,  16166, "Elemental-like",     17364, "Enhancement-like", 16188, "Restoration-like" },
+        { CLASS_SHAMAN,  16166, "Elemental-like",     81883, "Enhancement-like", 16188, "Restoration-like" },
         { CLASS_MAGE,    12042, "Arcane-like",        33041, "Fire-like",        11426, "Frost-like"       },
         { CLASS_WARLOCK, 48181, "Affliction-like",    19028, "Demonology-like",  17962, "Destruction-like" },
         // Druid is deliberately NOT in DBC tab order here: Restoration is the
@@ -2273,7 +2273,7 @@ struct TacticalDecision
         case CLASS_SHAMAN:
             if (player->HasTalent(16166, activeSpec))
                 return { ClassicClassProfile::PrimaryClassic, "Elemental-like", false, false };
-            if (player->HasTalent(17364, activeSpec))
+            if (player->HasTalent(81883, activeSpec) || player->HasTalent(81885, activeSpec))
                 return { ClassicClassProfile::SecondaryClassic, "Enhancement-like", false, false };
             if (player->HasTalent(16188, activeSpec))
                 return { ClassicClassProfile::TertiaryClassic, "Restoration-like", false, false };

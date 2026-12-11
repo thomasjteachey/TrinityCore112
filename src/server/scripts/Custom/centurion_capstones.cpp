@@ -18,12 +18,16 @@
 #include "ScriptMgr.h"
 #include "Config.h"
 #include "Creature.h"
+#include "DatabaseEnv.h"
 #include "GameObject.h"
+#include "Log.h"
 #include "MotionMaster.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
+#include "SpellAuras.h"
+#include "SpellHistory.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "WorldPacket.h"
@@ -308,6 +312,239 @@ class spell_dru_emerge : public SpellScript
         OnEffectHitTarget += SpellEffectFn(spell_dru_emerge::EndBurrow, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
+
+// ---------------------------------------------------------------------------
+// Arbitration (Retribution, alternate to Repentance), 2026-12-11.
+// Judgement holds up to two charges. 3.3.5 has no spell charges, so:
+//   81881 - visible buff, 1-2 stacks = Judgements ready. No buff and no
+//           recharge running reads as full (a fresh talent, or a lost buff).
+//   81882 - hidden recharge timer. Its duration is Judgement's cooldown as
+//           this cast started it (talents and boons included), and its
+//           effect amount keeps that value for the next charge.
+// A Judgement cast with a charge left clears its own cooldown; the last
+// charge leaves the cooldown running only until the recharge timer ends.
+// ---------------------------------------------------------------------------
+constexpr uint32 SPELL_PALADIN_JUDGEMENT = 20271;
+constexpr uint32 SPELL_ARBITRATION = 81880;
+constexpr uint32 SPELL_ARBITRATION_CHARGES = 81881;
+constexpr uint32 SPELL_ARBITRATION_RECHARGE = 81882;
+constexpr uint8 ARBITRATION_MAX_CHARGES = 2;
+
+uint8 GetArbitrationCharges(Unit const* unit)
+{
+    if (Aura const* charges = unit->GetAura(SPELL_ARBITRATION_CHARGES))
+        return std::min<uint8>(charges->GetStackAmount(), ARBITRATION_MAX_CHARGES);
+    return unit->HasAura(SPELL_ARBITRATION_RECHARGE) ? 0 : ARBITRATION_MAX_CHARGES;
+}
+
+void SetArbitrationCharges(Unit* unit, uint8 count)
+{
+    if (!count)
+    {
+        unit->RemoveAurasDueToSpell(SPELL_ARBITRATION_CHARGES);
+        return;
+    }
+
+    Aura* charges = unit->GetAura(SPELL_ARBITRATION_CHARGES);
+    if (!charges)
+        charges = unit->AddAura(SPELL_ARBITRATION_CHARGES, unit);
+    if (charges && charges->GetStackAmount() != count)
+        charges->SetStackAmount(count);
+}
+
+Aura* StartArbitrationRecharge(Unit* unit, int32 durationMs)
+{
+    if (durationMs <= 0)
+        return nullptr;
+
+    unit->RemoveAurasDueToSpell(SPELL_ARBITRATION_RECHARGE);
+    Aura* recharge = unit->AddAura(SPELL_ARBITRATION_RECHARGE, unit);
+    if (!recharge)
+        return nullptr;
+
+    recharge->SetMaxDuration(durationMs);
+    recharge->SetDuration(durationMs);
+    if (AuraEffect* effect = recharge->GetEffect(EFFECT_0))
+        effect->SetAmount(durationMs);
+    return recharge;
+}
+
+// 81880 - the talent. Learning it (or logging in with it) starts full.
+class spell_pal_arbitration : public AuraScript
+{
+    PrepareAuraScript(spell_pal_arbitration);
+
+    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        target->RemoveAurasDueToSpell(SPELL_ARBITRATION_RECHARGE);
+        SetArbitrationCharges(target, ARBITRATION_MAX_CHARGES);
+    }
+
+    void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        target->RemoveAurasDueToSpell(SPELL_ARBITRATION_CHARGES);
+        target->RemoveAurasDueToSpell(SPELL_ARBITRATION_RECHARGE);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_pal_arbitration::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_pal_arbitration::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 81882 - a charge comes back when the timer runs out. Deferred one tick:
+// the next timer is the same spell, and re-adding it from inside its own
+// removal is asking for trouble.
+class spell_pal_arbitration_recharge : public AuraScript
+{
+    PrepareAuraScript(spell_pal_arbitration_recharge);
+
+    void OnRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE)
+            return;
+
+        Unit* target = GetTarget();
+        int32 const fullRecharge = aurEff->GetAmount();
+        target->m_Events.AddEventAtOffset([target, fullRecharge]()
+        {
+            if (!target->IsInWorld() || !target->HasAura(SPELL_ARBITRATION) || target->HasAura(SPELL_ARBITRATION_RECHARGE))
+                return;
+
+            uint8 const charges = std::min<uint8>(GetArbitrationCharges(target) + 1, ARBITRATION_MAX_CHARGES);
+            SetArbitrationCharges(target, charges);
+            target->GetSpellHistory()->ResetCooldown(SPELL_PALADIN_JUDGEMENT, true);
+            if (charges < ARBITRATION_MAX_CHARGES)
+                StartArbitrationRecharge(target, fullRecharge);
+        }, 1ms);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_pal_arbitration_recharge::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 20271 - Judgement, second script beside spell_pal_judgement_of_light.
+// AfterCast runs after Spell::_cast has started (and sent) the cooldown.
+class spell_pal_judgement_arbitration : public SpellScript
+{
+    PrepareSpellScript(spell_pal_judgement_arbitration);
+
+    void SpendCharge()
+    {
+        Unit* caster = GetCaster();
+        if (!caster->HasAura(SPELL_ARBITRATION))
+            return;
+
+        SpellHistory* history = caster->GetSpellHistory();
+        int32 const cooldown = int32(history->GetRemainingCooldown(GetSpellInfo()));
+
+        uint8 charges = GetArbitrationCharges(caster);
+        if (charges)
+            --charges;
+        SetArbitrationCharges(caster, charges);
+
+        Aura* recharge = caster->GetAura(SPELL_ARBITRATION_RECHARGE);
+        if (!recharge)
+            recharge = StartArbitrationRecharge(caster, cooldown);
+
+        if (charges)
+            history->ResetCooldown(SPELL_PALADIN_JUDGEMENT, true);
+        else if (recharge && recharge->GetDuration() < cooldown)
+            history->ModifyCooldown(SPELL_PALADIN_JUDGEMENT, recharge->GetDuration() - cooldown);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_pal_judgement_arbitration::SpendCharge);
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Stormstrike capstones (Enhancement), 2026-12-11. Stormstrike 17364 is no
+// longer a talent itself: both talents teach it (spell_learn_spell is filled
+// from their LEARN_SPELL effect) and each adds its own rider to a landed hit.
+//   81883 Master of Storms -> 81884: next Chain Lightning instant, +20% damage
+//                                    (two spellmods, one charge, pure data)
+//   81885 Storm Shield     -> 81886: absorb shield, only while a Lightning
+//                                    Shield is up
+// ---------------------------------------------------------------------------
+constexpr uint32 SPELL_SHAMAN_STORMSTRIKE = 17364;
+constexpr uint32 SPELL_MASTER_OF_STORMS = 81883;
+constexpr uint32 SPELL_MASTER_OF_STORMS_BUFF = 81884;
+constexpr uint32 SPELL_STORM_SHIELD = 81885;
+constexpr uint32 SPELL_STORM_SHIELD_ABSORB = 81886;
+constexpr float STORM_SHIELD_AP_BONUS = 0.20f;
+
+// 17364 - Stormstrike
+class spell_sha_stormstrike_capstone : public SpellScript
+{
+    PrepareSpellScript(spell_sha_stormstrike_capstone);
+
+    void HandleAfterHit()
+    {
+        Player* caster = GetCaster()->ToPlayer();
+        if (!caster || !GetHitUnit())
+            return;
+
+        if (caster->HasSpell(SPELL_MASTER_OF_STORMS))
+            caster->CastSpell(caster, SPELL_MASTER_OF_STORMS_BUFF, true);
+
+        // Lightning Shield, any rank: shaman family flag 0x400.
+        if (caster->HasSpell(SPELL_STORM_SHIELD)
+            && caster->HasAuraTypeWithFamilyFlags(SPELL_AURA_PROC_TRIGGER_SPELL, SPELLFAMILY_SHAMAN, flag96(0x400, 0, 0)))
+            caster->CastSpell(caster, SPELL_STORM_SHIELD_ABSORB, true);
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_sha_stormstrike_capstone::HandleAfterHit);
+    }
+};
+
+// 81886 - Storm Shield: the data value plus a share of attack power.
+class spell_sha_storm_shield : public AuraScript
+{
+    PrepareAuraScript(spell_sha_storm_shield);
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        if (Unit* caster = GetCaster())
+            amount += int32(caster->GetTotalAttackPowerValue(BASE_ATTACK) * STORM_SHIELD_AP_BONUS);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_sha_storm_shield::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+    }
+};
+
+// Stormstrike was the Enhancement capstone talent until 2026-12-11; its
+// holders now hold Master of Storms (which teaches the same Stormstrike).
+// Runs at startup, before anyone is logged in, like the wrapper migration.
+class custom_stormstrike_capstone_migration : public WorldScript
+{
+public:
+    custom_stormstrike_capstone_migration() : WorldScript("custom_stormstrike_capstone_migration") { }
+
+    void OnStartup() override
+    {
+        QueryResult result = CharacterDatabase.PQuery("SELECT COUNT(*) FROM character_talent WHERE spell = {}", SPELL_SHAMAN_STORMSTRIKE);
+        uint64 const rows = result ? (*result)[0].GetUInt64() : 0;
+        if (!rows)
+            return;
+
+        CharacterDatabase.DirectPExecute("INSERT IGNORE INTO character_spell (guid, spell, active, disabled) "
+            "SELECT DISTINCT guid, {}, 1, 0 FROM character_talent WHERE spell = {}", SPELL_MASTER_OF_STORMS, SPELL_SHAMAN_STORMSTRIKE);
+        CharacterDatabase.DirectPExecute("UPDATE IGNORE character_talent SET spell = {} WHERE spell = {}", SPELL_MASTER_OF_STORMS, SPELL_SHAMAN_STORMSTRIKE);
+        CharacterDatabase.DirectPExecute("DELETE FROM character_talent WHERE spell = {}", SPELL_SHAMAN_STORMSTRIKE);
+        TC_LOG_INFO("server.loading", ">> Stormstrike capstone: moved {} talent rows to Master of Storms ({})", rows, SPELL_MASTER_OF_STORMS);
+    }
+};
 }
 
 void AddSC_centurion_capstones()
@@ -319,4 +556,10 @@ void AddSC_centurion_capstones()
     RegisterSpellScript(spell_pri_void_pull_pulse);
     RegisterSpellScript(spell_dru_burrow);
     RegisterSpellScript(spell_dru_emerge);
+    RegisterSpellScript(spell_pal_arbitration);
+    RegisterSpellScript(spell_pal_arbitration_recharge);
+    RegisterSpellScript(spell_pal_judgement_arbitration);
+    RegisterSpellScript(spell_sha_stormstrike_capstone);
+    RegisterSpellScript(spell_sha_storm_shield);
+    new custom_stormstrike_capstone_migration();
 }
