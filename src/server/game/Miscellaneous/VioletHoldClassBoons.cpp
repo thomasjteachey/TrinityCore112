@@ -1124,11 +1124,24 @@ void OnUnitDying(Unit* victim, Unit* attacker)
         && Holds(rogue, SPELL_SHADOWSTALKER))
     {
         rogue->CastSpell(rogue, SPELL_SHADOWSTALKER_VEIL, TRIGGERED_FULL_MASK);
+
+        // A Vanish, as spell_rog_vanish does it: without this the mobs still
+        // fighting the rogue see them at melee range and break Stealth the
+        // moment the veil ends. Drop Hunter's Mark and every fight (casts are
+        // left alone: the rogue's own killing spell may still be running), and
+        // fizzle whatever is already flying at them.
+        rogue->RemoveAurasByType(SPELL_AURA_MOD_STALKED);
+        rogue->CombatStop(false, false);
+        rogue->m_lastSanctuaryTime = GameTime::GetGameTimeMS();
+
         if (!rogue->HasStealthAura())
             if (uint32 stealth = HighestKnown(rogue, SPELLFAMILY_ROGUE, "Stealth"))
             {
                 rogue->GetSpellHistory()->ResetCooldown(stealth, true);
                 rogue->CastSpell(rogue, stealth, TRIGGERED_FULL_MASK);
+                // L+ Vanish aura: Stealth holds through hits while it lasts.
+                if (rogue->HasStealthAura())
+                    rogue->AddAura(SPELL_SHADOWSTALKER_VANISH_AURA, rogue);
             }
     }
 }

@@ -160,6 +160,7 @@ namespace VioletHoldClassBoons
         SPELL_ALPHA_PET         = 94428,   // on the hunter's pet: +500% speed, +50% damage, CC immune
         SPELL_DIVERSION_STUN    = 94429,   // 6 sec stun
         SPELL_SHADOWSTALKER_VEIL = 94430,  // 3 sec: immune to all damage and harmful effects
+        SPELL_SHADOWSTALKER_VANISH_AURA = 89783, // L+ Vanish's aura (spell_rogue.cpp): Stealth holds through hits
         SPELL_DOMINATED         = 94431,   // 10 sec on the victim; spell_vhr_dominated gives the faction back
 
         // The fifth artifact block (2026-11-18, later). Wrath of the Light's
