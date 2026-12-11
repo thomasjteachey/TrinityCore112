@@ -271,6 +271,8 @@ enum Spells
     SPELL_FERAL_SPIRIT      = 51533,
     AURA_MAELSTROM_WEAPON   = 53817,
     SPELL_STORMSTRIKE       = 17364,
+    SPELL_THUNDERSTRIKE     = 81887,
+    SPELL_TEMPEST_STRIKE    = 81888,
     SPELL_SHAMANISTIC_RAGE  = 30823,
 
     /* Shaman - Restoration*/
@@ -966,6 +968,8 @@ PlayerAI::TargetedSpell SimpleCharmedPlayerAI::SelectAppropriateCastForSpec()
                         if (maelstrom->GetStackAmount() == 5)
                             VerifyAndPushSpellCast(spells, SPELL_LIGHTNING_BOLT, TARGET_VICTIM, 5);
                     VerifyAndPushSpellCast(spells, SPELL_STORMSTRIKE, TARGET_VICTIM, 3);
+                    VerifyAndPushSpellCast(spells, SPELL_THUNDERSTRIKE, TARGET_VICTIM, 3);
+                    VerifyAndPushSpellCast(spells, SPELL_TEMPEST_STRIKE, TARGET_VICTIM, 3);
                     VerifyAndPushSpellCast(spells, SPELL_EARTH_SHOCK, TARGET_VICTIM, 2);
                     VerifyAndPushSpellCast(spells, SPELL_LAVA_LASH, TARGET_VICTIM, 1);
                     VerifyAndPushSpellCast(spells, SPELL_SHAMANISTIC_RAGE, TARGET_NONE, 10);

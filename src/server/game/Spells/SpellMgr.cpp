@@ -4198,6 +4198,8 @@ void SpellMgr::LoadSpellInfoCorrections()
 
     ApplySpellFix({
         17364, // Stormstrike
+        81887, // Thunderstrike (Stormstrike-like capstone)
+        81888, // Tempest Strike (Stormstrike-like capstone)
         48278, // Paralyze
         53651  // Light's Beacon
     }, [](SpellInfo* spellInfo)

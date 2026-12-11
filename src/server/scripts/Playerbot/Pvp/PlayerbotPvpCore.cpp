@@ -2122,7 +2122,7 @@ struct TacticalDecision
         { CLASS_HUNTER,  81300, "BM-like",            19506, "MM-like",          19386, "SV-like"          },
         { CLASS_ROGUE,   81302, "Assassination-like", 13750, "Combat-like",      14185, "Subtlety-like"    },
         { CLASS_PRIEST,  10060, "Discipline-like",    724,   "Holy-like",        15473, "Shadow-like"      },
-        { CLASS_SHAMAN,  16166, "Elemental-like",     81883, "Enhancement-like", 16188, "Restoration-like" },
+        { CLASS_SHAMAN,  16166, "Elemental-like",     81887, "Enhancement-like", 16188, "Restoration-like" },
         { CLASS_MAGE,    12042, "Arcane-like",        33041, "Fire-like",        11426, "Frost-like"       },
         { CLASS_WARLOCK, 48181, "Affliction-like",    19028, "Demonology-like",  17962, "Destruction-like" },
         // Druid is deliberately NOT in DBC tab order here: Restoration is the
@@ -2273,7 +2273,7 @@ struct TacticalDecision
         case CLASS_SHAMAN:
             if (player->HasTalent(16166, activeSpec))
                 return { ClassicClassProfile::PrimaryClassic, "Elemental-like", false, false };
-            if (player->HasTalent(81883, activeSpec) || player->HasTalent(81885, activeSpec))
+            if (player->HasTalent(81887, activeSpec) || player->HasTalent(81888, activeSpec))
                 return { ClassicClassProfile::SecondaryClassic, "Enhancement-like", false, false };
             if (player->HasTalent(16188, activeSpec))
                 return { ClassicClassProfile::TertiaryClassic, "Restoration-like", false, false };
@@ -7554,6 +7554,8 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
     bool const inCombat = player->IsInCombat();
     bool const isRestoShaman = profileSelection.profile == ClassicClassProfile::TertiaryClassic;
     bool const isEnhancementShaman = profileSelection.profile == ClassicClassProfile::SecondaryClassic;
+    // Enhancement's capstone strike: Thunderstrike or Tempest Strike (2026-12-11), else the old Stormstrike.
+    uint32 const enhStrikeSpell = player->HasSpell(81888) ? 81888u : player->HasSpell(81887) ? 81887u : 17364u;
     if (!hasHostileTarget && !allyTarget && !isRestoShaman && !isEnhancementShaman)
         return decision;
 
@@ -7645,8 +7647,8 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
         { "shaman earth shield", "protect lowest health ally", 32593, earthShieldTarget == player ? playerbot::PvpClassSpellContext::TargetMode::Self : playerbot::PvpClassSpellContext::TargetMode::Ally, earthShieldTarget ? earthShieldTarget->GetGUID() : ObjectGuid::Empty });
     AddDecisionCandidate(candidates, !isRestoShaman && !isEnhancementShaman && IsSpellReady(player, 10605), 57.0f,
         { "shaman chain lightning", "primary burst cast on kill target", 10605, playerbot::PvpClassSpellContext::TargetMode::Enemy });
-    AddDecisionCandidate(candidates, isEnhancementShaman && hasHostileTarget && target && IsSpellReady(player, 17364), 56.5f,
-        { "shaman stormstrike", "primary melee burst on the kill target", 17364, playerbot::PvpClassSpellContext::TargetMode::Enemy });
+    AddDecisionCandidate(candidates, isEnhancementShaman && hasHostileTarget && target && IsSpellReady(player, enhStrikeSpell), 56.5f,
+        { "shaman stormstrike", "primary melee burst on the kill target", enhStrikeSpell, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     // Enhancement leans on purge harder than the default cross-spec candidate below.
     AddDecisionCandidate(candidates, enhPurgeTarget, 54.5f,
         { "shaman purge", "heavier purge priority for enhancement", 81325, playerbot::PvpClassSpellContext::TargetMode::Enemy, enhPurgeTarget ? enhPurgeTarget->GetGUID() : ObjectGuid::Empty });
@@ -7729,7 +7731,7 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
     // Before Stormstrike (a level-40 talent) enhancement has no attack spell
     // of its own; Earth Shock (4) is otherwise only used as an interrupt.
     AddDecisionCandidate(candidates, isEnhancementShaman && hasHostileTarget && target && player->IsWithinMeleeRange(target) &&
-        !ResolveKnownPlayerSpellInChain(player, 17364) && IsSpellReady(player, 10414), 39.5f,
+        !ResolveKnownPlayerSpellInChain(player, enhStrikeSpell) && IsSpellReady(player, 10414), 39.5f,
         { "shaman earth shock", "melee-range shock before stormstrike is trained", 10414, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, !isEnhancementShaman && hasHostileTarget && IsSpellReady(player, 15208), isRestoShaman ? 5.0f : 39.0f,
         { "shaman lightning bolt", "fallback ranged damage cast", 15208, playerbot::PvpClassSpellContext::TargetMode::Enemy });

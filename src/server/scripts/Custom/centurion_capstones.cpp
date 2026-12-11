@@ -29,11 +29,13 @@
 #include "SpellAuras.h"
 #include "SpellHistory.h"
 #include "SpellScript.h"
+#include "StringFormat.h"
 #include "TemporarySummon.h"
 #include "WorldPacket.h"
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace
 {
@@ -465,84 +467,141 @@ class spell_pal_judgement_arbitration : public SpellScript
 };
 
 // ---------------------------------------------------------------------------
-// Stormstrike capstones (Enhancement), 2026-12-11. Stormstrike 17364 is no
-// longer a talent itself: both talents teach it (spell_learn_spell is filled
-// from their LEARN_SPELL effect) and each adds its own rider to a landed hit.
-//   81883 Master of Storms -> 81884: next Chain Lightning instant, +20% damage
-//                                    (two spellmods, one charge, pure data)
-//   81885 Storm Shield     -> 81886: absorb shield, only while a Lightning
-//                                    Shield is up
+// Enhancement capstones, 2026-12-11 (redesigned the same day). Stormstrike
+// 17364 is gone from the tree; each talent IS its own Stormstrike-like strike
+// (same weapon hit, Nature debuff, cooldown and family flags) with its rider
+// built in:
+//   81887 Thunderstrike  -> 81884 Thundercharge: next Chain Lightning instant,
+//                           +20% damage (two spellmods, one charge, pure data)
+//   81888 Tempest Strike -> 81886 Tempest Shield: absorb, only while a
+//                           Lightning Shield is up
 // ---------------------------------------------------------------------------
 constexpr uint32 SPELL_SHAMAN_STORMSTRIKE = 17364;
-constexpr uint32 SPELL_MASTER_OF_STORMS = 81883;
-constexpr uint32 SPELL_MASTER_OF_STORMS_BUFF = 81884;
-constexpr uint32 SPELL_STORM_SHIELD = 81885;
-constexpr uint32 SPELL_STORM_SHIELD_ABSORB = 81886;
-constexpr float STORM_SHIELD_AP_BONUS = 0.20f;
+constexpr uint32 SPELL_THUNDERSTRIKE = 81887;
+constexpr uint32 SPELL_THUNDERCHARGE = 81884;
+constexpr uint32 SPELL_TEMPEST_STRIKE = 81888;
+constexpr uint32 SPELL_TEMPEST_SHIELD = 81886;
+constexpr float TEMPEST_SHIELD_AP_BONUS = 0.20f;
+// The first version's talents (they taught Stormstrike); migrated below.
+constexpr uint32 SPELL_OLD_MASTER_OF_STORMS = 81883;
+constexpr uint32 SPELL_OLD_STORM_SHIELD = 81885;
 
-// 17364 - Stormstrike
-class spell_sha_stormstrike_capstone : public SpellScript
+// 81887 - Thunderstrike, 81888 - Tempest Strike
+class spell_sha_capstone_strike : public SpellScript
 {
-    PrepareSpellScript(spell_sha_stormstrike_capstone);
+    PrepareSpellScript(spell_sha_capstone_strike);
 
     void HandleAfterHit()
     {
-        Player* caster = GetCaster()->ToPlayer();
-        if (!caster || !GetHitUnit())
+        Unit* caster = GetCaster();
+        if (!GetHitUnit())
             return;
 
-        if (caster->HasSpell(SPELL_MASTER_OF_STORMS))
-            caster->CastSpell(caster, SPELL_MASTER_OF_STORMS_BUFF, true);
-
+        if (GetSpellInfo()->Id == SPELL_THUNDERSTRIKE)
+            caster->CastSpell(caster, SPELL_THUNDERCHARGE, true);
         // Lightning Shield, any rank: shaman family flag 0x400.
-        if (caster->HasSpell(SPELL_STORM_SHIELD)
-            && caster->HasAuraTypeWithFamilyFlags(SPELL_AURA_PROC_TRIGGER_SPELL, SPELLFAMILY_SHAMAN, flag96(0x400, 0, 0)))
-            caster->CastSpell(caster, SPELL_STORM_SHIELD_ABSORB, true);
+        else if (caster->HasAuraTypeWithFamilyFlags(SPELL_AURA_PROC_TRIGGER_SPELL, SPELLFAMILY_SHAMAN, flag96(0x400, 0, 0)))
+            caster->CastSpell(caster, SPELL_TEMPEST_SHIELD, true);
     }
 
     void Register() override
     {
-        AfterHit += SpellHitFn(spell_sha_stormstrike_capstone::HandleAfterHit);
+        AfterHit += SpellHitFn(spell_sha_capstone_strike::HandleAfterHit);
     }
 };
 
-// 81886 - Storm Shield: the data value plus a share of attack power.
-class spell_sha_storm_shield : public AuraScript
+// 81886 - Tempest Shield: the data value plus a share of attack power.
+class spell_sha_tempest_shield : public AuraScript
 {
-    PrepareAuraScript(spell_sha_storm_shield);
+    PrepareAuraScript(spell_sha_tempest_shield);
 
     void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
         if (Unit* caster = GetCaster())
-            amount += int32(caster->GetTotalAttackPowerValue(BASE_ATTACK) * STORM_SHIELD_AP_BONUS);
+            amount += int32(caster->GetTotalAttackPowerValue(BASE_ATTACK) * TEMPEST_SHIELD_AP_BONUS);
     }
 
     void Register() override
     {
-        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_sha_storm_shield::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_sha_tempest_shield::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
     }
 };
 
-// Stormstrike was the Enhancement capstone talent until 2026-12-11; its
-// holders now hold Master of Storms (which teaches the same Stormstrike).
-// Runs at startup, before anyone is logged in, like the wrapper migration.
+// Every shaman who knew Stormstrike now knows one of the new strikes
+// (owner, 2026-12-11): Storm Shield holders get Tempest Strike, everyone
+// else - the Stormstrike / Master of Storms talent holders and the shamans
+// who knew Stormstrike without the talent - gets Thunderstrike. Talents,
+// spellbooks, action bars, cooldowns and the bot talent recipe move together.
+// Runs at every startup (before anyone is logged in) and does nothing once
+// no old row is left; the login hook below catches a re-teach.
 class custom_stormstrike_capstone_migration : public WorldScript
 {
 public:
     custom_stormstrike_capstone_migration() : WorldScript("custom_stormstrike_capstone_migration") { }
 
+    static uint64 Count(std::string const& sql)
+    {
+        QueryResult result = CharacterDatabase.Query(sql.c_str());
+        return result ? (*result)[0].GetUInt64() : 0;
+    }
+
     void OnStartup() override
     {
-        QueryResult result = CharacterDatabase.PQuery("SELECT COUNT(*) FROM character_talent WHERE spell = {}", SPELL_SHAMAN_STORMSTRIKE);
-        uint64 const rows = result ? (*result)[0].GetUInt64() : 0;
-        if (!rows)
+        std::string const old = Trinity::StringFormat("{}, {}, {}", SPELL_SHAMAN_STORMSTRIKE, SPELL_OLD_MASTER_OF_STORMS, SPELL_OLD_STORM_SHIELD);
+        uint64 const talents = Count(Trinity::StringFormat("SELECT COUNT(*) FROM character_talent WHERE spell IN ({})", old));
+        uint64 const spells = Count(Trinity::StringFormat("SELECT COUNT(*) FROM character_spell WHERE spell IN ({})", old));
+        uint64 const actions = Count(Trinity::StringFormat("SELECT COUNT(*) FROM character_action WHERE type = 0 AND action IN ({})", old));
+        bool const recipe = Count("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'playerbot_talent_recipe'") != 0;
+        uint64 const recipes = recipe ? Count(Trinity::StringFormat("SELECT COUNT(*) FROM playerbot_talent_recipe WHERE spell IN ({})", old)) : 0;
+        if (!talents && !spells && !actions && !recipes)
             return;
 
+        // Talents: Storm Shield -> Tempest Strike, the rest -> Thunderstrike.
+        CharacterDatabase.DirectPExecute("UPDATE IGNORE character_talent SET spell = {} WHERE spell = {}", SPELL_TEMPEST_STRIKE, SPELL_OLD_STORM_SHIELD);
+        CharacterDatabase.DirectPExecute("UPDATE IGNORE character_talent SET spell = {} WHERE spell IN ({}, {})", SPELL_THUNDERSTRIKE, SPELL_SHAMAN_STORMSTRIKE, SPELL_OLD_MASTER_OF_STORMS);
+        CharacterDatabase.DirectPExecute("DELETE FROM character_talent WHERE spell IN ({})", old);
+
+        // Spellbooks and bars: Storm Shield holders first, so their Stormstrike
+        // becomes Tempest Strike; then everything left becomes Thunderstrike.
         CharacterDatabase.DirectPExecute("INSERT IGNORE INTO character_spell (guid, spell, active, disabled) "
-            "SELECT DISTINCT guid, {}, 1, 0 FROM character_talent WHERE spell = {}", SPELL_MASTER_OF_STORMS, SPELL_SHAMAN_STORMSTRIKE);
-        CharacterDatabase.DirectPExecute("UPDATE IGNORE character_talent SET spell = {} WHERE spell = {}", SPELL_MASTER_OF_STORMS, SPELL_SHAMAN_STORMSTRIKE);
-        CharacterDatabase.DirectPExecute("DELETE FROM character_talent WHERE spell = {}", SPELL_SHAMAN_STORMSTRIKE);
-        TC_LOG_INFO("server.loading", ">> Stormstrike capstone: moved {} talent rows to Master of Storms ({})", rows, SPELL_MASTER_OF_STORMS);
+            "SELECT guid, {}, 1, 0 FROM character_spell WHERE spell = {}", SPELL_TEMPEST_STRIKE, SPELL_OLD_STORM_SHIELD);
+        CharacterDatabase.DirectPExecute("UPDATE character_action a JOIN character_spell s ON s.guid = a.guid AND s.spell = {} "
+            "SET a.action = {} WHERE a.type = 0 AND a.action IN ({})", SPELL_OLD_STORM_SHIELD, SPELL_TEMPEST_STRIKE, old);
+        CharacterDatabase.DirectPExecute("DELETE s FROM character_spell s JOIN character_spell t ON t.guid = s.guid AND t.spell = {} "
+            "WHERE s.spell IN ({}, {})", SPELL_OLD_STORM_SHIELD, SPELL_SHAMAN_STORMSTRIKE, SPELL_OLD_MASTER_OF_STORMS);
+        CharacterDatabase.DirectPExecute("INSERT IGNORE INTO character_spell (guid, spell, active, disabled) "
+            "SELECT DISTINCT guid, {}, 1, 0 FROM character_spell WHERE spell IN ({}, {})", SPELL_THUNDERSTRIKE, SPELL_SHAMAN_STORMSTRIKE, SPELL_OLD_MASTER_OF_STORMS);
+        CharacterDatabase.DirectPExecute("UPDATE character_action SET action = {} WHERE type = 0 AND action IN ({})", SPELL_THUNDERSTRIKE, old);
+        CharacterDatabase.DirectPExecute("DELETE FROM character_spell WHERE spell IN ({})", old);
+        CharacterDatabase.DirectPExecute("DELETE FROM character_spell_cooldown WHERE spell IN ({})", old);
+
+        if (recipe)
+        {
+            CharacterDatabase.DirectPExecute("UPDATE IGNORE playerbot_talent_recipe SET spell = {} WHERE spell = {}", SPELL_TEMPEST_STRIKE, SPELL_OLD_STORM_SHIELD);
+            CharacterDatabase.DirectPExecute("UPDATE IGNORE playerbot_talent_recipe SET spell = {} WHERE spell IN ({}, {})", SPELL_THUNDERSTRIKE, SPELL_SHAMAN_STORMSTRIKE, SPELL_OLD_MASTER_OF_STORMS);
+            CharacterDatabase.DirectPExecute("DELETE FROM playerbot_talent_recipe WHERE spell IN ({})", old);
+        }
+
+        TC_LOG_INFO("server.loading", ">> Stormstrike capstone: moved {} talent, {} spell, {} action bar and {} bot recipe rows to Thunderstrike / Tempest Strike",
+            talents, spells, actions, recipes);
+    }
+};
+
+// Anything that still teaches Stormstrike (a GM .learn, an old kit) gets
+// Thunderstrike instead, the same trade the startup migration made.
+class custom_stormstrike_capstone_login : public PlayerScript
+{
+public:
+    custom_stormstrike_capstone_login() : PlayerScript("custom_stormstrike_capstone_login") { }
+
+    void OnLogin(Player* player, bool /*firstLogin*/) override
+    {
+        if (!player->HasSpell(SPELL_SHAMAN_STORMSTRIKE))
+            return;
+
+        player->RemoveSpell(SPELL_SHAMAN_STORMSTRIKE, false, false);
+        if (!player->HasSpell(SPELL_THUNDERSTRIKE) && !player->HasSpell(SPELL_TEMPEST_STRIKE))
+            player->LearnSpell(SPELL_THUNDERSTRIKE, false);
     }
 };
 }
@@ -559,7 +618,8 @@ void AddSC_centurion_capstones()
     RegisterSpellScript(spell_pal_arbitration);
     RegisterSpellScript(spell_pal_arbitration_recharge);
     RegisterSpellScript(spell_pal_judgement_arbitration);
-    RegisterSpellScript(spell_sha_stormstrike_capstone);
-    RegisterSpellScript(spell_sha_storm_shield);
+    RegisterSpellScript(spell_sha_capstone_strike);
+    RegisterSpellScript(spell_sha_tempest_shield);
     new custom_stormstrike_capstone_migration();
+    new custom_stormstrike_capstone_login();
 }
