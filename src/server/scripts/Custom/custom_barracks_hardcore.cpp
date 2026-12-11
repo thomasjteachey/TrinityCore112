@@ -675,12 +675,22 @@ namespace BarracksHardcore
     // /pvp cannot put it out: the toggle is simply overwritten on the next
     // tick, and the five-minute cool-down timer never gets to expire. GMs are
     // left alone so they can move about unflagged.
+    //
+    // PLAYER_FLAGS_IN_PVP (the "PvP wanted" bit) is held on too, not just the
+    // flag itself. Without it the client shows PvP as off, a friendly-area
+    // teleport or resurrection calls UpdatePvP(false) and drops the flag until
+    // the next tick, and UpdateZone restarts the toggle-off timer on every zone
+    // change. HandleTogglePvP now refuses /pvp outright on this ruleset; this
+    // covers everything else that clears the bit (old saved flags, GM toggles).
     void EnforceAlwaysPvP(Player* player)
     {
         if (!s_enabled || !player || !player->IsInWorld() || player->IsGameMaster())
             return;
 
-        if (!player->IsPvP() || player->pvpInfo.EndTimer)
+        if (!player->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_IN_PVP))
+            player->SetFlag(PLAYER_FLAGS, PLAYER_FLAGS_IN_PVP);
+
+        if (!player->IsPvP() || player->pvpInfo.EndTimer || player->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_PVP_TIMER))
         {
             player->pvpInfo.EndTimer = 0;
             player->UpdatePvP(true, true);

@@ -590,6 +590,29 @@ void WorldSession::HandleLogoutCancelOpcode(WorldPackets::Character::LogoutCance
 
 void WorldSession::HandleTogglePvP(WorldPackets::Misc::TogglePvP& togglePvP)
 {
+    // A hardcore realm is always at war: /pvp (and the portrait menu's PvP
+    // entry, which sends the same opcode) is refused outright rather than
+    // obeyed and undone a tick later by EnforceAlwaysPvP. Obeying it first
+    // cleared PLAYER_FLAGS_IN_PVP, which the per-tick enforcer never set back,
+    // so the client showed PvP as off and every friendly-area teleport or
+    // resurrection dropped the flag again. GMs keep the stock toggle, matching
+    // the enforcer's exemption.
+    if (!GetPlayer()->IsGameMaster() && sConfigMgr->GetBoolDefault("Centurion.Hardcore.Enable", false))
+    {
+        Player* player = GetPlayer();
+        player->SetFlag(PLAYER_FLAGS, PLAYER_FLAGS_IN_PVP);
+        player->RemoveFlag(PLAYER_FLAGS, PLAYER_FLAGS_PVP_TIMER);
+        player->pvpInfo.EndTimer = 0;
+        if (!player->IsPvP())
+            player->UpdatePvP(true, true);
+
+        if (togglePvP.Enable && *togglePvP.Enable)
+            return; // asked for what it already has; nothing to say
+
+        SendNotification("PvP is always on. This is a PvP realm.");
+        return;
+    }
+
     // this opcode can be used in two ways: Either set explicit new status or toggle old status
     if (togglePvP.Enable)
     {
