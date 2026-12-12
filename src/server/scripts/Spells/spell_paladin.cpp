@@ -1599,17 +1599,14 @@ private:
         // Some seals have SPELL_AURA_DUMMY in EFFECT_2.  Do not cast or remove
         // auras while iterating this list: triggered Judgement effects can alter
         // the caster's seal auras and invalidate the AuraEffectList iterator.
-        // Judgement is off-GCD, so during the seal-twist grace window two seals
-        // can be up at once: judge only the one with the most time left (the
-        // seal cast last), never the replaced seal that is about to expire.
+        // Judgement unleashes EVERY active seal: Lancelot's Justice's Seal of
+        // Justice beside another seal, a seal still in its twist grace window,
+        // Zealot's Persistence's kept seal and a Sealkeeper's extra seals all
+        // fire their judgements. The seal with the most time left is the main
+        // one (Sanctified Seals refunds its cost); the others are collected
+        // here and cast after the iteration.
         AuraEffect const* judgedSeal = nullptr;
-        // Ret T1 8pc (Zealot's Persistence, 90133): every active seal fires
-        // its judgement, not just the freshest. Collected here, cast after
-        // the iteration - casting inside would invalidate the list. Violet
-        // Hold's Boon of the Sealkeeper does the same with every seal it
-        // lets the paladin keep up at once.
         std::vector<uint32> extraSealJudgements;
-        bool const judgeAllSeals = caster->HasAura(90133) || VioletHoldClassBoons::JudgesEverySeal(caster);
         Unit::AuraEffectList const& auras = caster->GetAuraEffectsByType(SPELL_AURA_DUMMY);
         for (Unit::AuraEffectList::const_iterator i = auras.begin(); i != auras.end(); ++i)
         {
@@ -1625,7 +1622,7 @@ private:
                 auraEffect->GetEffIndex() != EFFECT_2 || !sSpellMgr->GetSpellInfo(auraEffect->GetAmount()))
                 continue;
 
-            if (judgeAllSeals && judgedSeal)
+            if (judgedSeal)
                 extraSealJudgements.push_back(judgedSeal->GetBase()->GetDuration() > auraEffect->GetBase()->GetDuration()
                     ? auraEffect->GetAmount() : judgedSeal->GetAmount());
 

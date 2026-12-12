@@ -5021,10 +5021,10 @@ void Unit::_RemoveNoStackAurasDueToAura(Aura* aura, bool owned)
 
     // Seal twisting: a seal replacing another seal leaves the old one up for a
     // short grace window instead of removing it, so a swing landing inside the
-    // window benefits from both seals (classic spell-batch behaviour). Safe
-    // against double judging even though Judgement is off-GCD: the Judgement
-    // script unleashes only the freshest seal and then strips every seal
-    // through direct removal, which never passes through this stacking path.
+    // window benefits from both seals (classic spell-batch behaviour). A
+    // Judgement inside the window judges both seals (Judgement unleashes every
+    // active seal), then strips every seal through direct removal, which never
+    // passes through this stacking path.
     int32 twistWindow = int32(sWorld->getIntConfig(CONFIG_CENTURION_PALADIN_SEAL_TWIST_WINDOW_MS));
 
     // Ret T1 8pc (Zealot's Persistence, 90133): Seal of Command and Seal of
