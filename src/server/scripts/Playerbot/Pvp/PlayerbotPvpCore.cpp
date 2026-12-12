@@ -7647,6 +7647,10 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
         { "shaman earth shield", "protect lowest health ally", 32593, earthShieldTarget == player ? playerbot::PvpClassSpellContext::TargetMode::Self : playerbot::PvpClassSpellContext::TargetMode::Ally, earthShieldTarget ? earthShieldTarget->GetGUID() : ObjectGuid::Empty });
     AddDecisionCandidate(candidates, !isRestoShaman && !isEnhancementShaman && IsSpellReady(player, 10605), 57.0f,
         { "shaman chain lightning", "primary burst cast on kill target", 10605, playerbot::PvpClassSpellContext::TargetMode::Enemy });
+    // Thundercharge (81884, from Thunderstrike) makes the next Chain Lightning
+    // instant and stronger: spend it before anything else on the kill target.
+    AddDecisionCandidate(candidates, isEnhancementShaman && hasHostileTarget && target && player->HasAura(81884) && IsSpellReady(player, 10605), 57.5f,
+        { "shaman thundercharge chain lightning", "spend the instant chain lightning from thunderstrike", 10605, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, isEnhancementShaman && hasHostileTarget && target && IsSpellReady(player, enhStrikeSpell), 56.5f,
         { "shaman stormstrike", "primary melee burst on the kill target", enhStrikeSpell, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     // Enhancement leans on purge harder than the default cross-spec candidate below.

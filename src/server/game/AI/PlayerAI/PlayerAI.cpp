@@ -273,6 +273,7 @@ enum Spells
     SPELL_STORMSTRIKE       = 17364,
     SPELL_THUNDERSTRIKE     = 81887,
     SPELL_TEMPEST_STRIKE    = 81888,
+    SPELL_THUNDERCHARGE     = 81884,
     SPELL_SHAMANISTIC_RAGE  = 30823,
 
     /* Shaman - Restoration*/
@@ -967,6 +968,8 @@ PlayerAI::TargetedSpell SimpleCharmedPlayerAI::SelectAppropriateCastForSpec()
                     if (Aura const* maelstrom = me->GetAura(AURA_MAELSTROM_WEAPON))
                         if (maelstrom->GetStackAmount() == 5)
                             VerifyAndPushSpellCast(spells, SPELL_LIGHTNING_BOLT, TARGET_VICTIM, 5);
+                    if (me->HasAura(SPELL_THUNDERCHARGE))
+                        VerifyAndPushSpellCast(spells, SPELL_CHAIN_LIGHTNING, TARGET_VICTIM, 5);
                     VerifyAndPushSpellCast(spells, SPELL_STORMSTRIKE, TARGET_VICTIM, 3);
                     VerifyAndPushSpellCast(spells, SPELL_THUNDERSTRIKE, TARGET_VICTIM, 3);
                     VerifyAndPushSpellCast(spells, SPELL_TEMPEST_STRIKE, TARGET_VICTIM, 3);
