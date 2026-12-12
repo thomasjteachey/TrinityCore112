@@ -28,6 +28,8 @@
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "StringFormat.h"
 #include "TemporarySummon.h"
@@ -473,8 +475,10 @@ class spell_pal_judgement_arbitration : public SpellScript
 // built in:
 //   81887 Thunderstrike  -> 81884 Thundercharge: next Chain Lightning instant,
 //                           +20% damage (two spellmods, one charge, pure data)
-//   81888 Tempest Strike -> 81886 Tempest Shield: absorb, only while a
-//                           Lightning Shield is up
+//   81888 Tempest Strike -> recasts Lightning Shield (highest known rank, full
+//                           orbs, free), then 81886 Tempest Shield: every orb
+//                           absorbs the shield's whole value (data + 20% AP);
+//                           an orb breaks once its share is spent
 // ---------------------------------------------------------------------------
 constexpr uint32 SPELL_SHAMAN_STORMSTRIKE = 17364;
 constexpr uint32 SPELL_THUNDERSTRIKE = 81887;
@@ -482,6 +486,7 @@ constexpr uint32 SPELL_THUNDERCHARGE = 81884;
 constexpr uint32 SPELL_TEMPEST_STRIKE = 81888;
 constexpr uint32 SPELL_TEMPEST_SHIELD = 81886;
 constexpr float TEMPEST_SHIELD_AP_BONUS = 0.20f;
+constexpr uint32 SPELL_SHAMAN_LIGHTNING_SHIELD_R1 = 324;
 // The first version's talents (they taught Stormstrike); migrated below.
 constexpr uint32 SPELL_OLD_MASTER_OF_STORMS = 81883;
 constexpr uint32 SPELL_OLD_STORM_SHIELD = 81885;
@@ -498,10 +503,25 @@ class spell_sha_capstone_strike : public SpellScript
             return;
 
         if (GetSpellInfo()->Id == SPELL_THUNDERSTRIKE)
+        {
             caster->CastSpell(caster, SPELL_THUNDERCHARGE, true);
-        // Lightning Shield, any rank: shaman family flag 0x400.
-        else if (caster->HasAuraTypeWithFamilyFlags(SPELL_AURA_PROC_TRIGGER_SPELL, SPELLFAMILY_SHAMAN, flag96(0x400, 0, 0)))
+            return;
+        }
+
+        // Tempest Strike: a fresh Lightning Shield first (the highest rank the
+        // shaman knows, triggered so it costs nothing), so the shield below
+        // counts a full set of orbs.
+        Player* player = caster->ToPlayer();
+        if (!player)
+            return;
+        for (SpellInfo const* rank = sSpellMgr->AssertSpellInfo(SPELL_SHAMAN_LIGHTNING_SHIELD_R1)->GetLastRankSpell(); rank; rank = rank->GetPrevRankSpell())
+        {
+            if (!player->HasSpell(rank->Id))
+                continue;
+            caster->CastSpell(caster, rank->Id, true);
             caster->CastSpell(caster, SPELL_TEMPEST_SHIELD, true);
+            return;
+        }
     }
 
     void Register() override
@@ -510,21 +530,63 @@ class spell_sha_capstone_strike : public SpellScript
     }
 };
 
-// 81886 - Tempest Shield: the data value plus a share of attack power.
+// 81886 - Tempest Shield. Each Lightning Shield orb absorbs the shield's
+// whole value (the data value plus 20% attack power), so the pool is that
+// value times the orbs. An orb breaks once its share is spent; an orb the
+// shield loses on its own (its zap on a melee hit, Static Shock) takes its
+// share of the pool with it - the partly spent orb goes first.
 class spell_sha_tempest_shield : public AuraScript
 {
     PrepareAuraScript(spell_sha_tempest_shield);
 
-    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    static Aura* GetLightningShield(Unit* owner)
     {
+        // Lightning Shield, any rank: shaman family flag 0x400.
+        AuraEffect* shield = owner->GetAuraEffect(SPELL_AURA_PROC_TRIGGER_SPELL, SPELLFAMILY_SHAMAN, 0x00000400, 0x00000000, 0x00000000, owner->GetGUID());
+        return shield ? shield->GetBase() : nullptr;
+    }
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
+    {
+        // A recalculation would refill the pool.
+        canBeRecalculated = false;
         if (Unit* caster = GetCaster())
             amount += int32(caster->GetTotalAttackPowerValue(BASE_ATTACK) * TEMPEST_SHIELD_AP_BONUS);
+        _perOrb = std::max(amount, 1);
+        Aura* lightningShield = GetLightningShield(GetUnitOwner());
+        amount = _perOrb * (lightningShield ? lightningShield->GetCharges() : 0);
+    }
+
+    // Before the hit: the pool can hold no more than the orbs still up.
+    void Absorb(AuraEffect* aurEff, DamageInfo& /*dmgInfo*/, uint32& absorbAmount)
+    {
+        Aura* lightningShield = GetLightningShield(GetTarget());
+        int32 const cap = _perOrb * (lightningShield ? lightningShield->GetCharges() : 0);
+        if (aurEff->GetAmount() > cap)
+            aurEff->SetAmount(cap);
+        absorbAmount = std::min<uint32>(absorbAmount, uint32(std::max(aurEff->GetAmount(), 0)));
+    }
+
+    // After it: break every orb whose share is now spent.
+    void AfterAbsorb(AuraEffect* aurEff, DamageInfo& /*dmgInfo*/, uint32& absorbAmount)
+    {
+        Aura* lightningShield = GetLightningShield(GetTarget());
+        if (!lightningShield || !absorbAmount)
+            return;
+        int32 const left = std::max(aurEff->GetAmount() - int32(absorbAmount), 0);
+        int32 const orbsLeft = (left + _perOrb - 1) / _perOrb;
+        if (orbsLeft < lightningShield->GetCharges())
+            lightningShield->ModCharges(orbsLeft - lightningShield->GetCharges());
     }
 
     void Register() override
     {
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_sha_tempest_shield::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_sha_tempest_shield::Absorb, EFFECT_0);
+        AfterEffectAbsorb += AuraEffectAbsorbFn(spell_sha_tempest_shield::AfterAbsorb, EFFECT_0);
     }
+
+    int32 _perOrb = 1;
 };
 
 // Every shaman who knew Stormstrike now knows one of the new strikes
