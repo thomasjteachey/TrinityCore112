@@ -473,8 +473,9 @@ class spell_pal_judgement_arbitration : public SpellScript
 // 17364 is gone from the tree; each talent IS its own Stormstrike-like strike
 // (same weapon hit, Nature debuff, cooldown and family flags) with its rider
 // built in:
-//   81887 Thunderstrike  -> 81884 Thundercharge: next Chain Lightning instant,
-//                           +20% damage (two spellmods, one charge, pure data)
+//   81887 Thunderstrike  -> 81884 Thundercharge: next Chain Lightning casts
+//                           80% faster (instant with Blurry's 20%) and deals
+//                           +20% damage; no charges, gone once a cast used it
 //   81888 Tempest Strike -> recasts Lightning Shield (highest known rank, full
 //                           orbs, free). Knowing it, a shaman whose Lightning
 //                           Shield is up carries 81886 Tempest Shield: every
@@ -524,6 +525,25 @@ class spell_sha_capstone_strike : public SpellScript
     void Register() override
     {
         AfterHit += SpellHitFn(spell_sha_capstone_strike::HandleAfterHit);
+    }
+};
+
+// 81884 - Thundercharge. Not charge-based: only one charged spellmod applies
+// per cast (the highest SpellPriority), so a charged Thundercharge could not
+// stack with Blurry's 20%. Its spell_proc entry (REQ_SPELLMOD, cast phase)
+// fires only for the Chain Lightning that used it, and this removes it then.
+class spell_sha_thundercharge : public AuraScript
+{
+    PrepareAuraScript(spell_sha_thundercharge);
+
+    void HandleAfterProc(ProcEventInfo& /*eventInfo*/)
+    {
+        Remove();
+    }
+
+    void Register() override
+    {
+        AfterProc += AuraProcFn(spell_sha_thundercharge::HandleAfterProc);
     }
 };
 
@@ -702,6 +722,7 @@ void AddSC_centurion_capstones()
     RegisterSpellScript(spell_pal_judgement_arbitration);
     RegisterSpellScript(spell_sha_capstone_strike);
     RegisterSpellScript(spell_sha_tempest_shield);
+    RegisterSpellScript(spell_sha_thundercharge);
     RegisterSpellScript(spell_sha_lightning_shield_tempest);
     new custom_stormstrike_capstone_migration();
     new custom_stormstrike_capstone_login();
