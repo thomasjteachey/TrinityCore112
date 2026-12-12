@@ -477,15 +477,14 @@ class spell_pal_judgement_arbitration : public SpellScript
 //                           +20% damage (two spellmods, one charge, pure data)
 //   81888 Tempest Strike -> recasts Lightning Shield (highest known rank, full
 //                           orbs, free), then 81886 Tempest Shield: every orb
-//                           absorbs the shield's whole value (data + 20% AP);
-//                           an orb breaks once its share is spent
+//                           absorbs up to its data value (200); an orb breaks
+//                           once its share is spent
 // ---------------------------------------------------------------------------
 constexpr uint32 SPELL_SHAMAN_STORMSTRIKE = 17364;
 constexpr uint32 SPELL_THUNDERSTRIKE = 81887;
 constexpr uint32 SPELL_THUNDERCHARGE = 81884;
 constexpr uint32 SPELL_TEMPEST_STRIKE = 81888;
 constexpr uint32 SPELL_TEMPEST_SHIELD = 81886;
-constexpr float TEMPEST_SHIELD_AP_BONUS = 0.20f;
 constexpr uint32 SPELL_SHAMAN_LIGHTNING_SHIELD_R1 = 324;
 // The first version's talents (they taught Stormstrike); migrated below.
 constexpr uint32 SPELL_OLD_MASTER_OF_STORMS = 81883;
@@ -519,6 +518,9 @@ class spell_sha_capstone_strike : public SpellScript
             if (!player->HasSpell(rank->Id))
                 continue;
             caster->CastSpell(caster, rank->Id, true);
+            // A new shield, not a refresh of the old one (which keeps its
+            // spent orbs and would not recalculate).
+            caster->RemoveAurasDueToSpell(SPELL_TEMPEST_SHIELD);
             caster->CastSpell(caster, SPELL_TEMPEST_SHIELD, true);
             return;
         }
@@ -530,11 +532,12 @@ class spell_sha_capstone_strike : public SpellScript
     }
 };
 
-// 81886 - Tempest Shield. Each Lightning Shield orb absorbs the shield's
-// whole value (the data value plus 20% attack power), so the pool is that
-// value times the orbs. An orb breaks once its share is spent; an orb the
-// shield loses on its own (its zap on a melee hit, Static Shock) takes its
-// share of the pool with it - the partly spent orb goes first.
+// 81886 - Tempest Shield. Covers the orbs Tempest Strike gave (3): each
+// absorbs up to the shield's data value (200), so the pool is that value
+// times the orbs. An orb breaks once its share is spent; an orb the shield
+// loses on its own (its zap on a melee hit, Static Shock) takes its share of
+// the pool with it - the partly spent orb goes first. Recasting Lightning
+// Shield brings fresh orbs, not fresh absorbs: the shield ends.
 class spell_sha_tempest_shield : public AuraScript
 {
     PrepareAuraScript(spell_sha_tempest_shield);
@@ -550,20 +553,25 @@ class spell_sha_tempest_shield : public AuraScript
     {
         // A recalculation would refill the pool.
         canBeRecalculated = false;
-        if (Unit* caster = GetCaster())
-            amount += int32(caster->GetTotalAttackPowerValue(BASE_ATTACK) * TEMPEST_SHIELD_AP_BONUS);
         _perOrb = std::max(amount, 1);
         Aura* lightningShield = GetLightningShield(GetUnitOwner());
-        amount = _perOrb * (lightningShield ? lightningShield->GetCharges() : 0);
+        _orbs = lightningShield ? lightningShield->GetCharges() : 0;
+        amount = _perOrb * _orbs;
     }
 
-    // Before the hit: the pool can hold no more than the orbs still up.
+    // Before the hit: drop the shares of orbs lost since, and end the shield
+    // if Lightning Shield came back with more orbs than it covers.
     void Absorb(AuraEffect* aurEff, DamageInfo& /*dmgInfo*/, uint32& absorbAmount)
     {
         Aura* lightningShield = GetLightningShield(GetTarget());
-        int32 const cap = _perOrb * (lightningShield ? lightningShield->GetCharges() : 0);
-        if (aurEff->GetAmount() > cap)
-            aurEff->SetAmount(cap);
+        int32 const charges = lightningShield ? lightningShield->GetCharges() : 0;
+        if (charges > _orbs)
+            _orbs = 0;   // recast: the shield is spent
+        else
+            _orbs = charges;
+        if (aurEff->GetAmount() > _perOrb * _orbs)
+            aurEff->SetAmount(_perOrb * _orbs);
+        // An amount of 0 absorbs nothing and the core removes the aura.
         absorbAmount = std::min<uint32>(absorbAmount, uint32(std::max(aurEff->GetAmount(), 0)));
     }
 
@@ -575,8 +583,11 @@ class spell_sha_tempest_shield : public AuraScript
             return;
         int32 const left = std::max(aurEff->GetAmount() - int32(absorbAmount), 0);
         int32 const orbsLeft = (left + _perOrb - 1) / _perOrb;
-        if (orbsLeft < lightningShield->GetCharges())
-            lightningShield->ModCharges(orbsLeft - lightningShield->GetCharges());
+        if (orbsLeft < _orbs)
+        {
+            lightningShield->ModCharges(orbsLeft - _orbs);
+            _orbs = orbsLeft;
+        }
     }
 
     void Register() override
@@ -587,6 +598,7 @@ class spell_sha_tempest_shield : public AuraScript
     }
 
     int32 _perOrb = 1;
+    int32 _orbs = 0;
 };
 
 // Every shaman who knew Stormstrike now knows one of the new strikes
