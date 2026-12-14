@@ -463,6 +463,12 @@ namespace VioletHoldClassBoons
     // (BattlegroundVHR::RestorePartyAfterWave) - the ready charge comes back.
     TC_GAME_API void OnWaveRestored(Player* player);
 
+    // Patient Growth: Swiftmend (Spell::EffectHeal) takes stacks from these.
+    inline bool IsPatientGrowthHot(uint32 spellId)
+    {
+        return spellId == SPELL_PATIENT_REJUVENATION || spellId == SPELL_PATIENT_REGROWTH;
+    }
+
     // ---- shaman ------------------------------------------------------------
     // Stormcaller: Purge's dispel count becomes "everything", and every
     // successful removal is transferred to the shaman (Spell::EffectDispel).

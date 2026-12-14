@@ -1655,8 +1655,9 @@ void Spell::EffectHeal()
         AuraEffect* targetAura = nullptr;
         for (Unit::AuraEffectList::const_iterator i = RejorRegr.begin(); i != RejorRegr.end(); ++i)
         {
-            if ((*i)->GetSpellInfo()->SpellFamilyName == SPELLFAMILY_DRUID
+            if (((*i)->GetSpellInfo()->SpellFamilyName == SPELLFAMILY_DRUID
                 && (*i)->GetSpellInfo()->SpellFamilyFlags[0] & 0x50)
+                || VioletHoldClassBoons::IsPatientGrowthHot((*i)->GetId()))
             {
                 if (!targetAura || (*i)->GetBase()->GetDuration() < targetAura->GetBase()->GetDuration())
                     targetAura = *i;
@@ -1669,29 +1670,50 @@ void Spell::EffectHeal()
             return;
         }
 
-        int32 tickheal = targetAura->GetAmount();
-        unitTarget->SpellHealingBonusTaken(unitCaster, targetAura->GetSpellInfo(), tickheal, DOT);
-
-        int32 tickcount = 0;
-        // Rejuvenation
-        if (targetAura->GetSpellInfo()->SpellFamilyFlags[0] & 0x10)
-            tickcount = 4;
-        // Regrowth
-        else // if (targetAura->GetSpellInfo()->SpellFamilyFlags[0] & 0x40)
-            tickcount = 6;
-
-        addhealth += tickheal * tickcount;
-
-        if (!unitCaster->HasAura(81416))
+        // Patient Rejuvenation / Regrowth: every stack is one tick (the base
+        // amount; GetAmount() is that times the stack count). Swiftmend takes
+        // the same 4 or 6 ticks as from the stock HoT, out of the stacks, and
+        // spends only those stacks.
+        if (VioletHoldClassBoons::IsPatientGrowthHot(targetAura->GetId()))
         {
-            // Glyph of Swiftmend
-            if (!unitCaster->HasAura(54824))
-                unitTarget->RemoveAura(targetAura->GetId(), targetAura->GetCasterGUID());
+            Aura* patient = targetAura->GetBase();
+            uint8 const stacks = patient->GetStackAmount();
+            uint8 const wanted = targetAura->GetId() == VioletHoldClassBoons::SPELL_PATIENT_REJUVENATION ? 4 : 6;
+            uint8 const taken = std::min(stacks, wanted);
+            addhealth += std::max(targetAura->GetBaseAmount(), 0) * int32(taken);
+
+            // 81416 trims 3 sec off a stock HoT, i.e. one of its ticks: here
+            // that is one stack. Glyph of Swiftmend spends nothing.
+            uint8 const spent = unitCaster->HasAura(81416) ? uint8(1) : unitCaster->HasAura(54824) ? uint8(0) : taken;
+            if (spent)
+                patient->ModStackAmount(-int32(spent));
         }
         else
         {
-            //81416 - Swiftmend does not consume your healing over time effects, but instead reduces the duration of the chosen effect by 3 sec.
-            targetAura->GetBase()->SetDuration(targetAura->GetBase()->GetDuration() - 3000);
+            int32 tickheal = targetAura->GetAmount();
+            unitTarget->SpellHealingBonusTaken(unitCaster, targetAura->GetSpellInfo(), tickheal, DOT);
+
+            int32 tickcount = 0;
+            // Rejuvenation
+            if (targetAura->GetSpellInfo()->SpellFamilyFlags[0] & 0x10)
+                tickcount = 4;
+            // Regrowth
+            else // if (targetAura->GetSpellInfo()->SpellFamilyFlags[0] & 0x40)
+                tickcount = 6;
+
+            addhealth += tickheal * tickcount;
+
+            if (!unitCaster->HasAura(81416))
+            {
+                // Glyph of Swiftmend
+                if (!unitCaster->HasAura(54824))
+                    unitTarget->RemoveAura(targetAura->GetId(), targetAura->GetCasterGUID());
+            }
+            else
+            {
+                //81416 - Swiftmend does not consume your healing over time effects, but instead reduces the duration of the chosen effect by 3 sec.
+                targetAura->GetBase()->SetDuration(targetAura->GetBase()->GetDuration() - 3000);
+            }
         }
     }
     // Death Pact - return pct of max health to caster

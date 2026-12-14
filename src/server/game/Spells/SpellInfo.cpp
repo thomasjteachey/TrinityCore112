@@ -2202,6 +2202,11 @@ void SpellInfo::_LoadAuraState()
         if (SpellFamilyName == SPELLFAMILY_DRUID && SpellFamilyFlags[0] & 0x50)
             return AURA_STATE_SWIFTMEND;
 
+        // Violet Hold Patient Rejuvenation / Patient Regrowth (Boon of Patient
+        // Growth): no family flags on purpose, but Swiftmend still takes them.
+        if (Id == 94476 || Id == 94477)
+            return AURA_STATE_SWIFTMEND;
+
         // Deadly poison aura state
         if (SpellFamilyName == SPELLFAMILY_ROGUE && SpellFamilyFlags[0] & 0x10000)
             return AURA_STATE_DEADLY_POISON;
