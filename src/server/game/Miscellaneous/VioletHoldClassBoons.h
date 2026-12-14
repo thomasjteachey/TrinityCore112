@@ -135,6 +135,8 @@ namespace VioletHoldClassBoons
         SPELL_MANA_CONDUIT      = 94410,   // mage, party
         SPELL_CURSEWEAVER       = 94411,   // warlock
         SPELL_PATIENT_GROWTH    = 94412,   // druid
+        SPELL_PATIENT_REJUVENATION = 94476, // Patient Growth's stacking Rejuvenation
+        SPELL_PATIENT_REGROWTH  = 94477,   // Patient Growth's stacking Regrowth HoT
         SPELL_CLEANSE           = 94413,   // paladin, party
         SPELL_LIGHTNING_ROD     = 94414,   // shaman
 
@@ -460,9 +462,6 @@ namespace VioletHoldClassBoons
     // Serenity: a wave just fell and `player` was put back on their feet
     // (BattlegroundVHR::RestorePartyAfterWave) - the ready charge comes back.
     TC_GAME_API void OnWaveRestored(Player* player);
-    // Patient Growth: Aura::UpdateOwner leaves both duration and HoT periodic
-    // clocks untouched while this says true.
-    TC_GAME_API bool PausesHealingOverTime(Aura const* aura, Unit const* target);
 
     // ---- shaman ------------------------------------------------------------
     // Stormcaller: Purge's dispel count becomes "everything", and every

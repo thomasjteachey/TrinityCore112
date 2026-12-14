@@ -1359,21 +1359,6 @@ bool IsSecondComingResurrection(Unit const* caster, SpellInfo const* spellInfo)
         && spellInfo->HasEffect(SPELL_EFFECT_RESURRECT_NEW) && caster->HasAura(SPELL_SECOND_COMING_READY);
 }
 
-bool PausesHealingOverTime(Aura const* aura, Unit const* target)
-{
-    if (!aura || !target || aura->GetDuration() <= 0 || !target->IsAlive()
-        || target->GetHealth() < target->GetMaxHealth())
-        return false;
-    Unit const* caster = aura->GetCaster();
-    if (!caster || caster->GetClass() != CLASS_DRUID || !Holds(caster, SPELL_PATIENT_GROWTH)
-        || !aura->GetSpellInfo()->IsPositive())
-        return false;
-    for (SpellEffectInfo const& effect : aura->GetSpellInfo()->GetEffects())
-        if (effect.ApplyAuraName == SPELL_AURA_PERIODIC_HEAL)
-            return true;
-    return false;
-}
-
 // ---- the rest of the second block -------------------------------------------
 
 namespace

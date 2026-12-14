@@ -44,8 +44,8 @@
   {
     "id": 94412,
     "name": "Boon of Patient Growth",
-    "description": "Your healing-over-time effects pause their ticks and duration while their target is at full health, resuming when the target is injured.",
-    "tooltip": "Healing-over-time pauses on targets at full health.",
+    "description": "Your Rejuvenation and Regrowth become Patient Rejuvenation and Patient Regrowth: stacking heals that last 2 min. Each stack is one of the spell's heals, and a heal only happens, and spends a stack, while the target is missing health. Recasting adds more stacks.",
+    "tooltip": "Rejuvenation and Regrowth stack and wait for an injured target.",
     "fields": { "133": 64 }
   },
   {

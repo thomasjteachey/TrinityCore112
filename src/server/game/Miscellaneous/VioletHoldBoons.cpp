@@ -230,7 +230,7 @@ BoonInfo const kBoons[uint8(Boon::Max)] =
     { Boon::MirrorImage,    SPELL_BOON_MIRROR_IMAGE,    1, 1, ClassBit(CLASS_MAGE),    0, "Boon of the Mirror Image",    "once every 5 sec, canceling a cast spawns a copy of you that finishes the cast", "" },
     { Boon::ManaConduit,    SPELL_BOON_MANA_CONDUIT,    1, 1, ClassBit(CLASS_MAGE),    0, "Boon of the Mana Conduit",    "each Evocation tick restores 5% of every nearby ally's maximum primary resource, including rage and energy", "" },
     { Boon::Curseweaver,    SPELL_BOON_CURSEWEAVER,     1, 1, ClassBit(CLASS_WARLOCK), 0, "Boon of the Curseweaver",     "all Curses can coexist; casting one Curse applies every Curse you know", "" },
-    { Boon::PatientGrowth,  SPELL_BOON_PATIENT_GROWTH,  1, 1, ClassBit(CLASS_DRUID),   0, "Boon of Patient Growth",      "your healing-over-time effects pause their ticks and duration while their target is at full health", "" },
+    { Boon::PatientGrowth,  SPELL_BOON_PATIENT_GROWTH,  1, 1, ClassBit(CLASS_DRUID),   0, "Boon of Patient Growth",      "Rejuvenation and Regrowth become stacking heals that last 2 min and only tick while their target is injured; recasting adds more", "" },
     { Boon::Cleanse,        SPELL_BOON_CLEANSE,         1, 1, ClassBit(CLASS_PALADIN), 0, "Boon of Cleanse",             "every 6 sec, automatically remove one Cleanse-eligible harmful effect from an ally, without range or line of sight", "" },
     { Boon::LightningRod,   SPELL_BOON_LIGHTNING_ROD,   1, 1, ClassBit(CLASS_SHAMAN),  0, "Boon of the Lightning Rod",   "every totem draws a Lightning Bolt from you every 10 sec, striking every enemy in its path", "" },
 

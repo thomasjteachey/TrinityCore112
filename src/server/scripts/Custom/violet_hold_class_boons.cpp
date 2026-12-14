@@ -15,6 +15,8 @@
  *   spell_vhr_domination      605, 10911, 10912                         Mind Control (Domination)
  *   spell_vhr_dominated       94431                                     Domination's mark on the victim
  *   spell_vhr_wrath_of_the_light 24275, 24274, 24239, 27180, 48805, 48806  Hammer of Wrath
+ *   spell_vhr_patient_growth  every player rank of Rejuvenation and Regrowth
+ *   spell_vhr_patient_growth_hot 94476, 94477                         Patient Rejuvenation / Regrowth
  */
 
 #include "CellImpl.h"
@@ -241,6 +243,133 @@ class spell_vhr_agony : public SpellScript
     void Register() override
     {
         AfterHit += SpellHitFn(spell_vhr_agony::AllAtOnce);
+    }
+};
+
+// Boon of Patient Growth (2026-12-13; replaces the old "pause the HoT while
+// the target is full" rule, which froze only the server clock - the client's
+// timer kept running and the HoT looked like it had fallen off).
+//
+// Rejuvenation and Regrowth's HoT become stacking buffs, the Gaping Wound
+// pattern (custom_t2_warrior_paladin.cpp) turned around: every stack is one of
+// the HoT's ticks, a tick spends a stack only while the target is missing
+// health, and a recast adds its ticks to what is left. The per-tick heal is the
+// stock aura's final amount (healing bonus, talents and spellmods already in),
+// captured before the stock aura is thrown away.
+class spell_vhr_patient_growth : public SpellScript
+{
+    PrepareSpellScript(spell_vhr_patient_growth);
+
+    void Replace(SpellEffIndex effIndex)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!caster || !target || !caster->HasAura(SPELL_PATIENT_GROWTH)
+            || GetEffectInfo().ApplyAuraName != SPELL_AURA_PERIODIC_HEAL)
+            return;
+
+        // The aura exists but is not applied yet, so its amount is final and
+        // nobody has seen it (same timing as spell_t2_rend_gaping_wound).
+        Aura* hot = GetHitAura();
+        if (!hot)
+            return;
+        AuraEffect const* heal = hot->GetEffect(effIndex);
+        if (!heal)
+            return;
+
+        _perTick = std::max(heal->GetAmount(), 0);
+        _ticks = std::max<uint32>(heal->GetTotalTicks(), 1);
+        _helper = GetSpellInfo()->HasEffect(SPELL_EFFECT_HEAL) ? SPELL_PATIENT_REGROWTH : SPELL_PATIENT_REJUVENATION;
+
+        // Both: PreventHitAura only removes the aura (see Gaping Wound).
+        PreventHitAura();
+        PreventHitDefaultEffect(effIndex);
+    }
+
+    void Stack()
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!caster || !target || !_helper || _perTick <= 0)
+            return;
+
+        // Stacks are set by hand rather than with SPELLVALUE_AURA_STACK: a
+        // refresh already adds one stack in TryRefreshStackOrCreate, so the
+        // core path would give every recast one tick too many.
+        Aura const* before = target->GetAura(_helper, caster->GetGUID());
+        uint32 const had = before ? before->GetStackAmount() : 0;
+
+        // A refresh rewrites the base amount, so every stack heals for the
+        // latest cast's tick.
+        CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+        args.AddSpellBP0(_perTick);
+        caster->CastSpell(target, _helper, args);
+
+        if (Aura* aura = target->GetAura(_helper, caster->GetGUID()))
+        {
+            uint32 const cap = std::max<uint32>(aura->GetSpellInfo()->StackAmount, 1);
+            aura->SetStackAmount(uint8(std::min(cap, had + _ticks)));
+        }
+        _helper = 0;
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_vhr_patient_growth::Replace, EFFECT_ALL, SPELL_EFFECT_APPLY_AURA);
+        AfterHit += SpellHitFn(spell_vhr_patient_growth::Stack);
+    }
+
+    int32 _perTick = 0;
+    uint32 _ticks = 0;
+    uint32 _helper = 0;
+};
+
+// 94476 Patient Rejuvenation / 94477 Patient Regrowth: every 3 sec, if the
+// target is missing health, heal one tick and spend one stack. At full health
+// nothing is spent, so the stacks wait for the next hit.
+class spell_vhr_patient_growth_hot : public AuraScript
+{
+    PrepareAuraScript(spell_vhr_patient_growth_hot);
+
+    void Tick(AuraEffect const* aurEff)
+    {
+        // Never the stock tick: GetAmount() is multiplied by the stack count
+        // here, and the per-tick heal already carries the caster's bonuses.
+        PreventDefaultAction();
+
+        Unit* target = GetTarget();
+        if (!target->IsAlive() || target->IsFullHealth() || target->HasUnitState(UNIT_STATE_ISOLATED))
+            return;
+
+        Unit* caster = GetCaster();
+        SpellInfo const* spellInfo = GetSpellInfo();
+        uint32 heal = uint32(std::max(aurEff->GetBaseAmount(), 0));
+        heal = target->SpellHealingBonusTaken(caster, spellInfo, heal, DOT);
+
+        HealInfo healInfo(caster, target, heal, spellInfo, spellInfo->GetSchoolMask());
+        Unit::CalcHealAbsorb(healInfo);
+        Unit::DealHeal(healInfo);
+
+        SpellPeriodicAuraLogInfo log(aurEff, heal, heal - healInfo.GetEffectiveHeal(), healInfo.GetAbsorb(), 0, 0.0f, false);
+        target->SendPeriodicAuraLog(&log);
+
+        if (caster)
+            target->GetThreatManager().ForwardThreatForAssistingMe(caster, healInfo.GetEffectiveHeal() * 0.5f, spellInfo);
+
+        Unit::ProcSkillsAndAuras(caster, target, PROC_FLAG_DONE_PERIODIC, PROC_FLAG_TAKEN_PERIODIC,
+            PROC_SPELL_TYPE_HEAL, PROC_SPELL_PHASE_HIT, PROC_HIT_NORMAL, nullptr, nullptr, &healInfo);
+
+        // SetStackAmount / SetDuration(0), not ModStackAmount: we are inside
+        // the owner's aura update loop (same as Gaping Wound).
+        if (GetStackAmount() > 1)
+            SetStackAmount(GetStackAmount() - 1);
+        else
+            SetDuration(0);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_vhr_patient_growth_hot::Tick, EFFECT_0, SPELL_AURA_PERIODIC_HEAL);
     }
 };
 
@@ -820,6 +949,8 @@ void AddSC_violet_hold_class_boons()
     RegisterSpellScript(spell_vhr_sinister_strike);
     RegisterSpellScript(spell_vhr_shattered_ward);
     RegisterSpellScript(spell_vhr_agony);
+    RegisterSpellScript(spell_vhr_patient_growth);
+    RegisterSpellScript(spell_vhr_patient_growth_hot);
     RegisterSpellScript(spell_vhr_frostwalker);
     RegisterSpellScript(spell_vhr_second_coming);
     RegisterSpellScript(spell_vhr_serenity);
