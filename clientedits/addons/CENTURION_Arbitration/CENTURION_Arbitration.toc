@@ -1,0 +1,8 @@
+## Interface: 30300
+## Title: Centurion Arbitration
+## Notes: Shows Judgement charges and the next recharge on the default action bars.
+## Author: Centurion
+## Version: 1.0
+## DefaultState: Enabled
+
+CENTURION_Arbitration.lua

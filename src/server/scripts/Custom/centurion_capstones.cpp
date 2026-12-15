@@ -15,6 +15,8 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Miscellaneous/AddonRequestRoutes.h"
+#include "Chat.h"
 #include "ScriptMgr.h"
 #include "Config.h"
 #include "Creature.h"
@@ -341,6 +343,31 @@ uint8 GetArbitrationCharges(Unit const* unit)
     return unit->HasAura(SPELL_ARBITRATION_RECHARGE) ? 0 : ARBITRATION_MAX_CHARGES;
 }
 
+// The action-bar addon receives ready charges and the recharge duration and
+// time remaining (milliseconds). -1 means the talent is inactive.
+void SendArbitrationState(Unit* unit)
+{
+    Player* player = unit->ToPlayer();
+    if (!player || !player->IsInWorld())
+        return;
+
+    bool const active = player->HasAura(SPELL_ARBITRATION);
+    Aura const* recharge = active ? player->GetAura(SPELL_ARBITRATION_RECHARGE) : nullptr;
+    std::string const message = Trinity::StringFormat("CCGAME\tARB:{}:{}:{}",
+        active ? int32(GetArbitrationCharges(player)) : -1,
+        recharge ? recharge->GetMaxDuration() : 0, recharge ? std::max(0, recharge->GetDuration()) : 0);
+    WorldPacket packet;
+    ChatHandler::BuildChatPacket(packet, CHAT_MSG_WHISPER, LANG_ADDON, ObjectGuid::Empty,
+        ObjectGuid::Empty, message, 0);
+    player->SendDirectMessage(&packet);
+}
+
+void HandleArbitrationRequest(Player* player, std::string_view argument)
+{
+    if (argument == "STATE" && player->GetClass() == CLASS_PALADIN)
+        SendArbitrationState(player);
+}
+
 void SetArbitrationCharges(Unit* unit, uint8 count)
 {
     if (!count)
@@ -383,6 +410,7 @@ class spell_pal_arbitration : public AuraScript
         Unit* target = GetTarget();
         target->RemoveAurasDueToSpell(SPELL_ARBITRATION_RECHARGE);
         SetArbitrationCharges(target, ARBITRATION_MAX_CHARGES);
+        SendArbitrationState(target);
     }
 
     void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
@@ -390,6 +418,7 @@ class spell_pal_arbitration : public AuraScript
         Unit* target = GetTarget();
         target->RemoveAurasDueToSpell(SPELL_ARBITRATION_CHARGES);
         target->RemoveAurasDueToSpell(SPELL_ARBITRATION_RECHARGE);
+        SendArbitrationState(target);
     }
 
     void Register() override
@@ -399,9 +428,8 @@ class spell_pal_arbitration : public AuraScript
     }
 };
 
-// 81882 - a charge comes back when the timer runs out. Deferred one tick:
-// the next timer is the same spell, and re-adding it from inside its own
-// removal is asking for trouble.
+// 81882 - award a charge on expiry. Defer re-adding the timer until its
+// removal finishes.
 class spell_pal_arbitration_recharge : public AuraScript
 {
     PrepareAuraScript(spell_pal_arbitration_recharge);
@@ -412,17 +440,29 @@ class spell_pal_arbitration_recharge : public AuraScript
             return;
 
         Unit* target = GetTarget();
+        if (!target->HasAura(SPELL_ARBITRATION))
+            return;
+
+        // The expired timer is already gone. If the charge aura is absent,
+        // we drained both charges and should restore exactly one.
+        uint8 const charges = target->HasAura(SPELL_ARBITRATION_CHARGES) ? ARBITRATION_MAX_CHARGES : 1;
+        SetArbitrationCharges(target, charges);
+        target->GetSpellHistory()->ResetCooldown(SPELL_PALADIN_JUDGEMENT, true);
+        if (charges == ARBITRATION_MAX_CHARGES)
+        {
+            SendArbitrationState(target);
+            return;
+        }
+
         int32 const fullRecharge = aurEff->GetAmount();
         target->m_Events.AddEventAtOffset([target, fullRecharge]()
         {
-            if (!target->IsInWorld() || !target->HasAura(SPELL_ARBITRATION) || target->HasAura(SPELL_ARBITRATION_RECHARGE))
+            if (!target->IsInWorld() || !target->IsAlive() || !target->HasAura(SPELL_ARBITRATION) ||
+                target->HasAura(SPELL_ARBITRATION_RECHARGE) || GetArbitrationCharges(target) == ARBITRATION_MAX_CHARGES)
                 return;
 
-            uint8 const charges = std::min<uint8>(GetArbitrationCharges(target) + 1, ARBITRATION_MAX_CHARGES);
-            SetArbitrationCharges(target, charges);
-            target->GetSpellHistory()->ResetCooldown(SPELL_PALADIN_JUDGEMENT, true);
-            if (charges < ARBITRATION_MAX_CHARGES)
-                StartArbitrationRecharge(target, fullRecharge);
+            StartArbitrationRecharge(target, fullRecharge);
+            SendArbitrationState(target);
         }, 1ms);
     }
 
@@ -437,6 +477,14 @@ class spell_pal_arbitration_recharge : public AuraScript
 class spell_pal_judgement_arbitration : public SpellScript
 {
     PrepareSpellScript(spell_pal_judgement_arbitration);
+
+    SpellCastResult CheckCharge()
+    {
+        Unit* caster = GetCaster();
+        if (caster->HasAura(SPELL_ARBITRATION) && !GetArbitrationCharges(caster))
+            return SPELL_FAILED_NOT_READY;
+        return SPELL_CAST_OK;
+    }
 
     void SpendCharge()
     {
@@ -458,12 +506,15 @@ class spell_pal_judgement_arbitration : public SpellScript
 
         if (charges)
             history->ResetCooldown(SPELL_PALADIN_JUDGEMENT, true);
-        else if (recharge && recharge->GetDuration() < cooldown)
+        else if (recharge)
             history->ModifyCooldown(SPELL_PALADIN_JUDGEMENT, recharge->GetDuration() - cooldown);
+
+        SendArbitrationState(caster);
     }
 
     void Register() override
     {
+        OnCheckCast += SpellCheckCastFn(spell_pal_judgement_arbitration::CheckCharge);
         AfterCast += SpellCastFn(spell_pal_judgement_arbitration::SpendCharge);
     }
 };
@@ -690,6 +741,7 @@ void AddSC_centurion_capstones()
     RegisterSpellScript(spell_dru_burrow);
     RegisterSpellScript(spell_dru_emerge);
     RegisterSpellScript(spell_pal_arbitration);
+    AddonRequestRoutes::Register("ARBITRATION", HandleArbitrationRequest);
     RegisterSpellScript(spell_pal_arbitration_recharge);
     RegisterSpellScript(spell_pal_judgement_arbitration);
     RegisterSpellScript(spell_sha_capstone_strike);
