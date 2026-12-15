@@ -591,11 +591,9 @@ class spell_sha_tempest_shield : public AuraScript
     int32 _perHit = 1;
 };
 
-// Every shaman who knew Stormstrike now knows one of the new strikes
-// (owner, 2026-12-11): Storm Shield holders get Tempest Strike, everyone
-// else - the Stormstrike / Master of Storms talent holders and the shamans
-// who knew Stormstrike without the talent - gets Thunderstrike. Talents,
-// spellbooks, action bars, cooldowns and the bot talent recipe move together.
+// Replace active, enabled Storm Shield with Tempest Strike, and active,
+// enabled Stormstrike or Master of Storms with Thunderstrike for everyone else.
+// Migrate talents separately so inactive specs retain their purchased talents.
 // Runs at every startup (before anyone is logged in) and does nothing once
 // no old row is left; the login hook below catches a re-teach.
 class custom_stormstrike_capstone_migration : public WorldScript
@@ -620,33 +618,45 @@ public:
         if (!talents && !spells && !actions && !recipes)
             return;
 
-        // Talents: Storm Shield -> Tempest Strike, the rest -> Thunderstrike.
-        CharacterDatabase.DirectPExecute("UPDATE IGNORE character_talent SET spell = {} WHERE spell = {}", SPELL_TEMPEST_STRIKE, SPELL_OLD_STORM_SHIELD);
-        CharacterDatabase.DirectPExecute("UPDATE IGNORE character_talent SET spell = {} WHERE spell IN ({}, {})", SPELL_THUNDERSTRIKE, SPELL_SHAMAN_STORMSTRIKE, SPELL_OLD_MASTER_OF_STORMS);
-        CharacterDatabase.DirectPExecute("DELETE FROM character_talent WHERE spell IN ({})", old);
+        CharacterDatabaseTransaction transaction = CharacterDatabase.BeginTransaction();
 
-        // Spellbooks and bars: Storm Shield holders first, so their Stormstrike
-        // becomes Tempest Strike; then everything left becomes Thunderstrike.
-        CharacterDatabase.DirectPExecute("INSERT IGNORE INTO character_spell (guid, spell, active, disabled) "
-            "SELECT guid, {}, 1, 0 FROM character_spell WHERE spell = {}", SPELL_TEMPEST_STRIKE, SPELL_OLD_STORM_SHIELD);
-        CharacterDatabase.DirectPExecute("UPDATE character_action a JOIN character_spell s ON s.guid = a.guid AND s.spell = {} "
-            "SET a.action = {} WHERE a.type = 0 AND a.action IN ({})", SPELL_OLD_STORM_SHIELD, SPELL_TEMPEST_STRIKE, old);
-        CharacterDatabase.DirectPExecute("DELETE s FROM character_spell s JOIN character_spell t ON t.guid = s.guid AND t.spell = {} "
-            "WHERE s.spell IN ({}, {})", SPELL_OLD_STORM_SHIELD, SPELL_SHAMAN_STORMSTRIKE, SPELL_OLD_MASTER_OF_STORMS);
-        CharacterDatabase.DirectPExecute("INSERT IGNORE INTO character_spell (guid, spell, active, disabled) "
-            "SELECT DISTINCT guid, {}, 1, 0 FROM character_spell WHERE spell IN ({}, {})", SPELL_THUNDERSTRIKE, SPELL_SHAMAN_STORMSTRIKE, SPELL_OLD_MASTER_OF_STORMS);
-        CharacterDatabase.DirectPExecute("UPDATE character_action SET action = {} WHERE type = 0 AND action IN ({})", SPELL_THUNDERSTRIKE, old);
-        CharacterDatabase.DirectPExecute("DELETE FROM character_spell WHERE spell IN ({})", old);
-        CharacterDatabase.DirectPExecute("DELETE FROM character_spell_cooldown WHERE spell IN ({})", old);
+        // Talents: Storm Shield -> Tempest Strike, the rest -> Thunderstrike.
+        transaction->PAppend("UPDATE IGNORE character_talent SET spell = {} WHERE spell = {}", SPELL_TEMPEST_STRIKE, SPELL_OLD_STORM_SHIELD);
+        transaction->PAppend("UPDATE IGNORE character_talent SET spell = {} WHERE spell IN ({}, {})", SPELL_THUNDERSTRIKE, SPELL_SHAMAN_STORMSTRIKE, SPELL_OLD_MASTER_OF_STORMS);
+        transaction->PAppend("DELETE FROM character_talent WHERE spell IN ({})", old);
+
+        transaction->PAppend("INSERT IGNORE INTO character_spell (guid, spell, active, disabled) "
+            "SELECT guid, {}, 1, 0 FROM character_spell WHERE spell = {} AND active = 1 AND disabled = 0",
+            SPELL_TEMPEST_STRIKE, SPELL_OLD_STORM_SHIELD);
+        transaction->PAppend("INSERT IGNORE INTO character_spell (guid, spell, active, disabled) "
+            "SELECT DISTINCT s.guid, {}, 1, 0 FROM character_spell s "
+            "LEFT JOIN character_spell shield ON shield.guid = s.guid AND shield.spell = {} AND shield.active = 1 AND shield.disabled = 0 "
+            "WHERE s.spell IN ({}, {}) AND s.active = 1 AND s.disabled = 0 AND shield.guid IS NULL",
+            SPELL_THUNDERSTRIKE, SPELL_OLD_STORM_SHIELD, SPELL_SHAMAN_STORMSTRIKE, SPELL_OLD_MASTER_OF_STORMS);
+
+        // Use the bar's own talent group first, then fall back to the active spellbook.
+        transaction->PAppend("UPDATE character_action a "
+            "LEFT JOIN character_talent tempest ON tempest.guid = a.guid AND tempest.talentGroup = a.spec AND tempest.spell = {} "
+            "LEFT JOIN character_talent thunder ON thunder.guid = a.guid AND thunder.talentGroup = a.spec AND thunder.spell = {} "
+            "LEFT JOIN character_spell tempestSpell ON tempestSpell.guid = a.guid AND tempestSpell.spell = {} AND tempestSpell.active = 1 AND tempestSpell.disabled = 0 "
+            "LEFT JOIN character_spell thunderSpell ON thunderSpell.guid = a.guid AND thunderSpell.spell = {} AND thunderSpell.active = 1 AND thunderSpell.disabled = 0 "
+            "SET a.action = COALESCE(tempest.spell, thunder.spell, tempestSpell.spell, thunderSpell.spell, a.action) "
+            "WHERE a.type = 0 AND a.action IN ({})",
+            SPELL_TEMPEST_STRIKE, SPELL_THUNDERSTRIKE, SPELL_TEMPEST_STRIKE, SPELL_THUNDERSTRIKE, old);
+        transaction->PAppend("DELETE FROM character_action WHERE type = 0 AND action IN ({})", old);
+        transaction->PAppend("DELETE FROM character_spell WHERE spell IN ({})", old);
+        transaction->PAppend("DELETE FROM character_spell_cooldown WHERE spell IN ({})", old);
 
         if (recipe)
         {
-            CharacterDatabase.DirectPExecute("UPDATE IGNORE playerbot_talent_recipe SET spell = {} WHERE spell = {}", SPELL_TEMPEST_STRIKE, SPELL_OLD_STORM_SHIELD);
-            CharacterDatabase.DirectPExecute("UPDATE IGNORE playerbot_talent_recipe SET spell = {} WHERE spell IN ({}, {})", SPELL_THUNDERSTRIKE, SPELL_SHAMAN_STORMSTRIKE, SPELL_OLD_MASTER_OF_STORMS);
-            CharacterDatabase.DirectPExecute("DELETE FROM playerbot_talent_recipe WHERE spell IN ({})", old);
+            transaction->PAppend("UPDATE IGNORE playerbot_talent_recipe SET spell = {} WHERE spell = {}", SPELL_TEMPEST_STRIKE, SPELL_OLD_STORM_SHIELD);
+            transaction->PAppend("UPDATE IGNORE playerbot_talent_recipe SET spell = {} WHERE spell IN ({}, {})", SPELL_THUNDERSTRIKE, SPELL_SHAMAN_STORMSTRIKE, SPELL_OLD_MASTER_OF_STORMS);
+            transaction->PAppend("DELETE FROM playerbot_talent_recipe WHERE spell IN ({})", old);
         }
 
-        TC_LOG_INFO("server.loading", ">> Stormstrike capstone: moved {} talent, {} spell, {} action bar and {} bot recipe rows to Thunderstrike / Tempest Strike",
+        CharacterDatabase.DirectCommitTransaction(transaction);
+
+        TC_LOG_INFO("server.loading", ">> Stormstrike capstone: processed {} legacy talent, {} spell, {} action bar and {} bot recipe rows",
             talents, spells, actions, recipes);
     }
 };
@@ -660,7 +670,7 @@ public:
 
     void OnLogin(Player* player, bool /*firstLogin*/) override
     {
-        if (!player->HasSpell(SPELL_SHAMAN_STORMSTRIKE))
+        if (!player->HasActiveSpell(SPELL_SHAMAN_STORMSTRIKE))
             return;
 
         player->RemoveSpell(SPELL_SHAMAN_STORMSTRIKE, false, false);
