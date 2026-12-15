@@ -6,8 +6,10 @@
 #include "DoubleJump.h"
 #include "DoubleJumpSurface.h"
 #include "GameTime.h"
+#include "GenericMovementGenerator.h"
 #include "Log.h"
 #include "Map.h"
+#include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "MoveSplineInitArgs.h"
 #include "MovementInfo.h"
@@ -17,6 +19,7 @@
 #include "Timer.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -43,6 +46,7 @@ namespace
         bool splinePending = false; // accepted air jump: show it to others once relayed
         MovementInfo airJump;       // that jump packet
         uint32 hideUntilMs = 0;     // others follow the air-jump spline until then
+        uint32 lastBotJumpMs = 0;
     };
 
     std::mutex sStateLock;
@@ -157,6 +161,82 @@ namespace
 
     constexpr uint32 BLOCKING_FLAGS = MOVEMENTFLAG_ROOT | MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_FLYING |
         MOVEMENTFLAG_DISABLE_GRAVITY | MOVEMENTFLAG_ONTRANSPORT;
+
+    bool CanBotJump(Player const* player)
+    {
+        return player->IsAlive() && player->IsInWorld() && player->HasAura(DoubleJump::SPELL_TALENT) &&
+            !player->IsMounted() && !player->GetVehicle() && !player->GetTransport() && !player->IsCharmed() &&
+            !player->IsInWater() && !player->HasUnitMovementFlag(BLOCKING_FLAGS) &&
+            !player->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING) &&
+            !player->IsNonMeleeSpellCast(false, false, true);
+    }
+
+    bool FindBotJumpLanding(Player* player, float distance, float angle, Position& landing)
+    {
+        landing = player->GetFirstCollisionPosition(distance, angle);
+        if (player->GetExactDist2d(landing) < 2.0f || std::abs(player->GetPositionZ() - landing.GetPositionZ()) > 3.0f ||
+            !LegitGround(player, landing.GetPositionX(), landing.GetPositionY(), landing.GetPositionZ()))
+            return false;
+
+        // Test the same arc the spline will travel, including walls and low ceilings.
+        Position const start = player->GetPosition();
+        Position previous = start;
+        for (int step = 1; step <= 8; ++step)
+        {
+            float const t = step / 8.0f;
+            Position const next(start.GetPositionX() + (landing.GetPositionX() - start.GetPositionX()) * t,
+                start.GetPositionY() + (landing.GetPositionY() - start.GetPositionY()) * t,
+                start.GetPositionZ() + (landing.GetPositionZ() - start.GetPositionZ()) * t + 4.0f * DoubleJump::kJumpApex * t * (1.0f - t));
+            if (next.GetPositionZ() > start.GetPositionZ() + DoubleJump::kJumpApex + 0.75f ||
+                !player->GetMap()->isInLineOfSight(previous.GetPositionX(), previous.GetPositionY(), previous.GetPositionZ() + 1.0f,
+                next.GetPositionX(), next.GetPositionY(), next.GetPositionZ() + 1.0f, player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
+                VMAP::ModelIgnoreFlags::Nothing))
+                return false;
+
+            // Keep the bot over legal ground throughout the jump as well as at the landing.
+            float const ground = player->GetMap()->GetHeight(player->GetPhaseMask(), next.GetPositionX(), next.GetPositionY(),
+                next.GetPositionZ() + 0.25f, true, 50.0f);
+            if (ground <= INVALID_HEIGHT || !LegitGround(player, next.GetPositionX(), next.GetPositionY(), ground))
+                return false;
+            previous = next;
+        }
+
+        return true;
+    }
+
+    void QueueBotJump(Player* player, Position const& landing, float speed, bool firstJump)
+    {
+        auto* movement = new GenericMovementGenerator([player, landing, speed, firstJump](Movement::MoveSplineInit& init)
+        {
+            init.MoveTo(landing.GetPositionX(), landing.GetPositionY(), landing.GetPositionZ(), false);
+            init.SetParabolic(DoubleJump::kJumpApex, 0.0f);
+            init.SetVelocity(speed);
+            init.SetFacing(player->GetOrientation());
+            if (!firstJump)
+                return;
+
+            MovementGenerator const* firstArc = player->GetMotionMaster()->GetCurrentMovementGenerator();
+            uint32 const mapId = player->GetMapId();
+            float const direction = player->GetAbsoluteAngle(landing);
+            auto const untilApex = Milliseconds(uint32(500.0f * player->GetExactDist(landing) / speed));
+            player->m_Events.AddEventAtOffset([player, firstArc, mapId, direction]()
+            {
+                if (!CanBotJump(player) || player->GetMapId() != mapId ||
+                    player->GetMotionMaster()->GetCurrentMovementGenerator() != firstArc ||
+                    !player->IsSplineEnabled() || !player->movespline->isParabolic())
+                    return;
+
+                float const runSpeed = player->GetSpeed(MOVE_RUN);
+                Position nextLanding;
+                if (FindBotJumpLanding(player, runSpeed * (2.0f * DoubleJump::kJumpSpeed / DoubleJump::kGravity),
+                    player->ToRelativeAngle(direction), nextLanding))
+                    QueueBotJump(player, nextLanding, runSpeed, false);
+            }, untilApex);
+        }, EFFECT_MOTION_TYPE, EVENT_JUMP);
+        movement->Priority = MOTION_PRIORITY_HIGHEST;
+        movement->BaseUnitState = UNIT_STATE_JUMPING;
+        player->GetMotionMaster()->Add(movement);
+    }
 }
 
 bool DoubleJump::OnMovement(Player* player, uint16 opcode, MovementInfo const& mi)
@@ -292,15 +372,44 @@ void DoubleJump::Reset(Player* player)
     }
 }
 
+bool DoubleJump::TryBotRetreat(Player* player, Unit const* threat)
+{
+    if (!player || !threat || !player->GetSession() || !player->GetSession()->IsVirtualSession() ||
+        !CanBotJump(player) || player->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING) ||
+        player->IsInFlight() || player->HasUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR) ||
+        player->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE ||
+        !GetSurface(player->GetMapId()))
+        return false;
+
+    State* state = FindState(player);
+    if (!state)
+        state = &AddState(player);
+    uint32 const now = GameTime::GetGameTimeMS();
+    if (state->lastBotJumpMs && getMSTimeDiff(state->lastBotJumpMs, now) < 8000)
+        return false;
+
+    state->lastBotJumpMs = now;
+    float const speed = player->GetSpeed(MOVE_RUN);
+    Position landing;
+    if (!FindBotJumpLanding(player, speed * (2.0f * kJumpSpeed / kGravity),
+        player->GetRelativeAngle(*threat) + float(M_PI), landing))
+        return false;
+
+    QueueBotJump(player, landing, speed, true);
+    return true;
+}
+
 uint32 DoubleJump::GetDamageBonusPct(Unit const* attacker, Unit const* victim)
 {
-    if (!attacker || attacker == victim || attacker->GetTypeId() != TYPEID_PLAYER)
+    if (!attacker || attacker == victim || attacker->GetTypeId() != TYPEID_PLAYER || !attacker->HasAura(SPELL_TALENT))
         return 0;
 
     // A completed falling spline retains its falling flag.
+    WorldSession const* session = attacker->ToPlayer()->GetSession();
     bool const airborne = attacker->HasUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR) ||
-        (attacker->IsSplineEnabled() && attacker->movespline->isFalling());
-    if (airborne && attacker->HasAura(SPELL_TALENT))
+        (attacker->IsSplineEnabled() && (attacker->movespline->isFalling() ||
+            (session && session->IsVirtualSession() && attacker->HasUnitState(UNIT_STATE_JUMPING) && attacker->movespline->isParabolic())));
+    if (airborne)
         return 10;
 
     return 0;

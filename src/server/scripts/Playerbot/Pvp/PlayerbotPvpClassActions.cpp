@@ -30,6 +30,7 @@
 #include "ObjectMgr.h"
 #include "Log.h"
 #include "Map.h"
+#include "DoubleJump.h"
 #include "Movement/AbstractFollower.h"
 #include "MovementDefines.h"
 #include "MoveSpline.h"
@@ -1878,7 +1879,7 @@ bool IsSpellReadyAtCurrentPosition(Player* player, Unit* target, SpellInfo const
     else if (targetMode != playerbot::PvpClassSpellContext::TargetMode::Self)
         return false;
 
-    if (!player->IsWithinLOSInMap(target))
+    if (!spellInfo->HasAttribute(SPELL_ATTR2_CAN_TARGET_NOT_IN_LOS) && !player->IsWithinLOSInMap(target))
         return false;
 
     float const maxRange = playerbot::PvpCore::SpellMaxRange(player, spellInfo);
@@ -4981,7 +4982,7 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
     // re-points the victim at whoever it walks to.
     bool const castMayMoveBot = !context.preserveFlagObjectiveMovement && !sideDispel;
 
-    if (!itemTarget && !player->IsWithinLOSInMap(target))
+    if (!itemTarget && !spellInfo->HasAttribute(SPELL_ATTR2_CAN_TARGET_NOT_IN_LOS) && !player->IsWithinLOSInMap(target))
     {
         if (isGapCloserDiagnosticSpell)
         {
@@ -5281,6 +5282,12 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
         || (spellInfo->IsAutoRepeatRangedSpell() && !movableCastTimeSpell) || isFoodOrDrinkSpell ||
         isHunterStationaryCastTimeAction || IsPlayerbotStationaryChannel(spellInfo);
 
+    if (requiresStationaryCast && player->HasUnitState(UNIT_STATE_JUMPING) && player->HasAura(DoubleJump::SPELL_TALENT))
+    {
+        failureReason = "wyverns_leap_in_progress";
+        return false;
+    }
+
     if (isHunterStationaryCastTimeAction)
     {
         WhisperHunterCastDiagnostic(player, target, "stationary_candidate", resolvedSpellId);
@@ -5404,6 +5411,9 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
     if (isHunterStationaryCastTimeAction)
         WhisperHunterCastDiagnostic(player, target, "pre_cast", resolvedSpellId);
 
+    if (resolvedSpellId == 81513 && target) // Dauntless Spin dashes in the warrior's exact facing.
+        player->SetInFront(target);
+
     SpellCastResult castResult = SPELL_FAILED_ERROR;
     if (resolvedSpellId == 1953 && context.targetMode == playerbot::PvpClassSpellContext::TargetMode::Self)
     {
@@ -5476,6 +5486,50 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
         leapTargets.SetUnitTarget(target);
         leapTargets.SetDst(landingPosition);
         castResult = player->CastSpell(CastSpellTargetArg(std::move(leapTargets)), resolvedSpellId);
+    }
+    else if (target && (spellInfo->GetExplicitTargetMask() & TARGET_FLAG_DEST_LOCATION))
+    {
+        Position destination = target->GetPosition();
+        if (resolvedSpellId == 81801) // Wall of Faith goes between the paladin and the attacker.
+            destination = player->GetFirstCollisionPosition(player->GetExactDist2d(target) * 0.5f, player->GetRelativeAngle(*target));
+        else if (resolvedSpellId == 81802) // Pull the attacker farther from the priest.
+            destination = player->GetFirstCollisionPosition(player->GetExactDist2d(target) + 6.0f, player->GetRelativeAngle(*target));
+        else if (resolvedSpellId == 81519) // Hurl needs a legal landing even when the passenger is the only enemy.
+            destination = target == player ? player->GetFirstCollisionPosition(5.0f, 0.0f) : BuildCollisionSafeDestination(player, destination);
+        else if (IsSpellInFirstRankChain(spellInfo, 81542) && target->isMoving() && !target->GetTransport())
+        {
+            // Sniper Shot keeps its launch direction through the cast and projectile flight.
+            float const travelTime = spellInfo->Speed > 0.0f ? player->GetExactDist2d(target) / spellInfo->Speed : 0.0f;
+            float const leadTime = std::max(0, effectiveCastTimeMs) / 1000.0f + travelTime;
+            float lead = target->GetSpeed(target->IsWalking() ? MOVE_WALK : MOVE_RUN) * leadTime;
+            float heading = target->GetOrientation();
+            if (target->IsSplineEnabled())
+            {
+                G3D::Vector3 const end = target->movespline->FinalDestination();
+                heading = target->GetAbsoluteAngle(end.x, end.y);
+                lead = std::min(lead, target->GetExactDist2d(end.x, end.y));
+            }
+            else
+            {
+                float const forward = float(target->HasUnitMovementFlag(MOVEMENTFLAG_FORWARD)) - float(target->HasUnitMovementFlag(MOVEMENTFLAG_BACKWARD));
+                float const lateral = float(target->HasUnitMovementFlag(MOVEMENTFLAG_STRAFE_LEFT)) - float(target->HasUnitMovementFlag(MOVEMENTFLAG_STRAFE_RIGHT));
+                if (forward == 0.0f && lateral == 0.0f)
+                    lead = 0.0f;
+                else
+                    heading += std::atan2(lateral, forward);
+            }
+
+            float const x = destination.GetPositionX() + std::cos(heading) * lead;
+            float const y = destination.GetPositionY() + std::sin(heading) * lead;
+            if (target->IsWithinLOS(x, y, destination.GetPositionZ() + 1.0f))
+                destination.Relocate(x, y, destination.GetPositionZ());
+        }
+
+        SpellCastTargets targets;
+        targets.SetDst(destination);
+        if (spellInfo->GetExplicitTargetMask() & TARGET_FLAG_UNIT_MASK)
+            targets.SetUnitTarget(target);
+        castResult = player->CastSpell(CastSpellTargetArg(std::move(targets)), resolvedSpellId);
     }
     else if (itemTarget)
         castResult = player->CastSpell(CastSpellTargetArg(itemTarget), resolvedSpellId);

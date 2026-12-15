@@ -44,6 +44,7 @@
 #include "Configuration/Config.h"
 #include "DatabaseEnv.h"
 #include "Creature.h"
+#include "DoubleJump.h"
 #include "DBCStores.h"
 #include "GameObject.h"
 #include "GameTime.h"
@@ -2609,6 +2610,9 @@ namespace
         if (!victim || bot->GetClass() != CLASS_HUNTER || !bot->HasSpell(75))
             return false;
 
+        if (bot->HasAura(DoubleJump::SPELL_TALENT) && bot->HasUnitState(UNIT_STATE_JUMPING))
+            return true;
+
         // No ranged weapon, or nothing to feed it: melee genuinely is the plan.
         if (!bot->GetWeaponForAttack(RANGED_ATTACK, true))
             return false;
@@ -2629,7 +2633,7 @@ namespace
         // current victim, or a second mob could be eating it while it politely
         // retreats from the first.
         if (victim->GetVictim() == bot)
-            return false;
+            return mayMove && bot->HealthBelowPct(35) && victim->IsWithinMeleeRange(bot) && DoubleJump::TryBotRetreat(bot, victim);
 
         for (Unit const* attacker : bot->getAttackers())
         {
@@ -2671,6 +2675,9 @@ namespace
         {
             if (!mayMove)
                 return false;
+
+            if (DoubleJump::TryBotRetreat(bot, victim))
+                return true;
 
             // Commit to the retreat rather than restarting it every tick. This ran
             // unconditionally, so each pass replaced the in-flight spline with a

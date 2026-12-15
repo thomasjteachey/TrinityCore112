@@ -33,6 +33,8 @@
 #include "Configuration/Config.h"
 #include "Bag.h"
 #include "Creature.h"
+#include "CreatureData.h"
+#include "DoubleJump.h"
 #include "GameObject.h"
 #include "Group.h"
 #include "Item.h"
@@ -43,6 +45,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "Vehicle.h"
 #include "Pet.h"
 #include "Spell.h"
 #include "SpellAuras.h"
@@ -1743,6 +1746,10 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
         if (!spellInfo)
             return false;
 
+    if (knownByPlayer && player->HasUnitState(UNIT_STATE_JUMPING) && player->HasAura(DoubleJump::SPELL_TALENT) &&
+        (spellInfo->CalcCastTime() > 0 || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell()))
+        return false;
+
     // A spell whose equipped-item requirement isn't met (Shield Slam without
     // a shield) fails Spell::CheckItems on every attempt; treating it as
     // castable commits the decision pass to an impossible pick and starves
@@ -2001,7 +2008,7 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
             resolvedTarget, spellInfo))
         return false;
 
-        if (!player->IsWithinLOSInMap(resolvedTarget))
+        if (!spellInfo->HasAttribute(SPELL_ATTR2_CAN_TARGET_NOT_IN_LOS) && !player->IsWithinLOSInMap(resolvedTarget))
             return false;
 
         float const maxRange = playerbot::PvpCore::SpellMaxRange(player, spellInfo);
@@ -2103,8 +2110,7 @@ struct TacticalDecision
         }
     }
 
-    // One capstone talent per tree, per class. These identify a spec cheaply,
-    // but ONLY once the bot is deep enough to have taken that exact talent.
+    // Capstone choices identify a spec before falling back to talent spend.
     struct ClassicProfileMarkers
     {
         uint8 classId;
@@ -2114,21 +2120,24 @@ struct TacticalDecision
         char const* secondaryLabel;
         uint32 tertiarySpell;
         char const* tertiaryLabel;
+        uint32 alternatePrimarySpell = 0;
+        uint32 alternateSecondarySpell = 0;
+        uint32 alternateTertiarySpell = 0;
     };
 
     constexpr ClassicProfileMarkers kClassicProfileMarkers[] = {
-        { CLASS_WARRIOR, 12294, "Arms-like",          81273, "Fury-like",        23922, "Prot-like"        },
-        { CLASS_PALADIN, 20473, "Holy-like",          20925, "Prot-like",        20375, "Ret-like"         },
-        { CLASS_HUNTER,  81300, "BM-like",            19506, "MM-like",          19386, "SV-like"          },
-        { CLASS_ROGUE,   81302, "Assassination-like", 13750, "Combat-like",      14185, "Subtlety-like"    },
-        { CLASS_PRIEST,  10060, "Discipline-like",    724,   "Holy-like",        15473, "Shadow-like"      },
-        { CLASS_SHAMAN,  16166, "Elemental-like",     81887, "Enhancement-like", 16188, "Restoration-like" },
-        { CLASS_MAGE,    12042, "Arcane-like",        33041, "Fire-like",        11426, "Frost-like"       },
-        { CLASS_WARLOCK, 48181, "Affliction-like",    19028, "Demonology-like",  17962, "Destruction-like" },
+        { CLASS_WARRIOR, 12294, "Arms-like",          81273, "Fury-like",        23922, "Prot-like",        81506, 81513, 81518 },
+        { CLASS_PALADIN, 20473, "Holy-like",          20925, "Prot-like",        20375, "Ret-like",         81800, 81801, 81880 },
+        { CLASS_HUNTER,  81300, "BM-like",            19506, "MM-like",          19386, "SV-like",              0, 81542, 81540 },
+        { CLASS_ROGUE,   81302, "Assassination-like", 13750, "Combat-like",      14185, "Subtlety-like",    81510, 81511, 14183 },
+        { CLASS_PRIEST,  10060, "Discipline-like",    724,   "Holy-like",        15473, "Shadow-like",          0,     0, 81802 },
+        { CLASS_SHAMAN,  16166, "Elemental-like",     81887, "Enhancement-like", 16188, "Restoration-like",    0, 81888, 81803 },
+        { CLASS_MAGE,    12042, "Arcane-like",        33041, "Fire-like",        11426, "Frost-like",           0, 11129, 81600 },
+        { CLASS_WARLOCK, 48181, "Affliction-like",    19028, "Demonology-like",  17962, "Destruction-like",     0,     0, 81512 },
         // Druid is deliberately NOT in DBC tab order here: Restoration is the
         // secondary profile and Feral the tertiary. Anything deriving a tree
         // order generically must go through this table, not through the DBC.
-        { CLASS_DRUID,   24858, "Balance-like",       18562, "Restoration-like", 17007, "Feral-like"       },
+        { CLASS_DRUID,   24858, "Balance-like",       18562, "Restoration-like", 17007, "Feral-like",       81514,     0, 81804 },
     };
 
     ClassicProfileMarkers const* FindClassicProfileMarkers(uint8 classId)
@@ -2152,6 +2161,7 @@ struct TacticalDecision
     {
         uint8 const activeSpec = player->GetActiveSpec();
         uint32 const markerSpells[3] = { markers.primarySpell, markers.secondarySpell, markers.tertiarySpell };
+        uint32 const alternateSpells[3] = { markers.alternatePrimarySpell, markers.alternateSecondarySpell, markers.alternateTertiarySpell };
         uint32 markerTabs[3] = { 0, 0, 0 };
         std::unordered_map<uint32, uint32> pointsByTab;
 
@@ -2168,7 +2178,7 @@ struct TacticalDecision
                     continue;
 
                 for (uint32 marker = 0; marker < 3; ++marker)
-                    if (markerSpells[marker] && rankSpell == markerSpells[marker])
+                    if (rankSpell == markerSpells[marker] || rankSpell == alternateSpells[marker])
                         markerTabs[marker] = talent->TabID;
 
                 // Ranks are cumulative: the highest one known IS the spend.
@@ -2216,6 +2226,13 @@ struct TacticalDecision
 
         if (ClassicProfileMarkers const* markers = FindClassicProfileMarkers(player->GetClass()))
         {
+            if (markers->alternatePrimarySpell && player->HasTalent(markers->alternatePrimarySpell, activeSpec))
+                return { ClassicClassProfile::PrimaryClassic, markers->primaryLabel, false, false };
+            if (markers->alternateSecondarySpell && player->HasTalent(markers->alternateSecondarySpell, activeSpec))
+                return { ClassicClassProfile::SecondaryClassic, markers->secondaryLabel, false, false };
+            if (markers->alternateTertiarySpell && player->HasTalent(markers->alternateTertiarySpell, activeSpec))
+                return { ClassicClassProfile::TertiaryClassic, markers->tertiaryLabel, false, false };
+
             if (player->HasTalent(markers->primarySpell, activeSpec))
                 return { ClassicClassProfile::PrimaryClassic, markers->primaryLabel, false, false };
             if (player->HasTalent(markers->secondarySpell, activeSpec))
@@ -5089,6 +5106,36 @@ Unit const* SelectEnemyCastingTarget(Player const* player, float maxDistance, Un
         return best;
     }
 
+    Player const* SelectRewindTarget(Player const* player)
+    {
+        SpellInfo const* rewind = sSpellMgr->GetSpellInfo(81800);
+        if (!rewind || !player->FindMap())
+            return nullptr;
+
+        Player const* best = nullptr;
+        float bestGainPct = 15.0f;
+        for (auto const& ref : player->FindMap()->GetPlayers())
+        {
+            Player const* ally = ref.GetSource();
+            if (!ally || !ally->IsAlive() || !IsFriendlySupportTarget(player, ally) ||
+                !player->IsWithinDistInMap(ally, playerbot::PvpCore::SpellMaxRange(player, rewind, ally)))
+                continue;
+
+            uint32 const oldHealth = std::min(ally->GetHealthFiveSecondsAgo(), ally->GetMaxHealth());
+            if (oldHealth <= ally->GetHealth())
+                continue;
+
+            float const gainPct = 100.0f * (oldHealth - ally->GetHealth()) / ally->GetMaxHealth();
+            if (gainPct > bestGainPct && player->IsWithinLOSInMap(ally))
+            {
+                best = ally;
+                bestGainPct = gainPct;
+            }
+        }
+
+        return best;
+    }
+
 // Finds the ally with the greatest distance strictly inside the supplied range,
 // i.e. the ally closest to the range cap without violating the spell's minimum.
 // Used by escape/leap abilities that need a valid friendly destination.
@@ -5716,6 +5763,13 @@ bool HasActiveMovementEffectSpline(Player const* player)
     return hasActiveSpline || player->HasUnitState(UNIT_STATE_CHARGING) || player->isMoving();
 }
 
+bool IsKnockbackImmuneCreature(Unit const* target)
+{
+    Creature const* creature = target->ToCreature();
+    return creature && (creature->isWorldBoss() || creature->IsDungeonBoss() || creature->IsTotem() ||
+        (creature->GetCreatureTemplate()->flags_extra & CREATURE_FLAG_EXTRA_IMMUNITY_KNOCKBACK));
+}
+
 uint32 CountNearbyEnemies(Player const* player, float maxDistance)
 {
     if (!player || !player->FindMap())
@@ -5992,8 +6046,9 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
     // Marksmanship is also where an untalented hunter lands, and its own
     // shots (Aimed Shot is a talent, Rapid Fire 26) arrive late. Until Aimed
     // Shot is learned it shoots with the shared kit like the other specs.
+    uint32 const aimedShotSpellId = ResolveKnownPlayerSpellInChain(player, 81542) ? 81542 : 20904;
     bool const usesSharedShotKit = isSurvivalHunter || isBeastMasteryHunter ||
-        (isMarksmanshipHunter && !ResolveKnownPlayerSpellInChain(player, 20904));
+        (isMarksmanshipHunter && !ResolveKnownPlayerSpellInChain(player, aimedShotSpellId));
     // Raptor Strike (1) is the melee every hunter owns; Mongoose Bite is the
     // custom 81285 that only beast mastery learns. Without Raptor Strike a
     // hunter in melee had nothing but one Wing Clip.
@@ -6038,8 +6093,9 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
         { "hunter serpent sting", "apply ranged dot pressure to non-mana kill target", serpentStingSpellId, playerbot::PvpClassSpellContext::TargetMode::Enemy, activeTarget ? activeTarget->GetGUID() : ObjectGuid::Empty });
     AddDecisionCandidate(candidates, !activeTargetDeadZone && rogueTarget && !HasBreakableCrowdControl(player, rogueTarget) && !HasAuraFromSpellChain(rogueTarget, 25295) && IsSpellReady(player, serpentStingSpellId), 19.5f,
         { "hunter serpent sting", "apply ranged dot pressure", serpentStingSpellId, playerbot::PvpClassSpellContext::TargetMode::Enemy, rogueTarget ? rogueTarget->GetGUID() : ObjectGuid::Empty });
-    AddDecisionCandidate(candidates, !activeTargetDeadZone && !targetBreakableCrowdControl && isMarksmanshipHunter && rangedMode && !enemyNear && IsSpellReady(player, 20904), 18.0f,
-        { "hunter aimed shot", "long cast pressure from range", 20904, playerbot::PvpClassSpellContext::TargetMode::Enemy });
+    AddDecisionCandidate(candidates, !activeTargetDeadZone && !targetBreakableCrowdControl && isMarksmanshipHunter && rangedMode && !enemyNear && IsSpellReady(player, aimedShotSpellId), 18.0f,
+        { aimedShotSpellId == 81542 ? "hunter sniper shot" : "hunter aimed shot", "cast from range while clear of melee pressure",
+            aimedShotSpellId, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, hasBitePrimerOnKillTarget && activeTarget && player->IsWithinMeleeRange(activeTarget) && IsSpellReady(player, 81285), 27.0f,
         { "hunter mongoose bite", "consume hunter sting for melee burst", 81285, playerbot::PvpClassSpellContext::TargetMode::Enemy, activeTarget ? activeTarget->GetGUID() : ObjectGuid::Empty });
     AddDecisionCandidate(candidates, !activeTargetDeadZone && !targetBreakableCrowdControl && rangedMode && !inMelee &&
@@ -6163,6 +6219,9 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
             { "mage blink", "escape melee pressure", 1953, playerbot::PvpClassSpellContext::TargetMode::Self } },
         { "enemy is casting", castingTarget && IsSpellReady(player, 2139), 44.0f,
             { "mage counterspell", "interrupt any enemy cast in range", 2139, playerbot::PvpClassSpellContext::TargetMode::Enemy, castingTarget ? castingTarget->GetGUID() : ObjectGuid::Empty } },
+        { "snowball in range", isFrostMage && hasHostileTarget && player->IsWithinDistInMap(target, 28.0f) &&
+                !HasBreakableCrowdControl(player, target) && IsSpellReady(player, 81600) && !IsKnockbackImmuneCreature(target), 42.5f,
+            { "mage snowball", "roll snowball through the kill target", 81600, playerbot::PvpClassSpellContext::TargetMode::Enemy } },
         { "enemy too close for spell", closePressure && IsSpellReady(player, 10230), 43.0f,
             { "mage frost nova", "close defensive peel", 10230, playerbot::PvpClassSpellContext::TargetMode::Enemy } },
         { "enemy too close for spell", closePressure && target && IsMeleeClass(target) && IsSpellReady(player, isFireMage ? uint32(33041) : uint32(10161)), 42.0f,
@@ -6188,6 +6247,9 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
             { "mage blizzard", "sustained ranged aoe against a clustered enemy group", 10, playerbot::PvpClassSpellContext::TargetMode::Enemy } },
         { "polymorph", polymorphTarget && !polymorphTarget->HealthBelowPct(75), 29.0f,
             { "mage polymorph", "priority crowd control on non-dotted paladin/priest targets", 12826, playerbot::PvpClassSpellContext::TargetMode::Enemy, polymorphTarget ? polymorphTarget->GetGUID() : ObjectGuid::Empty } },
+        { "fire burst", isFireMage && hasHostileTarget && player->IsInCombat() && !HasBreakableCrowdControl(player, target) &&
+                player->IsWithinDistInMap(target, 30.0f) && IsSpellReady(player, 11129) && !player->HasAura(11129), 31.0f,
+            { "mage combustion", "boost fire spells while the kill target is in range", 11129, playerbot::PvpClassSpellContext::TargetMode::Self } },
         // Frostbolt is the FALLBACK, not the frost spec's private spell.
         //
         // This asked fire and arcane mages for Scorch and nobody else for
@@ -6400,6 +6462,11 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
         { "priest holy nova", "aoe pressure and splash healing in melee cluster", 27801, playerbot::PvpClassSpellContext::TargetMode::Self });
     AddDecisionCandidate(candidates, CountNearbyEnemies(player, 8.0f) >= 2 && IsSpellReady(player, 10890), 19.5f,
         { "priest psychic scream", "fear nearby enemies when surrounded", 10890, playerbot::PvpClassSpellContext::TargetMode::Self });
+    AddDecisionCandidate(candidates, isShadowPriest && hasHostileTarget && target->GetVictim() == player &&
+        (IsMeleeClass(target) || target->IsWithinMeleeRange(player)) &&
+        !HasBreakableCrowdControl(player, target) && player->IsWithinDistInMap(target, 20.0f) &&
+        IsSpellReady(player, 81802) && !IsKnockbackImmuneCreature(target), 38.0f,
+        { "priest void pull", "pull an approaching melee attacker away", 81802, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, hasHostileTarget && target && shadowWordPainReady && !HasBreakableCrowdControl(player, target) && !HasAuraFromSpellChain(target, kPriestShadowWordPainSpellId), 19.0f,
         { "priest shadow word pain", "fallback pressure on non-breakable crowd-controlled or open targets", kPriestShadowWordPainSpellId, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, controlledTarget && !HasAuraFromSpellChain(controlledTarget, kPriestShadowWordPainSpellId), 18.0f,
@@ -6523,6 +6590,18 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
     bool const isBalanceDruid = profileSelection.profile == ClassicClassProfile::PrimaryClassic;
     bool const isCasterForm = IsDruidCasterForm(player);
     bool const feralMayUseCasterUtility = !isFeralDruid || isCasterForm;
+    bool const empoweredMoonkin = player->GetShapeshiftForm() == FORM_MOONKIN && player->HasAura(81514);
+    Aura const* empoweredStarfire = empoweredMoonkin ? player->GetAura(81515) : nullptr;
+
+    if (Aura const* burrow = player->GetAura(81804))
+    {
+        if (burrow->GetMaxDuration() - burrow->GetDuration() >= 1000 && !player->HealthBelowPct(35) &&
+            HasHostileTarget(player, target) && player->IsWithinDistInMap(target, 5.0f) &&
+            !HasBreakableCrowdControl(player, target) && IsSpellReady(player, 81809))
+            return { "druid surface", "emerge within knockup range", 81809, playerbot::PvpClassSpellContext::TargetMode::Self };
+
+        return {};
+    }
 
         Unit const* lowManaAlly = (feralMayUseCasterUtility && IsSpellReady(player, 29166)) ? SelectFriendlyLowManaTarget(player, 40.0f, 10.0f) : nullptr;
         bool const dispelThrottleActive = playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotDispelCooldownToken);
@@ -6567,8 +6646,12 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
             Unit const* feralChargeBearTarget = IsSpellReady(player, 16979) ? SelectEnemyGapCloserTarget(player, target, 8.0f, 25.0f, false) : nullptr;
             Unit const* feralChargeCatTarget = IsSpellReady(player, 49376) ? SelectEnemyGapCloserTarget(player, target, 8.0f, 25.0f, false) : nullptr;
             bool const safeAgain = !player->HealthBelowPct(60) || !heavyMeleePressure;
+            bool const wantsBurrow = HasHostileTarget(player, target) && !HasBreakableCrowdControl(player, target) &&
+                player->IsWithinDistInMap(target, 5.0f) && (player->HealthBelowPct(60) || heavyMeleePressure) && IsSpellReady(player, 81804);
 
             std::vector<PrioritizedSpellDecision> feralCandidates;
+            AddDecisionCandidate(feralCandidates, inBear && wantsBurrow, 73.0f,
+                { "druid burrow", "avoid melee pressure and prepare an area knockup", 81804, playerbot::PvpClassSpellContext::TargetMode::Self });
             AddDecisionCandidate(feralCandidates, isCasterForm && lowManaAlly && !lowManaAlly->HasAura(29166), 72.0f,
                 { "druid innervate", "feral caster-form utility on low-mana ally", 29166, lowManaAlly == player ? playerbot::PvpClassSpellContext::TargetMode::Self : playerbot::PvpClassSpellContext::TargetMode::Ally, lowManaAlly ? lowManaAlly->GetGUID() : ObjectGuid::Empty });
             AddDecisionCandidate(feralCandidates, isCasterForm && cursedTarget, 71.5f,
@@ -6585,7 +6668,7 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
                 { "druid regrowth", "predator's swiftness regrowth on lowest ally", 9858, lowAlly == player ? playerbot::PvpClassSpellContext::TargetMode::Self : playerbot::PvpClassSpellContext::TargetMode::Ally, lowAlly ? lowAlly->GetGUID() : ObjectGuid::Empty });
             AddDecisionCandidate(feralCandidates, player->HasAura(69369) && AllFriendlyPlayersHealthy(player, 40.0f, 80.0f) && rootTarget && IsSpellReady(player, 9853), 69.0f,
                 { "druid entangling roots", "predator's swiftness root when allies are healthy", 9853, playerbot::PvpClassSpellContext::TargetMode::Enemy, rootTarget ? rootTarget->GetGUID() : ObjectGuid::Empty });
-            AddDecisionCandidate(feralCandidates, player->HealthBelowPct(60) && heavyMeleePressure && !inBear && IsSpellReady(player, 5487), 68.0f,
+            AddDecisionCandidate(feralCandidates, !inBear && (wantsBurrow || (player->HealthBelowPct(60) && heavyMeleePressure)) && IsSpellReady(player, 5487), 68.0f,
                 { "druid bear form", "swap bear under heavy melee pressure", 5487, playerbot::PvpClassSpellContext::TargetMode::Self, meleeThreat ? meleeThreat->GetGUID() : ObjectGuid::Empty });
             AddDecisionCandidate(feralCandidates, inBear && player->GetComboPoints() >= 5 && player->GetPowerPct(POWER_MANA) < 50.0f && !player->HasAura(89758) && IsSpellReady(player, 89758), 67.0f,
                 { "druid thinnervate", "bear combo point thinnervate", 89758, playerbot::PvpClassSpellContext::TargetMode::Enemy });
@@ -6654,8 +6737,8 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
     Unit const* balanceEscapeAlly = (isBalanceDruid && balanceMeleeRangeTarget) ? SelectFriendlyNearRangeCapTarget(player, 8.0f, 25.0f) : nullptr;
     // 81342/81343 are the moonkin talents that permit casting Regrowth/
     // Rejuvenation while shapeshifted; without them Moonkin Form blocks both.
-    Unit const* balanceRegrowthTarget = (isBalanceDruid && player->HasAura(81342)) ? SelectFriendlyLowestHealthTarget(player, 40.0f, 80.0f) : nullptr;
-    Unit const* balanceRejuvTarget = (isBalanceDruid && player->HasAura(81343)) ? SelectFriendlyLowestHealthTarget(player, 40.0f, 80.0f) : nullptr;
+    Unit const* balanceRegrowthTarget = (isBalanceDruid && !empoweredMoonkin && player->HasAura(81342)) ? SelectFriendlyLowestHealthTarget(player, 40.0f, 80.0f) : nullptr;
+    Unit const* balanceRejuvTarget = (isBalanceDruid && !empoweredMoonkin && player->HasAura(81343)) ? SelectFriendlyLowestHealthTarget(player, 40.0f, 80.0f) : nullptr;
 
     std::vector<PrioritizedSpellDecision> candidates;
     AddDecisionCandidate(candidates, recoveredFromPolymorph && IsUnderOpenSkyForDruidForm(player) && IsSpellReady(player, 783), 55.0f,
@@ -6670,11 +6753,11 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
         { "druid remove curse", "remove curses from allies", 2782, cursedTarget == player ? playerbot::PvpClassSpellContext::TargetMode::Self : playerbot::PvpClassSpellContext::TargetMode::Ally, cursedTarget ? cursedTarget->GetGUID() : ObjectGuid::Empty });
     AddDecisionCandidate(candidates, poisonedTarget && !HasAuraFromSpellChain(poisonedTarget, 2893), 48.0f,
         { "druid abolish poison", "remove poison pressure from allies", 2893, poisonedTarget == player ? playerbot::PvpClassSpellContext::TargetMode::Self : playerbot::PvpClassSpellContext::TargetMode::Ally, poisonedTarget ? poisonedTarget->GetGUID() : ObjectGuid::Empty });
-    AddDecisionCandidate(candidates, swiftmendTarget && (HasAuraFromSpellChain(swiftmendTarget, 9858) || HasAuraFromSpellChain(swiftmendTarget, 25299)), 47.0f,
+    AddDecisionCandidate(candidates, !empoweredMoonkin && swiftmendTarget && (HasAuraFromSpellChain(swiftmendTarget, 9858) || HasAuraFromSpellChain(swiftmendTarget, 25299)), 47.0f,
         { "druid swiftmend", "consume hot for emergency heal under 50 percent", 18562, swiftmendTarget == player ? playerbot::PvpClassSpellContext::TargetMode::Self : playerbot::PvpClassSpellContext::TargetMode::Ally, swiftmendTarget ? swiftmendTarget->GetGUID() : ObjectGuid::Empty });
-    AddDecisionCandidate(candidates, emergencyLowTarget, 46.0f,
+    AddDecisionCandidate(candidates, !empoweredMoonkin && emergencyLowTarget, 46.0f,
         { "druid natures swiftness", "prepare instant healing touch for critical ally", 17116, playerbot::PvpClassSpellContext::TargetMode::Self, emergencyLowTarget ? emergencyLowTarget->GetGUID() : ObjectGuid::Empty });
-    AddDecisionCandidate(candidates, player->HasAura(17116) && emergencyTarget, 45.0f,
+    AddDecisionCandidate(candidates, !empoweredMoonkin && player->HasAura(17116) && emergencyTarget, 45.0f,
         { "druid healing touch", "consume natures swiftness with healing touch", 25297, emergencyTarget == player ? playerbot::PvpClassSpellContext::TargetMode::Self : playerbot::PvpClassSpellContext::TargetMode::Ally, emergencyTarget ? emergencyTarget->GetGUID() : ObjectGuid::Empty });
     AddDecisionCandidate(candidates, !isBalanceDruid && !isFeralDruid && CountNearbyFriendlyPlayers(player, 30.0f) >= 7 &&
             !AllFriendlyPlayersHealthy(player, 30.0f, 70.0f) && IsSpellReady(player, 740), 44.3f,
@@ -6701,6 +6784,11 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
         { "druid natures grasp", "root the next melee attacker while still pressured", 17329, playerbot::PvpClassSpellContext::TargetMode::Self });
     AddDecisionCandidate(candidates, isBalanceDruid && balanceMeleeRangeTarget && balanceEscapeAlly && IsSpellReady(player, 83111), 40.5f,
         { "druid leap", "disengage toward a nearby ally while still under melee pressure", 83111, playerbot::PvpClassSpellContext::TargetMode::Ally, balanceEscapeAlly ? balanceEscapeAlly->GetGUID() : ObjectGuid::Empty });
+    AddDecisionCandidate(candidates, isBalanceDruid && HasHostileTarget(player, target) && empoweredStarfire &&
+        empoweredStarfire->GetStackAmount() >= 4 && IsSpellReady(player, 2912), 40.4f,
+        { "druid empowered starfire", "spend four wrath stacks on a faster starfire", 2912, playerbot::PvpClassSpellContext::TargetMode::Enemy });
+    AddDecisionCandidate(candidates, isBalanceDruid && HasHostileTarget(player, target) && empoweredMoonkin && IsSpellReady(player, 5176), 39.6f,
+        { "druid empowered wrath", "build starfire stacks and spend the wrath snare", 5176, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, isBalanceDruid && target && balanceUnderMeleePressure && IsSpellReady(player, 5176), 40.0f,
         { "druid wrath", "ranged pressure while enemies are within 10 yards", 5176, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, isBalanceDruid && target && !balanceUnderMeleePressure && CountNearbyEnemies(player, 15.0f) >= kMassAoeEnemyCountThreshold && IsSpellReady(player, 16914), 39.7f,
@@ -6794,8 +6882,19 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
     Unit const* flashHealTarget = (!isRetPaladin && IsSpellReady(player, healSpellId)) ? SelectFriendlyHealthTarget(player, 40.0f, 85.0f) : nullptr;
     // Holy Light is otherwise never used; once Flash of Light is learned it covers every heal tier.
     Unit const* bigFlashHealTarget = (!isRetPaladin && IsSpellReady(player, healSpellId)) ? SelectFriendlyHealthTarget(player, 40.0f, 60.0f) : nullptr;
+    Player const* rewindTarget = IsSpellReady(player, 81800) ? SelectRewindTarget(player) : nullptr;
+    bool const canWallOffAttacker = isProtPaladin && HasHostileTarget(player, target) && target->GetTypeId() == TYPEID_PLAYER &&
+        target->GetVictim() == player && IsMeleeClass(target) && !HasBreakableCrowdControl(player, target) &&
+        player->HealthBelowPct(50) && !player->IsWithinDistInMap(target, 7.0f) &&
+        player->IsWithinDistInMap(target, 18.0f) && IsSpellReady(player, 81801);
 
     std::vector<PrioritizedSpellDecision> candidates;
+    AddDecisionCandidate(candidates, rewindTarget, 62.0f,
+        { "paladin rewind", "restore recent health loss on the ally who gains the most", 81800,
+            rewindTarget == player ? playerbot::PvpClassSpellContext::TargetMode::Self : playerbot::PvpClassSpellContext::TargetMode::Ally,
+            rewindTarget ? rewindTarget->GetGUID() : ObjectGuid::Empty });
+    AddDecisionCandidate(candidates, canWallOffAttacker, 59.6f,
+        { "paladin wall of faith", "block an approaching melee attacker while injured", 81801, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, isRetPaladin && holyStrikeFlashHealTarget, 63.0f,
         { "paladin flash of light holy strike", "consume holy strike buff on the lowest-health friendly target", 19943, holyStrikeFlashHealTarget == player ? playerbot::PvpClassSpellContext::TargetMode::Self : playerbot::PvpClassSpellContext::TargetMode::Ally, holyStrikeFlashHealTarget ? holyStrikeFlashHealTarget->GetGUID() : ObjectGuid::Empty });
     AddDecisionCandidate(candidates, isRetPaladin && executeTarget && IsSpellReady(player, 89796), 62.5f,
@@ -6853,8 +6952,12 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
         { "paladin seal of righteousness", "hold a seal so judgement has something to release", 21084, playerbot::PvpClassSpellContext::TargetMode::Self });
     AddDecisionCandidate(candidates, isRetPaladin && stunnedJudgementTarget && IsSpellReady(player, 20271), 46.5f,
         { "paladin judgement", "judge nearby stunned enemy while seal of command is active", 20271, playerbot::PvpClassSpellContext::TargetMode::Enemy, stunnedJudgementTarget ? stunnedJudgementTarget->GetGUID() : ObjectGuid::Empty });
-    AddDecisionCandidate(candidates, executeTarget && HasActivePaladinSeal(player) && IsSpellReady(player, 20271), 46.0f,
-        { "paladin judgement", "default offensive pressure when a seal is active", 20271, playerbot::PvpClassSpellContext::TargetMode::Enemy, executeTarget ? executeTarget->GetGUID() : ObjectGuid::Empty });
+    bool const hasArbitration = isRetPaladin && player->HasAura(81880);
+    AddDecisionCandidate(candidates, executeTarget && HasActivePaladinSeal(player) && IsSpellReady(player, 20271) &&
+        (!hasArbitration || !HasBreakableCrowdControl(player, executeTarget)), hasArbitration ? 62.0f : 46.0f,
+        { hasArbitration ? "paladin arbitration judgement" : "paladin judgement",
+            hasArbitration ? "spend a ready judgement charge to keep recharge running" : "default offensive pressure when a seal is active", 20271,
+            playerbot::PvpClassSpellContext::TargetMode::Enemy, executeTarget ? executeTarget->GetGUID() : ObjectGuid::Empty });
     AddDecisionCandidate(candidates, !knowsSacrificialAura && !isRetPaladin && !player->HasAura(19746) && IsSpellReady(player, 19746), 20.0f,
         { "paladin concentration aura", "maintain concentration aura", 19746, playerbot::PvpClassSpellContext::TargetMode::Self });
     AddDecisionCandidate(candidates, !player->IsInCombat() && isRetPaladin && IsSpellReady(player, 25291) && !HasAuraFromSpellChain(player, 25291), 19.0f,
@@ -6932,6 +7035,10 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
     std::vector<PrioritizedSpellDecision> candidates;
     AddDecisionCandidate(candidates, canUseVoidwalkerSacrifice, 70.0f,
         { "warlock sacrifice", "emergency voidwalker sacrifice at or below 25 percent health", 19443, playerbot::PvpClassSpellContext::TargetMode::Self });
+    AddDecisionCandidate(candidates, isDestructionWarlock && HasHostileTarget(player, target) &&
+        !HasBreakableCrowdControl(player, target) && !target->HealthBelowPct(25) &&
+        !target->HasAura(81512, player->GetGUID()) && IsSpellReady(player, 81512), 47.0f,
+        { "warlock bane of time", "start the fuse on a target likely to survive it", 81512, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, !isAfflictionWarlock && spellLockTarget && IsPetSpellReady(player, 19244), 54.0f,
         { "warlock spell lock", "pet interrupt when available", 19244, playerbot::PvpClassSpellContext::TargetMode::Enemy, spellLockTarget ? spellLockTarget->GetGUID() : ObjectGuid::Empty });
     AddDecisionCandidate(candidates, isAfflictionWarlock && spellLockTarget, 57.0f,
@@ -7062,6 +7169,20 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
     if (!player)
         return decision;
 
+    if (Aura const* hold = player->GetAura(81520))
+    {
+        if (Vehicle const* vehicle = player->GetVehicleKit(); vehicle && vehicle->GetPassenger(0) && IsSpellReady(player, 81519))
+        {
+            if (HasHostileTarget(player, target) && target != vehicle->GetPassenger(0) &&
+                !HasBreakableCrowdControl(player, target) && player->IsWithinDistInMap(target, 13.0f) && player->IsWithinLOSInMap(target))
+                return { "warrior hurl", "throw the passenger into another enemy", 81519, playerbot::PvpClassSpellContext::TargetMode::Enemy };
+
+            if (hold->GetDuration() <= 2300)
+                return { "warrior hurl", "throw the passenger before the hold expires", 81519, playerbot::PvpClassSpellContext::TargetMode::Self };
+        }
+        return {};
+    }
+
     // Record the early exits too. A selector that never reaches the gap-closer
     // logic leaves the previous snapshot in place, which reads as live data and
     // hides the fact that nothing evaluated at all this tick.
@@ -7131,7 +7252,9 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
     bool const shouldUseHeroicLeapGapCloser = wantsHeroicLeapGapCloser && CanAffordSpellPowerCost(player, 81271);
     bool const furyInDanger = isFuryWarrior && player->HealthBelowPct(35) && SelectNearbyMeleeTarget(player, activeTarget, 8.0f) && IsSpellReady(player, 81271);
     bool const furyRecentGapCloser = isFuryWarrior && (player->GetSpellHistory()->HasCooldown(11578) || player->GetSpellHistory()->HasCooldown(81271));
-    uint32 const meleeFinisherSpellId = isProtWarrior ? uint32(23925) : (isFuryWarrior ? uint32(23881) : uint32(21553));
+    bool const knowsFatalStrike = !isProtWarrior && !isFuryWarrior && ResolveKnownPlayerSpellInChain(player, 81506);
+    uint32 const armsStrikeSpell = knowsFatalStrike ? 81506 : 21553;
+    uint32 const meleeFinisherSpellId = isProtWarrior ? uint32(23925) : (isFuryWarrior ? uint32(23881) : armsStrikeSpell);
     // Bloodrage/Battle Shout are self-targeted, so the immediate-castability
     // check never fails them for range - they are always "ready" whenever
     // their own condition holds. Sitting above the gap closers in priority,
@@ -7315,11 +7438,22 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
                     [&]() { Aura const* snare = GetAuraFromSpellChain(activeTarget, 7373); return snare && snare->GetDuration() < 2000; }())) &&
             IsSpellReady(player, isProtWarrior ? uint32(11597) : uint32(7373)), 39.0f,
         { isProtWarrior ? "warrior sunder armor" : "warrior hamstring", isProtWarrior ? "apply sunder armor as protection filler" : "maintain stickiness snare", isProtWarrior ? uint32(11597) : uint32(7373), playerbot::PvpClassSpellContext::TargetMode::Enemy, activeTarget ? activeTarget->GetGUID() : ObjectGuid::Empty });
-    char const* meleeFinisherName = isProtWarrior ? "warrior shield slam" : (isFuryWarrior ? "warrior bloodthirst" : "warrior mortal strike");
+    char const* meleeFinisherName = isProtWarrior ? "warrior shield slam" :
+        (isFuryWarrior ? "warrior bloodthirst" : (knowsFatalStrike ? "warrior fatal strike" : "warrior mortal strike"));
     char const* meleeFinisherReason = isProtWarrior ? "protection kill target pressure" : (isFuryWarrior ? "fury primary strike instead of mortal strike" : "arms-like burst pressure");
-    AddDecisionCandidate(candidates, player->IsWithinMeleeRange(activeTarget) && (isProtWarrior || isFuryWarrior || !HasAuraFromSpellChain(activeTarget, 21553)) &&
+    AddDecisionCandidate(candidates, player->IsWithinMeleeRange(activeTarget) && (isProtWarrior || isFuryWarrior ||
+            !HasAuraFromSpellChain(activeTarget, armsStrikeSpell, knowsFatalStrike ? player->GetGUID() : ObjectGuid::Empty)) &&
             IsSpellReady(player, meleeFinisherSpellId), 38.0f,
         { meleeFinisherName, meleeFinisherReason, meleeFinisherSpellId, playerbot::PvpClassSpellContext::TargetMode::Enemy, activeTarget ? activeTarget->GetGUID() : ObjectGuid::Empty });
+    AddDecisionCandidate(candidates, isFuryWarrior && !warriorGapCloserInFlight && !HasBreakableCrowdControl(player, activeTarget) &&
+        player->GetExactDist2d(activeTarget) <= 8.0f && IsSpellReady(player, 81513), 45.0f,
+        { "warrior dauntless spin", "dash and cleave within spin range", 81513, playerbot::PvpClassSpellContext::TargetMode::Enemy, activeTarget->GetGUID() });
+    if (isProtWarrior && IsSpellReady(player, 81518) && !player->GetVehicleKit() && !player->GetVehicle() &&
+        player->IsWithinMeleeRange(activeTarget) && !HasBreakableCrowdControl(player, activeTarget) &&
+        !activeTarget->GetVehicle() && !activeTarget->GetVehicleKit() && !activeTarget->IsCharmed() &&
+        !activeTarget->HasUnitState(UNIT_STATE_POSSESSED))
+        AddDecisionCandidate(candidates, !IsKnockbackImmuneCreature(activeTarget), 48.0f,
+            { "warrior manhandle", "grab a nearby enemy that can be knocked back", 81518, playerbot::PvpClassSpellContext::TargetMode::Enemy, activeTarget->GetGUID() });
     // Rogues always get Rend (it keeps them out of stealth). Anyone else gets
     // it only while the spec strike is untrained: until 40 the warrior has
     // little else to spend rage on.
@@ -7345,23 +7479,8 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
         return SelectHighestPriorityCastableDecision(candidates, player, activeTarget, nullptr);
     }
 
-    // The spell a stealthed rogue opens with, or 0 when it knows none.
-    //
-    // Asphyxiate (81302, the Assassination capstone) makes Garrote silence and
-    // carry both weapons' poisons, so a rogue who took it opens with Garrote.
-    // Everyone else opens with Cheap Shot, and a rogue not yet trained in it
-    // (26; Garrote comes at 14) opens with Garrote instead. A rogue with
-    // neither gets 0 and fights from stealth off the ordinary table, which
-    // means Sinister Strike.
-    //
-    // It is the TALENT that decides, not the spec guess. The Assassination
-    // profile also covers a rogue that merely has most of its points in the
-    // tree, and that rogue was being held to Garrote - a positional opener
-    // that anyone facing it refuses - with no Cheap Shot on offer at all.
-    //
-    // Asked of the whole rank chain: Garrote's later ranks are unrelated ids,
-    // so HasSpell(703) is false for anyone who trained past rank 1. Cooldown
-    // is deliberately left out, so which opener is "mine" cannot flicker.
+    // Pick the opener from the active talent and equipped weapon. Leave cooldowns
+    // to the selector so the movement policy keeps the same opener while closing.
     uint32 SelectRogueStealthOpenerSpellId(Player const* player)
     {
         if (!player || player->GetClass() != CLASS_ROGUE)
@@ -7370,12 +7489,18 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
         constexpr uint32 kRogueGarroteSpellId = 703;
         constexpr uint32 kRogueCheapShotSpellId = 1833;
         constexpr uint32 kRogueAsphyxiateTalentSpellId = 81302;
+        constexpr uint32 kRogueStartleTalentSpellId = 81510;
+        constexpr uint32 kRogueAmbushSpellId = 8676;
 
         bool const knowsGarrote = ResolveKnownPlayerSpellInChain(player, kRogueGarroteSpellId) != 0;
         bool const knowsCheapShot = ResolveKnownPlayerSpellInChain(player, kRogueCheapShotSpellId) != 0;
 
         if (knowsGarrote && player->HasTalent(kRogueAsphyxiateTalentSpellId, player->GetActiveSpec()))
             return kRogueGarroteSpellId;
+        if (player->HasTalent(kRogueStartleTalentSpellId, player->GetActiveSpec()))
+            if (uint32 const ambush = ResolveKnownPlayerSpellInChain(player, kRogueAmbushSpellId))
+                if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(ambush); spellInfo && player->HasItemFitToSpellRequirements(spellInfo))
+                    return kRogueAmbushSpellId;
         if (knowsCheapShot)
             return kRogueCheapShotSpellId;
         return knowsGarrote ? kRogueGarroteSpellId : 0;
@@ -7404,9 +7529,7 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
 
     AddDecisionCandidate(candidates, !player->IsInCombat() && !HasAuraFromSpellChain(player, 1784) && IsSpellReady(player, 1784), 50.0f,
         { "rogue stealth", "enter stealth before engagement", 1784, playerbot::PvpClassSpellContext::TargetMode::Self });
-    // The stealth opener: Garrote with Asphyxiate, otherwise Cheap Shot, and
-    // Garrote for a rogue too young for Cheap Shot (SelectRogueStealthOpenerSpellId).
-    // Garrote carries SPELL_ATTR0_CU_REQ_CASTER_BEHIND_TARGET, so the shared
+    // Garrote and Ambush carry SPELL_ATTR0_CU_REQ_CASTER_BEHIND_TARGET, so the shared
     // cast-failure handling in CastDirectSpell repositions the bot behind the
     // target (IssueBehindTargetMeleeMovement) before retrying the cast.
     //
@@ -7418,8 +7541,11 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
     // not castable yet, and as the fallback decision it becomes the walk in.
     uint32 const stealthOpenerSpellId = SelectRogueStealthOpenerSpellId(player);
     bool const holdStealthForOpener = player->HasStealthAura() && stealthOpenerSpellId != 0;
+    AddDecisionCandidate(candidates, holdStealthForOpener && HasHostileTarget(player, target) &&
+        player->IsWithinDistInMap(target, 10.0f) && player->GetComboPoints(target->GetGUID()) <= 3 && IsSpellReady(player, 14183), 49.5f,
+        { "rogue premeditation", "build combo points before opening from stealth", 14183, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, holdStealthForOpener && IsSpellReady(player, stealthOpenerSpellId), 49.0f,
-        { stealthOpenerSpellId == 703 ? "rogue garrote" : "rogue cheap shot", "stealth opener",
+        { stealthOpenerSpellId == 8676 ? "rogue ambush" : (stealthOpenerSpellId == 703 ? "rogue garrote" : "rogue cheap shot"), "stealth opener",
           stealthOpenerSpellId, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, nearbyCastingTarget && IsSpellReady(player, 1766), 48.0f,
         { "rogue kick", isCombatRogue ? "interrupt nearby enemy cast" : "interrupt enemy cast", 1766, playerbot::PvpClassSpellContext::TargetMode::Enemy, nearbyCastingTarget ? nearbyCastingTarget->GetGUID() : ObjectGuid::Empty });
@@ -7587,6 +7713,12 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
     Unit const* lesserHealTarget = isRestoShaman && IsSpellReady(player, quickHealSpellId) ? SelectFriendlyHealthTarget(player, 40.0f, 90.0f) : nullptr;
     Unit const* nsHealTarget = isRestoShaman && IsSpellReady(player, 16188) && IsSpellReady(player, 25357) ? SelectFriendlyHealthTarget(player, 40.0f, 35.0f) : nullptr;
     Unit const* earthShieldTarget = isRestoShaman && IsSpellReady(player, 32593) && !playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, 32593) ? SelectFriendlyHealthTarget(player, 40.0f, 100.0f) : nullptr;
+    bool const tidalWaveReady = isRestoShaman && inCombat && IsSpellReady(player, 81803);
+    Unit const* tidalWaveTarget = tidalWaveReady ?
+        SelectFriendlyLowestHealthTarget(player, 27.0f, 75.0f, 0, false) : nullptr;
+    bool const tidalWavePeel = tidalWaveReady && !tidalWaveTarget && player->HealthBelowPct(75) && hasHostileTarget &&
+        target->GetVictim() == player && player->IsWithinDistInMap(target, 15.0f) &&
+        !HasBreakableCrowdControl(player, target) && !IsKnockbackImmuneCreature(target);
     Unit const* purgeTarget = isRestoShaman && hasHostileTarget && IsSpellReady(player, 81325) ? SelectEnemyDispelTarget(player, DISPEL_MAGIC, target, 30.0f) : nullptr;
     Unit const* allyMagicTarget = isRestoShaman && IsSpellReady(player, 81325) ? SelectFriendlyDispelTarget(player, DISPEL_MAGIC, 40.0f) : nullptr;
     // Rehgar's Fury (82419) is a charge that requires Ghost Wolf form active
@@ -7645,14 +7777,19 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
         { "shaman chain heal", "primary restoration heal", 10623, chainHealTarget == player ? playerbot::PvpClassSpellContext::TargetMode::Self : playerbot::PvpClassSpellContext::TargetMode::Ally, chainHealTarget ? chainHealTarget->GetGUID() : ObjectGuid::Empty });
     AddDecisionCandidate(candidates, isRestoShaman && earthShieldTarget && !HasAuraFromSpellChain(earthShieldTarget, 32593), 58.0f,
         { "shaman earth shield", "protect lowest health ally", 32593, earthShieldTarget == player ? playerbot::PvpClassSpellContext::TargetMode::Self : playerbot::PvpClassSpellContext::TargetMode::Ally, earthShieldTarget ? earthShieldTarget->GetGUID() : ObjectGuid::Empty });
+    AddDecisionCandidate(candidates, tidalWaveTarget, 58.5f,
+        { "shaman tidal wave", "send the healing wave through an injured ally", 81803, playerbot::PvpClassSpellContext::TargetMode::Ally,
+            tidalWaveTarget ? tidalWaveTarget->GetGUID() : ObjectGuid::Empty });
+    AddDecisionCandidate(candidates, tidalWavePeel, 58.5f,
+        { "shaman tidal wave", "heal while pushing away an attacker", 81803, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, !isRestoShaman && !isEnhancementShaman && IsSpellReady(player, 10605), 57.0f,
         { "shaman chain lightning", "primary burst cast on kill target", 10605, playerbot::PvpClassSpellContext::TargetMode::Enemy });
-    // Thundercharge (81884, from Thunderstrike) makes the next Chain Lightning
-    // instant and stronger: spend it before anything else on the kill target.
+    // Spend Thundercharge's faster, stronger Chain Lightning before the next strike.
     AddDecisionCandidate(candidates, isEnhancementShaman && hasHostileTarget && target && player->HasAura(81884) && IsSpellReady(player, 10605), 57.5f,
-        { "shaman thundercharge chain lightning", "spend the instant chain lightning from thunderstrike", 10605, playerbot::PvpClassSpellContext::TargetMode::Enemy });
+        { "shaman thundercharge chain lightning", "spend the faster chain lightning from thunderstrike", 10605, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, isEnhancementShaman && hasHostileTarget && target && IsSpellReady(player, enhStrikeSpell), 56.5f,
-        { "shaman stormstrike", "primary melee burst on the kill target", enhStrikeSpell, playerbot::PvpClassSpellContext::TargetMode::Enemy });
+        { enhStrikeSpell == 81888 ? "shaman tempest strike" : (enhStrikeSpell == 81887 ? "shaman thunderstrike" : "shaman stormstrike"),
+            "primary melee burst on the kill target", enhStrikeSpell, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     // Enhancement leans on purge harder than the default cross-spec candidate below.
     AddDecisionCandidate(candidates, enhPurgeTarget, 54.5f,
         { "shaman purge", "heavier purge priority for enhancement", 81325, playerbot::PvpClassSpellContext::TargetMode::Enemy, enhPurgeTarget ? enhPurgeTarget->GetGUID() : ObjectGuid::Empty });
@@ -7792,6 +7929,11 @@ SpellDecision SelectClassicClassSpell(Player const* player, Unit const* target, 
 
 SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target, Unit const* allyTarget, ClassicProfileSelection const& profileSelection)
 {
+    // The short-lived override actions still need a tick when the held target
+    // disappears from normal targeting or the burrowed druid is waiting to surface.
+    if (player && (player->HasAura(81520) || player->HasAura(81804)))
+        return SelectClassicClassSpell(player, target, allyTarget, profileSelection);
+
     if (playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotShadowmeldGraceToken))
     {
         SpellDecision holdDecision;

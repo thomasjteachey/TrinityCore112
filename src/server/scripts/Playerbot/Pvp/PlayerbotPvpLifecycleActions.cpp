@@ -38,6 +38,7 @@
 #include "ArenaTeamMgr.h"
 #include "CharacterCache.h"
 #include "Creature.h"
+#include "DoubleJump.h"
 #include "Chat.h"
 #include "Vehicle.h"
 #include "Log.h"
@@ -3427,6 +3428,9 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         if (!player || player->GetClass() != CLASS_HUNTER || !target || !CanIssueBotMovement(player))
             return false;
 
+        if (DoubleJump::TryBotRetreat(player, target))
+            return true;
+
         uint64 const guid = player->GetGUID().GetRawValue();
         uint32 const nowMs = GameTime::GetGameTimeMS();
 
@@ -3628,6 +3632,9 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
     {
         if (!player || player->GetClass() != CLASS_HUNTER || !target || !target->IsAlive())
             return false;
+
+        if (player->HasAura(DoubleJump::SPELL_TALENT) && player->HasUnitState(UNIT_STATE_JUMPING))
+            return true;
 
         playerbot::HunterAutoShotRangeInfo rangeInfo;
         if (!GetHunterAutoShotRange(player, target, rangeInfo))
@@ -5603,22 +5610,11 @@ namespace playerbot
             return true;
         }
 
-        // A rogue whose stealth opener is Garrote - Asphyxiate, or too young
-        // for Cheap Shot; PvpCore::GetRogueStealthOpenerSpellId decides, the
-        // same answer the class selector uses.  The normal melee distance-band
-        // code intentionally does not move a bot that is already in melee
-        // range, but Garrote cannot be used while the target still has the
-        // rogue in its frontal arc.  Relying exclusively on the class
-        // cast-failure recovery leaves a deadlock if that class tick is delayed
-        // or rejected: the hidden rogue has no victim and the enemy cannot
-        // detect it, so both units simply stand still.  Keep the lifecycle
-        // moving toward the required rear arc as a generic rogue opener
-        // invariant; the class action will cast Garrote once it arrives.
-        bool const isAssassinationStealthOpener =
-            player->GetClass() == CLASS_ROGUE &&
-            player->HasStealthAura() &&
-            playerbot::PvpCore::GetRogueStealthOpenerSpellId(player) == 703;
-        if (isAssassinationStealthOpener &&
+        // Garrote and Ambush need the rear arc even when the rogue is already in melee range.
+        uint32 const openerId = player->GetClass() == CLASS_ROGUE && player->HasStealthAura() ?
+            playerbot::PvpCore::GetRogueStealthOpenerSpellId(player) : 0;
+        SpellInfo const* opener = openerId ? sSpellMgr->GetSpellInfo(openerId) : nullptr;
+        if (opener && opener->HasAttribute(SPELL_ATTR0_CU_REQ_CASTER_BEHIND_TARGET) &&
             player->IsWithinMeleeRange(target) &&
             target->HasInArc(static_cast<float>(M_PI), player))
         {

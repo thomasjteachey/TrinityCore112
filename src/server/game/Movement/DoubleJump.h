@@ -45,6 +45,9 @@ namespace DoubleJump
     // Teleport finished / map changed: forget the airborne phase.
     TC_GAME_API void Reset(Player* player);
 
+    // Virtual sessions use server splines for a short retreat and one air jump.
+    TC_GAME_API bool TryBotRetreat(Player* player, Unit const* threat);
+
     // Outgoing damage bonus while the hunter is airborne, including the first jump.
     uint32 GetDamageBonusPct(Unit const* attacker, Unit const* victim);
 

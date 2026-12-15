@@ -355,7 +355,7 @@ public:
     // the class executor, which keeps its spells' own movement out of the way.
     static Player* GetHealerWardToApproach(Player const* healer);
     static bool IsMovementPreventedByRoot(Player const* player);
-    // The spell a stealthed rogue opens with (Garrote 703 or Cheap Shot 1833),
+    // The spell a stealthed rogue opens with (Ambush, Garrote or Cheap Shot),
     // or 0 when it knows neither. One answer for the class selector and the
     // lifecycle's move-behind, so the two can never disagree about the opener.
     static uint32 GetRogueStealthOpenerSpellId(Player const* player);
