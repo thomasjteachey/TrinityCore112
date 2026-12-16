@@ -281,7 +281,9 @@ void BattlegroundBLT::SpawnObjects()
 
         float const half = obj.o * 0.5f;
         uint32 const goEntry = obj.kind == BLT_OBJ_BREAKABLE ? obj.shellEntry : obj.goEntry;
-        if (!AddObject(i, goEntry, obj.x, obj.y, obj.z, obj.o, 0.0f, 0.0f, std::sin(half), std::cos(half), RESPAWN_ONE_DAY))
+        // Respawn time 0: AddObject with a respawn time leaves the object despawned
+        // (invisible, no collision) until SpawnBGObject, which this BG never calls.
+        if (!AddObject(i, goEntry, obj.x, obj.y, obj.z, obj.o, 0.0f, 0.0f, std::sin(half), std::cos(half), RESPAWN_IMMEDIATELY))
         {
             TC_LOG_ERROR("bg.battleground", "BattlegroundBLT: failed to spawn object {} (entry {}, {}).", i, goEntry, obj.var);
             continue;
@@ -611,7 +613,7 @@ void BattlegroundBLT::CloseBarrier(uint8 barrier)
         if (!state.removed)
             continue;
         float const half = obj.o * 0.5f;
-        if (AddObject(i, obj.goEntry, obj.x, obj.y, obj.z, obj.o, 0.0f, 0.0f, std::sin(half), std::cos(half), RESPAWN_ONE_DAY))
+        if (AddObject(i, obj.goEntry, obj.x, obj.y, obj.z, obj.o, 0.0f, 0.0f, std::sin(half), std::cos(half), RESPAWN_IMMEDIATELY))
         {
             state.removed = false;
             if (GameObject* go = GetBGObject(i))
