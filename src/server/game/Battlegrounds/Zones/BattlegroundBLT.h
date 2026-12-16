@@ -164,7 +164,7 @@ public:
     void EndBattleground(uint32 winner) override;
 
     // The WC3 hero layer (BattlegroundBLTHero.h).
-    BltHeroLayer* GetHeroLayer() const { return _heroes.get(); }
+    BltHeroLayer* GetHeroLayer() const { return Heroes(); }
     bool UsesArenaDeathRules() const override { return true; }
     bool AllowsCorpseReclaim() const override { return false; }
     // The enemy side is never players; an empty Horde must not end the run.
@@ -300,7 +300,17 @@ private:
     bool _cdceRemovedForGood;
     uint8 _uglukPhase;                    // reinforcement phases done (75/50/25%)
     uint32 _raidCount;
-    std::unique_ptr<BltHeroLayer> _heroes;
+    // BattlegroundMgr copies the template BG for every instance, so the slot is
+    // copyable: a copy starts empty and Heroes() builds that copy's own layer.
+    struct HeroLayerSlot
+    {
+        HeroLayerSlot() = default;
+        HeroLayerSlot(HeroLayerSlot const&) { }
+        HeroLayerSlot& operator=(HeroLayerSlot const&) { return *this; }
+        std::unique_ptr<BltHeroLayer> layer;
+    };
+    mutable HeroLayerSlot _heroSlot;
+    BltHeroLayer* Heroes() const;
 };
 
 #endif
