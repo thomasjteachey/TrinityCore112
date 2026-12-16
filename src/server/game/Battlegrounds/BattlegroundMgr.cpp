@@ -36,6 +36,7 @@
 #include "BattlegroundVHR.h"
 #include "BattlegroundSRF.h"
 #include "BattlegroundTOK.h"
+#include "BattlegroundBLT.h"
 #include "BattlegroundSV.h"
 #include "BattlegroundTP.h"
 #include "BattlegroundBFG.h"
@@ -738,6 +739,9 @@ Battleground* BattlegroundMgr::CreateNewBattleground(BattlegroundTypeId original
         case BATTLEGROUND_SRF:
             bg = new BattlegroundSRF(*(BattlegroundSRF*)bg_template);
             break;
+        case BATTLEGROUND_BLT:
+            bg = new BattlegroundBLT(*(BattlegroundBLT*)bg_template);
+            break;
         case BATTLEGROUND_SV:
             bg = new BattlegroundSV(*(BattlegroundSV*)bg_template);
             break;
@@ -878,6 +882,9 @@ bool BattlegroundMgr::CreateBattleground(BattlegroundTemplate const* bgTemplate)
                 break;
             case BATTLEGROUND_SRF:
                 bg = new BattlegroundSRF();
+                break;
+            case BATTLEGROUND_BLT:
+                bg = new BattlegroundBLT();
                 break;
             case BATTLEGROUND_SV:
                 bg = new BattlegroundSV();
@@ -1178,7 +1185,7 @@ bool BattlegroundMgr::IsBotFillBattleground(BattlegroundTypeId bgTypeId) const
 
     // Violet Hold summons its own enemies wave by wave; padding its teams
     // would break the survival curve, so it stays out even of "everything".
-    if (bgTypeId == BATTLEGROUND_VHR || IsArenaType(bgTypeId))
+    if (bgTypeId == BATTLEGROUND_VHR || bgTypeId == BATTLEGROUND_BLT || IsArenaType(bgTypeId))
         return false;
 
     auto templateItr = _battlegroundTemplates.find(bgTypeId);
@@ -1568,6 +1575,8 @@ BattlegroundQueueTypeId BattlegroundMgr::BGQueueTypeId(BattlegroundTypeId bgType
             return BATTLEGROUND_QUEUE_TOK;
         case BATTLEGROUND_SRF:
             return BATTLEGROUND_QUEUE_SRF;
+        case BATTLEGROUND_BLT:
+            return BATTLEGROUND_QUEUE_BLT;
         case BATTLEGROUND_TP:
             return BATTLEGROUND_QUEUE_TP;
         case BATTLEGROUND_BFG:
@@ -1674,6 +1683,8 @@ BattlegroundTypeId BattlegroundMgr::BGTemplateId(BattlegroundQueueTypeId bgQueue
             return BATTLEGROUND_TOK;
         case BATTLEGROUND_QUEUE_SRF:
             return BATTLEGROUND_SRF;
+        case BATTLEGROUND_QUEUE_BLT:
+            return BATTLEGROUND_BLT;
         case BATTLEGROUND_QUEUE_TP:
             return BATTLEGROUND_TP;
         case BATTLEGROUND_QUEUE_BFG:

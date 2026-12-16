@@ -1395,7 +1395,7 @@ void Battleground::AwardSpoilsChest(Player* player, bool won)
     if (!sWorld->getBoolConfig(CONFIG_CENTURION_BG_SPOILS_ENABLE))
         return;
 
-    if (m_IsCustomGame || !isBattleground() || GetTypeID(true) == BATTLEGROUND_VHR)
+    if (m_IsCustomGame || !isBattleground() || GetTypeID(true) == BATTLEGROUND_VHR || GetTypeID(true) == BATTLEGROUND_BLT)
         return;
 
     WorldSession* session = player->GetSession();
@@ -1829,7 +1829,8 @@ void Battleground::EndBattleground(uint32 winner)
                     // marks: its enemy team is summoned clones, so a "win"
                     // requires no opposing players and must not feed the mark
                     // economy.
-                    bool const canRestoreMark = GetTypeID(true) != BATTLEGROUND_VHR;
+                    bool const canRestoreMark = GetTypeID(true) != BATTLEGROUND_VHR
+                        && GetTypeID(true) != BATTLEGROUND_BLT;
 
                     // An All-Star player still wears the life they ended on:
                     // its bags are copies that go with it, its class picks the

@@ -2065,7 +2065,9 @@ void BattlegroundQueue::UpdatePool(BattlegroundTypeId bgTypeId, BattlegroundBrac
     // Groups are deliberately not merged. A run's difficulty is pinned to the
     // party size that started it, so dropping a latecomer into someone else's
     // wave would change a curve that is already underway.
-    if (bgTypeId == BATTLEGROUND_VHR)
+    //
+    // Balin's Tomb is the same shape: one party against the map's own horde.
+    if (bgTypeId == BATTLEGROUND_VHR || bgTypeId == BATTLEGROUND_BLT)
     {
         Battleground* vhrTemplate = sBattlegroundMgr->GetBattlegroundTemplate(bgTypeId);
         if (!vhrTemplate)

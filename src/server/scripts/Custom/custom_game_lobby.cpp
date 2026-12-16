@@ -120,6 +120,7 @@ enum GossipAction : uint32
     ACTION_SELECT_RV,
     ACTION_SELECT_SRF,
     ACTION_SELECT_VHR,
+    ACTION_SELECT_BLT,
     // The ported arenas are addressed as a block instead of one constant each:
     // the action id is this base plus the arena's offset within
     // BATTLEGROUND_CUSTOM_ARENA_FIRST..LAST. Adding an arena then costs nothing
@@ -280,6 +281,7 @@ std::string BattlegroundNameByType(BattlegroundTypeId type)
         case BATTLEGROUND_EOE: return "The Eye of Eternity";
         case BATTLEGROUND_GMH: return "The Gamesman's Hall";
         case BATTLEGROUND_VHR: return "The Violet Hold Gauntlet";
+        case BATTLEGROUND_BLT: return "Balin's Tomb";
         default: return "Unknown";
     }
 }
@@ -292,7 +294,8 @@ constexpr uint32 CUSTOM_GAME_VHR_MAX_PLAYERS = 10;
 
 bool IsSingleTeamGame(CustomGameLobby const& lobby)
 {
-    return !lobby.RandomArena && lobby.SelectedType == BATTLEGROUND_VHR;
+    // Balin's Tomb is the same shape: the party against the map's own horde.
+    return !lobby.RandomArena && (lobby.SelectedType == BATTLEGROUND_VHR || lobby.SelectedType == BATTLEGROUND_BLT);
 }
 
 uint32 MaxTeamSize(CustomGameLobby const& lobby)
@@ -694,7 +697,7 @@ public:
         ApplyTeamVisual(player, team);
         SyncLobbyRaids(*lobby);
         Notify(player, std::string("You joined team ") + TeamName(team) + "." +
-            (IsSingleTeamGame(*lobby) ? " The Violet Hold is played on one team." : ""));
+            (IsSingleTeamGame(*lobby) ? std::string(" ") + BattlegroundNameByType(lobby->SelectedType) + " is played on one team." : std::string()));
     }
 
     // Bots and clones are added to a team in the lobby for every game but the
@@ -976,9 +979,9 @@ public:
 
         // The Violet Hold fields its own enemies, so a roster that already has
         // bots or clones would have to lose them. Leave that to the host.
-        if (type == BATTLEGROUND_VHR && !lobby->CloneRequests.empty())
+        if ((type == BATTLEGROUND_VHR || type == BATTLEGROUND_BLT) && !lobby->CloneRequests.empty())
         {
-            Notify(player, "Remove the playerbots and clones first: the Violet Hold summons its own enemies.");
+            Notify(player, std::string("Remove the playerbots and clones first: ") + BattlegroundNameByType(type) + " brings its own enemies.");
             return;
         }
 
@@ -2733,6 +2736,7 @@ public:
             offer("Temple of Kotmogu", BATTLEGROUND_TOK, ACTION_SELECT_TOK);
             offer("Summoner's Rift", BATTLEGROUND_SRF, ACTION_SELECT_SRF);
             offer("The Violet Hold Gauntlet", BATTLEGROUND_VHR, ACTION_SELECT_VHR);
+            offer("Balin's Tomb", BATTLEGROUND_BLT, ACTION_SELECT_BLT);
             offer("Battle for Gilneas", BATTLEGROUND_BFG, ACTION_SELECT_BFG);
             offer("Alterac Valley", BATTLEGROUND_AV, ACTION_SELECT_AV);
             offer("Strand of the Ancients", BATTLEGROUND_SA, ACTION_SELECT_SA);
@@ -2939,6 +2943,7 @@ public:
                 case ACTION_SELECT_BRT: manager.SelectBattleground(player, BATTLEGROUND_BRT, 0); ShowChromieMenu(player); return true;
                 case ACTION_SELECT_OBC: manager.SelectBattleground(player, BATTLEGROUND_OBC, 0); ShowChromieMenu(player); return true;
                 case ACTION_SELECT_VHR: manager.SelectBattleground(player, BATTLEGROUND_VHR, 0); ShowChromieMenu(player); return true;
+                case ACTION_SELECT_BLT: manager.SelectBattleground(player, BATTLEGROUND_BLT, 0); ShowChromieMenu(player); return true;
                 case ACTION_SELECT_TOK: manager.SelectBattleground(player, BATTLEGROUND_TOK, 0); ShowChromieMenu(player); return true;
                 case ACTION_SELECT_SRF: manager.SelectBattleground(player, BATTLEGROUND_SRF, 0); ShowChromieMenu(player); return true;
                 case ACTION_SELECT_BFG: manager.SelectBattleground(player, BATTLEGROUND_BFG, 0); ShowChromieMenu(player); return true;

@@ -2873,7 +2873,8 @@ void Map::GetFullTerrainStatusForPosition(uint32 phaseMask, float x, float y, fl
     // interiors (Dalaran's sewers, the Ring of Valor, the ported arenas), whose
     // groups read as indoors. The client makes the same call from its own
     // WMOAreaTable, which is given matching rows.
-    if (GetId() == 1608 || IsBattleArena())
+    // Balin's Tomb (1691) is one terrain WMO standing in open sky.
+    if (GetId() == 1608 || GetId() == 1691 || IsBattleArena())
         data.outdoors = true;
 
     if (!data.areaId)

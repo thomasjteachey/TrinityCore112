@@ -11742,6 +11742,7 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
         // particular - would undercut a mode built entirely on attrition.
         if (battleground && (battleground->GetTypeID(true) == BATTLEGROUND_TTP
             || battleground->GetTypeID(true) == BATTLEGROUND_VHR
+            || battleground->GetTypeID(true) == BATTLEGROUND_BLT
             || IsCustomBattleground(battleground->GetTypeID(true))))
             battleground->FillInitialWorldStates(packet);
         break;

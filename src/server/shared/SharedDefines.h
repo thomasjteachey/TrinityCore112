@@ -3525,6 +3525,7 @@ enum BattlegroundTypeId : uint32
     BATTLEGROUND_TOK            = 106, // Temple of Kotmogu, map 998 (Ascension's id; retail's 699 cannot queue, see ScheduleQueueUpdate)
     BATTLEGROUND_SRF            = 107, // Summoner's Rift (MOBA), map 1690 (wow/import/rift)
     BATTLEGROUND_TP             = 108, // Twin Peaks
+    BATTLEGROUND_BLT            = 109, // Balin's Tomb (party dungeon crawl), map 1691 (wow/import/balin)
     BATTLEGROUND_BFG            = 120, // Battle for Gilneas
     BATTLEGROUND_TV             = 870, // Tol'Viron Arena,            map 980
     BATTLEGROUND_TTP            = 871, // Tiger's Peak,               map 1134
@@ -3824,6 +3825,7 @@ enum BattlegroundQueueTypeId
     BATTLEGROUND_QUEUE_ASA_3    = 30,
     BATTLEGROUND_QUEUE_ASA_5    = 31,
     BATTLEGROUND_QUEUE_ASA_4    = 32,
+    BATTLEGROUND_QUEUE_BLT      = 33,
     MAX_BATTLEGROUND_QUEUE_TYPES
 };
 
