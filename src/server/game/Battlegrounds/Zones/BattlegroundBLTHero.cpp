@@ -1617,6 +1617,9 @@ void BltHeroLayer::Dress(Player* player, Hero& hero, bool full)
     player->SetLevel(hero.level);
     player->SetFreeTalentPoints(0);
     player->SetPowerType(POWER_MANA);
+    // Native too, so a RestoreDisplayId (an aura ending) keeps the hero's WC3
+    // model; the persona's Restore runs InitDisplayIds, which puts the race back.
+    player->SetNativeDisplayId(info.display);
     player->SetDisplayId(info.display);
     player->SetObjectScale(info.scale);
     uint32 const floor = XpForLevel(hero.level);
