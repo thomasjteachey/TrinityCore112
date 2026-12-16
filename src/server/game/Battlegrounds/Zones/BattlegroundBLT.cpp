@@ -169,12 +169,15 @@ BattlegroundBLT::BattlegroundBLT() : _humanTeam(ALLIANCE)
     _objects.assign(kObjectCount, ObjectState());
     _namedGuids.assign(BLT_VAR_COUNT, ObjectGuid::Empty);
     _namedDead.assign(BLT_VAR_COUNT, false);
+    _heroes = std::make_unique<BltHeroLayer>(this);
 }
 
 void BattlegroundBLT::AddPlayer(Player* player)
 {
     bool const isInBattleground = IsPlayerInBattleground(player->GetGUID());
     Battleground::AddPlayer(player);
+    // Into the start chamber as nobody yet: the heroes stand there to be picked.
+    _heroes->OnPlayerAdded(player);
 
     if (!isInBattleground)
         PlayerScores[player->GetGUID().GetCounter()] = new BattlegroundBLTScore(player->GetGUID());
@@ -185,6 +188,7 @@ void BattlegroundBLT::AddPlayer(Player* player)
 void BattlegroundBLT::RemovePlayer(Player* /*player*/, ObjectGuid guid, uint32 /*team*/)
 {
     _dead.erase(guid);
+    _heroes->OnPlayerRemoved(guid);
     UpdateScoreWorldStates();
     if (GetStatus() == STATUS_IN_PROGRESS)
         CheckRunState();
@@ -193,6 +197,7 @@ void BattlegroundBLT::RemovePlayer(Player* /*player*/, ObjectGuid guid, uint32 /
 void BattlegroundBLT::Reset()
 {
     Battleground::Reset();
+    _heroes->Reset();
     _phase = Phase::Siege;
     _partySize = 0;
     _partyLevel = 1;
@@ -244,6 +249,8 @@ bool BattlegroundBLT::SetupBattleground()
         _barrierOpen[b] = kBltBarrierOpenAtStart[b];
 
     SpawnObjects();
+    // The nine heroes and the Random Hero wait in the start chamber.
+    _heroes->SpawnPickUnits();
 
     // No spirit guide and no graveyards: the dead stand back up at the last
     // checkpoint (CheckRevives).
@@ -310,12 +317,18 @@ void BattlegroundBLT::StartingEventOpenDoors()
         for (ObjectState const& state : _objects)
             if (Creature* twin = map->GetCreature(state.twin))
             {
+                // WC3's own hit points (the hero layer); the party's level otherwise.
+                if (_heroes->ApplyCreatureStats(twin))
+                    continue;
                 twin->SetLevel(_partyLevel);
                 twin->UpdateLevelDependantStats();
                 twin->SetStatPctModifier(UNIT_MOD_HEALTH, TOTAL_PCT, HealthScale());
                 twin->UpdateMaxHealth();
                 twin->SetFullHealth();
             }
+
+    // Picks close: the unpicked get a random hero, the heroes left fight beside them.
+    _heroes->OnDoorsOpen();
 
     // From the selection room into Balin's tomb.
     Position const start = GetCheckpoint();
@@ -377,12 +390,17 @@ TempSummon* BattlegroundBLT::SpawnUnit(uint32 entry, float x, float y, float z, 
     }
 
     creature->SetHomePosition(x, y, z, o);
-    uint8 const rank = uint8(creature->GetCreatureTemplate()->rank);
-    creature->SetLevel(std::min<uint8>(DEFAULT_MAX_LEVEL + 3, _partyLevel + (boss || rank == CREATURE_ELITE_WORLDBOSS ? 2 : rank ? 1 : 0)));
-    creature->UpdateLevelDependantStats();
-    creature->SetStatPctModifier(UNIT_MOD_HEALTH, TOTAL_PCT, HealthScale());
-    creature->UpdateMaxHealth();
-    creature->SetFullHealth();
+    // Every unit on the map fights by WC3's numbers (BattlegroundBLTHero.h);
+    // the party-level scaling is only for a unit the WC3 data does not know.
+    if (!_heroes->ApplyCreatureStats(creature))
+    {
+        uint8 const rank = uint8(creature->GetCreatureTemplate()->rank);
+        creature->SetLevel(std::min<uint8>(DEFAULT_MAX_LEVEL + 3, _partyLevel + (boss || rank == CREATURE_ELITE_WORLDBOSS ? 2 : rank ? 1 : 0)));
+        creature->UpdateLevelDependantStats();
+        creature->SetStatPctModifier(UNIT_MOD_HEALTH, TOTAL_PCT, HealthScale());
+        creature->UpdateMaxHealth();
+        creature->SetFullHealth();
+    }
     _creatures.push_back(creature->GetGUID());
     return creature;
 }
@@ -1187,6 +1205,10 @@ void BattlegroundBLT::CheckRunState()
 
 void BattlegroundBLT::PostUpdateImpl(uint32 diff)
 {
+    // The heroes live through the pick (before the doors open) too.
+    if (GetStatus() == STATUS_WAIT_JOIN || GetStatus() == STATUS_IN_PROGRESS)
+        _heroes->Update(diff);
+
     if (GetStatus() != STATUS_IN_PROGRESS)
         return;
 
@@ -1226,6 +1248,7 @@ void BattlegroundBLT::HandleKillPlayer(Player* victim, Player* killer)
         return;
 
     _dead[victim->GetGUID()] = DeathRecord();
+    _heroes->OnPlayerDied(victim);
     Battleground::HandleKillPlayer(victim, killer);
     UpdateScoreWorldStates();
     CheckRunState();
@@ -1239,6 +1262,8 @@ void BattlegroundBLT::HandlePlayerResurrect(Player* player)
 {
     // Combat rezzes (soulstone, Rebirth, Reincarnation) work and are meant to.
     _dead.erase(player->GetGUID());
+    // The same hero at 85%, or the picker (the death dialog's answer).
+    _heroes->OnPlayerRevived(player);
     UpdateScoreWorldStates();
 }
 
@@ -1419,6 +1444,7 @@ void BattlegroundBLT::ModifyEndOfMatchMoneyRewards(uint32 winner, uint32 team, u
 void BattlegroundBLT::EndBattleground(uint32 winner)
 {
     _events.Reset();
+    _heroes->OnEnd();
     UpdateScoreWorldStates();
     DespawnAllCreatures();
     Battleground::EndBattleground(winner);

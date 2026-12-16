@@ -100,6 +100,9 @@ struct Kit
     ObjectGuid::LowType Source = 0;
     bool Template = false;                  // worn under the player's own name
     bool StandIn = false;                   // a playerbot character (a Template too)
+    // Built in code (ApplyCodePersona): a Template with only its listed spells,
+    // buttons and carried items - no class defaults, skills or gear.
+    bool CodeBuilt = false;
     std::string Name;
     uint8 Race = 0;
     uint8 Class = 0;
@@ -1267,6 +1270,12 @@ struct PersonaStash
     uint8 HairStyle = 0;
     uint8 HairColor = 0;
     uint8 FacialStyle = 0;
+    // What a code-built persona may change on top (a Balin's Tomb hero's WC3
+    // level, XP bar, mana and size).
+    uint8 Level = 0;
+    uint32 Xp = 0;
+    uint8 PowerType = 0;
+    float ObjectScale = 1.0f;
     PlayerSpellMap Spells;
     std::array<PlayerTalentMap*, MAX_TALENT_SPECS> Talents{};
     uint8 ActiveSpec = 0;
@@ -1463,6 +1472,10 @@ void PersonaAccess::TakeAside(Player* player, PersonaStash& stash)
     stash.HairStyle = player->GetHairStyleId();
     stash.HairColor = player->GetHairColorId();
     stash.FacialStyle = player->GetFacialStyle();
+    stash.Level = player->GetLevel();
+    stash.Xp = player->GetUInt32Value(PLAYER_XP);
+    stash.PowerType = uint8(player->GetPowerType());
+    stash.ObjectScale = player->GetObjectScale();
 
     // The gear comes off whole - the same Item objects, enchants and all - and
     // waits here; nothing about it is written anywhere.
@@ -1876,6 +1889,14 @@ void PersonaAccess::GiveConjured(Player* player, PersonaStash& stash)
 
 void PersonaAccess::EquipKit(Player* player, PersonaStash& stash, Kit const& kit)
 {
+    // A code-built persona wears nothing; it only carries its items.
+    if (kit.CodeBuilt)
+    {
+        CarryKit(player, stash, kit);
+        return;
+    }
+
+
     // A match fought under the tournament's rules dresses everyone the same
     // way (Miscellaneous/TournamentLoadout.cpp): the tournament twin of a piece,
     // else - for a weapon, shield or holdable - one of the same shape off the
@@ -2056,12 +2077,14 @@ void PersonaAccess::Build(Player* player, PersonaStash& stash, Kit const& kit)
             if (effect.IsEffect(SPELL_EFFECT_LEARN_SPELL) && effect.TriggerSpell && !player->HasSpell(effect.TriggerSpell))
                 player->AddSpell(effect.TriggerSpell, true, false, false, false, true);
     }
-    player->LearnDefaultSkills();
+    // A code-built persona has exactly its listed spells.
+    if (!kit.CodeBuilt)
+        player->LearnDefaultSkills();
 
     // ... and Player::LearnCustomSpells' list for its race, class and mode:
     // most of a tournament character's kit - every starter template's - is
     // that list, never saved.
-    if (sWorld->getBoolConfig(CONFIG_START_ALL_SPELLS))
+    if (sWorld->getBoolConfig(CONFIG_START_ALL_SPELLS) && !kit.CodeBuilt)
     {
         std::vector<uint32> const* custom = nullptr;
         if (kit.TournamentMode && Tournament::IsEnabled())
@@ -2304,7 +2327,15 @@ void PersonaAccess::Restore(Player* player)
         player->m_lastpetnumber = stash.LastPetNumber;
         player->m_oldpetspell = stash.OldPetSpell;
 
+        // A code-built persona's level, XP, power and size (a no-op for the rest).
+        if (stash.Level && player->GetLevel() != stash.Level)
+            player->SetLevel(stash.Level);
+        player->SetUInt32Value(PLAYER_XP, stash.Xp);
+        player->SetObjectScale(stash.ObjectScale);
+
         player->InitStatsForLevel(true);
+        if (player->GetPowerType() != Powers(stash.PowerType))
+            player->SetPowerType(Powers(stash.PowerType));
         // InitStatsForLevel fills health whatever the death state: a character
         // restored dead (a logout mid-match, before the leave revives it) stays
         // a corpse with none.
@@ -2939,6 +2970,87 @@ void Update()
 bool ApplyPersona(Player* player, KitPtr const& kit)
 {
     return PersonaAccess::Apply(player, kit);
+}
+
+bool ApplyCodePersona(Player* player, std::vector<uint32> const& spells,
+    std::vector<std::pair<uint8, uint32>> const& buttons, std::vector<std::pair<uint32, uint32>> const& items)
+{
+    if (!player)
+        return false;
+
+    // The player as they really are (a repick replaces a code persona, whose
+    // race and looks are the player's own anyway).
+    auto kit = std::make_shared<Kit>();
+    kit->Source = player->GetGUID().GetCounter();
+    kit->Template = true;
+    kit->CodeBuilt = true;
+    kit->Name = player->GetName();
+    kit->Class = GetRealClass(player);
+    kit->Race = player->GetRace();
+    kit->Gender = player->GetNativeGender();
+    kit->Skin = player->GetSkinId();
+    kit->Face = player->GetFaceId();
+    kit->HairStyle = player->GetHairStyleId();
+    kit->HairColor = player->GetHairColorId();
+    kit->FacialStyle = player->GetFacialStyle();
+    if (PersonaStash const* stash = PersonaAccess::Stash(player))
+    {
+        kit->Race = stash->Race;
+        kit->Gender = stash->NativeGender;
+        kit->Skin = stash->Skin;
+        kit->Face = stash->Face;
+        kit->HairStyle = stash->HairStyle;
+        kit->HairColor = stash->HairColor;
+        kit->FacialStyle = stash->FacialStyle;
+    }
+    for (uint32 spell : spells)
+        kit->Spells.push_back(KitSpell{ spell, true, false });
+    for (auto const& [button, spell] : buttons)
+        kit->Buttons.push_back(KitButton{ button, spell, uint8(ACTION_BUTTON_SPELL) });
+    uint8 slot = INVENTORY_SLOT_ITEM_START;
+    for (auto const& [entry, count] : items)
+    {
+        if (slot >= INVENTORY_SLOT_ITEM_END)
+            break;
+        Kit::CarriedItem carried;
+        carried.Bag = INVENTORY_SLOT_BAG_0;
+        carried.Slot = slot++;
+        carried.Count = count;
+        carried.Item.Entry = entry;
+        kit->Carried.push_back(carried);
+    }
+    return PersonaAccess::Apply(player, kit);
+}
+
+void TeachPersonaSpell(Player* player, uint32 newSpell, uint32 oldSpell)
+{
+    PersonaStash* stash = player ? PersonaAccess::Stash(player) : nullptr;
+    if (!stash || !newSpell)
+        return;
+
+    // LEARNED, then the bars, then REMOVED (SyncClient's order), with the
+    // client's echoes of all three ignored.
+    NoteSwap(player);
+    if (!player->HasSpell(newSpell))
+        player->LearnSpell(newSpell, false);
+    stash->ClientSpells.insert(newSpell);
+    if (oldSpell && oldSpell != newSpell)
+    {
+        bool moved = false;
+        for (uint8 slot = 0; slot < MAX_ACTION_BUTTONS; ++slot)
+        {
+            ActionButton const* button = player->GetActionButton(slot);
+            if (button && button->GetType() == ACTION_BUTTON_SPELL && button->GetAction() == oldSpell)
+            {
+                player->addActionButton(slot, newSpell, ACTION_BUTTON_SPELL);
+                moved = true;
+            }
+        }
+        if (moved)
+            player->SendActionButtons(1);
+        if (player->HasSpell(oldSpell))
+            player->RemoveSpell(oldSpell, false, false);
+    }
 }
 
 void RestorePersona(Player* player)

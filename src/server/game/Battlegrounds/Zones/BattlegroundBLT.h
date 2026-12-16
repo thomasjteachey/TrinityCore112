@@ -41,6 +41,8 @@
 #include "BattlegroundScore.h"
 #include "EventMap.h"
 #include "Position.h"
+#include "BattlegroundBLTHero.h"
+#include <memory>
 
 #include <map>
 #include <set>
@@ -161,6 +163,8 @@ public:
     void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override;
     void EndBattleground(uint32 winner) override;
 
+    // The WC3 hero layer (BattlegroundBLTHero.h).
+    BltHeroLayer* GetHeroLayer() const { return _heroes.get(); }
     bool UsesArenaDeathRules() const override { return true; }
     bool AllowsCorpseReclaim() const override { return false; }
     // The enemy side is never players; an empty Horde must not end the run.
@@ -296,6 +300,7 @@ private:
     bool _cdceRemovedForGood;
     uint8 _uglukPhase;                    // reinforcement phases done (75/50/25%)
     uint32 _raidCount;
+    std::unique_ptr<BltHeroLayer> _heroes;
 };
 
 #endif

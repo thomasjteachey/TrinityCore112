@@ -175,6 +175,21 @@ namespace AllStar
     // without a persona. Battleground::RemovePlayerAtLeave and
     // WorldSession::LogoutPlayer call it before anything is saved.
     void RestorePersona(Player* player);
+    // A persona built in code rather than read off a character (Balin's Tomb
+    // heroes, BattlegroundBLTHero): the player's own name, race, class and
+    // looks, and nothing else of theirs - no spells, talents, glyphs, skills,
+    // gear or bags - only `spells`, the action buttons `buttons` (slot, spell)
+    // and the backpack `items` (entry, count), the game's own copies. Saves
+    // stay blocked and RestorePersona puts the character back, level, XP and
+    // power type included, as for any persona. Later calls replace the one
+    // before (a repick).
+    bool ApplyCodePersona(Player* player, std::vector<uint32> const& spells,
+        std::vector<std::pair<uint8, uint32>> const& buttons, std::vector<std::pair<uint32, uint32>> const& items);
+    // A persona learning a spell mid-life (a hero ability's next level):
+    // `newSpell` is taught, every button holding `oldSpell` moves to it (one
+    // bars packet), then `oldSpell` is unlearned - in the order the client
+    // needs. The restore unlearns it like the rest of the persona's.
+    void TeachPersonaSpell(Player* player, uint32 newSpell, uint32 oldSpell);
     // The class the character really is (its own, persona or not).
     uint8 GetRealClass(Player const* player);
     // The name the persona goes by, family name included ("" without one, or

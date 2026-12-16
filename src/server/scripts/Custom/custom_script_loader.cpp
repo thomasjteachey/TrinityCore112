@@ -50,6 +50,7 @@ void AddSC_npc_account_banker();
 void AddSC_npc_character_services();
 void AddSC_go_lplus_jump_pad();
 void AddSC_custom_game_lobby();
+void AddSC_balin_heroes();
 void AddSC_npc_transmogrifier();
 void AddSC_custom_t1_set_bonuses();
 void AddSC_custom_t2_warrior_paladin();
@@ -128,6 +129,7 @@ void AddCustomScripts()
     AddSC_npc_character_services();
     AddSC_go_lplus_jump_pad();
     AddSC_custom_game_lobby();
+    AddSC_balin_heroes();
     AddSC_npc_transmogrifier();
     AddSC_custom_t1_set_bonuses();
     AddSC_custom_t2_warrior_paladin();

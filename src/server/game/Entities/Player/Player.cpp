@@ -43,6 +43,7 @@
 #include "BattlegroundMgr.h"
 #include "BattlegroundQueue.h"
 #include "BattlegroundScore.h"
+#include "BattlegroundBLTHero.h"
 #include "CellImpl.h"
 #include "Channel.h"
 #include "ChannelMgr.h"
@@ -2762,6 +2763,13 @@ bool Player::IsImmunedToSpellEffect(SpellInfo const* spellInfo, SpellEffectInfo 
 
 void Player::RegenerateAll()
 {
+    // A Balin's Tomb hero regenerates by WC3's rules (BattlegroundBLTHero.h).
+    if (BltHero::SuppressesRegen(this))
+    {
+        m_regenTimer = 0;
+        return;
+    }
+
     //if (m_regenTimer <= 500)
     //    return;
 
@@ -3401,6 +3409,10 @@ uint32 Player::ClearPvpXpDiminishing()
 void Player::GiveXP(uint32 xp, Unit* victim, float group_rate)
 {
     if (xp < 1)
+        return;
+
+    // Balin's Tomb heroes earn WC3 XP only (BattlegroundBLTHero.h).
+    if (BltHero::BlocksXp(this))
         return;
 
     if (!IsAlive() && !GetBattlegroundId())

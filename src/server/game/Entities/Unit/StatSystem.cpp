@@ -25,6 +25,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
 #include "World.h"
+#include "BattlegroundBLTHero.h"
 #include <numeric>
 
 inline bool _ModifyUInt32(bool apply, uint32& baseValue, int32& amount)
@@ -264,6 +265,10 @@ void Player::UpdateResistances(uint32 school)
 
 void Player::UpdateArmor()
 {
+    // A Balin's Tomb hero's WC3 armor (BattlegroundBLTHero.h).
+    if (BltHero::UpdateArmor(this))
+        return;
+
     UnitMods unitMod = UNIT_MOD_ARMOR;
 
     float value = GetFlatModifierValue(unitMod, BASE_VALUE);    // base armor (from items)
@@ -309,6 +314,10 @@ float Player::GetManaBonusFromIntellect()
 
 void Player::UpdateMaxHealth()
 {
+    // A Balin's Tomb hero's WC3 hit points (BattlegroundBLTHero.h).
+    if (BltHero::UpdateMaxHealth(this))
+        return;
+
     UnitMods unitMod = UNIT_MOD_HEALTH;
 
     float value = GetFlatModifierValue(unitMod, BASE_VALUE) + GetCreateHealth();
@@ -321,6 +330,10 @@ void Player::UpdateMaxHealth()
 
 void Player::UpdateMaxPower(Powers power)
 {
+    // A Balin's Tomb hero's WC3 mana (BattlegroundBLTHero.h).
+    if (BltHero::UpdateMaxPower(this, power))
+        return;
+
     UnitMods unitMod = UnitMods(UNIT_MOD_POWER_START + AsUnderlyingType(power));
 
     float bonusPower = (power == POWER_MANA && GetCreatePowerValue(power) > 0) ? GetManaBonusFromIntellect() : 0;

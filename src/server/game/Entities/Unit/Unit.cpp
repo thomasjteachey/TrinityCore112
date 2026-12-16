@@ -25,6 +25,7 @@
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
 #include "BattlegroundScore.h"
+#include "BattlegroundBLTHero.h"
 #include "CellImpl.h"
 #include "CharacterCache.h"
 #include "Chat.h"
@@ -876,6 +877,9 @@ float Unit::GetMeleeRange(Unit const* target) const
 
     // Violet Hold Long Reach (+10 yd for a holder rogue).
     range += VioletHoldClassBoons::GetExtraMeleeReach(this);
+
+    // A ranged Balin's Tomb hero (Legolas) attacks from its WC3 range.
+    range = std::max(range, BltHero::GetAttackRange(this));
 
     return range;
 }
@@ -1973,6 +1977,12 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
         default:
             return;
     }
+
+    // Balin's Tomb: every unit on the map swings by WC3's rules - dice, armor
+    // formula, attack x armor type, no miss/dodge/parry/block/crit
+    // (BattlegroundBLTHero.h).
+    if (BltHero::CalculateMeleeDamage(this, victim, damageInfo))
+        return;
 
     // Physical Immune check (must immune to all damages)
     uint8 immunedMask = 0;
@@ -13646,6 +13656,9 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
     else if (player && player->InBattleground())
         if (Battleground* bg = player->GetBattleground())
             bg->HandleKillUnit(victim->ToCreature(), player);
+
+    // Balin's Tomb: WC3 XP for every death on the map, whoever the killer.
+    BltHero::OnUnitDeath(attacker, victim);
 
     // achievement stuff
     if (attacker && victim->GetTypeId() == TYPEID_PLAYER)
