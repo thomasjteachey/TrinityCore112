@@ -80,6 +80,14 @@ constexpr uint32 BLT_SPELL_A03G_BUFF = 95357;
 constexpr uint32 BLT_SPELL_A03Y_DEBUFF = 95358;
 constexpr uint32 BLT_SPELL_A00V_DEBUFF = 95359;
 constexpr uint32 BLT_SPELL_A06H_BUFF = 95360;
+constexpr uint32 BLT_SPELL_MISSILE_ARROW = 95361;
+constexpr uint32 BLT_SPELL_MISSILE_POISON_ARROW = 95362;
+constexpr uint32 BLT_SPELL_MISSILE_FIRE_ARROW = 95363;
+constexpr uint32 BLT_SPELL_MISSILE_SPEAR = 95364;
+constexpr uint32 BLT_SPELL_MISSILE_ARCANE = 95365;
+constexpr uint32 BLT_SPELL_MISSILE_FIREBALL = 95366;
+constexpr uint32 BLT_SPELL_MISSILE_GOO = 95367;
+constexpr uint32 BLT_SPELL_MISSILE_SHADOW = 95368;
 constexpr uint32 BLT_SPELL_FIRST = 95000;
 constexpr uint32 BLT_SPELL_LAST = 95399;
 
@@ -536,6 +544,7 @@ struct BltHeroInfo
     uint8 abilities[5];    // BltAbilityIndex, Z X C V and Attribute Bonus last; 0xFF none
     float x, y, o;         // the pick spot in the start chamber (WoW)
     float z;               // the WC3 ground there; the spawn searches the floor from just above it
+    uint32 missileSpell;   // ranged: the visual-only missile helper cast with each swing; 0 melee
 };
 
 // HC00 Aragorn
@@ -551,17 +560,17 @@ struct BltHeroInfo
 // H000 Mithrandir
 constexpr BltHeroInfo kBltHeroes[] =
 {
-    { "HC00", "Aragorn", "Dúnedain", 924200, 40202, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 0, 345.0f, 0.0f, 0.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 7.0f, 2.0f, 100.0f, 0.433f, false, 300.0f, { 1, 3, 2, 4, 0 }, 116.8275f, 161.6675f, 1.6928f, 6.4f },
-    { "HC03", "Boromir", "Warrior of Gondor", 924201, 40217, 1.3f, 18.0f, 18.0f, 14.0f, 0.0f, 0.0f, 0.0f, 0, 345.0f, 0.0f, 1.0f, 0.01f, 10.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -8.0f, 5.0f, 7.0f, 2.0f, 100.0f, 0.5f, false, 300.0f, { 5, 8, 7, 6, 0 }, 120.11f, 163.18f, 1.9232f, 6.4f },
-    { "HC05", "Frodo", "Ringbearer", 924202, 40230, 1.0f, 14.0f, 18.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 3.0f, 0.01f, 4.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 1.75f, 100.0f, 0.39f, false, 300.0f, { 9, 10, 11, 12, 0 }, 107.095f, 169.5925f, 0.773f, 6.4f },
-    { "H001", "Gandalf", "Maiar", 924203, 40229, 1.15f, 18.0f, 16.0f, 18.0f, 0.0f, 0.0f, 0.0f, 2, 345.0f, 50.0f, 1.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 7.0f, 2.0f, 120.0f, 0.6f, false, 300.0f, { 13, 15, 14, 16, 0 }, 110.3925f, 173.235f, 5.285f, 6.4f },
-    { "HC02", "Gimli", "Dwarven Warrior", 924204, 40224, 1.0f, 22.0f, 14.0f, 14.0f, 0.0f, 0.0f, 0.0f, 0, 345.0f, 50.0f, 1.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 10.0f, 2.22f, 100.0f, 0.35f, false, 300.0f, { 17, 18, 19, 20, 0 }, 115.195f, 168.035f, 4.7213f, 6.4f },
-    { "HC49", "Legolas", "Silvan Archer", 924205, 40222, 1.35f, 18.0f, 18.0f, 14.0f, 0.0f, 0.0f, 0.0f, 1, 145.0f, 0.0f, 1.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 7.0f, 2.46f, 700.0f, 0.7f, true, 300.0f, { 21, 22, 23, 24, 0 }, 113.575f, 161.6225f, 1.3734f, 6.4f },
-    { "HC06", "Meriadoc", "Hero of the Shire", 924206, 40236, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 1.0f, 0.01f, 2.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 2.2f, 100.0f, 0.39f, false, 300.0f, { 25, 26, 27, 12, 0 }, 107.27f, 164.8625f, 0.9975f, 6.4f },
-    { "HC07", "Peregrin", "Hero of the Shire", 924207, 40236, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 1.0f, 0.01f, 2.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 2.2f, 100.0f, 0.39f, false, 300.0f, { 25, 26, 28, 12, 0 }, 110.4525f, 169.61f, 1.1411f, 6.4f },
-    { "HC08", "Samwise", "Guardian", 924208, 40236, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 1.0f, 0.01f, 2.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 2.2f, 100.0f, 0.39f, false, 300.0f, { 30, 31, 32, 12, 29 }, 110.4425f, 164.83f, 0.9357f, 6.4f },
-    { "H004", "Sméagol", "Corrupted Halfling", 924209, 40219, 0.9f, 14.0f, 18.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 3.0f, 0.01f, 42.0f, BLT_ARMOR_LARGE, BLT_ATTACK_HERO, 32.0f, 5.0f, 7.0f, 1.0f, 100.0f, 0.3f, false, 300.0f, { 255, 255, 255, 255, 255 }, 0.0f, 0.0f, 0.0f, 0.0f },
-    { "H000", "Mithrandir", "Maiar Reborn", 924210, 40223, 1.2f, 14.0f, 14.0f, 22.0f, 0.0f, 0.0f, 0.0f, 2, 345.0f, 0.0f, 1.0f, 0.05f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 20.0f, 2.4f, 600.0f, 0.55f, true, 500.0f, { 33, 34, 35, 36, 0 }, 0.0f, 0.0f, 0.0f, 0.0f },
+    { "HC00", "Aragorn", "Dúnedain", 924200, 40202, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 0, 345.0f, 0.0f, 0.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 7.0f, 2.0f, 100.0f, 0.433f, false, 300.0f, { 1, 3, 2, 4, 0 }, 116.8275f, 161.6675f, 1.6928f, 6.4f, 0 },
+    { "HC03", "Boromir", "Warrior of Gondor", 924201, 40217, 1.3f, 18.0f, 18.0f, 14.0f, 0.0f, 0.0f, 0.0f, 0, 345.0f, 0.0f, 1.0f, 0.01f, 10.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -8.0f, 5.0f, 7.0f, 2.0f, 100.0f, 0.5f, false, 300.0f, { 5, 8, 7, 6, 0 }, 120.11f, 163.18f, 1.9232f, 6.4f, 0 },
+    { "HC05", "Frodo", "Ringbearer", 924202, 40230, 1.0f, 14.0f, 18.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 3.0f, 0.01f, 4.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 1.75f, 100.0f, 0.39f, false, 300.0f, { 9, 10, 11, 12, 0 }, 107.095f, 169.5925f, 0.773f, 6.4f, 0 },
+    { "H001", "Gandalf", "Maiar", 924203, 40229, 1.15f, 18.0f, 16.0f, 18.0f, 0.0f, 0.0f, 0.0f, 2, 345.0f, 50.0f, 1.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 7.0f, 2.0f, 120.0f, 0.6f, false, 300.0f, { 13, 15, 14, 16, 0 }, 110.3925f, 173.235f, 5.285f, 6.4f, 0 },
+    { "HC02", "Gimli", "Dwarven Warrior", 924204, 40224, 1.0f, 22.0f, 14.0f, 14.0f, 0.0f, 0.0f, 0.0f, 0, 345.0f, 50.0f, 1.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 10.0f, 2.22f, 100.0f, 0.35f, false, 300.0f, { 17, 18, 19, 20, 0 }, 115.195f, 168.035f, 4.7213f, 6.4f, 0 },
+    { "HC49", "Legolas", "Silvan Archer", 924205, 40222, 1.35f, 18.0f, 18.0f, 14.0f, 0.0f, 0.0f, 0.0f, 1, 145.0f, 0.0f, 1.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 7.0f, 2.46f, 700.0f, 0.7f, true, 300.0f, { 21, 22, 23, 24, 0 }, 113.575f, 161.6225f, 1.3734f, 6.4f, 95361 },
+    { "HC06", "Meriadoc", "Hero of the Shire", 924206, 40236, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 1.0f, 0.01f, 2.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 2.2f, 100.0f, 0.39f, false, 300.0f, { 25, 26, 27, 12, 0 }, 107.27f, 164.8625f, 0.9975f, 6.4f, 0 },
+    { "HC07", "Peregrin", "Hero of the Shire", 924207, 40236, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 1.0f, 0.01f, 2.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 2.2f, 100.0f, 0.39f, false, 300.0f, { 25, 26, 28, 12, 0 }, 110.4525f, 169.61f, 1.1411f, 6.4f, 0 },
+    { "HC08", "Samwise", "Guardian", 924208, 40236, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 1.0f, 0.01f, 2.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 2.2f, 100.0f, 0.39f, false, 300.0f, { 30, 31, 32, 12, 29 }, 110.4425f, 164.83f, 0.9357f, 6.4f, 0 },
+    { "H004", "Sméagol", "Corrupted Halfling", 924209, 40219, 0.9f, 14.0f, 18.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 3.0f, 0.01f, 42.0f, BLT_ARMOR_LARGE, BLT_ATTACK_HERO, 32.0f, 5.0f, 7.0f, 1.0f, 100.0f, 0.3f, false, 300.0f, { 255, 255, 255, 255, 255 }, 0.0f, 0.0f, 0.0f, 0.0f, 0 },
+    { "H000", "Mithrandir", "Maiar Reborn", 924210, 40223, 1.2f, 14.0f, 14.0f, 22.0f, 0.0f, 0.0f, 0.0f, 2, 345.0f, 0.0f, 1.0f, 0.05f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 20.0f, 2.4f, 600.0f, 0.55f, true, 500.0f, { 33, 34, 35, 36, 0 }, 0.0f, 0.0f, 0.0f, 0.0f, 95365 },
 };
 constexpr uint8 kBltPlayableHeroes = 9; // the first entries of kBltHeroes
 constexpr uint8 kBltHeroCount = 11;
@@ -579,73 +588,74 @@ struct BltCreatureStats
     bool ranged;
     float speed;
     float bountyPlus, bountyDice;
+    uint32 missileSpell;   // ranged: the visual-only missile helper cast with each swing; 0 melee
 };
 
 constexpr BltCreatureStats kBltCreatureStats[] =
 {
-    { 924000, 35, 15000.0f, 0.0f, 0.0f, -5.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 8790.0f, 10.0f, 21.0f, 1.17f, 100.0f, false, 320.0f, 30.0f, 3000.0f }, // N00M Uruk of Dol Guldur
-    { 924001, 50, 75000.0f, 0.0f, 90000.0f, -148.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 4999.0f, 1.0f, 1.0f, 0.4f, 100.0f, false, 320.0f, 30.0f, 0.0f }, // O001 Final Boss
-    { 924002, 20, 37500.0f, 0.0f, 0.0f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 490.0f, 10.0f, 11.0f, 1.5f, 150.0f, false, 270.0f, 30.0f, 621.0f }, // U002 Boss
-    { 924003, 30, 85625.0f, 0.0f, 50000.0f, 60.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 940.0f, 10.0f, 11.0f, 1.7f, 200.0f, false, 250.0f, 30.0f, 1337.0f }, // U003 Boss
-    { 924004, 15, 46000.0f, 100.0f, 0.0f, 33.0f, BLT_ARMOR_HERO, BLT_ATTACK_MAGIC, 140.0f, 10.0f, 11.0f, 1.9f, 400.0f, true, 270.0f, 30.0f, 481.0f }, // U004 Boss
-    { 924005, 15, 30000.0f, 15.0f, 50.0f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -10.0f, 10.0f, 11.0f, 1.2f, 150.0f, false, 270.0f, 30.0f, 521.0f }, // U005 Boss
-    { 924006, 12, 87500.0f, 600.0f, 99999.0f, 663.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -5.0f, 5.0f, 11.0f, 1.8f, 750.0f, true, 270.0f, 30.0f, 221.0f }, // U009 Boss
-    { 924007, 10, 8250.0f, 15.0f, 0.0f, 12.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 140.0f, 10.0f, 11.0f, 1.35f, 150.0f, false, 320.0f, 30.0f, 230.0f }, // U00A Boss
-    { 924008, 12, 10000.0f, 25.0f, 50.0f, 10.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 40.0f, 10.0f, 11.0f, 2.0f, 150.0f, false, 270.0f, 30.0f, 221.0f }, // U00B Boss
-    { 924009, 15, 22500.0f, 15.0f, 50.0f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -10.0f, 10.0f, 11.0f, 1.2f, 150.0f, false, 270.0f, 30.0f, 521.0f }, // U00C Boss
-    { 924010, 20, 81250.0f, 300.0f, 0.0f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 40.0f, 10.0f, 11.0f, 2.85f, 500.0f, true, 270.0f, 30.0f, 581.0f }, // U00D Boss
-    { 924011, 5, 900.0f, 100.0f, 0.0f, 6.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 0.0f, 1.0f, 1.0f, 0.0f, 100.0f, false, 270.0f, 3.0f, 95.0f }, // n004 Burrowed Cave Beast
-    { 924012, 6, 1500.0f, 1.0f, 500.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 123.0f, 1.0f, 5.0f, 1.0f, 300.0f, true, 270.0f, 70.0f, 360.0f }, // n005 Banished Spirit of Ud?n
-    { 924013, 12, 8000.0f, 80.0f, 0.0f, 6.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 445.0f, 5.0f, 13.0f, 2.0f, 100.0f, false, 270.0f, 40.0f, 375.0f }, // n00B Young Olog-Hai
-    { 924014, 5, 3000.0f, 100.0f, 0.0f, 5.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 445.0f, 5.0f, 11.0f, 1.4f, 100.0f, true, 270.0f, 17.0f, 36.0f }, // n00C Gnawing Monstrosity
-    { 924015, 2, 380.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 25.0f, 5.0f, 3.0f, 1.6f, 100.0f, false, 270.0f, 3.0f, 16.0f }, // n00D Cavern Spider
-    { 924016, 9, 20000.0f, 0.5f, 0.0f, 12.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 990.0f, 10.0f, 11.0f, 2.5f, 128.0f, false, 270.0f, 9.0f, 375.0f }, // n00F Cave Troll
-    { 924017, 9, 30000.0f, 0.5f, 0.0f, 15.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 990.0f, 10.0f, 11.0f, 2.5f, 128.0f, false, 270.0f, 9.0f, 375.0f }, // n00G Cave Troll Guard
-    { 924018, 6, 1000.0f, 1.0f, 500.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 75.0f, 5.0f, 7.0f, 1.0f, 100.0f, true, 270.0f, 70.0f, 3.0f }, // n00I Spirit of Flame
-    { 924019, 10, 3000.0f, 20.0f, 0.0f, 30.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 1990.0f, 10.0f, 11.0f, 1.0f, 100.0f, false, 320.0f, 20.0f, 293.0f }, // n00J Raider
-    { 924020, 11, 3000.0f, 50.0f, 200.0f, 40.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 3990.0f, 10.0f, 11.0f, 1.0f, 100.0f, false, 522.0f, 25.0f, 540.0f }, // n00K Wolf Rider
-    { 924021, 11, 1800.0f, 50.0f, 400.0f, 30.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 1990.0f, 10.0f, 11.0f, 2.0f, 1100.0f, true, 320.0f, 25.0f, 572.0f }, // n00L Stunbow
-    { 924022, 3, 280.0f, 0.5f, 0.0f, 0.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 25.0f, 5.0f, 3.0f, 1.6f, 500.0f, true, 270.0f, 7.0f, 22.0f }, // n00N Cavern Spitter
-    { 924023, 0, 4000.0f, 0.0f, 0.0f, 5.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 1445.0f, 5.0f, 11.0f, 1.5f, 180.0f, false, 0.0f, 3.0f, 5.0f }, // n00P Tendril of the Watcher
-    { 924024, 2, 600.0f, 0.5f, 0.0f, 2.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 75.0f, 5.0f, 2.0f, 4.53f, 900.0f, true, 270.0f, 7.0f, 13.0f }, // n00R Orcish Marksman
-    { 924025, 3, 1200.0f, 20.0f, 0.0f, 3.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 75.0f, 5.0f, 5.0f, 1.4f, 100.0f, false, 300.0f, 9.0f, 40.0f }, // n00T Cavern Crawler
-    { 924026, 6, 2400.0f, 0.5f, 0.0f, 2.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 95.0f, 5.0f, 6.0f, 1.35f, 100.0f, false, 320.0f, 40.0f, 70.0f }, // n00U Brood Mother
-    { 924027, 3, 460.0f, 0.5f, 0.0f, 4.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 35.0f, 5.0f, 4.0f, 1.5f, 100.0f, false, 270.0f, 3.0f, 18.0f }, // n00V Cavern Dweller
-    { 924028, 3, 1400.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 45.0f, 5.0f, 5.0f, 1.0f, 100.0f, false, 270.0f, 7.0f, 19.0f }, // n00X Goblin Lackey
-    { 924029, 6, 1500.0f, 20.0f, 0.0f, 10.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 295.0f, 5.0f, 13.0f, 3.42f, 400.0f, true, 270.0f, 9.0f, 153.0f }, // n010 Goblin Lord
-    { 924030, 10, 6200.0f, 300.0f, 400.0f, 20.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 990.0f, 10.0f, 11.0f, 1.65f, 90.0f, false, 400.0f, 40.0f, 540.0f }, // n01K Dire Frost Wolf
-    { 924031, 9, 1800.0f, 0.5f, 0.0f, 15.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 590.0f, 10.0f, 11.0f, 1.2f, 100.0f, false, 400.0f, 5.0f, 211.0f }, // n01O Frost Wolf
-    { 924032, 20, 15000.0f, 50.0f, 0.0f, 50.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 2990.0f, 10.0f, 11.0f, 1.2f, 100.0f, false, 522.0f, 5.0f, 1990.0f }, // n01S Timber Wolf
-    { 924033, 25, 50000.0f, 300.0f, 400.0f, 70.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 5990.0f, 10.0f, 11.0f, 1.65f, 90.0f, false, 522.0f, 40.0f, 4990.0f }, // n01T Dire Timber Wolf
-    { 924034, 6, 2400.0f, 100.0f, 0.0f, 5.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_PIERCE, 195.0f, 5.0f, 6.0f, 1.35f, 700.0f, true, 320.0f, 40.0f, 70.0f }, // n022 Cavern Breeder
-    { 924035, 10, 1500.0f, 0.0f, 0.0f, 30.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 3990.0f, 10.0f, 11.0f, 2.2f, 1300.0f, true, 270.0f, 7.0f, 572.0f }, // n029 Orcish Assassin
-    { 924036, 3, 1800.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 55.0f, 5.0f, 5.0f, 1.5f, 100.0f, false, 270.0f, 7.0f, 19.0f }, // n02C Goblin Ripper
-    { 924037, 20, 15000.0f, 500.0f, 400.0f, 60.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 5990.0f, 10.0f, 11.0f, 1.0f, 100.0f, false, 320.0f, 25.0f, 4540.0f }, // n02G Haradrim Emissary
-    { 924038, 10, 1500.0f, 10.0f, 0.0f, 10.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 490.0f, 10.0f, 11.0f, 2.2f, 2000.0f, true, 270.0f, 7.0f, 72.0f }, // n02M Orcish Assassin
-    { 924039, 1, 280.0f, 0.5f, 0.0f, 0.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 40.0f, 5.0f, 4.0f, 5.14f, 700.0f, true, 270.0f, 7.0f, 9.0f }, // nC16 Orcish Spearthrower
-    { 924040, 2, 460.0f, 0.5f, 0.0f, 4.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 45.0f, 5.0f, 4.0f, 1.3f, 90.0f, false, 270.0f, 7.0f, 22.0f }, // nC17 Orc Reaver
-    { 924041, 4, 1800.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 145.0f, 5.0f, 6.0f, 1.5f, 100.0f, false, 270.0f, 7.0f, 35.0f }, // nC19 Orc Slavedriver
-    { 924042, 3, 1800.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 65.0f, 5.0f, 5.0f, 0.87f, 100.0f, false, 270.0f, 7.0f, 19.0f }, // nC20 Goblin Ripper
-    { 924043, 4, 1000.0f, 0.5f, 0.0f, 5.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 295.0f, 5.0f, 5.0f, 2.63f, 1100.0f, true, 270.0f, 3.0f, 70.0f }, // nC21 Balrog's Spawn
-    { 924044, 12, 18000.0f, 1.0f, 500.0f, 5.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 590.0f, 10.0f, 11.0f, 1.2f, 150.0f, false, 320.0f, 100.0f, 185.0f }, // nC35 Dol Guldur Emissary
-    { 924045, 5, 3000.0f, 100.0f, 0.0f, 2.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 195.0f, 5.0f, 11.0f, 1.35f, 90.0f, false, 270.0f, 9.0f, 36.0f }, // nC39 Moria Wolf
-    { 924046, 6, 1000.0f, 8.0f, 1200.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 270.0f, 5.0f, 5.0f, 1.0f, 100.0f, true, 270.0f, 40.0f, 190.0f }, // nC40 Banished Spirit of Angmar
-    { 924047, 1, 150.0f, 0.5f, 0.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 68.0f, 1.0f, 5.0f, 1.4f, 100.0f, false, 270.0f, 7.0f, 2.0f }, // n00A Black Rat
-    { 924048, 1, 450.0f, 0.5f, 0.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 176.0f, 1.0f, 5.0f, 1.4f, 100.0f, false, 270.0f, 7.0f, 1.0f }, // n00E Black Rat
-    { 924049, 1, 250.0f, 0.5f, 0.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 90.0f, 1.0f, 5.0f, 1.4f, 100.0f, false, 270.0f, 7.0f, 5.0f }, // n00H Black Rat
-    { 924050, 1, 1200.0f, 0.5f, 0.0f, 3.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 55.0f, 5.0f, 5.0f, 1.5f, 100.0f, false, 270.0f, 7.0f, 19.0f }, // n01A Goblin Ripper
-    { 924051, 2, 2400.0f, 0.5f, 0.0f, 4.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 145.0f, 5.0f, 6.0f, 2.23f, 100.0f, false, 270.0f, 7.0f, 35.0f }, // n01B Orc Slavedriver
-    { 924052, 1, 620.0f, 5.0f, 0.0f, 5.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 75.0f, 5.0f, 2.0f, 6.8f, 750.0f, true, 270.0f, 7.0f, 13.0f }, // n01C Orcish Marksman
-    { 924053, 1, 1500.0f, 25.0f, 0.0f, 7.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 195.0f, 5.0f, 5.0f, 2.67f, 1100.0f, true, 270.0f, 3.0f, 70.0f }, // n01D Balrog's Spawn
-    { 924054, 2, 20000.0f, 10.0f, 0.0f, 15.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 990.0f, 10.0f, 11.0f, 3.0f, 128.0f, false, 270.0f, 9.0f, 375.0f }, // n01E Cave Troll
-    { 924055, 6, 500.0f, 1.0f, 0.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 45.0f, 5.0f, 6.0f, 1.0f, 100.0f, true, 270.0f, 70.0f, 60.0f }, // n02I Vengeful Ghost
-    { 924056, 1, 1000.0f, 8.0f, 1200.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 270.0f, 5.0f, 5.0f, 1.0f, 100.0f, true, 270.0f, 40.0f, 19.0f }, // n02J Banished Spirit of Angmar
-    { 924057, 1, 900.0f, 100.0f, 0.0f, 6.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 0.0f, 1.0f, 1.0f, 0.0f, 100.0f, false, 270.0f, 3.0f, 15.0f }, // n02K Burrowed Cave Beast
-    { 924058, 2, 380.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 30.0f, 5.0f, 3.0f, 1.6f, 100.0f, false, 270.0f, 20.0f, 18.0f }, // oC10 Goblin Slayer
-    { 924059, 0, 1500.0f, 0.0f, 0.0f, 5.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 300.0f, 10.0f, 11.0f, 1.4f, 90.0f, true, 270.0f, 20.0f, 3.0f }, // u000 Carrion Spirit
-    { 924060, 0, 1000.0f, 0.0f, 0.0f, 2.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 350.0f, 10.0f, 16.0f, 1.4f, 90.0f, true, 270.0f, 3.0f, 3.0f }, // u001 Skeletal Spirit
-    { 924061, 1, 270.0f, 0.5f, 0.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 0.0f, 3.0f, 2.0f, 1.2f, 90.0f, false, 270.0f, 20.0f, 10.0f }, // uC09 Goblin
-    { 924062, 1, 320.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 15.0f, 5.0f, 3.0f, 1.2f, 90.0f, false, 270.0f, 3.0f, 14.0f }, // uC11 Orc Slasher
+    { 924000, 35, 15000.0f, 0.0f, 0.0f, -5.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 8790.0f, 10.0f, 21.0f, 1.17f, 100.0f, false, 320.0f, 30.0f, 3000.0f, 0 }, // N00M Uruk of Dol Guldur
+    { 924001, 50, 75000.0f, 0.0f, 90000.0f, -148.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 4999.0f, 1.0f, 1.0f, 0.4f, 100.0f, false, 320.0f, 30.0f, 0.0f, 0 }, // O001 Final Boss
+    { 924002, 20, 37500.0f, 0.0f, 0.0f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 490.0f, 10.0f, 11.0f, 1.5f, 150.0f, false, 270.0f, 30.0f, 621.0f, 0 }, // U002 Boss
+    { 924003, 30, 85625.0f, 0.0f, 50000.0f, 60.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 940.0f, 10.0f, 11.0f, 1.7f, 200.0f, false, 250.0f, 30.0f, 1337.0f, 0 }, // U003 Boss
+    { 924004, 15, 46000.0f, 100.0f, 0.0f, 33.0f, BLT_ARMOR_HERO, BLT_ATTACK_MAGIC, 140.0f, 10.0f, 11.0f, 1.9f, 400.0f, true, 270.0f, 30.0f, 481.0f, 95368 }, // U004 Boss
+    { 924005, 15, 30000.0f, 15.0f, 50.0f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -10.0f, 10.0f, 11.0f, 1.2f, 150.0f, false, 270.0f, 30.0f, 521.0f, 0 }, // U005 Boss
+    { 924006, 12, 87500.0f, 600.0f, 99999.0f, 663.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -5.0f, 5.0f, 11.0f, 1.8f, 750.0f, true, 270.0f, 30.0f, 221.0f, 95367 }, // U009 Boss
+    { 924007, 10, 8250.0f, 15.0f, 0.0f, 12.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 140.0f, 10.0f, 11.0f, 1.35f, 150.0f, false, 320.0f, 30.0f, 230.0f, 0 }, // U00A Boss
+    { 924008, 12, 10000.0f, 25.0f, 50.0f, 10.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 40.0f, 10.0f, 11.0f, 2.0f, 150.0f, false, 270.0f, 30.0f, 221.0f, 0 }, // U00B Boss
+    { 924009, 15, 22500.0f, 15.0f, 50.0f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -10.0f, 10.0f, 11.0f, 1.2f, 150.0f, false, 270.0f, 30.0f, 521.0f, 0 }, // U00C Boss
+    { 924010, 20, 81250.0f, 300.0f, 0.0f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 40.0f, 10.0f, 11.0f, 2.85f, 500.0f, true, 270.0f, 30.0f, 581.0f, 95366 }, // U00D Boss
+    { 924011, 5, 900.0f, 100.0f, 0.0f, 6.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 0.0f, 1.0f, 1.0f, 0.0f, 100.0f, false, 270.0f, 3.0f, 95.0f, 0 }, // n004 Burrowed Cave Beast
+    { 924012, 6, 1500.0f, 1.0f, 500.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 123.0f, 1.0f, 5.0f, 1.0f, 300.0f, true, 270.0f, 70.0f, 360.0f, 95366 }, // n005 Banished Spirit of Ud?n
+    { 924013, 12, 8000.0f, 80.0f, 0.0f, 6.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 445.0f, 5.0f, 13.0f, 2.0f, 100.0f, false, 270.0f, 40.0f, 375.0f, 0 }, // n00B Young Olog-Hai
+    { 924014, 5, 3000.0f, 100.0f, 0.0f, 5.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 445.0f, 5.0f, 11.0f, 1.4f, 100.0f, true, 270.0f, 17.0f, 36.0f, 95367 }, // n00C Gnawing Monstrosity
+    { 924015, 2, 380.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 25.0f, 5.0f, 3.0f, 1.6f, 100.0f, false, 270.0f, 3.0f, 16.0f, 0 }, // n00D Cavern Spider
+    { 924016, 9, 20000.0f, 0.5f, 0.0f, 12.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 990.0f, 10.0f, 11.0f, 2.5f, 128.0f, false, 270.0f, 9.0f, 375.0f, 0 }, // n00F Cave Troll
+    { 924017, 9, 30000.0f, 0.5f, 0.0f, 15.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 990.0f, 10.0f, 11.0f, 2.5f, 128.0f, false, 270.0f, 9.0f, 375.0f, 0 }, // n00G Cave Troll Guard
+    { 924018, 6, 1000.0f, 1.0f, 500.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 75.0f, 5.0f, 7.0f, 1.0f, 100.0f, true, 270.0f, 70.0f, 3.0f, 95366 }, // n00I Spirit of Flame
+    { 924019, 10, 3000.0f, 20.0f, 0.0f, 30.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 1990.0f, 10.0f, 11.0f, 1.0f, 100.0f, false, 320.0f, 20.0f, 293.0f, 0 }, // n00J Raider
+    { 924020, 11, 3000.0f, 50.0f, 200.0f, 40.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 3990.0f, 10.0f, 11.0f, 1.0f, 100.0f, false, 522.0f, 25.0f, 540.0f, 0 }, // n00K Wolf Rider
+    { 924021, 11, 1800.0f, 50.0f, 400.0f, 30.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 1990.0f, 10.0f, 11.0f, 2.0f, 1100.0f, true, 320.0f, 25.0f, 572.0f, 95362 }, // n00L Stunbow
+    { 924022, 3, 280.0f, 0.5f, 0.0f, 0.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 25.0f, 5.0f, 3.0f, 1.6f, 500.0f, true, 270.0f, 7.0f, 22.0f, 95367 }, // n00N Cavern Spitter
+    { 924023, 0, 4000.0f, 0.0f, 0.0f, 5.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 1445.0f, 5.0f, 11.0f, 1.5f, 180.0f, false, 0.0f, 3.0f, 5.0f, 0 }, // n00P Tendril of the Watcher
+    { 924024, 2, 600.0f, 0.5f, 0.0f, 2.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 75.0f, 5.0f, 2.0f, 4.53f, 900.0f, true, 270.0f, 7.0f, 13.0f, 95364 }, // n00R Orcish Marksman
+    { 924025, 3, 1200.0f, 20.0f, 0.0f, 3.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 75.0f, 5.0f, 5.0f, 1.4f, 100.0f, false, 300.0f, 9.0f, 40.0f, 0 }, // n00T Cavern Crawler
+    { 924026, 6, 2400.0f, 0.5f, 0.0f, 2.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 95.0f, 5.0f, 6.0f, 1.35f, 100.0f, false, 320.0f, 40.0f, 70.0f, 0 }, // n00U Brood Mother
+    { 924027, 3, 460.0f, 0.5f, 0.0f, 4.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 35.0f, 5.0f, 4.0f, 1.5f, 100.0f, false, 270.0f, 3.0f, 18.0f, 0 }, // n00V Cavern Dweller
+    { 924028, 3, 1400.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 45.0f, 5.0f, 5.0f, 1.0f, 100.0f, false, 270.0f, 7.0f, 19.0f, 0 }, // n00X Goblin Lackey
+    { 924029, 6, 1500.0f, 20.0f, 0.0f, 10.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 295.0f, 5.0f, 13.0f, 3.42f, 400.0f, true, 270.0f, 9.0f, 153.0f, 95364 }, // n010 Goblin Lord
+    { 924030, 10, 6200.0f, 300.0f, 400.0f, 20.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 990.0f, 10.0f, 11.0f, 1.65f, 90.0f, false, 400.0f, 40.0f, 540.0f, 0 }, // n01K Dire Frost Wolf
+    { 924031, 9, 1800.0f, 0.5f, 0.0f, 15.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 590.0f, 10.0f, 11.0f, 1.2f, 100.0f, false, 400.0f, 5.0f, 211.0f, 0 }, // n01O Frost Wolf
+    { 924032, 20, 15000.0f, 50.0f, 0.0f, 50.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 2990.0f, 10.0f, 11.0f, 1.2f, 100.0f, false, 522.0f, 5.0f, 1990.0f, 0 }, // n01S Timber Wolf
+    { 924033, 25, 50000.0f, 300.0f, 400.0f, 70.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 5990.0f, 10.0f, 11.0f, 1.65f, 90.0f, false, 522.0f, 40.0f, 4990.0f, 0 }, // n01T Dire Timber Wolf
+    { 924034, 6, 2400.0f, 100.0f, 0.0f, 5.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_PIERCE, 195.0f, 5.0f, 6.0f, 1.35f, 700.0f, true, 320.0f, 40.0f, 70.0f, 95367 }, // n022 Cavern Breeder
+    { 924035, 10, 1500.0f, 0.0f, 0.0f, 30.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 3990.0f, 10.0f, 11.0f, 2.2f, 1300.0f, true, 270.0f, 7.0f, 572.0f, 95362 }, // n029 Orcish Assassin
+    { 924036, 3, 1800.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 55.0f, 5.0f, 5.0f, 1.5f, 100.0f, false, 270.0f, 7.0f, 19.0f, 0 }, // n02C Goblin Ripper
+    { 924037, 20, 15000.0f, 500.0f, 400.0f, 60.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 5990.0f, 10.0f, 11.0f, 1.0f, 100.0f, false, 320.0f, 25.0f, 4540.0f, 0 }, // n02G Haradrim Emissary
+    { 924038, 10, 1500.0f, 10.0f, 0.0f, 10.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 490.0f, 10.0f, 11.0f, 2.2f, 2000.0f, true, 270.0f, 7.0f, 72.0f, 95362 }, // n02M Orcish Assassin
+    { 924039, 1, 280.0f, 0.5f, 0.0f, 0.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 40.0f, 5.0f, 4.0f, 5.14f, 700.0f, true, 270.0f, 7.0f, 9.0f, 95364 }, // nC16 Orcish Spearthrower
+    { 924040, 2, 460.0f, 0.5f, 0.0f, 4.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 45.0f, 5.0f, 4.0f, 1.3f, 90.0f, false, 270.0f, 7.0f, 22.0f, 0 }, // nC17 Orc Reaver
+    { 924041, 4, 1800.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 145.0f, 5.0f, 6.0f, 1.5f, 100.0f, false, 270.0f, 7.0f, 35.0f, 0 }, // nC19 Orc Slavedriver
+    { 924042, 3, 1800.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 65.0f, 5.0f, 5.0f, 0.87f, 100.0f, false, 270.0f, 7.0f, 19.0f, 0 }, // nC20 Goblin Ripper
+    { 924043, 4, 1000.0f, 0.5f, 0.0f, 5.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 295.0f, 5.0f, 5.0f, 2.63f, 1100.0f, true, 270.0f, 3.0f, 70.0f, 95363 }, // nC21 Balrog's Spawn
+    { 924044, 12, 18000.0f, 1.0f, 500.0f, 5.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 590.0f, 10.0f, 11.0f, 1.2f, 150.0f, false, 320.0f, 100.0f, 185.0f, 0 }, // nC35 Dol Guldur Emissary
+    { 924045, 5, 3000.0f, 100.0f, 0.0f, 2.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 195.0f, 5.0f, 11.0f, 1.35f, 90.0f, false, 270.0f, 9.0f, 36.0f, 0 }, // nC39 Moria Wolf
+    { 924046, 6, 1000.0f, 8.0f, 1200.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 270.0f, 5.0f, 5.0f, 1.0f, 100.0f, true, 270.0f, 40.0f, 190.0f, 95368 }, // nC40 Banished Spirit of Angmar
+    { 924047, 1, 150.0f, 0.5f, 0.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 68.0f, 1.0f, 5.0f, 1.4f, 100.0f, false, 270.0f, 7.0f, 2.0f, 0 }, // n00A Black Rat
+    { 924048, 1, 450.0f, 0.5f, 0.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 176.0f, 1.0f, 5.0f, 1.4f, 100.0f, false, 270.0f, 7.0f, 1.0f, 0 }, // n00E Black Rat
+    { 924049, 1, 250.0f, 0.5f, 0.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 90.0f, 1.0f, 5.0f, 1.4f, 100.0f, false, 270.0f, 7.0f, 5.0f, 0 }, // n00H Black Rat
+    { 924050, 1, 1200.0f, 0.5f, 0.0f, 3.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 55.0f, 5.0f, 5.0f, 1.5f, 100.0f, false, 270.0f, 7.0f, 19.0f, 0 }, // n01A Goblin Ripper
+    { 924051, 2, 2400.0f, 0.5f, 0.0f, 4.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 145.0f, 5.0f, 6.0f, 2.23f, 100.0f, false, 270.0f, 7.0f, 35.0f, 0 }, // n01B Orc Slavedriver
+    { 924052, 1, 620.0f, 5.0f, 0.0f, 5.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 75.0f, 5.0f, 2.0f, 6.8f, 750.0f, true, 270.0f, 7.0f, 13.0f, 95361 }, // n01C Orcish Marksman
+    { 924053, 1, 1500.0f, 25.0f, 0.0f, 7.0f, BLT_ARMOR_SMALL, BLT_ATTACK_PIERCE, 195.0f, 5.0f, 5.0f, 2.67f, 1100.0f, true, 270.0f, 3.0f, 70.0f, 95363 }, // n01D Balrog's Spawn
+    { 924054, 2, 20000.0f, 10.0f, 0.0f, 15.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 990.0f, 10.0f, 11.0f, 3.0f, 128.0f, false, 270.0f, 9.0f, 375.0f, 0 }, // n01E Cave Troll
+    { 924055, 6, 500.0f, 1.0f, 0.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 45.0f, 5.0f, 6.0f, 1.0f, 100.0f, true, 270.0f, 70.0f, 60.0f, 95368 }, // n02I Vengeful Ghost
+    { 924056, 1, 1000.0f, 8.0f, 1200.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 270.0f, 5.0f, 5.0f, 1.0f, 100.0f, true, 270.0f, 40.0f, 19.0f, 95368 }, // n02J Banished Spirit of Angmar
+    { 924057, 1, 900.0f, 100.0f, 0.0f, 6.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 0.0f, 1.0f, 1.0f, 0.0f, 100.0f, false, 270.0f, 3.0f, 15.0f, 0 }, // n02K Burrowed Cave Beast
+    { 924058, 2, 380.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 30.0f, 5.0f, 3.0f, 1.6f, 100.0f, false, 270.0f, 20.0f, 18.0f, 0 }, // oC10 Goblin Slayer
+    { 924059, 0, 1500.0f, 0.0f, 0.0f, 5.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 300.0f, 10.0f, 11.0f, 1.4f, 90.0f, true, 270.0f, 20.0f, 3.0f, 95368 }, // u000 Carrion Spirit
+    { 924060, 0, 1000.0f, 0.0f, 0.0f, 2.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 350.0f, 10.0f, 16.0f, 1.4f, 90.0f, true, 270.0f, 3.0f, 3.0f, 95368 }, // u001 Skeletal Spirit
+    { 924061, 1, 270.0f, 0.5f, 0.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 0.0f, 3.0f, 2.0f, 1.2f, 90.0f, false, 270.0f, 20.0f, 10.0f, 0 }, // uC09 Goblin
+    { 924062, 1, 320.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 15.0f, 5.0f, 3.0f, 1.2f, 90.0f, false, 270.0f, 3.0f, 14.0f, 0 }, // uC11 Orc Slasher
 };
 
 #endif

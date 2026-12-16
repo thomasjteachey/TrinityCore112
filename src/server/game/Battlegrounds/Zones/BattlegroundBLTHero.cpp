@@ -725,6 +725,12 @@ bool BltHeroLayer::CalculateMeleeDamage(Unit* attacker, Unit* victim, CalcDamage
     if (!ah && !cs)
         return false;
 
+    // A ranged attacker's swing is a melee swing from its WC3 range (GetAttackRange),
+    // so the client draws nothing in flight: fire its WC3 missile (arrow, spear, bolt...)
+    // at the target with it. The helper is a visual-only dummy; the damage stays here.
+    if (uint32 const missile = ah ? ah->Info().missileSpell : cs->missileSpell)
+        attacker->CastSpell(victim, missile, true);
+
     for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
     {
         info->Damages[i].DamageSchoolMask = SPELL_SCHOOL_MASK_NORMAL;
@@ -2172,7 +2178,16 @@ float BltHero::GetAttackRange(Unit const* attacker)
         return 0.0f;
     BltHeroLayer* layer = GetLayer(attacker);
     BltHeroLayer::Hero const* hero = layer ? layer->Find(attacker->GetGUID()) : nullptr;
-    if (!hero || !hero->Info().ranged)
+    if (!hero)
+    {
+        // Ranged creatures (marksmen, spitters, the bosses' bolts) attack from their WC3
+        // range too; chasing stops at GetMeleeRange, so they keep their distance.
+        if (!layer || !attacker->ToCreature())
+            return 0.0f;
+        BltCreatureStats const* cs = CreatureStatsFor(attacker->GetEntry());
+        return cs && cs->ranged ? cs->range * Y : 0.0f;
+    }
+    if (!hero->Info().ranged)
         return 0.0f;
     float range = hero->Info().range;
     for (uint8 slot = 0; slot < 5; ++slot)
