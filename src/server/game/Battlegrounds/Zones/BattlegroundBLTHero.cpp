@@ -1477,9 +1477,11 @@ void BltHeroLayer::SpawnPickUnits()
         BltHeroInfo const& info = kBltHeroes[i];
         if (!_pickUnits[i].IsEmpty() && map->GetCreature(_pickUnits[i]))
             continue;
-        float z = map->GetHeight(info.x, info.y, 60.0f, true, 100.0f);
+        // From just above the WC3 ground, as the event engine's SpawnUnit: from
+        // high up the search lands on the collision-only LOS boxes over the floor.
+        float z = map->GetHeight(info.x, info.y, info.z + 4.0f, true, 40.0f);
         if (z <= INVALID_HEIGHT)
-            z = 8.0f;
+            z = info.z;
         if (TempSummon* unit = map->SummonCreature(info.creatureEntry, Position(info.x, info.y, z, info.o)))
         {
             unit->SetHomePosition(info.x, info.y, z, info.o);
@@ -1489,9 +1491,9 @@ void BltHeroLayer::SpawnPickUnits()
     }
     if (_randomUnit.IsEmpty() || !map->GetCreature(_randomUnit))
     {
-        float z = map->GetHeight(kBltRandomHeroSpot[0], kBltRandomHeroSpot[1], 60.0f, true, 100.0f);
+        float z = map->GetHeight(kBltRandomHeroSpot[0], kBltRandomHeroSpot[1], kBltRandomHeroSpot[3] + 4.0f, true, 40.0f);
         if (z <= INVALID_HEIGHT)
-            z = 8.0f;
+            z = kBltRandomHeroSpot[3];
         if (TempSummon* unit = map->SummonCreature(BLT_NPC_RANDOM_HERO, Position(kBltRandomHeroSpot[0], kBltRandomHeroSpot[1], z, kBltRandomHeroSpot[2])))
         {
             unit->SetReactState(REACT_PASSIVE);

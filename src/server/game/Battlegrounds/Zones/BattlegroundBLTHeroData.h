@@ -535,6 +535,7 @@ struct BltHeroInfo
     float speed;           // WC3 units per second
     uint8 abilities[5];    // BltAbilityIndex, Z X C V and Attribute Bonus last; 0xFF none
     float x, y, o;         // the pick spot in the start chamber (WoW)
+    float z;               // the WC3 ground there; the spawn searches the floor from just above it
 };
 
 // HC00 Aragorn
@@ -550,23 +551,23 @@ struct BltHeroInfo
 // H000 Mithrandir
 constexpr BltHeroInfo kBltHeroes[] =
 {
-    { "HC00", "Aragorn", "Dúnedain", 924200, 40202, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 0, 345.0f, 0.0f, 0.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 7.0f, 2.0f, 100.0f, 0.433f, false, 300.0f, { 1, 3, 2, 4, 0 }, 116.8275f, 161.6675f, 1.6928f },
-    { "HC03", "Boromir", "Warrior of Gondor", 924201, 40217, 1.3f, 18.0f, 18.0f, 14.0f, 0.0f, 0.0f, 0.0f, 0, 345.0f, 0.0f, 1.0f, 0.01f, 10.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -8.0f, 5.0f, 7.0f, 2.0f, 100.0f, 0.5f, false, 300.0f, { 5, 8, 7, 6, 0 }, 120.11f, 163.18f, 1.9232f },
-    { "HC05", "Frodo", "Ringbearer", 924202, 40230, 1.0f, 14.0f, 18.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 3.0f, 0.01f, 4.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 1.75f, 100.0f, 0.39f, false, 300.0f, { 9, 10, 11, 12, 0 }, 107.095f, 169.5925f, 0.773f },
-    { "H001", "Gandalf", "Maiar", 924203, 40229, 1.15f, 18.0f, 16.0f, 18.0f, 0.0f, 0.0f, 0.0f, 2, 345.0f, 50.0f, 1.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 7.0f, 2.0f, 120.0f, 0.6f, false, 300.0f, { 13, 15, 14, 16, 0 }, 110.3925f, 173.235f, 5.285f },
-    { "HC02", "Gimli", "Dwarven Warrior", 924204, 40224, 1.0f, 22.0f, 14.0f, 14.0f, 0.0f, 0.0f, 0.0f, 0, 345.0f, 50.0f, 1.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 10.0f, 2.22f, 100.0f, 0.35f, false, 300.0f, { 17, 18, 19, 20, 0 }, 115.195f, 168.035f, 4.7213f },
-    { "HC49", "Legolas", "Silvan Archer", 924205, 40222, 1.35f, 18.0f, 18.0f, 14.0f, 0.0f, 0.0f, 0.0f, 1, 145.0f, 0.0f, 1.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 7.0f, 2.46f, 700.0f, 0.7f, true, 300.0f, { 21, 22, 23, 24, 0 }, 113.575f, 161.6225f, 1.3734f },
-    { "HC06", "Meriadoc", "Hero of the Shire", 924206, 40236, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 1.0f, 0.01f, 2.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 2.2f, 100.0f, 0.39f, false, 300.0f, { 25, 26, 27, 12, 0 }, 107.27f, 164.8625f, 0.9975f },
-    { "HC07", "Peregrin", "Hero of the Shire", 924207, 40236, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 1.0f, 0.01f, 2.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 2.2f, 100.0f, 0.39f, false, 300.0f, { 25, 26, 28, 12, 0 }, 110.4525f, 169.61f, 1.1411f },
-    { "HC08", "Samwise", "Guardian", 924208, 40236, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 1.0f, 0.01f, 2.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 2.2f, 100.0f, 0.39f, false, 300.0f, { 30, 31, 32, 12, 29 }, 110.4425f, 164.83f, 0.9357f },
-    { "H004", "Sméagol", "Corrupted Halfling", 924209, 40219, 0.9f, 14.0f, 18.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 3.0f, 0.01f, 42.0f, BLT_ARMOR_LARGE, BLT_ATTACK_HERO, 32.0f, 5.0f, 7.0f, 1.0f, 100.0f, 0.3f, false, 300.0f, { 255, 255, 255, 255, 255 }, 0.0f, 0.0f, 0.0f },
-    { "H000", "Mithrandir", "Maiar Reborn", 924210, 40223, 1.2f, 14.0f, 14.0f, 22.0f, 0.0f, 0.0f, 0.0f, 2, 345.0f, 0.0f, 1.0f, 0.05f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 20.0f, 2.4f, 600.0f, 0.55f, true, 500.0f, { 33, 34, 35, 36, 0 }, 0.0f, 0.0f, 0.0f },
+    { "HC00", "Aragorn", "Dúnedain", 924200, 40202, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 0, 345.0f, 0.0f, 0.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 7.0f, 2.0f, 100.0f, 0.433f, false, 300.0f, { 1, 3, 2, 4, 0 }, 116.8275f, 161.6675f, 1.6928f, 6.4f },
+    { "HC03", "Boromir", "Warrior of Gondor", 924201, 40217, 1.3f, 18.0f, 18.0f, 14.0f, 0.0f, 0.0f, 0.0f, 0, 345.0f, 0.0f, 1.0f, 0.01f, 10.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -8.0f, 5.0f, 7.0f, 2.0f, 100.0f, 0.5f, false, 300.0f, { 5, 8, 7, 6, 0 }, 120.11f, 163.18f, 1.9232f, 6.4f },
+    { "HC05", "Frodo", "Ringbearer", 924202, 40230, 1.0f, 14.0f, 18.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 3.0f, 0.01f, 4.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 1.75f, 100.0f, 0.39f, false, 300.0f, { 9, 10, 11, 12, 0 }, 107.095f, 169.5925f, 0.773f, 6.4f },
+    { "H001", "Gandalf", "Maiar", 924203, 40229, 1.15f, 18.0f, 16.0f, 18.0f, 0.0f, 0.0f, 0.0f, 2, 345.0f, 50.0f, 1.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 7.0f, 2.0f, 120.0f, 0.6f, false, 300.0f, { 13, 15, 14, 16, 0 }, 110.3925f, 173.235f, 5.285f, 6.4f },
+    { "HC02", "Gimli", "Dwarven Warrior", 924204, 40224, 1.0f, 22.0f, 14.0f, 14.0f, 0.0f, 0.0f, 0.0f, 0, 345.0f, 50.0f, 1.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 10.0f, 2.22f, 100.0f, 0.35f, false, 300.0f, { 17, 18, 19, 20, 0 }, 115.195f, 168.035f, 4.7213f, 6.4f },
+    { "HC49", "Legolas", "Silvan Archer", 924205, 40222, 1.35f, 18.0f, 18.0f, 14.0f, 0.0f, 0.0f, 0.0f, 1, 145.0f, 0.0f, 1.0f, 0.01f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 7.0f, 2.46f, 700.0f, 0.7f, true, 300.0f, { 21, 22, 23, 24, 0 }, 113.575f, 161.6225f, 1.3734f, 6.4f },
+    { "HC06", "Meriadoc", "Hero of the Shire", 924206, 40236, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 1.0f, 0.01f, 2.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 2.2f, 100.0f, 0.39f, false, 300.0f, { 25, 26, 27, 12, 0 }, 107.27f, 164.8625f, 0.9975f, 6.4f },
+    { "HC07", "Peregrin", "Hero of the Shire", 924207, 40236, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 1.0f, 0.01f, 2.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 2.2f, 100.0f, 0.39f, false, 300.0f, { 25, 26, 28, 12, 0 }, 110.4525f, 169.61f, 1.1411f, 6.4f },
+    { "HC08", "Samwise", "Guardian", 924208, 40236, 1.0f, 18.0f, 14.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 1.0f, 0.01f, 2.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, 7.0f, 5.0f, 7.0f, 2.2f, 100.0f, 0.39f, false, 300.0f, { 30, 31, 32, 12, 29 }, 110.4425f, 164.83f, 0.9357f, 6.4f },
+    { "H004", "Sméagol", "Corrupted Halfling", 924209, 40219, 0.9f, 14.0f, 18.0f, 18.0f, 0.0f, 0.0f, 0.0f, 1, 545.0f, 0.0f, 3.0f, 0.01f, 42.0f, BLT_ARMOR_LARGE, BLT_ATTACK_HERO, 32.0f, 5.0f, 7.0f, 1.0f, 100.0f, 0.3f, false, 300.0f, { 255, 255, 255, 255, 255 }, 0.0f, 0.0f, 0.0f, 0.0f },
+    { "H000", "Mithrandir", "Maiar Reborn", 924210, 40223, 1.2f, 14.0f, 14.0f, 22.0f, 0.0f, 0.0f, 0.0f, 2, 345.0f, 0.0f, 1.0f, 0.05f, 0.0f, BLT_ARMOR_HERO, BLT_ATTACK_HERO, -18.0f, 5.0f, 20.0f, 2.4f, 600.0f, 0.55f, true, 500.0f, { 33, 34, 35, 36, 0 }, 0.0f, 0.0f, 0.0f, 0.0f },
 };
 constexpr uint8 kBltPlayableHeroes = 9; // the first entries of kBltHeroes
 constexpr uint8 kBltHeroCount = 11;
 constexpr uint32 BLT_NPC_HERO_FIRST = 924200;
 constexpr uint32 BLT_NPC_RANDOM_HERO = 924220;
-constexpr float kBltRandomHeroSpot[3] = { 113.15f, 166.45f, 1.5708f };
+constexpr float kBltRandomHeroSpot[4] = { 113.15f, 166.45f, 1.5708f, 6.4f }; // x, y, o, WC3 ground z
 
 struct BltCreatureStats
 {
