@@ -29132,7 +29132,11 @@ bool Player::CanUseBattlegroundObject(GameObject* gameobject) const
     // BUG: sometimes when player clicks on flag in AB - client won't send gameobject_use, only gameobject_report_use packet
     // Note: Mount, stealth and invisibility will be removed when used
     // Vanish protection is consumed when flag use resolves.
-    return ((!isTotalImmune() || CanBypassBattlegroundObjectImmunity(gameobject)) &&
+    // Balin's Tomb (map 1691): its ground items, shops and wells are flag
+    // stands, and WC3 lets an invulnerable hero (Extra Life, revive) use them.
+    bool const bltObject = gameobject && gameobject->GetMapId() == 1691 &&
+        gameobject->GetGoType() == GAMEOBJECT_TYPE_FLAGSTAND;
+    return ((!isTotalImmune() || bltObject || CanBypassBattlegroundObjectImmunity(gameobject)) &&
         !HasAura(SPELL_RECENTLY_DROPPED_FLAG) &&       // Still has recently held flag debuff
         !IsSpectator() &&                              // Spectators cannot interact with BG objects
         IsAlive());                                    // Alive

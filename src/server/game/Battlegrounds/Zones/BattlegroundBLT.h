@@ -72,7 +72,13 @@ enum BG_BLT_Constants
     BG_BLT_REVIVE_DELAY        = 30 * IN_MILLISECONDS,
     BG_BLT_CORPSE_DESPAWN      = 30 * IN_MILLISECONDS,
     // How often hunting creatures (waves, raids) look for the party again.
-    BG_BLT_HUNT_REFRESH        = 5 * IN_MILLISECONDS
+    BG_BLT_HUNT_REFRESH        = 5 * IN_MILLISECONDS,
+    // Team death meter (WC3 B8, Normal): each unsaved hero death adds this much.
+    BG_BLT_DEATH_METER         = 180 * IN_MILLISECONDS,
+    // Extra tries per player (WC3 aW); a party of one has none.
+    BG_BLT_RETRIES             = 5,
+    // The addon's scoreboard (the WC3 multiboard) is refreshed this often.
+    BG_BLT_BOARD_REFRESH       = 3 * IN_MILLISECONDS
 };
 
 // --- Generated data shapes (BattlegroundBLTData.h) ---------------------------
@@ -130,6 +136,8 @@ struct BltObject
     float x, y, z, o;
     char const* var;        // the WC3 variable ("kL"), empty when unnamed
 };
+
+struct BltObjectDrop;    // BattlegroundBLTData.h
 
 struct BattlegroundBLTScore final : public BattlegroundScore
 {
@@ -237,6 +245,10 @@ private:
     void CheckRevives(uint32 diff);
     void CheckRunState();
     void CheckUgluk();
+    uint32 ActiveHeroes() const;          // WC3 ca: the players still in the run (not out of tries)
+    void OnHeroDeath(Player* victim);     // Frodo, the death meter and the tries
+    void SendBoard();
+    static BltObjectDrop const* LootOf(uint32 objectIndex);   // a loot destructable's drop table and scale
     void RefreshHunters();
     void ReachCheckpoint(uint32 index);
     void OnNamedDeath(uint8 var, Creature* creature);
@@ -285,6 +297,10 @@ private:
     uint32 _sidePaths;
     std::set<uint32> _checkpointsSeen;
     std::map<ObjectGuid, DeathRecord> _dead;
+    uint32 _deathMeter;                   // ms left on WC3 timer B7
+    std::map<ObjectGuid, uint8> _triesUsed;
+    std::set<ObjectGuid> _eliminated;     // out of tries: they watch
+    uint32 _boardTimer;
 
     // the run's own state
     struct SiegeBatch

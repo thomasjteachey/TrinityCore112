@@ -1962,6 +1962,377 @@ inline constexpr BltObject kBltObjects[] =
     { BLT_OBJ_GATE, BLT_BARRIER_GLARUG, 924534, 0, 0, -166.40f, 78.40f, 5.30f, 3.473f, "" }, // B005 RockChunks4
     { BLT_OBJ_GATE, BLT_BARRIER_GLARUG, 924536, 0, 0, -168.00f, 108.80f, 5.07f, 2.705f, "" }, // B005 RockChunks1
     { BLT_OBJ_GATE, BLT_BARRIER_WATCHER, 924542, 0, 0, 130.40f, 216.80f, 3.23f, 0.000f, "" }, // shell BltBlock20_eq
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, 0.00f, 120.00f, 6.40f, 3.142f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, -17.60f, 108.80f, 6.56f, 1.571f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, -32.00f, 115.20f, 6.40f, 0.000f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, -25.60f, 108.80f, 6.40f, 1.571f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, -137.60f, 168.00f, 12.35f, 3.142f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, 38.40f, 89.60f, 6.40f, 4.712f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, 32.00f, 57.60f, 6.40f, 1.571f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, 32.00f, 89.60f, 6.40f, 4.712f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, 25.60f, 57.60f, 6.40f, 1.571f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, -9.60f, 108.80f, 6.56f, 1.571f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, 25.60f, 118.40f, 6.40f, 4.712f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, 38.40f, 57.60f, 6.40f, 1.571f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, 25.60f, 150.40f, 6.40f, 4.712f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, 25.60f, 89.60f, 6.40f, 4.712f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, -124.80f, 168.00f, 12.35f, 3.142f, "" }, // B001 BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, 18.40f, 76.80f, 6.40f, 0.000f, "" }, // B00E BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, 18.40f, 64.00f, 6.40f, 0.000f, "" }, // B00E BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, 18.40f, 70.40f, 6.40f, 0.000f, "" }, // B00E BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924550, 924107, 0, 18.40f, 83.20f, 6.40f, 0.000f, "" }, // B00E BookshelfWall
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 94.40f, 216.00f, 7.38f, 3.124f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 100.80f, 219.20f, 6.20f, 2.025f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 102.40f, 220.80f, 6.09f, 1.379f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 105.60f, 208.00f, 6.54f, 5.952f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 102.40f, 217.60f, 6.02f, 4.957f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 100.80f, 206.40f, 7.38f, 5.934f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 94.40f, 214.40f, 7.80f, 0.122f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 104.00f, 219.20f, 6.11f, 0.122f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 100.80f, 220.80f, 6.48f, 2.950f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -163.20f, 200.00f, 12.80f, 0.017f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -137.60f, 224.00f, 12.80f, 5.585f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -153.60f, 169.60f, 12.80f, 3.665f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 102.40f, 222.40f, 6.57f, 2.566f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 169.60f, 166.40f, 6.40f, 5.620f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 100.80f, 222.40f, 7.55f, 5.009f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 105.60f, 227.20f, 8.93f, 4.869f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 108.80f, 228.80f, 8.50f, 3.246f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 104.00f, 225.60f, 8.19f, 1.431f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 169.60f, 160.00f, 6.40f, 1.537f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 102.40f, 208.00f, 6.53f, 6.021f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 169.60f, 163.20f, 6.40f, 3.002f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 168.00f, 161.60f, 6.40f, 0.000f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 104.00f, 227.20f, 9.49f, 0.628f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 105.60f, 228.80f, 9.58f, 1.204f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 110.40f, 228.80f, 8.04f, 0.628f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 169.60f, 164.80f, 6.40f, 3.822f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 169.60f, 158.40f, 6.40f, 2.601f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 160.00f, 184.00f, 8.70f, 2.601f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 166.40f, 182.40f, 6.24f, 4.363f, "" }, // B00O Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 169.60f, 182.40f, 6.40f, 3.822f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 104.00f, 209.60f, 6.57f, 1.937f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -190.40f, 230.40f, 12.80f, 4.817f, "" }, // B00O Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, -12.00f, 122.40f, 8.00f, 3.997f, "" }, // B00Q BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924554, 924111, 0, 126.40f, -121.60f, 15.56f, 3.323f, "" }, // LTba Barricade0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924554, 924111, 0, 64.00f, 180.80f, 15.72f, 2.327f, "" }, // LTba Barricade0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924555, 924112, 0, -134.40f, 174.40f, 12.81f, 1.326f, "" }, // LTba Barricade1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924554, 924111, 0, -131.20f, 174.40f, 12.81f, 1.780f, "" }, // LTba Barricade0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924554, 924111, 0, 124.80f, -118.40f, 16.61f, 4.053f, "" }, // LTba Barricade0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924554, 924111, 0, 62.40f, 174.40f, 14.40f, 2.920f, "" }, // LTba Barricade0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924554, 924111, 0, -132.80f, 174.40f, 12.81f, 2.793f, "" }, // LTba Barricade0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924555, 924112, 0, -136.00f, 172.80f, 12.81f, 2.521f, "" }, // LTba Barricade1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924555, 924112, 0, 124.80f, -124.80f, 16.61f, 2.570f, "" }, // LTba Barricade1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924555, 924112, 0, 112.00f, 216.00f, 5.91f, 5.876f, "" }, // LTba Barricade1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924555, 924112, 0, 113.60f, 220.80f, 5.12f, 6.067f, "" }, // LTba Barricade1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924555, 924112, 0, 115.20f, 227.20f, 5.93f, 0.124f, "" }, // LTba Barricade1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924554, 924111, 0, 59.20f, 171.20f, 15.51f, 3.348f, "" }, // LTba Barricade0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924555, 924112, 0, 115.20f, 228.80f, 6.71f, 5.615f, "" }, // LTba Barricade1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924555, 924112, 0, 113.60f, 224.00f, 5.58f, 5.876f, "" }, // LTba Barricade1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924555, 924112, 0, 112.00f, 212.80f, 6.77f, 0.124f, "" }, // LTba Barricade1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924555, 924112, 0, 81.60f, 152.00f, 10.53f, 4.175f, "" }, // LTba Barricade1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924554, 924111, 0, 84.80f, 150.40f, 9.60f, 4.517f, "" }, // LTba Barricade0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924555, 924112, 0, -129.60f, 176.00f, 12.81f, 2.182f, "" }, // LTba Barricade1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924555, 924112, 0, 60.80f, 177.60f, 15.76f, 2.568f, "" }, // LTba Barricade1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924554, 924111, 0, 112.00f, 219.20f, 5.65f, 6.149f, "" }, // LTba Barricade0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, 61.60f, 167.20f, 17.81f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, 42.40f, 90.40f, 9.92f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, -178.40f, 84.00f, 8.37f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, -13.60f, 117.60f, 6.72f, 5.253f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, -18.40f, 128.80f, 6.48f, 4.904f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, 45.60f, 60.00f, 9.44f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, 18.40f, 164.00f, 12.80f, 0.436f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, 26.40f, 109.60f, 12.79f, 4.643f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, -31.20f, 109.60f, 6.40f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, -32.80f, -29.60f, 6.40f, 3.002f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, -140.00f, 167.20f, 14.01f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, -82.40f, 128.80f, 9.80f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, 0.80f, 122.40f, 10.88f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, -151.20f, 141.60f, 14.00f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, -32.80f, 120.80f, 8.00f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, -122.40f, 154.40f, 12.74f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, -87.20f, 68.00f, 7.87f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, -159.20f, 106.40f, 5.80f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, 28.00f, 117.60f, 10.88f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, 23.20f, 151.20f, 10.72f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, -50.40f, 143.20f, 12.88f, 0.420f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924556, 924113, 0, -124.00f, 165.60f, 16.65f, 1.693f, "" }, // LTbr BarrelsUnit0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, 23.20f, 117.60f, 11.20f, 1.693f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, -92.00f, 48.80f, 7.48f, 1.693f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, 16.80f, 164.00f, 12.80f, 5.882f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, 20.00f, 162.40f, 12.96f, 5.725f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, -32.80f, 117.60f, 10.88f, 6.069f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, 16.80f, -4.00f, 13.04f, 1.693f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, 18.40f, 165.60f, 12.80f, 0.436f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, -20.00f, 128.80f, 6.64f, 1.658f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, -13.60f, 124.00f, 6.72f, 3.578f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, 40.80f, 56.80f, 9.76f, 1.214f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, 10.40f, -4.00f, 13.20f, 1.191f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, -18.40f, 130.40f, 6.64f, 3.770f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, 45.60f, 61.60f, 9.76f, 5.547f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, 40.80f, 90.40f, 9.92f, 5.986f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, -127.20f, 167.20f, 12.81f, 2.217f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, 42.40f, 88.80f, 9.92f, 0.286f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924553, 924110, 0, -50.40f, 144.80f, 12.80f, 5.725f, "" }, // LTbs BarrelsUnit
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -120.00f, 163.20f, 19.20f, 1.676f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -137.60f, 161.60f, 12.80f, 3.456f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 38.40f, 108.80f, 12.80f, 1.257f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 32.00f, 150.40f, 6.40f, 0.349f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 32.00f, 108.80f, 12.79f, 2.304f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -137.60f, 160.00f, 12.80f, 4.451f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 96.00f, 144.00f, 9.60f, 6.033f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -120.00f, 168.00f, 19.20f, 1.676f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 137.60f, 179.20f, 9.60f, 4.240f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 96.00f, 188.80f, 9.60f, 1.070f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -145.60f, 113.60f, 19.19f, 0.048f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -83.20f, 131.20f, 6.40f, 2.653f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -27.20f, -8.00f, 6.40f, 4.643f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -22.40f, 92.80f, 9.60f, 5.457f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -145.60f, 56.00f, 19.20f, 0.345f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -33.60f, -28.80f, 6.40f, 2.845f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -80.00f, 124.80f, 16.00f, 1.083f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -110.40f, 72.00f, 25.60f, 4.343f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -33.60f, -32.00f, 6.40f, 5.411f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -32.00f, -28.80f, 6.40f, 0.471f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -124.80f, 163.20f, 12.81f, 4.800f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -137.60f, 163.20f, 12.81f, 1.449f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 123.20f, 9.60f, 6.40f, 1.693f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -78.40f, 22.40f, 3.67f, 2.503f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -70.40f, 38.40f, 16.93f, 4.718f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -33.60f, 6.40f, 19.20f, 1.676f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -108.80f, 59.20f, 25.59f, 3.207f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -144.00f, 140.80f, 12.80f, 4.817f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 137.60f, 144.00f, 9.60f, 1.629f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 12.80f, 123.20f, 6.40f, 2.932f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -112.00f, 52.80f, 25.57f, 3.207f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -75.20f, 20.80f, 3.21f, 3.811f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -36.80f, -27.20f, 6.40f, 4.294f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -4.80f, 59.20f, 6.40f, 3.927f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -8.00f, 64.00f, 6.40f, 1.082f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 14.40f, 124.80f, 6.40f, 0.349f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -56.00f, 19.20f, 6.40f, 3.770f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 14.40f, 121.60f, 6.40f, 3.962f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -4.80f, 56.00f, 6.40f, 3.403f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -35.20f, -25.60f, 6.40f, 1.571f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -8.00f, 8.00f, 19.20f, 1.676f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 22.40f, 108.80f, 12.79f, 5.457f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 41.60f, 107.20f, 12.80f, 5.457f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 41.60f, 108.80f, 12.80f, 0.000f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 25.60f, 107.20f, 12.80f, 6.274f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 99.20f, 14.40f, 6.40f, 0.035f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 100.80f, 16.00f, 6.40f, 1.078f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 104.00f, 16.00f, 6.40f, 1.821f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 124.80f, 11.20f, 6.40f, 3.630f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 126.40f, 16.00f, 6.40f, 4.428f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -12.80f, 70.40f, 19.20f, 1.773f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -6.40f, 72.00f, 19.20f, 2.403f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 19.20f, 8.00f, 19.20f, 1.676f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -145.60f, 76.80f, 19.20f, 0.057f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -32.00f, 73.60f, 19.20f, 5.152f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -100.80f, 121.60f, 19.20f, 1.676f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -94.40f, 121.60f, 19.20f, 1.676f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 126.40f, 9.60f, 6.40f, 2.478f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -83.20f, 134.40f, 6.40f, 2.723f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -30.40f, -28.80f, 6.40f, 2.374f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -59.20f, 22.40f, 6.40f, 5.498f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -54.40f, 16.00f, 6.40f, 2.793f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, -59.20f, 20.80f, 6.20f, 3.718f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -40.00f, 9.60f, 19.20f, 1.676f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, 56.00f, 160.00f, 20.65f, 2.423f, "" }, // LTcr Crates0
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924552, 924109, 0, 28.80f, 108.80f, 12.79f, 4.276f, "" }, // LTcr Crates1
+    { BLT_OBJ_BREAKABLE, BLT_BARRIER_COUNT, 924551, 924108, 0, -80.00f, 19.20f, 4.13f, 6.142f, "" }, // LTcr Crates0
+};
+
+// Loot destructables among kBltObjects (twins without a shell): the drop table
+// (BattlegroundBLTItemData.h kBltDropTables) a broken one rolls, and its WC3 scale.
+struct BltObjectDrop
+{
+    uint16 object;
+    int16 dropTable;
+    float scale;
+};
+
+inline constexpr BltObjectDrop kBltObjectDrops[] =
+{
+    { 117, 0, 1.150f },
+    { 118, 0, 1.150f },
+    { 119, 0, 1.150f },
+    { 120, 0, 1.150f },
+    { 121, 1, 1.150f },
+    { 122, 2, 0.800f },
+    { 123, 2, 0.800f },
+    { 124, 2, 0.800f },
+    { 125, 2, 0.800f },
+    { 126, 0, 1.150f },
+    { 127, 3, 1.150f },
+    { 128, 2, 0.800f },
+    { 129, 3, 1.150f },
+    { 130, 2, 0.800f },
+    { 131, 1, 1.150f },
+    { 132, 2, 0.800f },
+    { 133, 2, 0.800f },
+    { 134, 2, 0.800f },
+    { 135, 2, 0.800f },
+    { 136, 4, 1.259f },
+    { 137, 5, 1.391f },
+    { 138, 5, 1.261f },
+    { 139, 4, 1.498f },
+    { 140, 5, 1.021f },
+    { 141, 5, 1.463f },
+    { 142, 5, 1.248f },
+    { 143, 5, 1.206f },
+    { 144, 5, 1.040f },
+    { 145, 6, 1.451f },
+    { 146, 6, 1.367f },
+    { 147, 6, 1.314f },
+    { 148, 5, 1.332f },
+    { 149, 7, 1.110f },
+    { 150, 4, 1.102f },
+    { 151, 5, 1.440f },
+    { 152, 5, 1.220f },
+    { 153, 5, 1.219f },
+    { 154, 7, 1.227f },
+    { 155, 5, 1.198f },
+    { 156, 8, 1.217f },
+    { 157, 7, 1.467f },
+    { 158, 5, 1.129f },
+    { 159, 4, 1.330f },
+    { 160, 5, 1.349f },
+    { 161, 7, 1.176f },
+    { 162, 7, 1.044f },
+    { 163, 7, 1.044f },
+    { 164, 9, 1.469f },
+    { 165, 7, 1.176f },
+    { 166, 5, 1.123f },
+    { 167, 10, 1.301f },
+    { 168, 11, 1.250f },
+    { 169, 13, 1.000f },
+    { 170, 14, 1.151f },
+    { 171, 15, 1.200f },
+    { 172, 15, 1.200f },
+    { 173, 13, 1.000f },
+    { 174, 14, 1.151f },
+    { 175, 15, 1.190f },
+    { 176, 15, 1.200f },
+    { 177, 13, 1.000f },
+    { 178, 16, 1.151f },
+    { 179, 16, 1.151f },
+    { 180, 16, 1.151f },
+    { 181, 14, 1.151f },
+    { 182, 16, 1.151f },
+    { 183, 16, 1.151f },
+    { 184, 16, 1.151f },
+    { 185, 17, 1.151f },
+    { 186, 17, 1.151f },
+    { 187, 15, 1.200f },
+    { 188, 14, 1.151f },
+    { 189, 16, 1.151f },
+    { 190, 18, 1.025f },
+    { 191, 19, 1.125f },
+    { 192, 18, 0.925f },
+    { 193, 11, 1.148f },
+    { 194, 11, 1.157f },
+    { 195, 19, 1.025f },
+    { 196, 20, 1.304f },
+    { 197, 21, 1.499f },
+    { 198, 22, 1.025f },
+    { 199, 23, 1.265f },
+    { 200, 24, 1.025f },
+    { 201, 18, 1.025f },
+    { 202, 22, 0.800f },
+    { 203, 24, 1.025f },
+    { 204, 22, 0.975f },
+    { 205, 18, 0.925f },
+    { 206, 24, 1.025f },
+    { 207, 18, 1.275f },
+    { 208, 25, 1.000f },
+    { 209, 25, 1.125f },
+    { 210, 26, 1.304f },
+    { 211, 27, 1.125f },
+    { 212, 25, 1.100f },
+    { 213, 24, 1.025f },
+    { 214, 20, 1.282f },
+    { 215, 20, 1.287f },
+    { 216, 22, 0.975f },
+    { 217, 28, 1.100f },
+    { 218, 20, 1.298f },
+    { 219, 11, 1.210f },
+    { 220, 11, 1.194f },
+    { 221, 19, 0.900f },
+    { 222, 28, 1.100f },
+    { 223, 11, 1.310f },
+    { 224, 19, 1.100f },
+    { 225, 19, 0.950f },
+    { 226, 27, 1.129f },
+    { 227, 19, 1.100f },
+    { 228, 26, 1.287f },
+    { 229, 29, 1.350f },
+    { 230, 27, 1.244f },
+    { 231, 21, 1.372f },
+    { 232, 23, 1.107f },
+    { 233, 21, 1.356f },
+    { 234, 27, 1.268f },
+    { 235, 30, 1.281f },
+    { 236, 29, 1.350f },
+    { 237, 30, 1.000f },
+    { 238, 30, 1.399f },
+    { 239, 31, 1.350f },
+    { 240, 32, 1.022f },
+    { 241, 23, 1.359f },
+    { 242, 21, 1.500f },
+    { 243, 31, 1.350f },
+    { 244, 23, 1.094f },
+    { 245, 33, 1.350f },
+    { 246, 31, 1.350f },
+    { 247, 23, 1.486f },
+    { 248, 26, 1.067f },
+    { 249, 27, 1.318f },
+    { 250, 27, 1.233f },
+    { 251, 29, 1.136f },
+    { 252, 32, 1.090f },
+    { 253, 31, 1.350f },
+    { 254, 31, 1.350f },
+    { 255, 31, 1.350f },
+    { 256, 6, 1.350f },
+    { 257, 30, 1.000f },
+    { 258, 23, 1.159f },
+    { 259, 31, 1.350f },
+    { 260, 32, 1.090f },
+    { 261, 23, 1.085f },
+    { 262, 32, 1.061f },
+    { 263, 32, 1.090f },
+    { 264, 23, 1.107f },
+    { 265, 32, 1.192f },
+    { 266, 23, 1.181f },
+    { 267, 32, 1.000f },
+    { 268, 23, 1.009f },
+    { 269, 31, 1.350f },
+    { 270, 21, 1.500f },
+    { 271, 21, 1.500f },
+    { 272, 21, 1.500f },
+    { 273, 21, 1.500f },
+    { 274, 29, 1.064f },
+    { 275, 29, 1.020f },
+    { 276, 29, 1.020f },
+    { 277, 29, 1.168f },
+    { 278, 29, 1.127f },
+    { 279, 34, 1.350f },
+    { 280, 34, 1.350f },
+    { 281, 31, 1.350f },
+    { 282, 31, 1.350f },
+    { 283, 34, 1.350f },
+    { 284, 33, 1.350f },
+    { 285, 33, 1.350f },
+    { 286, 29, 1.063f },
+    { 287, 32, 1.049f },
+    { 288, 23, 1.064f },
+    { 289, 32, 1.168f },
+    { 290, 32, 1.092f },
+    { 291, 32, 1.000f },
+    { 292, 31, 1.350f },
+    { 293, 35, 1.179f },
+    { 294, 21, 1.198f },
+    { 295, 32, 1.187f },
 };
 
 #endif

@@ -71,7 +71,10 @@ namespace
     // The breakable gates' twins (npc_rts_building): their WC3 hit points.
     struct TwinStats { uint32 entry; float hp; };
     TwinStats constexpr kTwins[] = { { 924100, 1000.0f }, { 924101, 500.0f }, { 924102, 500.0f }, { 924103, 4000.0f },
-        { 924104, 4000.0f }, { 924105, 2000.0f }, { 924106, 500.0f } };
+        { 924104, 4000.0f }, { 924105, 2000.0f }, { 924106, 500.0f },
+        // loot destructables (gen_blt_data.py LOOT_HP): bookshelves, then crates and barrels
+        { 924107, 200.0f }, { 924108, 10.0f }, { 924109, 10.0f }, { 924110, 10.0f }, { 924111, 10.0f },
+        { 924112, 10.0f }, { 924113, 10.0f } };
 
     enum GroundKind : uint8
     {
@@ -269,6 +272,9 @@ void BltHeroLayer::Reset()
     _pendingHeals.clear();
     _goldCarry = 0;
     _itemTimer = 0;
+    _revealTimer = 0;
+    _wells.clear();
+    _waygateOpen = false;
     _wc3Checkpoint = 0;
     _outdoors = false;
 }
@@ -649,6 +655,9 @@ void BltHeroLayer::OnUnitDeath(Unit* killer, Unit* victim)
     Creature* creature = victim->ToCreature();
     if (!creature || !killer)
         return;
+    // Breakables (gates, rocks, crates) are WC3 destructables: no XP, bounty or runes.
+    if (!CreatureStatsFor(creature->GetEntry()))
+        return;
     // Only foes of the party pay XP.
     bool foe = false;
     for (auto const& [guid, hero] : _heroes)
@@ -822,7 +831,7 @@ bool BltHeroLayer::CalculateMeleeDamage(Unit* attacker, Unit* victim, CalcDamage
         damage = cs->dmgPlus + RollDice(cs->dice, cs->sides);
         // The enemies' Damage Multiplier, by the number of heroes in play: the
         // hero factor against heroes, the unit factor against the rest.
-        if (!DemolishExempt(attacker->GetEntry()) && roll_chance_f(kDemolishChance))
+        if (!DemolishExempt(attacker->GetEntry()) && !IsItemSummon(attacker) && roll_chance_f(kDemolishChance))
         {
             uint32 const lv = uint32(std::clamp<int32>(10 - int32(HeroCount()), 1, 9) - 1);
             damage *= Find(victim->GetGUID()) ? kDemolishHeroes[lv] : kDemolishUnits[lv];
@@ -839,6 +848,8 @@ bool BltHeroLayer::CalculateMeleeDamage(Unit* attacker, Unit* victim, CalcDamage
                     if (carrier->IsAlive() && carrier->IsWithinDist(attacker, AURA_RANGE) && !carrier->IsHostileTo(attacker))
                         courage = std::max(courage, Row(BLT_AB_A03G, other.learned[slot]).tip[0]);
     damage *= 1.0f + courage / 100.0f;
+    // The Palantír's command aura (+20% damage to the allies near its bearer).
+    damage *= 1.0f + ItemAura(attacker, &ItemBonus::commandAura, &ItemBonus::commandArea);
     if (attacker->HasAura(BLT_SPELL_A007_BUFF))
         damage *= 2.0f;
     // Swordsman's Fury weakens the enemies around it.
@@ -917,8 +928,11 @@ bool BltHeroLayer::CalculateMeleeDamage(Unit* attacker, Unit* victim, CalcDamage
                 }
         }
 
-    if (ah && dealt && ah->items.lifeSteal > 0.0f)
-        _pendingHeals.push_back({ attacker->GetGUID(), dealt * ah->items.lifeSteal, 34914 /*Vampiric Touch, for the log*/, 0 });
+    // Item life steal, or the Palantír's vampiric aura on an ally (the better one).
+    float const lifeSteal = std::max(ah ? ah->items.lifeSteal : 0.0f,
+        ItemAura(attacker, &ItemBonus::vampiricAura, &ItemBonus::vampiricArea));
+    if (dealt && lifeSteal > 0.0f)
+        _pendingHeals.push_back({ attacker->GetGUID(), dealt * lifeSteal, 34914 /*Vampiric Touch, for the log*/, 0 });
 
     info->Damages[0].Damage = dealt;
     info->HitOutCome = crit ? MELEE_HIT_CRIT : MELEE_HIT_NORMAL;
@@ -942,6 +956,14 @@ void BltHeroLayer::DealAbilityDamage(Unit* caster, Unit* victim, float amount, u
     if (attack)
         damage *= ArmorFactor(armor);
     damage *= DamageTakenFactor(victim);
+    // A hostile spell meets the hero's spell shield, immunity or reduction items.
+    if (!attack && caster->IsHostileTo(victim) && ItemSpellDefense(victim, damage))
+    {
+        SpellNonMeleeDamage log(caster, victim, spellId, SPELL_SCHOOL_MASK_NORMAL);
+        log.resist = uint32(std::max(1.0f, amount));
+        caster->SendSpellNonMeleeDamageLog(&log);
+        return;
+    }
     uint32 dealt = uint32(std::max(0.0f, std::round(damage)));
     if (!dealt)
         return;

@@ -656,6 +656,7 @@ constexpr BltCreatureStats kBltCreatureStats[] =
     { 924060, 0, 1000.0f, 0.0f, 0.0f, 2.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_MAGIC, 350.0f, 10.0f, 16.0f, 1.4f, 90.0f, true, 270.0f, 3.0f, 3.0f, 95368 }, // u001 Skeletal Spirit
     { 924061, 1, 270.0f, 0.5f, 0.0f, 0.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 0.0f, 3.0f, 2.0f, 1.2f, 90.0f, false, 270.0f, 20.0f, 10.0f, 0 }, // uC09 Goblin
     { 924062, 1, 320.0f, 0.5f, 0.0f, 1.0f, BLT_ARMOR_MEDIUM, BLT_ATTACK_NORMAL, 15.0f, 5.0f, 3.0f, 1.2f, 90.0f, false, 270.0f, 3.0f, 14.0f, 0 }, // uC11 Orc Slasher
+    { 924063, 15, 50000.0f, 500.0f, 600.0f, 1000.0f, BLT_ARMOR_LARGE, BLT_ATTACK_HERO, 4990.0f, 10.0f, 21.0f, 0.5f, 600.0f, true, 320.0f, 40.0f, 4.0f, 95366 }, // n007 Wrath of Noldor
 };
 
 #endif

@@ -33,6 +33,13 @@ enum BltItemEffectKind : uint8
     BLT_IE_REINCARNATION,
     BLT_IE_RETRAIN,
     BLT_IE_SPELL_REDUCTION,
+    BLT_IE_REVEAL,
+    BLT_IE_VAMPIRIC_AURA,
+    BLT_IE_COMMAND_AURA,
+    BLT_IE_SUMMON,
+    BLT_IE_SPELL_IMMUNITY,
+    BLT_IE_DISPEL,
+    BLT_IE_SPELL_SHIELD,
     BLT_IE_UNSUPPORTED,
 };
 
@@ -88,11 +95,11 @@ inline constexpr BltItem kBltItems[kBltItemCount] =
     { "I00E", "Lesser Lore", 100, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_PAWNABLE, 1, 925013, 1, { { BLT_IE_TOME, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "I00F", "Lesser Might", 100, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_PAWNABLE, 1, 925014, 1, { { BLT_IE_TOME, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f } } },
     { "I00G", "Lesser Dexterity", 100, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_PAWNABLE, 1, 925015, 1, { { BLT_IE_TOME, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
-    { "I00H", "Ring of Fortitude", 14000, 3, BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 8, 925016, 3, { { BLT_IE_LIFE_STEAL, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_UNSUPPORTED, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_MOVE_SPEED, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
+    { "I00H", "Ring of Fortitude", 14000, 3, BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 8, 925016, 3, { { BLT_IE_LIFE_STEAL, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_SPELL_SHIELD, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f }, { BLT_IE_MOVE_SPEED, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "I00I", "Extra Life", 2200, 1, BLT_ITEM_PERISHABLE | BLT_ITEM_SELLABLE, 4, 925017, 1, { { BLT_IE_REINCARNATION, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "I00J", "Shire Pipeweed", 25, 1, BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 3, 925018, 1, { { BLT_IE_MANA, 100.0f, 10.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "I00K", "Bread", 25, 1, BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 3, 925019, 1, { { BLT_IE_HEAL, 250.0f, 15.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
-    { "I00N", "Orb of Ulmo", 2500, 0, BLT_ITEM_USABLE | BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 2, 925020, 4, { { BLT_IE_UNSUPPORTED, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_SPELL_REDUCTION, 0.67f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_MOVE_SPEED, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_ORB, 34.0f, 70.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
+    { "I00N", "Orb of Ulmo", 2500, 0, BLT_ITEM_USABLE | BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 2, 925020, 4, { { BLT_IE_DISPEL, 500.0f, 0.0f, 0.0f, 500.0f, 0.0f, 5.0f }, { BLT_IE_SPELL_REDUCTION, 0.67f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_MOVE_SPEED, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_ORB, 34.0f, 70.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "I00O", "Über Gold", 1337, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_PAWNABLE, 0, 925021, 1, { { BLT_IE_GOLD, 1337.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "I00Q", "Ring of Healing", 500, 5, BLT_ITEM_USABLE | BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 0, 925022, 1, { { BLT_IE_HEAL, 250.0f, 15.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "I00R", "Ring of Mana", 500, 5, BLT_ITEM_USABLE | BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 0, 925023, 1, { { BLT_IE_MANA, 100.0f, 10.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
@@ -106,7 +113,7 @@ inline constexpr BltItem kBltItems[kBltItemCount] =
     { "I011", "Aptitude", 250, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_PAWNABLE, 1, 925031, 1, { { BLT_IE_TOME, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f } } },
     { "I012", "Gold", 1000, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_PAWNABLE, 0, 925032, 1, { { BLT_IE_GOLD, 1000.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "I013", "Axe of Fury", 2500, 0, BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 2, 925033, 2, { { BLT_IE_ATTACK_SPEED, 10.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_MOVE_SPEED, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
-    { "I014", "Spear of Eregion", 3000, 0, BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 6, 925034, 3, { { BLT_IE_UNSUPPORTED, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_EVASION, 0.2f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_STATS, 15.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
+    { "I014", "Spear of Eregion", 3000, 0, BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 6, 925034, 3, { { BLT_IE_SPELL_SHIELD, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 8.0f }, { BLT_IE_EVASION, 0.2f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_STATS, 15.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "I015", "Mastery", 2000, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_PAWNABLE, 5, 925035, 1, { { BLT_IE_TOME, 10.0f, 10.0f, 10.0f, 0.0f, 0.0f, 0.0f } } },
     { "I016", "Greater Lore", 1800, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_PAWNABLE, 2, 925036, 1, { { BLT_IE_TOME, 0.0f, 20.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "I017", "Greater Might", 1800, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_PAWNABLE, 2, 925037, 1, { { BLT_IE_TOME, 0.0f, 0.0f, 20.0f, 0.0f, 0.0f, 0.0f } } },
@@ -114,7 +121,7 @@ inline constexpr BltItem kBltItems[kBltItemCount] =
     { "I019", "Relearn Abilities (Pick)", 200, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 3, 925039, 0, { {} } },
     { "I01A", "Relearn Abilities (Repick)", 200, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 3, 925040, 0, { {} } },
     { "I01B", "Gold", 150, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_PAWNABLE, 0, 925041, 1, { { BLT_IE_GOLD, 350.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
-    { "I01C", "Palantír", 16000, 0, BLT_ITEM_USABLE | BLT_ITEM_SELLABLE, 10, 925042, 4, { { BLT_IE_UNSUPPORTED, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_UNSUPPORTED, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_UNSUPPORTED, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_MOVE_SPEED, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
+    { "I01C", "Palantír", 16000, 0, BLT_ITEM_USABLE | BLT_ITEM_SELLABLE, 10, 925042, 4, { { BLT_IE_REVEAL, 0.0f, 0.0f, 0.0f, 2048.0f, 20.0f, 10.0f }, { BLT_IE_VAMPIRIC_AURA, 0.5f, 0.0f, 0.0f, 900.0f, 0.0f, 0.0f }, { BLT_IE_COMMAND_AURA, 0.2f, 1.0f, 1.0f, 900.0f, 0.0f, 0.0f }, { BLT_IE_MOVE_SPEED, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "I01D", "Blade of Utumno", 6000, 0, 0, 7, 925043, 2, { { BLT_IE_CRIT, 5.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_DAMAGE, 75.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "I01E", "Ring of Nienna", 2000, 10, BLT_ITEM_USABLE | BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 0, 925044, 2, { { BLT_IE_HEAL, 99999.0f, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_REGEN, 500.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "I01F", "Ring of Energy", 750, 8, BLT_ITEM_USABLE | BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 0, 925045, 1, { { BLT_IE_MANA, 225.0f, 15.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
@@ -136,12 +143,12 @@ inline constexpr BltItem kBltItems[kBltItemCount] =
     { "IC22", "Greater Lore", 2000, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_PAWNABLE, 3, 925061, 1, { { BLT_IE_TOME, 0.0f, 20.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "IC23", "Greater Might", 2000, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_PAWNABLE, 3, 925062, 1, { { BLT_IE_TOME, 0.0f, 0.0f, 20.0f, 0.0f, 0.0f, 0.0f } } },
     { "IC25", "Sting", 4000, 0, BLT_ITEM_HOBBIT, 7, 925063, 2, { { BLT_IE_ORB, 25.0f, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_CRIT, 5.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
-    { "IC27", "Narya, Ring of Fire", 1800, 0, 0, 3, 925064, 3, { { BLT_IE_EVASION, 0.2f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_UNSUPPORTED, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_ARMOR, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
+    { "IC27", "Narya, Ring of Fire", 1800, 0, 0, 3, 925064, 3, { { BLT_IE_EVASION, 0.2f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_SPELL_SHIELD, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 8.0f }, { BLT_IE_ARMOR, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "IC28", "Dagger of Westernesse", 2000, 0, BLT_ITEM_SELLABLE | BLT_ITEM_HOBBIT, 7, 925065, 2, { { BLT_IE_CRIT, 5.0f, 3.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_ATTACK_SPEED, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "IC44", "Mithril Chainmail", 2500, 0, BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE, 3, 925066, 2, { { BLT_IE_EVASION, 0.2f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_ARMOR, 15.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "IC48", "Iron Shield", 300, 0, BLT_ITEM_SELLABLE | BLT_ITEM_PAWNABLE | BLT_ITEM_SHIELD, 2, 925067, 1, { { BLT_IE_ARMOR, 8.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
-    { "IC50", "Ring of Awakening", 16000, 0, BLT_ITEM_USABLE | BLT_ITEM_SELLABLE, 10, 925068, 3, { { BLT_IE_UNSUPPORTED, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_MOVE_SPEED, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_UNSUPPORTED, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
-    { "IC51", "Kementári's Blessing", 19000, 0, BLT_ITEM_SELLABLE, 10, 925069, 4, { { BLT_IE_REGEN_AURA, 0.02f, 0.0f, 0.0f, 900.0f, 0.0f, 0.0f }, { BLT_IE_UNSUPPORTED, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_LIFE_STEAL, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_MOVE_SPEED, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
+    { "IC50", "Ring of Awakening", 16000, 0, BLT_ITEM_USABLE | BLT_ITEM_SELLABLE, 10, 925068, 3, { { BLT_IE_SUMMON, 1.0f, 924063.0f, 0.0f, 200.0f, 50.0f, 20.0f }, { BLT_IE_MOVE_SPEED, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_SPELL_IMMUNITY, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
+    { "IC51", "Kementári's Blessing", 19000, 0, BLT_ITEM_SELLABLE, 10, 925069, 4, { { BLT_IE_REGEN_AURA, 0.02f, 0.0f, 0.0f, 900.0f, 0.0f, 0.0f }, { BLT_IE_SPELL_SHIELD, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f }, { BLT_IE_LIFE_STEAL, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_MOVE_SPEED, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "IC52", "Vial of Eärendil", 12000, 0, BLT_ITEM_USABLE | BLT_ITEM_SELLABLE, 10, 925070, 3, { { BLT_IE_INVULNERABLE, 0.0f, 0.0f, 0.0f, 0.0f, 15.0f, 35.0f }, { BLT_IE_EVASION, 0.2f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, { BLT_IE_ARMOR, 15.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
     { "gold", "Gold", 150, 1, BLT_ITEM_POWERUP | BLT_ITEM_USABLE | BLT_ITEM_PERISHABLE | BLT_ITEM_PAWNABLE, 0, 925071, 1, { { BLT_IE_GOLD, 150.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } } },
 };
@@ -478,6 +485,27 @@ inline constexpr BltPlacedItem kBltPlacedItems[] =
     { 71, 93.02f, 148.83f, 9.60f }, // gold
     { 71, 82.20f, 154.43f, 11.81f }, // gold
     { 71, 134.86f, 146.07f, 9.60f }, // gold
+};
+
+// Wells of Restoration (WoW position, the WC3 ground z, health and mana a second as fractions, area in
+// WC3 units, WC3 variable).
+inline constexpr uint32 BLT_GO_WELL = 925120;
+
+struct BltWell
+{
+    float x, y, z;
+    float health, mana, area;
+    char const* var;
+};
+
+inline constexpr BltWell kBltWells[] =
+{
+    { 115.20f, 184.00f, 6.87f, 0.02f, 0.01f, 500.0f, "jq" },
+    { 20.80f, 72.00f, 6.40f, 0.03f, 0.03f, 500.0f, "JC" },
+    { -16.00f, 116.80f, 6.40f, 0.03f, 0.03f, 500.0f, "Jb" },
+    { -51.20f, -147.20f, 8.83f, 0.03f, 0.03f, 500.0f, "" },
+    { 110.40f, -208.00f, 18.25f, 0.03f, 0.03f, 500.0f, "" },
+    { -96.00f, 62.40f, 6.30f, 0.03f, 0.03f, 500.0f, "" },
 };
 
 // Kill gold (w3u): the killer gets base + dice x sides (bounty), every hero the point value / heroes

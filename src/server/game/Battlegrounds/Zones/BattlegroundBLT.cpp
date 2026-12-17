@@ -188,6 +188,8 @@ BattlegroundBLT::BattlegroundBLT() : _humanTeam(ALLIANCE)
     _checkpoint = 0;
     _checkpointsReached = 0;
     _sidePaths = 0;
+    _deathMeter = 0;
+    _boardTimer = 0;
     _siegeStage = 0;
     _outsideAnnounced = false;
     _arashgulRisen = false;
@@ -224,6 +226,10 @@ void BattlegroundBLT::AddPlayer(Player* player)
 
 void BattlegroundBLT::RemovePlayer(Player* /*player*/, ObjectGuid guid, uint32 /*team*/)
 {
+    // WC3: a leaving player takes one death's worth off the meter (ca drops too).
+    if (GetStatus() == STATUS_IN_PROGRESS && !_eliminated.count(guid))
+        _deathMeter = _deathMeter > BG_BLT_DEATH_METER ? _deathMeter - BG_BLT_DEATH_METER : 0;
+    _eliminated.erase(guid);
     _dead.erase(guid);
     Heroes()->OnPlayerRemoved(guid);
     UpdateScoreWorldStates();
@@ -254,6 +260,10 @@ void BattlegroundBLT::Reset()
     _sidePaths = 0;
     _checkpointsSeen.clear();
     _dead.clear();
+    _deathMeter = 0;
+    _triesUsed.clear();
+    _eliminated.clear();
+    _boardTimer = 0;
     _siegeQueue.clear();
     _siegeStage = 0;
     _outsideAnnounced = false;
@@ -316,6 +326,19 @@ void BattlegroundBLT::SpawnObjects()
 
         float const half = obj.o * 0.5f;
         uint32 const goEntry = obj.kind == BLT_OBJ_BREAKABLE ? obj.shellEntry : obj.goEntry;
+        // Loot destructables (crates, barrels, bookshelves) are a twin alone: nothing to collide with.
+        if (obj.kind == BLT_OBJ_BREAKABLE && !obj.shellEntry)
+        {
+            if (Creature* twin = AddCreature(obj.creatureEntry, i, obj.x, obj.y, obj.z, obj.o, TEAM_NEUTRAL, RESPAWN_ONE_DAY))
+            {
+                state.twin = twin->GetGUID();
+                if (BltObjectDrop const* loot = LootOf(i))
+                    twin->SetObjectScale(loot->scale);
+            }
+            else
+                TC_LOG_ERROR("bg.battleground", "BattlegroundBLT: failed to spawn loot destructable {} (creature {}).", i, obj.creatureEntry);
+            continue;
+        }
         // Respawn time 0: AddObject with a respawn time leaves the object despawned
         // (invisible, no collision) until SpawnBGObject, which this BG never calls.
         if (!AddObject(i, goEntry, obj.x, obj.y, obj.z, obj.o, 0.0f, 0.0f, std::sin(half), std::cos(half), RESPAWN_IMMEDIATELY))
@@ -1097,9 +1120,25 @@ void BattlegroundBLT::CheckBreakables()
         Creature* twin = map->GetCreature(state.twin);
         if (twin && twin->IsAlive())
             continue;
+        // A crate, barrel or bookshelf: its drop table (WC3's destructable death trigger).
+        if (obj.barrier >= BLT_BARRIER_COUNT)
+        {
+            _objects[i].removed = true;
+            if (BltObjectDrop const* loot = LootOf(i))
+                Heroes()->DropTable(loot->dropTable, obj.x, obj.y, twin ? twin->GetPositionZ() : obj.z);
+            continue;
+        }
         // One of a pair breaking smashes the other (XG, XU): the whole barrier opens.
         OpenBarrier(obj.barrier);
     }
+}
+
+BltObjectDrop const* BattlegroundBLT::LootOf(uint32 objectIndex)
+{
+    for (BltObjectDrop const& loot : kBltObjectDrops)
+        if (loot.object == objectIndex)
+            return &loot;
+    return nullptr;
 }
 
 void BattlegroundBLT::CheckRects()
@@ -1294,6 +1333,14 @@ void BattlegroundBLT::RevivePlayer(Player* player)
     player->NearTeleportTo(pos.GetPositionX() + frand(-3.0f, 3.0f), pos.GetPositionY() + frand(-3.0f, 3.0f), pos.GetPositionZ(), pos.GetOrientation());
     RestoreHealthAndMana(player);
     _dead.erase(player->GetGUID());
+    // After the siege a revived hero is invulnerable 30 s, 60 s in the east half (Bd).
+    if (_phase != Phase::Siege)
+    {
+        BltRect const& bd = kBltRects[BLT_RECT_Bd];
+        bool const east = pos.GetPositionX() >= bd.minX && pos.GetPositionX() <= bd.maxX &&
+            pos.GetPositionY() >= bd.minY && pos.GetPositionY() <= bd.maxY;
+        Heroes()->OnRunRevive(player, east ? 60.0f : 30.0f);
+    }
 }
 
 void BattlegroundBLT::CheckRevives(uint32 diff)
@@ -1308,6 +1355,8 @@ void BattlegroundBLT::CheckRevives(uint32 diff)
             _dead.erase(guid);
             continue;
         }
+        if (_eliminated.count(guid))
+            continue;
         DeathRecord& record = _dead[guid];
         record.elapsed += diff;
         if (record.elapsed >= BG_BLT_REVIVE_DELAY)
@@ -1320,10 +1369,99 @@ void BattlegroundBLT::CheckRunState()
     if (GetStatus() != STATUS_IN_PROGRESS)
         return;
 
-    if (!CountAliveHumans())
+    // Losses come from the death meter and Frodo (OnHeroDeath); the run only ends
+    // here when nobody is left in it to play.
+    if (!ActiveHeroes())
     {
         SendTextToAll("The Fellowship has fallen, all hope is lost!");
         EndBattleground(HORDE);
+    }
+}
+
+uint32 BattlegroundBLT::ActiveHeroes() const
+{
+    uint32 count = 0;
+    for (ObjectGuid guid : GetHumanRoster())
+        if (!_eliminated.count(guid))
+            ++count;
+    return count;
+}
+
+void BattlegroundBLT::OnHeroDeath(Player* victim)
+{
+    ObjectGuid const guid = victim->GetGUID();
+    // The Ringbearer's death (an Extra Life, Mithril Vest or charged Orb of Mandos
+    // would have saved him: those never reach here).
+    if (Heroes()->IsRingbearer(guid))
+    {
+        SendTextToAll("The Ringbearer has been slain, all hope is lost!");
+        EndBattleground(HORDE);
+        return;
+    }
+
+    // Team death meter (WC3 gm/t2): each death adds B8 to timer B7; the run is
+    // lost when remaining / B8 + 1 > ca, with a warning at 2 * remaining / B8 + 1 > ca.
+    uint32 const active = ActiveHeroes();
+    _deathMeter += BG_BLT_DEATH_METER;
+    float const outstanding = float(_deathMeter) / float(BG_BLT_DEATH_METER);
+    if (outstanding + 1.0f > float(active))
+    {
+        SendTextToAll("The Fellowship has fallen, all hope is lost!");
+        EndBattleground(HORDE);
+        return;
+    }
+    if (2.0f * outstanding + 1.0f > float(active))
+        SendTextToAll("|cffff0000Warning:|r Team dying quickly! If deaths continue soon, the game is lost!");
+
+    // Extra tries (WC3 aW/aw): a party of one has none.
+    auto const tries = _triesUsed.try_emplace(guid, uint8(active <= 1 ? BG_BLT_RETRIES : 0)).first;
+    if (tries->second >= BG_BLT_RETRIES)
+    {
+        _eliminated.insert(guid);
+        _dead.erase(guid);
+        ChatHandler(victim->GetSession()).SendSysMessage("You have been killed by the forces of darkness! You have used your extra tries... better luck next time! You can stay and watch if you wish.");
+        Heroes()->Eliminate(victim);
+        return;
+    }
+    ++tries->second;
+    ChatHandler(victim->GetSession()).PSendSysMessage("Extra tries left: %u.", uint32(BG_BLT_RETRIES - tries->second));
+}
+
+void BattlegroundBLT::SendBoard()
+{
+    // The WC3 multiboard "Points from Kills, XP, Gold" and leaderboard: one BOARD
+    // line (checkpoints, side paths, death rate, the boss bar), then a BROW line
+    // per player (each line stays under the addon message limit).
+    uint32 const active = std::max<uint32>(1, ActiveHeroes());
+    uint32 const deathRate = std::min<uint32>(100, uint32(100.0f * float(_deathMeter) / float(BG_BLT_DEATH_METER) / float(active)));
+    std::string boss;
+    uint32 bossPct = 0;
+    auto bar = [&](uint8 var, char const* name)
+    {
+        if (Creature* unit = GetNamed(var))
+            if (unit->IsAlive() && unit->GetMaxHealth())
+            {
+                boss = name;
+                bossPct = uint32(std::ceil(100.0f * float(unit->GetHealth()) / float(unit->GetMaxHealth())));
+            }
+    };
+    if (_phase == Phase::Balrog)
+        bar(BLT_VAR_Jg, "Balrog of Ud\xC3\xBB" "n");
+    else if (_phase == Phase::Ugluk || _uglukPhase)
+        bar(BLT_VAR_JJ, "Urzul of Dol Guldur");
+    Heroes()->SendToAll(Trinity::StringFormat("BOARD:{}:{}:{}:{}:{}:{}:{}", _checkpointsReached, kCheckpointCount,
+        _sidePaths, 10, deathRate, bossPct, boss));
+    GuidVector const roster = GetHumanRoster();
+    for (size_t i = 0; i < roster.size(); ++i)
+    {
+        Player* player = ObjectAccessor::FindPlayer(roster[i]);
+        if (!player)
+            continue;
+        auto const tries = _triesUsed.find(roster[i]);
+        uint32 used = tries != _triesUsed.end() ? tries->second : (roster.size() <= 1 ? uint32(BG_BLT_RETRIES) : 0u);
+        int32 const left = _eliminated.count(roster[i]) ? -1 : int32(BG_BLT_RETRIES) - int32(used);
+        Heroes()->SendToAll(Trinity::StringFormat("BROW:{}:{}:{}:{}:{}", i + 1, roster.size(), player->GetName(), left,
+            Heroes()->BoardRow(roster[i])));
     }
 }
 
@@ -1342,6 +1480,14 @@ void BattlegroundBLT::PostUpdateImpl(uint32 diff)
         HandleEvent(eventId);
         if (GetStatus() != STATUS_IN_PROGRESS)
             return;
+    }
+
+    _deathMeter = _deathMeter > diff ? _deathMeter - diff : 0;
+    _boardTimer += diff;
+    if (_boardTimer >= BG_BLT_BOARD_REFRESH)
+    {
+        _boardTimer = 0;
+        SendBoard();
     }
 
     _huntTimer += diff;
@@ -1375,6 +1521,9 @@ void BattlegroundBLT::HandleKillPlayer(Player* victim, Player* killer)
     Heroes()->OnPlayerDied(victim);
     Battleground::HandleKillPlayer(victim, killer);
     UpdateScoreWorldStates();
+    OnHeroDeath(victim);
+    if (GetStatus() != STATUS_IN_PROGRESS)
+        return;
     CheckRunState();
 }
 

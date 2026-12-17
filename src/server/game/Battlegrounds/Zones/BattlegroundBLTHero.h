@@ -91,6 +91,11 @@ public:
         float orbDamage = 0.0f, orbChance = 0.0f;
         float immolation = 0.0f, immolationArea = 0.0f;
         float regenAura = 0.0f, regenAuraArea = 0.0f;   // fraction of max health a second
+        float vampiricAura = 0.0f, vampiricArea = 0.0f;  // Palantír: allies' attacks steal life
+        float commandAura = 0.0f, commandArea = 0.0f;    // Palantír: allies' attacks +fraction
+        float spellReduction = 0.0f;        // Orb of Ulmo: fraction of hostile spell damage taken away
+        float spellShieldCooldown = 0.0f;   // seconds: a spell shield blocks one hostile spell this often
+        bool spellImmune = false;           // Ring of Awakening
     };
 
     struct Hero
@@ -115,6 +120,10 @@ public:
         ItemBonus items;                    // from the inventory, rebuilt when it changes
         uint32 hasteUntil = 0;              // a Speed rune
         float haste = 0.0f;
+        uint32 spellShieldReady = 0;        // GameTimeMS the spell shield is up again
+        uint32 revealUntil = 0;             // Palantír: enemies near are marked until then
+        float revealYards = 0.0f;
+        std::vector<ObjectGuid> summons;    // Ring of Awakening's constructs
 
         BltHeroInfo const& Info() const { return kBltHeroes[index]; }
         uint8 SpentPoints() const;
@@ -168,6 +177,14 @@ public:
     void SettleStartGold();                                         // the party is final: its start gold
     void BossGold(uint32 amount, Position const& where, bool outdoors);
 
+    // the run's death rules and scoreboard (BattlegroundBLT)
+    bool IsRingbearer(ObjectGuid guid);                             // Frodo (HC05): his death loses the run
+    void Eliminate(Player* player);                                 // out of tries: gold and XP to the others
+    void OnRunRevive(Player* player, float invulnerable);           // after the siege: invulnerable + an I01T
+    std::string BoardRow(ObjectGuid guid);                          // "hero,level,kills,gold earned"
+    void SendToAll(std::string const& line);                        // SendLine to everyone in the run
+    void DropTable(int16 table, float x, float y, float z);         // a broken crate's loot (kBltDropTables)
+
 private:
     struct ItemSlot
     {
@@ -183,6 +200,8 @@ private:
         ObjectGuid shop;                    // the shop last opened
         bool started = false;               // start gold and the first starting items given
         uint32 startGold = 0;               // what of it was start gold (settled when the doors open)
+        uint32 earned = 0;                  // all gold ever gained (the board)
+        uint32 kills = 0;                   // final blows (the board)
     };
 
     struct GroundItem
@@ -223,6 +242,13 @@ private:
     bool ItemReincarnation(Unit* victim, Hero& hero, uint32& damage);
     void OnItemKill(Unit* killer, Creature* victim);
     void UpdateItems(uint32 diff);
+    void UpdateSummons(Hero& hero, Player* owner);
+    void SpawnWells();
+    void UpdateWells();
+    float ItemAura(Unit const* unit, float ItemBonus::*value, float ItemBonus::*area) const;   // best ally item aura on unit
+    bool ItemSpellDefense(Unit* victim, float& damage);           // spell shield / immunity / reduction
+    bool IsItemSummon(Unit const* unit) const;
+    uint32 RevealAround(Player* player, float yards, float seconds);   // Palantír: foes marked
     void HandleItemRequest(Player* player, std::string_view request);
     GameObject* SpawnGroundItem(int16 item, uint8 charges, float x, float y, float z);
     void SpawnShop(uint8 spot, uint8 type, ObjectGuid replace);
@@ -313,6 +339,9 @@ private:
     bool _outdoors = false;
     uint32 _goldCarry = 0;                                          // trigger zE's remainder (Ag)
     uint32 _itemTimer = 0;
+    uint32 _revealTimer = 0;
+    std::vector<ObjectGuid> _wells;       // by kBltWells
+    bool _waygateOpen = false;            // Jb leads to checkpoint 3 (trigger YF)
 };
 
 // The hooks the core calls. Each starts with a map check, so it costs nothing

@@ -35,15 +35,21 @@
 #include "BattlegroundBLTItemData.h"
 #include "Chat.h"
 #include "Creature.h"
+#include "CreatureAI.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "Log.h"
 #include "Map.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "Random.h"
+#include "SpellAuras.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "StringConvert.h"
 #include "StringFormat.h"
+#include "TemporarySummon.h"
 
 #include <algorithm>
 #include <cmath>
@@ -61,6 +67,11 @@ namespace
     uint32 constexpr EXTRA_LIFE_INVULNERABLE = 10;          // seconds: the I01K WC3 gives after a revive
     uint32 constexpr SPELL_ITEM_HEAL = 439;                 // Healing Potion: log names only
     uint32 constexpr SPELL_ITEM_IMMOLATION = 20153;         // Immolation
+    uint32 constexpr SPELL_ITEM_DISPEL = 527;               // Dispel Magic: log names only
+    uint32 constexpr SPELL_REVEAL_MARK = 1130;              // Hunter's Mark: its arrow marks the Palantír's foes (no stat use here)
+    uint32 constexpr REVEAL_TICK = 2 * IN_MILLISECONDS;     // newcomers to a revealed area are marked this often
+    size_t constexpr MAX_SUMMONS = 2;                       // Ring of Awakening: "up to 2 formidable constructs"
+    float constexpr SUMMON_LEASH = 30.0f;                   // yards: a construct this far from its bearer comes back
 
     char const* const kHobbits[] = { "HC05", "HC06", "HC07", "HC08" };
 
@@ -148,6 +159,8 @@ void BltHeroLayer::AddGold(Player* player, int32 amount)
         return;
     Purse& purse = _purses[player->GetGUID()];
     purse.gold = uint32(std::max<int64>(0, int64(purse.gold) + amount));
+    if (amount > 0)
+        purse.earned += uint32(amount);
     SendInventory(player);
 }
 
@@ -209,6 +222,28 @@ void BltHeroLayer::RecalcItems(Player* player)
                             bonus.regenAura = eff.a;
                             bonus.regenAuraArea = eff.area;
                         }
+                        break;
+                    case BLT_IE_VAMPIRIC_AURA:
+                        if (eff.a > bonus.vampiricAura)
+                        {
+                            bonus.vampiricAura = eff.a;
+                            bonus.vampiricArea = eff.area;
+                        }
+                        break;
+                    case BLT_IE_COMMAND_AURA:
+                        if (eff.a > bonus.commandAura)
+                        {
+                            bonus.commandAura = eff.a;
+                            bonus.commandArea = eff.area;
+                        }
+                        break;
+                    // A second Orb of Ulmo does not stack (its tooltip).
+                    case BLT_IE_SPELL_REDUCTION: bonus.spellReduction = std::max(bonus.spellReduction, eff.a); break;
+                    case BLT_IE_SPELL_IMMUNITY:  bonus.spellImmune = true; break;
+                    case BLT_IE_SPELL_SHIELD:
+                        // The quickest shield carried sets the pace.
+                        if (bonus.spellShieldCooldown <= 0.0f || eff.cooldown < bonus.spellShieldCooldown)
+                            bonus.spellShieldCooldown = std::max(0.1f, eff.cooldown);
                         break;
                     default:
                         break;
@@ -344,6 +379,77 @@ bool BltHeroLayer::UseEffects(Player* player, Hero& hero, int16 item, bool& stat
                 SendLine(player, "LEARN");
                 used = true;
                 break;
+            case BLT_IE_REVEAL:
+            {
+                // Palantír (WC3 Item Area Detection): the area is revealed, hidden
+                // foes included. Here every foe in it is marked and shown for the
+                // duration (UpdateItems keeps marking the ones that come in).
+                hero.revealUntil = GameTime::GetGameTimeMS() + uint32(std::max(1.0f, eff.duration) * IN_MILLISECONDS);
+                hero.revealYards = eff.area * Y;
+                uint32 const seen = RevealAround(player, hero.revealYards, eff.duration);
+                ChatHandler(player->GetSession()).PSendSysMessage("The Palantír reveals %u foes near you.", seen);
+                used = true;
+                break;
+            }
+            case BLT_IE_SUMMON:
+            {
+                // Ring of Awakening (A02A): Wrath of Noldor constructs that fight for
+                // the bearer; no more than two at a time (its tooltip).
+                Map* map = player->GetMap();
+                uint32 const count = uint32(std::max(1.0f, eff.a));
+                for (uint32 n = 0; n < count; ++n)
+                {
+                    while (hero.summons.size() >= MAX_SUMMONS)
+                    {
+                        if (Creature* old = map->GetCreature(hero.summons.front()))
+                            old->DespawnOrUnsummon();
+                        hero.summons.erase(hero.summons.begin());
+                    }
+                    Position at = player->GetPosition();
+                    player->MovePositionToFirstCollision(at, 3.0f, frand(-0.8f, 0.8f));
+                    TempSummon* golem = map->SummonCreature(uint32(eff.b), at, nullptr,
+                        uint32(std::max(1.0f, eff.duration) * IN_MILLISECONDS), player);
+                    if (!golem)
+                        continue;
+                    golem->SetFaction(player->GetFaction());
+                    golem->SetOwnerGUID(player->GetGUID());
+                    golem->SetReactState(REACT_AGGRESSIVE);
+                    ApplyCreatureStats(golem);
+                    golem->SetFullHealth();
+                    golem->GetMotionMaster()->MoveFollow(player, 2.5f, ChaseAngle(float(M_PI)));
+                    hero.summons.push_back(golem->GetGUID());
+                }
+                used = true;
+                break;
+            }
+            case BLT_IE_DISPEL:
+            {
+                // Orb of Ulmo: "dispel all nearby magic such as animated dead,
+                // bloodlust, frenzy, mirror images, or spirits": the foes' buffs go,
+                // the allies' debuffs go, and spirits take WC3 Dispel Magic's damage.
+                auto magic = [](AuraApplication const* app, bool positive)
+                {
+                    Aura const* aura = app->GetBase();
+                    return app->IsPositive() == positive && !aura->IsPassive() &&
+                        aura->GetSpellInfo()->Dispel == DISPEL_MAGIC;
+                };
+                for (Unit* enemy : EnemiesNear(player, player->GetPosition(), area))
+                {
+                    enemy->RemoveAppliedAuras([&](AuraApplication const* app) { return magic(app, true); },
+                        AURA_REMOVE_BY_ENEMY_SPELL);
+                    if (Creature* creature = enemy->ToCreature())
+                    {
+                        std::string const& name = creature->GetName();
+                        if (name.find("Spirit") != std::string::npos || name.find("Ghost") != std::string::npos)
+                            DealAbilityDamage(player, enemy, eff.a, SPELL_ITEM_DISPEL);
+                    }
+                }
+                for (Unit* ally : AlliesNear(player, player->GetPosition(), area))
+                    ally->RemoveAppliedAuras([&](AuraApplication const* app) { return magic(app, false); },
+                        AURA_REMOVE_BY_ENEMY_SPELL);
+                used = true;
+                break;
+            }
             default:
                 break;
         }
@@ -656,6 +762,7 @@ void BltHeroLayer::SpawnItemsAndShops()
         SpawnShop(spot, kBltShopSpots[spot].type, ObjectGuid::Empty);
     for (BltPlacedItem const& placed : kBltPlacedItems)
         SpawnGroundItem(placed.item, kBltItems[placed.item].uses, placed.x, placed.y, placed.z);
+    SpawnWells();
     TC_LOG_DEBUG("bg.battleground", "BattlegroundBLT: {} shops, {} items on the ground.", _shops.size(), _groundItems.size());
 }
 
@@ -670,6 +777,21 @@ bool BltHeroLayer::HandleObjectClick(Player* player, GameObject* go)
         _purses[player->GetGUID()].shop = go->GetGUID();
         SendLine(player, Trinity::StringFormat("SHOP:{}", kBltShopTypes[shop->second.type].code));
         SendInventory(player);
+        return true;
+    }
+
+    // A Well of Restoration heals whoever stands near; Jb is a waygate from checkpoint 3 on.
+    auto const well = std::find(_wells.begin(), _wells.end(), go->GetGUID());
+    if (well != _wells.end())
+    {
+        BltWell const& info = kBltWells[well - _wells.begin()];
+        if (_waygateOpen && std::string_view(info.var) == "Jb" && player->IsAlive())
+        {
+            BltRect const& r = kBltRects[BLT_RECT_eD];
+            player->NearTeleportTo((r.minX + r.maxX) * 0.5f, (r.minY + r.maxY) * 0.5f, r.z + 1.0f, player->GetOrientation());
+        }
+        else
+            ChatHandler(player->GetSession()).SendSysMessage("The Well of Restoration heals and refreshes everyone who stands near it.");
         return true;
     }
 
@@ -734,6 +856,8 @@ void BltHeroLayer::OnItemKill(Unit* killer, Creature* victim)
 
     // The killer's bounty (the unit's own gold: base + dice).
     Player* owner = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    if (owner && Find(owner->GetGUID()))
+        ++_purses[owner->GetGUID()].kills;
     int32 points = 0;
     for (BltBounty const& bounty : kBltBounties)
         if (bounty.entry == victim->GetEntry())
@@ -801,6 +925,19 @@ void BltHeroLayer::OnItemKill(Unit* killer, Creature* victim)
     }
 }
 
+void BltHeroLayer::DropTable(int16 table, float x, float y, float z)
+{
+    if (table < 0 || size_t(table) >= std::size(kBltDropTables))
+        return;
+    BltDropTable const& drops = kBltDropTables[table];
+    for (uint32 r = 0; r < drops.count; ++r)
+    {
+        int16 const item = RollDrop(kBltDropRolls[drops.first + r]);
+        if (item >= 0)
+            SpawnGroundItem(item, kBltItems[item].uses, x + frand(-1.0f, 1.0f), y + frand(-1.0f, 1.0f), z);
+    }
+}
+
 void BltHeroLayer::BossGold(uint32 amount, Position const& where, bool outdoors)
 {
     // Every player gets amount / party; outdoors twice that, and only the heroes near.
@@ -825,7 +962,8 @@ void BltHeroLayer::OnCheckpoint(uint32 wc3Checkpoint)
         case 2: // YC: the start chamber's first pile becomes a Pile of Armor
             SetShopType("jO", type("nC45"), type("n01Q"));
             break;
-        case 3: // YF
+        case 3: // YF: and the well Jb becomes a waygate to the checkpoint (YW)
+            _waygateOpen = true;
             SetShopType(nullptr, type("nC45"), type("n01R"));
             SetShopType(nullptr, type("n01Q"), type("nC46"));
             break;
@@ -1032,12 +1170,27 @@ void BltHeroLayer::UpdateItems(uint32 diff)
             }
     }
 
+    // The Palantír keeps marking the foes that come into its area.
+    _revealTimer += diff;
+    if (_revealTimer >= REVEAL_TICK)
+    {
+        _revealTimer = 0;
+        for (auto& [guid, hero] : _heroes)
+            if (hero.isPlayer && hero.revealUntil > now)
+                if (Player* player = FindPlayer(guid))
+                    if (player->IsAlive())
+                        RevealAround(player, hero.revealYards, float(hero.revealUntil - now) / IN_MILLISECONDS);
+    }
+
     _itemTimer += diff;
     if (_itemTimer < ITEM_TICK)
         return;
     _itemTimer = 0;
+    UpdateWells();
     for (auto& [guid, hero] : _heroes)
     {
+        if (hero.isPlayer && !hero.summons.empty())
+            UpdateSummons(hero, FindPlayer(guid));
         if (!hero.isPlayer || (hero.items.immolation <= 0.0f && hero.items.regenAura <= 0.0f))
             continue;
         Unit* unit = FindUnit(guid);
@@ -1053,4 +1206,250 @@ void BltHeroLayer::UpdateItems(uint32 diff)
                 if (ally->GetHealth() < ally->GetMaxHealth())
                     Heal(unit, ally, hero.items.regenAura * ally->GetMaxHealth(), SPELL_ITEM_HEAL);
     }
+}
+
+// ------------------------------------------------------------------- item auras and actives
+
+uint32 BltHeroLayer::RevealAround(Player* player, float yards, float seconds)
+{
+    // WC3 reveals the area and the hidden units in it; there is no fog here, so
+    // the foes are marked (Hunter's Mark's arrow) and their stealth comes off.
+    uint32 seen = 0;
+    bool const mark = sSpellMgr->GetSpellInfo(SPELL_REVEAL_MARK) != nullptr;
+    for (Unit* enemy : EnemiesNear(player, player->GetPosition(), std::max(yards, 10.0f)))
+    {
+        enemy->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
+        enemy->RemoveAurasByType(SPELL_AURA_MOD_INVISIBILITY);
+        if (mark && !enemy->HasAura(SPELL_REVEAL_MARK, player->GetGUID()))
+            Timed(player, enemy, SPELL_REVEAL_MARK, std::max(1.0f, seconds));
+        ++seen;
+    }
+    return seen;
+}
+
+float BltHeroLayer::ItemAura(Unit const* unit, float ItemBonus::*value, float ItemBonus::*area) const
+{
+    // The best one a living allied player hero carries within its area (the
+    // carrier included), like WC3's item auras.
+    float best = 0.0f;
+    for (auto const& [guid, hero] : _heroes)
+    {
+        float const amount = hero.items.*value;
+        if (!hero.isPlayer || amount <= best)
+            continue;
+        Unit const* carrier = FindUnit(guid);
+        if (carrier && carrier->IsAlive() && !carrier->IsHostileTo(unit) &&
+            carrier->IsWithinDist(unit, std::max(hero.items.*area * Y, 3.0f)))
+            best = amount;
+    }
+    return best;
+}
+
+bool BltHeroLayer::ItemSpellDefense(Unit* victim, float& damage)
+{
+    // Hostile spell damage against a hero: immunity (Ring of Awakening), then a
+    // spell shield blocking one spell per cooldown (Ring of Fortitude, Spear of
+    // Eregion, Narya, Kementári's Blessing), then the Orb of Ulmo's reduction.
+    // True: nothing gets through.
+    Hero* hero = Find(victim->GetGUID());
+    if (!hero || !hero->isPlayer)
+        return false;
+    if (hero->items.spellImmune)
+    {
+        damage = 0.0f;
+        return true;
+    }
+    uint32 const now = GameTime::GetGameTimeMS();
+    if (hero->items.spellShieldCooldown > 0.0f && hero->spellShieldReady <= now)
+    {
+        hero->spellShieldReady = now + uint32(hero->items.spellShieldCooldown * IN_MILLISECONDS);
+        damage = 0.0f;
+        return true;
+    }
+    if (hero->items.spellReduction > 0.0f)
+        damage *= std::max(0.0f, 1.0f - hero->items.spellReduction);
+    return damage <= 0.0f;
+}
+
+bool BltHeroLayer::IsItemSummon(Unit const* unit) const
+{
+    if (!unit || unit->GetTypeId() != TYPEID_UNIT)
+        return false;
+    for (auto const& [guid, hero] : _heroes)
+        if (std::find(hero.summons.begin(), hero.summons.end(), unit->GetGUID()) != hero.summons.end())
+            return true;
+    return false;
+}
+
+void BltHeroLayer::UpdateSummons(Hero& hero, Player* owner)
+{
+    // The constructs fight what their bearer fights, else the nearest foe, and
+    // come back to the bearer when there is nothing (WC3 summons' guard AI). They
+    // outlive a dead bearer, as in WC3, but not one who left.
+    Map* map = FindMap();
+    for (auto itr = hero.summons.begin(); itr != hero.summons.end();)
+    {
+        Creature* golem = map ? map->GetCreature(*itr) : nullptr;
+        if (!golem || !golem->IsAlive() || !owner || !owner->IsInWorld() || owner->GetMap() != golem->GetMap())
+        {
+            if (golem && golem->IsAlive())
+                golem->DespawnOrUnsummon();
+            itr = hero.summons.erase(itr);
+            continue;
+        }
+        ++itr;
+        if (!golem->IsWithinDist(owner, SUMMON_LEASH))
+        {
+            golem->CombatStop(true);
+            golem->NearTeleportTo(owner->GetPosition());
+            golem->GetMotionMaster()->MoveFollow(owner, 2.5f, ChaseAngle(float(M_PI)));
+            continue;
+        }
+        if (golem->GetVictim() && golem->GetVictim()->IsAlive())
+            continue;
+        Unit* target = owner->GetVictim();
+        if (!target || !target->IsAlive() || !golem->IsValidAttackTarget(target))
+        {
+            target = nullptr;
+            float nearest = 0.0f;
+            for (Unit* enemy : EnemiesNear(golem, golem->GetPosition(), 15.0f))
+            {
+                float const dist = golem->GetExactDist2d(enemy);
+                if (!target || dist < nearest)
+                {
+                    target = enemy;
+                    nearest = dist;
+                }
+            }
+        }
+        if (target && golem->AI())
+            golem->AI()->AttackStart(target);
+        else if (golem->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+            golem->GetMotionMaster()->MoveFollow(owner, 2.5f, ChaseAngle(float(M_PI)));
+    }
+}
+
+// ------------------------------------------------------------------- Wells of Restoration
+
+void BltHeroLayer::SpawnWells()
+{
+    Map* map = FindMap();
+    if (!map)
+        return;
+    _wells.assign(std::size(kBltWells), ObjectGuid::Empty);
+    for (size_t i = 0; i < std::size(kBltWells); ++i)
+    {
+        BltWell const& well = kBltWells[i];
+        float z = well.z;
+        float const ground = map->GetHeight(well.x, well.y, z + 4.0f, true, 40.0f);
+        if (ground > INVALID_HEIGHT)
+            z = ground;
+        GameObject* go = new GameObject;
+        if (!go->Create(map->GenerateLowGuid<HighGuid::GameObject>(), BLT_GO_WELL, map, PHASEMASK_NORMAL,
+            Position(well.x, well.y, z, 0.0f), QuaternionData::fromEulerAnglesZYX(0.0f, 0.0f, 0.0f), 255, GO_STATE_READY))
+        {
+            TC_LOG_ERROR("bg.battleground", "BattlegroundBLT: cannot create a well (gameobject {}).", BLT_GO_WELL);
+            delete go;
+            continue;
+        }
+        if (!map->AddToMap(go))
+        {
+            delete go;
+            continue;
+        }
+        _wells[i] = go->GetGUID();
+    }
+}
+
+void BltHeroLayer::UpdateWells()
+{
+    // Every second each well gives the heroes in its aura a share of their health
+    // and mana (WC3 nwgt/nfoh's regeneration aura).
+    Map* map = FindMap();
+    if (!map)
+        return;
+    for (size_t i = 0; i < _wells.size(); ++i)
+    {
+        GameObject const* go = _wells[i].IsEmpty() ? nullptr : map->GetGameObject(_wells[i]);
+        if (!go)
+            continue;
+        BltWell const& well = kBltWells[i];
+        for (auto const& [guid, hero] : _heroes)
+        {
+            Unit* unit = FindUnit(guid);
+            if (!unit || !unit->IsAlive() || !unit->IsWithinDist(go, well.area * Y))
+                continue;
+            if (unit->GetHealth() < unit->GetMaxHealth())
+                Heal(unit, unit, well.health * unit->GetMaxHealth(), SPELL_ITEM_HEAL);
+            if (uint32 const maxMana = unit->GetMaxPower(POWER_MANA))
+                unit->ModifyPower(POWER_MANA, int32(std::ceil(well.mana * maxMana)));
+        }
+    }
+}
+
+// ------------------------------------------------------------------- the run's death rules and board
+
+bool BltHeroLayer::IsRingbearer(ObjectGuid guid)
+{
+    Hero const* hero = Find(guid);
+    return hero && hero->isPlayer && std::string_view(hero->Info().code) == "HC05";
+}
+
+void BltHeroLayer::Eliminate(Player* player)
+{
+    // WC3: "You have used your extra tries"; the player's gold and the hero's XP
+    // are split among the others, and the player may stay and watch.
+    if (!player)
+        return;
+    ObjectGuid const guid = player->GetGUID();
+    _picks[guid].dialogSent = true;         // no "Your hero has fallen!" dialog: there is no coming back
+
+    std::vector<Player*> others;
+    for (auto const& [otherGuid, state] : _picks)
+        if (otherGuid != guid)
+            if (Player* other = FindPlayer(otherGuid))
+                others.push_back(other);
+
+    Purse& purse = _purses[guid];
+    uint32 const gold = purse.gold;
+    purse.gold = 0;
+    SendInventory(player);
+    Hero* hero = Find(guid);
+    uint32 const xp = hero ? hero->xp : 0;
+    if (others.empty())
+        return;
+    for (Player* other : others)
+    {
+        AddGold(other, int32(gold / others.size()));
+        if (Hero* otherHero = Find(other->GetGUID()))
+            AddXp(other, *otherHero, xp / uint32(others.size()));
+    }
+}
+
+void BltHeroLayer::OnRunRevive(Player* player, float invulnerable)
+{
+    // After the siege (WC3 BU) a revived hero is invulnerable for a while, then
+    // carries an Invulnerability potion (I01T) for later.
+    if (!player || !player->IsAlive())
+        return;
+    Timed(player, player, BLT_SPELL_INVULNERABLE, invulnerable);
+    ChatHandler(player->GetSession()).PSendSysMessage("You will be invulnerable for %u seconds.", uint32(invulnerable));
+    int16 const potion = ItemIndex("I01T");
+    if (potion >= 0 && !GiveItem(player, potion, kBltItems[potion].uses))
+        SpawnGroundItem(potion, kBltItems[potion].uses, player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
+}
+
+std::string BltHeroLayer::BoardRow(ObjectGuid guid)
+{
+    Purse const* purse = PurseOf(guid);
+    Hero const* hero = Find(guid);
+    return Trinity::StringFormat("{},{},{},{}", hero ? hero->Info().code : "-", hero ? uint32(hero->level) : 0u,
+        purse ? purse->kills : 0u, purse ? purse->earned : 0u);
+}
+
+void BltHeroLayer::SendToAll(std::string const& line)
+{
+    for (auto const& [guid, state] : _picks)
+        if (Player* player = FindPlayer(guid))
+            SendLine(player, line);
 }
