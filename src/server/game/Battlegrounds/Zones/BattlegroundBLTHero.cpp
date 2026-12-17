@@ -221,18 +221,18 @@ float BltHeroLayer::Hero::Str() const
     // Players gain no attributes a level (map data); the AI's trigger gives its
     // heroes +2 Str and +2 Int every level (FX/Rn).
     float const perLevel = isPlayer ? Info().strPlus : Info().strPlus + 2.0f;
-    return (Info().str + perLevel * (level - 1) + AttributeBonus()) * scale;
+    return (Info().str + perLevel * (level - 1) + AttributeBonus() + tomeStr) * scale + items.str;
 }
 
 float BltHeroLayer::Hero::Agi() const
 {
-    return (Info().agi + Info().agiPlus * (level - 1) + AttributeBonus()) * scale;
+    return (Info().agi + Info().agiPlus * (level - 1) + AttributeBonus() + tomeAgi) * scale + items.agi;
 }
 
 float BltHeroLayer::Hero::Int() const
 {
     float const perLevel = isPlayer ? Info().intPlus : Info().intPlus + 2.0f;
-    return (Info().intel + perLevel * (level - 1) + AttributeBonus()) * scale;
+    return (Info().intel + perLevel * (level - 1) + AttributeBonus() + tomeInt) * scale + items.intel;
 }
 
 float BltHeroLayer::Hero::Primary() const
@@ -261,6 +261,16 @@ void BltHeroLayer::Reset()
     _ground.clear();
     _companionTimer = 0;
     _started = false;
+    _purses.clear();
+    _groundItems.clear();
+    _shops.clear();
+    _unitDrops.clear();
+    _siegeUnits.clear();
+    _pendingHeals.clear();
+    _goldCarry = 0;
+    _itemTimer = 0;
+    _wc3Checkpoint = 0;
+    _outdoors = false;
 }
 
 Map* BltHeroLayer::FindMap() const
@@ -341,14 +351,14 @@ void BltHeroLayer::SendState(Player* player) const
     }
     BltHeroInfo const& info = hero->Info();
     float const bonus = hero->AttributeBonus() * hero->scale;
-    float const base = info.dmgPlus + hero->Primary();
+    float const base = info.dmgPlus + hero->Primary() + hero->items.damage;
     uint8 armorType = 0;
     float const armor = ArmorOf(player, armorType);
     SendLine(player, Trinity::StringFormat("STATE:{}:{}:{}:{}:{}:{}:{},{},{},{},{}:{}:{}:{}:{}:{}:{}:{}:{}:{:.1f}:{}",
         info.code, uint32(hero->level), hero->xp, XpForLevel(hero->level), XpForLevel(std::min<uint8>(hero->level + 1, kBltMaxHeroLevel)),
         uint32(hero->FreePoints()), uint32(hero->learned[0]), uint32(hero->learned[1]), uint32(hero->learned[2]),
         uint32(hero->learned[3]), uint32(hero->learned[4]), int32(hero->Str()), int32(hero->Agi()), int32(hero->Int()),
-        int32(bonus), int32(bonus), int32(bonus), int32(base + info.dice), int32(base + info.dice * info.sides), armor,
+        int32(bonus + hero->items.str), int32(bonus + hero->items.agi), int32(bonus + hero->items.intel), int32(base + info.dice), int32(base + info.dice * info.sides), armor,
         (hero->level <= 3 && !hero->died) ? 1 : 0));
 }
 
@@ -361,7 +371,7 @@ float BltHeroLayer::ArmorOf(Unit const* unit, uint8& armorType) const
     if (Hero const* hero = Find(unit->GetGUID()))
     {
         armorType = hero->Info().armorType;
-        armor = hero->Info().armor + kBltAgiDefenseBase + kBltAgiDefenseBonus * hero->Agi();
+        armor = hero->Info().armor + kBltAgiDefenseBase + kBltAgiDefenseBonus * hero->Agi() + hero->items.armor;
         // For the Shire!
         if (int32 const lv = AuraAmount(unit, BLT_SPELL_A019_BUFF))
             armor += Row(BLT_AB_A019, uint8(lv)).data[0];
@@ -409,7 +419,7 @@ uint8 BltHeroLayer::AttackTypeOf(Unit const* unit) const
 void BltHeroLayer::UpdatePlayerStats(Player* player, Hero const& hero) const
 {
     BltHeroInfo const& info = hero.Info();
-    float hp = info.hp + kBltStrHitPointBonus * hero.Str();
+    float hp = info.hp + kBltStrHitPointBonus * hero.Str() + hero.items.life;
     if (int32 const lv = AuraAmount(player, BLT_SPELL_A019_BUFF))
         hp += Row(BLT_AB_A019, uint8(lv)).data[1];
     // Master Marksman: +x% health
@@ -423,13 +433,13 @@ void BltHeroLayer::UpdatePlayerStats(Player* player, Hero const& hero) const
     uint8 armorType = 0;
     player->SetArmor(int32(std::lround(ArmorOf(player, armorType))));
 
-    float cooldown = info.cooldown / (1.0f + kBltAgiAttackSpeedBonus * hero.Agi());
+    float cooldown = info.cooldown / HeroAttackSpeed(hero);
     if (int32 const lv = AuraAmount(player, BLT_SPELL_A02O_BUFF))
         cooldown /= 1.0f + Row(BLT_AB_A02O, uint8(lv)).tip[0] / 100.0f;
     if (player->HasAura(BLT_SPELL_A010_BUFF))
         cooldown /= 3.0f;                   // Flurry: attack speed maximized
     player->SetAttackTime(BASE_ATTACK, uint32(std::max(0.2f, cooldown) * IN_MILLISECONDS));
-    float const base = info.dmgPlus + hero.Primary();
+    float const base = info.dmgPlus + hero.Primary() + hero.items.damage;
     player->SetStatFloatValue(UNIT_FIELD_MINDAMAGE, std::max(0.0f, base + info.dice));
     player->SetStatFloatValue(UNIT_FIELD_MAXDAMAGE, std::max(0.0f, base + info.dice * info.sides));
 }
@@ -455,7 +465,7 @@ void BltHeroLayer::ApplyStats(Unit* unit, Hero& hero) const
     }
 
     // Move speed: the WC3 speed, Master Marksman, an Aura of Courage nearby.
-    float pct = (info.speed * Y / WOW_RUN_SPEED - 1.0f) * 100.0f;
+    float pct = (HeroSpeed(hero) * Y / WOW_RUN_SPEED - 1.0f) * 100.0f;
     for (uint8 slot = 0; slot < 5; ++slot)
         if (info.abilities[slot] == BLT_AB_A01Z && hero.learned[slot])
             pct += Row(BLT_AB_A01Z, hero.learned[slot]).tip[3];
@@ -517,7 +527,7 @@ void BltHeroLayer::Regenerate(Unit* unit, Hero& hero, uint32 diff)
     if (!unit->IsAlive())
         return;
     float const seconds = diff / 1000.0f;
-    hero.regenHP += (hero.Info().regenHP + kBltStrRegenBonus * hero.Str()) * seconds;
+    hero.regenHP += (hero.Info().regenHP + kBltStrRegenBonus * hero.Str() + hero.items.regen) * seconds;
     hero.regenMana += (hero.Info().regenMana + kBltIntRegenBonus * hero.Int()) * seconds;
     if (hero.regenHP >= 1.0f)
     {
@@ -649,6 +659,7 @@ void BltHeroLayer::OnUnitDeath(Unit* killer, Unit* victim)
         }
     if (!foe)
         return;
+    OnItemKill(killer, creature);
 
     float xp = KillXp(creature->GetLevel(), IsWc3Hero(creature));
     if (creature->IsSummon())
@@ -697,7 +708,7 @@ bool BltHeroLayer::PreventDeath(Unit* victim, uint32& damage)
             lv = hero->learned[slot];
     uint32 const now = GameTime::GetGameTimeMS();
     if (!lv || now < hero->reincarnationReady)
-        return false;
+        return ItemReincarnation(victim, *hero, damage);
 
     // Legacy of Numenor (Reincarnation): the fatal blow is survived; after the
     // WC3 revive delay he stands up whole. Invulnerable meanwhile.
@@ -753,12 +764,32 @@ bool BltHeroLayer::CalculateMeleeDamage(Unit* attacker, Unit* victim, CalcDamage
         return true;
     }
 
+    // Item evasion (WC3 shows it as a miss).
+    if (Hero const* vh = Find(victim->GetGUID()))
+        if (vh->items.evasion > 0.0f && roll_chance_f(vh->items.evasion * 100.0f))
+        {
+            info->HitOutCome = MELEE_HIT_MISS;
+            info->HitInfo |= HITINFO_MISS;
+            info->TargetState = VICTIMSTATE_INTACT;
+            info->CleanDamage = 0;
+            return true;
+        }
+
     float damage = 0.0f;
     bool crit = false;
     if (ah)
     {
         BltHeroInfo const& h = ah->Info();
-        damage = h.dmgPlus + ah->Primary() + RollDice(h.dice, h.sides);
+        damage = h.dmgPlus + ah->Primary() + ah->items.damage + RollDice(h.dice, h.sides);
+        // Orbs (and Sting): bonus damage on some or every attack.
+        if (ah->items.orbDamage > 0.0f && roll_chance_f(ah->items.orbChance))
+            damage += ah->items.orbDamage;
+        // Item critical strike.
+        if (ah->items.critChance > 0.0f && roll_chance_f(ah->items.critChance))
+        {
+            damage *= std::max(1.0f, ah->items.critMult);
+            crit = true;
+        }
         if (int32 const lv = AuraAmount(attacker, BLT_SPELL_A019_BUFF))
             damage += Row(BLT_AB_A019, uint8(lv)).data[2];
         // Flurry: every attack a critical strike.
@@ -885,6 +916,9 @@ bool BltHeroLayer::CalculateMeleeDamage(Unit* attacker, Unit* victim, CalcDamage
                     _ground.push_back(split);
                 }
         }
+
+    if (ah && dealt && ah->items.lifeSteal > 0.0f)
+        _pendingHeals.push_back({ attacker->GetGUID(), dealt * ah->items.lifeSteal, 34914 /*Vampiric Touch, for the log*/, 0 });
 
     info->Damages[0].Damage = dealt;
     info->HitOutCome = crit ? MELEE_HIT_CRIT : MELEE_HIT_NORMAL;
@@ -1591,6 +1625,7 @@ void BltHeroLayer::Pick(Player* player, uint8 index)
     state.choosing = false;
     state.wantsNew = false;
     player->RemoveAurasDueToSpell(BLT_SPELL_CHOOSING);
+    GiveStartingItems(player, hero);
     Dress(player, hero, true);
     player->NearTeleportTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ(), spot.GetOrientation());
     TC_LOG_INFO("bg.battleground", "BattlegroundBLT: {} picked {}.", player->GetName(), kBltHeroes[index].properName);
@@ -1614,8 +1649,8 @@ void BltHeroLayer::Dress(Player* player, Hero& hero, bool full)
     // Bar 1 holds only the four hero abilities (Z X C V). The owner (12-16): learn
     // by clicking in the CENTURION_Balin frame, attack by right-clicking as in WoW
     // (ranged heroes swing from their WC3 range through BltHero::GetAttackRange).
-    // TODO(items): the per-hero starting items (Sting, Mithril Vest, ...) need
-    // item_template rows of their own first; the backpack starts empty.
+    // The WC3 inventory is the layer's own (BattlegroundBLTItems.cpp), drawn by
+    // the addon; the WoW backpack stays empty.
     if (!AllStar::ApplyCodePersona(player, spells, buttons, {}))
     {
         TC_LOG_ERROR("bg.battleground", "BattlegroundBLT: could not put {} on {}.", info.properName, player->GetName());
@@ -1633,6 +1668,8 @@ void BltHeroLayer::Dress(Player* player, Hero& hero, bool full)
     uint32 const floor = XpForLevel(hero.level);
     player->SetUInt32Value(PLAYER_XP, hero.xp - std::min(hero.xp, floor));
     player->SetUInt32Value(PLAYER_NEXT_LEVEL_XP, std::max<uint32>(1, XpForLevel(std::min<uint8>(hero.level + 1, kBltMaxHeroLevel)) - floor));
+    RecalcItems(player);
+    SendInventory(player);
     ApplyStats(player, hero);
     if (full)
     {
@@ -1682,6 +1719,17 @@ void BltHeroLayer::HandleRequest(Player* player, std::string_view request)
 {
     if (!player)
         return;
+    for (std::string_view prefix : { "USE:", "SELL:", "DROP:", "SWAP:", "BUY:" })
+        if (request.substr(0, prefix.size()) == prefix)
+        {
+            HandleItemRequest(player, request);
+            return;
+        }
+    if (request == "INV")
+    {
+        HandleItemRequest(player, request);
+        return;
+    }
     if (request.substr(0, 6) == "LEARN:")
     {
         if (Hero* hero = Find(player->GetGUID()))
@@ -1722,6 +1770,8 @@ void BltHeroLayer::HandleRequest(Player* player, std::string_view request)
     else if (request == "STATE")
     {
         SendState(player);
+        if (_purses.count(player->GetGUID()))
+            SendInventory(player);
         if (_picks[player->GetGUID()].choosing && !Find(player->GetGUID()))
             Undress(player);
     }
@@ -1741,6 +1791,8 @@ void BltHeroLayer::OnPlayerAdded(Player* player)
         return;
     }
     Undress(player);
+    if (_purses.count(player->GetGUID()))
+        SendInventory(player);
 }
 
 void BltHeroLayer::OnPlayerRemoved(ObjectGuid guid)
@@ -1775,6 +1827,7 @@ void BltHeroLayer::OnDoorsOpen()
         if (Creature* random = map->GetCreature(_randomUnit))
             random->DespawnOrUnsummon();
     _randomUnit.Clear();
+    SettleStartGold();
 }
 
 void BltHeroLayer::MakeCompanion(uint8 index)
@@ -2105,6 +2158,12 @@ void BltHeroLayer::Update(uint32 diff)
     }
 
     UpdateGround(diff);
+    UpdateItems(diff);
+}
+
+bool BltHeroLayer::IsWc3HeroUnit(Unit const* unit) const
+{
+    return IsWc3Hero(unit);
 }
 
 // ============================================================================ hooks

@@ -44,6 +44,11 @@
 //        LEVELUP:<level>
 //        DEATH                         WC3's death dialog
 //   in   LEARN:<slot 0-4>  PICK:<code|RANDOM>  SAME  NEW  REPICK  STATE
+//   items (BattlegroundBLTItems.cpp; the WC3 gold, 6-slot inventory, shops, drops):
+//   out  INV:<gold>:<slot1>:..:<slot6>    a slot is "<item code>,<charges>,<cooldown s>" or "-"
+//        SHOP:<shop type code>         a shop was clicked (its card opens)
+//        ERR:<text>                    WC3's red error line
+//   in   USE:<slot 0-5>  SELL:<slot>  DROP:<slot>  SWAP:<from>:<to>  BUY:<item code>  INV
 
 #include "BattlegroundBLTHeroData.h"
 #include "ObjectGuid.h"
@@ -53,12 +58,14 @@
 
 #include <array>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 class BattlegroundBLT;
 class Creature;
+class GameObject;
 class Map;
 class Player;
 class SpellInfo;
@@ -69,6 +76,23 @@ struct CalcDamageInfo;
 class TC_GAME_API BltHeroLayer
 {
 public:
+    // What the items in a player hero's inventory add (BattlegroundBLTItems.cpp).
+    // WC3 stacks flat bonuses; crit, evasion, life steal, orbs, speed and the
+    // auras do not stack, so those keep the best one.
+    struct ItemBonus
+    {
+        float str = 0.0f, agi = 0.0f, intel = 0.0f;
+        float damage = 0.0f, armor = 0.0f, life = 0.0f, regen = 0.0f;
+        float attackSpeed = 0.0f;           // fraction (+0.5 = 50%)
+        float evasion = 0.0f;               // fraction
+        float lifeSteal = 0.0f;             // fraction
+        float moveSpeed = 0.0f;             // WC3 units
+        float critChance = 0.0f, critMult = 0.0f;
+        float orbDamage = 0.0f, orbChance = 0.0f;
+        float immolation = 0.0f, immolationArea = 0.0f;
+        float regenAura = 0.0f, regenAuraArea = 0.0f;   // fraction of max health a second
+    };
+
     struct Hero
     {
         ObjectGuid guid;                    // the player, or the companion creature
@@ -86,6 +110,11 @@ public:
         uint32 furyTick = 0;
         uint32 reincarnationReady = 0;      // GameTimeMS when Legacy of Numenor is ready again
         uint32 aiTimer = 0;
+        // items (players only)
+        float tomeStr = 0.0f, tomeAgi = 0.0f, tomeInt = 0.0f;   // tomes read: the hero's for good
+        ItemBonus items;                    // from the inventory, rebuilt when it changes
+        uint32 hasteUntil = 0;              // a Speed rune
+        float haste = 0.0f;
 
         BltHeroInfo const& Info() const { return kBltHeroes[index]; }
         uint8 SpentPoints() const;
@@ -128,7 +157,80 @@ public:
     // ability execution (players through their spells, companions directly)
     void ExecuteAbility(Unit* caster, Hero& hero, uint8 ability, uint8 level, Unit* target, Position const* dest);
 
+    // items, gold and shops (BattlegroundBLTItems.cpp)
+    void SpawnItemsAndShops();
+    void RegisterUnitDrop(ObjectGuid creature, uint32 unitIndex);   // index into kBltUnits
+    void MarkSiegeUnit(ObjectGuid creature);                        // WC3 group Ar: the first waves
+    bool HandleObjectClick(Player* player, GameObject* go);         // true: an item or a shop
+    void OnCheckpoint(uint32 wc3Checkpoint);                        // 1 = the Cave Troll
+    void OnArmyReleased();
+    void OnOutdoors();                                              // the Balrog is dead (WC3 Ao)
+    void SettleStartGold();                                         // the party is final: its start gold
+    void BossGold(uint32 amount, Position const& where, bool outdoors);
+
 private:
+    struct ItemSlot
+    {
+        int16 item = -1;                    // into kBltItems
+        uint8 charges = 0;
+        uint32 readyAt = 0;                 // GameTimeMS the item's cooldown ends
+    };
+
+    struct Purse                            // a player's: kept across heroes and relogs
+    {
+        uint32 gold = 0;
+        std::array<ItemSlot, 6> slots{};
+        ObjectGuid shop;                    // the shop last opened
+        bool started = false;               // start gold and the first starting items given
+        uint32 startGold = 0;               // what of it was start gold (settled when the doors open)
+    };
+
+    struct GroundItem
+    {
+        int16 item = -1;
+        uint8 charges = 0;
+    };
+
+    struct PendingHeal                      // life steal, an item reincarnation's revive
+    {
+        ObjectGuid guid;
+        float amount = 0.0f;                // <0: to full
+        uint32 spell = 0;
+        uint32 at = 0;                      // GameTimeMS
+    };
+
+    struct Shop
+    {
+        uint8 type = 0;                     // into kBltShopTypes
+        uint8 spot = 0;                     // into kBltShopSpots
+    };
+
+    // items
+    Purse* PurseOf(ObjectGuid guid);
+    void SendInventory(Player* player);
+    void SendError(Player* player, std::string const& text) const;
+    void RecalcItems(Player* player);
+    bool CanCarry(Player* player, Purse const& purse, int16 item, std::string& why) const;
+    bool GiveItem(Player* player, int16 item, uint8 charges, int8 slot = -1);
+    bool UseEffects(Player* player, Hero& hero, int16 item, bool& consumed);
+    void UseItem(Player* player, uint8 slot);
+    void BuyItem(Player* player, std::string_view code);
+    void SellItem(Player* player, uint8 slot);
+    void DropItem(Player* player, uint8 slot);
+    void SwapItems(Player* player, uint8 from, uint8 to);
+    void AddGold(Player* player, int32 amount);
+    void GiveStartingItems(Player* player, Hero const& hero);
+    bool ItemReincarnation(Unit* victim, Hero& hero, uint32& damage);
+    void OnItemKill(Unit* killer, Creature* victim);
+    void UpdateItems(uint32 diff);
+    void HandleItemRequest(Player* player, std::string_view request);
+    GameObject* SpawnGroundItem(int16 item, uint8 charges, float x, float y, float z);
+    void SpawnShop(uint8 spot, uint8 type, ObjectGuid replace);
+    void SetShopType(char const* var, uint8 from, uint8 to);
+    Shop const* ShopInRange(Player* player) const;
+    float HeroAttackSpeed(Hero const& hero) const;
+    float HeroSpeed(Hero const& hero) const;                        // WC3 units, before auras
+    bool IsWc3HeroUnit(Unit const* unit) const;
     struct PickState
     {
         ObjectGuid lastUnit;
@@ -200,6 +302,17 @@ private:
     std::vector<Ground> _ground;
     uint32 _companionTimer = 0;
     bool _started = false;
+
+    std::map<ObjectGuid, Purse> _purses;
+    std::map<ObjectGuid, GroundItem> _groundItems;
+    std::map<ObjectGuid, Shop> _shops;
+    std::map<ObjectGuid, int16> _unitDrops;                        // creature -> drop table
+    std::set<ObjectGuid> _siegeUnits;
+    std::vector<PendingHeal> _pendingHeals;
+    uint32 _wc3Checkpoint = 0;                                      // WC3 BR: checkpoints reached
+    bool _outdoors = false;
+    uint32 _goldCarry = 0;                                          // trigger zE's remainder (Ag)
+    uint32 _itemTimer = 0;
 };
 
 // The hooks the core calls. Each starts with a map check, so it costs nothing

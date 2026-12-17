@@ -288,6 +288,8 @@ bool BattlegroundBLT::SetupBattleground()
     SpawnObjects();
     // The nine heroes and the Random Hero wait in the start chamber.
     Heroes()->SpawnPickUnits();
+    // The shops and the items lying about (BattlegroundBLTItems.cpp).
+    Heroes()->SpawnItemsAndShops();
 
     // No spirit guide and no graveyards: the dead stand back up at the last
     // checkpoint (CheckRevives).
@@ -467,6 +469,7 @@ void BattlegroundBLT::SpawnZone(uint32 zone)
             continue;
         if (TempSummon* creature = SpawnUnit(unit.entry, unit.x, unit.y, unit.z, unit.o, false))
         {
+            Heroes()->RegisterUnitDrop(creature->GetGUID(), uint32(&unit - kBltUnits));
             ++count;
             if (unit.var != BLT_VAR_NONE)
                 _namedGuids[unit.var] = creature->GetGUID();
@@ -498,8 +501,11 @@ void BattlegroundBLT::SpawnUnitsWith(uint8 flag)
             o = float(M_PI);
         }
         if (TempSummon* creature = SpawnUnit(unit.entry, x, y, z, o, unit.var == BLT_VAR_JJ))
+        {
+            Heroes()->RegisterUnitDrop(creature->GetGUID(), uint32(&unit - kBltUnits));
             if (unit.var != BLT_VAR_NONE)
                 _namedGuids[unit.var] = creature->GetGUID();
+        }
     }
 }
 
@@ -512,6 +518,7 @@ TempSummon* BattlegroundBLT::SpawnNamed(uint8 var, float x, float y, float z, fl
         TempSummon* creature = SpawnUnit(unit.entry, x, y, z, o, true);
         if (creature)
         {
+            Heroes()->RegisterUnitDrop(creature->GetGUID(), uint32(&unit - kBltUnits));
             _namedGuids[var] = creature->GetGUID();
             _namedDead[var] = false;
         }
@@ -558,6 +565,8 @@ void BattlegroundBLT::SpawnHunters(uint32 entry, uint16 rect, uint32 count)
         if (TempSummon* creature = SpawnUnit(entry, pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), pos.GetOrientation(), false))
         {
             _hunters.push_back(creature->GetGUID());
+            if (_phase == Phase::Siege)
+                Heroes()->MarkSiegeUnit(creature->GetGUID());
             Hunt(creature);
         }
     }
@@ -949,6 +958,30 @@ void BattlegroundBLT::OnNamedDeath(uint8 var, Creature* creature)
         SendTextToAll(Trinity::StringFormat("{} has been slain! ({} side paths cleared)", what, _sidePaths));
     };
 
+    // The bosses' gold (shared by the party; outdoors twice as much, to the heroes near).
+    auto bossGold = [this, creature](uint32 amount)
+    {
+        if (creature)
+            Heroes()->BossGold(amount, creature->GetPosition(), _phase >= Phase::Outside);
+    };
+    switch (var)
+    {
+        case BLT_VAR_j4: bossGold(2000); break;
+        case BLT_VAR_j9: bossGold(3000); break;
+        case BLT_VAR_j7: bossGold(5000); break;
+        case BLT_VAR_JI: bossGold(10000); break;
+        case BLT_VAR_Jc: bossGold(10000); break;
+        case BLT_VAR_Jh: if (_arashgulRisen) bossGold(10000); break;
+        case BLT_VAR_Jg: bossGold(40000); break;
+        case BLT_VAR_j6:
+        case BLT_VAR_j8:
+            if (_namedDead[BLT_VAR_j6] && _namedDead[BLT_VAR_j8])
+                bossGold(5000);
+            break;
+        default:
+            break;
+    }
+
     switch (var)
     {
         case BLT_VAR_j4: // the Cave Troll: checkpoint 1, Moria opens (aGM)
@@ -1006,6 +1039,7 @@ void BattlegroundBLT::OnNamedDeath(uint8 var, Creature* creature)
             break;
         case BLT_VAR_Jg: // the Balrog (akA)
             _phase = Phase::Outside;
+            Heroes()->OnOutdoors();
             OpenBarrier(BLT_BARRIER_BALROG);
             SendTextToAll("The Balrog of Morgoth has been slain!! You can now escape the mines!");
             break;
@@ -1110,6 +1144,8 @@ void BattlegroundBLT::ReachCheckpoint(uint32 index)
         return;
     _checkpoint = index;
     _checkpointsReached = uint32(_checkpointsSeen.size());
+    // The shops upgrade at WC3's checkpoints 2-4 (index 0 is checkpoint 1).
+    Heroes()->OnCheckpoint(index + 1);
     // Everyone stands up there and is restored, as the WC3 checkpoints did.
     for (ObjectGuid guid : GetHumanRoster())
         if (Player* player = ObjectAccessor::FindPlayer(guid))
@@ -1197,6 +1233,7 @@ void BattlegroundBLT::ReleaseArmy()
         return;
     _phase = Phase::Ugluk;
     SpawnUnitsWith(BLT_UNIT_EAST);
+    Heroes()->OnArmyReleased();
     // Uruks of Dol Guldur and their stunbows come down the roads (aKN).
     for (uint16 rect : { BLT_RECT_Dg, BLT_RECT_DH, BLT_RECT_Dh, BLT_RECT_DG })
         SpawnHunters(BLT_NPC_URUK, rect, 1);
@@ -1356,6 +1393,9 @@ void BattlegroundBLT::HandlePlayerResurrect(Player* player)
 
 void BattlegroundBLT::EventPlayerClickedOnFlag(Player* player, GameObject* target)
 {
+    // Items and shops work from the start chamber on (shopping before the doors open).
+    if (Heroes()->HandleObjectClick(player, target))
+        return;
     if (GetStatus() != STATUS_IN_PROGRESS || !player || !target)
         return;
 
