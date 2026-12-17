@@ -161,6 +161,13 @@ def plan_slots(clips):
     by_category = defaultdict(list)
     for clip in clips:
         by_category[clip.category].append(clip)
+    if "attack" not in by_category:
+        # WC3 attacks with any clip tagged Attack: Medivh (Gandalf) and the Kel'Thuzad ghost
+        # have no plain "Attack", only "Spell Attack", and swing with it.
+        tagged = [c for c in by_category.get("spell2", [])
+                  if "attack" in re.findall("[a-z]+", c.name.lower())]
+        if tagged:
+            by_category["attack"] = tagged
     if "spell" not in by_category and "spell2" in by_category:
         by_category["spell"] = by_category.pop("spell2")
     if "run" not in by_category and "walk" in by_category:
