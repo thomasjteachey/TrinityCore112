@@ -130,6 +130,37 @@ bool VarIs(BltObject const& obj, char const* var)
 {
     return obj.var && std::strcmp(obj.var, var) == 0;
 }
+
+// WC3 gates never vanish: ModifyGateBJ opens one (its "death alternate", the
+// doors swung aside) or destroys one ("death", as KillDestructable does), and a
+// dead destructable lies as it fell. Their game objects are doors (GO type 0)
+// whose models carry Close/Closed, Open/Opened and Destroy/Destroyed, so the
+// gate is a GO state; the blocker shells (no var) just go.
+bool IsWc3Gate(BltObject const& obj)
+{
+    return obj.kind == BLT_OBJ_GATE && obj.var && obj.var[0];
+}
+
+// How a WC3 gate looks once its barrier opens.
+GOState OpenedGateState(BltObject const& obj)
+{
+    for (char const* var : { "kG", "kg", "kI", "kr" })
+        if (VarIs(obj, var))
+            return GO_STATE_DESTROYED;
+    return GO_STATE_ACTIVE;
+}
+
+// A broken gate's creature twin stays as its wreck (the model's held Dead pose);
+// fallen rocks crumble into the floor and go.
+bool LeavesWreck(BltObject const& obj)
+{
+    if (obj.kind != BLT_OBJ_BREAKABLE)
+        return false;
+    for (char const* var : { "kU", "kP", "ku", "kV" })
+        if (VarIs(obj, var))
+            return false;
+    return true;
+}
 }
 
 void BattlegroundBLTScore::BuildObjectivesBlock(WorldPacket& data)
@@ -271,9 +302,11 @@ void BattlegroundBLT::SpawnObjects()
         ObjectState& state = _objects[i];
         state = ObjectState();
 
-        // A barrier open at the start has nothing standing yet (gate kG is up
-        // only from siege stage 1, the Cd/Ce blockers only once the troll dies).
-        if (obj.barrier < BLT_BARRIER_COUNT && _barrierOpen[obj.barrier])
+        // A barrier open at the start has nothing blocking yet: gate kG stands
+        // open (WC3 opens it at map start) until siege stage 1 shuts it, and the
+        // Cd/Ce blockers come only once the troll dies.
+        bool const openAtStart = obj.barrier < BLT_BARRIER_COUNT && _barrierOpen[obj.barrier];
+        if (openAtStart && !IsWc3Gate(obj))
         {
             state.removed = true;
             continue;
@@ -289,13 +322,19 @@ void BattlegroundBLT::SpawnObjects()
             continue;
         }
         if (GameObject* go = GetBGObject(i))
+        {
             state.go = go->GetGUID();
+            if (openAtStart)
+                go->SetGoState(GO_STATE_ACTIVE);
+        }
 
         if (obj.kind == BLT_OBJ_BREAKABLE)
         {
             if (Creature* twin = AddCreature(obj.creatureEntry, i, obj.x, obj.y, obj.z, obj.o, TEAM_NEUTRAL, RESPAWN_ONE_DAY))
             {
                 state.twin = twin->GetGUID();
+                if (LeavesWreck(obj))
+                    twin->SetCorpseDelay(DAY, true);
                 // kV, the rocks the first lever loosens, cannot be hit before.
                 if (VarIs(obj, "kV") && !_barrierOpen[BLT_BARRIER_LEVER_KS])
                     twin->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
@@ -552,6 +591,24 @@ void BattlegroundBLT::RemoveObject(uint32 index)
     state.twin.Clear();
 }
 
+void BattlegroundBLT::WreckObject(uint32 index)
+{
+    ObjectState& state = _objects[index];
+    if (state.removed)
+        return;
+    state.removed = true;
+
+    // The collision shell goes; the twin falls (its partner too, as WC3's
+    // ModifyGateBJ destroys the pair) and its corpse stays until the run ends,
+    // when the battleground deletes it with the rest of BgCreatures.
+    DelObject(index);
+    state.go.Clear();
+    if (Map* map = FindBgMap())
+        if (Creature* twin = map->GetCreature(state.twin))
+            if (twin->IsAlive())
+                twin->KillSelf(false);
+}
+
 void BattlegroundBLT::OpenBarrier(uint8 barrier, bool spawnZones)
 {
     if (barrier >= BLT_BARRIER_COUNT || _barrierOpen[barrier])
@@ -559,8 +616,23 @@ void BattlegroundBLT::OpenBarrier(uint8 barrier, bool spawnZones)
     _barrierOpen[barrier] = true;
 
     for (uint32 i = 0; i < kObjectCount; ++i)
-        if (kBltObjects[i].barrier == barrier && kBltObjects[i].kind != BLT_OBJ_LEVER)
-            RemoveObject(i);
+    {
+        BltObject const& obj = kBltObjects[i];
+        if (obj.barrier != barrier || obj.kind == BLT_OBJ_LEVER)
+            continue;
+        if (IsWc3Gate(obj))
+        {
+            if (GameObject* go = GetBGObject(i))
+                go->SetGoState(OpenedGateState(obj));
+            continue;
+        }
+        if (LeavesWreck(obj))
+        {
+            WreckObject(i);
+            continue;
+        }
+        RemoveObject(i);
+    }
 
     if (spawnZones)
         for (BltBarrierZone const& link : kBltBarrierZones)
@@ -610,6 +682,13 @@ void BattlegroundBLT::CloseBarrier(uint8 barrier)
         if (obj.barrier != barrier || obj.kind == BLT_OBJ_BREAKABLE || obj.kind == BLT_OBJ_LEVER)
             continue;
         ObjectState& state = _objects[i];
+        if (IsWc3Gate(obj) && !state.removed)
+        {
+            // Swings shut (Close, then Closed) and blocks again.
+            if (GameObject* go = GetBGObject(i))
+                go->SetGoState(GO_STATE_READY);
+            continue;
+        }
         if (!state.removed)
             continue;
         float const half = obj.o * 0.5f;

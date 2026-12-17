@@ -277,15 +277,39 @@ def read_sequences(gltf, source, bone_ids, primitives, mdx_sequences):
     return clips
 
 
+def held_clip(source, slots, name):
+    """The last frame of a clip, held (a loop of one key per track)."""
+    tracks = {key: [(0, keys[-1][1])] for key, keys in source.tracks.items() if keys}
+    visibility = [[(0, keys[-1][1])] if keys else [] for keys in source.visibility]
+    clip = Sequence(name, slots, 1000, True, 0.0, tracks, visibility, category="dead")
+    clip.interval = None
+    return clip
+
+
 def dead_clip(death):
     """WoW's Dead (6) is a held corpse pose. WC3 has none (its decays sink the body), so hold
     the last frame of Death."""
-    tracks = {key: [(0, keys[-1][1])] for key, keys in death.tracks.items() if keys}
-    visibility = [[(0, keys[-1][1])] if keys else [] for keys in death.visibility]
-    clip = Sequence("Dead (held Death pose)", (6,), 1000, True, 0.0, tracks, visibility,
-                    category="dead")
-    clip.interval = None
-    return clip
+    return held_clip(death, (6,), "Dead (held Death pose)")
+
+
+def door_slots(clips, dead):
+    """A WC3 gate as a WoW door game object. The client plays Close/Closed (146/147) for
+    GO_STATE_READY, Open/Opened (148/149) for GO_STATE_ACTIVE and Destroy/Destroyed (150/151) for
+    GO_STATE_DESTROYED; AnimationData falls Closed back to Close and Close back to Open, so a
+    door missing them would swing open while shut. WC3's ModifyGateBJ opens a gate with its
+    "Death Alternate" (plain "Death" when the model has none) and destroys it with "Death"; a
+    dead destructable holds its last frame. Returns the extra clip (the held open pose)."""
+    stand = next(c for c in clips if 0 in c.slots)
+    death = next(c for c in clips if c.category == "death")
+    opening = next((c for c in clips if c.name.strip().lower() == "death alternate"), death)
+    stand.slots += (146, 147)
+    opening.slots += (148,)
+    death.slots += (150,)
+    dead.slots += (151,)
+    if opening is death:
+        dead.slots += (149,)
+        return None
+    return held_clip(opening, (149,), "Opened (held Death Alternate pose)")
 
 
 # ---------------------------------------------------------------- posing (bounds, footfalls)
@@ -657,7 +681,7 @@ def flatten_sections(vertices, sections, bounds):
     return palette, indices, triangles, properties, skin_rows, batches
 
 
-def emit(gltf, source, name, texture_paths, mdx_dir=None):
+def emit(gltf, source, name, texture_paths, mdx_dir=None, door=False):
     joint_map, bone_ids, bones = read_joints(gltf)
     primitives = gltf.doc["meshes"][0]["primitives"]
     vertices, groups, sections = read_mesh(gltf, primitives, joint_map)
@@ -669,6 +693,12 @@ def emit(gltf, source, name, texture_paths, mdx_dir=None):
     death = next((c for c in clips if c.category == "death"), None)
     if death is not None:
         clips.append(dead_clip(death))
+    if door:
+        if death is None:
+            raise ValueError("--door needs a Death sequence")
+        opened = door_slots(clips, clips[-1])
+        if opened is not None:
+            clips.append(opened)
 
     solid = [BLEND_MODES[p.get("extras", {}).get("blend", "Opaque")] < 4 for p in primitives]
     poser = Poser(bones, vertices, groups, solid if any(solid) else None)
@@ -861,7 +891,7 @@ def encode_textures(gltf, stage, name, install_prefix, blp_tools):
     return texture_paths
 
 
-def convert_file(source, output, blp_tools, install_prefix, mdx_dir=None, reuse_textures=None):
+def convert_file(source, output, blp_tools, install_prefix, mdx_dir=None, reuse_textures=None, door=False):
     gltf = Gltf(source)
     metadata = json.loads((source.parent / "source.json").read_text(encoding="utf-8"))
     if metadata["provenance"]["Missing"]:
@@ -880,7 +910,7 @@ def convert_file(source, output, blp_tools, install_prefix, mdx_dir=None, reuse_
                 texture_paths[i] = f"{install_prefix}\\{name}\\{path.name}"
         else:
             texture_paths = encode_textures(gltf, stage, name, install_prefix, blp_tools)
-        model, skin, info = emit(gltf, metadata, name, texture_paths, mdx_dir)
+        model, skin, info = emit(gltf, metadata, name, texture_paths, mdx_dir, door)
         (stage / f"{name}.m2").write_bytes(model)
         (stage / f"{name}00.skin").write_bytes(skin)
         (stage / "conversion.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
@@ -895,6 +925,8 @@ def main():
     parser.add_argument("--archive-prefix", default="Creature\\Moria")
     parser.add_argument("--mdx-dir", type=Path, help="folder with <name>.mdx and <name>_portrait.mdx")
     parser.add_argument("--reuse-textures", type=Path, help="earlier output root holding <name>/<name>_NN.blp")
+    parser.add_argument("--door", action="store_true",
+                        help="a WC3 gate as a door game object: Close/Open/Destroy animations")
     args = parser.parse_args()
     if args.output.exists():
         parser.error(f"output already exists: {args.output}")
@@ -902,7 +934,7 @@ def main():
         parser.error("--blp-tools is required unless --reuse-textures is given")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     convert_file(args.gltf, args.output, args.blp_tools, args.archive_prefix,
-                 args.mdx_dir, args.reuse_textures)
+                 args.mdx_dir, args.reuse_textures, args.door)
 
 
 if __name__ == "__main__":

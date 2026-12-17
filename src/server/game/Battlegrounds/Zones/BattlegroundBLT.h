@@ -225,6 +225,7 @@ private:
     void CloseBarrier(uint8 barrier);
     bool IsBarrierOpen(uint8 barrier) const { return _barrierOpen[barrier]; }
     void RemoveObject(uint32 index);
+    void WreckObject(uint32 index);
     int32 FindObjectByVar(char const* var) const;
 
     // the run
