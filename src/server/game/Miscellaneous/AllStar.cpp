@@ -3003,6 +3003,10 @@ bool ApplyCodePersona(Player* player, std::vector<uint32> const& spells,
         kit->HairColor = stash->HairColor;
         kit->FacialStyle = stash->FacialStyle;
     }
+    // Its race's languages, or chat refuses to speak them (a skill check).
+    for (SkillLineEntry const* line : sSkillLineStore)
+        if (line->CategoryID == SKILL_CATEGORY_LANGUAGES && GetSkillRaceClassInfo(line->ID, kit->Race, kit->Class))
+            kit->Skills.push_back({ uint16(line->ID), 300, 300 });
     for (uint32 spell : spells)
         kit->Spells.push_back(KitSpell{ spell, true, false });
     for (auto const& [button, spell] : buttons)

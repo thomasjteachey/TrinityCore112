@@ -1342,10 +1342,10 @@ void BltHeroLayer::ExecuteAbility(Unit* caster, Hero& hero, uint8 ability, uint8
             _ground.push_back(swarm);
             break;
         }
-        case BLT_AB_A063: // Sword Slash
+        case BLT_AB_A063: // Sword Slash (Acid Bomb: DataD = primary damage)
             if (target)
             {
-                DealAbilityDamage(caster, target, d[2], row.spell);
+                DealAbilityDamage(caster, target, d[3], row.spell);
                 if (target->IsAlive())
                     Timed(caster, target, BLT_SPELL_A063_DEBUFF, dur(target), int32(d[0] * 100.0f), int32(d[1] * 100.0f));
             }
@@ -1410,14 +1410,14 @@ void BltHeroLayer::ExecuteAbility(Unit* caster, Hero& hero, uint8 ability, uint8
         case BLT_AB_A027: // Deadly Combat
             Timed(caster, caster, BLT_SPELL_A027_BUFF, row.duration, level);
             break;
-        case BLT_AB_A05X: // Bomb
+        case BLT_AB_A05X: // Bomb (Acid Bomb: DataD = primary, DataE = secondary damage)
             if (target)
             {
-                DealAbilityDamage(caster, target, d[2], row.spell);
+                DealAbilityDamage(caster, target, d[3], row.spell);
                 for (Unit* enemy : EnemiesNear(caster, target->GetPosition(), row.area * Y))
                 {
                     if (enemy != target)
-                        DealAbilityDamage(caster, enemy, d[3], row.spell);
+                        DealAbilityDamage(caster, enemy, d[4], row.spell);
                     if (enemy->IsAlive())
                         Timed(caster, enemy, BLT_SPELL_A05X_DEBUFF, dur(enemy), int32(d[0] * 100.0f), int32(d[1] * 100.0f));
                 }
