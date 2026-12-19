@@ -4,7 +4,7 @@
 --  - A "tick" is strictly: currentEnergy == lastEnergy + 20
 --  - Bar is a simple 2.0s modulo from last tick time
 -- Shows ONLY for: Rogues, or Druids in Cat Form
--- Move with: /et unlock   and   /et lock
+-- Move it in Edit Mode (Escape > Edit Mode).
 
 local ADDON_NAME = "CENTURION_EnergyTicker" -- a literal: FrameXML passes no addon name
 local ET = CreateFrame("Frame", "EnergyTickerFrame", UIParent)
@@ -49,9 +49,6 @@ f:SetSize(ET.width, ET.height)
 f:SetPoint("CENTER", UIParent, "CENTER", 0, -120)
 f:Hide()
 
-f:SetMovable(true)
-f:EnableMouse(true)
-f:RegisterForDrag("LeftButton")
 
 -- background
 local bg = f:CreateTexture(nil, "BACKGROUND")
@@ -116,19 +113,6 @@ local function ShouldShowTicker()
     end
     return false
 end
-
-------------------------------------------------------------
--- DRAG
-------------------------------------------------------------
-f:SetScript("OnDragStart", function(self)
-    if not ET.locked then
-        self:StartMoving()
-    end
-end)
-
-f:SetScript("OnDragStop", function(self)
-    self:StopMovingOrSizing()
-end)
 
 ------------------------------------------------------------
 -- ENERGY HANDLER (EnergyWatch-style)
@@ -260,14 +244,27 @@ SlashCmdList["ENERGYTICKER"] = function(msg)
     if msg == "debug" then
         ET.debug = not ET.debug
         ET_Print("debug = " .. tostring(ET.debug))
-    elseif msg == "unlock" then
-        ET.locked = false
-        ET:Show()
-        ET_Print("unlocked - drag with left mouse")
-    elseif msg == "lock" then
-        ET.locked = true
-        ET_Print("locked")
+    elseif msg == "unlock" or msg == "lock" then
+        ET_Print("move it in Edit Mode (Escape > Edit Mode, or /editmode)")
     else
-        ET_Print("commands: /et lock | /et unlock | /et debug")
+        ET_Print("commands: /et debug (move it in Edit Mode)")
     end
 end
+
+------------------------------------------------------------
+-- EDIT MODE (CenturionEditMode.lua loads after this file)
+------------------------------------------------------------
+local editMode = CreateFrame("Frame")
+editMode:RegisterEvent("PLAYER_LOGIN")
+editMode:SetScript("OnEvent", function(self)
+    self:UnregisterAllEvents()
+    if not CenturionEditMode_RegisterSystem then return end
+    CenturionEditMode_RegisterSystem({
+        key = "EnergyTicker", name = "Energy Ticker", frame = f,
+        settings = { CenturionEditMode_SIZE },
+        Available = function()
+            local _, class = UnitClass("player")
+            return class == "ROGUE" or class == "DRUID"
+        end,
+    })
+end)

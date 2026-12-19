@@ -52,15 +52,9 @@ frame:SetBackdrop({
 frame:SetBackdropColor(0.04, 0.05, 0.08, 0.92);
 frame:SetBackdropBorderColor(EDGE[1], EDGE[2], EDGE[3], 1);
 frame:SetClampedToScreen(true);
-frame:SetMovable(true);
 frame:EnableMouse(true);
-frame:RegisterForDrag("LeftButton");
-frame:SetScript("OnDragStart", frame.StartMoving);
-frame:SetScript("OnDragStop", function(self)
-	self:StopMovingOrSizing();
-	local point, _, relativePoint, x, y = self:GetPoint();
-	CENTURION_Rift_Position = { point, relativePoint, x, y };
-end);
+-- Moved in Edit Mode now (registered at the end of this file); a spot it was
+-- dragged to before that (CENTURION_Rift_Position) stays its default.
 frame:Hide();
 
 -- A warm wash behind the title, fading down into the panel.
@@ -948,3 +942,22 @@ do
 		end
 	end);
 end
+
+-- ------------------------------------------------------------------ edit mode
+
+-- CenturionEditMode.lua loads after this file. The panel is sized when it
+-- opens; until then give its box a typical size.
+local editMode = CreateFrame("Frame");
+editMode:RegisterEvent("PLAYER_LOGIN");
+editMode:SetScript("OnEvent", function(self)
+	self:UnregisterAllEvents();
+	if ( not CenturionEditMode_RegisterSystem ) then return; end
+	if ( frame:GetWidth() < 1 ) then
+		frame:SetWidth(300);
+		frame:SetHeight(130);
+	end
+	CenturionEditMode_RegisterSystem({
+		key = "RiftPicks", name = "Rift Skill Picks", frame = frame,
+		settings = { CenturionEditMode_SIZE },
+	});
+end);

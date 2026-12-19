@@ -235,8 +235,6 @@ end
 -- =========================
 CRT:SetSize(300, 14)
 CRT:SetPoint("TOP", UIParent, "TOP", 0, -60)
-CRT:SetScript("OnDragStart", function(s) s:StartMoving() end)
-CRT:SetScript("OnDragStop",  function(s) s:StopMovingOrSizing() end)
 
 CRT.timestr = CRT:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 CRT.timestr:SetPoint("TOP", CRT, "TOP", 0, 0)
@@ -1548,7 +1546,7 @@ function CRT.Slash(self, ...)
     if yval then
       CRT.userYOffset = yval
       CRT.UpdatePosition(self)
-      DEFAULT_CHAT_FRAME:AddMessage("|cff00ff88[CRT]|r y-offset set to " .. yval .. " (drag frame or /crt y <pixels>)")
+      DEFAULT_CHAT_FRAME:AddMessage("|cff00ff88[CRT]|r y-offset set to " .. yval .. " (moving it in Edit Mode overrides this)")
     else
       DEFAULT_CHAT_FRAME:AddMessage("|cff00ff88[CRT]|r Usage: /crt y <pixels>  (positive = down, negative = up)")
     end
@@ -1633,3 +1631,21 @@ CRT:RegisterEvent("PLAYER_TARGET_CHANGED")
 CRT:RegisterEvent("PLAYER_FOCUS_CHANGED")
 CRT:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 CRT:RegisterEvent("CHAT_MSG_ADDON")
+
+-- =========================
+-- Edit Mode (CenturionEditMode.lua loads after this file). Unmoved, the
+-- timer keeps hanging under the battleground's score rows; moved, it stays
+-- where it was put (UpdatePosition's SetPoint is re-placed by Edit Mode).
+-- =========================
+local editMode = CreateFrame("Frame")
+editMode:RegisterEvent("PLAYER_LOGIN")
+editMode:SetScript("OnEvent", function(self)
+  self:UnregisterAllEvents()
+  if not CenturionEditMode_RegisterSystem then return end
+  CenturionEditMode_RegisterSystem({
+    key = "ResTimer", name = "Graveyard Res Timer", frame = CRT,
+    reassert = true, settings = { CenturionEditMode_SIZE },
+    Home = function() CRT.UpdatePosition(CRT) end,
+    Restore = function() CRT.UpdatePosition(CRT) end,
+  })
+end)

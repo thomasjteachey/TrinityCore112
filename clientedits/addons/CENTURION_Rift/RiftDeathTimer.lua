@@ -52,3 +52,15 @@ events:SetScript("OnEvent", function(self, event, prefix, message)
 		frame:Show();
 	end
 end);
+
+-- Edit Mode (CenturionEditMode.lua loads after this file).
+local editMode = CreateFrame("Frame");
+editMode:RegisterEvent("PLAYER_LOGIN");
+editMode:SetScript("OnEvent", function(self)
+	self:UnregisterAllEvents();
+	if ( not CenturionEditMode_RegisterSystem ) then return; end
+	CenturionEditMode_RegisterSystem({
+		key = "RiftDeathTimer", name = "Rift Respawn Timer", frame = frame,
+		settings = { CenturionEditMode_SIZE },
+	});
+end);

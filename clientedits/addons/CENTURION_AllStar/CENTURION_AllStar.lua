@@ -183,9 +183,9 @@ livesFrame:Hide()
 
 -- Where it sits. Left alone, under the arena's counters (WorldStateFrame's
 -- AlwaysUpFrame1..n), centred on what they show - the icon to the end of the
--- text, not the frames themselves, which hang 28 px left of the middle. Dragged,
--- where it was put (CENTURION_AllStarSettings.pos, for every character); a
--- right-click puts it back under the counters.
+-- text, not the frames themselves, which hang 28 px left of the middle. It is
+-- moved in Edit Mode now; a spot it was dragged to before that
+-- (CENTURION_AllStarSettings.pos) stays its default.
 local function LivesPlaced()
 	local settings = CENTURION_AllStarSettings
 	return type(settings) == "table" and type(settings.pos) == "table" and settings.pos.x and settings.pos.y
@@ -223,27 +223,20 @@ local function PlaceLives()
 	end
 end
 
-livesFrame:SetMovable(true)
 livesFrame:EnableMouse(true)
-livesFrame:RegisterForDrag("LeftButton")
-livesFrame:SetScript("OnDragStart", function(self)
-	self:StartMoving()
-end)
-livesFrame:SetScript("OnDragStop", function(self)
-	self:StopMovingOrSizing()
-	self:SetUserPlaced(false)      -- kept here, not in the client's layout cache
-	if ( type(CENTURION_AllStarSettings) ~= "table" ) then
-		CENTURION_AllStarSettings = {}
-	end
-	local x = self:GetCenter()
-	CENTURION_AllStarSettings.pos = { x = x, y = self:GetTop() }
-	PlaceLives()
-end)
-livesFrame:SetScript("OnMouseUp", function(self, button)
-	if ( button == "RightButton" and type(CENTURION_AllStarSettings) == "table" ) then
-		CENTURION_AllStarSettings.pos = nil
-		PlaceLives()
-	end
+
+-- Edit Mode (CenturionEditMode.lua loads after this file): moved there, it
+-- stays put; PlaceLives' SetPoint is re-placed by Edit Mode.
+local livesEditMode = CreateFrame("Frame")
+livesEditMode:RegisterEvent("PLAYER_LOGIN")
+livesEditMode:SetScript("OnEvent", function(self)
+	self:UnregisterAllEvents()
+	if ( not CenturionEditMode_RegisterSystem ) then return end
+	CenturionEditMode_RegisterSystem({
+		key = "AllStarLives", name = "All-Star Stocks", frame = livesFrame,
+		reassert = true, settings = { CenturionEditMode_SIZE },
+		Home = PlaceLives, Restore = PlaceLives,
+	})
 end)
 livesFrame:SetScript("OnEnter", function(self)
 	GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
