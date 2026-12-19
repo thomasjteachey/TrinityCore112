@@ -1,0 +1,9 @@
+## Interface: 30300
+## Title: ClassBoot (Profile Saver)
+## Notes: Save/Load your current keybinds + bar layout into shareable profiles. No auto-apply.
+## Author: you + chatgpt
+## Version: 2.1.1
+## SavedVariablesPerCharacter: CLASSBOOT_SV
+
+Profiles.lua
+CENTURION_ClassBoot.lua

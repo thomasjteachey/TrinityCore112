@@ -1,0 +1,9 @@
+## Interface: 30300
+## Title: Centurion Bounty Board
+## Notes: The bounty board in every contested-zone inn - who is out there, what they carry, and what killing them would win.
+## Author: Centurion
+## Version: 1.1
+## SavedVariablesPerCharacter: CENTURION_BountyBoardFilter
+## DefaultState: Enabled
+
+CENTURION_BountyBoard.lua

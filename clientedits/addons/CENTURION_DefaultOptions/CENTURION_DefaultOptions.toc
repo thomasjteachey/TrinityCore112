@@ -1,0 +1,7 @@
+## Interface: 30300
+## Title: First Run Defaults
+## Notes: Sets preferred interface settings the first time you log in.
+## Author: Samex
+## Version: 3.3.5
+## SavedVariables: CENTURION_DefaultOptions
+CENTURION_DefaultOptions.lua

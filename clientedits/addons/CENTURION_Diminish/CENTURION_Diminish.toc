@@ -1,0 +1,6 @@
+## Interface: 30300
+## Title: Centurion Diminish
+## Notes: DR tracker
+## SavedVariables: DiminishStandaloneDB
+
+CENTURION_Diminish.lua

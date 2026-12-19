@@ -1,0 +1,7 @@
+## Title: Centurion Character Pane
+## Interface: 30300
+## Version: 3.3.5
+## Author: Samex
+## Notes: UI changes to hit chance, etc.
+
+CharacterPane.xml

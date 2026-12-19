@@ -1,0 +1,8 @@
+-- Superseded: this addon's WorldStateScoreFrame_Update override has been
+-- folded into the base client's Interface\FrameXML\WorldStateFrame.lua
+-- (cross-faction team detection + the Team column). Left intentionally
+-- empty, rather than deleted, because the addon-sync tool only overwrites
+-- files by CENTURION prefix and does not delete files that are no longer
+-- present in the source -- an empty file here still overwrites any stale
+-- copy already installed on a customer's client, so it can't clobber the
+-- FrameXML version even if the addon stays enabled for that account.

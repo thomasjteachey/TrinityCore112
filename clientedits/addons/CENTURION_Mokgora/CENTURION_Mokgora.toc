@@ -1,0 +1,8 @@
+## Interface: 30300
+## Title: Centurion Mok'gora
+## Notes: The duel to the death. Challenge with /mokgora, answer the box, and only one of you walks away.
+## Author: Centurion
+## Version: 1.0
+## DefaultState: Enabled
+
+CENTURION_Mokgora.lua

@@ -1,0 +1,8 @@
+## Interface: 30300
+## Title : Centurion Key Bindings Profiler
+## Notes: "Save and restore your key binding profiles. Also checks against blizzard default keybinds and overwrites with a special centurion preset"
+## Version: 3.3.5
+## SavedVariables: saved_keybindings
+CENTURION_KeyBindingsProfiler.lua
+centurionDefaultKeybinds.lua
+blizzardDefaultKeybinds.lua

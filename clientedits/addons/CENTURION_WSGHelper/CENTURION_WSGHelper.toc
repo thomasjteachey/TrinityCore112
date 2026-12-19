@@ -1,0 +1,4 @@
+## Interface: 30300
+## Title: Centurion Warsong Gulch Helper
+## Notes: Displays Res Timers in BGs and allows you to target flag carriers
+CENTURION_WSGHelper.lua
