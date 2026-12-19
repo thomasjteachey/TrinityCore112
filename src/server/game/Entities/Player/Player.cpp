@@ -450,6 +450,14 @@ namespace
         if (!Tournament::IsInTournamentMatch(player))
             return true;
 
+        // Violet Hold is fought against waves, not another side: people may
+        // change into whatever they like (owner, 2026-12-18; the stock
+        // in-combat rule above still holds). The loadout's restore finds its issued pieces in the
+        // bags as well as on the body, so nothing is lost by moving them.
+        if (Battleground const* battleground = player->GetBattleground())
+            if (battleground->GetTypeID(true) == BATTLEGROUND_VHR)
+                return true;
+
         switch (slot)
         {
         case EQUIPMENT_SLOT_TRINKET1:

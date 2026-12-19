@@ -1752,6 +1752,14 @@ bool RefuseTalentChangeInMatch(Player* player, char const* what)
     if (!IsInTournamentMatch(player))
         return false;
 
+    // Violet Hold is fought against waves, not another side: talents and
+    // specs may change there (owner, 2026-12-18). A reset clears the run's
+    // talent ledger (Player::ResetTalents), so the borrowed-level rollback
+    // only ever undoes ranks bought after it.
+    if (Battleground const* battleground = player->GetBattleground())
+        if (battleground->GetTypeID(true) == BATTLEGROUND_VHR)
+            return false;
+
     if (WorldSession* session = player->GetSession())
         if (!session->IsVirtualSession())
             session->SendNotification("You cannot %s in a tournament match.", what);
@@ -1761,10 +1769,6 @@ bool RefuseTalentChangeInMatch(Player* player, char const* what)
 
 bool RefuseTalentSpendInMatch(Player* player)
 {
-    if (Battleground const* battleground = player ? player->GetBattleground() : nullptr)
-        if (battleground->GetTypeID() == BATTLEGROUND_VHR)
-            return false;
-
     return RefuseTalentChangeInMatch(player, "spend talent points");
 }
 

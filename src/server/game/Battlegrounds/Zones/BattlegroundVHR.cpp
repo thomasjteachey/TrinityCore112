@@ -2286,6 +2286,16 @@ std::string BattlegroundVHR::StartNextWave(Player* player)
             // One player's word is enough (owner 2026-11-20).
             if (GetHumanRoster(false).size() > 1)
                 SendTextToAll(Trinity::StringFormat("{} sends wave {} in.", player->GetName(), _waveNumber));
+            // Everyone standing goes in full: health and mana, pets too
+            // (owner 2026-12-18) - whatever the shop or a gear swap cost them.
+            for (ObjectGuid guid : GetHumanRoster(false))
+                if (Player* member = ObjectAccessor::FindPlayer(guid))
+                    if (member->IsInWorld() && member->IsAlive())
+                        RestoreHealthAndMana(member);
+            for (ObjectGuid guid : _allies)
+                if (Player* ally = ObjectAccessor::FindPlayer(guid))
+                    if (ally->IsInWorld() && ally->IsAlive())
+                        RestoreHealthAndMana(ally);
             StartReadyCountdown();
             return "Here they come.";
         case NextWaveCall::CallEarly:
