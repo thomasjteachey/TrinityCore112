@@ -499,6 +499,13 @@ namespace VioletHoldClassBoons
     // ---- the fourth block (2026-11-18) -------------------------------------
     constexpr float LONG_REACH_YARDS          = 10.0f;
     constexpr uint32 DOMINATION_COOLDOWN_MS   = 10000;
+    // Agony: Shadow Word: Pain's cooldown while the boon is held (2026-12-18).
+    constexpr uint32 AGONY_COOLDOWN_MS        = 8000;
+    // Agony's burst procs nothing, so Vampiric Embrace's heal (spell_priest.cpp,
+    // spell_pri_vampiric_embrace) is cast for it by OnSpellDamageDealt.
+    constexpr uint32 SPELL_VAMPIRIC_EMBRACE      = 15286;
+    constexpr uint32 SPELL_VAMPIRIC_EMBRACE_HEAL = 15290;
+    constexpr uint32 SPELL_VAMPIRIC_EMBRACE_MANA = 81356;
 
     // Unburdened: a holder paladin's Divine Shield / Protection / Hand of
     // Protection / Lay on Hands never leave Forbearance or its two markers,
@@ -631,10 +638,11 @@ namespace VioletHoldClassBoons
     // Totem cooldown when a holder's totem dies, whatever killed it.
     TC_GAME_API bool MirrorsSpells(Unit const* target);
     TC_GAME_API void EndSpellMirror(Unit* totem, uint64 hitDelayMs);
-    // Guardian Flame: Spell's direct-damage path, after the damage is dealt.
-    // A holder's Searing Totem bolt ("Attack") puts a stack of 94463 on what
-    // it hit, cast by the shaman so stacks keep building across new totems.
-    TC_GAME_API void OnSpellDamageDealt(Unit* caster, Unit* victim, SpellInfo const* spellInfo);
+    // Spell's direct-damage path, after the damage (`damage`, what landed) is dealt.
+    // Guardian Flame: a holder's Searing Totem bolt ("Attack") puts a stack of
+    // 94463 on what it hit, cast by the shaman so stacks keep building across
+    // new totems. Agony: the burst heals through the priest's Vampiric Embrace.
+    TC_GAME_API void OnSpellDamageDealt(Unit* caster, Unit* victim, SpellInfo const* spellInfo, uint32 damage);
 }
 
 #endif // TRINITYCORE_VIOLET_HOLD_CLASS_BOONS_H

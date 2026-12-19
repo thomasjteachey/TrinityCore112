@@ -3044,7 +3044,7 @@ void Spell::TargetInfo::DoDamageAndTriggers(Spell* spell)
                 VioletHoldBoons::OnSpellDamageDealt(caster, spell->unitTarget, spell->m_spellInfo,
                     spell->IsTriggered(), spell->GetTriggeredByAuraSpell() != nullptr);
                 // Violet Hold Guardian Flame: a holder's Searing Totem saps what it hits.
-                VioletHoldClassBoons::OnSpellDamageDealt(caster, spell->unitTarget, spell->m_spellInfo);
+                VioletHoldClassBoons::OnSpellDamageDealt(caster, spell->unitTarget, spell->m_spellInfo, damageInfo.damage);
             }
 
             // Do triggers for unit

@@ -187,7 +187,7 @@ BoonInfo const kBoons[uint8(Boon::Max)] =
     { Boon::Crippler,      94351, 1, 1, ClassBit(CLASS_ROGUE),   0, "Boon of the Crippler",      "Kidney Shot lasts three times as long", "" },
     { Boon::Dread,         94352, 1, 1, ClassBit(CLASS_PRIEST),  0, "Boon of Dread",             "your Psychic Scream is undispellable, ignores diminishing returns, and no longer breaks from damage", "" },
     { Boon::ShatteredWard, 94353, 1, 1, ClassBit(CLASS_PRIEST),  0, "Boon of the Shattered Ward", "your Power Word: Shield explodes when it breaks or expires, dealing what it absorbed to enemies within 10 yd", "" },
-    { Boon::Agony,         94354, 1, 1, ClassBit(CLASS_PRIEST),  0, "Boon of Agony",             "Shadow Word: Pain deals all of its damage at once", "" },
+    { Boon::Agony,         94354, 1, 1, ClassBit(CLASS_PRIEST),  0, "Boon of Agony",             "Shadow Word: Pain deals all of its damage at once, on an 8 sec cooldown", "" },
     { Boon::Frostwalker,   94355, 1, 1, ClassBit(CLASS_MAGE),    0, "Boon of the Frostwalker",   "Blink casts Frost Nova where you leave and where you land", "" },
     { Boon::Spellbreaker,  94356, 1, 1, ClassBit(CLASS_MAGE),    0, "Boon of the Spellbreaker",  "a successful Counterspell clears every spell school lockout on you and your allies, then locks every enemy out of the interrupted school", "" },
     { Boon::Transmutation, 94357, 1, 1, ClassBit(CLASS_MAGE),    0, "Boon of Transmutation",     "Polymorph is instant, and you can polymorph up to 3 targets at once", "" },

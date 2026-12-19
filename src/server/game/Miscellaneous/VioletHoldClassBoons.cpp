@@ -1627,25 +1627,35 @@ void OnSpellCast(Unit* caster, SpellInfo const* spellInfo, Unit* explicitTarget)
         && Holds(caster, SPELL_UNBURDENED))
         caster->SetPower(POWER_MANA, caster->GetMaxPower(POWER_MANA));
 
-    // Domination: Mind Control's 10 sec cooldown, on every rank the priest
-    // knows (the DBC gives it none, so the client is told explicitly).
+    // A cooldown the DBC does not give the spell, on every rank the priest
+    // knows (so the client is told explicitly).
+    auto cooldownEveryRank = [spellInfo](Player* priest, uint32 cooldownMs)
+    {
+        std::vector<uint32> ranks;
+        for (auto const& [id, known] : priest->GetSpellMap())
+        {
+            if (known.state == PLAYERSPELL_REMOVED || known.disabled)
+                continue;
+            if (SameSpell(sSpellMgr->GetSpellInfo(id), spellInfo))
+                ranks.push_back(id);
+        }
+        if (std::find(ranks.begin(), ranks.end(), spellInfo->Id) == ranks.end())
+            ranks.push_back(spellInfo->Id);
+        for (uint32 id : ranks)
+            priest->GetSpellHistory()->AddCooldown(id, 0, std::chrono::milliseconds(cooldownMs));
+        priest->GetSpellHistory()->SendCooldowns(ranks);
+    };
+
+    // Domination: Mind Control's 10 sec cooldown.
     if (IsDomination(caster, spellInfo))
         if (Player* priest = caster->ToPlayer())
-        {
-            std::vector<uint32> ranks;
-            for (auto const& [id, known] : priest->GetSpellMap())
-            {
-                if (known.state == PLAYERSPELL_REMOVED || known.disabled)
-                    continue;
-                if (SameSpell(sSpellMgr->GetSpellInfo(id), spellInfo))
-                    ranks.push_back(id);
-            }
-            if (std::find(ranks.begin(), ranks.end(), spellInfo->Id) == ranks.end())
-                ranks.push_back(spellInfo->Id);
-            for (uint32 id : ranks)
-                priest->GetSpellHistory()->AddCooldown(id, 0, std::chrono::milliseconds(DOMINATION_COOLDOWN_MS));
-            priest->GetSpellHistory()->SendCooldowns(ranks);
-        }
+            cooldownEveryRank(priest, DOMINATION_COOLDOWN_MS);
+
+    // Agony: Shadow Word: Pain's 8 sec cooldown.
+    if (Is(spellInfo, SPELLFAMILY_PRIEST, "Shadow Word: Pain") && caster->GetClass() == CLASS_PRIEST
+        && Holds(caster, SPELL_AGONY))
+        if (Player* priest = caster->ToPlayer())
+            cooldownEveryRank(priest, AGONY_COOLDOWN_MS);
 
     Player* warlock = caster->ToPlayer();
     if (!warlock || !explicitTarget || spellInfo->GetSpellSpecific() != SPELL_SPECIFIC_CURSE
@@ -2321,8 +2331,29 @@ void EndSpellMirror(Unit* totem, uint64 hitDelayMs)
     }, Milliseconds(hitDelayMs) + SPELL_MIRROR_LINGER);
 }
 
-void OnSpellDamageDealt(Unit* caster, Unit* victim, SpellInfo const* spellInfo)
+void OnSpellDamageDealt(Unit* caster, Unit* victim, SpellInfo const* spellInfo, uint32 damage)
 {
+    // Agony's burst is a generic helper spell that procs nothing, so Vampiric
+    // Embrace (which answers only the priest's own Shadow spells) never saw
+    // it. Heal exactly as its proc does (spell_pri_vampiric_embrace).
+    if (caster && spellInfo && spellInfo->Id == SPELL_AGONY_DAMAGE && damage)
+    {
+        if (AuraEffect const* embrace = caster->GetAuraEffect(SPELL_VAMPIRIC_EMBRACE, EFFECT_0))
+        {
+            int32 const heal = CalculatePct(int32(std::min<uint32>(damage, std::numeric_limits<int32>::max())), embrace->GetAmount());
+            CastSpellExtraArgs healArgs(embrace);
+            healArgs.AddSpellBP0(heal);
+            healArgs.AddSpellMod(SPELLVALUE_BASE_POINT1, heal);
+            caster->CastSpell(nullptr, SPELL_VAMPIRIC_EMBRACE_HEAL, healArgs);
+
+            CastSpellExtraArgs manaArgs(embrace);
+            manaArgs.AddSpellBP0(int32(heal / 10.0f));
+            manaArgs.AddSpellMod(SPELLVALUE_BASE_POINT1, 0);
+            caster->CastSpell(nullptr, SPELL_VAMPIRIC_EMBRACE_MANA, manaArgs);
+        }
+        return;
+    }
+
     // The Searing Totem bolt, every rank: shaman family "Attack", cast by the totem.
     if (!caster || !victim || !caster->IsTotem() || !Is(spellInfo, SPELLFAMILY_SHAMAN, "Attack")
         || !(spellInfo->SpellFamilyFlags[0] & 0x40000000) || !victim->IsAlive())
