@@ -88,6 +88,11 @@ local function ApplyBindings(what)
 	end
 
 	if ( not realSet ) then
+		-- Quick Keybind Mode left open would save the borrowed set: close it
+		-- first, keeping what the player bound into their own set.
+		if ( CenturionQuickKeybind_Stop ) then
+			CenturionQuickKeybind_Stop(true)
+		end
 		realSet = GetCurrentBindingSet()
 	end
 	if ( what == "ACCOUNT" ) then
@@ -140,6 +145,14 @@ local function GuardBindingWindow()
 	end)
 end
 GuardBindingWindow()
+
+-- Quick Keybind Mode (FrameXML CenturionQuickKeybind.lua) saves bindings too.
+CenturionQuickKeybind_Guards = CenturionQuickKeybind_Guards or {}
+table.insert(CenturionQuickKeybind_Guards, function()
+	if ( realSet ) then
+		return "Key bindings can be changed once the All-Star match is over."
+	end
+end)
 
 -- Lives ---------------------------------------------------------------------
 -- ALLSTAR:LIVES:<left>:<total>:<class>:<name>: the player's own lives and the
