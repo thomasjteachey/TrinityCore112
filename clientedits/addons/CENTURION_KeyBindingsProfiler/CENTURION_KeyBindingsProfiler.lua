@@ -74,29 +74,6 @@ function what_is_my_binds(profile_name)
 	end
 end
 
-function compareToClassicKeybinds()
-	bindingCount = GetNumBindings();
-	bindings = {};
-	i = 1;
-	
-	while i < bindingCount do
-		command, key1, key2 = GetBinding(i);
-		--print(i);
-		binding={};
-		if key1 ~= nil and classic[i+1].key1 ~= nil and key1 ~= classic[i+1].key1 then
-			--print(command .. " key1 not equal " ..key1 .. " " .. classic[i+1].key1);
-			return 0;
-		end
-		if key2 ~= nil and classic[i+1].key2 ~= nil and key2 ~= classic[i+1].key2 then
-			--print(command .. "key2 not equal " ..key2 .. " " .. classic[i+1].key2);
-			return 0;
-		end
-		i = i + 1;
-	end
-	print("everything equal");
-	return 1;
-end
-
 function save_keybindings(profile_name)
 	bindingCount = GetNumBindings();
 	bindings = {};
@@ -160,26 +137,6 @@ function restore_keybindings(profile_name)
 	return bindingCount;
 end
 
-function giveCenturionKeybinds()
-	bindings = centurion;
-	if bindings == nill or bindings == "" then
-		bindingCount = 0;
-		return bindingCount;
-	else
-		bindingCount = #bindings;
-	end;
-	
-	i = 1;
-	while i <= bindingCount do
-		SetBinding(bindings[i].key1, bindings[i].command);
-		SetBinding(bindings[i].key2, bindings[i].command);
-		i = i+1;
-	end;
-	
-	SaveBindings(1);
-	return bindingCount;
-end
-
 function list_profiles()
 	print("Key Binding List:");
 	for key,value in pairs(saved_keybindings) do 
@@ -217,26 +174,146 @@ function init()
 	end
 end
 
-function loginKeys()
-	--print("comparing keys to blizzard default");
-	if compareToClassicKeybinds() == 1 then
-		print("initializing default centurion keybinds");
-		giveCenturionKeybinds();
+-- ===================================================================
+-- Centurion default key bindings
+--
+-- `centurion` (centurionDefaultKeybinds.lua) is the set every new character
+-- starts with; `classic` (blizzardDefaultKeybinds.lua) is Blizzard's.
+--
+--  * At login, a character whose keys are still Blizzard's defaults gets the
+--    Centurion set, saved to the binding set it uses.
+--  * The Key Bindings window's "Reset to Default" gives the Centurion set too
+--    (unsaved, like the stock reset: Okay keeps it, Cancel puts yours back).
+--
+-- Matched by command name, never by position: the binding list grows whenever
+-- the UI adds a binding (Rift's shop and scoreboard keys did), and the old
+-- positional check then ran past the end of the table and threw at login, so
+-- new characters kept Blizzard's keys.
+-- ===================================================================
+
+local function KeysOf(row)
+	local keys = {};
+	if ( row.key1 and row.key1 ~= "_NULL" ) then tinsert(keys, row.key1); end
+	if ( row.key2 and row.key2 ~= "_NULL" ) then tinsert(keys, row.key2); end
+	return keys;
+end
+
+local function IsCommand(command)
+	return command and command ~= "_NULL" and not string.find(command, "^HEADER_");
+end
+
+-- The commands the two sets disagree on. A character whose keys for all of
+-- them are exactly Blizzard's has never been set up.
+local function DifferingCommands()
+	local blizzard = {};
+	for _, row in ipairs(classic or {}) do
+		if ( IsCommand(row.command) ) then
+			blizzard[row.command] = row;
+		end
 	end
+	local list = {};
+	for _, row in ipairs(centurion or {}) do
+		local other = blizzard[row.command];
+		if ( IsCommand(row.command) and other
+			and (row.key1 ~= other.key1 or row.key2 ~= other.key2) ) then
+			tinsert(list, other);
+		end
+	end
+	return list;
 end
 
-local frame = CreateFrame("FRAME")
-frame:RegisterEvent("ADDON_LOADED")
-frame:RegisterEvent("PLAYER_LOGIN")
-
-function frame:OnEvent(event, arg1)
- if event == "ADDON_LOADED" and arg1 == "KeyBindingsProfiler" then
-	init()
- end
- if event == "PLAYER_LOGIN" then
-	loginKeys()
- end
+local function SameKeys(command, wanted)
+	local have = { GetBindingKey(command) };
+	if ( #have ~= #wanted ) then
+		return false;
+	end
+	local set = {};
+	for _, key in ipairs(have) do set[key] = true; end
+	for _, key in ipairs(wanted) do
+		if ( not set[key] ) then return false; end
+	end
+	return true;
 end
-frame:SetScript("OnEvent", frame.OnEvent);
 
+function CenturionKeybinds_IsBlizzardDefault()
+	local list = DifferingCommands();
+	if ( #list == 0 ) then
+		return false;
+	end
+	for _, row in ipairs(list) do
+		if ( not SameKeys(row.command, KeysOf(row)) ) then
+			return false;
+		end
+	end
+	return true;
+end
 
+-- Puts the Centurion keys on every command the set names (and takes each of
+-- those commands' other keys away). Does not save.
+function CenturionKeybinds_Apply()
+	for _, row in ipairs(centurion or {}) do
+		if ( IsCommand(row.command) ) then
+			local key = GetBindingKey(row.command);
+			local guard = 0;
+			while ( key and guard < 8 ) do
+				SetBinding(key);
+				key = GetBindingKey(row.command);
+				guard = guard + 1;
+			end
+		end
+	end
+	local count = 0;
+	for _, row in ipairs(centurion or {}) do
+		if ( IsCommand(row.command) ) then
+			for _, key in ipairs(KeysOf(row)) do
+				SetBinding(key, row.command);
+				count = count + 1;
+			end
+		elseif ( row.command and row.command ~= "_NULL" ) then
+			-- A key the set parks on a header: that key is meant to do nothing.
+			for _, key in ipairs(KeysOf(row)) do
+				SetBinding(key);
+			end
+		end
+	end
+	return count;
+end
+
+local function LoginKeys()
+	if ( InCombatLockdown() or not CenturionKeybinds_IsBlizzardDefault() ) then
+		return;
+	end
+	CenturionKeybinds_Apply();
+	SaveBindings(GetCurrentBindingSet and GetCurrentBindingSet() or 1);
+	DEFAULT_CHAT_FRAME:AddMessage("|cffffd200Centurion:|r your key bindings are set to the Centurion defaults "..
+		"(Escape > Key Bindings to change them).");
+end
+
+local function HookResetButton()
+	if ( not KeyBindingFrameDefaultButton or KeyBindingFrameDefaultButton.centurionHooked ) then
+		return;
+	end
+	KeyBindingFrameDefaultButton.centurionHooked = true;
+	KeyBindingFrameDefaultButton:HookScript("OnClick", function()
+		CenturionKeybinds_Apply();
+		if ( KeyBindingFrame_Update ) then
+			KeyBindingFrame_Update();
+		end
+	end);
+end
+
+local frame = CreateFrame("Frame");
+frame:RegisterEvent("VARIABLES_LOADED");
+frame:RegisterEvent("PLAYER_LOGIN");
+frame:RegisterEvent("ADDON_LOADED");
+frame:SetScript("OnEvent", function(self, event, arg1)
+	if ( event == "VARIABLES_LOADED" ) then
+		init();
+	elseif ( event == "PLAYER_LOGIN" ) then
+		init();
+		LoginKeys();
+	elseif ( event == "ADDON_LOADED" and arg1 == "Blizzard_BindingUI" ) then
+		HookResetButton();
+	end
+end);
+HookResetButton();

@@ -9,6 +9,12 @@
 
 local AA = CenturionAutoAuction_Options;
 
+-- The stock panel container is 413 x 428 (InterfaceOptionsFrame.xml): every
+-- page below is laid out to fit it (render: staged-centurion-ui/render/
+-- centurion_pages_render.py). InterfaceOptions_AddCategory puts each child
+-- straight under its parent, so the pages are registered last-first.
+local pages = {};
+
 local function NewPage(globalName, name, text)
 	local panel = CreateFrame("Frame", globalName, UIParent);
 	panel.name = name;
@@ -24,8 +30,12 @@ local function NewPage(globalName, name, text)
 	subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8);
 	subtitle:SetPoint("RIGHT", panel, "RIGHT", -32, 0);
 	subtitle:SetJustifyH("LEFT");
+	subtitle:SetJustifyV("TOP");
+	subtitle:SetNonSpaceWrap(true);
+	subtitle:SetHeight(36); -- a FontString only wraps when it has a height
 	subtitle:SetText(text);
 	panel.subtitle = subtitle;
+	tinsert(pages, 1, panel);
 
 	panel:SetScript("OnShow", function(self)
 		for _, widget in ipairs(self.widgets) do
@@ -42,11 +52,13 @@ local function Header(panel, text, anchor, x, y)
 	return header;
 end
 
-local function Note(panel, text, anchor, x, y)
+local function Note(panel, text, anchor, x, y, height)
 	local note = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall");
 	note:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", x, y);
 	note:SetPoint("RIGHT", panel, "RIGHT", -32, 0);
 	note:SetJustifyH("LEFT");
+	note:SetJustifyV("TOP");
+	note:SetHeight(height or 12);
 	note:SetText(text);
 	return note;
 end
@@ -74,7 +86,7 @@ end
 
 local function Slider(panel, name, label, lo, hi, step, fmt, anchor, x, y, get, set)
 	local slider = CreateFrame("Slider", name, panel, "OptionsSliderTemplate");
-	slider:SetWidth(200);
+	slider:SetWidth(170);
 	slider:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", x, y);
 	slider:SetMinMaxValues(lo, hi);
 	slider:SetValueStep(step);
@@ -148,26 +160,25 @@ end
 -- ====================================================================
 if ( AA ) then
 	local page = NewPage("CenturionAuctionOptionsPanel", "Auction House",
-		"Auto Auction lists what is in your bags when you are at the auction house. The buyout, "..
-		"opening bid, undercut switch and amount, and rarities stay on its panel there; everything "..
-		"else is here. Changes apply at once.");
+		"Auto Auction sells what is in your bags at the auction house. Buyout, bid, undercut and "..
+		"rarities are on its panel there. Never sell an item: /aa skip <item link>.");
 	local function Getter(key) return function() return AA.Get(key); end; end
 	local function Setter(key) return function(value) AA.Set(key, value); end; end
 
-	local auto = Check(page, "CenturionAuctionAuto", "Start selling as soon as the auction house opens",
-		page.subtitle, -2, -14, Getter("auto"), Setter("auto"));
-	local showPanel = Check(page, "CenturionAuctionPanel", "Show the Auto Auction panel at the auction house",
-		auto, 0, -4, Getter("panel"), Setter("panel"));
+	local auto = Check(page, "CenturionAuctionAuto", "Start selling when the auction house opens",
+		page.subtitle, -2, -4, Getter("auto"), Setter("auto"));
+	local showPanel = Check(page, "CenturionAuctionPanel", "Show the Auto Auction panel there",
+		auto, 0, 0, Getter("panel"), Setter("panel"));
 	local gear = Check(page, "CenturionAuctionGear", "Only sell gear",
-		showPanel, 0, -4, Getter("gearOnly"), Setter("gearOnly"), "(things you can wear or wield)");
-	local normalize = Check(page, "CenturionAuctionNormalize", "Price every duration off the 12 hour deposit",
-		gear, 0, -4, Getter("normalize"), Setter("normalize"));
+		showPanel, 0, 0, Getter("gearOnly"), Setter("gearOnly"), "(things you can wear or wield)");
+	local normalize = Check(page, "CenturionAuctionNormalize", "Price every duration off the 12h deposit",
+		gear, 0, 0, Getter("normalize"), Setter("normalize"));
 	local verbose = Check(page, "CenturionAuctionVerbose", "One chat line per listing",
-		normalize, 0, -4, Getter("verbose"), Setter("verbose"));
+		normalize, 0, 0, Getter("verbose"), Setter("verbose"));
 
 	-- Listing duration
 	local durationLabel = page:CreateFontString(nil, "ARTWORK", "GameFontHighlight");
-	durationLabel:SetPoint("TOPLEFT", verbose, "BOTTOMLEFT", 6, -16);
+	durationLabel:SetPoint("TOPLEFT", verbose, "BOTTOMLEFT", 6, -12);
 	durationLabel:SetText("Listings run for");
 	local duration = CreateFrame("Frame", "CenturionAuctionDuration", page, "UIDropDownMenuTemplate");
 	duration:SetPoint("LEFT", durationLabel, "RIGHT", -6, -2);
@@ -201,29 +212,24 @@ if ( AA ) then
 		end
 	end
 
-	local prices = Header(page, "Prices", durationLabel, -4, -22);
-	local minBuyout = Box(page, "CenturionAuctionMinBuyout", "Never list for less than", 100,
-		prices, 8, -12, Getter("minBuyout"), Setter("minBuyout"), Money(1), AA.FormatMoney, "(e.g. 1g 50s)");
-	local minDeposit = Box(page, "CenturionAuctionMinDeposit", "Smallest deposit to price from", 100,
-		minBuyout, 0, -14, Getter("minDeposit"), Setter("minDeposit"), Money(1), AA.FormatMoney);
+	local prices = Header(page, "Prices", durationLabel, -4, -16);
+	local minBuyout = Box(page, "CenturionAuctionMinBuyout", "Never list for less than", 80,
+		prices, 8, -10, Getter("minBuyout"), Setter("minBuyout"), Money(1), AA.FormatMoney, "(e.g. 1g 50s)");
+	local minDeposit = Box(page, "CenturionAuctionMinDeposit", "Smallest deposit to price from", 80,
+		minBuyout, 0, -12, Getter("minDeposit"), Setter("minDeposit"), Money(1), AA.FormatMoney);
 
-	local undercut = Header(page, "Undercutting (when it is switched on at the auction house)", minDeposit, -8, -20);
-	local floor = Box(page, "CenturionAuctionFloor", "Never undercut below", 50,
-		undercut, 8, -12, Getter("undercutFloor"), Setter("undercutFloor"),
+	local undercut = Header(page, "Undercutting", minDeposit, -8, -14);
+	local floor = Box(page, "CenturionAuctionFloor", "Never undercut below", 40,
+		undercut, 8, -10, Getter("undercutFloor"), Setter("undercutFloor"),
 		function(text)
 			local n = tonumber(text);
 			return (n and n >= 0) and n or nil;
 		end,
-		function(n) return tostring(n or 0); end, "x the deposit (0: no floor)");
-	local bid = Slider(page, "CenturionAuctionUndercutBid", "Opening bid", 1, 100, 1, "%d%%",
-		floor, 10, -30, Getter("undercutBid"), Setter("undercutBid"));
-	Slider(page, "CenturionAuctionPages", "Search pages read per item", 1, 10, 1, "%d",
-		floor, 250, -30, Getter("maxPages"), Setter("maxPages"));
-
-	Note(page, "Opening bid is a share of the undercut buyout. Items you never want sold: "..
-		"/aa skip <item link>, /aa skiplist.", bid, -4, -30);
-
-	InterfaceOptions_AddCategory(page);
+		function(n) return tostring(n or 0); end, "x the deposit (0: none)");
+	Slider(page, "CenturionAuctionUndercutBid", "Opening bid", 1, 100, 1, "%d%%",
+		floor, -2, -30, Getter("undercutBid"), Setter("undercutBid"));
+	Slider(page, "CenturionAuctionPages", "Search pages per item", 1, 10, 1, "%d",
+		floor, 193, -30, Getter("maxPages"), Setter("maxPages"));
 end
 
 -- ====================================================================
@@ -245,18 +251,16 @@ do
 	end
 
 	local header = Header(page, "Diminishing returns", page.subtitle, 0, -16);
-	local grey = Check(page, "CenturionPvPDiminishGrey", "Grey out the icon while a diminish is running",
-		header, -2, -6,
+	local grey = Check(page, "CenturionPvPDiminishGrey", "Grey out the icon while a diminish runs",
+		header, -2, -4,
 		function() return DB().greyOut; end,
 		function(on) DB().greyOut = on; Changed(); end);
-	Slider(page, "CenturionPvPDiminishSize", "Icon size", 16, 48, 1, "%d", grey, 20, -30,
+	Slider(page, "CenturionPvPDiminishSize", "Icon size", 16, 48, 1, "%d", grey, 8, -30,
 		function() return DB().iconSize or 24; end,
 		function(value) DB().iconSize = value; Changed(); end);
-	Slider(page, "CenturionPvPDiminishSpacing", "Icon spacing", 0, 10, 1, "%d", grey, 260, -30,
+	Slider(page, "CenturionPvPDiminishSpacing", "Icon spacing", 0, 10, 1, "%d", grey, 203, -30,
 		function() return DB().spacing or 2; end,
 		function(value) DB().spacing = value; Changed(); end);
-
-	InterfaceOptions_AddCategory(page);
 end
 
 -- ====================================================================
@@ -267,22 +271,22 @@ do
 		"Macro sets and the Centurion starting settings. Where frames sit is set in Edit Mode.");
 
 	local macros = Header(page, "Macro sets", page.subtitle, 0, -16);
-	local globals = Check(page, "CenturionInterfaceMacroGlobals", "Include account-wide macros when saving a macro set",
-		macros, -2, -6,
+	local globals = Check(page, "CenturionInterfaceMacroGlobals", "Include account-wide macros in macro sets",
+		macros, -2, -4,
 		function() return ClassBoot_IncludeGlobals and ClassBoot_IncludeGlobals(); end,
 		function(on) if ( ClassBoot_SetIncludeGlobals ) then ClassBoot_SetIncludeGlobals(on); end end);
-	local macroNote = Note(page, "Macro sets are saved and loaded with /classboot msave and /classboot mload.",
+	local macroNote = Note(page, "/classboot msave and /classboot mload save and load them.",
 		globals, 26, -2);
 
 	local defaults = Header(page, "Centurion starting settings", macroNote, -24, -18);
 	local about = Note(page, "What a new account starts with: auto loot, status text, camera zoomed out "..
 		"further and never following, enemy nameplates on, all four extra action bars, the equipment "..
-		"manager and talent previews.", defaults, 0, -8);
+		"manager and talent previews.", defaults, 0, -6, 36);
 
 	local done = page:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall");
 
 	local now = CreateFrame("Button", "CenturionInterfaceApplyNow", page, "UIPanelButtonTemplate");
-	now:SetWidth(150);
+	now:SetWidth(140);
 	now:SetHeight(22);
 	now:SetPoint("TOPLEFT", about, "BOTTOMLEFT", 0, -10);
 	now:SetText("Apply now");
@@ -294,7 +298,7 @@ do
 	end);
 
 	local nextLogin = CreateFrame("Button", "CenturionInterfaceApplyNextLogin", page, "UIPanelButtonTemplate");
-	nextLogin:SetWidth(170);
+	nextLogin:SetWidth(150);
 	nextLogin:SetHeight(22);
 	nextLogin:SetPoint("LEFT", now, "RIGHT", 10, 0);
 	nextLogin:SetText("Apply at next login");
@@ -305,10 +309,12 @@ do
 		end
 	end);
 
-	done:SetPoint("LEFT", nextLogin, "RIGHT", 12, 0);
+	done:SetPoint("TOPLEFT", now, "BOTTOMLEFT", 0, -8);
 	page:HookScript("OnShow", function()
 		done:SetText("Your other settings are left as they are.");
 	end);
+end
 
+for _, page in ipairs(pages) do
 	InterfaceOptions_AddCategory(page);
 end
