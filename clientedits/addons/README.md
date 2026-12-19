@@ -28,11 +28,13 @@ Rules the FrameXML copy needs (the build refuses the first two):
 - A new module folder must be added to `MODULES` in `build_framexml.py` (and its
   files to the live FrameXML.toc block).
 
-addons.zip now carries only empty stubs for these folders: a `.toc` with no
-files and the old SavedVariables lines, so old installs stop running the code
-and a player's old settings load once into the FrameXML copy. Never publish a
-full `.toc` for one of these into addons.zip again: the code would run twice.
+These folders are retired. addons.zip no longer carries them (1.00181), and
+the launcher (1.1.31, `tools/centurionlauncher/src/main/modules/retiredAddons.ts`)
+copies a player's old per-addon saved settings into the `SavedVariables.lua`
+files that `RegisterForSave` uses, then deletes the folders. Never publish one
+of these into addons.zip again: the code would run twice. A new module that ever
+shipped as an addon also goes on that launcher list.
 
 `CENTURION_BotStats` and `CENTURION_GMOnline` are GM-only addons and are not
-shipped. `CENTURION_HeirloomColorFix` and `CENTURION_Scoreboard` are stubs only
+shipped. `CENTURION_HeirloomColorFix` and `CENTURION_Scoreboard` are only retired
 (BPlusItemQualityColors.lua and WorldStateFrame.lua do their jobs).
