@@ -35,6 +35,8 @@
 #include "Position.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
+#include "Log.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "TemporarySummon.h"
 #include "ScriptedCreature.h"
@@ -1885,32 +1887,50 @@ private:
             float const y = target->GetPositionY() - _lastWavePosition.GetPositionY();
             float const forward = x * forwardX + y * forwardY;
             if (forward < -1.5f || forward > segmentLength + 1.5f || std::abs(x * forwardY - y * forwardX) > _waveHalfWidth)
+            {
+                ++_diagOutside;
                 continue;
+            }
 
             float const along = lengthSquared > 0.0f ? std::clamp((x * dx + y * dy) / lengthSquared, 0.0f, 1.0f) : 0.0f;
             Position const wavePoint(_lastWavePosition.GetPositionX() + dx * along,
                 _lastWavePosition.GetPositionY() + dy * along,
                 _lastWavePosition.GetPositionZ() + (current.GetPositionZ() - _lastWavePosition.GetPositionZ()) * along);
-            if (std::abs(target->GetPositionZ() - wavePoint.GetPositionZ()) > 3.0f ||
-                !target->IsWithinLOS(wavePoint.GetPositionX(), wavePoint.GetPositionY(), wavePoint.GetPositionZ()))
+            // The wave rides WAVE_GROUND_CLEARANCE over the floor; feet are on it.
+            float const height = target->GetPositionZ() - (wavePoint.GetPositionZ() - WAVE_GROUND_CLEARANCE);
+            if (std::abs(height) > 3.0f)
+            {
+                ++_diagHeight;
+                _diagWorstHeight = std::abs(height) > std::abs(_diagWorstHeight) ? height : _diagWorstHeight;
                 continue;
+            }
+            if (!target->IsWithinLOS(wavePoint.GetPositionX(), wavePoint.GetPositionY(), wavePoint.GetPositionZ()))
+            {
+                ++_diagLos;
+                continue;
+            }
 
             if (owner->IsValidAssistTarget(target))
             {
                 _waveHits.insert(target->GetGUID());
                 owner->CastSpell(target, SPELL_TIDAL_WAVE_HEAL, true);
+                ++_diagHealed;
             }
             else if (push && owner->IsValidAttackTarget(target, push) && !target->IsImmunedToSpell(push, owner) &&
                 !target->IsImmunedToSpellEffect(push, push->GetEffect(EFFECT_0), owner))
             {
                 if (target->GetTransport() || target->GetVehicle() || target->GetVehicleKit() ||
                     target->IsInFlight() || target->IsFlying() || target->IsFalling())
+                {
+                    ++_diagAirborne;
                     continue;
+                }
                 if (Creature* creature = target->ToCreature())
                     if (creature->isWorldBoss() || creature->IsDungeonBoss() || creature->IsTotem())
                         continue;
 
                 _waveHits.insert(target->GetGUID());
+                ++_diagPushed;
                 Position const origin(target->GetPositionX() - forwardX, target->GetPositionY() - forwardY,
                     target->GetPositionZ());
                 SpellCastTargets targets;
@@ -1918,11 +1938,22 @@ private:
                 targets.SetDst(origin);
                 owner->CastSpell(std::move(targets), SPELL_TIDAL_WAVE_PUSH, true);
             }
+            else
+                ++_diagRefused;
         }
 
         _lastWavePosition = current;
         if (finished)
+        {
+            // Diagnostic (2026-12-18, "Tidal Wave does nothing in Violet Hold"):
+            // one line per wave. Remove once the cause is known.
+            TC_LOG_INFO("scripts", "Tidal Wave diag: owner {} map {} start ({:.1f} {:.1f} {:.1f}) end ({:.1f} {:.1f} {:.1f}) "
+                "healed {} pushed {} outside {} height {} (worst {:.2f}) los {} airborne {} refused {}",
+                owner->GetName(), me->GetMapId(), _start.GetPositionX(), _start.GetPositionY(), _start.GetPositionZ(),
+                current.GetPositionX(), current.GetPositionY(), current.GetPositionZ(),
+                _diagHealed, _diagPushed, _diagOutside, _diagHeight, _diagWorstHeight, _diagLos, _diagAirborne, _diagRefused);
             me->DespawnOrUnsummon();
+        }
     }
 
     float Radius() const { return MODEL_RADIUS * _scale; }
@@ -1930,6 +1961,9 @@ private:
     // straight ground-following line from here to `to`, sampled every 2 yd, raised by `lift`
     Movement::PointsArray GroundLine(WorldObject const* from, Position const& to, float lift) const
     {
+        if (_tidalWave)
+            return FloorLine(from, to, lift);
+
         Movement::PointsArray pts;
         pts.emplace_back(from->GetPositionX(), from->GetPositionY(), from->GetPositionZ());
         float dist = from->GetExactDist2d(to);
@@ -1942,6 +1976,36 @@ private:
             float z = from->GetPositionZ() + (to.GetPositionZ() - from->GetPositionZ()) * t + 3.0f;
             from->UpdateGroundPositionZ(x, y, z);
             pts.emplace_back(x, y, z + lift);
+        }
+        return pts;
+    }
+
+    // Tidal Wave rides the floor (owner, 2026-12-18): every 2 yd sample takes
+    // the floor nearest the previous one, so it climbs and drops with stairs
+    // and ramps, and WMO floors (Violet Hold) count. GroundLine's search could
+    // fail there and leave a point 3 yd up, floating the wave over everyone.
+    // Where no floor answers close by, the sample keeps the previous height.
+    Movement::PointsArray FloorLine(WorldObject const* from, Position const& to, float lift) const
+    {
+        static constexpr float STEP = 2.0f;
+        static constexpr float SEARCH_ABOVE = 3.0f;   // steps up to this high are climbed
+        static constexpr float MAX_DROP = 6.0f;       // and drops this deep followed
+
+        Map const* map = from->GetMap();
+        Movement::PointsArray pts;
+        float floorZ = from->GetPositionZ();
+        pts.emplace_back(from->GetPositionX(), from->GetPositionY(), floorZ + lift);
+        float const dist = from->GetExactDist2d(to);
+        uint32 const steps = std::max<uint32>(1, uint32(dist / STEP));
+        for (uint32 i = 1; i <= steps; ++i)
+        {
+            float const t = float(i) / float(steps);
+            float const x = from->GetPositionX() + (to.GetPositionX() - from->GetPositionX()) * t;
+            float const y = from->GetPositionY() + (to.GetPositionY() - from->GetPositionY()) * t;
+            float const found = map->GetHeight(from->GetPhaseMask(), x, y, floorZ + SEARCH_ABOVE, true, SEARCH_ABOVE + MAX_DROP);
+            if (found > INVALID_HEIGHT && found <= floorZ + SEARCH_ABOVE && found >= floorZ - MAX_DROP)
+                floorZ = found;
+            pts.emplace_back(x, y, floorZ + lift);
         }
         return pts;
     }
@@ -2059,6 +2123,9 @@ private:
     bool _pending = false;
     bool _rolling = false;
     bool _tidalWave = false;
+    // Tidal Wave diagnostic counters (see UpdateWave).
+    uint32 _diagHealed = 0, _diagPushed = 0, _diagOutside = 0, _diagHeight = 0, _diagLos = 0, _diagAirborne = 0, _diagRefused = 0;
+    float _diagWorstHeight = 0.0f;
 };
 
 // 81600 Snowball: cast at a ground reticle; the ball starts at the mage and rolls toward it
