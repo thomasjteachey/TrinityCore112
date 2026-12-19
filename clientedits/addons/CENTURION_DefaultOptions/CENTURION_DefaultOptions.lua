@@ -4,7 +4,7 @@
 --  - "Review talent changes" (previewTalents)
 -- Correctly waits for SavedVariables at ADDON_LOADED.
 
-local ADDON_NAME = ...
+local ADDON_NAME = "CENTURION_DefaultOptions" -- a literal: FrameXML passes no addon name
 -- DO NOT take a local SV reference yet; SavedVariables may not be loaded at file parse.
 -- We'll bind 'SV' after ADDON_LOADED for this addon.
 local SV       -- will be set in ADDON_LOADED
@@ -158,13 +158,14 @@ end
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
+f:RegisterEvent("VARIABLES_LOADED") -- FrameXML gets no ADDON_LOADED of its own
 f:RegisterEvent("PLAYER_ENTERING_WORLD")
 
 local ranThisLogin = false  -- for account-wide first-run block
 
 f:SetScript("OnEvent", function(_, event, arg1, ...)
-  if event == "ADDON_LOADED" then
-    if arg1 ~= ADDON_NAME then return end
+  if event == "ADDON_LOADED" or event == "VARIABLES_LOADED" then
+    if event == "ADDON_LOADED" and arg1 ~= ADDON_NAME then return end
     -- SavedVariables are now loaded for this addon: bind the real table.
     _G.CENTURION_DefaultOptions = _G.CENTURION_DefaultOptions or {}
     SV = _G.CENTURION_DefaultOptions

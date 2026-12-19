@@ -3274,7 +3274,7 @@ local function EventHandler(self, event, arg1, arg2, arg3, arg4)
         end
     end
 
-    if event == "ADDON_LOADED" then
+    if event == "ADDON_LOADED" or event == "VARIABLES_LOADED" then
         updateScoreBoardFrame()
         if tournamentMode then
             scoreFrame:Show()
@@ -3728,6 +3728,7 @@ local function init()
     frame:RegisterEvent("PLAYER_LOGIN")
     frame:RegisterEvent("PLAYER_TARGET_CHANGED")
     frame:RegisterEvent("ADDON_LOADED")
+    frame:RegisterEvent("VARIABLES_LOADED") -- FrameXML may see no ADDON_LOADED at all
     frame:SetScript("OnEvent", EventHandler)
     frame:SetScript("OnUpdate", CheckUIVisibility)
 

@@ -6,7 +6,7 @@
 -- Shows ONLY for: Rogues, or Druids in Cat Form
 -- Move with: /et unlock   and   /et lock
 
-local ADDON_NAME = ...
+local ADDON_NAME = "CENTURION_EnergyTicker" -- a literal: FrameXML passes no addon name
 local ET = CreateFrame("Frame", "EnergyTickerFrame", UIParent)
 
 ------------------------------------------------------------

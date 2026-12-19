@@ -22,7 +22,7 @@
 -- /classboot msave|mload|mlist|mdelete|mexport|mglobals
 -- /classboot debug
 
-local ADDON = ...
+local ADDON = "CENTURION_ClassBoot" -- a literal: FrameXML passes no addon name
 local SV
 local DEBUG = false
 
@@ -764,8 +764,10 @@ fr:RegisterEvent("ADDON_LOADED")
 fr:RegisterEvent("VARIABLES_LOADED")
 fr:RegisterEvent("PLAYER_LOGIN")
 fr:SetScript("OnEvent", function(_,ev,arg1)
-  if ev=="ADDON_LOADED" and arg1==ADDON then
-    -- may fire before SV is injected on some cores
+  if (ev=="ADDON_LOADED" and arg1==ADDON) or (ev=="VARIABLES_LOADED" and not fr.booted) then
+    -- may fire before SV is injected on some cores. From FrameXML there is no
+    -- ADDON_LOADED for us, so VARIABLES_LOADED does the first-time setup.
+    fr.booted = true
     EnsureSV()
     ensureCharacterBindingSet()
     dmsg("ClassBoot loaded; scanning 1..120; profile load wipes char macros.")

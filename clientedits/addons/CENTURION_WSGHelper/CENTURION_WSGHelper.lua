@@ -10,7 +10,7 @@
 --       * Local SH graveyard shows a slightly delayed copy of GetAreaSpiritHealerTime()
 --         so you don't run ~0.5s ahead of Blizzard's UI
 
-local ADDON_NAME = ...
+local ADDON_NAME = "CENTURION_WSGHelper" -- a literal: FrameXML passes no addon name
 local CRT = CreateFrame("Frame", "ClassicResTimerFrame", UIParent)
 local wipe = wipe or function(t) for k in pairs(t) do t[k] = nil end end
 

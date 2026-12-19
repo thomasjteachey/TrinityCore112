@@ -1306,14 +1306,15 @@ SlashCmdList["CENTURIONAUTOAUCTION"] = HandleCommand
 
 frame = CreateFrame("Frame", "CenturionAutoAuctionDriver")
 frame:RegisterEvent("ADDON_LOADED")
+frame:RegisterEvent("VARIABLES_LOADED") -- FrameXML gets no ADDON_LOADED of its own
 frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("AUCTION_HOUSE_SHOW")
 frame:RegisterEvent("AUCTION_HOUSE_CLOSED")
 frame:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
 
 frame:SetScript("OnEvent", function(self, event, arg1)
-    if event == "ADDON_LOADED" then
-        if arg1 ~= ADDON_NAME then
+    if event == "ADDON_LOADED" or event == "VARIABLES_LOADED" then
+        if (event == "ADDON_LOADED" and arg1 ~= ADDON_NAME) or db then
             return
         end
 
