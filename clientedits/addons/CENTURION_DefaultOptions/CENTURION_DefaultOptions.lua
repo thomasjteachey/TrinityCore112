@@ -213,6 +213,24 @@ end)
 -- Minimal slash (manual control; prints only when used)
 ------------------------------------------------------------
 
+-- For the Interface page under Interface > Game > Centurion (CENTURION_Options.lua):
+-- the same as /cent apply and /cent reset.
+local function bindSV()
+  if not SV then
+    _G.CENTURION_DefaultOptions = _G.CENTURION_DefaultOptions or {}
+    SV = _G.CENTURION_DefaultOptions
+  end
+end
+function CenturionDefaults_ApplyNow()
+  bindSV()
+  applyDefaults()
+  SV.initialized = true
+end
+function CenturionDefaults_ApplyNextLogin()
+  bindSV()
+  SV.initialized = nil
+end
+
 SLASH_CENTURIONDEFAULTS1 = "/cent"
 SlashCmdList.CENTURIONDEFAULTS = function(msg)
   msg = (msg or ""):lower()

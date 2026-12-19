@@ -1,0 +1,5 @@
+## Interface: 30300
+## Title: Centurion Options
+## Notes: The Auction House, PvP and Interface pages under Interface > Game > Centurion. FrameXML only (build_framexml.py); never shipped as an addon.
+
+CENTURION_Options.lua

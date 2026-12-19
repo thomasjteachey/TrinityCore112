@@ -554,6 +554,20 @@ SlashCmdList["DIMINISH"] = function()
     chat("test DR icon shown on target.")
 end
 
+-- For the PvP page under Interface > Game > Centurion (CENTURION_Options.lua):
+-- puts the current size, spacing and grey-out on the icons already made.
+function CenturionDiminish_Refresh()
+    for _, container in pairs(f.containers) do
+        for _, icon in pairs(container.icons) do
+            icon:SetSize(DiminishStandaloneDB.iconSize, DiminishStandaloneDB.iconSize)
+            if icon.tex and icon.tex.SetDesaturated then
+                icon.tex:SetDesaturated(DiminishStandaloneDB.greyOut)
+            end
+        end
+        reposition(container)
+    end
+end
+
 SLASH_DIMGREY1 = "/dimgrey"
 SlashCmdList["DIMGREY"] = function()
     DiminishStandaloneDB.greyOut = not DiminishStandaloneDB.greyOut

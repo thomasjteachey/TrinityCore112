@@ -1296,6 +1296,42 @@ local function HandleCommand(msg)
     end
 end
 
+-- For the Auction House page under Interface > Game > Centurion
+-- (CENTURION_Options.lua). Set does what the matching /aa command does.
+CenturionAutoAuction_Options = {
+    Get = function(key)
+        return db and db[key]
+    end,
+    Set = function(key, value)
+        if not db then
+            return
+        end
+        db[key] = value
+        priceCache = {}
+        UpdateRule()
+        if key == "panel" and panel then
+            if value and AtAuctionHouse() then panel:Show() else panel:Hide() end
+        end
+    end,
+    FormatMoney = FormatMoney,
+    -- "1g 50s", "75s", "120": the parts add up; nil if it is not money.
+    ParseMoney = function(text)
+        text = string.lower(string.gsub(text or "", "^%s*(.-)%s*$", "%1"))
+        if text == "" then
+            return nil
+        end
+        local total = 0
+        local rest = string.gsub(text, "(%d+%.?%d*)%s*([gsc]?)", function(amount, suffix)
+            total = total + (ParseMoney(amount .. suffix) or 0)
+            return ""
+        end)
+        if string.match(rest, "%S") then
+            return nil
+        end
+        return total
+    end,
+}
+
 SLASH_CENTURIONAUTOAUCTION1 = "/aa"
 SLASH_CENTURIONAUTOAUCTION2 = "/autoauction"
 SlashCmdList["CENTURIONAUTOAUCTION"] = HandleCommand

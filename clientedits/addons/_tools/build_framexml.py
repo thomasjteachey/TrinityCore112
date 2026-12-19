@@ -45,7 +45,11 @@ MODULES = [
     'CENTURION_Replay', 'CENTURION_Rift', 'CENTURION_TemporalTint',
     'CENTURION_Tooltips', 'CENTURION_VioletHold', 'CENTURION_WSGHelper',
     'CENTURION_ZoneBands',
+    # Last: the option pages use hooks the modules above define.
+    'CENTURION_Options',
 ]
+# Never was an addon, so there is no old install to stub out.
+NO_STUB = ['CENTURION_Options']
 # Already done by FrameXML (BPlusItemQualityColors.lua, WorldStateFrame.lua):
 # only stubbed, so old installs stop loading them.
 STUB_ONLY = ['CENTURION_HeirloomColorFix', 'CENTURION_Scoreboard']
@@ -211,7 +215,8 @@ def build(out, live_toc, live_bindings):
         open(os.path.join(fx, 'Bindings.xml'), 'wb').write(text.encode('utf-8'))
 
     # Stubs for addons.zip.
-    for module in MODULES + STUB_ONLY:
+    stubbed = [m for m in MODULES if m not in NO_STUB] + STUB_ONLY
+    for module in stubbed:
         meta, _ = read_toc(module)
         stub = os.path.join(out, 'stubs', module)
         os.makedirs(stub)
@@ -228,7 +233,7 @@ def build(out, live_toc, live_bindings):
             open(os.path.join(stub, 'Bindings.xml'), 'w', encoding='utf-8', newline='\r\n').write('<Bindings>\n</Bindings>\n')
 
     print('%d modules, %d FrameXML files, %d saved, %d per-character, %d stubs -> %s' % (
-        len(MODULES), len(toc_lines), len(saved), len(saved_char), len(MODULES + STUB_ONLY), out))
+        len(MODULES), len(toc_lines), len(saved), len(saved_char), len(stubbed), out))
 
 
 if __name__ == '__main__':
