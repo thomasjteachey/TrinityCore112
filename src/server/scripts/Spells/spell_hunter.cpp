@@ -1133,8 +1133,8 @@ class spell_hun_scatter_shot : public SpellScript
 // -81542 - Sniper Shot
 // The reticle only picks a direction. The arrow skims the ground from the
 // hunter for the spell's full range (Hawk Eye included): it climbs any slope a
-// player could walk up, falls when the ground drops away, and stops at walls,
-// cliffs and water. Units are hit where the arrow actually passes.
+// player could walk up, falls when the ground drops away, skims across water
+// and stops at walls and cliffs. Units are hit where the arrow actually passes.
 class spell_hun_sniper_shot : public SpellScript
 {
     PrepareSpellScript(spell_hun_sniper_shot);
@@ -1201,6 +1201,7 @@ class spell_hun_sniper_shot : public SpellScript
         float ground = caster->GetPositionZ();
         _path.clear();
         _path.push_back({ startX, startY, ground + Hover });
+        bool openWater = false;
 
         for (float travelled = Step; travelled <= shotLength; travelled += Step)
         {
@@ -1215,10 +1216,23 @@ class spell_hun_sniper_shot : public SpellScript
             // while skimming the terrain itself: inside a building or cave the
             // terrain overhead is a roof, and the building's walls stop the
             // arrow through the line test below.
-            if (std::fabs(ground - map->GetGridHeight(at.X, at.Y)) < 0.5f && map->GetGridHeight(nextX, nextY) > probe)
+            // Open water counts as skimming terrain too, so a cliff rising out
+            // of a lake still stops the arrow.
+            if ((openWater || std::fabs(ground - map->GetGridHeight(at.X, at.Y)) < 0.5f) && map->GetGridHeight(nextX, nextY) > probe)
                 break;
 
-            float const floor = map->GetHeight(phaseMask, nextX, nextY, probe, true, MaxDrop);
+            float floor = map->GetHeight(phaseMask, nextX, nextY, probe, true, MaxDrop);
+            // Liquid carries the arrow like ground: it skims the surface, so
+            // swimmers are hit and the shot crosses water instead of stopping
+            // a yard into it. A bridge or ledge above the water stays the floor.
+            LiquidData liquid;
+            bool const overLiquid = map->GetLiquidStatus(phaseMask, nextX, nextY, floor > INVALID_HEIGHT ? floor + 0.1f : probe,
+                MAP_ALL_LIQUIDS, &liquid) != LIQUID_MAP_NO_WATER && liquid.level > floor;
+            if (overLiquid)
+                floor = liquid.level;
+            // Water whose bed is the terrain itself (not a cave pool under it).
+            openWater = overLiquid && map->GetGridHeight(nextX, nextY) < liquid.level;
+
             float nextZ = at.Z - Step * FallSlope;
             if (floor > INVALID_HEIGHT)
             {
