@@ -308,6 +308,20 @@ export const FileMap: Record<
 		description: 'Shadowlands style user interface',
 		files: ['patch-L.MPQ']
 	},
+	// Texture normal maps for the client-tweaks DLL (Centurion Graphics >
+	// Lighting > Surfaces > Texture normal maps): a <name>_n.blp for every
+	// terrain tileset texture, built by clientedits/scripts/make_normal_pack.py.
+	// Each map carries a CRC of the stock diffuse it was made from, and the DLL
+	// skips one whose texture differs, so HD Textures / Alt World players keep
+	// the generated maps on the art those packs replace. Without the pack the
+	// DLL makes its maps on the GPU; this only adds better ones.
+	['normal-maps']: {
+		extractPath: 'Data',
+		optional: true,
+		label: 'Normal Maps',
+		description: 'Prebuilt terrain normal maps for Centurion Graphics',
+		files: ['patch-P.MPQ']
+	},
 	// Reznik's world art (patch-Y.MPQ), lifted from his client patches: his
 	// versions of World, Tileset, Dungeons and Environments textures, his
 	// replacement doodads and WMOs where they cannot move collision, and his
