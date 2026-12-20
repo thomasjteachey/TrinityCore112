@@ -640,17 +640,22 @@ local function MakeShopCard(i)
 		c.watch[k] = w;
 	end
 
-	-- the icon, round, in a ring of the card's colour
-	c.glowDisc = Tex(c, "ARTWORK", TEX .. "circle");
-	c.glowDisc:SetWidth(62);
-	c.glowDisc:SetHeight(62);
-	c.glowDisc:SetPoint("TOP", c, "TOP", 0, -28);
-	c.icon = Tex(c, "ARTWORK");
+	-- the icon, round, in a ring of the card's colour. Its own frame, one layer
+	-- each: two textures on the same layer draw in no fixed order, and the disc
+	-- used to land on top of the icon now and then.
+	c.medal = CreateFrame("Frame", nil, c);
+	c.medal:SetWidth(62);
+	c.medal:SetHeight(62);
+	c.medal:SetPoint("TOP", c, "TOP", 0, -28);
+	c.medal:SetFrameLevel(c:GetFrameLevel() + 1);
+	c.glowDisc = Tex(c.medal, "BACKGROUND", TEX .. "circle");
+	c.glowDisc:SetAllPoints(c.medal);
+	c.icon = Tex(c.medal, "ARTWORK");
 	c.icon:SetWidth(52);
 	c.icon:SetHeight(52);
-	c.icon:SetPoint("CENTER", c.glowDisc, "CENTER", 0, 0);
-	c.ring = Tex(c, "OVERLAY", TEX .. "ring");
-	c.ring:SetAllPoints(c.glowDisc);
+	c.icon:SetPoint("CENTER", c.medal, "CENTER", 0, 0);
+	c.ring = Tex(c.medal, "OVERLAY", TEX .. "ring");
+	c.ring:SetAllPoints(c.medal);
 
 	c.name = Text(c, 12);
 	c.name:SetPoint("TOP", c, "TOP", 0, -98);
@@ -779,6 +784,7 @@ local function DrawShopCard(col, card, index, left)
 	col:SetPoint("TOPLEFT", frame, "TOPLEFT", left + (index - 1) * (SHOP_W + SHOP_GAP), -SHOP_TOP + (selected and SHOP_LIFT or 0));
 	col:SetFrameLevel(frame:GetFrameLevel() + (selected and 10 or 2));
 	c:SetFrameLevel(col:GetFrameLevel() + 1);
+	c.medal:SetFrameLevel(c:GetFrameLevel() + 1);
 	col.tag:SetFrameLevel(col:GetFrameLevel() + 1);
 	col:SetAlpha(dim and 0.6 or 1);
 
