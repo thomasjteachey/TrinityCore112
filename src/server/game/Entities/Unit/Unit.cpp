@@ -4528,7 +4528,7 @@ void Unit::ProcessTerrainStatusUpdate(ZLiquidStatus /*oldLiquidStatus*/, Optiona
         // Scarlet Chapel and Ruins of Lordaeron's water are part of intended
         // PvP pathing and should never force players out of mounts or Travel
         // Form. Everywhere else, shallow water should not dismount players
-        // while they can still walk, but once the client transitions to
+        // (or drop Travel/Flight Form) while they can still walk, but once the client transitions to
         // swimming the mounted state must be cleared even if the map liquid
         // height has not crossed the stricter underwater threshold for the
         // current collision height.
@@ -5563,6 +5563,23 @@ void Unit::RemoveNotOwnSingleTargetAuras(uint32 newPhase)
     }
 }
 
+static bool IsTravelShapeshiftAura(Aura const* aura)
+{
+    for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+        if (AuraEffect const* eff = aura->GetEffect(i))
+            if (eff->GetAuraType() == SPELL_AURA_MOD_SHAPESHIFT)
+                switch (eff->GetMiscValue())
+                {
+                    case FORM_TRAVEL:
+                    case FORM_FLIGHT:
+                    case FORM_FLIGHT_EPIC:
+                        return true;
+                    default:
+                        break;
+                }
+    return false;
+}
+
 void Unit::RemoveAurasWithInterruptFlags(uint32 flag, uint32 except, bool skipMountedAuras)
 {
     if (!(m_interruptMask & flag))
@@ -5575,7 +5592,10 @@ void Unit::RemoveAurasWithInterruptFlags(uint32 flag, uint32 except, bool skipMo
         ++iter;
         if ((aura->GetSpellInfo()->AuraInterruptFlags & flag) && (!except || aura->GetId() != except))
         {
-            if (skipMountedAuras && aura->HasEffectType(SPELL_AURA_MOUNTED))
+            // Mounts and the travel shapes (Travel Form 783 and both Flight
+            // Forms carry the stock "entered water" interrupt) hold through
+            // shallow water; the caller passes false once the unit swims.
+            if (skipMountedAuras && (aura->HasEffectType(SPELL_AURA_MOUNTED) || IsTravelShapeshiftAura(aura)))
                 continue;
 
             // Violet Hold Trapper: the holder's Freezing Trap holds through damage.
