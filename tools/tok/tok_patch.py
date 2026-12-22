@@ -42,7 +42,6 @@ ARCHIVES = {
     "hd-spells": {
         "patch-G.MPQ": ["SpellVisual", "SpellVisualKit", "SpellVisualKitModelAttach", "SpellVisualEffectName"],
         "patch-H.MPQ": ["SpellVisual", "SpellVisualKit", "SpellVisualEffectName"]},
-    "hd-misc": {"patch-L.MPQ": ["LoadingScreens"]},
 }
 
 

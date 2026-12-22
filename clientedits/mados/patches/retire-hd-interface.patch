@@ -1,0 +1,319 @@
+Retire HD Interface and make HD Battlegrounds and Alt World mutually exclusive.
+
+Apply from the root of the Centurion Mados native source tree.
+
+--- a/WoW/Source/CenturionGraphicsPacks.h
++++ b/WoW/Source/CenturionGraphicsPacks.h
+@@ -14,7 +14,7 @@
+     HD_Textures = 1 << 1,
+     HD_Spells = 1 << 2,
+     HD_Battlegrounds = 1 << 3,
+-    HD_Interface = 1 << 4,
++    // Bit 4 was used by the retired HD Interface pack.
+     HD_Players = 1 << 5,
+     Alt_World = 1 << 6,
+ };
+@@ -32,7 +32,6 @@
+ bool Available();
+ uint32_t Active();
+ uint32_t Requested();
+-bool TakeOptionsReopen();
+ bool Request(uint32_t pack, bool enabled);
+ bool ApplyPending();
+ void VerifyStartupSelections();
+--- a/WoW/Source/CenturionGraphicsPacks.cpp
++++ b/WoW/Source/CenturionGraphicsPacks.cpp
+@@ -16,7 +16,7 @@
+ namespace CenturionGraphicsPacks {
+ namespace {
+ 
+-constexpr uint32_t All = (1 << 7) - 1;
++constexpr uint32_t All = HD_Creatures | HD_Textures | HD_Spells | HD_Battlegrounds | HD_Players | Alt_World;
+ constexpr const char* SelectionPath = "CenturionOptions/ActiveTestPacks.txt";
+ constexpr const char* MarkerPath = "CenturionOptions/LiveGraphics.enabled";
+ constexpr const char* ParkedPath = "CenturionOptions/DisabledGraphics/Data/";
+@@ -30,27 +30,39 @@
+     const char* slot;
+ };
+ 
+-constexpr std::array<PackArchive, 12> Archives{{
++constexpr std::array<PackArchive, 11> Archives{{
+     {"patch-F.MPQ", HD_Creatures, 0, false, "patch-F.MPQ"},
+     {"patch-G.MPQ", HD_Spells, 0, false, "patch-G.MPQ"},
+     {"patch-H.MPQ", HD_Spells, 0, false, "patch-H.MPQ"},
+-    {"patch-L.MPQ", HD_Interface, 0, false, "patch-L.MPQ"},
+     {"patch-T.MPQ", HD_Textures, 0, false, "patch-T.MPQ"},
+-    {"patch-U.MPQ", HD_Battlegrounds, 0, false, "patch-U.MPQ"},
++    {"patch-U.MPQ", HD_Battlegrounds, Alt_World, false, "patch-U.MPQ"},
+     {"patch-V.MPQ", HD_Players, 0, false, "patch-V.MPQ"},
+-    {"patch-Y.MPQ", Alt_World, 0, false, "patch-Y.MPQ"},
++    {"patch-Y.MPQ", Alt_World, HD_Battlegrounds, false, "patch-Y.MPQ"},
+     {"stock.MPQ", 0, HD_Creatures | HD_Players, true, "patch-Z.MPQ"},
+     {"original.MPQ", HD_Creatures, HD_Players, true, "patch-Z.MPQ"},
+     {"all.MPQ", HD_Players, 0, true, "patch-Z.MPQ"},
+     {"players.MPQ", HD_Players, HD_Creatures, true, "patch-~.MPQ"},
+ }};
+ 
+-constexpr std::array<std::string_view, 7> PackNames{{
+-    "hd-creatures", "hd-textures", "hd-spells", "hd-bgs", "hd-misc", "hd-players", "world-terrain"
++constexpr std::array<std::pair<std::string_view, uint32_t>, 6> PackNames{{
++    {"hd-creatures", HD_Creatures},
++    {"hd-textures", HD_Textures},
++    {"hd-spells", HD_Spells},
++    {"hd-bgs", HD_Battlegrounds},
++    {"hd-players", HD_Players},
++    {"world-terrain", Alt_World},
+ }};
++
++uint32_t EnablePack(uint32_t selection, uint32_t pack) {
++    if (pack == HD_Battlegrounds) {
++        selection &= ~Alt_World;
++    } else if (pack == Alt_World) {
++        selection &= ~HD_Battlegrounds;
++    }
++    return selection | pack;
++}
+ std::vector<SAssetPackArchive> s_rules;
+ bool s_available = false;
+-bool s_reopenOptions = false;
+ uint32_t s_active = 0;
+ uint32_t s_requested = 0;
+ const char* s_status = "";
+@@ -76,9 +88,9 @@
+     std::stringstream fields(line);
+     std::string field;
+     while (std::getline(fields, field, ',')) {
+-        for (std::size_t i = 0; i < PackNames.size(); ++i) {
+-            if (field == PackNames[i]) {
+-                result |= 1u << i;
++        for (const auto& [name, pack] : PackNames) {
++            if (field == name) {
++                result = EnablePack(result, pack);
+                 break;
+             }
+         }
+@@ -88,14 +100,14 @@
+ 
+ bool WriteSelection(uint32_t selection) {
+     std::string text;
+-    for (std::size_t i = 0; i < PackNames.size(); ++i) {
+-        if ((selection & (1u << i)) == 0) {
++    for (const auto& [name, pack] : PackNames) {
++        if ((selection & pack) == 0) {
+             continue;
+         }
+         if (!text.empty()) {
+             text += ',';
+         }
+-        text += PackNames[i];
++        text += name;
+     }
+     if (text.empty()) {
+         text = "none";
+@@ -122,6 +134,14 @@
+         return false;
+     }
+ 
++    for (auto& mount : mounts) {
++        std::replace(mount.slot.begin(), mount.slot.end(), char(92), '/');
++    }
++    // Discard stale copies before selecting archives, even if a pack is missing.
++    mounts.erase(std::remove_if(mounts.begin(), mounts.end(), [](const Mount& mount) {
++        return SStrCmpI(mount.slot.c_str(), "Data/patch-L.MPQ", STORM_MAX_STR) == 0;
++    }), mounts.end());
++
+     std::vector<Mount> managed;
+     for (const auto& archive : Archives) {
+         std::string slot = std::string("Data/") + archive.slot;
+@@ -136,9 +156,6 @@
+         managed.push_back({std::move(slot), std::move(path), archive.required, archive.excluded});
+     }
+ 
+-    for (auto& mount : mounts) {
+-        std::replace(mount.slot.begin(), mount.slot.end(), char(92), '/');
+-    }
+     mounts.erase(std::remove_if(mounts.begin(), mounts.end(), [&](const Mount& mount) {
+         return std::any_of(managed.begin(), managed.end(), [&](const Mount& entry) {
+             return SStrCmpI(entry.slot.c_str(), mount.slot.c_str(), STORM_MAX_STR) == 0;
+@@ -175,7 +192,6 @@
+ bool Available() { return s_available; }
+ uint32_t Active() { return s_active; }
+ uint32_t Requested() { return s_requested; }
+-bool TakeOptionsReopen() { return std::exchange(s_reopenOptions, false); }
+ const char* Status() { return s_status; }
+ 
+ bool Request(uint32_t pack, bool enabled) {
+@@ -186,7 +202,7 @@
+         s_status = "Enter the world to change graphics packs.";
+         return false;
+     }
+-    s_requested = enabled ? s_requested | pack : s_requested & ~pack;
++    s_requested = enabled ? EnablePack(s_requested, pack) : s_requested & ~pack;
+     return true;
+ }
+ 
+@@ -203,7 +219,6 @@
+         s_status = "The patch change could not be applied.";
+         return false;
+     }
+-    s_reopenOptions = ((s_active ^ requested) & HD_Interface) != 0;
+     s_active = requested;
+     s_status = WriteSelection(requested) ? "" : "The graphics pack selection could not be saved.";
+     return true;
+--- a/WoW/Source/CenturionPackRefresh.cpp
++++ b/WoW/Source/CenturionPackRefresh.cpp
+@@ -22,7 +22,6 @@
+ #include "WoW/Source/Object/ObjectClient/Player_C.h"
+ #include "WoW/Source/Object/ObjectClient/Unit_C.h"
+ #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
+-#include "WoW/Source/Ui/GameUI.h"
+ #include "WoW/Source/Ui/WorldFrame.h"
+ #include "WoW/Source/WorldClient/Map.h"
+ #include "WoW/Source/WorldClient/World.h"
+@@ -117,10 +116,9 @@
+     static TableVariants spellEffect(g_spellVisualEffectNameDB, SpellAssets);
+     static TableVariants spellKit(g_spellVisualKitDB, HD_Spells);
+     static TableVariants spellAttachment(g_spellVisualKitModelAttachDB, HD_Spells);
+-    static TableVariants loadingScreens(g_loadingScreensDB, HD_Interface);
+ 
+     return std::tie(characterSections, displayInfo, displayExtra, models, creatureSounds, particles,
+-        sounds, chains, missile, missileMotion, spellVisual, spellEffect, spellKit, spellAttachment, loadingScreens);
++        sounds, chains, missile, missileMotion, spellVisual, spellEffect, spellKit, spellAttachment);
+ }
+ 
+ struct RefreshObjects {
+@@ -185,11 +183,13 @@
+     };
+ 
+     bool pass = true;
+-    for (uint32_t flag = 1; flag <= Alt_World; flag <<= 1) {
++    for (uint32_t flag : {HD_Creatures, HD_Textures, HD_Spells, HD_Players}) {
+         pass = check(original ^ flag) && pass;
+         pass = check(original) && pass;
+     }
+-    for (uint32_t selection : {0u, uint32_t(HD_Players), uint32_t(HD_Creatures | HD_Players), 127u, original}) {
++    const uint32_t shared = HD_Creatures | HD_Textures | HD_Spells | HD_Players;
++    for (uint32_t selection : {0u, uint32_t(HD_Players), uint32_t(HD_Creatures | HD_Players),
++            shared | HD_Battlegrounds, shared | Alt_World, original}) {
+         pass = check(selection) && pass;
+     }
+     report << (pass ? "PASS" : "FAIL") << '\n';
+@@ -260,9 +260,6 @@
+     if (rebuildTerrain) {
+         LoadingScreenDisable();
+     }
+-    if (changed & HD_Interface) {
+-        CGGameUI::Reload();
+-    }
+     return true;
+ }
+ 
+--- a/WoW/Source/Ui/GameUI_Scripts.cpp
++++ b/WoW/Source/Ui/GameUI_Scripts.cpp
+@@ -5443,11 +5443,6 @@
+     return 3;
+ }
+ 
+-static int32_t Script_CenturionTakeGraphicsPackReopen(lua_State* L) {
+-    lua_pushboolean(L, CenturionGraphicsPacks::TakeOptionsReopen());
+-    return 1;
+-}
+-
+ static int32_t Script_CenturionSetGraphicsPack(lua_State* L) {
+     const double value = lua_tonumber(L, 1);
+     if (!(value >= 1 && value <= 7) || value != static_cast<int32_t>(value)) {
+@@ -6208,7 +6203,6 @@
+     { "ReloadUI", &Script_ReloadUI },
+     { "CenturionGetGraphicsPacks", &Script_CenturionGetGraphicsPacks },
+     { "CenturionSetGraphicsPack", &Script_CenturionSetGraphicsPack },
+-    { "CenturionTakeGraphicsPackReopen", &Script_CenturionTakeGraphicsPackReopen },
+     { "RegisterForSave", &Script_RegisterForSave },
+     { "RegisterForSavePerCharacter", &Script_RegisterForSavePerCharacter },
+     { "SetLayoutMode", &Script_SetLayoutMode },
+--- a/WoW/Source/Ui/Centurion/Options.lua
++++ b/WoW/Source/Ui/Centurion/Options.lua
+@@ -1,5 +1,5 @@
+-local function NewPanel(globalName, name, parent, optionsFrame)
+-    local panel = CreateFrame("Frame", globalName, optionsFrame and optionsFrame.panelContainer or UIParent)
++local function NewPanel(globalName, name, parent)
++    local panel = CreateFrame("Frame", globalName, UIParent)
+     panel.name = name
+     panel.parent = parent
+     panel:Hide()
+@@ -8,11 +8,7 @@
+     title:SetPoint("TOPLEFT", 16, -16)
+     title:SetText(name)
+     panel.title = title
+-    if optionsFrame then
+-        OptionsFrame_AddCategory(optionsFrame, panel)
+-    else
+-        InterfaceOptions_AddCategory(panel)
+-    end
++    InterfaceOptions_AddCategory(panel)
+     return panel
+ end
+ 
+@@ -93,6 +89,7 @@
+     return button
+ end
+ 
++local hasPacks = CenturionGetGraphicsPacks and CenturionGetGraphicsPacks() ~= nil
+ local pages = {
+     {"Unit Frames", "CenturionUnitFrameOptionsPanel"},
+     {"Controls", "CenturionControlOptionsPanel"},
+@@ -102,6 +99,7 @@
+     {"PvP", "CenturionPvPOptionsPanel"},
+     {"Interface Presets", "CenturionInterfaceOptionsPanel"},
+ }
++if hasPacks then table.insert(pages, 1, {"Graphics Packs", "CenturionGraphicsPacksPanel"}) end
+ local more = home:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+ more:SetPoint("TOPLEFT", 16, -298)
+ more:SetText("More settings")
+@@ -112,8 +110,8 @@
+ PageButton(controls, "Gamepad Settings", "CenturionGamePadPanel", 0, 2, -54)
+ PageButton(controls, "Gamepad Bindings", "CenturionGamePadButtonsPanel", 1, 2, -54)
+ 
+-if VideoOptionsFrame and CenturionGetGraphicsPacks and CenturionGetGraphicsPacks() ~= nil then
+-    local packs = NewPanel("CenturionGraphicsPacksPanel", "Graphics Packs", nil, VideoOptionsFrame)
++if hasPacks then
++    local packs = NewPanel("CenturionGraphicsPacksPanel", "Graphics Packs", home.name)
+     local groups = {
+         { "Characters & effects", {
+             { 1, "HD Creatures", "Use the higher-detail creature models and textures." },
+@@ -122,11 +120,8 @@
+         } },
+         { "World", {
+             { 2, "HD Textures", "Use the higher-resolution environment textures." },
+-            { 4, "HD Battlegrounds", "Use the higher-detail battleground maps." },
+-            { 7, "Alt World", "Use the alternate terrain, environment art and skyboxes." },
+-        } },
+-        { "Interface", {
+-            { 5, "HD Interface", "Use the alternate interface art." },
++            { 4, "HD Battlegrounds", "Use higher-detail battleground maps. Turns off Alt World." },
++            { 7, "Alt World", "Use alternate terrain, environment art and skyboxes. Turns off HD Battlegrounds." },
+         } },
+     }
+ 
+@@ -168,7 +163,7 @@
+         local pending = requested ~= active
+         if not force and requested == shownSelection and message == shownStatus and pending == shownPending then return end
+         shownSelection, shownStatus, shownPending = requested, message, pending
+-        for index, box in ipairs(boxes) do
++        for index, box in pairs(boxes) do
+             box:SetChecked(math.floor(requested / 2 ^ (index - 1)) % 2 == 1)
+             if pending then box:Disable() else box:Enable() end
+         end
+@@ -184,13 +179,4 @@
+             refresh(false)
+         end
+     end)
+-
+-    if CenturionTakeGraphicsPackReopen and CenturionTakeGraphicsPackReopen() then
+-        local restore = CreateFrame("Frame")
+-        restore:SetScript("OnUpdate", function(self)
+-            self:SetScript("OnUpdate", nil)
+-            ShowUIPanel(VideoOptionsFrame)
+-            OptionsFrame_OpenToCategory(VideoOptionsFrame, packs.name)
+-        end)
+-    end
+ end

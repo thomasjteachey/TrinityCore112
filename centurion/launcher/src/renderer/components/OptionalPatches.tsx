@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 
-import { FileMap } from '~common/constants';
+import { activeOptionalPatches, FileMap, optionalPatchesConflict } from '~common/constants';
 import { type UpdaterStatus } from '~main/types';
 import { api } from '~renderer/utils/api';
 
@@ -21,6 +21,7 @@ const OptionalPatches = () => {
         const isUpdaterBusy = updaterState === 'verifying' || updaterState === 'updating';
         const isMutating = setPref.isLoading || invalidate.isLoading;
         const isLoading = isUpdaterBusy || isMutating;
+        const selected = activeOptionalPatches(pref?.optionalPatches ?? []);
 
         return (
                 <>
@@ -36,14 +37,13 @@ const OptionalPatches = () => {
                                         .map(([patch, meta]) => (
                                                 <Fragment key={patch}>
                                                         <CheckboxInput
-                                                                value={pref?.optionalPatches.includes(patch) ?? false}
+                                                                value={selected.includes(patch)}
                                                                 setValue={async v => {
                                                                         if (isLoading) return;
-                                                                        await setPref.mutateAsync({
-                                                                                optionalPatches: !v
-                                                                                        ? (pref?.optionalPatches ?? []).filter(p => p !== patch)
-                                                                                        : [...(pref?.optionalPatches ?? []), patch]
-                                                                        });
+                                                                        const others = selected.filter(
+                                                                                p => p !== patch && !(v && optionalPatchesConflict(patch, p))
+                                                                        );
+                                                                        await setPref.mutateAsync({ optionalPatches: v ? [...others, patch] : others });
                                                                         await invalidate.mutateAsync();
                                                                 }}
                                                                 label={meta.label ?? patch}
