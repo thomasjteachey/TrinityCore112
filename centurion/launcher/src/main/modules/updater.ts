@@ -10,6 +10,7 @@ import yauzl from 'yauzl-promise';
 import { getMainWindow } from '~main/index';
 import { formatDuration, formatFileSize } from '~common/utils';
 import {
+	activeOptionalPatches,
 	DEFAULT_LAUNCHER_UPDATE_URL,
 	DEFAULT_REALM_ID,
 	FileMap,
@@ -501,6 +502,16 @@ class UpdaterClass extends Observable<UpdaterStatus> {
 		}
 	};
 
+	#retireHdInterface = async (clientDir: string) => {
+		await removePatchFiles(clientDir, 'Data', ['patch-L.MPQ']);
+		await removePatchFiles(clientDir, '.launcher/cached', ['hd-misc']);
+		if ('hd-misc' in this.#versionCache || 'hd-misc' in this.#fileCache) {
+			delete this.#versionCache['hd-misc'];
+			delete this.#fileCache['hd-misc'];
+			await this.#saveCache(clientDir);
+		}
+	};
+
 	#loadCache = async (clientDir: string) => {
 		await fs.ensureDir(path.join(clientDir, '.launcher'));
 
@@ -622,6 +633,8 @@ class UpdaterClass extends Observable<UpdaterStatus> {
 
                         await this.#loadCache(clientDir);
                         await this.#migrateRenamedPatches(clientDir);
+                        await this.#retireHdInterface(clientDir);
+                        const selected = activeOptionalPatches(optionalPatches);
                         let toDownload = 0;
 
                         const verificationEntries = Object.entries(FileMap);
@@ -658,7 +671,7 @@ class UpdaterClass extends Observable<UpdaterStatus> {
                                 let cachePath = getCachePath();
 
                                 const isOptionalEnabled =
-                                        !meta.optional || optionalPatches.includes(name);
+                                        !meta.optional || selected.includes(name);
                                 const isRealmEnabled =
                                         !meta.realms || meta.realms.includes(realmKey);
                                 const shouldUse = isOptionalEnabled && isRealmEnabled;
@@ -925,9 +938,11 @@ class UpdaterClass extends Observable<UpdaterStatus> {
 				message: 'Preparing files...'
 			};
 
+                        await this.#retireHdInterface(clientDir);
+                        const selected = activeOptionalPatches(optionalPatches);
                         for (const [name, meta] of Object.entries(FileMap)) {
                                 const isOptionalEnabled =
-                                        !meta.optional || optionalPatches.includes(name);
+                                        !meta.optional || selected.includes(name);
                                 const isRealmEnabled =
                                         !meta.realms || meta.realms.includes(realmKey);
                                 const shouldUse = isOptionalEnabled && isRealmEnabled;

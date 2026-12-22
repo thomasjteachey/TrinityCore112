@@ -307,7 +307,7 @@ servers in `centurion/launcher/src/common/constants.ts`:
   the TLS certificate against this hostname.
 - `DEFAULT_REALMLIST`: your authserver's address.
 - In `FileMap`, delete the HD entries (`hd-creatures`, `hd-textures`, `hd-spells`,
-  `hd-bgs`, `hd-misc`, `world-terrain`) unless you host those packs. The `centurion`
+  `hd-bgs`, `world-terrain`) unless you host those packs. The `centurion`
   realm's `realmName` must match `realmlist.name` (`Centurion`) exactly.
 
 Then build it on Windows. Centurion's is built with Node.js 24:
@@ -488,9 +488,10 @@ them into a GM's `Interface\AddOns\` by hand.
 
 ## The HD packs
 
-Players can switch on six optional graphics packs in the launcher. Together they are
-2.5 GB, so they are not in this repository. Download them from Centurion's server: for
-each pack, `https://centurionpvp.com/downloads/patches/<zip>` and the `.version` file
+Players can switch on five optional graphics packs in the bundled launcher.
+Enabling HD Battlegrounds disables Alt World, and enabling Alt World disables
+HD Battlegrounds. For each pack, download the zip from
+`https://centurionpvp.com/downloads/patches/<zip>` and the `.version` file
 with the same name. Put both next to your other patches in
 `<web root>/downloads/patches/`, and keep the `.version` files unchanged so players who
 already have a pack don't download it again.
@@ -501,7 +502,6 @@ already have a pack don't download it again.
 | HD Textures | `hd-textures.zip` | 418 MB | `Data\patch-T.MPQ` | higher-resolution retail textures |
 | HD Spells | `hd-spells.zip` | 83 MB | `Data\patch-G.MPQ`, `Data\patch-H.MPQ` | higher-resolution retail spell visuals |
 | HD Battlegrounds | `hd-bgs.zip` | 233 MB | `Data\patch-U.MPQ` | more detailed retail battleground maps |
-| HD Interface | `hd-misc.zip` | 122 MB | `Data\patch-L.MPQ` | a Shadowlands-style interface |
 | Alt World | `world-terrain.zip` | 147 MB | `Data\patch-Y.MPQ` | Reznik's world textures, models, skyboxes and lighting |
 
 The client ranks archives by the last character of their name, and letters outrank
@@ -513,7 +513,6 @@ pack too, or players with the pack on won't see the change:
 |---|---|
 | HD Creatures | CreatureDisplayInfo, CreatureDisplayInfoExtra, CreatureModelData, CreatureSoundData, ParticleColor, SoundEntries, SpellVisualEffectName |
 | HD Spells | SpellVisual, SpellVisualKit, SpellVisualKitModelAttach, SpellVisualEffectName, SpellChainEffects, SpellMissile, SpellMissileMotion, SoundEntries |
-| HD Interface | LoadingScreens |
 | Alt World | Light |
 
 HD Textures and HD Battlegrounds carry no DBCs.

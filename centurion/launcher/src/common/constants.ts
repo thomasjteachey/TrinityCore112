@@ -161,6 +161,8 @@ export const FileMap: Record<
 		 * installs patch-F.MPQ.
 		 */
 		files?: string[];
+		/** Enabling this pack turns these optional packs off. */
+		conflictsWith?: string[];
 	}
 > = {
 	['addons']: { extractPath: 'Interface/Addons' },
@@ -298,15 +300,9 @@ export const FileMap: Record<
 		extractPath: 'Data',
 		optional: true,
 		label: 'HD Battlegrounds',
-		description: 'Higher detail retail battleground maps',
-		files: ['patch-U.MPQ']
-	},
-	['hd-misc']: {
-		extractPath: 'Data',
-		optional: true,
-		label: 'HD Interface',
-		description: 'Shadowlands style user interface',
-		files: ['patch-L.MPQ']
+		description: 'Higher detail retail battleground maps. Turns off Alt World.',
+		files: ['patch-U.MPQ'],
+		conflictsWith: ['world-terrain']
 	},
 	// Texture normal maps for the client-tweaks DLL (Centurion Graphics >
 	// Lighting > Surfaces > Texture normal maps): a <name>_n.blp for every
@@ -349,7 +345,8 @@ export const FileMap: Record<
 		extractPath: 'Data',
 		optional: true,
 		label: 'Alt World',
-		description: "Reznik's world textures, models, skyboxes and lighting",
+		description: "Reznik's world textures, models, skyboxes and lighting. Turns off HD Battlegrounds.",
+		files: ['patch-Y.MPQ'],
 		removeWhenUnused: ['patch-Y.MPQ']
 	},
 	// Client-side fixes: vanilla stealth movement speed, and stopping spell
@@ -368,4 +365,23 @@ export const FileMap: Record<
 	['client-tweaks']: {
 		extractPath: '.'
 	}
+};
+
+export const optionalPatchesConflict = (a: string, b: string) =>
+	a !== b &&
+	(!!FileMap[a]?.conflictsWith?.includes(b) || !!FileMap[b]?.conflictsWith?.includes(a));
+
+/**
+ * The optional patches that are actually used. The toggles turn conflicting
+ * patches off, but a preference saved by hand or by an older launcher can name
+ * both; the one turned on last (later in the list) wins.
+ */
+export const activeOptionalPatches = (enabled: string[]) => {
+	const active: string[] = [];
+	for (const name of [...enabled].reverse()) {
+		if (!FileMap[name]?.optional) continue;
+		if (active.some(other => optionalPatchesConflict(name, other))) continue;
+		active.push(name);
+	}
+	return active.reverse();
 };
