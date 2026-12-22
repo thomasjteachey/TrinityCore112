@@ -1,0 +1,220 @@
+Add a live Forever Weather option to Centurion's Mados graphics packs.
+
+Apply from the Mados source root after retire-hd-interface.patch.
+Install the optional weather archive as Data/patch-J.MPQ.
+
+--- a/WoW/Source/CenturionGraphicsPacks.h
++++ b/WoW/Source/CenturionGraphicsPacks.h
+@@ -17,6 +17,7 @@
+     // Bit 4 was used by the retired HD Interface pack.
+     HD_Players = 1 << 5,
+     Alt_World = 1 << 6,
++    Forever_Weather = 1 << 7,
+ };
+ 
+ struct Mount {
+@@ -30,6 +31,7 @@
+ void RegisterArchive(SArchive* archive, const Mount& mount);
+ void FinishMounts();
+ bool Available();
++uint32_t Supported();
+ uint32_t Active();
+ uint32_t Requested();
+ bool Request(uint32_t pack, bool enabled);
+--- a/WoW/Source/CenturionGraphicsPacks.cpp
++++ b/WoW/Source/CenturionGraphicsPacks.cpp
+@@ -16,7 +16,7 @@
+ namespace CenturionGraphicsPacks {
+ namespace {
+ 
+-constexpr uint32_t All = HD_Creatures | HD_Textures | HD_Spells | HD_Battlegrounds | HD_Players | Alt_World;
++constexpr uint32_t CorePacks = HD_Creatures | HD_Textures | HD_Spells | HD_Battlegrounds | HD_Players | Alt_World;
+ constexpr const char* SelectionPath = "CenturionOptions/ActiveTestPacks.txt";
+ constexpr const char* MarkerPath = "CenturionOptions/LiveGraphics.enabled";
+ constexpr const char* ParkedPath = "CenturionOptions/DisabledGraphics/Data/";
+@@ -30,10 +30,11 @@
+     const char* slot;
+ };
+ 
+-constexpr std::array<PackArchive, 11> Archives{{
++constexpr std::array<PackArchive, 12> Archives{{
+     {"patch-F.MPQ", HD_Creatures, 0, false, "patch-F.MPQ"},
+     {"patch-G.MPQ", HD_Spells, 0, false, "patch-G.MPQ"},
+     {"patch-H.MPQ", HD_Spells, 0, false, "patch-H.MPQ"},
++    {"patch-J.MPQ", Forever_Weather, 0, false, "patch-J.MPQ"},
+     {"patch-T.MPQ", HD_Textures, 0, false, "patch-T.MPQ"},
+     {"patch-U.MPQ", HD_Battlegrounds, Alt_World, false, "patch-U.MPQ"},
+     {"patch-V.MPQ", HD_Players, 0, false, "patch-V.MPQ"},
+@@ -44,13 +45,14 @@
+     {"players.MPQ", HD_Players, HD_Creatures, true, "patch-~.MPQ"},
+ }};
+ 
+-constexpr std::array<std::pair<std::string_view, uint32_t>, 6> PackNames{{
++constexpr std::array<std::pair<std::string_view, uint32_t>, 7> PackNames{{
+     {"hd-creatures", HD_Creatures},
+     {"hd-textures", HD_Textures},
+     {"hd-spells", HD_Spells},
+     {"hd-bgs", HD_Battlegrounds},
+     {"hd-players", HD_Players},
+     {"world-terrain", Alt_World},
++    {"forever-weather", Forever_Weather},
+ }};
+ 
+ uint32_t EnablePack(uint32_t selection, uint32_t pack) {
+@@ -63,6 +65,7 @@
+ }
+ std::vector<SAssetPackArchive> s_rules;
+ bool s_available = false;
++uint32_t s_supported = 0;
+ uint32_t s_active = 0;
+ uint32_t s_requested = 0;
+ const char* s_status = "";
+@@ -143,6 +146,7 @@
+     }), mounts.end());
+ 
+     std::vector<Mount> managed;
++    uint32_t supported = CorePacks;
+     for (const auto& archive : Archives) {
+         std::string slot = std::string("Data/") + archive.slot;
+         std::string path = archive.profile ? std::string(ProfilePath) + archive.name : slot;
+@@ -150,9 +154,13 @@
+             path = std::string(ParkedPath) + archive.name;
+         }
+         if (!OsFileExists(path.c_str())) {
++            if (archive.required == Forever_Weather) {
++                continue;
++            }
+             s_status = "An optional patch archive is missing.";
+             return false;
+         }
++        supported |= archive.required;
+         managed.push_back({std::move(slot), std::move(path), archive.required, archive.excluded});
+     }
+ 
+@@ -170,7 +178,8 @@
+         }
+         return SStrCmpI(first.slot.c_str(), second.slot.c_str(), STORM_MAX_STR) < 0;
+     });
+-    s_active = s_requested = ReadSelection();
++    s_supported = supported;
++    s_active = s_requested = ReadSelection() & s_supported;
+     s_available = true;
+     s_rules.clear();
+     return true;
+@@ -190,12 +199,13 @@
+ }
+ 
+ bool Available() { return s_available; }
++uint32_t Supported() { return s_supported; }
+ uint32_t Active() { return s_active; }
+ uint32_t Requested() { return s_requested; }
+ const char* Status() { return s_status; }
+ 
+ bool Request(uint32_t pack, bool enabled) {
+-    if (!s_available || pack == 0 || (pack & (pack - 1)) || (pack & All) != pack) {
++    if (!s_available || pack == 0 || (pack & (pack - 1)) || (pack & s_supported) != pack) {
+         return false;
+     }
+     if (!ClntObjMgrGetActivePlayerObj()) {
+--- a/WoW/Source/Ui/GameUI_Scripts.cpp
++++ b/WoW/Source/Ui/GameUI_Scripts.cpp
+@@ -5440,12 +5440,13 @@
+     lua_pushnumber(L, CenturionGraphicsPacks::Active());
+     lua_pushstring(L, CenturionGraphicsPacks::Status());
+     lua_pushnumber(L, CenturionGraphicsPacks::Requested());
+-    return 3;
++    lua_pushnumber(L, CenturionGraphicsPacks::Supported());
++    return 4;
+ }
+ 
+ static int32_t Script_CenturionSetGraphicsPack(lua_State* L) {
+     const double value = lua_tonumber(L, 1);
+-    if (!(value >= 1 && value <= 7) || value != static_cast<int32_t>(value)) {
++    if (!(value >= 1 && value <= 8) || value != static_cast<int32_t>(value)) {
+         lua_pushboolean(L, false);
+         return 1;
+     }
+--- a/WoW/Source/Ui/Centurion/Options.lua
++++ b/WoW/Source/Ui/Centurion/Options.lua
+@@ -89,7 +89,15 @@
+     return button
+ end
+ 
+-local hasPacks = CenturionGetGraphicsPacks and CenturionGetGraphicsPacks() ~= nil
++local function HasPack(selection, index)
++    return math.floor(selection / 2 ^ (index - 1)) % 2 == 1
++end
++
++local activePacks, _, _, supportedPacks
++if CenturionGetGraphicsPacks then
++    activePacks, _, _, supportedPacks = CenturionGetGraphicsPacks()
++end
++local hasPacks = activePacks ~= nil
+ local pages = {
+     {"Unit Frames", "CenturionUnitFrameOptionsPanel"},
+     {"Controls", "CenturionControlOptionsPanel"},
+@@ -124,6 +132,11 @@
+             { 7, "Alt World", "Use alternate terrain, environment art and skyboxes. Turns off HD Battlegrounds." },
+         } },
+     }
++
++    if HasPack(supportedPacks or 0, 8) then
++        table.insert(groups[2][2], 2, { 8, "Forever Weather",
++            "Use Forever textures for rain, splashes, snow mist and sandstorm mist." })
++    end
+ 
+     local boxes = {}
+     local anchor = packs.title
+@@ -164,7 +177,7 @@
+         if not force and requested == shownSelection and message == shownStatus and pending == shownPending then return end
+         shownSelection, shownStatus, shownPending = requested, message, pending
+         for index, box in pairs(boxes) do
+-            box:SetChecked(math.floor(requested / 2 ^ (index - 1)) % 2 == 1)
++            box:SetChecked(HasPack(requested, index))
+             if pending then box:Disable() else box:Enable() end
+         end
+         status:SetText(pending and "Applying graphics packs..." or message or "")
+--- a/WoW/Source/CenturionPackRefresh.cpp
++++ b/WoW/Source/CenturionPackRefresh.cpp
+@@ -3,6 +3,7 @@
+ #include <array>
+ #include <cstdio>
+ #include <cstdlib>
++#include <cstring>
+ #include <fstream>
+ #include <string_view>
+ #include <memory>
+@@ -192,6 +193,33 @@
+             shared | HD_Battlegrounds, shared | Alt_World, original}) {
+         pass = check(selection) && pass;
+     }
++    if (Supported() & Forever_Weather) {
++        constexpr std::array<const char*, 4> weatherTextures{{
++            "Textures/Weather/RainDrop01.blp", "Textures/Weather/RainDropSplash01.blp",
++            "Textures/Weather/SnowMist01.blp", "Textures/Weather/WeatherMistGrainy01.blp",
++        }};
++        for (const char* path : weatherTextures) {
++            void* stock = nullptr;
++            void* forever = nullptr;
++            uint32_t stockSize = 0;
++            uint32_t foreverSize = 0;
++            ClientApplyGraphicsPackSelection(original & ~Forever_Weather);
++            const bool hasStock = SFile::LoadFile(path, &stock, &stockSize, 0, nullptr);
++            ClientApplyGraphicsPackSelection(original | Forever_Weather);
++            const bool hasForever = SFile::LoadFile(path, &forever, &foreverSize, 0, nullptr);
++            const bool changed = hasStock && hasForever && stockSize && foreverSize
++                && (stockSize != foreverSize || std::memcmp(stock, forever, stockSize) != 0);
++            if (stock) {
++                SFile::Unload(stock);
++            }
++            if (forever) {
++                SFile::Unload(forever);
++            }
++            report << path << " " << (changed ? "ok" : "weather texture did not switch") << '\n';
++            pass = changed && pass;
++        }
++        ClientApplyGraphicsPackSelection(original);
++    }
+     report << (pass ? "PASS" : "FAIL") << '\n';
+ }
+ 
