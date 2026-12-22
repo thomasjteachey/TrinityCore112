@@ -1,0 +1,75 @@
+--- a/WoW/Source/Ui/Centurion/Gameplay/CharacterPane/ExpandedCharacterPane.lua
++++ b/WoW/Source/Ui/Centurion/Gameplay/CharacterPane/ExpandedCharacterPane.lua
+@@ -271,7 +271,7 @@
+ end
+ 
+ local function RefreshHeaderName()
+-	headerName:SetText(mode == "character" and UnitName("player") or modeNames[mode]);
++	headerName:SetText(mode == "character" and (UnitPVPName("player") or UnitName("player")) or modeNames[mode]);
+ end
+ 
+ local function RefreshHeader()
+@@ -485,8 +485,9 @@
+ 	stats:SetScrollChild(statContent);
+ 
+ 	scrollBar = CreateFrame("Slider", nil, sidebar);
+-	Size(scrollBar, 10, stats:GetHeight() - 20);
+-	scrollBar:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -13, y - 10);
++	scrollBar:SetWidth(10);
++	scrollBar:SetPoint("TOPRIGHT", stats, "TOPRIGHT", 10, -10);
++	scrollBar:SetPoint("BOTTOMRIGHT", stats, "BOTTOMRIGHT", 10, 18);
+ 	scrollBar:SetOrientation("VERTICAL");
+ 	scrollBar:SetMinMaxValues(0, 0);
+ 	scrollBar:SetValueStep(1);
+@@ -500,6 +501,7 @@
+ 	stats:SetScript("OnMouseWheel", function(_, delta) Scroll(-delta * 39); end);
+ 	ArtButton(scrollBar, "ScrollUp", 16, 11, -3, 10, "Scroll up", function() Scroll(-39); end);
+ 	local down = ArtButton(scrollBar, "ScrollDown", 16, 11, -3, 0, "Scroll down", function() Scroll(39); end);
++	down:ClearAllPoints();
+ 	down:SetPoint("TOP", scrollBar, "BOTTOM", 0, -1);
+ 
+ 	rows = {};
+@@ -584,6 +586,7 @@
+ 		if selected <= 0 then selected = -1; end
+ 		if selected == currentTitle then return; end
+ 		currentTitle = selected;
++		RefreshHeaderName();
+ 		for _, row in ipairs(buttons) do
+ 			ShowWhen(row.check, row.titleId == selected);
+ 			ShowWhen(row.selected, row.titleId == selected);
+@@ -765,8 +768,9 @@
+ 			RefreshHeader();
+ 		elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+ 			RefreshEquipmentQuality();
+-		elseif event == "KNOWN_TITLES_UPDATE" and view == "titles" then
+-			titlePane.Refresh();
++		elseif event == "KNOWN_TITLES_UPDATE" then
++			RefreshHeaderName();
++			if view == "titles" then titlePane.Refresh(); end
+ 		end
+ 		dirty = true;
+ 	end);
+@@ -775,9 +779,11 @@
+ 		"PLAYER_EQUIPMENT_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "KNOWN_TITLES_UPDATE" }) do
+ 		window:RegisterEvent(event);
+ 	end
+-	hooksecurefunc("PlayerTitleFrame_UpdateTitles", function()
+-		if active then PlayerTitleFrame:Hide(); end
+-	end);
++	local function HideStockTitleControl(frame)
++		if active then frame:Hide(); end
++	end
++	PlayerTitleFrame:HookScript("OnShow", HideStockTitleControl);
++	PlayerTitlePickerFrame:HookScript("OnShow", HideStockTitleControl);
+ 	hooksecurefunc("PaperDollFrame_UpdateStats", function() dirty = true; end);
+ 	model:HookScript("OnMouseDown", function(_, button)
+ 		if not active or (button ~= "LeftButton" and button ~= "RightButton") or CursorHasItem() then return; end
+@@ -829,6 +835,8 @@
+ 	local heights = portraitHeight[race];
+ 	faceHeight = heights and heights[UnitSex("player") == 3 and 2 or 1] or 1.8;
+ 	for _, region in ipairs({ PaperDollFrame:GetRegions() }) do HideOriginal(region); end
++	HideOriginal(PlayerTitleFrame);
++	HideOriginal(PlayerTitleFrameButton);
+ 	for _, region in ipairs({ CharacterFramePortrait, CharacterNameFrame, CharacterFrameCloseButton,
+ 		CharacterAttributesFrame, CharacterResistanceFrame, GearManagerToggleButton,
+ 		CharacterModelFrameRotateLeftButton, CharacterModelFrameRotateRightButton }) do
