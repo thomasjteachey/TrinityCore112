@@ -1,0 +1,43 @@
+Keep the in-world lamp day/night cycle out of character previews.
+
+Apply from the root of the Centurion Mados native source tree.
+
+diff --git a/Engine/Source/Model2/M2Model.cpp b/Engine/Source/Model2/M2Model.cpp
+--- a/Engine/Source/Model2/M2Model.cpp
++++ b/Engine/Source/Model2/M2Model.cpp
+@@ -54,6 +54,7 @@
+ #include "Engine/Source/Tempest/CMath.h"
+ #include "WoW/Source/DB/DBClient/DBClient.h"
+ #include "WoW/Source/WorldClient/HD/HdLights.h"
++#include "WoW/Source/WorldClient/World.h"
+ #include "WoW/Source/Object/ObjectClient/Types.h"
+
+ // STATIC: 0x00A45570
+@@ -2554,6 +2555,9 @@
+         this->m_currentLighting = &this->m_lighting;
+     }
+
++    // Preview models also have world transforms. Only map decor follows the world clock.
++    const bool worldDoodad = this->m_scene == World::s_m2Scene && (this->m_fFlags & 0x8000);
++
+     for (uint32_t i = 0; i < data->m_lights.m_count; i++) {
+         M2ModelLight* light = &this->m_lights[i];
+         M2Light* lightData = &data->m_lights[i];
+@@ -2584,7 +2588,7 @@
+         // HD: our added lamp light is lit at night only (hdExtraLampsDay): colour from its tracks times the night
+         float night = HD::ExtraLamps::LightScale(this->m_shared, i, data->m_lights.m_count, this);
+         // Claude J1: the Blizzard lights of outdoor map decor (lamps, torches, fires) are lit at night only, same fade
+-        if (night < 0.0f && (this->m_fFlags & 0x8000)) night = HD::ExtraLamps::DoodadLightScale(this);
++        if (night < 0.0f && worldDoodad) night = HD::ExtraLamps::DoodadLightScale(this);
+         if (night >= 0.0f) {
+             float dir = light->m_diffuseIntensityTrack.m_currentValue * this->m_effectiveAlpha * night;
+             float amb = light->m_ambientIntensityTrack.m_currentValue * this->m_effectiveAlpha * night;
+@@ -2595,7 +2599,7 @@
+
+         light->m_light.SetVisible(visible);
+         light->m_light.m_stamp = this->m_scene->m_frameStamp;
+-        HD::ExtraLamps::NoteDoodadLight(&light->m_light, (this->m_fFlags & 0x8000) != 0); // Claude LV15: hdLampStable
++        HD::ExtraLamps::NoteDoodadLight(&light->m_light, worldDoodad); // Claude LV15: hdLampStable
+ #ifdef WOWDECOMP_VULKAN
+         HD::Lamp::Native::Track(&light->m_light,reinterpret_cast<uintptr_t>(this));
+ #endif
