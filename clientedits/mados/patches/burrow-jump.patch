@@ -1,0 +1,23 @@
+--- a/WoW/Source/Object/CenturionMovement.h
++++ b/WoW/Source/Object/CenturionMovement.h
+@@ -9,6 +9,7 @@
+ namespace CenturionMovement {
+     inline constexpr int32_t AcrobaticsAura = 94301;
+     inline constexpr int32_t WyvernLeapAura = 81541;
++    inline constexpr int32_t BurrowAura = 81804;
+     inline constexpr uint32_t WyvernSplineIdMask = 0xC0000000;
+     inline constexpr uint32_t WyvernSplineIdPrefix = 0x40000000;
+ 
+--- a/WoW/Source/Object/Movement.cpp
++++ b/WoW/Source/Object/Movement.cpp
+@@ -6404,6 +6404,10 @@
+ }
+ 
+ bool CMovement_C::JumpFromInput() {
++    if (this->m_unit->IsActivePlayer() && this->m_unit->HasAuraBySpellId(CenturionMovement::BurrowAura)) {
++        return false;
++    }
++
+     if (this->Jump(1)) {
+         this->m_airJumpPhase = AirJumpPhase::Ready;
+         this->m_moonkinFlap = false;
