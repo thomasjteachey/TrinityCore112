@@ -167,6 +167,11 @@ def build(out, live_toc, live_bindings):
             inner = re.search(r'<Bindings>(.*)</Bindings>', body, re.S).group(1).strip('\r\n')
             bindings.append('\t<!-- %s -->\n%s' % (module, inner))
 
+    # The Forever overlay attaches its toggle after Centurion Options creates the panel.
+    forever_pane = flat_name('CENTURION_CharacterPane', 'ExpandedCharacterPane.lua')
+    toc_lines.remove(forever_pane)
+    toc_lines.append(forever_pane)
+
     # Every leftover reference to an addon folder would now point at nothing.
     for name in os.listdir(fx):
         left = re.search(r'Interface[\\/]+AddOns[\\/]+CENTURION', open(os.path.join(fx, name), encoding='utf-8').read(), re.I)

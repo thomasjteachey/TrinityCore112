@@ -7,6 +7,16 @@
 --  2) Provide custom hit displays that use BCS helper parsing.
 --  3) Add a 6th "Speed" stat only on Base Stats.
 
+-- Older clients use the highest CharTitles.dbc row ID as the dropdown's scan limit.
+-- The character's title flags only store mask IDs 0 through 191.
+local nativeGetNumTitles = GetNumTitles
+local maxTitleMask = 191
+if nativeGetNumTitles() > maxTitleMask then
+    function GetNumTitles()
+        return math.min(nativeGetNumTitles(), maxTitleMask)
+    end
+end
+
 BCS = BCS or {}
 BCSConfig = BCSConfig or {}
 
@@ -391,7 +401,7 @@ end
 
 -- === PaperDoll stats layout override ===
 -- Adds a 6th stat slot only for Base Stats to display Speed.
-function UpdatePaperdollStats(prefix, index)
+function UpdatePaperdollStats(prefix, index, refreshFromPanel)
 	local stat1 = _G[prefix..1];
 	local stat2 = _G[prefix..2];
 	local stat3 = _G[prefix..3];
@@ -423,6 +433,7 @@ function UpdatePaperdollStats(prefix, index)
         -- Movement Speed shown only on Base Stats (stat6)
         stat6:Show();
         PaperDollFrame_SetMovementSpeed(stat6);
+        if refreshFromPanel then return end;
 
         -- Refresh when speed-affecting changes happen
         if stat6.UnregisterAllEvents then stat6:UnregisterAllEvents() end
@@ -500,6 +511,7 @@ function UpdatePaperdollStats(prefix, index)
 		-- Spell Penetration at the bottom (Classic ruleset: computed from items/auras)
 		stat6:Show();
 		PaperDollFrame_SetSpellPenetration(stat6);
+		if refreshFromPanel then return end;
 
 		-- Refresh when gear/buffs change
 		if stat6.UnregisterAllEvents then stat6:UnregisterAllEvents() end
