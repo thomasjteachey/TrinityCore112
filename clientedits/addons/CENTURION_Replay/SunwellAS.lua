@@ -1309,7 +1309,7 @@ local ReplayUIAuraCoordOwner = nil
 local ReplayUIAuraCoordSpellId = 0
 
 local function ReplayUIFrameContainsCursor(frame)
-    if not frame or not frame.IsShown or not frame:IsShown() then
+    if not frame or not frame:IsVisible() then
         return false
     end
 
@@ -1427,37 +1427,11 @@ local function ReplayUIEnsureAuraCoordScanner()
 end
 
 
--- Coordinate-based spell-history tooltip scanner.
--- Spell history buttons are p[barname].spells[slot], and the canonical spell id is p.spells[slot].id.
+-- Each player has a copy of the center bars at the same screen positions.
+-- Only hit-test icons visible through their parent bar.
 local ReplayUISpellHistoryTooltipOwner = nil
 local ReplayUISpellHistoryTooltipSpellId = 0
 local ReplayUISpellHistoryTooltipScanner = nil
-
-local function ReplayUIFrameContainsCursorForSpellHistory(frame)
-    if not frame or not frame.IsShown or not frame:IsShown() then
-        return false
-    end
-
-    local left = frame:GetLeft()
-    local right = frame:GetRight()
-    local top = frame:GetTop()
-    local bottom = frame:GetBottom()
-
-    if not left or not right or not top or not bottom then
-        return false
-    end
-
-    local scale = frame:GetEffectiveScale() or 1
-    local x, y = GetCursorPosition()
-    if not x or not y then
-        return false
-    end
-
-    x = x / scale
-    y = y / scale
-
-    return x >= left and x <= right and y >= bottom and y <= top
-end
 
 local function ReplayUIShowSpellHistoryTooltip(frame, spellId)
     spellId = tonumber(spellId) or 0
@@ -1508,19 +1482,10 @@ local function ReplayUIFindSpellHistoryUnderCursor()
             for _, barname in pairs(ALLBARS) do
                 local bar = p[barname]
                 if bar and bar.spells then
-                    for slot = 0, 3, 1 do
+                    for slot = 0, 3 do
                         local frame = bar.spells[slot]
-                        local spellId = 0
-
-                        if p.spells[slot] then
-                            spellId = tonumber(p.spells[slot].id) or 0
-                        end
-
-                        if spellId <= 0 and frame then
-                            spellId = tonumber(frame.spellId) or 0
-                        end
-
-                        if frame and spellId > 0 and ReplayUIFrameContainsCursorForSpellHistory(frame) then
+                        local spellId = frame and frame.spellId or 0
+                        if spellId > 0 and frame.texture:GetAlpha() > 0 and ReplayUIFrameContainsCursor(frame) then
                             return frame, spellId
                         end
                     end
@@ -2165,27 +2130,6 @@ local function CreateFrameForPlayer(p)
         selfs.interrupttexture = selfs:CreateTexture("OVERLAY")
         selfs.interrupttexture:SetAllPoints(selfs)
         selfs.interrupttexture:SetAlpha(0)
-
-        smalls:SetScript("OnEnter", function(self)
-            if self.spellId and self.spellId > 0 then
-                ReplayUIShowSpellHistoryTooltip(self, self.spellId)
-            end
-        end)
-        smalls:SetScript("OnLeave", ReplayUIHideSpellHistoryTooltip)
-
-        targets:SetScript("OnEnter", function(self)
-            if self.spellId and self.spellId > 0 then
-                ReplayUIShowSpellHistoryTooltip(self, self.spellId)
-            end
-        end)
-        targets:SetScript("OnLeave", ReplayUIHideSpellHistoryTooltip)
-
-        selfs:SetScript("OnEnter", function(self)
-            if self.spellId and self.spellId > 0 then
-                ReplayUIShowSpellHistoryTooltip(self, self.spellId)
-            end
-        end)
-        selfs:SetScript("OnLeave", ReplayUIHideSpellHistoryTooltip)
 
         smalls:Show()
         targets:Show()
