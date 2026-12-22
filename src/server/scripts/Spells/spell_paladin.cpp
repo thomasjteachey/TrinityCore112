@@ -143,7 +143,8 @@ enum PaladinSpells
     SPELL_PALADIN_IMP_HAND_OF_FREEDOM = 81278,
     SPELL_PALADIN_PARTY_DAMAGE_REDIRECT          = 83256,
 
-    SPELL_PALADIN_SANCTIFIED_SEALS = 81279
+    SPELL_PALADIN_SANCTIFIED_SEALS                = 81279,
+    SPELL_PALADIN_ENDURING_SEALS                  = 90220
 };
 
 enum PaladinSpellIcons
@@ -1634,9 +1635,9 @@ private:
         {
             spellId2 = judgedSeal->GetAmount();
 
-            // (A Sealkeeper's seals cost nothing, so there is nothing to refund.)
-            if (Aura* sanctifiedSeals = caster->GetAuraOfRankedSpell(SPELL_PALADIN_SANCTIFIED_SEALS))
-                if (sanctifiedSeals->GetSpellInfo() && !VioletHoldClassBoons::JudgesEverySeal(caster))
+            // A Sealkeeper's seals cost nothing, so there is nothing to refund.
+            if (Aura const* sanctifiedSeals = caster->GetAuraOfRankedSpell(SPELL_PALADIN_SANCTIFIED_SEALS))
+                if (!VioletHoldClassBoons::JudgesEverySeal(caster) && roll_chance_i(sanctifiedSeals->GetSpellInfo()->ProcChance))
                     sealManaRefund = judgedSeal->GetSpellInfo()->ManaCost * 8 / 10;
         }
 
@@ -1654,8 +1655,7 @@ private:
                 caster->CastSpell(hitUnit, extra, true);
 
             // Violet Hold Judgement Day: the same judgement - every seal's,
-            // for a Sealkeeper - on every enemy around the target, before the
-            // seals are spent below unless Judgement Day keeps them active.
+            // for a Sealkeeper - on every enemy around the target.
             std::vector<Unit*> splash;
             VioletHoldClassBoons::CollectJudgementSplash(caster, hitUnit, splash);
             for (Unit* enemy : splash)
@@ -1670,9 +1670,8 @@ private:
         // Righteousness ranks are split across two chains in spell_ranks
         // (20154 has no chain row, 21084 heads ranks 2+), so ranked lookups
         // miss ranks 2+ and left SoR up after judging. This also catches a
-        // second seal lingering in the seal-twist grace window. Judgement Day
-        // keeps every active seal, including Sealkeeper's additional ones.
-        if (!VioletHoldClassBoons::KeepsJudgementSeals(caster))
+        // second seal lingering in the seal-twist grace window.
+        if (!caster->HasAura(SPELL_PALADIN_ENDURING_SEALS) && !VioletHoldClassBoons::KeepsJudgementSeals(caster))
             caster->RemoveAppliedAuras([](AuraApplication const* aurApp)
             {
                 SpellInfo const* sealInfo = aurApp->GetBase()->GetSpellInfo();
