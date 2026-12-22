@@ -1,0 +1,36 @@
+Mados 1.2.36, apply to the released 1.2.35 native tree after video-detect.patch.
+
+--- a/WoW/Source/ConsoleDevice/ConsoleDevice.cpp
++++ b/WoW/Source/ConsoleDevice/ConsoleDevice.cpp
+@@ -371,6 +371,7 @@
+     const bool hadVSync = CVar::Lookup("gxVSync") != nullptr;
+     const bool hadTriple = CVar::Lookup("gxTripleBuffer") != nullptr;
++    // A fresh launcher config includes gxVSync alone. It must not suppress desktop sizing.
+     const bool savedDisplay = hadResolution || CVar::Lookup("gxWindow") ||
+-        CVar::Lookup("gxMaximize") || hadVSync || hadTriple;
++        CVar::Lookup("gxMaximize") || hadTriple;
+     CVar* detect = CVar::Register("madosAutoDetect", "Set to 1 to detect Effects and enable triple buffering on next launch",
+         1, "-1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+@@ -445,7 +446,10 @@
+             !CmdLineGetBool(static_cast<CMDOPT>(CMD_HW_DETECT))) {
+             if (hadResolution) s_requestedFormat.m_size = configuredDisplay.m_size;
+-            if (hadVSync) s_requestedFormat.m_vsync = configuredDisplay.m_vsync;
+             if (hadTriple) s_requestedFormat.m_backBufferCount = configuredDisplay.m_backBufferCount;
+         }
++        // Keep the launcher's initial sync setting even if the Vulkan adapter
++        // differs from the previous client's and hardware detection reset the format.
++        if (detect && detect->m_intValue == -1 && hadVSync)
++            s_requestedFormat.m_vsync = configuredDisplay.m_vsync;
+ #endif
+         SetGxCVars(s_requestedFormat);
+@@ -494,7 +498,9 @@
+         s_requestedFormat.m_colorFormat = s_desktopFormat.m_colorFormat;
+         s_requestedFormat.m_maximize = true;
+-        s_requestedFormat.m_vsync = 1;
+         window = true;
+     }
++    // A new Vulkan profile starts unsynced, including windowed and explicit resolutions.
++    // An explicit Auto Detect rerun leaves the player's VSync choice alone.
++    if (detecting && detect->m_intValue == -1) s_requestedFormat.m_vsync = 0;
+     // gxTripleBuffer is latched. Set the format before creating the device
+     // so explicit detection and profiles with a saved display take effect now.
