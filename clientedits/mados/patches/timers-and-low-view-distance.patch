@@ -1,0 +1,64 @@
+--- a/WoW/Source/Ui/CGCooldown_Scripts.cpp
++++ b/WoW/Source/Ui/CGCooldown_Scripts.cpp
+@@ -49,7 +49,11 @@
+         return 0;
+     }
+ 
+-    int32_t start = static_cast<int32_t>(lua_tonumber(L, 2) * 1000.0);
++    // GetTime uses an unsigned millisecond clock. Also accept starts computed
++    // from an expiry and duration on the other side of its 32-bit wrap.
++    double startMs = lua_tonumber(L, 2) * 1000.0;
++    uint32_t start = (startMs >= -4294967296.0 && startMs < 8589934592.0)
++        ? static_cast<uint32_t>(static_cast<int64_t>(startMs)) : 0;
+     int32_t duration = static_cast<int32_t>(lua_tonumber(L, 3) * 1000.0);
+     cooldown->SetCooldown(start, duration);
+     return 0;
+--- a/WoW/Source/Ui/ScriptEvents.cpp
++++ b/WoW/Source/Ui/ScriptEvents.cpp
+@@ -1,4 +1,5 @@
+ #include <cstdint>
++#include "Engine/Source/Os/TimeManager.h"
+ #include "Engine/Source/Storm/H/stpl.h"
+ #include "Engine/Source/FrameScript/FrameScript.h"
+ #include "WoW/Source/Ui/ScriptEvents.h"
+@@ -1075,7 +1076,11 @@
+ 
+             if (aura->m_duration > 0) {
+                 lua_pushnumber(L, aura->m_duration * 0.001);
+-                lua_pushnumber(L, aura->m_endTime * 0.001);
++                // Express expiry on the same clock as Lua GetTime(), including
++                // a buff that expires across the 32-bit millisecond wrap.
++                uint32_t now = OsGetAsyncTimeMs();
++                int32_t remaining = static_cast<int32_t>(static_cast<uint32_t>(aura->m_endTime) - now);
++                lua_pushnumber(L, (static_cast<int64_t>(now) + remaining) * 0.001);
+             } else {
+                 lua_pushnumber(L, 0.0);
+                 lua_pushnumber(L, 0.0);
+--- a/WoW/Source/WorldClient/HD/HdCataViewDistance.h
++++ b/WoW/Source/WorldClient/HD/HdCataViewDistance.h
+@@ -21,6 +21,14 @@
+  const float maximum=memoryBytes<=OneGiB||restricted?RestrictedFar:normalMaximum;
+  if(!std::isfinite(requested))requested=MinimumFar;
+  return std::clamp(requested,MinimumFar,maximum);
++}
++// Stock Low requests a 177-yard far clip, below the engine minimum. Keep the
++// archived custom distance available when the player leaves either Low setting.
++inline float CataFarClip(float requested, uint32_t quality, float custom, uint64_t memoryBytes, bool restricted) {
++ if (requested <= MinimumFar) return MinimumFar;
++ const float target = custom > 0 ? custom : Profiles[quality].farClip;
++ const float maximum = quality == 0 ? Profiles[0].farClip : (custom > 0 ? ExtendedFar : MaximumFar);
++ return ClampFar(std::min(target, maximum), memoryBytes, restricted, maximum);
+ }
+ inline float CataStreamDistance(float farClip,float cornerDistance) {
+  // Cata World::PrepareAreaOfInterest: 1.33 rather than 3.3.5's 1.25, 2*far maximum, 266.66666 floor.
+--- a/WoW/Source/WorldClient/HD/HdCataViewDistance.cpp
++++ b/WoW/Source/WorldClient/HD/HdCataViewDistance.cpp
+@@ -60,7 +60,7 @@
+ bool Enabled(){return initialized&&enabled;}
+ float ResolveFarClip(float requested,int32_t mapId,uint64_t memoryBytes,bool mapKnown,bool restricted,float nativeMaximum){
+  if(!Enabled())return requested;
+- float result=customFar>0?ClampFar(customFar,memoryBytes,restricted,ExtendedFar):ClampFar(Profiles[preset].farClip,memoryBytes,restricted);
++ float result=CataFarClip(requested,preset,customFar,memoryBytes,restricted);
+  // The 15595 Map.dbc flag 0x10000 cannot be assumed to have the same meaning in 12340.
+  // Keep a conservative native cap until a 3.3.5 map record is available. Non-outdoor maps use 727.
+  if(mapId>=0&&!mapKnown)result=std::min(result,nativeMaximum);
