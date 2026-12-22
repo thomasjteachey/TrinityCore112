@@ -1,0 +1,576 @@
+Mados 1.2.34, apply to the released 1.2.33 native tree after effects-quality.patch.
+
+--- a/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/native/Present.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/native/Present.cpp
+@@ -65,4 +65,9 @@
+             return false;
+         }
++        // This fence is about to represent a new submission. Its previous images
++        // are complete, even when the swapchain has more images than frame slots.
++        for (VkFence& owner : s.imagesInFlight)
++            if (owner == slot.fence) owner = VK_NULL_HANDLE;
++
+         // One queue, submitted in order: this slot's last frame finishing proves every earlier one did.
+         if (slot.serial > s.completed) s.completed = slot.serial;
+--- a/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/Context.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/Context.cpp
+@@ -17,4 +17,30 @@
+ 
+ #include "vulkan/context/Internal.hpp"
++#include "Engine/Source/Gx/GxGraphicsProfile.h"
++
++bool MadosGraphics::QueryAdapter(Hardware& hw)
++{
++    const auto* h = wxlvk::vk::context::Get();
++    if (!h || !h->physical || !h->iapi) return false;
++
++    VkPhysicalDeviceProperties gpu{};
++    VkPhysicalDeviceMemoryProperties memory{};
++    h->iapi->GetPhysicalDeviceProperties(h->physical, &gpu);
++    h->iapi->GetPhysicalDeviceMemoryProperties(h->physical, &memory);
++    hw.discrete = gpu.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
++    for (uint32_t i = 0; i < memory.memoryHeapCount; ++i)
++    {
++        const auto& heap = memory.memoryHeaps[i];
++        const auto mib = uint32_t(heap.size >> 20);
++        if ((heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) && mib > hw.localMiB)
++            hw.localMiB = mib;
++    }
++    if (h->extent.width && h->extent.height)
++    {
++        hw.width = h->extent.width;
++        hw.height = h->extent.height;
++    }
++    return true;
++}
+ 
+ using namespace wxlvk::vk::context::detail;
+--- a/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/Memory.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/Memory.cpp
+@@ -37,4 +37,5 @@
+         if (!HaveEntryPoints(*h->iapi, *h->dapi)) return false;
+ 
++        s.fullStreamHeaps = 0;
+         s.device = h->device;
+         s.dapi   = h->dapi;
+@@ -100,13 +101,4 @@
+         {
+             wxl::ScriptMgr::Log(WXL_LOG_WARN, "vulkan: memory: Allocate() of zero bytes");
+-            return false;
+-        }
+-
+-        const char*    why  = "";
+-        const uint32_t type = Resolve(req.memoryTypeBits, where, why);
+-        if (type == kNoType)
+-        {
+-            wxl::ScriptMgr::Log(WXL_LOG_WARN, "vulkan: memory: no %s type in memoryTypeBits 0x%08X",
+-                                WhereName(where), req.memoryTypeBits);
+             return false;
+         }
+@@ -132,46 +124,54 @@
+         const VkDeviceSize padded = RoundUp(req.size, s.granularity);
+ 
++        const char*    why  = "";
++        uint32_t type = Resolve(req.memoryTypeBits, where, why, padded);
++        if (type == kNoType)
++        {
++            wxl::ScriptMgr::Log(WXL_LOG_WARN, "vulkan: memory: no %s type in memoryTypeBits 0x%08X",
++                                WhereName(where), req.memoryTypeBits);
++            return false;
++        }
++
+         uint32_t     slot   = kMaxSlots;
+         VkDeviceSize offset = 0;
+-
+-        if (padded > BlockSize(where))
+-        {
+-            // Bigger than a block: its own VkDeviceMemory, sized to the request rather than rounded
+-            // to a block multiple, because the slack of a dedicated block is never reused.
+-            slot = NewSlot(type, where, padded, true);
+-            if (slot == kMaxSlots) return false;
+-            if (!Carve(s.slots[slot], padded, align, offset))
++        const bool dedicated = padded > BlockSize(where);
++        const VkDeviceSize capacity = dedicated ? padded : BlockSize(where);
++
++        for (;;)
++        {
++            if (!dedicated)
+             {
++                for (uint32_t i = 0; i < kMaxSlots; ++i)
++                {
++                    Slot& candidate = s.slots[i];
++                    if (candidate.memory == VK_NULL_HANDLE || candidate.dedicated) continue;
++                    if (candidate.where != where || candidate.typeIndex != type) continue;
++                    if (candidate.capacity - candidate.inUse < padded) continue;
++                    if (Carve(candidate, padded, align, offset))
++                    {
++                        slot = i;
++                        break;
++                    }
++                }
++                if (slot != kMaxSlots) break;
++            }
++
++            const uint32_t previous = s.fullStreamHeaps;
++            slot = NewSlot(type, where, capacity, dedicated);
++            if (slot != kMaxSlots)
++            {
++                if (Carve(s.slots[slot], padded, align, offset)) break;
+                 DropSlot(*s.dapi, slot);
+                 return false;
+             }
+-        }
+-        else
+-        {
+-            for (uint32_t i = 0; i < kMaxSlots; ++i)
+-            {
+-                Slot& candidate = s.slots[i];
+-                if (candidate.memory == VK_NULL_HANDLE || candidate.dedicated) continue;
+-                if (candidate.where != where || candidate.typeIndex != type) continue;
+-                if (candidate.capacity - candidate.inUse < padded) continue;
+-                if (Carve(candidate, padded, align, offset))
+-                {
+-                    slot = i;
+-                    break;
+-                }
+-            }
+-
+-            if (slot == kMaxSlots)
+-            {
+-                slot = NewSlot(type, where, BlockSize(where), false);
+-                if (slot == kMaxSlots) return false;
+-                if (!Carve(s.slots[slot], padded, align, offset))
+-                {
+-                    // Unreachable for a fresh block -- padded <= capacity and offset 0 is aligned to
+-                    // anything -- but cheap to keep honest.
+-                    DropSlot(*s.dapi, slot);
+-                    return false;
+-                }
+-            }
++
++            // Retry the same resource only on a newly exhausted BAR heap. Reuse
++            // existing host blocks before allocating another one. Never re-enter
++            // Allocate while holding the record-thread memory guard.
++            if (previous == s.fullStreamHeaps) return false;
++            const uint32_t fallback = Resolve(req.memoryTypeBits, where, why, padded);
++            if (fallback == kNoType || fallback == type) return false;
++            wxl::ScriptMgr::Log(WXL_LOG_INFO, "vulkan: Stream memory fallback from type %u to %u: %s", type, fallback, why);
++            type = fallback;
+         }
+ 
+--- a/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/memory/Internal.hpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/memory/Internal.hpp
+@@ -140,4 +140,6 @@
+         uint32_t     maxAllocations = 0;
+ 
++        // Exhaustion of the small CPU-visible device heap can be independent of VRAM.
++        uint32_t fullStreamHeaps = 0;
+         Slot     slots[kMaxSlots];
+         /// Bumped every time a slot is emptied: a Block remembers the generation of the slot it
+@@ -174,5 +176,5 @@
+     const char* PropertyText(VkMemoryPropertyFlags f, char* buf, size_t cap);
+     uint32_t FindType(uint32_t bits, VkMemoryPropertyFlags want);
+-    uint32_t Resolve(uint32_t bits, Where where, const char*& why);
++    uint32_t Resolve(uint32_t bits, Where where, const char*& why, VkDeviceSize bytes = 0);
+     bool Fail(const char* what, VkResult r);
+     bool HaveEntryPoints(const loader::Instance& i, const loader::Device& d);
+--- a/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/memory/Slots.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/memory/Slots.cpp
+@@ -213,4 +213,7 @@
+         if (r != VK_SUCCESS)
+         {
++            if (where == Where::Stream && r == VK_ERROR_OUT_OF_DEVICE_MEMORY &&
++                (s.props.memoryTypes[type].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
++                s.fullStreamHeaps |= 1u << s.props.memoryTypes[type].heapIndex;
+             wxl::ScriptMgr::Log(WXL_LOG_WARN,
+                                 "vulkan: memory: vkAllocateMemory of %llu MiB (type %u, %s) failed: %s; "
+--- a/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/memory/Types.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/memory/Types.cpp
+@@ -106,5 +106,5 @@
+      * @return uint32 type : the index, or kNoType
+      */
+-    uint32_t Resolve(uint32_t bits, Where where, const char*& why)
++    uint32_t Resolve(uint32_t bits, Where where, const char*& why, VkDeviceSize bytes)
+     {
+         if (where == Where::Stream)
+@@ -123,9 +123,23 @@
+                     if (slot.memory != VK_NULL_HANDLE && s.props.memoryTypes[slot.typeIndex].heapIndex == heap)
+                         held += slot.capacity;
+-                if (held + BlockSize(Where::Stream) <= s.props.memoryHeaps[heap].size / 2)
++                const VkDeviceSize capacity = bytes > BlockSize(where) ? bytes : BlockSize(where);
++                const VkDeviceSize limit = s.props.memoryHeaps[heap].size / 2;
++                if (!(s.fullStreamHeaps & (1u << heap)) && held <= limit && capacity <= limit - held)
+                 {
+                     why = "first type with DEVICE_LOCAL|HOST_VISIBLE|HOST_COHERENT (the BAR window / ReBAR)";
+                     return t;
+                 }
++                // Preserve all resource restrictions and the coherent mapping contract.
++                // A unified adapter may have no alternative, in which case keep its only type.
++                uint32_t others = bits;
++                for (uint32_t i = 0; i < s.props.memoryTypeCount; ++i)
++                    if (s.props.memoryTypes[i].heapIndex == heap) others &= ~(1u << i);
++                const auto host = FindType(others, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
++                if (host != kNoType)
++                {
++                    why = "coherent host memory outside the limited BAR heap";
++                    return host;
++                }
++                return t;
+             }
+             // Fall through: the host-visible answer.
+--- a/WoW/Source/ConsoleDevice/ConsoleDevice.cpp
++++ b/WoW/Source/ConsoleDevice/ConsoleDevice.cpp
+@@ -13,4 +13,5 @@
+ #include "Engine/Source/Gx/CGxFormat.h"
+ #include "Engine/Source/Gx/Gx.h"
++#include "Engine/Source/Gx/GxGraphicsProfile.h"
+ #include "Engine/Source/Os/Gui.h"
+ #include "Engine/Source/Os/Input.h"
+@@ -48,4 +49,52 @@
+ // STATIC: 0x00CABCBE
+ static bool s_hwDetect;
++static bool s_keepEffects;
++
++#ifdef WOWDECOMP_VULKAN
++namespace {
++bool HasSavedGraphics() {
++    // Inspect Config.wtf before the engine registers defaults. The launcher
++    // can already have written gxApi and the realm into a new profile.
++    if (CVar::Lookup("videoOptionsVersion")) return true;
++    for (const auto& option : MadosGraphics::settings)
++        if (CVar::Lookup(option.name)) return true;
++    return false;
++}
++
++void ConfigureFirstLaunch(CVar* request, bool saved, const CGxFormat& format) {
++    if (!request) return;
++    const auto action = MadosGraphics::Plan(request->m_intValue, saved);
++    if (action == MadosGraphics::Skip) return;
++    if (action == MadosGraphics::Detect) {
++        MadosGraphics::Hardware hw;
++        hw.width = format.m_size.x;
++        hw.height = format.m_size.y;
++        hw.threads = OsGetNumberOfProcessors();
++        hw.ramMiB = uint32_t(OsGetPhysicalMemory() >> 20);
++        if (!MadosGraphics::QueryAdapter(hw)) {
++            GxLog("Mados auto-detect deferred, no active Vulkan adapter");
++            return;
++        }
++        const auto level = MadosGraphics::Recommend(hw);
++        // Seed unregistered variables exactly as SET lines from Config.wtf.
++        // Registration then applies normal validation, callbacks and defaults.
++        for (const auto& option : MadosGraphics::settings) {
++            const char* value = option.values[level];
++            if (CVar* var = CVar::Lookup(option.name))
++                var->Set(value, true, false, false, true);
++            else
++                CVar::Register(option.name, "", 0, value, nullptr, CATEGORY_DEFAULT, true, nullptr, false);
++        }
++        const char* names[] = {"Low", "Fair", "Good", "High", "Ultra"};
++        GxLog("Mados auto-detect %s, %ux%u, %u threads, %u MiB RAM, %u MiB local, discrete=%d",
++              names[level], hw.width, hw.height, hw.threads, hw.ramMiB, hw.localMiB, int(hw.discrete));
++    } else {
++        GxLog("Mados auto-detect preserved saved graphics settings");
++    }
++    s_keepEffects = true;
++    request->Set("0", true, false, false, true);
++}
++}
++#endif
+ 
+ // STATIC: 0x00CABCC0
+@@ -172,5 +221,6 @@
+ // OFFSET: 0x00769D10
+ int32_t ConsoleDeviceHardwareChanged() {
+-    return s_hwDetect || s_hwChanged;
++    // The two startup default handlers would replace the detected Effects values.
++    return !s_keepEffects && (s_hwDetect || s_hwChanged);
+ }
+ 
+@@ -311,4 +361,15 @@
+ void ConsoleDeviceInitialize(const char* title, bool unused_a2, bool unused_a3) {
+     GxLogOpen();
++    s_keepEffects = false;
++#ifdef WOWDECOMP_VULKAN
++    const bool savedGraphics = HasSavedGraphics();
++    const bool hadResolution = CVar::Lookup("gxResolution") != nullptr;
++    const bool hadVSync = CVar::Lookup("gxVSync") != nullptr;
++    const bool hadTriple = CVar::Lookup("gxTripleBuffer") != nullptr;
++    const bool savedDisplay = hadResolution || CVar::Lookup("gxWindow") ||
++        CVar::Lookup("gxMaximize") || hadVSync || hadTriple;
++    CVar* detect = CVar::Register("madosAutoDetect", "Set to 1 to detect Effects on next launch",
++        1, "-1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
++#endif
+ 
+     s_cvHwDetect = CVar::Register("hwDetect", "do hardware detection", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+@@ -327,4 +388,7 @@
+     ConsoleDetectSetDefaultsFormat(s_defaults, s_hardware);
+     RegisterGxCVars();
++#ifdef WOWDECOMP_VULKAN
++    const CGxFormat configuredDisplay = s_requestedFormat;
++#endif
+     ConsoleCommandRegister("gxRestart", CCGxRestart, CATEGORY_GRAPHICS, nullptr);
+ 
+@@ -373,4 +437,12 @@
+         s_requestedFormat.m_window = s_cvGxWindow->m_intValue != 0;
+         s_requestedFormat.m_maximize = s_cvGxMaximize->m_intValue != 0;
++#ifdef WOWDECOMP_VULKAN
++        if (detect && detect->m_intValue == -1 && savedDisplay && !s_hwChanged &&
++            !CmdLineGetBool(static_cast<CMDOPT>(CMD_HW_DETECT))) {
++            if (hadResolution) s_requestedFormat.m_size = configuredDisplay.m_size;
++            if (hadVSync) s_requestedFormat.m_vsync = configuredDisplay.m_vsync;
++            if (hadTriple) s_requestedFormat.m_backBufferCount = configuredDisplay.m_backBufferCount;
++        }
++#endif
+         SetGxCVars(s_requestedFormat);
+     }
+@@ -406,4 +478,19 @@
+ 
+     bool window = s_cvGxWindow->m_intValue != 0;
++#ifdef WOWDECOMP_VULKAN
++    if (api == GxApi_Vulkan && detect && detect->m_intValue == -1 && !savedGraphics &&
++        !savedDisplay && desktop.m_size.x > 0 && desktop.m_size.y > 0 &&
++        !CmdLineGetBool(static_cast<CMDOPT>(CMD_RES_800x600)) && !CmdLineGetBool(static_cast<CMDOPT>(CMD_RES_1024x768)) &&
++        !CmdLineGetBool(static_cast<CMDOPT>(CMD_RES_1280x960)) && !CmdLineGetBool(static_cast<CMDOPT>(CMD_RES_1280x1024)) &&
++        !CmdLineGetBool(static_cast<CMDOPT>(CMD_RES_1600x1200)) && !CmdLineGetBool(static_cast<CMDOPT>(CMD_FULL_SCREEN))) {
++        s_requestedFormat.m_size = desktop.m_size;
++        s_requestedFormat.m_refreshRate = desktop.m_refreshRate;
++        s_requestedFormat.m_colorFormat = s_desktopFormat.m_colorFormat;
++        s_requestedFormat.m_maximize = true;
++        s_requestedFormat.m_vsync = 1;
++        s_requestedFormat.m_backBufferCount = 2;
++        window = true;
++    }
++#endif
+ 
+     if (CmdLineGetBool(CMD_FULL_SCREEN)) {
+@@ -510,4 +597,8 @@
+         }
+ 
++#ifdef WOWDECOMP_VULKAN
++        if (g_theGxDevicePtr->DeviceApi() == GxApi_Vulkan)
++            ConfigureFirstLaunch(detect, savedGraphics, format);
++#endif
+         char version[32];
+         SStrPrintf(version, sizeof(version), "%d", 3);
+--- a/WoW/Source/Ui/GameUI.cpp
++++ b/WoW/Source/Ui/GameUI.cpp
+@@ -4,4 +4,5 @@
+ #include "CenturionGameplay.h"
+ #include "CenturionWhisper.h"
++#include "CenturionTutorials.h"
+ #include "WoW/Source/DB/Rec/FileDataRec.h"
+ #include "WoW/Source/DB/Rec/MovieFileDataRec.h"
+@@ -1824,4 +1825,5 @@
+     FrameScript_Execute(CenturionClient::QuickKeybindScript, "CenturionQuickKeybind", nullptr);
+     FrameScript_Execute(CenturionClient::WhisperScript, "CenturionWhisper", nullptr);
++    FrameScript_Execute(CenturionClient::TutorialsScript, "CenturionTutorials", nullptr);
+ 
+     for (const auto& script : CenturionClient::GameplayScripts) {
+--- /dev/null
++++ b/Engine/Source/Gx/GxGraphicsProfile.h
+@@ -0,0 +1,69 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++#include <cstdint>
++
++namespace MadosGraphics {
++struct Hardware {
++    uint32_t width = 0, height = 0;
++    uint32_t threads = 0, ramMiB = 0, localMiB = 0;
++    bool discrete = false;
++};
++
++bool QueryAdapter(Hardware& hw);
++
++enum Level { Low, Fair, Good, High, Ultra };
++
++inline Level Recommend(const Hardware& hw) {
++    // A shared heap on an integrated adapter is not dedicated video memory.
++    // Keep headroom for the desktop and streamed assets. Avoid assuming that
++    // extra VRAM alone makes a high pixel count or long view distance cheap.
++    const uint64_t pixels = uint64_t(hw.width) * hw.height;
++    if (hw.threads < 4 || hw.ramMiB < 5500 || (hw.discrete && hw.localMiB < 1800))
++        return Low;
++    if (!hw.discrete || !pixels || hw.ramMiB < 7300 || hw.localMiB < 3500)
++        return Fair;
++    if (hw.threads < 8 || hw.ramMiB < 11000 || hw.localMiB < 7000 || pixels > 5200000)
++        return Good;
++    if (hw.threads >= 12 && hw.ramMiB >= 14500 && hw.localMiB >= 11000 && pixels <= 2304000)
++        return Ultra;
++    return High;
++}
++
++struct Setting {
++    const char* name;
++    const char* values[5];
++};
++
++// Native CVar values behind the five Effects slider positions. The UI
++// reverses both BaseMip and the terrain texture control (shadowLevel).
++inline constexpr Setting settings[] = {
++    {"farclip",               {"177","507","727","1057","1277"}},
++    {"environmentDetail",     {"0.5","0.75","1","1.25","1.5"}},
++    {"groundEffectDensity",   {"16","24","48","56","64"}},
++    {"groundEffectDist",      {"70","80","120","130","140"}},
++    {"extShadowQuality",      {"0","0","1","4","5"}},
++    {"shadowLevel",           {"1","1","1","0","0"}},
++    {"particleDensity",       {"0.1","0.4","0.6","0.8","1"}},
++    {"baseMip",               {"1","1","0","0","0"}},
++    {"textureFilteringMode",  {"0","1","2","4","5"}},
++    {"weatherDensity",        {"0","0","2","3","3"}},
++    {"componentTextureLevel", {"8","8","9","9","9"}},
++    {"specular",              {"0","1","1","1","1"}},
++    {"ffxGlow",               {"0","1","1","1","1"}},
++    {"ffxDeath",              {"0","1","1","1","1"}},
++    {"projectedTextures",     {"0","0","1","1","1"}},
++    {"hdCataViewDistance",    {"0","0","1","1","1"}},
++    {"hdAO",                  {"0","0","1","1","1"}},
++    {"hdCataWater",           {"0","0","1","1","1"}},
++    {"hdBloom",               {"0","0","0","1","1"}},
++    {"hdSunShadows",          {"0","0","0","0","1"}}
++};
++
++enum Action { Skip, Preserve, Detect };
++inline Action Plan(int request, bool saved) {
++    // -1 is an uninitialized profile, 0 is complete, 1 is an explicit rerun.
++    if (request == 1) return Detect;
++    if (request != -1) return Skip;
++    return saved ? Preserve : Detect;
++}
++}
+--- /dev/null
++++ b/WoW/Source/Ui/CenturionTutorials.h
+@@ -0,0 +1,132 @@
++#pragma once
++
++namespace CenturionClient {
++
++inline constexpr const char* TutorialsScript = R"lua(
++if not TutorialFrame or not TutorialFrame_Update then return end
++
++local keys = {
++    { command = "TURNLEFT", strafe = "STRAFELEFT", x = -86, y = -118 },
++    { command = "MOVEBACKWARD", x = 0, y = -118 },
++    { command = "TURNRIGHT", strafe = "STRAFERIGHT", x = 86, y = -118 },
++    { command = "MOVEFORWARD", x = 0, y = -49 },
++}
++
++local movement = CreateFrame("Frame", "CenturionMovementTutorialKeys", TutorialFrame)
++movement:SetAllPoints(TutorialFrame)
++movement:Hide()
++
++for _, key in ipairs(keys) do
++    local cap = movement:CreateTexture(nil, "ARTWORK")
++    cap:SetTexture("Interface\\TutorialFrame\\UI-TUTORIAL-FRAME")
++    cap:SetTexCoord(0.1542969, 0.3007813, 0.8046875, 0.9433594)
++    cap:SetSize(76, 68)
++    cap:SetPoint("TOP", movement, "TOP", key.x, key.y)
++
++    key.label = movement:CreateFontString(nil, "OVERLAY", "GameFontNormalHugeBlack")
++    key.label:SetPoint("CENTER", cap, "CENTER", 0, 8)
++    key.font, key.size, key.flags = key.label:GetFont()
++end
++
++local function BindingLabel(key)
++    local binding, alternate = GetBindingKey(key.command)
++    if key.strafe and (binding == "LEFT" or binding == "RIGHT") then
++        local strafe = GetBindingKey(key.strafe)
++        if alternate and #alternate == 1 then
++            binding = alternate
++        elseif strafe and #strafe == 1 then
++            binding = strafe
++        end
++    elseif not binding and key.strafe then
++        binding = GetBindingKey(key.strafe)
++    end
++    return binding and GetBindingText(binding, "KEY_") or NOT_BOUND or ""
++end
++
++local function ShowMovement()
++    if not TutorialFrameKey4 then return end
++    for index, key in ipairs(keys) do
++        _G["TutorialFrameKey"..index]:Hide()
++        _G["TutorialFrameKeyString"..index]:Hide()
++        key.label:SetFont(key.font, key.size, key.flags)
++        key.label:SetText(BindingLabel(key))
++        local width = key.label:GetStringWidth()
++        if width > 62 then
++            key.label:SetFont(key.font, key.size * 62 / width, key.flags)
++        end
++    end
++    TutorialFrameArrowUp:Hide()
++    TutorialFrameArrowDown:Hide()
++    TutorialFrameArrowLeft:Hide()
++    TutorialFrameArrowRight:Hide()
++    if GetLocale() == "enUS" or GetLocale() == "enGB" then
++        TutorialFrameText:SetText("Use the keys shown above to move your character.")
++    end
++    movement:Show()
++end
++
++local lookAroundArt = {
++    { region = TutorialFrameArrowUp, x = 0, y = -33, width = 22, height = 29 },
++    { region = TutorialFrameArrowDown, x = 0, y = -134, width = 22, height = 29 },
++    { region = TutorialFrameArrowLeft, x = -59, y = -87, width = 29, height = 22 },
++    { region = TutorialFrameArrowRight, x = 59, y = -87, width = 29, height = 22 },
++    { region = TutorialFrameMouseRightClick, x = 0, y = -64, width = 52, height = 69, layer = "OVERLAY" },
++}
++
++local function LayoutLookAround()
++    for _, part in ipairs(lookAroundArt) do
++        local region = part.region
++        if region then
++            region:ClearAllPoints()
++            region:SetPoint("TOP", TutorialFrame, "TOP", part.x, part.y)
++            region:SetSize(part.width, part.height)
++            region:SetDrawLayer(part.layer or "ARTWORK")
++        end
++    end
++end
++
++local function UpdateReplyText()
++    local key = GetBindingKey("REPLY")
++    local tellCommand = "|cffffd200/tell <name> <message>|r"
++    local reply = BINDING_NAME_REPLY or "Reply"
++    if not key then
++        TutorialFrameText:SetText(reply .. "  " .. tellCommand)
++        return
++    end
++
++    local label = "|cffffd200" .. GetBindingText(key, "KEY_") .. "|r"
++    local tip, count = (TUTORIAL17 or ""):gsub("%f[%a]R%f[%A]", function() return label end, 1)
++    if count == 0 then
++        tip = reply .. "  " .. label .. "\n\n" .. tellCommand
++    end
++    TutorialFrameText:SetText(tip)
++end
++
++hooksecurefunc("TutorialFrame_Update", function(id)
++    movement:Hide()
++    if id ~= 3 and TutorialFrameMouseRightClick then
++        TutorialFrameMouseRightClick:SetDrawLayer("ARTWORK")
++    end
++
++    if id == 2 then
++        ShowMovement()
++    elseif id == 3 then
++        LayoutLookAround()
++        if GetLocale() == "enUS" or GetLocale() == "enGB" then
++            TutorialFrameText:SetText("Hold the |cffffd200right mouse button|r and drag to turn your character.\n\nHold the |cffffd200left mouse button|r and drag to look around.")
++        end
++    elseif id == 17 then
++        UpdateReplyText()
++    end
++end)
++
++local bindingUpdates = CreateFrame("Frame")
++bindingUpdates:RegisterEvent("UPDATE_BINDINGS")
++bindingUpdates:SetScript("OnEvent", function()
++    if TutorialFrame:IsShown() and TutorialFrame.id == 17 then
++        UpdateReplyText()
++    end
++end)
++)lua";
++
++}
