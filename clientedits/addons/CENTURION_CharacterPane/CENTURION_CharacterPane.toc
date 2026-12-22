@@ -3,5 +3,9 @@
 ## Version: 3.3.5
 ## Author: Samex
 ## Notes: UI changes to hit chance, etc.
+## SavedVariables: CENTURION_EXPANDED_CHARACTER_PANE
 
 CharacterPane.xml
+ForeverCharacterArt.lua
+ForeverCharacterSubpanes.lua
+ExpandedCharacterPane.lua
