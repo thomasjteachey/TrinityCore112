@@ -1,0 +1,246 @@
+Add the optional Forever Skyboxes pack to Centurion's Mados graphics options.
+
+Apply after forever-weather.patch. Install the archive as
+CenturionOptions/DisabledGraphics/Data/patch-K.MPQ.
+
+--- a/WoW/Source/CenturionGraphicsPacks.h
++++ b/WoW/Source/CenturionGraphicsPacks.h
+@@ -18,6 +18,7 @@
+     HD_Players = 1 << 5,
+     Alt_World = 1 << 6,
+     Forever_Weather = 1 << 7,
++    Forever_Skyboxes = 1 << 8,
+ };
+ 
+ struct Mount {
+--- a/WoW/Source/CenturionGraphicsPacks.cpp
++++ b/WoW/Source/CenturionGraphicsPacks.cpp
+@@ -17,6 +17,7 @@
+ namespace {
+ 
+ constexpr uint32_t CorePacks = HD_Creatures | HD_Textures | HD_Spells | HD_Battlegrounds | HD_Players | Alt_World;
++constexpr uint32_t OptionalArchives = Forever_Weather | Forever_Skyboxes;
+ constexpr const char* SelectionPath = "CenturionOptions/ActiveTestPacks.txt";
+ constexpr const char* MarkerPath = "CenturionOptions/LiveGraphics.enabled";
+ constexpr const char* ParkedPath = "CenturionOptions/DisabledGraphics/Data/";
+@@ -30,22 +31,23 @@
+     const char* slot;
+ };
+ 
+-constexpr std::array<PackArchive, 12> Archives{{
++constexpr std::array<PackArchive, 13> Archives{{
+     {"patch-F.MPQ", HD_Creatures, 0, false, "patch-F.MPQ"},
+     {"patch-G.MPQ", HD_Spells, 0, false, "patch-G.MPQ"},
+     {"patch-H.MPQ", HD_Spells, 0, false, "patch-H.MPQ"},
+     {"patch-J.MPQ", Forever_Weather, 0, false, "patch-J.MPQ"},
++    {"patch-K.MPQ", Forever_Skyboxes, Alt_World, false, "patch-K.MPQ"},
+     {"patch-T.MPQ", HD_Textures, 0, false, "patch-T.MPQ"},
+     {"patch-U.MPQ", HD_Battlegrounds, Alt_World, false, "patch-U.MPQ"},
+     {"patch-V.MPQ", HD_Players, 0, false, "patch-V.MPQ"},
+-    {"patch-Y.MPQ", Alt_World, HD_Battlegrounds, false, "patch-Y.MPQ"},
++    {"patch-Y.MPQ", Alt_World, HD_Battlegrounds | Forever_Skyboxes, false, "patch-Y.MPQ"},
+     {"stock.MPQ", 0, HD_Creatures | HD_Players, true, "patch-Z.MPQ"},
+     {"original.MPQ", HD_Creatures, HD_Players, true, "patch-Z.MPQ"},
+     {"all.MPQ", HD_Players, 0, true, "patch-Z.MPQ"},
+     {"players.MPQ", HD_Players, HD_Creatures, true, "patch-~.MPQ"},
+ }};
+ 
+-constexpr std::array<std::pair<std::string_view, uint32_t>, 7> PackNames{{
++constexpr std::array<std::pair<std::string_view, uint32_t>, 8> PackNames{{
+     {"hd-creatures", HD_Creatures},
+     {"hd-textures", HD_Textures},
+     {"hd-spells", HD_Spells},
+@@ -53,16 +55,21 @@
+     {"hd-players", HD_Players},
+     {"world-terrain", Alt_World},
+     {"forever-weather", Forever_Weather},
++    {"forever-skyboxes", Forever_Skyboxes},
+ }};
+ 
+-uint32_t EnablePack(uint32_t selection, uint32_t pack) {
+-    if (pack == HD_Battlegrounds) {
++constexpr uint32_t EnablePack(uint32_t selection, uint32_t pack) {
++    if (pack == HD_Battlegrounds || pack == Forever_Skyboxes) {
+         selection &= ~Alt_World;
+     } else if (pack == Alt_World) {
+-        selection &= ~HD_Battlegrounds;
++        selection &= ~(HD_Battlegrounds | Forever_Skyboxes);
+     }
+     return selection | pack;
+ }
++static_assert(EnablePack(Alt_World | Forever_Weather, Forever_Skyboxes) == (Forever_Skyboxes | Forever_Weather));
++static_assert(EnablePack(Forever_Skyboxes | HD_Battlegrounds, Alt_World) == Alt_World);
++static_assert(EnablePack(HD_Battlegrounds, Forever_Skyboxes) == (HD_Battlegrounds | Forever_Skyboxes));
++
+ std::vector<SAssetPackArchive> s_rules;
+ bool s_available = false;
+ uint32_t s_supported = 0;
+@@ -80,7 +87,7 @@
+     return name.size() == 9 || (name.size() == 14 && name.substr(5, 1) == "-");
+ }
+ 
+-uint32_t ReadSelection() {
++uint32_t ReadSelection(uint32_t supported) {
+     std::ifstream file(SelectionPath);
+     std::string line;
+     std::getline(file, line);
+@@ -92,7 +99,7 @@
+     std::string field;
+     while (std::getline(fields, field, ',')) {
+         for (const auto& [name, pack] : PackNames) {
+-            if (field == name) {
++            if ((pack & supported) && field == name) {
+                 result = EnablePack(result, pack);
+                 break;
+             }
+@@ -154,7 +161,7 @@
+             path = std::string(ParkedPath) + archive.name;
+         }
+         if (!OsFileExists(path.c_str())) {
+-            if (archive.required == Forever_Weather) {
++            if (archive.required & OptionalArchives) {
+                 continue;
+             }
+             s_status = "An optional patch archive is missing.";
+@@ -179,7 +186,7 @@
+         return SStrCmpI(first.slot.c_str(), second.slot.c_str(), STORM_MAX_STR) < 0;
+     });
+     s_supported = supported;
+-    s_active = s_requested = ReadSelection() & s_supported;
++    s_active = s_requested = ReadSelection(s_supported);
+     s_available = true;
+     s_rules.clear();
+     return true;
+--- a/WoW/Source/Ui/GameUI_Scripts.cpp
++++ b/WoW/Source/Ui/GameUI_Scripts.cpp
+@@ -5446,7 +5446,7 @@
+ 
+ static int32_t Script_CenturionSetGraphicsPack(lua_State* L) {
+     const double value = lua_tonumber(L, 1);
+-    if (!(value >= 1 && value <= 8) || value != static_cast<int32_t>(value)) {
++    if (!(value >= 1 && value <= 9) || value != static_cast<int32_t>(value)) {
+         lua_pushboolean(L, false);
+         return 1;
+     }
+--- a/WoW/Source/Ui/Centurion/Options.lua
++++ b/WoW/Source/Ui/Centurion/Options.lua
+@@ -129,13 +129,18 @@
+         { "World", {
+             { 2, "HD Textures", "Use the higher-resolution environment textures." },
+             { 4, "HD Battlegrounds", "Use higher-detail battleground maps. Turns off Alt World." },
+-            { 7, "Alt World", "Use alternate terrain, environment art and skyboxes. Turns off HD Battlegrounds." },
++            { 7, "Alt World", "Use alternate terrain, environment art and skyboxes. Turns off HD Battlegrounds and Forever Skyboxes." },
+         } },
+     }
+ 
+     if HasPack(supportedPacks or 0, 8) then
+         table.insert(groups[2][2], 2, { 8, "Forever Weather",
+             "Use Forever textures for rain, splashes, snow mist and sandstorm mist." })
++    end
++
++    if HasPack(supportedPacks or 0, 9) then
++        table.insert(groups[2][2], { 9, "Forever Skyboxes",
++            "Use available WoW Forever zone skyboxes. Turns off Alt World." })
+     end
+ 
+     local boxes = {}
+--- a/WoW/Source/CenturionPackRefresh.cpp
++++ b/WoW/Source/CenturionPackRefresh.cpp
+@@ -220,6 +220,17 @@
+         }
+         ClientApplyGraphicsPackSelection(original);
+     }
++    if (Supported() & Forever_Skyboxes) {
++        constexpr const char* sky = "Environments/ForeverSkyboxes/Environments/Stars/HellfireSkyBox.m2";
++        const uint32_t base = original & ~(Alt_World | Forever_Skyboxes);
++        ClientApplyGraphicsPackSelection(base | Forever_Skyboxes);
++        const bool mounted = SFile::FileExists(sky);
++        ClientApplyGraphicsPackSelection(base | Alt_World);
++        const bool hidden = !SFile::FileExists(sky);
++        ClientApplyGraphicsPackSelection(original);
++        report << "Forever Skyboxes / Alt World " << (mounted && hidden ? "ok" : "invalid archive selection") << '\n';
++        pass = mounted && hidden && pass;
++    }
+     report << (pass ? "PASS" : "FAIL") << '\n';
+ }
+ 
+@@ -244,8 +255,9 @@
+     std::apply([&](const auto&... tables) {
+         valid = (tables.Check(previous, requested) && ...);
+     }, VariantTables());
+-    const bool rebuildTerrain = (changed & Terrain) != 0;
+-    if (valid && rebuildTerrain) {
++    // The map reload also releases cached DayNight models and textures.
++    const bool rebuildMap = (changed & (Terrain | Forever_Skyboxes)) != 0;
++    if (valid && rebuildMap) {
+         char name[260];
+         const int length = std::snprintf(name, sizeof(name), "World/Maps/%s/%s.wdt", map->m_directory, map->m_directory);
+         valid = length > 0 && length < sizeof(name) && SFile::FileExists(name);
+@@ -255,7 +267,7 @@
+         return false;
+     }
+ 
+-    if (rebuildTerrain) {
++    if (rebuildMap) {
+         LoadingScreenEnable(mapId, false);
+         World::UnloadMap(true);
+     }
+@@ -270,22 +282,22 @@
+     }
+ 
+     TextureRefreshAssetPacks(changed);
+-    if (changed & (Models | SpellAssets | Terrain)) {
++    if (changed & (Models | SpellAssets | Terrain | Forever_Skyboxes)) {
+         scene->m_cache->GarbageCollect(1);
+         scene->m_cache->ClearSharedHash();
+     }
+-    if (rebuildTerrain) {
++    if (rebuildMap) {
+         auto position = player->GetPosition();
+         CWorld::LoadMap(map->m_directory, &position, mapId, 1);
+     }
+     RefreshObjects objects{(changed & Models) != 0, (changed & SpellAssets) != 0};
+-    if (rebuildTerrain || objects.models || objects.effects) {
++    if (rebuildMap || objects.models || objects.effects) {
+         ClntObjMgrEnumVisibleObjects(RefreshWorldObject, &objects);
+     }
+     if (objects.effects) {
+         CEffect::RefreshOrphanedPackModels();
+     }
+-    if (rebuildTerrain) {
++    if (rebuildMap) {
+         LoadingScreenDisable();
+     }
+     return true;
+--- a/WoW/Source/WorldClient/DayNight.cpp
++++ b/WoW/Source/WorldClient/DayNight.cpp
+@@ -2,11 +2,13 @@
+ #include "WoW/Source/WorldClient/DayNight__DNInfo.h"
+ #include <cmath>
+ #include <new>
++#include <string>
+ #include <typeinfo>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+ #include "Engine/Source/Base/CDataAllocator.h"
++#include "Engine/Source/BlizzardCore/SFile2-Core.h"
+ #include "Engine/Source/ConsoleBase/ConsoleCommand.h"
+ #include "Engine/Source/ConsoleBase/ConsoleVar.h"
+ #include "Engine/Source/ConsoleBase/Types.h" // HD lot LV8: CATEGORY_GRAPHICS
+@@ -2611,6 +2613,15 @@
+         s_skySceneTimeMs = OsGetAsyncTimeMs();
+     }
+ 
++    // Only the mounted Forever pack contains models in this namespace.
++    auto foreverModel = std::string("Environments/ForeverSkyboxes/") + path;
++    const auto extension = foreverModel.find_last_of('.');
++    if (extension != std::string::npos) {
++        foreverModel.replace(extension, std::string::npos, ".m2");
++    }
++    if (SFile::FileExists(foreverModel.c_str())) {
++        path = foreverModel.c_str();
++    }
+     sky->m_model = s_skyScene->CreateModel(path, 0);
+     sky->m_flags = flags;
+ 
