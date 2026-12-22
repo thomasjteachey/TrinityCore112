@@ -1,0 +1,337 @@
+Mados 1.2.33, apply to the released 1.2.32 native tree after timers-and-low-view-distance.patch.
+
+--- a/Engine/Source/Gx/CGxDeviceVulkan/hd/HdLumenBridge.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/hd/HdLumenBridge.cpp
+@@ -2,4 +2,5 @@
+ // Claude 2026-11-02, kit commun R1 lot L1. See HdLumenBridge.h. Compiled only with WOWDECOMP_LUMEN.
+ #ifdef WOWDECOMP_LUMEN
++#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
+ #include "HdLumenBridge.h"
+ #include "HdVulkanFog.h"
+@@ -172,5 +173,5 @@
+ // Claude LV39: see lightsLumen. Called by HdLights while it gathers the frame's native lights.
+ bool LumenLightsGround(const float* p) {
+-    if(!lightsLumen||lightsLumen->m_intValue!=1||lumenMap<0||!p) return false;
++    if(!HD::Effects::UseLumen() || !lightsLumen||lightsLumen->m_intValue!=1||lumenMap<0||!p) return false;
+     if(lampForever&&lampForever->m_intValue!=0) return false; // For Ever mode: recognised lamps leave the ground to the natives
+     static CVar* lamps=nullptr;if(!lamps) lamps=CVar::LookupRegistered("hdLvLamps");
+@@ -463,5 +464,5 @@
+     if(!wxlvk::native::present::BackBufferInfo(format,extent)||!extent.width||!extent.height) return; // no world image this frame
+     RegisterOnce();
+-    const bool any=AnyCaseOn();
++    const bool any=HD::Effects::UseLumen() && AnyCaseOn();
+     if(!any&&!lastAny) return; // everything off: no snapshot, no cost
+     lastAny=any;
+--- a/Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanAO.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanAO.cpp
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ // HD: Vulkan AO port. XeGTAO (MIT) algorithm; existing engine entry points preserved.
++#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
+ #include "HdVulkanAO.h"
+ #include "HdPassTimer.h" // HD (Claude) lot D1
+@@ -314,9 +315,11 @@
+ void Resize() {
+     if(!registration) return;
+-    config.enabled=enabled && enabled->m_intValue!=0;
++    config.enabled=HD::Effects::current != HD::Effects::Low && enabled && enabled->m_intValue!=0;
+     config.radius=radius?radius->m_floatValue:1;config.strength=strength?strength->m_floatValue:.85f;
+     config.quality=quality?uint32_t(std::clamp(quality->m_intValue,0,3)):1;
+     config.temporal=!temporal || temporal->m_intValue!=0;
+     config.debug=debug && debug->m_intValue!=0;config.halfResolution=half && half->m_intValue!=0;
++    config.quality=HD::Effects::AOQuality(config.quality);
++    if (HD::Effects::current <= HD::Effects::Good) config.halfResolution=true;
+     config.useGBufferNormals=normals && normals->m_intValue!=0;
+     bool want=config.enabled && config.useGBufferNormals;
+--- a/Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanBloom.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanBloom.cpp
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ // HdBloom.cpp formulas and HDR intermediate formats, isolated from water/fog/grade modules.
++#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
+ #include "HdVulkanBloom.h"
+ #if defined(WOWDECOMP_LUMEN) && !defined(HD_BLOOM_STANDALONE)
+@@ -182,8 +183,10 @@
+     stage=api->RegisterStage(&desc,"HD.Bloom");if(!stage){effect.Shutdown(0);Info("Vulkan bloom: exact before-grade point not installed");return false;}Info("off");return true;
+ }
+-void Resize(){if(!stage || !((bloom&&bloom->m_intValue)||(rays&&rays->m_intValue)))return;VkFormat format{};VkExtent2D extent{};if(wxlvk::native::present::BackBufferInfo(format,extent) && !effect.Resize(extent.width,extent.height))Info(effect.Error());}
++bool BloomEnabled(){return HD::Effects::current != HD::Effects::Low && bloom && bloom->m_intValue;}
++bool RaysEnabled(){return HD::Effects::current >= HD::Effects::Good && rays && rays->m_intValue;}
++void Resize(){if(!stage || !(BloomEnabled() || RaysEnabled()))return;VkFormat format{};VkExtent2D extent{};if(wxlvk::native::present::BackBufferInfo(format,extent) && !effect.Resize(extent.width,extent.height))Info(effect.Error());}
+ void World(){
+     if(!g_theGxDevicePtr || g_theGxDevicePtr->DeviceApi()!=GxApi_Vulkan){HD::BloomWorld();return;}
+-    wanted=false;if(!stage)return;config={};config.bloom=bloom&&bloom->m_intValue;config.rays=rays&&rays->m_intValue;if(!config.bloom && !config.rays&&!LumenNeedsAfterSpells()){Info("off");return;}
++    wanted=false;if(!stage)return;config={};config.bloom=BloomEnabled();config.rays=RaysEnabled();if(!config.bloom && !config.rays&&!LumenNeedsAfterSpells()){Info("off");return;}
+     config.strength=Value(strength,1,5);config.threshold=Value(threshold,.7f,1);config.rayStrength=Value(rayStrength,1,5);config.debug=debug?std::clamp(debug->m_intValue,0,3):0;
+     auto&dn=DayNight::g_dnInfo;auto sun=DayNight::g_planets.m_sun.m_position-dn.m_cameraPos;config.sunDirection[0]=sun.x;config.sunDirection[1]=sun.y;config.sunDirection[2]=sun.z;
+--- a/Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanFog.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanFog.cpp
+@@ -1,2 +1,3 @@
++#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
+ #include "WoW/Source/WorldClient/HD/HdTime.h"
+ // SPDX-License-Identifier: GPL-3.0-or-later
+@@ -390,6 +391,8 @@
+ // AR1: never no fog of ours: the For Ever fog is on with hdFog 1, and also whenever Lumenveil's fog is off.
+ bool On() {
+-    if(!enabled) return false;
+-    if(enabled->m_intValue!=0) return true;
++    // Low uses ordinary world distance fog only. Fair keeps the reference
++    // pass even if the saved preference delegates fog to Lumenveil.
++    if(!enabled || HD::Effects::current == HD::Effects::Low) return false;
++    if(!HD::Effects::UseLumen() || enabled->m_intValue!=0) return true;
+     const CVar* lumen=CVar::LookupRegistered("hdLvFog");
+     return !lumen || lumen->m_intValue==0;
+--- a/Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanShadows.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanShadows.cpp
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ // HD: Vulkan AO port. Original equations/constants: WoW/Source/WorldClient/HD/HdAO.cpp.
++#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
+ #include "HdVulkanShadows.h"
+ #include "HdPassTimer.h" // HD (Claude) lot D1
+@@ -501,8 +502,12 @@
+  config.tiles=tilesVar?static_cast<uint32_t>(std::clamp(tilesVar->m_intValue,0,3)):0;
+  config.contactOpt=contactOpt?static_cast<uint32_t>(std::clamp(contactOpt->m_intValue,0,5)):0; // Claude LAT1: 4 = GPU1 without LAT1, 5 = proof LAT1 vs GPU1
+- config.enabled=enabled&&enabled->m_intValue!=0&&receiverReady;config.contact=contact&&contact->m_intValue!=0;config.quality=quality?quality->m_intValue:1;config.debug=debug?std::clamp(debug->m_intValue,0,25):0; // HD (Claude) RM7 diag: 8..25
++ config.enabled=HD::Effects::current >= HD::Effects::Good && enabled&&enabled->m_intValue!=0&&receiverReady;config.contact=contact&&contact->m_intValue!=0;config.quality=quality?quality->m_intValue:1;config.debug=debug?std::clamp(debug->m_intValue,0,25):0; // HD (Claude) RM7 diag: 8..25
+  config.strength=strength?strength->m_floatValue:1;config.sunAngle=angle?angle->m_floatValue:.04f;config.maxPenumbra=penumbra?penumbra->m_floatValue:3.0f;config.normalBias=bias?bias->m_floatValue:.015f;
+  config.contactLength=length?length->m_floatValue:1.5f;config.contactThickness=thickness?thickness->m_floatValue:.08f;config.contactStrength=contactStrength?contactStrength->m_floatValue:1.0f;config.tagTolerance=tagTolerance?tagTolerance->m_floatValue:.03f;config.grassShade=grassShade?grassShade->m_floatValue:1.0f;
+  config.farFix=!farFix||farFix->m_intValue!=0;config.farBias=farBias?farBias->m_floatValue:.25f;config.penumbraMin=penumbraMin?penumbraMin->m_floatValue:.3f; // HD (Claude) SH3
++ if (HD::Effects::current == HD::Effects::Good) {
++     config.contact=false;
++     config.quality=0;
++ }
+  Mode(config.enabled);
+  config.pixelScale=1.0f;
+--- a/Engine/Source/Gx/CGxDeviceVulkan/hd/lumen/LvClient.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/hd/lumen/LvClient.cpp
+@@ -1,2 +1,3 @@
++#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
+ #include "LvClient.h"
+ #ifdef LV_CLIENT_TEST_CVARS
+@@ -132,5 +133,9 @@
+ }
+ namespace {struct Lv10State {bool on=false;float user=1.0f;Source::AdaptiveDensityInfo info{};};Lv10State lv10;} // Claude 2026-11-13 lot LV10
+-bool Prepare(NativeFrame frame,VkExtent2D extent,VkRect2D world,uint64_t done){if(!api)return false;auto controls=Read();bool needGbuffer=controls.lamps||controls.spells;bool needDepth=controls.fog&&controls.shafts&&!frame.environment.inLiquid;
++bool Prepare(NativeFrame frame,VkExtent2D extent,VkRect2D world,uint64_t done){if(!api)return false;auto controls=Read();
++ // Also run this on the bridge's final empty frame, releasing both requests
++ // and deactivating every stage when transitioning from High to Low.
++ HD::Effects::LimitLighting(controls);
++ bool needGbuffer=controls.lamps||controls.spells;bool needDepth=controls.fog&&controls.shafts&&!frame.environment.inLiquid;
+  if(api->structSize>=offsetof(WXL_VkRenderApi,GetGBuffer)+sizeof(api->GetGBuffer)&&api->RequestGBuffer&&gbuffer!=needGbuffer){api->RequestGBuffer(needGbuffer?1:0);gbuffer=needGbuffer;}
+  if(api->structSize>=offsetof(WXL_VkRenderApi,GetOpaqueDepth)+sizeof(api->GetOpaqueDepth)&&api->RequestOpaqueDepth&&opaqueDepth!=needDepth){api->RequestOpaqueDepth(needDepth?1:0);opaqueDepth=needDepth;}
+--- a/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/native/render/WorldPass.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/native/render/WorldPass.cpp
+@@ -15,4 +15,5 @@
+ // along with this program. If not, see <https://www.gnu.org/licenses/>.
+ 
++#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
+ #include "Engine/Source/Gx/CGxDeviceVulkan/hd/lamp/HdLampHooks.h"
+ #include "Engine/Source/Gx/CGxDeviceVulkan/hd/lamp/HdLampOwner.h"
+@@ -50,4 +51,5 @@
+     void __fastcall WorldScene(void* worldFrame, void* edx)
+     {
++        HD::CataViewDistance::RefreshEffects();
+         auto lampCamera=DayNight::g_dnInfo.m_cameraPos;
+         HD::Lamp::Native::BeginFrame(wxlvk::native::present::Serial(),reinterpret_cast<uintptr_t>(World::s_m2Scene),lampCamera.x,lampCamera.y,lampCamera.z);
+--- a/WoW/Source/Ui/Centurion/Gameplay/WaystoneHD/WaystoneHD.lua
++++ b/WoW/Source/Ui/Centurion/Gameplay/WaystoneHD/WaystoneHD.lua
+@@ -652,27 +652,6 @@
+ end
+ 
+--- Claude 2026-11-05 lot R2 (demande de Max : ses reglages toujours actifs, pas de test dans le vide) :
+--- le OK du menu Video de Blizzard ramene ces reglages au maximum de SES curseurs (verifie 3 nov et 5 nov :
+--- herbe 140 / densite 64, vue 1277). Si une de ces valeurs exactes apparait alors que "Mes reglages" veut plus,
+--- on remet la valeur de Max (verifie toutes les secondes) et on l'ecrit dans le chat.
+-local VIDEO_CLAMPS = { groundEffectDist = 140, groundEffectDensity = 64, farclip = 1277 }
+-local function MineValue(name)
+-    local list = MineList()
+-    for i = 1, #list, 2 do if list[i] == name then return tonumber(list[i + 1]) end end
+-    for i = 1, #MINE_DEFAUT, 2 do if MINE_DEFAUT[i] == name then return tonumber(MINE_DEFAUT[i + 1]) end end
+-end
+-local guard, guardWait = CreateFrame("Frame"), 0
+-guard:SetScript("OnUpdate", function(self, elapsed)
+-    guardWait = guardWait + elapsed
+-    if guardWait < 1 then return end
+-    guardWait = 0
+-    for name, clamp in pairs(VIDEO_CLAMPS) do
+-        local now, mine = Num(name, nil), MineValue(name)
+-        if now and mine and mine > clamp and math.abs(now - clamp) < 0.01 then
+-            Set(name, mine)
+-            if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cffffd100Waystone HD|r " .. name .. " restored to " .. mine .. " (the Video menu had set it to " .. clamp .. ")") end
+-        end
+-    end
+-end)
++-- Only explicit preset buttons apply saved values. The stock Video menu
++-- owns its grass and view sliders, including their maximum positions.
+ 
+ -- ===================================================================== mesure A/B (OPT2, 4 nov 2026)
+@@ -995,6 +974,5 @@
+     p:Slider({ cvar = "hdCataViewFar", label = "Draw distance (0 = preset, 1250)", min = 0, max = 1580, step = 10, default = 1250, release = true })
+     p:Slider({ cvar = "hdFogEndMin", label = "Fog: minimum distance (0 = Blizzard)", min = 0, max = 1580, step = 10, default = 1250, release = true })
+-    p:Note("Outdoors in the Eastern Kingdoms and Kalimdor, fog never closes in before this distance (limited by draw distance). Fog density is unchanged. The launcher restores both values to 1250 at each start. The View distance (farclip) slider below has no effect while Cata view is active.")
+-    -- Claude 2026-11-14 lot LV11 (demande de Max) : distance des petits objets et des objets lumineux.
++    p:Note("Video > Effects limits HD rendering by quality. Low skips extra lighting, volumetric fog, ambient occlusion, rays and bloom. Higher presets restore saved settings up to their limits.")
+     p:Slider({ cvar = "hdObjDist", label = "Object distance (0 normal, 1 high, 2 extreme)", min = 0, max = 2, step = 1, default = 0 })
+     p:Slider({ cvar = "hdLitObjDist", label = "Light distance (0 normal, 1 high, 2 extreme)", min = 0, max = 2, step = 1, default = 0 })
+@@ -1004,5 +982,5 @@
+     p:Slider({ cvar = "farclip", label = "View distance", min = 200, max = 2500, step = 25, default = 1277, release = true })
+     p:Slider({ cvar = "groundEffectDist", label = "Grass distance (140 = base-game max)", min = 0, max = 280, step = 10, default = 140, release = true })
+-    p:Slider({ cvar = "groundEffectDensity", label = "Grass density (128 recommended)", min = 16, max = 256, step = 8, default = 128, release = true })
++    p:Slider({ cvar = "groundEffectDensity", label = "Grass density (64 = base-game max)", min = 16, max = 256, step = 8, default = 128, release = true })
+     p:Slider({ cvar = "hdGrassBuffers", label = "Grass buffers (0 = none)", min = 0, max = 4096, step = 128, default = 1536, release = true })
+     p:Slider({ cvar = "hdGrassPack", label = "Grass: right-sized buffers", min = 0, max = 1, step = 1, default = 1, release = true })
+--- a/WoW/Source/WorldClient/HD/HdCataViewDistance.cpp
++++ b/WoW/Source/WorldClient/HD/HdCataViewDistance.cpp
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ // HD: extracted policy from wowdecomp15595; no backend-specific graphics calls.
++#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
+ #include "HdCataViewDistance.h"
+ #include <cmath>
+@@ -41,4 +42,20 @@
+ bool LitObjDist(CVar*,const char*,const char*value,void*){uint32_t n;if(!ParseLevel(value,n))return false;litLevel=n;if(initialized)Rescale();return true;}
+ }
++// The video panel commits several CVars in arbitrary order. Re-evaluate once
++// at the world boundary, after all callbacks have finished. Never write the
++// user's HD preferences back to the settings file.
++void RefreshEffects(){
++    if (!initialized) return;
++    const auto* far = CWorldParam::cvar_farClip;
++    const auto* env = CWorldParam::cvar_environmentDetail;
++    const auto* grass = CWorldParam::cvar_groundEffectDensity;
++    const auto* range = CWorldParam::cvar_groundEffectDist;
++    if (!far || !env || !grass || !range) return;
++    const auto next = Effects::Detect(far->m_floatValue, env->m_floatValue,
++                                      grass->m_floatValue, range->m_floatValue);
++    if (next == Effects::current) return;
++    Effects::current = next;
++    Apply();
++}
+ void Initialize(){
+  if(initialized)return;
+@@ -54,24 +71,26 @@
+  preset=4;if(quality&&Parse(quality->m_stringValue.m_str,4,n))preset=n;
+  customFar=0;if(farOverride)ParseFar(farOverride->m_stringValue.m_str,customFar);
++ RefreshEffects();
+  if(enabled)Apply();else Status("off; native settings active");
+  if(!enabled&&objLevel)Rescale(); // Claude LV11: a saved hdObjDist counts from the start
+ }
+-void Shutdown(){if(!initialized)return;enabled=false;objLevel=litLevel=0;Apply();initialized=false;toggle=quality=info=farOverride=objDist=litObjDist=nullptr;previousInfo[0]=0;}
++void Shutdown(){if(!initialized)return;enabled=false;objLevel=litLevel=0;Effects::current=Effects::Custom;Apply();initialized=false;toggle=quality=info=farOverride=objDist=litObjDist=nullptr;previousInfo[0]=0;}
+ bool Enabled(){return initialized&&enabled;}
+ float ResolveFarClip(float requested,int32_t mapId,uint64_t memoryBytes,bool mapKnown,bool restricted,float nativeMaximum){
+  if(!Enabled())return requested;
+  float result=CataFarClip(requested,preset,customFar,memoryBytes,restricted);
++ if (Effects::current < Effects::Ultra) result=std::min(result, Profiles[Effects::current].farClip);
+  // The 15595 Map.dbc flag 0x10000 cannot be assumed to have the same meaning in 12340.
+  // Keep a conservative native cap until a 3.3.5 map record is available. Non-outdoor maps use 727.
+  if(mapId>=0&&!mapKnown)result=std::min(result,nativeMaximum);
+  auto pool=EstimatePools(result,sizeof(CGxVertexPNC));char text[256];
+- std::snprintf(text,sizeof text,"Cata q=%u%s map=%d far=%.2f horizon=%.2f largeM2=2050 poolPNC=%.2fMiB%s",preset,customFar>0?" custom":"",mapId,result,result*4,double(pool.vertexBytes+pool.indexBytes)/(1024*1024),restricted?" restricted-map":"");
++ std::snprintf(text,sizeof text,"Cata q=%u%s map=%d far=%.2f horizon=%.2f largeM2=%.0f poolPNC=%.2fMiB%s effects=%s",preset,customFar>0?" custom":"",mapId,result,result*4,LargeObjectFadeEnd(1250.f),double(pool.vertexBytes+pool.indexBytes)/(1024*1024),restricted?" restricted-map":"",Effects::Name());
+  Status(text);return result;
+ }
+ float StreamingDistance(float farClip,float cornerDistance,float nativeDistance){return Enabled()?CataStreamDistance(farClip,cornerDistance):nativeDistance;}
+-float EnvironmentScale(float nativeScale){return Enabled()?Profiles[preset].environmentScale:nativeScale;}
++float EnvironmentScale(float nativeScale){return Enabled()?Profiles[std::min(preset, unsigned(Effects::current))].environmentScale:nativeScale;}
+ float HorizonScale(float nativeScale){return Enabled()?4.0f:nativeScale;}
+-float LargeObjectFadeEnd(float nativeEnd){return Enabled()?FadeEnds[4]:nativeEnd;}
+-float ObjFadeEnd(uint32_t level){return initialized&&level<3?ObjEnds[objLevel][level]:0.0f;} // Claude LV11
+-float LitFadeEnd(){return initialized?LitEnds[litLevel]:0.0f;} // Claude LV11
++float LargeObjectFadeEnd(float nativeEnd){return Enabled() && Effects::current >= Effects::Good?FadeEnds[4]:nativeEnd;}
++float ObjFadeEnd(uint32_t level){return initialized&&level<3?ObjEnds[Effects::ObjectLevel(objLevel)][level]:0.0f;} // Claude LV11
++float LitFadeEnd(){return initialized?LitEnds[Effects::ObjectLevel(litLevel)]:0.0f;} // Claude LV11
+ }
+--- a/WoW/Source/WorldClient/HD/HdGpuFixed.cpp
++++ b/WoW/Source/WorldClient/HD/HdGpuFixed.cpp
+@@ -1,3 +1,4 @@
+ // Claude voie B (23 nov 2026): the registry of the fixed sun-shadow casters. See HdGpuFixed.h.
++#include "WoW/Source/WorldClient/HD/HdCataRenderPerf.h"
+ #include "WoW/Source/WorldClient/HD/HdGpuFixed.h"
+ #include "WoW/Source/WorldClient/HD/HdGpuScene.h"
+@@ -850,5 +851,5 @@
+         }
+         ++s_queryNo;
+-        if (mode && (s_queryNo % 1800) == 0)
++        if (mode && (s_queryNo % 1800) == 0 && (mode > 1 || HD::CataRenderPerf::Enabled()))
+             if (FILE* f = std::fopen("Logs\\preuve-soleil.txt", "a"))
+             {
+--- a/WoW/Source/WorldClient/HD/HdGpuScene.cpp
++++ b/WoW/Source/WorldClient/HD/HdGpuScene.cpp
+@@ -1,3 +1,4 @@
+ // Claude voie B, B2 (23 nov 2026): the registry of the fixed doodads of the main scene, its frame. See HdGpuScene.h.
++#include "WoW/Source/WorldClient/HD/HdCataRenderPerf.h"
+ #include "WoW/Source/WorldClient/HD/HdGpuScene.h"
+ 
+@@ -529,7 +530,7 @@
+     }
+ 
+-    void Log()
+-    {
+-        if (FILE* f = std::fopen("Logs\\preuve-scene.txt", "a"))
++    void Log(bool diagnostic)
++    {
++        if (FILE* f = diagnostic ? std::fopen("Logs\\preuve-scene.txt", "a") : nullptr)
+         {
+             const double n = s_frames ? double(s_frames) : 1.0;
+@@ -897,5 +898,5 @@
+         s_commandsTotal += s_commands + s_wide;
+         s_groupsTotal += s_activeUses.size();
+-        if (mode && ++s_frames >= 600) Log();
++        if (mode && ++s_frames >= 600) Log(mode > 1 || HD::CataRenderPerf::Enabled());
+         ++s_frame;
+         if (!s_frame) s_frame = 1;
+--- /dev/null
++++ b/WoW/Source/WorldClient/HD/HdEffectsQuality.h
+@@ -0,0 +1,50 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++#include <algorithm>
++#include <cstdint>
++
++namespace HD::CataViewDistance { void RefreshEffects(); }
++
++namespace HD::Effects {
++enum Level : uint32_t { Low, Fair, Good, High, Ultra, Custom };
++// Published at the world boundary before any render stages take their snapshot.
++inline Level current = Custom;
++
++inline Level Detect(float farClip, float environment, float density, float radius) {
++    // The stock 3.3.5 GraphicsQualityLevels table has no archived master
++    // quality CVar. Use its stable world sliders. Shadow limits vary by GPU.
++    // Texture and projected-spell choices are independent of the render budget.
++    struct Values { float farClip, environment, density, radius; };
++    constexpr Values presets[] = {
++        {177, .50f, 16, 70}, {507, .75f, 24, 80}, {727, 1.f, 48, 120},
++        {1057, 1.25f, 56, 130}, {1277, 1.50f, 64, 140}
++    };
++    for (unsigned i=0; i<Custom; ++i) {
++        const auto& p=presets[i];
++        if (farClip==p.farClip && environment==p.environment &&
++            density==p.density && radius==p.radius) return Level(i);
++    }
++    return Custom;
++}
++inline const char* Name() {
++    constexpr const char* names[]={"Low","Fair","Good","High","Ultra","Custom"};
++    return names[current];
++}
++inline bool UseLumen() { return current>=Good; }
++inline uint32_t ObjectLevel(uint32_t saved) {
++    return !UseLumen() ? 0u : current==Good ? std::min(saved,1u) : saved;
++}
++inline uint32_t AOQuality(uint32_t saved) {
++    return std::min(saved, current<=Fair ? 0u : unsigned(current)-1);
++}
++template<class Controls> inline void LimitLighting(Controls& c) {
++    if (!UseLumen()) {
++        c.lamps=c.fog=c.halos=c.spells=false;
++    } else if (current==Good || current==High) {
++        // Lumenveil quality is inverted. 3 is the fastest setting.
++        c.quality=std::max(c.quality, current==Good ? 3 : 2);
++        c.lampCount=std::min(c.lampCount, current==Good ? 32 : 64);
++        if (current==Good) c.lampCubes=0;
++    }
++}
++}
