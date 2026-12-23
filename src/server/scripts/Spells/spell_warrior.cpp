@@ -1104,7 +1104,7 @@ class spell_warr_slam : public SpellScript
     }
 };
 
-// 12328, 18765, 35429 - Sweeping Strikes
+// 12292, 18765, 35429 - Sweeping Strikes
 class spell_warr_sweeping_strikes : public AuraScript
 {
     PrepareAuraScript(spell_warr_sweeping_strikes);
@@ -1116,6 +1116,12 @@ class spell_warr_sweeping_strikes : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
+        // Battle and Berserker Stance are melee-class spells. A stance change
+        // must not spend a charge even when another enemy is in range.
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        if (!damageInfo || damageInfo->GetDamageType() == NODAMAGE)
+            return false;
+
         _procTarget = eventInfo.GetActor()->SelectNearbyTarget(eventInfo.GetProcTarget());
         return _procTarget != nullptr;
     }
