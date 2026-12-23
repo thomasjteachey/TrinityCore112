@@ -1310,18 +1310,9 @@ bool Aura::IsDeathPersistent() const
 
 bool Aura::IsRemovedOnShapeLost(Unit* target) const
 {
-    // Sweeping Strikes should persist through warrior stance swaps.
-    // SpellMgr already sets SPELL_ATTR0_NOT_SHAPESHIFT for these ranks, but
-    // keep an explicit safeguard here in case spell data or load order changes.
-    switch (m_spellInfo->Id)
-    {
-        case 12328: // Sweeping Strikes (Rank 1)
-        case 18765: // Sweeping Strikes (Rank 2)
-        case 35429: // Sweeping Strikes (Rank 3)
-            return false;
-        default:
-            break;
-    }
+    // Sweeping Strikes keeps its remaining charges and duration when leaving Battle Stance.
+    if (m_spellInfo->Id == 12292)
+        return false;
 
     return GetCasterGUID() == target->GetGUID()
         && m_spellInfo->Stances

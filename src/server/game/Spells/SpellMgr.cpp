@@ -3855,13 +3855,14 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Stances = UI64LIT(1) << (FORM_CAT - 1);
     });
 
-    // Sweeping Strikes should remain active after switching stances,
-    // but still only be castable in its original required stance.
-    ApplySpellFix({
-        12328, // Sweeping Strikes (Rank 1)
-        18765, // Sweeping Strikes (Rank 2)
-        35429  // Sweeping Strikes (Rank 3)
-    }, [](SpellInfo* spellInfo)
+    // Centurion's Sweeping Strikes talent requires Battle Stance only at cast time.
+    ApplySpellFix({ 12292 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->Stances = UI64LIT(1) << (FORM_BATTLESTANCE - 1);
+    });
+
+    // NPC versions of Sweeping Strikes have no warrior stance requirement.
+    ApplySpellFix({ 18765, 35429 }, [](SpellInfo* spellInfo)
     {
         spellInfo->Attributes |= SPELL_ATTR0_NOT_SHAPESHIFT;
     });
