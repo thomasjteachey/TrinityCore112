@@ -66,6 +66,7 @@ def exercise(script, login):
         end
         saved = {
             hdCataViewDistance=0, hdCataViewQuality=4, hdCataViewFar=1234, hdObjDist=0, hdLitObjDist=1,
+            hdPointLights=1, hdPointLightStrength=1,
             hdLvQuality=3, hdLvLamps=1, hdLvLampCount=32, hdLvSpells=0, hdLvSpellGain=1,
             hdFogDensity=1, hdLvFog=0, hdLvDensity=3, hdAO=0, hdAOQuality=2, hdAOStrength=.85,
             hdSunShadows=1, hdSunQuality=1, hdSunStrength=1, hdSunContact=1, hdSunContactStrength=1,
@@ -92,7 +93,7 @@ def exercise(script, login):
     lua.execute(script)
     lua.execute("""
         local panel, button = VideoOptionsMadosPanel, VideoOptionsFrameAutoDetect
-        assert(#VideoOptionsFrame.categoryList == 2 and #sliders == 16)
+        assert(#VideoOptionsFrame.categoryList == 2 and #sliders == 17)
         local controls, occupied = {}, {}
         panel:refresh()
         for _, s in ipairs(sliders) do
@@ -106,6 +107,26 @@ def exercise(script, login):
         assert(not VideoOptionsFrameApply.enabled and not next(writes))
         assert(far.label.text == "1234 yd" and ao.label.text == "Off")
         assert(controls.hdLvQuality.label.text == "Low" and controls.hdAOStrength.label.text == "85%")
+        local point = controls.hdPointLightStrength
+        assert(point.label.text == "100%" and point.lo == 0 and point.hi == 200 and point.step == 5)
+        point:SetValue(90)
+        assert(point.label.text == "90%" and VideoOptionsFrameApply.enabled and not next(writes))
+        panel:cancel()
+        panel:refresh()
+        assert(point.label.text == "100%" and saved.hdPointLightStrength == 1)
+        point:SetValue(125)
+        apply()
+        assert(saved.hdPointLights == 1 and saved.hdPointLightStrength == 1.25)
+        point:SetValue(5)
+        point:SetValue(0)
+        assert(point.label.text == "Off" and not next(writes))
+        apply()
+        assert(saved.hdPointLights == 0 and saved.hdPointLightStrength == 1.25)
+        assert(saved.hdLvLamps == 1 and saved.hdLvLampCount == 32)
+        assert(saved.hdLvSpells == 0 and saved.hdLvSpellGain == 1)
+        point:SetValue(90)
+        apply()
+        assert(saved.hdPointLights == 1 and saved.hdPointLightStrength == .9)
         local fog = controls.hdFogDensity
         assert(fog.label.text == "100%" and not controls.hdLvDensity)
         fog:SetValue(150)
@@ -128,9 +149,11 @@ def exercise(script, login):
         apply()
         assert(saved.hdObjDist == 0 and saved.hdCataViewFar == 1234)
 
+        point:SetValue(115)
         controls.hdLvQuality:SetValue(2)
         controls.hdAOStrength:SetValue(115)
         button:OnClick()
+        assert(point.label.text == "115%" and not next(writes))
         ao:SetValue(0)
         bloom:SetValue(100)
         bloom:SetValue(0)
@@ -139,21 +162,32 @@ def exercise(script, login):
         assert(saved.hdAO == 1 and saved.hdAOQuality == 0 and saved.hdAOStrength == 1.15)
         assert(saved.hdBloom == 0 and saved.hdBloomStrength == 1.4 and saved.hdSunShadows == 0)
         assert(saved.hdLvQuality == 1 and saved.hdCataViewDistance == 1)
+        assert(saved.hdPointLights == 1 and saved.hdPointLightStrength == 1.15)
         for _, s in ipairs(sliders) do s:SetValue(s.hi) end
         assert(not next(writes))
         apply()
         assert(saved.hdCataViewFar == 1583 and saved.hdAOQuality == 3 and saved.hdLvLampCount == 256)
         assert(saved.hdRaysStrength == 5 and saved.hdLvSpellGain == 4 and saved.hdGradeStrength == 2)
         assert(saved.hdFogDensity == 5 and saved.hdLvDensity == 3 and saved.hdLvFog == 0)
+        assert(saved.hdPointLights == 1 and saved.hdPointLightStrength == 2)
+        point:SetValue(0)
+        apply()
+        assert(saved.hdLvLamps == 1 and saved.hdLvLampCount == 256)
+        assert(saved.hdLvSpells == 1 and saved.hdLvSpellGain == 4)
         for _, s in ipairs(sliders) do s:SetValue(s.lo) end
         apply()
         assert(saved.hdCataViewFar == 0 and saved.hdAO == 0 and saved.hdAOQuality == 3)
         assert(saved.hdLvQuality == 3 and saved.hdLvLamps == 0 and saved.hdLvFog == 0)
 
+        assert(saved.hdPointLights == 0 and saved.hdPointLightStrength == 2)
         assert(saved.hdFogDensity == 0 and saved.hdLvDensity == 3)
         panel:default()
         writes = {}
         assert(saved.hdFogDensity == 1)
+        saved.hdPointLights = nil
+        panel:refresh()
+        assert(not point.enabled and point.label.text == "N/A")
+        saved.hdPointLights = 0
         saved.hdFogDensity, saved.hdRaysStrength = nil, nil
         panel:refresh()
         assert(not fog.enabled and not controls.hdRaysStrength.enabled)
@@ -164,6 +198,7 @@ def exercise(script, login):
         writes = {}
         apply()
         for k, v in pairs(saved) do assert(v == defaults[k], k) end
+        assert(point.enabled and point.label.text == "100%")
         assert(far.label.text == "1234 yd" and ao.label.text == "Off")
     """)
 
