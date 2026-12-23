@@ -1726,6 +1726,7 @@ enum MageSnowball
     SNOWBALL_CRASH_VISUAL_KIT         = 160,     // Frost Nova's burst
     SNOWBALL_ROLL_POINT               = 81600,
     SNOWBALL_CARRY_POINT              = 81602,
+    NPC_SNOWBALL_BALL                 = 922200,  // spell_mage_snowball::NPC_MAGE_SNOWBALL
     SPELL_SHAMAN_TIDAL_WAVE           = 81803,
     SPELL_TIDAL_WAVE_HEAL             = 81805,
     SPELL_TIDAL_WAVE_PUSH             = 81808,
@@ -2066,6 +2067,14 @@ private:
             return false;
         _carried.insert(u->GetGUID());
 
+        // A carried player watches from the ball, like Eyes of the Beast: their own (hidden) body
+        // slides on its own path to a spot near the crash, so a camera on it would not follow the
+        // ball. spell_mage_snowball_carry hands the camera back when 81602 comes off. A player
+        // already looking through something else (Far Sight) keeps that.
+        if (Player* p = u->ToPlayer())
+            if (!p->GetGuidValue(PLAYER_FARSIGHT))
+                p->SetViewpoint(me, true);
+
         // land around the crash point, arriving together with the ball
         float remain = std::max(0.3f, me->GetExactDist2d(_dest) / ROLL_SPEED);
         float angle = frand(0.0f, float(2 * M_PI));
@@ -2227,6 +2236,11 @@ class spell_mage_snowball_carry : public AuraScript
         // RestoreDisplayId picks whatever is right now: a transform aura, a form, or the native model
         if (_morphed && target->GetDisplayId() == HIDDEN_DISPLAY)
             target->RestoreDisplayId();
+        // the camera npc_mage_snowball::Carry put on the ball comes back to the player
+        if (Player* p = target->ToPlayer())
+            if (WorldObject* view = p->GetViewpoint())
+                if (view->GetEntry() == NPC_SNOWBALL_BALL && view->GetTypeId() == TYPEID_UNIT)
+                    p->SetViewpoint(view, false);
         if (_hid)
             target->SetVisible(true);
     }
