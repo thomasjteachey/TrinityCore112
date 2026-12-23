@@ -1,0 +1,123 @@
+Use the Forever fog pass with Lumenveil lighting in Mados. Apply after effects-quality.patch and hd-video-sliders.patch.
+
+--- a/WoW/Source/WorldClient/HD/HdEffectsQuality.h
++++ b/WoW/Source/WorldClient/HD/HdEffectsQuality.h
+@@ -39,6 +39,8 @@
+ }
+ template<class Controls> inline void LimitLighting(Controls& c) {
++    // The Forever pass owns volumetric fog even with older Lumenveil presets.
++    c.fog = false;
+     if (!UseLumen()) {
+-        c.lamps=c.fog=c.halos=c.spells=false;
++        c.lamps=c.halos=c.spells=false;
+     } else if (current==Good || current==High) {
+         // Lumenveil quality is inverted. 3 is the fastest setting.
+--- a/Engine/Source/Gx/CGxDeviceVulkan/hd/lumen/LvClient.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/hd/lumen/LvClient.cpp
+@@ -89,4 +89,6 @@
+ bool Startup(const WXL_VkRenderApi*a,const char*path,const char*regions){if(api)return api==a;if(!a||a->structSize<offsetof(WXL_VkRenderApi,UnregisterStage)+sizeof(a->UnregisterStage)||!a->RegisterStage||!a->UnregisterStage)return false;api=a;
+  size_t count=0;auto*spec=ControlSpecs(count);for(size_t i=0;i<count;++i){char value[32];std::snprintf(value,sizeof value,"%.9g",spec[i].initial);Register(spec[i].name,spec[i].label,value);}Register("hdLvLanternR","Lantern red","1");Register("hdLvLanternG","Lantern green",".55");Register("hdLvLanternB","Lantern blue",".2");
++ // Retain the former switch for saved profiles and add-ons. It no longer selects a fog pass.
++ StatusValue("hdLvFog","0");
+  Source::Config defaults;for(int i=0;i<Source::LiveSettingCount();++i){auto&s=Source::LiveSettingAt(i);if(!SafeSetting(s.key))continue;std::string name="hdLvCfg_"+std::string(s.key);char value[32];std::snprintf(value,sizeof value,"%.9g",Source::LiveSettingValue(defaults,i));if(auto*v=Register(name.c_str(),s.key,value))advanced.push_back({i,v});}
+  Register("hdLvSkyColors","Lumen: 0 = every colour Lumenveil takes from the sky is the For Ever fog colour (as before LV3, no white wall), 1 = the real sky bands (LV3)","0"); // Claude 2026-11-13 lot LV6
+--- a/Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanFog.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanFog.cpp
+@@ -278,5 +278,5 @@
+ const WXL_VkRenderApi* api=nullptr;
+ void* stage=nullptr;
+-CVar *enabled=nullptr,*density=nullptr,*sunScale=nullptr,*ambient=nullptr,*shadow=nullptr,*debug=nullptr,*info=nullptr;
++CVar *density=nullptr,*sunScale=nullptr,*ambient=nullptr,*shadow=nullptr,*debug=nullptr,*info=nullptr;
+ Parameters current;
+ ShadowMaps currentMaps;
+@@ -294,9 +294,13 @@
+     // HD: Forever's fog for one light, clear weather blended to storm like the client's colours.
+     bool LightFog(const LightRec* light, float time, float storm, HD::ForeverFog& out) {
+-        if (!HD::ForeverFogAt(light, 0, time, &out)) return false;
+-        if (storm > 0.0f) {
+-            HD::ForeverFog stormFog;
+-            if (HD::ForeverFogAt(light, 2, time, &stormFog)) LerpFog(out, stormFog, storm);
+-        }
++        // Some lights have a storm track but no clear-weather volume.
++        const bool clear = HD::ForeverFogAt(light, 0, time, &out);
++        HD::ForeverFog stormFog;
++        if (storm <= 0.0f || !HD::ForeverFogAt(light, 2, time, &stormFog)) return clear;
++        if (!clear) {
++            out = {};
++            out.setting = stormFog.setting;
++        }
++        LerpFog(out, stormFog, storm);
+         return true;
+     }
+@@ -389,12 +393,8 @@
+     result.serial=serial;return result;
+ }
+-// AR1: never no fog of ours: the For Ever fog is on with hdFog 1, and also whenever Lumenveil's fog is off.
+ bool On() {
+-    // Low uses ordinary world distance fog only. Fair keeps the reference
+-    // pass even if the saved preference delegates fog to Lumenveil.
+-    if(!enabled || HD::Effects::current == HD::Effects::Low) return false;
+-    if(!HD::Effects::UseLumen() || enabled->m_intValue!=0) return true;
+-    const CVar* lumen=CVar::LookupRegistered("hdLvFog");
+-    return !lumen || lumen->m_intValue==0;
++    // Low keeps only world distance fog. An old hdFog=0 meant "automatic".
++    return HD::Effects::current != HD::Effects::Low &&
++        ((density && density->m_floatValue > 0) || (debug && debug->m_intValue > 0));
+ }
+ bool BuildLive() {
+@@ -430,6 +430,5 @@
+ bool Init() {
+     if(stage) return true;
+-    enabled=Var("hdFog","Azeroth Remastered: For Ever volumetric fog, 1 on / 0 off when Lumenveil fog is on (never no fog: AR1)","0");
+-    density=Var("hdFogDensity","HD: fog density multiplier, 0..5","1");sunScale=Var("hdFogSun","HD: sun scattering multiplier, 0..5","1");
++    density=Var("hdFogDensity","Forever volumetric fog density, 0 off, 1 authored, 5 maximum","1");sunScale=Var("hdFogSun","HD: sun scattering multiplier, 0..5","1");
+     ambient=Var("hdFogAmbient","HD: ambient fog multiplier, 0..5","1");shadow=Var("hdFogShadow","HD: sun shadow cascades in the fog","1");
+     debug=Var("hdFogDebug","HD: 1 distance, 2 depth, 3 fog alone, 4 sun shadows","0",0);info=Var("hdFogInfo","HD: fog status","off",0);
+--- a/Engine/Source/Gx/CGxDeviceVulkan/hd/lumen/LvSuite.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/hd/lumen/LvSuite.cpp
+@@ -123,5 +123,5 @@
+  if(fogWanted_||halos){CompositeSettings cfg{false,fogWanted_,halos,1};Texture ownFog=fogWanted_?fogTexture:gpu_.Sample(neutralFog_);if(!composite_.Record(ctx,common_,nullptr,{},ownFog,halos?gpu_.Sample(lampGpu_.Halos()):Texture{},lampGpu_.Halos().extent,cfg))return Fail("fog/halo composite rejected; reference retained");if(fogWanted_)composedFog_=ctx.serial;}
+ 
+- float currentToWorld[16],worldToView[16];std::memcpy(currentToWorld,&common_.r[4],sizeof currentToWorld);if(Source::Invert4x4(currentToWorld,worldToView)){Source::Mul4x4(worldToView,frame_.glProjection,previousVP_);previousValid_=true;}if(controls_.halos&&!canHalo)status_="halos need current reference fog opacity";return true;
++ float currentToWorld[16],worldToView[16];std::memcpy(currentToWorld,&common_.r[4],sizeof currentToWorld);if(Source::Invert4x4(currentToWorld,worldToView)){Source::Mul4x4(worldToView,frame_.glProjection,previousVP_);previousValid_=true;}return true;
+ }
+ bool Suite::AfterReferenceFog(const WXL_VkStageContext&ctx){
+@@ -131,10 +131,12 @@
+  // after order 100, never a previous frame or the future candidate result.
+  if(!ComposedFog(ctx.serial)&&native_.nativeFogEnabled&&controls_.halos&&tableUploaded_&&!frame_.inLiquid){
+-  FogSnapshot shared;
+-  if(native_.readReferenceFog&&native_.readReferenceFog(native_.fogUser,ctx.serial,shared)&&shared.image.view){
+-   auto u=common_;u.r[9][1]=Source::FarCoreAnglePerTexel(frame_,int(lampGpu_.Halos().extent.height));
+-   if(!lampGpu_.RecordHalos(u,{ctx.depthView,ctx.depthLayout},shared.image,lamps_.VisibilityBlend(),shared.transmittance,controls_.tileLists,shared.uv))return Fail("reference-fog halo pass failed");
+-   if(!composite_.Record(ctx,common_,nullptr,{},gpu_.Sample(neutralFog_),gpu_.Sample(lampGpu_.Halos()),lampGpu_.Halos().extent,{false,false,true,1}))return Fail("reference-fog halo composite failed");
+-  }else status_="halos need current reference fog opacity";
++  FogSnapshot shared{};
++  // A zone without a Forever profile has no scatter image. Keep its lights
++  // visible using the same zero opacity as the no-fog path in BeforeSpells.
++  if(!native_.readReferenceFog || !native_.readReferenceFog(native_.fogUser,ctx.serial,shared) || !shared.image.view)
++   shared = FogSnapshot{gpu_.Sample(neutralFog_)};
++  auto u=common_;u.r[9][1]=Source::FarCoreAnglePerTexel(frame_,int(lampGpu_.Halos().extent.height));
++  if(!lampGpu_.RecordHalos(u,{ctx.depthView,ctx.depthLayout},shared.image,lamps_.VisibilityBlend(),shared.transmittance,controls_.tileLists,shared.uv))return Fail("reference-fog halo pass failed");
++  if(!composite_.Record(ctx,common_,nullptr,{},gpu_.Sample(neutralFog_),gpu_.Sample(lampGpu_.Halos()),lampGpu_.Halos().extent,{false,false,true,1}))return Fail("reference-fog halo composite failed");
+  }
+  if(controls_.spells&&!captures_.Before(ctx,common_,frame_))return Fail("spell baseline unavailable");
+--- a/WoW/Source/CenturionVideoOptions.h
++++ b/WoW/Source/CenturionVideoOptions.h
+@@ -178,5 +178,5 @@
+ AddSlider(0, 4, "Lighting quality", "hdLvQuality",
+     {values = {3, 2, 1}, levels = {"Low", "Medium", "High"}},
+-    "Sets the quality of dynamic lights and volumetric fog. Requires Good or higher Effects.")
++    "Sets the quality of dynamic lights. Requires Good or higher Effects.")
+ AddSlider(0, 5, "Dynamic lamps", "hdLvLampCount",
+     {toggle = "hdLvLamps", max = 256, step = 8},
+@@ -185,7 +185,7 @@
+     {toggle = "hdLvSpells", percent = true, max = 400, step = 10},
+     "Controls the brightness of light cast by spells. Requires Good or higher Effects.")
+-AddSlider(0, 7, "Volumetric fog", "hdLvDensity",
+-    {toggle = "hdLvFog", off = "Standard", percent = true, max = 400, step = 10},
+-    "Sets Lumenveil fog density. Standard uses the original fog. Low disables volumetric fog.")
++AddSlider(0, 7, "Forever fog", "hdFogDensity",
++    {percent = true, max = 500, step = 10},
++    "100% follows the zone, time of day and weather. Set to 0% to keep only distance fog. Low Effects disables volumetric fog.")
+ 
+ AddSlider(1, 0, "Ambient occlusion", "hdAOQuality",
