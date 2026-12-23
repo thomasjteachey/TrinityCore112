@@ -1,0 +1,483 @@
+Mados x64, apply to the native 1.2.37 source tree after mailbox.patch.
+
+--- a/Engine/Source/Os/Win64/Input.cpp
++++ b/Engine/Source/Os/Win64/Input.cpp
+@@ -4,6 +4,8 @@
+ #include <windows.h>
+ #include <imm.h>
+ #include <malloc.h>
++#include <cstddef>
++#include "Engine/Source/Os/Win64/DualSense.h"
+ #include "Engine/Source/Event/Types.h"
+ #include "Engine/Source/Os/Gui.h"
+ #include "Engine/Source/Os/Input.h"
+@@ -841,8 +843,61 @@
+     s_mouseSpeed = s_savedMouseSpeed;
+ }
+ 
++namespace {
++HWND s_dualSenseWindow;
++HANDLE s_ignoredPad;
++DualSense::Reader s_dualSense;
++}
++
++void DualSense::Stop() {
++    if (s_dualSenseWindow) {
++        const RAWINPUTDEVICE gamepad = { 0x01, 0x05, RIDEV_REMOVE, nullptr };
++        RegisterRawInputDevices(&gamepad, 1, sizeof(gamepad));
++        s_dualSenseWindow = nullptr;
++        s_ignoredPad = nullptr;
++        s_dualSense = {};
++    }
++}
++
++bool DualSense::Poll(HWND window, uint32_t now, XINPUT_GAMEPAD& pad) {
++    if (window != s_dualSenseWindow) {
++        Stop();
++        // Generic Desktop / Game Pad. No background capture or exclusive access.
++        const RAWINPUTDEVICE gamepad = { 0x01, 0x05, RIDEV_DEVNOTIFY, window };
++        if (!RegisterRawInputDevices(&gamepad, 1, sizeof(gamepad))) {
++            return false;
++        }
++        s_dualSenseWindow = window;
++    }
++    return s_dualSense.Read(now, pad);
++}
++
++static void HandleRawGamePad(const RAWINPUT& input, const BYTE* bytes, UINT size) {
++    constexpr UINT offset = offsetof(RAWINPUT, data.hid.bRawData);
++    HANDLE device = input.header.hDevice;
++    if (!s_dualSenseWindow || !device || device == s_ignoredPad || size < offset) {
++        return;
++    }
++    if (!s_dualSense.device) {
++        RID_DEVICE_INFO info = {};
++        info.cbSize = sizeof(info);
++        UINT length = sizeof(info);
++        if (GetRawInputDeviceInfoW(device, RIDI_DEVICEINFO, &info, &length) == UINT(-1)) {
++            return;
++        }
++        if (info.dwType != RIM_TYPEHID || info.hid.usUsagePage != 1 || info.hid.usUsage != 5
++            || !DualSense::Supported(info.hid.dwVendorId, info.hid.dwProductId)) {
++            s_ignoredPad = device;
++            return;
++        }
++    }
++    s_dualSense.Receive(reinterpret_cast<uintptr_t>(device), bytes + offset, size - offset,
++        input.data.hid.dwSizeHid, input.data.hid.dwCount, OsGetAsyncTimeMs());
++}
++
+ // OFFSET: 0x00869760
+ void OsInputDestroy() {
++    DualSense::Stop();
+     StopRawMouseLook(s_appActive != 0);
+ 
+     if (GetAsyncKeyState(VK_NUMLOCK) != s_numLockState) {
+@@ -1191,10 +1246,20 @@
+     s_rawMouseRegistered = RegisterRawInputDevices(&mouse, 1, sizeof(mouse)) != FALSE;
+ }
+ 
+-static void HandleRawMouseLook(HRAWINPUT handle) {
+-    RAWINPUT input;
+-    UINT size = sizeof(input);
+-    if (GetRawInputData(handle, RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER)) != sizeof(input) ||
++static void HandleRawInput(HRAWINPUT handle) {
++    // HID packets can contain a batch of reports beyond sizeof(RAWINPUT).
++    alignas(RAWINPUT) BYTE bytes[4096];
++    UINT size = sizeof(bytes);
++    const UINT read = GetRawInputData(handle, RID_INPUT, bytes, &size, sizeof(RAWINPUTHEADER));
++    if (read < sizeof(RAWINPUTHEADER) || read > sizeof(bytes)) {
++        return;
++    }
++    const auto& input = *reinterpret_cast<const RAWINPUT*>(bytes);
++    if (input.header.dwType == RIM_TYPEHID) {
++        HandleRawGamePad(input, bytes, read);
++        return;
++    }
++    if (!s_rawMouseRegistered || read != sizeof(RAWINPUT) ||
+         input.header.dwType != RIM_TYPEMOUSE || (input.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+         return;
+     }
+@@ -1398,6 +1463,7 @@
+             BOOL minimized = IsIconic(hwnd);
+             s_appActive = LOWORD(wparam) != WA_INACTIVE && !minimized ? 1 : 0;
+             if (!s_appActive) {
++                DualSense::Stop();
+                 StopRawMouseLook(false);
+                 s_mouseLookOriginValid = false;
+                 s_mouseLookPositionValid = false;
+@@ -1568,9 +1634,19 @@
+             }
+             break;
+ 
++        case WM_INPUT_DEVICE_CHANGE:
++            if (reinterpret_cast<HANDLE>(lparam) == s_ignoredPad) {
++                s_ignoredPad = nullptr;
++            }
++            if (wparam == GIDC_REMOVAL) {
++                s_dualSense.Remove(static_cast<uintptr_t>(lparam));
++            }
++            return 0;
++
+         case WM_INPUT:
+-            if (s_appActive && s_rawMouseRegistered && GET_RAWINPUT_CODE_WPARAM(wparam) == RIM_INPUT) {
+-                HandleRawMouseLook(reinterpret_cast<HRAWINPUT>(lparam));
++            if (s_appActive && (s_rawMouseRegistered || s_dualSenseWindow)
++                && GET_RAWINPUT_CODE_WPARAM(wparam) == RIM_INPUT) {
++                HandleRawInput(reinterpret_cast<HRAWINPUT>(lparam));
+             }
+             return DefWindowProcA(hwnd, message, wparam, lparam);
+ 
+--- a/WoW/Source/UIUtil/GamePad.cpp
++++ b/WoW/Source/UIUtil/GamePad.cpp
+@@ -17,6 +17,9 @@
+ 
+ #include <Windows.h>
+ #include <Xinput.h>
++#if defined(WOWDECOMP_ARCH_64)
++#include "Engine/Source/Os/Win64/DualSense.h"
++#endif
+ #include <algorithm>
+ #include <array>
+ #include <cmath>
+@@ -71,6 +74,8 @@
+ 
+ CVar *enabled, *faceMovement, *followCamera, *invertY, *cameraSpeed;
+ CVar *leftDeadzone, *rightDeadzone, *cameraCurve, *cursorSpeed, *stateVar, *menuVar, *bindingsVar;
++CVar *dualSenseVar;
++bool dualSenseActive;
+ 
+ struct HeldButton {
+     std::string command;
+@@ -166,7 +171,7 @@
+     }
+ }
+ 
+-bool ReadPad(uint32_t now, XINPUT_STATE& state) {
++bool ReadXInput(uint32_t now, XINPUT_STATE& state) {
+     using GetState = DWORD (WINAPI*)(DWORD, XINPUT_STATE*);
+     static const auto getState = []() -> GetState {
+         HMODULE module = LoadLibraryExW(L"xinput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+@@ -197,6 +202,21 @@
+     return false;
+ }
+ 
++bool ReadPad(HWND window, uint32_t now, XINPUT_STATE& state) {
++#if defined(WOWDECOMP_ARCH_64)
++    // Prefer an existing XInput slot (including Steam Input or DS4Windows).
++    // Stay with one source until disconnect so a physical pad cannot fire twice.
++    if (!dualSenseActive && ReadXInput(now, state)) {
++        DualSense::Stop();
++        return true;
++    }
++    dualSenseActive = DualSense::Poll(window, now, state.Gamepad);
++    return dualSenseActive;
++#else
++    return ReadXInput(now, state);
++#endif
++}
++
+ C2Vector Stick(SHORT x, SHORT y, float deadzone) {
+     const float sx = std::clamp(x / 32767.0f, -1.0f, 1.0f);
+     const float sy = std::clamp(y / 32767.0f, -1.0f, 1.0f);
+@@ -221,6 +241,7 @@
+     }
+     hudContext = context;
+     previousLayer = layer;
++    dualSenseVar->Set(dualSenseActive ? 1 : 0, true, false, false, false);
+     stateVar->Set(layer, true, false, false, false);
+     char code[128];
+     std::snprintf(code, sizeof(code), "if CenturionGamePadHUD_SetState then CenturionGamePadHUD_SetState(%d) end", layer);
+@@ -382,6 +403,7 @@
+         bindingsVar->InternalSet(initial, true, false, false, false);
+     }
+     bindingsVar->m_callback = SaveBindings;
++    dualSenseVar = setting("gamepadDualSense", "0", false);
+     stateVar = setting("gamepadState", "-1", false);
+     menuVar = setting("gamepadMenu", "0", false);
+ #endif
+@@ -395,6 +417,7 @@
+         return;
+     }
+     needNeutral = true;
++    dualSenseActive = false;
+     previousButtons = 0;
+     leftTrigger = rightTrigger = cursorMode = false;
+     cursorX = cursorY = 0;
+@@ -419,8 +442,15 @@
+     const uint32_t now = OsGetAsyncTimeMs();
+     XINPUT_STATE state = {};
+     if (!mover || !enabled->m_intValue || GetJoystick() != 0xFFFFFFFF || s_cvCinematicJoystick->m_intValue
+-        || !window || GetForegroundWindow() != window || !ReadPad(now, state)) {
++        || !window || GetForegroundWindow() != window) {
++#if defined(WOWDECOMP_ARCH_64)
++        DualSense::Stop();
++#endif
+         GamePad::Reset(input, mover && window && GetForegroundWindow() == window);
++        return;
++    }
++    if (!ReadPad(window, now, state)) {
++        GamePad::Reset(input, true);
+         return;
+     }
+ 
+--- a/WoW/Source/Ui/Centurion/GamePadOptions.lua
++++ b/WoW/Source/Ui/Centurion/GamePadOptions.lua
+@@ -6,6 +6,19 @@
+ 		return value;
+ 	end
+ 	return nil;
++end
++
++-- Translate only display text. Saved bindings and HUD keys stay portable.
++local sonyLabels = {
++	A="Cross", B="Circle", X="Square", Y="Triangle", LB="L1", RB="R1", LT="L2", RT="R2",
++	Start="Options", Back="Create", START="Options", BACK="Create", LS="L3", RS="R3",
++};
++
++function CenturionGamePadLabel(text)
++	if ( GamePad_Get("gamepadDualSense") == "1" ) then
++		return (string.gsub(text, "%w+", sonyLabels));
++	end
++	return text;
+ end
+ 
+ local panel = CreateFrame("Frame", "CenturionGamePadPanel", UIParent);
+@@ -23,7 +36,7 @@
+ subtitle:SetHeight(24);
+ subtitle:SetJustifyH("LEFT");
+ subtitle:SetJustifyV("TOP");
+-subtitle:SetText("Xbox controllers; PlayStation ones through Steam Input or DS4Windows. Changes apply at once.");
++subtitle:SetText("Supports Xbox controllers and PS5 DualSense or DualSense Edge over USB or Bluetooth. Release the controls to start.");
+ 
+ local widgets = {};
+ 
+@@ -127,6 +140,20 @@
+ note:SetJustifyH("LEFT");
+ 
+ -- ------------------------------------------------------------ state
++function panel.UpdateStatus()
++	if ( GamePad_Get("gamepadEnabled") == nil ) then
++		note:SetText("Controller support is unavailable on this platform.");
++	elseif ( GamePad_Get("gamepadEnabled") == "0" ) then
++		note:SetText("");
++	elseif ( GamePad_Get("gamepadDualSense") == "1" ) then
++		note:SetText("DualSense connected.");
++	elseif ( tonumber(GamePad_Get("gamepadState") or "-1") >= 0 ) then
++		note:SetText("XInput controller connected.");
++	else
++		note:SetText("Waiting for a controller.");
++	end
++end
++
+ function panel.Refresh()
+ 	local present = GamePad_Get("gamepadEnabled") ~= nil;
+ 	local on = present and GamePad_Get("gamepadEnabled") ~= "0";
+@@ -141,10 +168,8 @@
+ 	follow:SetUsable(present and on and not faceOn);
+ 	if ( not present ) then
+ 		enable:SetChecked(false);
+-		note:SetText("Controller support is unavailable on this platform.");
+-	else
+-		note:SetText("");
+-	end
++	end
++	panel.UpdateStatus();
+ end
+ 
+ panel:SetScript("OnShow", panel.Refresh);
+@@ -191,7 +216,7 @@
+ bsubtitle:SetHeight(24);
+ bsubtitle:SetJustifyH("LEFT");
+ bsubtitle:SetJustifyV("TOP");
+-bsubtitle:SetText("Click a slot to choose what that button does. Each tab is a layer: the button alone, or with LT, RT or both held.");
++bsubtitle:SetText("Click a slot to assign an action. Use the tabs for buttons alone or with one or both triggers held.");
+ 
+ local map = {};
+ local mapString = nil;
+@@ -297,7 +322,7 @@
+ 	local info;
+ 	if ( level == 1 ) then
+ 		info = UIDropDownMenu_CreateInfo();
+-		info.text = menuKey and ("|cffffd200"..menuKey.."|r") or "";
++		info.text = menuKey and ("|cffffd200"..CenturionGamePadLabel(menuKey).."|r") or "";
+ 		info.isTitle = true;
+ 		info.notCheckable = true;
+ 		UIDropDownMenu_AddButton(info, 1);
+@@ -390,6 +415,7 @@
+ 	slot:SetHeight(22);
+ 	slot:SetPoint("LEFT", label, "LEFT", 54, 0);
+ 	slot.button = button[1];
++	slot.label = label;
+ 	local text = slot:GetFontString();
+ 	text:SetFontObject("GameFontHighlightSmall");
+ 	text:SetWidth(116);
+@@ -404,7 +430,7 @@
+ cursorHint:SetHeight(24);
+ cursorHint:SetJustifyH("LEFT");
+ cursorHint:SetJustifyV("TOP");
+-cursorHint:SetText("In cursor mode (|cffffd200Back|r) the right stick moves the pointer, |cffffd200A|r clicks and |cffffd200B|r right-clicks.");
++local cursorText = "In cursor mode (Back by default), move the pointer with the right stick. A clicks and B right-clicks.";
+ 
+ local reset = CreateFrame("Button", "CenturionGamePadResetButtons", bpanel, "UIPanelButtonTemplate");
+ reset:SetWidth(150);
+@@ -422,9 +448,18 @@
+ bnote:SetPoint("RIGHT", bpanel, "RIGHT", -32, 0);
+ bnote:SetJustifyH("LEFT");
+ 
++local lastDevice;
+ function bpanel.Refresh()
+ 	local present = ParseMap();
+-	for _, slot in ipairs(slots) do
++	lastDevice = GamePad_Get("gamepadDualSense");
++	for index, entry in ipairs(LAYERS) do
++		local tab = _G["CenturionGamePadButtonsPanelTab"..index];
++		tab:SetText(CenturionGamePadLabel(entry[2]));
++		PanelTemplates_TabResize(tab, 0);
++	end
++	cursorHint:SetText(CenturionGamePadLabel(cursorText));
++	for index, slot in ipairs(slots) do
++		slot.label:SetText(CenturionGamePadLabel(BUTTONS[index][2]));
+ 		slot.key = LAYERS[layer][1]..slot.button;
+ 		slot:SetText(CommandName(map[slot.key]));
+ 		if ( present ) then
+@@ -450,7 +485,7 @@
+ 		return;
+ 	end
+ 	elapsed = 0;
+-	if ( GamePad_Get("gamepadBindings") ~= mapString ) then
++	if ( GamePad_Get("gamepadBindings") ~= mapString or GamePad_Get("gamepadDualSense") ~= lastDevice ) then
+ 		self.Refresh();
+ 	end
+ end);
+--- a/WoW/Source/Ui/Centurion/Gameplay/Realm/Modules/CenturionGamePadHUD.lua
++++ b/WoW/Source/Ui/Centurion/Gameplay/Realm/Modules/CenturionGamePadHUD.lua
+@@ -205,8 +205,7 @@
+ 		badge:SetBackdropBorderColor(0.6, 0.6, 0.6, 1);
+ 		local text = badge:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall");
+ 		text:SetPoint("CENTER");
+-		text:SetText(info.badge);
+-		badge:SetWidth(text:GetStringWidth() + 14);
++		info.frame, info.text = badge, text;
+ 	end
+ 	clusters[id] = cluster;
+ end
+@@ -679,6 +678,14 @@
+ 
+ function CenturionGamePadHUD_SetState(state)
+ 	padState = tonumber(state) or -1;
++	if ( CenturionGamePadPanel:IsShown() ) then
++		CenturionGamePadPanel.UpdateStatus();
++	end
++	for id = 1, 3 do
++		local info = LAYERS[id];
++		info.text:SetText(CenturionGamePadLabel(info.badge));
++		info.frame:SetWidth(info.text:GetStringWidth() + 14);
++	end
+ 	ApplyState();
+ end
+ 
+--- /dev/null
++++ b/Engine/Source/Os/Win64/DualSense.h
+@@ -0,0 +1,101 @@
++#pragma once
++
++#include <Windows.h>
++#include <Xinput.h>
++#include <cstdint>
++
++namespace DualSense {
++constexpr bool Supported(DWORD vendor, DWORD product) {
++    return vendor == 0x054c && (product == 0x0ce6 || product == 0x0df2); // DualSense and Edge
++}
++
++// Keep the existing binding names, dead zones and trigger hysteresis. Windows
++// can pad a simple Bluetooth report to 78 bytes, so check both ID and length.
++constexpr bool Decode(const BYTE* report, UINT size, XINPUT_GAMEPAD& pad) {
++    if (!size) {
++        return false;
++    }
++    const bool simple = report[0] == 0x01 && (size == 10 || size == 78);
++    const bool usb = report[0] == 0x01 && size == 64;
++    const bool enhanced = report[0] == 0x31 && size == 78;
++    if (!simple && !usb && !enhanced) {
++        return false;
++    }
++
++    const BYTE* axes = report + (enhanced ? 2 : 1);
++    const BYTE* triggers = axes + (simple ? 7 : 4);
++    const BYTE* buttons = axes + (simple ? 4 : 7);
++    const BYTE face = buttons[0];
++    const BYTE controls = buttons[1];
++    constexpr WORD up = XINPUT_GAMEPAD_DPAD_UP, down = XINPUT_GAMEPAD_DPAD_DOWN;
++    constexpr WORD left = XINPUT_GAMEPAD_DPAD_LEFT, right = XINPUT_GAMEPAD_DPAD_RIGHT;
++    constexpr WORD hat[] = {up, up | right, right, down | right, down, down | left, left, up | left};
++    const unsigned direction = face & 0x0f;
++    WORD pressed = direction < 8 ? hat[direction] : 0;
++    if (face & 0x10) pressed |= XINPUT_GAMEPAD_X; // Square
++    if (face & 0x20) pressed |= XINPUT_GAMEPAD_A; // Cross
++    if (face & 0x40) pressed |= XINPUT_GAMEPAD_B; // Circle
++    if (face & 0x80) pressed |= XINPUT_GAMEPAD_Y; // Triangle
++    if (controls & 0x01) pressed |= XINPUT_GAMEPAD_LEFT_SHOULDER;
++    if (controls & 0x02) pressed |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
++    if (controls & 0x10) pressed |= XINPUT_GAMEPAD_BACK;  // Create
++    if (controls & 0x20) pressed |= XINPUT_GAMEPAD_START; // Options
++    if (controls & 0x40) pressed |= XINPUT_GAMEPAD_LEFT_THUMB;
++    if (controls & 0x80) pressed |= XINPUT_GAMEPAD_RIGHT_THUMB;
++
++    pad.wButtons = pressed;
++    pad.bLeftTrigger = !triggers[0] && (controls & 0x04) ? 255 : triggers[0];
++    pad.bRightTrigger = !triggers[1] && (controls & 0x08) ? 255 : triggers[1];
++    pad.sThumbLX = static_cast<SHORT>(axes[0] * 257 - 32768);
++    pad.sThumbLY = static_cast<SHORT>(32767 - axes[1] * 257);
++    pad.sThumbRX = static_cast<SHORT>(axes[2] * 257 - 32768);
++    pad.sThumbRY = static_cast<SHORT>(32767 - axes[3] * 257);
++    return true;
++}
++
++// WM_INPUT and the game loop run on the same thread. Sample the latest
++// complete report once per frame, just as we do for an XInput slot.
++struct Reader {
++    uintptr_t device = 0;
++    uint32_t lastReport = 0;
++    XINPUT_GAMEPAD pad{};
++    bool interrupted = false;
++
++    constexpr void Receive(uintptr_t source, const BYTE* data, UINT available,
++                           UINT stride, UINT count, uint32_t now) {
++        if (!source || (device && device != source) || !stride || count > available / stride) {
++            return;
++        }
++        for (UINT i = 0; i < count; ++i) {
++            if (Decode(data + i * stride, stride, pad)) {
++                device = source;
++                lastReport = now;
++            }
++        }
++    }
++
++    constexpr void Remove(uintptr_t source) {
++        if (source && device == source) {
++            device = 0;
++            interrupted = true; // Release held actions even if another pad arrives before the next frame.
++        }
++    }
++
++    constexpr bool Read(uint32_t now, XINPUT_GAMEPAD& result) {
++        if (interrupted) {
++            interrupted = false;
++            return false;
++        }
++        // Bluetooth can stop reporting before Windows signals removal.
++        if (!device || now - lastReport >= 1000) {
++            device = 0;
++            return false;
++        }
++        result = pad;
++        return true;
++    }
++};
++
++bool Poll(HWND window, uint32_t now, XINPUT_GAMEPAD& pad);
++void Stop();
++}
