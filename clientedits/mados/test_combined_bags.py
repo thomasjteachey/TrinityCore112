@@ -79,6 +79,7 @@ function Object:GetParent() return self.parent end
 function Object:SetID(id) self.id = id end
 function Object:GetID() return self.id end
 function Object:SetFrameLevel(l) self.level = l end
+function Object:Raise() self.level = 50; MOCK.raised = (MOCK.raised or 0) + 1 end
 function Object:GetFrameLevel() return self.level end
 function Object:SetScale(s) self.scale = s end
 function Object:GetScale() return self.scale end
@@ -275,6 +276,7 @@ ToggleBackpack()
 check(frame:IsShown(), "ToggleBackpack did not show the combined frame")
 check(#MOCK.calls == 0, "combined mode still called a stock bag function: " .. tostring(MOCK.calls[1]))
 check(IsBagOpen(0) and IsBagOpen(3), "IsBagOpen should report held bags open")
+check(MOCK.raised == 1, "first open must raise the frame above the minimap buttons")
 
 -- Forever's geometry: 430 wide; 52 slots -> 6 rows -> 6*37 + 5*5 + 75 + 13 + 12.
 check(frame:GetWidth() == 430, "width " .. frame:GetWidth())
