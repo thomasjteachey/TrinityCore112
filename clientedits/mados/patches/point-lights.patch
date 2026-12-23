@@ -1,0 +1,263 @@
+Add Point lights to Mados HD at login and in game. Apply from the Mados source
+root after hd-video-sliders.patch and forever-fog.patch.
+100% preserves the existing light levels. Off leaves the individual preferences saved.
+
+--- a/Engine/Source/Gx/CGxDeviceVulkan/hd/HdLumenBridge.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/hd/HdLumenBridge.cpp
+@@ -172,7 +172,7 @@
+ uint32_t AllowedClasses();
+ // Claude LV39: see lightsLumen. Called by HdLights while it gathers the frame's native lights.
+ bool LumenLightsGround(const float* p) {
+-    if(!HD::Effects::UseLumen() || !lightsLumen||lightsLumen->m_intValue!=1||lumenMap<0||!p) return false;
++    if(!HD::Effects::UseLumenLights() || !lightsLumen||lightsLumen->m_intValue!=1||lumenMap<0||!p) return false;
+     if(lampForever&&lampForever->m_intValue!=0) return false; // For Ever mode: recognised lamps leave the ground to the natives
+     static CVar* lamps=nullptr;if(!lamps) lamps=CVar::LookupRegistered("hdLvLamps");
+     if(!lamps||lamps->m_intValue==0||!(AllowedClasses()&kTerrain)) return false;
+@@ -463,11 +463,17 @@
+     VkFormat format{};VkExtent2D extent{};
+     if(!wxlvk::native::present::BackBufferInfo(format,extent)||!extent.width||!extent.height) return; // no world image this frame
+     RegisterOnce();
+-    const bool any=HD::Effects::UseLumen() && AnyCaseOn();
++    const bool any=HD::Effects::UseLumenLights() && AnyCaseOn();
+     if(!any&&!lastAny) return; // everything off: no snapshot, no cost
+     lastAny=any;
+     frame=HD::Lumen::NativeFrame{};
+-    if(!any) {HD::Lumen::Client::Prepare(frame,extent,{{0,0},extent},wxlvk::native::present::Completed());return;}
++    if (!any) {
++        // Missiles that disappear while lighting is off must not flash on re-enable.
++        missilesSeen.clear();
++        gameSpellLights.clear();
++        HD::Lumen::Client::Prepare(frame,extent,{{0,0},extent},wxlvk::native::present::Completed());
++        return;
++    }
+     const auto& dn=DayNight::g_dnInfo;
+     // Claude 2026-11-13 lot LV3: zone reelle = CGGameUI::m_areaID (STATIC 0x00BD080C, ecrite par NewZoneFeedback 0x005204C0),
+     // exactement ce que lit Lumenveil 0.1.1 (kZoneId) : ID de ZONE (1519 Stormwind, 12 Elwynn), pas de sous-zone. Avant : 0.
+--- a/Engine/Source/Gx/CGxDeviceVulkan/hd/lumen/LvSuite.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/hd/lumen/LvSuite.cpp
+@@ -1,3 +1,4 @@
++#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
+ #include "LvSuite.h"
+ #include "Engine/Source/Gx/GxSeam.h" // Claude LV28: the Cata water's waves (g_gxCataWater)
+ #include <algorithm>
+@@ -41,6 +42,18 @@
+ if(neutralFog_.layout==VK_IMAGE_LAYOUT_UNDEFINED)gpu_.Clear(neutralFog_,{0,0,0,0});
+  if(controls_.fog&&!noise_.Ready()){noise_.RecordUploads();if(!noise_.Ready()){status_="preparing noise; reference retained";return true;}}
+  Source::FrameInputs tileFrame=frame_;auto&source=lamps_.Record(tileFrame,controls_,config_,fog_,controls_.spells?&MergedSpells():nullptr);table_=source;
++ // Scale the frame copy once, after lamp and spell gains. Keep reach, shadows,
++ // class masks and the source data used for selecting lights unchanged.
++ const float strength = HD::Effects::pointLightStrength;
++ if (strength != 1.0f) {
++     for (int k = 0; k < table_.slots; ++k) {
++         for (int channel = 0; channel < 3; ++channel) {
++             table_.texels[Source::kLampSurfaceRow][k][channel] *= strength;
++             table_.texels[Source::kLampLightRow][k][channel] *= strength;
++             table_.texels[Source::kLampCoreRow][k][channel] *= strength;
++         }
++     }
++ }
+  for(int k=0;k<table_.slots;++k){uint32_t identity=lamps_.Identity(unsigned(k));uint32_t canonical=identity&~0x40000000u;uint32_t mask=native_.defaultAppliedClasses;for(unsigned p=0;p<native_.policyCount;++p)if(native_.policies[p].catalogueIdentity==canonical)mask|=native_.policies[p].alreadyAppliedClasses;if(native_.effectsAllClasses&&identity!=0xFFFFFFFFu&&(identity&0x30000000u))mask=0;table_.texels[Source::kLampCoreRow][k][3]=float(mask&0x3Eu);}
+  // Claude 2026-11-15 lot LV22 hdLvLampCubes, Claude LV34: EVERY fixed light lighting surfaces with a shadow (each catalogue lamp
+  // and each lit window; not the spells or the lantern; Claude LV35: and the far lamps on the water) has its own shadow cube; the
+--- a/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/native/render/WorldPass.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/native/render/WorldPass.cpp
+@@ -51,6 +51,8 @@
+     void __fastcall WorldScene(void* worldFrame, void* edx)
+     {
+         HD::CataViewDistance::RefreshEffects();
++        const float previousStrength = HD::Effects::pointLightStrength;
++        HD::Effects::pointLightStrength = HD::Effects::ReadPointLightStrength();
+         auto lampCamera=DayNight::g_dnInfo.m_cameraPos;
+         HD::Lamp::Native::BeginFrame(wxlvk::native::present::Serial(),reinterpret_cast<uintptr_t>(World::s_m2Scene),lampCamera.x,lampCamera.y,lampCamera.z);
+         HD::Lamp::Owner::Prepare();
+@@ -81,6 +83,7 @@
+ #endif
+         HD::VulkanOutline::SetResolvedJitter(resolvedJitter);
+         wxlvk::stages::chain::Run(wxlvk::stages::Point::AfterWorldUpscale);
++        HD::Effects::pointLightStrength = previousStrength;
+     }
+ }
+ 
+--- a/Engine/Source/Model2/M2Light.cpp
++++ b/Engine/Source/Model2/M2Light.cpp
+@@ -2,6 +2,7 @@
+ #include <cmath>
+ #include <cstdint>
+ #include <cstring>
++#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
+ #include "Engine/Source/Model2/M2Light.h"
+ #include "Engine/Source/Model2/HdExtraLamps.h" // Claude LV15: hdLampStable
+ #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
+@@ -60,7 +61,7 @@
+ 
+     CM2Light* light = this->m_lights[index];
+     pos = light->m_pos;
+-    color = light->m_dirColor;
++    color = light->m_dirColor * HD::Effects::pointLightStrength;
+     attenuation.x = light->m_constantAttenuation;
+     attenuation.y = light->m_linearAttenuation;
+     attenuation.z = light->m_quadraticAttenuation;
+@@ -349,7 +350,7 @@
+             light.m_dir = point->m_viewPos;
+         }
+ 
+-        light.m_dirColor = point->m_dirColor;
++        light.m_dirColor = point->m_dirColor * HD::Effects::pointLightStrength;
+         light.m_constantAttenuation = point->m_constantAttenuation;
+         light.m_linearAttenuation = point->m_linearAttenuation;
+         light.m_quadraticAttenuation = point->m_quadraticAttenuation;
+--- a/Engine/Source/ShaderEffect/ShaderEffect.cpp
++++ b/Engine/Source/ShaderEffect/ShaderEffect.cpp
+@@ -3,6 +3,7 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstring>
++#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
+ #include "Engine/Source/ShaderEffect/ShaderEffect.h"
+ #ifdef WOWDECOMP_VULKAN
+ namespace HD::VulkanModelLights { void InspectAndFilter(LocalLights&, uint32_t); } // HD: hdModelLightTest (GxVulkan)
+@@ -88,9 +89,10 @@
+             CM2Light* light = lights[i];
+ 
+             if (light->m_type == M2LIGHT_POINT) {
+-                localLights->m_color[i].x = light->m_dirColor.x;
+-                localLights->m_color[i].y = light->m_dirColor.y;
+-                localLights->m_color[i].z = light->m_dirColor.z;
++                const float strength = HD::Effects::pointLightStrength;
++                localLights->m_color[i].x = light->m_dirColor.x * strength;
++                localLights->m_color[i].y = light->m_dirColor.y * strength;
++                localLights->m_color[i].z = light->m_dirColor.z * strength;
+                 localLights->m_color[i].w = 1.0f;
+ 
+                 C3Vector position;
+--- a/WoW/Source/CenturionVideoOptions.h
++++ b/WoW/Source/CenturionVideoOptions.h
+@@ -103,7 +103,7 @@
+     sliders[#sliders + 1] = slider
+     slider.key, slider.toggle = key, spec.toggle
+     slider.tooltipText = tip
+-    slider:SetPoint("TOPLEFT", 18 + column * 200, -88 - row * 43)
++    slider:SetPoint("TOPLEFT", 18 + column * 200, -88 - row * 38)
+     slider:SetWidth(177)
+     -- Quality zero is a real level. Strength sliders use zero for Off.
+     local minimum = spec.toggle and spec.levels and -1 or 0
+@@ -178,13 +178,16 @@
+ AddSlider(0, 4, "Lighting quality", "hdLvQuality",
+     {values = {3, 2, 1}, levels = {"Low", "Medium", "High"}},
+     "Sets the quality of dynamic lights. Requires Good or higher Effects.")
+-AddSlider(0, 5, "Dynamic lamps", "hdLvLampCount",
++AddSlider(0, 5, "Point lights", "hdPointLightStrength",
++    {toggle = "hdPointLights", percent = true, max = 200, step = 5},
++    "Controls how brightly torches, fires, lamps and spells light nearby surfaces and characters. Off keeps your lamp and spell settings.")
++AddSlider(0, 6, "Dynamic lamps", "hdLvLampCount",
+     {toggle = "hdLvLamps", max = 256, step = 8},
+     "Limits the number of dynamic lamps. Good allows 32 and High allows 64.")
+-AddSlider(0, 6, "Spell lighting", "hdLvSpellGain",
++AddSlider(0, 7, "Spell lighting", "hdLvSpellGain",
+     {toggle = "hdLvSpells", percent = true, max = 400, step = 10},
+     "Controls the brightness of light cast by spells. Requires Good or higher Effects.")
+-AddSlider(0, 7, "Forever fog", "hdFogDensity",
++AddSlider(0, 8, "Forever fog", "hdFogDensity",
+     {percent = true, max = 500, step = 10},
+     "100% follows the zone, time of day and weather. Set to 0% to keep only distance fog. Low Effects disables volumetric fog.")
+ 
+--- a/WoW/Source/WorldClient/HD/HdEffectsQuality.h
++++ b/WoW/Source/WorldClient/HD/HdEffectsQuality.h
+@@ -9,6 +9,9 @@
+ enum Level : uint32_t { Low, Fair, Good, High, Ultra, Custom };
+ // Published at the world boundary before any render stages take their snapshot.
+ inline Level current = Custom;
++// Only the world pass overrides this. Portraits and character previews use their own lights.
++inline float pointLightStrength = 1.0f;
++float ReadPointLightStrength();
+ 
+ inline Level Detect(float farClip, float environment, float density, float radius) {
+     // The stock 3.3.5 GraphicsQualityLevels table has no archived master
+@@ -31,6 +34,7 @@
+     return names[current];
+ }
+ inline bool UseLumen() { return current>=Good; }
++inline bool UseLumenLights() { return UseLumen() && pointLightStrength > 0.0f; }
+ inline uint32_t ObjectLevel(uint32_t saved) {
+     return !UseLumen() ? 0u : current==Good ? std::min(saved,1u) : saved;
+ }
+@@ -40,7 +44,7 @@
+ template<class Controls> inline void LimitLighting(Controls& c) {
+     // The Forever pass owns volumetric fog even with older Lumenveil presets.
+     c.fog = false;
+-    if (!UseLumen()) {
++    if (!UseLumenLights()) {
+         c.lamps=c.halos=c.spells=false;
+     } else if (current==Good || current==High) {
+         // Lumenveil quality is inverted. 3 is the fastest setting.
+--- a/WoW/Source/WorldClient/HD/HdLights.cpp
++++ b/WoW/Source/WorldClient/HD/HdLights.cpp
+@@ -1,4 +1,5 @@
+ #include "Engine/Source/Gx/CGxDeviceVulkan/hd/lamp/HdLampHooks.h"
++#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
+ #include "WoW/Source/WorldClient/HD/HdLights.h"
+ #include "Engine/Source/Model2/HdExtraLamps.h"
+ #include <cmath>
+@@ -353,6 +354,11 @@
+         }
+     }
+ 
++    // Keep the animated/off-screen cache in source colours. Both terrain paths
++    // use these constants, with the vertex lights suppressed even when Off.
++    const float strength = HD::Effects::pointLightStrength;
++    if (strength == 0.0f) return 0;
++
+     int32_t picked[kLightsMax];
+     float score[kLightsMax];
+     int32_t count = 0;
+@@ -464,8 +470,10 @@
+ #endif
+         float* c = out + 16 * k;
+         c[0] = l.pos.x - camera.x;  c[1] = l.pos.y - camera.y;  c[2] = l.pos.z - camera.z;  c[3] = 1.0f;
+-        c[4] = l.color.x;           c[5] = l.color.y;           c[6] = l.color.z;           c[7] = 0.0f;
+-        c[8] = l.color.x;           c[9] = l.color.y;           c[10] = l.color.z;          c[11] = 0.0f;
++        c[4] = c[8]  = l.color.x * strength;
++        c[5] = c[9]  = l.color.y * strength;
++        c[6] = c[10] = l.color.z * strength;
++        c[7] = c[11] = 0.0f;
+         c[12] = 0.0f;               c[13] = 1.0f;               c[14] = l.radius;           c[15] = 1.0f / l.fade;
+     }
+     if (count > s_mostPerDraw) s_mostPerDraw = count;
+--- a/WoW/Source/WorldClient/WorldParam_CVar.cpp
++++ b/WoW/Source/WorldClient/WorldParam_CVar.cpp
+@@ -3,7 +3,9 @@
+ #include "WoW/Source/WorldClient/HD/HdCataWmoStreaming.h"
+ #include "WoW/Source/WorldClient/HD/HdCataRenderPerf.h"
+ #include "WoW/Source/WorldClient/HD/HdCataViewDistance.h" // HD: Cata view policy
++#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
+ #include "WorldParam.h"
++#include <cmath>
+ #include <cstdio>
+ #include <new>
+ #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
+@@ -21,6 +23,15 @@
+ #include "Engine/Source/Storm/H/storm.h"
+ #include "WoW/Source/ConsoleDevice/ConsoleDevice.h"
+ 
++static CVar* s_pointLights;
++static CVar* s_pointLightStrength;
++
++float HD::Effects::ReadPointLightStrength() {
++    if (s_pointLights && !s_pointLights->m_intValue) return 0.0f;
++    const float strength = s_pointLightStrength ? s_pointLightStrength->m_floatValue : 1.0f;
++    return std::isfinite(strength) ? std::clamp(strength, 0.0f, 2.0f) : 1.0f;
++}
++
+ // STATIC: 0x00D1C414
+ static uint32_t s_mapObjLightLOD;
+ 
+@@ -635,6 +646,9 @@
+ // VERIFY: 9acf82a1 auto
+ // OFFSET: 0x0078E400
+ void CWorldParam::Initialize() {
++    // Register before login Video Options, even when the world has never been drawn.
++    s_pointLights = CVar::Register("hdPointLights", "Enable world point lights", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
++    s_pointLightStrength = CVar::Register("hdPointLightStrength", "World point light brightness (0-2)", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+     CWorldParam::cvar_farClipOverride = CVar::Register("farClipOverride", "Override old world graphic settings", 1, "0", CWorldParam::FarClipOverrideCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+     CWorldParam::cvar_lod = CVar::Register("lod", "Video option: Toggle Lod", 1, "0", CWorldParam::LodCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+     CWorldParam::cvar_mapShadows = CVar::Register("mapShadows", "Video option: Toggle map shadows", 1, "1", CWorldParam::MapShadowsCallback, CATEGORY_GRAPHICS, false, nullptr, false);
