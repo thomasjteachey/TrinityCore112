@@ -1,0 +1,25 @@
+diff --git a/WoW/Source/WorldClient/HD/HdGpuFixed.cpp b/WoW/Source/WorldClient/HD/HdGpuFixed.cpp
+--- a/WoW/Source/WorldClient/HD/HdGpuFixed.cpp
++++ b/WoW/Source/WorldClient/HD/HdGpuFixed.cpp
+@@ -872,6 +872,10 @@
+         }
+         s_inQuery = false;
+         s_active = s_proof = s_listProof = false;
++        // A skipped query must not expose models from the previous world to RenderBands.
++        s_meshesOk = false;
++        s_frameOk = false;
++        s_bandOn[0] = s_bandOn[1] = s_bandOn[2] = false;
+         if (!mode)
+         {
+             // Off: everything given back (the doodads' marks and stamps, the meshes, the tables), as before voie B.
+@@ -901,10 +905,7 @@
+         s_bits.assign(s_animBase + s_animFrameWords, 0);
+         for (auto& e : s_expected) e.clear();
+         for (int b = 0; b < 3; ++b) { s_cpuChosen[b].clear(); s_cpuModels[b].clear(); }
+-        s_meshesOk = false;
+         s_gpuModels.clear();
+-        s_frameOk = false;
+-        s_bandOn[0] = s_bandOn[1] = s_bandOn[2] = false;
+         s_forgotSinceEnd = false;
+         // the doodads Forget took out since the tables were built: disabled until the rebuild
+         for (uint32_t i = 0; i < s_tableObjects && i < s_reg.size(); ++i)
