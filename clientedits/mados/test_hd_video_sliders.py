@@ -67,7 +67,7 @@ def exercise(script, login):
         saved = {
             hdCataViewDistance=0, hdCataViewQuality=4, hdCataViewFar=1234, hdObjDist=0, hdLitObjDist=1,
             hdLvQuality=3, hdLvLamps=1, hdLvLampCount=32, hdLvSpells=0, hdLvSpellGain=1,
-            hdLvFog=0, hdLvDensity=1, hdAO=0, hdAOQuality=2, hdAOStrength=.85,
+            hdFogDensity=1, hdLvFog=0, hdLvDensity=3, hdAO=0, hdAOQuality=2, hdAOStrength=.85,
             hdSunShadows=1, hdSunQuality=1, hdSunStrength=1, hdSunContact=1, hdSunContactStrength=1,
             hdBloom=0, hdBloomStrength=1.4, hdRays=1, hdRaysStrength=1, hdGradeStrength=1
         }
@@ -106,6 +106,13 @@ def exercise(script, login):
         assert(not VideoOptionsFrameApply.enabled and not next(writes))
         assert(far.label.text == "1234 yd" and ao.label.text == "Off")
         assert(controls.hdLvQuality.label.text == "Low" and controls.hdAOStrength.label.text == "85%")
+        local fog = controls.hdFogDensity
+        assert(fog.label.text == "100%" and not controls.hdLvDensity)
+        fog:SetValue(150)
+        assert(fog.label.text == "150%" and not next(writes))
+        panel:cancel()
+        panel:refresh()
+        assert(fog.label.text == "100%")
         button:OnClick()
         assert(ao.label.text == "High" and bloom.label.text == "140%")
         ao:SetValue(0)
@@ -137,14 +144,19 @@ def exercise(script, login):
         apply()
         assert(saved.hdCataViewFar == 1583 and saved.hdAOQuality == 3 and saved.hdLvLampCount == 256)
         assert(saved.hdRaysStrength == 5 and saved.hdLvSpellGain == 4 and saved.hdGradeStrength == 2)
+        assert(saved.hdFogDensity == 5 and saved.hdLvDensity == 3 and saved.hdLvFog == 0)
         for _, s in ipairs(sliders) do s:SetValue(s.lo) end
         apply()
         assert(saved.hdCataViewFar == 0 and saved.hdAO == 0 and saved.hdAOQuality == 3)
         assert(saved.hdLvQuality == 3 and saved.hdLvLamps == 0 and saved.hdLvFog == 0)
 
-        saved.hdLvFog, saved.hdRaysStrength = nil, nil
+        assert(saved.hdFogDensity == 0 and saved.hdLvDensity == 3)
+        panel:default()
+        writes = {}
+        assert(saved.hdFogDensity == 1)
+        saved.hdFogDensity, saved.hdRaysStrength = nil, nil
         panel:refresh()
-        assert(not controls.hdLvDensity.enabled and not controls.hdRaysStrength.enabled)
+        assert(not fog.enabled and not controls.hdRaysStrength.enabled)
         button:OnClick()
         far:SetValue(1)
         panel:default()

@@ -26,10 +26,10 @@ struct CVar {
     int m_intValue=1;
     float m_floatValue=0;
     static CVar* LookupRegistered(const char*) { static CVar lumen; return &lumen; }
-} saved, distanceOption, environment, density, radius;
+} saved, distanceOption, environment, grassDensity, radius;
 struct CWorldParam {
     inline static auto cvar_farClip=&distanceOption, cvar_environmentDetail=&environment,
-                       cvar_groundEffectDensity=&density, cvar_groundEffectDist=&radius;
+                       cvar_groundEffectDensity=&grassDensity, cvar_groundEffectDist=&radius;
 };
 namespace HD::CataViewDistance {
     bool initialized=true;
@@ -45,7 +45,8 @@ namespace HD::CataViewDistance {
     }
 """ + extract(view, "float EnvironmentScale(", "float HorizonScale(") + """
 }
-CVar *enabled=&saved, *rays=&saved, *bloom=&saved;
+CVar fogDensity, fogDebug;
+CVar *density=&fogDensity, *debug=&fogDebug, *rays=&saved, *bloom=&saved;
 """ + extract(renderer/"HdVulkanFog.cpp", "bool On() {", "bool BuildLive()") + """
 """ + extract(renderer/"HdVulkanBloom.cpp", "bool BloomEnabled()", "void Resize(){") + """
 struct Lights {
@@ -70,7 +71,7 @@ int main() {
     for (const auto& row: tests) {
         distanceOption.m_floatValue=row.far;
         environment.m_floatValue=row.env;
-        density.m_floatValue=row.density;
+        grassDensity.m_floatValue=row.density;
         radius.m_floatValue=row.range;
         const int prior=applications;
         const bool changed=current!=row.level;
@@ -82,16 +83,22 @@ int main() {
         assert(EnvironmentScale(1.5f)==(current==Custom?1.5f:row.env));
         Lights c;
         LimitLighting(c);
-        assert(c.lamps==bool(row.lamps) && c.spells==c.lamps && c.halos==c.lamps && c.fog==c.lamps);
+        assert(c.lamps==bool(row.lamps) && c.spells==c.lamps && c.halos==c.lamps && !c.fog);
         if (c.lamps) assert(c.lampCount==row.lamps && c.quality==row.quality);
         assert(c.lampCubes==(current==Good?0:1));
         assert(ObjectLevel(2)==(current<=Fair?0u:current==Good?1u:2u));
         assert(AOQuality(3)==(current<=Fair?0u:current==Good?1u:current==High?2u:3u));
         assert(BloomEnabled()==(current!=Low) && RaysEnabled()==(current>=Good));
+        fogDensity.m_floatValue=1;
+        fogDebug.m_intValue=0;
         assert(On()==(current!=Low));
         saved.m_intValue=0;
         assert(!BloomEnabled() && !RaysEnabled());
-        assert(On()==(current==Fair));
+        assert(On()==(current!=Low));
+        fogDensity.m_floatValue=0;
+        assert(!On());
+        fogDebug.m_intValue=3;
+        assert(On()==(current!=Low));
         saved.m_intValue=1;
         assert(customFar==1500 && preset==4);
     }
