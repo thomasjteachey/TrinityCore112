@@ -1,5 +1,14 @@
 Mados 1.2.37, apply to the released 1.2.36 native tree after vsync-default.patch.
 
+--- a/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/Context.hpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/Context.hpp
+@@ -72,5 +72,5 @@
+     /**
+      * The vsync of the engine's CGxFormat (slot 13). Read by every swapchain built afterwards: on,
+-     * FIFO; off, IMMEDIATE when the surface offers it, else MAILBOX, else FIFO.
++     * MAILBOX when supported, else FIFO. Off, prefer IMMEDIATE, then MAILBOX, then FIFO.
+      *
+      * @param bool on : the format's vsync field is non-zero
 --- a/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/context/Swapchain.cpp
 +++ b/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/context/Swapchain.cpp
 @@ -73,4 +73,38 @@
