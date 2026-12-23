@@ -2202,9 +2202,19 @@ class spell_mage_snowball_carry : public AuraScript
 {
     PrepareAuraScript(spell_mage_snowball_carry);
 
+    // SetVisible hides the unit from everyone else, but a player's own client always draws
+    // them. So a snowballed player also wears the invisible model (InvisibleStalker, as
+    // triggers and the BG replay spectator use) and sees only the ball rolling on.
+    static constexpr uint32 HIDDEN_DISPLAY = 11686;
+
     void Hide(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         Unit* target = GetTarget();
+        if (target->GetTypeId() == TYPEID_PLAYER && target->GetDisplayId() != HIDDEN_DISPLAY)
+        {
+            _morphed = true;
+            target->SetDisplayId(HIDDEN_DISPLAY);
+        }
         if (!target->IsVisible())   // already hidden (a GM with visibility off): leave it alone
             return;
         _hid = true;
@@ -2213,8 +2223,12 @@ class spell_mage_snowball_carry : public AuraScript
 
     void Show(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
+        Unit* target = GetTarget();
+        // RestoreDisplayId picks whatever is right now: a transform aura, a form, or the native model
+        if (_morphed && target->GetDisplayId() == HIDDEN_DISPLAY)
+            target->RestoreDisplayId();
         if (_hid)
-            GetTarget()->SetVisible(true);
+            target->SetVisible(true);
     }
 
     void Register() override
@@ -2224,6 +2238,7 @@ class spell_mage_snowball_carry : public AuraScript
     }
 
     bool _hid = false;
+    bool _morphed = false;
 };
 
 void AddSC_mage_spell_scripts()

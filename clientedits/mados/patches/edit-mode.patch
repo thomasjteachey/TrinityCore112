@@ -1,0 +1,427 @@
+--- a/WoW/Source/Ui/Centurion/ComboPoints.lua
++++ b/WoW/Source/Ui/Centurion/ComboPoints.lua
+@@ -9,11 +9,22 @@
+ local owned = false
+ local lastPoints = 0
+ 
+-local row = CreateFrame("Frame", "CenturionPlayerComboFrame", PlayerFrame)
+-row:SetScale(SCALE)
++-- One Edit Mode anchor for the two displays. Keep it measurable even with
++-- no target or zero points. The stock ComboFrame is 256 wide but its five
++-- pips form a small arc around ComboPoint3, near its right edge.
++local anchor = CreateFrame("Frame", "CenturionComboPointsAnchor", UIParent)
++local targetPoint, targetFrame, targetRelative, targetX, targetY = ComboFrame:GetPoint(1)
++-- ComboPoint3's centre relative to ComboFrame's TOPRIGHT in ComboFrame.xml.
++local MID_X, MID_Y = 6, -24
++ComboFrame:SetParent(anchor)
++ComboFrame:SetFrameStrata("MEDIUM")
++ComboFrame:ClearAllPoints()
++ComboFrame:SetPoint(targetPoint, anchor, "CENTER", -MID_X, -MID_Y)
++
++local row = CreateFrame("Frame", "CenturionPlayerComboFrame", anchor)
+ row:SetWidth(PIP_STEP * MAX_COMBO_POINTS - 3)
+ row:SetHeight(16)
+-row:SetPoint("TOP", PlayerFrame, "TOPLEFT", ROW_X / SCALE, ROW_Y / SCALE)
++row:SetPoint("CENTER")
+ row:Hide()
+ 
+ for i = 1, MAX_COMBO_POINTS do
+@@ -71,6 +82,27 @@
+ 	end
+ 	return owned
+ end
++
++function anchor:UpdatePosition()
++	self.playerSide = Active()
++	-- Preserve the player frame's scale without inheriting its visibility.
++	local scale = self.playerSide and PlayerFrame:GetScale() or 1
++	row:SetScale(SCALE * scale)
++	self:SetSize(row:GetWidth() * row:GetScale(), row:GetHeight() * row:GetScale())
++	if self.placed then return end
++	self:ClearAllPoints()
++	if self.playerSide then
++		self:SetPoint("TOP", PlayerFrame, "TOPLEFT", ROW_X * scale, ROW_Y * scale)
++	else
++		self:SetPoint("CENTER", targetFrame, targetRelative, targetX + MID_X, targetY + MID_Y)
++	end
++end
++function anchor:Home()
++	self.placed = false
++	self:UpdatePosition()
++end
++anchor:Home()
++hooksecurefunc(PlayerFrame, "SetScale", function() anchor:UpdatePosition() end)
+ 
+ local function CurrentPoints()
+ 	local points = GetComboPoints("player", "target")
+@@ -130,6 +162,12 @@
+ -- The stock target-frame pips stand down while the row is in charge.
+ local StockComboFrameUpdate = ComboFrame_Update
+ function ComboFrame_Update()
++	if anchor.playerSide ~= Active() then
++		anchor:UpdatePosition()
++		if CenturionEditModeOverlays and CenturionEditModeOverlays:IsShown() then
++			EditMode_RefreshOverlays()
++		end
++	end
+ 	if Active() then
+ 		ComboPoint1Highlight:SetAlpha(0)
+ 		ComboPoint1Shine:SetAlpha(0)
+--- a/WoW/Source/Ui/Centurion/Gameplay/Realm/Modules/CenturionEditMode.lua
++++ b/WoW/Source/Ui/Centurion/Gameplay/Realm/Modules/CenturionEditMode.lua
+@@ -2,7 +2,7 @@
+ --
+ -- Escape menu > Edit Mode (or /editmode; /em is the emote command). A grid appears, every HUD frame gets
+ -- a blue box with its name: drag a box to move the frame (it snaps to the grid
+--- and to the other frames), click it to open its settings (size, and for the
++-- and to the other frames), click it to open its settings (visibility, size, and for the
+ -- action bars orientation, rows, icons, padding and when the bar shows).
+ -- Layouts are saved account-wide in CENTURION_EDIT_MODE (RegisterForSave);
+ -- each character remembers which layout it uses. "Classic" is the stock
+@@ -144,6 +144,8 @@
+ --   frame               the frame that is positioned (and scaled)
+ --   regionTL, regionBR  frames whose corners bound the box (default frame)
+ --   scaleFrames         frames that get the size setting (default frame)
++--   visibilityFrames    actual HUD frames for a grouped box (default scaleFrames)
++--   required            always enabled, even when loading an old layout
+ --   protected           cannot be touched in combat
+ --   managed             taken out of UIParent's frame position manager when moved
+ --   reassert            re-place it whenever stock code calls SetPoint on it
+@@ -181,6 +183,68 @@
+ 	return not sys.Available or sys:Available();
+ end
+ 
++local function CanHide(sys)
++	-- Extra action bars have their own Interface Options switches.
++	return not sys.required and not sys.toggle;
++end
++
++-- SetParent inherits the new parent's strata recursively in this client.
++-- Remember exceptions (e.g. text above the XP bar) in parent-first order.
++local function SaveLayers(frame, layers, parentStrata)
++	local strata = frame:GetFrameStrata();
++	if ( strata ~= parentStrata ) then
++		tinsert(layers, { frame = frame, strata = strata, level = frame:GetFrameLevel() });
++	end
++	for _, child in ipairs({ frame:GetChildren() }) do
++		SaveLayers(child, layers, strata);
++	end
++end
++
++-- Keep visibility separate from positioning. Hiding an untouched frame must
++-- not take over its anchors. A hidden parent lets the owning code continue
++-- to Show/Hide the frame normally without leaving invisible mouse targets.
++local function ApplyVisibility(sys)
++	if ( not CanHide(sys) ) then return; end
++	local hide = working.hidden and working.hidden[sys.key] and IsAvailable(sys);
++	if ( not hide and not sys.parked ) then return; end
++	if ( InCombatLockdown() ) then
++		pendingApply = true;
++		return;
++	end
++	if ( not hide ) then
++		for frame, state in pairs(sys.parked) do
++			if ( frame:GetParent() == state.holder ) then
++				frame:SetParent(state.parent);
++				for _, layer in ipairs(state.layers) do
++					layer.frame:SetFrameStrata(layer.strata);
++					layer.frame:SetFrameLevel(layer.level);
++				end
++			end
++		end
++		sys.parked = nil;
++		return;
++	end
++	sys.parked = sys.parked or {};
++	sys.hiddenParents = sys.hiddenParents or {};
++	local frames = sys.visibilityFrames or sys.scaleFrames;
++	if ( type(frames) == "function" ) then frames = frames(sys); end
++	for _, frame in pairs(frames) do
++		if ( not sys.parked[frame] or frame:GetParent() ~= sys.parked[frame].holder ) then
++			local parent = frame:GetParent() or UIParent;
++			local holder = sys.hiddenParents[parent];
++			if ( not holder ) then
++				holder = CreateFrame("Frame", nil, parent);
++				holder:Hide();
++				sys.hiddenParents[parent] = holder;
++			end
++			local state = { parent = frame:GetParent(), holder = holder, layers = {} };
++			SaveLayers(frame, state.layers);
++			sys.parked[frame] = state;
++			frame:SetParent(holder);
++		end
++	end
++end
++
+ local function ApplyScale(sys, data)
+ 	local scale = data and data.scale or 1;
+ 	for _, frame in ipairs(sys.scaleFrames) do
+@@ -261,6 +325,7 @@
+ 	else
+ 		RestoreSystem(sys);
+ 	end
++	ApplyVisibility(sys);
+ end
+ 
+ -- restore first, then place: two systems can share a frame (the art bar is
+@@ -277,6 +342,7 @@
+ 		if ( data ) then
+ 			PlaceSystem(sys, data);
+ 		end
++		ApplyVisibility(sys);
+ 	end
+ 	if ( not InCombatLockdown() ) then
+ 		UIParent_ManageFramePositions();
+@@ -431,27 +497,32 @@
+ local VISIBILITY_DRIVERS = {
+ 	combat = "[combat] show; hide",
+ 	nocombat = "[combat] hide; show",
+-	hidden = "hide",
++	hidden = "hide", -- legacy layouts only; new on/off changes use Interface Options
+ };
+ 
+-local function UpdateBarVisibility(sys)
++local function BarEnabled(index)
++	return tonumber(_G["SHOW_MULTI_ACTIONBAR_"..index]) == 1;
++end
++
++local function UpdateBarVisibility(sys, fromStock)
+ 	if ( not sys.bar or InCombatLockdown() ) then
+ 		return;
+ 	end
+ 	local mode = Setting(sys, "visibility", "always");
+ 	local driver = VISIBILITY_DRIVERS[mode];
+-	if ( sys.driver ) then
++	local wasDriven = sys.driver;
++	if ( wasDriven ) then
+ 		UnregisterStateDriver(sys.bar, "visibility");
+ 		sys.driver = nil;
+ 	end
+-	-- only drive a bar the player has turned on in the interface options
+-	if ( driver and sys.toggle and _G["SHOW_MULTI_ACTIONBAR_"..sys.toggle] ) then
++	-- The second right bar depends on the first. Never override a stock
++	-- hide (including vehicles) with a stale combat visibility driver.
++	if ( driver and BarEnabled(sys.toggle) and (sys.toggle ~= 4 or BarEnabled(3))
++			and MainMenuBar.state == "player" ) then
+ 		RegisterStateDriver(sys.bar, "visibility", driver);
+ 		sys.driver = driver;
+-	elseif ( sys.toggle ) then
+-		if ( _G["SHOW_MULTI_ACTIONBAR_"..sys.toggle] ) then
+-			sys.bar:Show();
+-		end
++	elseif ( wasDriven and not fromStock ) then
++		MultiActionBar_Update();
+ 	end
+ end
+ 
+@@ -626,20 +697,26 @@
+ local function Icons(max) return { type = "slider", key = "icons", label = "Icons", min = 1, max = max, step = 1, default = max, format = "%d" }; end
+ local function Padding(default) return { type = "slider", key = "padding", label = "Icon padding", min = 0, max = 16, step = 1, default = default, format = "%d" }; end
+ local VISIBILITY = { type = "choice", key = "visibility", label = "Bar visible", default = "always",
+-	choices = { { "always", "Always" }, { "combat", "In combat" }, { "nocombat", "Out of combat" }, { "hidden", "Hidden" } } };
++	choices = { { "always", "Always" }, { "combat", "In combat" }, { "nocombat", "Out of combat" } } };
+ 
+ local function ModernOnly(sys) return ModernStyle(); end
+ 
+ local STYLE = { type = "choice", key = "style", store = "MainBar", label = "Style", default = "classic",
+ 	choices = { { "classic", "Classic (with art)" }, { "modern", "Modern (no art)" } } };
+ 
++local BAR_CONTROLS = { "BottomLeft", "BottomRight", "Right", "RightTwo" };
+ local function BarToggle(index)
+ 	return { type = "check", label = "Show this bar",
+-		Get = function() return _G["SHOW_MULTI_ACTIONBAR_"..index] and true or false; end,
++		Get = function() return BarEnabled(index); end,
++		Enabled = function() return index ~= 4 or BarEnabled(3); end,
+ 		Set = function(sys, on)
+-			_G["SHOW_MULTI_ACTIONBAR_"..index] = on and "1" or nil;
++			-- GetValue on these stock controls caches the last accepted value.
++			-- Commit through SetValue so reopening Options agrees with Edit Mode.
++			local control = _G["InterfaceOptionsActionBarsPanel"..BAR_CONTROLS[index]];
++			control:SetValue(on and "1" or "0");
++			control.newValue = nil;
++			BlizzardOptionsPanel_CheckButton_Refresh(control);
+ 			InterfaceOptions_UpdateMultiActionBars();
+-			UpdateBarVisibility(sys);
+ 		end,
+ 	};
+ end
+@@ -656,13 +733,14 @@
+ 	-- a box of their own.
+ 	RegisterSystem({
+ 		key = "ClassicBar", name = "Action Bar 1",
+-		frame = MainMenuBar, protected = true,
++		frame = MainMenuBar, protected = true, required = true,
+ 		regionTL = MainMenuBarArtFrame,
+ 		settings = { STYLE, SIZE },
+ 		Available = function() return not ModernStyle(); end,
+ 	});
+ 	local mainBar = NewBar({
+ 		key = "MainBar", name = "Action Bar 1",
++		required = true,
+ 		buttons = ButtonList("ActionButton", 12),
+ 		twins = ButtonList("BonusActionButton", 12),   -- the stance/stealth page, drawn on top
+ 		buttonSize = 36, padding = 6, orientation = "H",
+@@ -676,6 +754,7 @@
+ 		key = "XPBar", name = "Experience Bar",
+ 		frame = MainMenuBar, protected = true,
+ 		regionTL = MainMenuExpBar,
++		visibilityFrames = { MainMenuExpBar, MainMenuBarMaxLevelBar, ExhaustionTick, ReputationWatchBar },
+ 		settings = { SIZE },
+ 		Available = ModernOnly,
+ 	});
+@@ -700,6 +779,7 @@
+ 		settings = { SIZE, ORIENTATION, Rows(5) },
+ 		Available = ModernOnly,
+ 	});
++	micro.visibilityFrames = micro.buttons;
+ 	micro.Layout = function(sys, data)
+ 		if ( UnitHasVehicleUI("player") ) then
+ 			return;   -- the vehicle bar has them
+@@ -736,6 +816,7 @@
+ 		if ( not skinName ) then
+ 			RelayoutBar(systems.MicroMenu);
+ 		end
++		ApplyVisibility(micro);
+ 	end);
+ 
+ 	-- bags, left to right as on the stock bar: bag 3 .. bag 0, then the backpack
+@@ -750,6 +831,8 @@
+ 		settings = { SIZE, ORIENTATION, Padding(4) },
+ 		Available = ModernOnly,
+ 	});
++	bags.visibilityFrames = NamedButtons(BAG_BUTTONS);
++	bags.visibilityFrames[#BAG_BUTTONS + 1] = KeyRingButton;
+ 	bags.Layout = function(sys, data)
+ 		local holder = sys.frame;
+ 		local vertical = (data.orientation or "H") == "V";
+@@ -809,7 +892,7 @@
+ 		for _, info in ipairs(multiBars) do
+ 			local sys = systems[info[1]];
+ 			if ( sys.driver or Setting(sys, "visibility", "always") ~= "always" ) then
+-				UpdateBarVisibility(sys);
++				UpdateBarVisibility(sys, true);
+ 			end
+ 		end
+ 	end);
+@@ -817,12 +900,14 @@
+ 	RegisterSystem(NewBar({
+ 		key = "PetBar", name = "Pet Bar",
+ 		buttons = ButtonList("PetActionButton", 10),
++		visibilityFrames = { PetActionBarFrame },
+ 		buttonSize = 30, padding = 8, orientation = "H",
+ 		settings = { SIZE, ORIENTATION, Rows(10), Padding(8) },
+ 	}));
+ 	RegisterSystem(NewBar({
+ 		key = "StanceBar", name = "Stance Bar",
+ 		buttons = ButtonList("ShapeshiftButton", 10),
++		visibilityFrames = { ShapeshiftBarFrame },
+ 		buttonSize = 30, padding = 7, orientation = "H",
+ 		Count = function() return max(GetNumShapeshiftForms(), 1); end,
+ 		settings = { SIZE, ORIENTATION, Rows(10), Padding(7) },
+@@ -870,6 +955,13 @@
+ 	end;
+ 	local chat = RegisterSystem({ key = "Chat", name = "Chat Frame", frame = ChatFrame1,
+ 		managed = true, reassert = true,
++		visibilityFrames = function()
++			local frames = { ChatFrame1, GENERAL_CHAT_DOCK, FriendsMicroButton, ChatFrameMenuButton };
++			for _, frame in pairs(FCFDock_GetChatFrames(GENERAL_CHAT_DOCK)) do
++				tinsert(frames, frame);
++			end
++			return frames;
++		end,
+ 		settings = { SIZE,
+ 			{ type = "slider", key = "width", label = "Width", min = 296, max = 800, step = 2, format = "%d",
+ 				default = function() return floor(ChatFrame1:GetWidth() + 0.5); end },
+@@ -884,8 +976,11 @@
+ 	end;
+ 
+ 	-- Centurion's own HUD --------------------------------------------------
+-	if ( CenturionPlayerComboFrame ) then
+-		RegisterSystem({ key = "ComboPoints", name = "Combo Points", frame = CenturionPlayerComboFrame,
++	if ( CenturionComboPointsAnchor ) then
++		RegisterSystem({ key = "ComboPoints", name = "Combo Points", frame = CenturionComboPointsAnchor,
++			Home = function(sys) sys.frame:Home(); end,
++			Restore = function(sys) sys.frame:Home(); end,
++			OnApply = function(sys, data) sys.frame.placed = data.point ~= nil; end,
+ 			settings = { SIZE },
+ 			Available = function()
+ 				local _, class = UnitClass("player");
+@@ -965,6 +1060,17 @@
+ 		Manager.Refresh();
+ 	end
+ end
++
++local SHOW_ELEMENT = {
++	type = "check", label = "Show in this layout",
++	Get = function(sys) return not (working.hidden and working.hidden[sys.key]); end,
++	Set = function(sys, on)
++		working.hidden = working.hidden or {};
++		working.hidden[sys.key] = not on or nil;
++		ApplyVisibility(sys);
++		MarkDirty();
++	end,
++};
+ 
+ -- ====================================================================
+ -- the edit mode screen
+@@ -1195,6 +1301,10 @@
+ 	local overlay = CreateFrame("Button", nil, OverlayParent);
+ 	overlay.sys = sys;
+ 	overlay:SetFrameStrata("HIGH");
++	-- The combo box overlaps a unit frame at both default locations.
++	if ( sys.key == "ComboPoints" ) then
++		overlay:SetFrameLevel(OverlayParent:GetFrameLevel() + 2);
++	end
+ 	overlay:EnableMouse(true);
+ 	overlay.fill = overlay:CreateTexture(nil, "BACKGROUND");
+ 	overlay.fill:SetAllPoints(overlay);
+@@ -1232,8 +1342,16 @@
+ 		end
+ 		overlay:ClearAllPoints();
+ 		if ( editing and IsAvailable(sys) and sys.regionTL:GetLeft() ) then
+-			overlay:SetPoint("TOPLEFT", sys.regionTL, "TOPLEFT");
+-			overlay:SetPoint("BOTTOMRIGHT", sys.regionBR, "BOTTOMRIGHT");
++			if ( sys.key == "ComboPoints" ) then
++				overlay:SetPoint("CENTER", sys.frame, "CENTER");
++				overlay:SetWidth(max(104, sys.frame:GetWidth() * RelativeScale(sys.frame)));
++				-- The target arc reaches 34 units below the middle pip.
++				local height = sys.frame.playerSide and sys.frame:GetHeight() or 68;
++				overlay:SetHeight(max(26, height * RelativeScale(sys.frame)));
++			else
++				overlay:SetPoint("TOPLEFT", sys.regionTL, "TOPLEFT");
++				overlay:SetPoint("BOTTOMRIGHT", sys.regionBR, "BOTTOMRIGHT");
++			end
+ 			-- labels fit inside small boxes, with the name shrunk if needed
+ 			overlay.label:SetWidth(max(overlay:GetWidth() - 4, 40));
+ 			overlay:Show();
+@@ -1377,6 +1495,9 @@
+ 	end
+ 	dropDown.Load = function(self, sys)
+ 		local current = Setting(sys, def.key, def.default or def.choices[1][1]);
++		if ( def == VISIBILITY and current == "hidden" ) then
++			UIDropDownMenu_SetText(self, "Hidden (old layout)");
++		end
+ 		UIDropDownMenu_Initialize(self, function()
+ 			for _, choice in ipairs(def.choices) do
+ 				local info = UIDropDownMenu_CreateInfo();
+@@ -1453,6 +1574,12 @@
+ 		control.def = def;
+ 		tinsert(page.controls, control);
+ 	end
++	if ( CanHide(sys) ) then
++		local check = MakeCheck(page, SHOW_ELEMENT, y);
++		check.def = SHOW_ELEMENT;
++		tinsert(page.controls, check);
++		y = y - 30;
++	end
+ 	page.height = 30 - y + 48;
+ 	return page;
+ end
+@@ -1468,6 +1595,7 @@
+ 		return;
+ 	end
+ 	working[sys.key] = nil;
++	if ( working.hidden ) then working.hidden[sys.key] = nil; end
+ 	ApplyAll();
+ 	MarkDirty();
+ 	EditMode_RefreshOverlays();
