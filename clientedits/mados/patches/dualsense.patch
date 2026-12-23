@@ -223,12 +223,10 @@ Mados x64, apply to the native 1.2.37 source tree after mailbox.patch.
  
 --- a/WoW/Source/Ui/Centurion/GamePadOptions.lua
 +++ b/WoW/Source/Ui/Centurion/GamePadOptions.lua
-@@ -6,6 +6,19 @@
- 		return value;
- 	end
+@@ -8,6 +8,19 @@
  	return nil;
-+end
-+
+ end
+ 
 +-- Translate only display text. Saved bindings and HUD keys stay portable.
 +local sonyLabels = {
 +	A="Cross", B="Circle", X="Square", Y="Triangle", LB="L1", RB="R1", LT="L2", RT="R2",
@@ -240,17 +238,32 @@ Mados x64, apply to the native 1.2.37 source tree after mailbox.patch.
 +		return (string.gsub(text, "%w+", sonyLabels));
 +	end
 +	return text;
- end
- 
++end
++
  local panel = CreateFrame("Frame", "CenturionGamePadPanel", UIParent);
-@@ -23,7 +36,7 @@
- subtitle:SetHeight(24);
+ panel.name = "Gamepad";
+ panel.parent = "Centurion";
+@@ -20,10 +33,10 @@
+ local subtitle = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall");
+ subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8);
+ subtitle:SetPoint("RIGHT", panel, "RIGHT", -32, 0);
+-subtitle:SetHeight(24);
++subtitle:SetHeight(40);
  subtitle:SetJustifyH("LEFT");
  subtitle:SetJustifyV("TOP");
 -subtitle:SetText("Xbox controllers; PlayStation ones through Steam Input or DS4Windows. Changes apply at once.");
-+subtitle:SetText("Supports Xbox controllers and PS5 DualSense or DualSense Edge over USB or Bluetooth. Release the controls to start.");
++subtitle:SetText("Supports Xbox, DualSense and DualSense Edge over USB or Bluetooth. Release the controls to start.");
  
  local widgets = {};
+ 
+@@ -65,7 +78,7 @@
+ local face = MakeCheck("CenturionGamePadFace", "gamepadFaceMovement",
+ 	"Turn and run toward the stick", enable, 0, -2);
+ local follow = MakeCheck("CenturionGamePadFollow", "gamepadFollowCamera",
+-	"Otherwise: turn with the camera while moving", face, 16, -2);
++	"Turn with the camera while moving", face, 16, -2);
+ local invert = MakeCheck("CenturionGamePadInvert", "gamepadInvertY",
+ 	"Invert camera up and down", follow, -16, -2);
  
 @@ -127,6 +140,20 @@
  note:SetJustifyH("LEFT");
@@ -291,10 +304,21 @@ Mados x64, apply to the native 1.2.37 source tree after mailbox.patch.
  bsubtitle:SetJustifyH("LEFT");
  bsubtitle:SetJustifyV("TOP");
 -bsubtitle:SetText("Click a slot to choose what that button does. Each tab is a layer: the button alone, or with LT, RT or both held.");
-+bsubtitle:SetText("Click a slot to assign an action. Use the tabs for buttons alone or with one or both triggers held.");
++bsubtitle:SetText("Choose a trigger tab, then click a slot to assign an action.");
  
  local map = {};
  local mapString = nil;
+@@ -234,8 +259,8 @@
+ 	-- the action-bar buttons in short, so they fit the slot
+ 	local bar, index = string.match(command, "^(.-BUTTON)(%d+)$");
+ 	local SHORT = {
+-		ACTIONBUTTON = "Action bar ", MULTIACTIONBAR1BUTTON = "Bottom left bar ",
+-		MULTIACTIONBAR2BUTTON = "Bottom right bar ", MULTIACTIONBAR3BUTTON = "Right bar ",
++		ACTIONBUTTON = "Action ", MULTIACTIONBAR1BUTTON = "Bottom left ",
++		MULTIACTIONBAR2BUTTON = "Bottom right ", MULTIACTIONBAR3BUTTON = "Right bar ",
+ 		MULTIACTIONBAR4BUTTON = "Right bar 2, ",
+ 	};
+ 	if ( bar and SHORT[bar] ) then
 @@ -297,7 +322,7 @@
  	local info;
  	if ( level == 1 ) then
@@ -304,24 +328,49 @@ Mados x64, apply to the native 1.2.37 source tree after mailbox.patch.
  		info.isTitle = true;
  		info.notCheckable = true;
  		UIDropDownMenu_AddButton(info, 1);
-@@ -390,6 +415,7 @@
+@@ -382,29 +407,35 @@
+ 	local column, row = floor((index - 1) / 7), (index - 1) % 7;
+ 	local label = bpanel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall");
+ 	label:SetPoint("TOPLEFT", "CenturionGamePadButtonsPanelTab1", "BOTTOMLEFT", 2 + column * 192, -18 - row * 27);
+-	label:SetWidth(52);
++	label:SetWidth(72);
+ 	label:SetJustifyH("LEFT");
+ 	label:SetText(button[2]);
+ 	local slot = CreateFrame("Button", "CenturionGamePadSlot"..index, bpanel, "UIPanelButtonTemplate");
+-	slot:SetWidth(126);
++	slot:SetWidth(112);
  	slot:SetHeight(22);
- 	slot:SetPoint("LEFT", label, "LEFT", 54, 0);
+-	slot:SetPoint("LEFT", label, "LEFT", 54, 0);
++	slot:SetPoint("LEFT", label, "LEFT", 74, 0);
  	slot.button = button[1];
 +	slot.label = label;
  	local text = slot:GetFontString();
  	text:SetFontObject("GameFontHighlightSmall");
- 	text:SetWidth(116);
-@@ -404,7 +430,7 @@
- cursorHint:SetHeight(24);
+-	text:SetWidth(116);
++	text:SetWidth(102);
+ 	text:SetHeight(12);
+ 	slot:SetScript("OnClick", OpenMenu);
++	slot:SetScript("OnEnter", function(self)
++		GameTooltip:SetOwner(self, "ANCHOR_RIGHT");
++		GameTooltip:SetText(self.label:GetText().." - "..self:GetText());
++	end);
++	slot:SetScript("OnLeave", GameTooltip_Hide);
+ 	tinsert(slots, slot);
+ end
+ 
+ local cursorHint = bpanel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall");
+ cursorHint:SetPoint("TOPLEFT", "CenturionGamePadButtonsPanelTab1", "BOTTOMLEFT", 2, -18 - 7 * 27 - 4);
+ cursorHint:SetPoint("RIGHT", bpanel, "RIGHT", -24, 0);
+-cursorHint:SetHeight(24);
++cursorHint:SetHeight(56);
  cursorHint:SetJustifyH("LEFT");
  cursorHint:SetJustifyV("TOP");
 -cursorHint:SetText("In cursor mode (|cffffd200Back|r) the right stick moves the pointer, |cffffd200A|r clicks and |cffffd200B|r right-clicks.");
-+local cursorText = "In cursor mode (Back by default), move the pointer with the right stick. A clicks and B right-clicks.";
++local cursorText = "Back toggles cursor mode by default. Move with the right stick. A clicks and B right-clicks.";
  
  local reset = CreateFrame("Button", "CenturionGamePadResetButtons", bpanel, "UIPanelButtonTemplate");
  reset:SetWidth(150);
-@@ -422,9 +448,18 @@
+@@ -422,9 +453,18 @@
  bnote:SetPoint("RIGHT", bpanel, "RIGHT", -32, 0);
  bnote:SetJustifyH("LEFT");
  
@@ -341,7 +390,7 @@ Mados x64, apply to the native 1.2.37 source tree after mailbox.patch.
  		slot.key = LAYERS[layer][1]..slot.button;
  		slot:SetText(CommandName(map[slot.key]));
  		if ( present ) then
-@@ -450,7 +485,7 @@
+@@ -450,7 +490,7 @@
  		return;
  	end
  	elapsed = 0;
