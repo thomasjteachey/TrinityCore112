@@ -1,0 +1,142 @@
+Mados 1.2.37, apply to the released 1.2.36 native tree after vsync-default.patch.
+
+--- a/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/Context.hpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/Context.hpp
+@@ -72,5 +72,5 @@
+     /**
+      * The vsync of the engine's CGxFormat (slot 13). Read by every swapchain built afterwards: on,
+-     * FIFO; off, IMMEDIATE when the surface offers it, else MAILBOX, else FIFO.
++     * MAILBOX when supported, else FIFO. Off, prefer IMMEDIATE, then MAILBOX, then FIFO.
+      *
+      * @param bool on : the format's vsync field is non-zero
+--- a/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/context/Swapchain.cpp
++++ b/Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/context/Swapchain.cpp
+@@ -73,4 +73,38 @@
+     }
+ 
++    // Mailbox keeps only the newest completed image for the next refresh.
++    // FIFO is the guaranteed tear-free mode when Mailbox is unavailable.
++    static VkPresentModeKHR PickPresentMode(bool vsync, const std::vector<VkPresentModeKHR>& modes,
++                                            const char*& why)
++    {
++        bool immediate = false, mailbox = false;
++        for (VkPresentModeKHR mode : modes)
++        {
++            if (mode == VK_PRESENT_MODE_IMMEDIATE_KHR) immediate = true;
++            if (mode == VK_PRESENT_MODE_MAILBOX_KHR) mailbox = true;
++        }
++        if (!vsync && immediate)
++        {
++            why = "vsync is off and IMMEDIATE is supported";
++            return VK_PRESENT_MODE_IMMEDIATE_KHR;
++        }
++        if (mailbox)
++        {
++            why = vsync ? "vsync is on and Mailbox is supported"
++                        : "vsync is off and IMMEDIATE is unavailable";
++            return VK_PRESENT_MODE_MAILBOX_KHR;
++        }
++        why = vsync ? "vsync is on and Mailbox is unavailable"
++                    : "neither IMMEDIATE nor Mailbox is available";
++        return VK_PRESENT_MODE_FIFO_KHR;
++    }
++
++    static bool RetryWithFifo(VkPresentModeKHR mode, VkResult result)
++    {
++        // Keep device loss, surface loss and other fatal errors on their normal paths.
++        return mode == VK_PRESENT_MODE_MAILBOX_KHR &&
++               (result == VK_ERROR_INITIALIZATION_FAILED || result == VK_ERROR_OUT_OF_DEVICE_MEMORY);
++    }
++
+     /**
+      * Creates the swapchain on the existing surface.
+@@ -106,10 +140,16 @@
+ 
+         uint32_t modeCount = 0;
+-        g.iapi.GetPhysicalDeviceSurfacePresentModesKHR(g.physical, g.surface, &modeCount, nullptr);
+-        std::vector<VkPresentModeKHR> modes(modeCount);
+-        if (modeCount)
+-            g.iapi.GetPhysicalDeviceSurfacePresentModesKHR(g.physical, g.surface, &modeCount,
+-                                                           modes.data());
+-        modes.resize(modeCount);
++        std::vector<VkPresentModeKHR> modes;
++        r = g.iapi.GetPhysicalDeviceSurfacePresentModesKHR(g.physical, g.surface, &modeCount, nullptr);
++        if (r == VK_SUCCESS && modeCount)
++        {
++            modes.resize(modeCount);
++            r = g.iapi.GetPhysicalDeviceSurfacePresentModesKHR(g.physical, g.surface, &modeCount,
++                                                               modes.data());
++            modes.resize(r == VK_SUCCESS ? modeCount : 0);
++        }
++        if (r != VK_SUCCESS)
++            wxl::ScriptMgr::Log(WXL_LOG_WARN, "vulkan: present mode query failed (%s), using FIFO",
++                                ResultName(r));
+ 
+         // --- extent ---
+@@ -155,46 +195,6 @@
+         if (caps.maxImageCount != 0 && imageCount > caps.maxImageCount) imageCount = caps.maxImageCount;
+ 
+-        // --- present mode ---
+-        //
+-        // The engine's own vsync setting decides, as it decides D3D's presentation interval. On:
+-        // FIFO, which the spec guarantees for every presentable surface. Off: IMMEDIATE,
+-        // D3DPRESENT_INTERVAL_IMMEDIATE's equivalent (tearing allowed); MAILBOX when the surface
+-        // lacks it (no tearing, no cap, newest frame wins); FIFO when it offers neither.
+-        VkPresentModeKHR presentMode = VK_PRESENT_MODE_FIFO_KHR;
+-        const char* modeWhy = "the engine's format has vsync on";
+-        bool fifoOffered = false;
+-        for (VkPresentModeKHR m : modes) if (m == VK_PRESENT_MODE_FIFO_KHR) fifoOffered = true;
+-        if (!fifoOffered && !modes.empty())
+-        {
+-            // Should be unreachable: a surface that reports no FIFO is out of spec. Handled anyway,
+-            // because declining here would be worse than using what the driver does offer.
+-            presentMode = modes[0];
+-            modeWhy     = "the surface did not offer FIFO, which is out of spec; its first mode was "
+-                          "taken instead";
+-        }
+-
+-        if (!g.vsync)
+-        {
+-            bool immediate = false, mailbox = false;
+-            for (VkPresentModeKHR m : modes)
+-            {
+-                if (m == VK_PRESENT_MODE_IMMEDIATE_KHR) immediate = true;
+-                if (m == VK_PRESENT_MODE_MAILBOX_KHR)   mailbox   = true;
+-            }
+-            if (immediate)
+-            {
+-                presentMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+-                modeWhy     = "the engine's format has vsync off (IMMEDIATE, as D3D's immediate "
+-                              "presentation interval)";
+-            }
+-            else if (mailbox)
+-            {
+-                presentMode = VK_PRESENT_MODE_MAILBOX_KHR;
+-                modeWhy     = "the engine's format has vsync off and the surface offers no "
+-                              "IMMEDIATE (MAILBOX, uncapped without tearing)";
+-            }
+-            else
+-                modeWhy = "the engine's format has vsync off but the surface offers only FIFO";
+-        }
++        const char* modeWhy = "";
++        VkPresentModeKHR presentMode = PickPresentMode(g.vsync, modes, modeWhy);
+ 
+         const char* formatWhy = "";
+@@ -286,5 +286,16 @@
+         else
+ #endif
+-        r = g.dapi.CreateSwapchainKHR(g.device, &info, nullptr, &g.swapchain);
++        {
++            r = g.dapi.CreateSwapchainKHR(g.device, &info, nullptr, &g.swapchain);
++            if (RetryWithFifo(presentMode, r))
++            {
++                wxl::ScriptMgr::Log(WXL_LOG_WARN, "vulkan: Mailbox creation failed (%s), retrying FIFO",
++                                    ResultName(r));
++                info.presentMode = presentMode = VK_PRESENT_MODE_FIFO_KHR;
++                modeWhy = "Mailbox creation failed";
++                g.swapchain = VK_NULL_HANDLE;
++                r = g.dapi.CreateSwapchainKHR(g.device, &info, nullptr, &g.swapchain);
++            }
++        }
+         if (r != VK_SUCCESS)
+         {
