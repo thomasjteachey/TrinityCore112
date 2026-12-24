@@ -6433,7 +6433,7 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
             { "priest silence", "silence a nearby enemy caster", 15487, playerbot::PvpClassSpellContext::TargetMode::Enemy, shadowSilenceTarget ? shadowSilenceTarget->GetGUID() : ObjectGuid::Empty });
         AddDecisionCandidate(candidates, shadowUnderMeleePressure && IsSpellReady(player, 89784), 37.0f,
             { "priest fade", "drop threat and disengage under melee pressure", 89784, playerbot::PvpClassSpellContext::TargetMode::Self });
-        AddDecisionCandidate(candidates, !HasAuraFromSpellChain(player, 15286) && IsSpellReady(player, 15286), 24.0f,
+        AddDecisionCandidate(candidates, hasHostileTarget && target && !HasAuraFromSpellChain(target, 15286) && IsSpellReady(player, 15286), 24.0f,
             { "priest vampiric embrace", "maintain vampiric embrace on the kill target", 15286, playerbot::PvpClassSpellContext::TargetMode::Enemy });
         AddDecisionCandidate(candidates, hasHostileTarget && target && IsSpellReady(player, 10947), 22.5f,
             { "priest mind blast", "burst damage on cooldown", 10947, playerbot::PvpClassSpellContext::TargetMode::Enemy });
