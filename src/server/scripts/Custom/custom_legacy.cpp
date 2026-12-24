@@ -162,12 +162,14 @@ namespace
 
         std::size_t const space = argument.find(' ');
         std::string_view const op = argument.substr(0, space);
-        std::string const rest(space == std::string_view::npos ? std::string_view() : argument.substr(space + 1));
+        std::string_view name = space == std::string_view::npos ? std::string_view() : argument.substr(space + 1);
+        name = name.substr(0, name.find(' '));              // the roster shows "Name Surname"; the first name is the key
+        std::string const rest(name);
 
         // a name is letters only; anything else is not worth a lookup (and never reaches the reply)
         bool nameOk = !rest.empty() && rest.size() <= 24;
         for (char c : rest)
-            if (c == ' ' || c == '\t' || c == '|' || (static_cast<unsigned char>(c) < 0x20))
+            if (c == '|' || static_cast<unsigned char>(c) < 0x20)
                 nameOk = false;
 
         if (op == "STATE")
