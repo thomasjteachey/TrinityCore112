@@ -706,6 +706,11 @@ enum SpellAttr7 : uint32
 // "Activate Tertiary Spec": 63644 with the third spec as its target. Custom,
 // so the third spec is only sold where Spell.dbc carries it.
 #define SPELL_ACTIVATE_TERTIARY_SPEC 63656
+// npc_text of the page above the dual spec purchase row, and of the page a
+// player with two specs reads there instead. The second is custom: where the
+// world database lacks it, the third spec is sold under the dual spec page.
+#define NPC_TEXT_DUAL_SPEC_INFO 14391
+#define NPC_TEXT_THIRD_SPEC_INFO 914391
 #define MAX_GLYPH_SLOT_INDEX    6
 
 // Custom values

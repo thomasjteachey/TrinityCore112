@@ -828,6 +828,16 @@ MaxPlayerLevel = 80
 MinDualSpecLevel = 40
 
 #
+#    ThirdSpecCost
+#        Description: Price of the third talent specialization, in copper. The
+#                     second one's price is the BoxMoney of its trainer row
+#                     (gossip_menu_option, OptionType 18); the third is sold
+#                     through the same row at this price.
+#        Default:     2000000 - (200 gold)
+
+ThirdSpecCost = 2000000
+
+#
 #    StartPlayerLevel
 #        Description: Starting level for characters after creation.
 #        Range:       1-MaxPlayerLevel

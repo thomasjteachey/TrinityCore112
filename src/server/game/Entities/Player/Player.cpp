@@ -17167,6 +17167,7 @@ void Player::PrepareGossipMenu(WorldObject* source, uint32 menuId /*= 0*/, bool 
         if (canTalk)
         {
             std::string strOptionText, strBoxText;
+            uint32 boxMoney = itr->second.BoxMoney;
             BroadcastText const* optionBroadcastText = sObjectMgr->GetBroadcastText(itr->second.OptionBroadcastTextID);
             BroadcastText const* boxBroadcastText = sObjectMgr->GetBroadcastText(itr->second.BoxBroadcastTextID);
             LocaleConstant locale = GetSession()->GetSessionDbLocaleIndex();
@@ -17205,12 +17206,13 @@ void Player::PrepareGossipMenu(WorldObject* source, uint32 menuId /*= 0*/, bool 
                 {
                     strOptionText = "I wish to learn a Third Specialization.";
                     strBoxText = "Are you sure you wish to purchase a Third Talent Specialization?";
+                    boxMoney = sWorld->getIntConfig(CONFIG_THIRD_SPEC_COST);
                 }
                 else if (itr->second.OptionType == GOSSIP_OPTION_DUALSPEC_INFO)
                     strOptionText = "How do I learn a Third Specialization?";
             }
 
-            menu->GetGossipMenu().AddMenuItem(itr->second.OptionID, itr->second.OptionIcon, strOptionText, 0, itr->second.OptionType, strBoxText, itr->second.BoxMoney, itr->second.BoxCoded);
+            menu->GetGossipMenu().AddMenuItem(itr->second.OptionID, itr->second.OptionIcon, strOptionText, 0, itr->second.OptionType, strBoxText, boxMoney, itr->second.BoxCoded);
             menu->GetGossipMenu().AddGossipMenuItemData(itr->second.OptionID, itr->second.ActionMenuID, itr->second.ActionPoiID);
         }
     }
@@ -17440,6 +17442,12 @@ uint32 Player::GetGossipTextId(uint32 menuId, WorldObject* source)
         if (sConditionMgr->IsObjectMeetToConditions(this, source, itr->second.Conditions))
             textId = itr->second.TextID;
     }
+
+    // The dual spec page is where a player with two specs buys the third, and
+    // it says "two sets": that player reads the third spec's page there.
+    if (textId == NPC_TEXT_DUAL_SPEC_INFO && GetSpecsCount() == 2 && IsThirdSpecAvailable()
+        && GetSession()->GetClientTalentGroups() > STOCK_CLIENT_TALENT_SPECS && sObjectMgr->GetGossipText(NPC_TEXT_THIRD_SPEC_INFO))
+        textId = NPC_TEXT_THIRD_SPEC_INFO;
 
     return textId;
 }
@@ -20755,6 +20763,11 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     InitTalentForLevel();
     LearnDefaultSkills();
     LearnCustomSpells();
+
+    // The first two activation spells come with a skill line every character
+    // has. The third's is only in the spellbook, and a spell reset empties that.
+    if (GetSpecsCount() > 2 && IsThirdSpecAvailable() && !HasSpell(SPELL_ACTIVATE_TERTIARY_SPEC))
+        LearnSpell(SPELL_ACTIVATE_TERTIARY_SPEC, false);
 
     // must be before inventory (some items required reputation check)
     m_reputationMgr->LoadFromDB(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_REPUTATION));

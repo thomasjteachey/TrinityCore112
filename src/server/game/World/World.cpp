@@ -923,6 +923,7 @@ void World::LoadConfigSettings(bool reload)
     }
 
     m_int_configs[CONFIG_MIN_DUALSPEC_LEVEL] = sConfigMgr->GetIntDefault("MinDualSpecLevel", 40);
+    m_int_configs[CONFIG_THIRD_SPEC_COST] = sConfigMgr->GetIntDefault("ThirdSpecCost", 2000000);
 
     m_int_configs[CONFIG_START_PLAYER_LEVEL] = sConfigMgr->GetIntDefault("StartPlayerLevel", 1);
     if (m_int_configs[CONFIG_START_PLAYER_LEVEL] < 1)
