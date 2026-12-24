@@ -289,6 +289,13 @@ TEST_CASE("A look is collected by a character that can wear the item", "[Account
     REQUIRE(CanCollectAppearance(chest, warrior.Facts()));      // level is not asked
     REQUIRE_FALSE(CanCollectAppearance(chest, mage.Facts()));   // no plate proficiency
 
+    SECTION("worn, an item counts when it is bound or can never bind")
+    {
+        REQUIRE(IsCollectedWhenWorn(true, false));
+        REQUIRE(IsCollectedWhenWorn(false, true));
+        REQUIRE_FALSE(IsCollectedWhenWorn(false, false));
+    }
+
     SECTION("a cloak needs no proficiency")
     {
         WearItem cloak = chest;

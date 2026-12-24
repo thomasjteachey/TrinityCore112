@@ -100,6 +100,10 @@ namespace AccountCollections
     // After Item::SetBinding(true), from every place an item binds.
     TC_GAME_API void OnItemBound(Player* player, Item* item);
 
+    // From Player::VisualizeItem, for whatever is put on (after it bound, if
+    // it binds): an item that never binds is collected by being worn.
+    TC_GAME_API void OnItemWorn(Player* player, Item* item);
+
     // CMSG_USE_ITEM, after every check the handler makes: true when the item
     // was a toy the account did not have yet, or an old-style mount or
     // companion item (one that casts its spell instead of teaching it) the

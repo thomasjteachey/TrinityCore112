@@ -234,6 +234,14 @@ namespace AccountCollections::Rules
         return true;
     }
 
+    // Putting an item on collects its look when the item is bound by then, or
+    // when it is one that never binds. Most gear on a realm that unbound its
+    // items is of that second kind: wearing it is all there is to go by.
+    inline bool IsCollectedWhenWorn(bool neverBinds, bool isBound)
+    {
+        return neverBinds || isBound;
+    }
+
     // -------------------------------------------------------------------- toys
 
     // What the item row says about the spell a toy casts.

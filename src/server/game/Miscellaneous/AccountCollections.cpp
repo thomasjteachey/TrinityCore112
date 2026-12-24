@@ -966,7 +966,8 @@ namespace
             InsertBatch(Kind(kind), values);
         }
 
-        // appearances: every bound item a character holds and could wear
+        // appearances: every bound item a character holds and could wear, and
+        // whatever it is wearing now that never binds
         std::unordered_map<uint32, std::unordered_set<uint32>> skills;  // guid -> armour and weapon skills it has
         if (QueryResult result = CharacterDatabase.PQuery(
             "SELECT cs.guid, cs.skill FROM character_skills cs JOIN characters c ON c.guid = cs.guid WHERE cs.value > 0{}", notBots))
@@ -979,8 +980,10 @@ namespace
         }
 
         if (QueryResult result = CharacterDatabase.PQuery(
-            "SELECT c.account, c.guid, c.race, c.class, c.level, ii.itemEntry FROM item_instance ii JOIN characters c ON c.guid = ii.owner_guid "
-            "WHERE (ii.flags & {}) <> 0{} GROUP BY c.guid, ii.itemEntry", uint32(ITEM_FIELD_FLAG_SOULBOUND), notBots))
+            "SELECT c.account, c.guid, c.race, c.class, c.level, ii.itemEntry, COUNT(IF((ii.flags & {0}) <> 0, 1, NULL)) "
+            "FROM item_instance ii JOIN characters c ON c.guid = ii.owner_guid LEFT JOIN character_inventory ci ON ci.item = ii.guid "
+            "WHERE ((ii.flags & {0}) <> 0 OR (ci.bag = 0 AND ci.slot < {1})){2} GROUP BY c.guid, ii.itemEntry",
+            uint32(ITEM_FIELD_FLAG_SOULBOUND), uint32(EQUIPMENT_SLOT_END), notBots))
         {
             size_t const kind = size_t(Kind::Appearance);
             std::vector<std::string> values;
@@ -997,6 +1000,9 @@ namespace
 
                 ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
                 if (!proto || (proto->Class != ITEM_CLASS_WEAPON && proto->Class != ITEM_CLASS_ARMOR))
+                    continue;
+
+                if (!IsCollectedWhenWorn(proto->Bonding == NO_BIND, fields[6].GetUInt64() != 0))
                     continue;
 
                 CharacterFacts facts;
@@ -1119,6 +1125,14 @@ namespace
             Spell::SendCastResult(player, spellInfo, 0, SPELL_FAILED_NOT_READY);
             SendToyCooldown(player, itemId, remaining, toy->second.nominalCooldown);
             return Reply(player, "TOY", "cooldown:" + id);
+        }
+
+        // The client does not stop itself from asking while it casts, and a
+        // second cast would cut the first one short.
+        if (player->IsNonMeleeSpellCast(false, true, true))
+        {
+            Spell::SendCastResult(player, spellInfo, 0, SPELL_FAILED_SPELL_IN_PROGRESS);
+            return Reply(player, "TOY", Trinity::StringFormat("failed:{}:{}", itemId, uint32(SPELL_FAILED_SPELL_IN_PROGRESS)));
         }
 
         // The cooldown starts when the spell goes off (OnSpellCast), not
@@ -1662,6 +1676,15 @@ void OnItemBound(Player* player, Item* item)
     bool const inPlay = player->IsInWorld();
     if (Insert(AccountOf(player), Kind::Appearance, proto->ItemId, inPlay ? FlagNew : 0, player->GetGUID().GetCounter()) && inPlay)
         SendTagged(player, "COL+", Trinity::StringFormat("{}:{}", uint32(Kind::Appearance), proto->ItemId));
+}
+
+void OnItemWorn(Player* player, Item* item)
+{
+    if (!s_ready || !player || !item || !item->GetTemplate())
+        return;
+
+    if (IsCollectedWhenWorn(item->GetTemplate()->Bonding == NO_BIND, item->IsSoulBound()))
+        OnItemBound(player, item);
 }
 
 bool HandleCollectibleItemUse(Player* player, Item* item, uint8 castCount)
