@@ -2109,16 +2109,17 @@ class spell_sha_windfury_weapon : public AuraScript
 
         int32 enchantId = static_cast<int32>(item->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT));
         int32 extraAttackPower = 0;
-        SpellInfo const* spellInfo = sSpellMgr->AssertSpellInfo(SPELL_SHAMAN_WINDFURY_WEAPON_R1);
-        while (spellInfo)
+        uint32 attackPowerSpell = 0;
+        switch (enchantId)
         {
-            if (spellInfo->GetEffect(EFFECT_0).MiscValue == enchantId)
-            {
-                extraAttackPower = spellInfo->GetEffect(EFFECT_1).CalcValue(player);
-                break;
-            }
-            spellInfo = spellInfo->GetNextRankSpell();
+            case 283:  attackPowerSpell = 8233;  break;     // Rank 1
+            case 284:  attackPowerSpell = 8236;  break;     // Rank 2
+            case 525:  attackPowerSpell = 10484; break;     // Rank 3
+            case 1669: attackPowerSpell = 16361; break;     // Rank 4
+            default:   break;
         }
+        if (SpellInfo const* spellInfo = attackPowerSpell ? sSpellMgr->GetSpellInfo(attackPowerSpell) : nullptr)
+            extraAttackPower = spellInfo->GetEffect(EFFECT_0).CalcValue(player);
 
         if (!extraAttackPower)
             return;
