@@ -17203,11 +17203,11 @@ void Player::PrepareGossipMenu(WorldObject* source, uint32 menuId /*= 0*/, bool 
             {
                 if (itr->second.OptionType == GOSSIP_OPTION_LEARNDUALSPEC)
                 {
-                    strOptionText = "Purchase a Third Talent Specialization";
+                    strOptionText = "I wish to learn a Third Specialization.";
                     strBoxText = "Are you sure you wish to purchase a Third Talent Specialization?";
                 }
                 else if (itr->second.OptionType == GOSSIP_OPTION_DUALSPEC_INFO)
-                    strOptionText = "I wish to know about a Third Talent Specialization.";
+                    strOptionText = "How do I learn a Third Specialization?";
             }
 
             menu->GetGossipMenu().AddMenuItem(itr->second.OptionID, itr->second.OptionIcon, strOptionText, 0, itr->second.OptionType, strBoxText, itr->second.BoxMoney, itr->second.BoxCoded);
