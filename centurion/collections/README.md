@@ -43,3 +43,18 @@ is the `TOYS` constant at the top of the script.
   learning it, so both are sources here.
 - An entry is `hidden` when nothing on the realm hands it out, or only above the level cap
   (`LEVEL_CAP`, `RIDING_CAP`).
+
+## Self-test
+
+`qa/collections_driver.lua` drives every `COLL` request from a real client. It is a scenario for
+`centurion/eternity/tools/run_eternity_qa.ps1` and takes about 45 seconds a pass. Put one line in front
+of the file to choose the pass, and run the three in order:
+
+1. `CollectionsQAPass = "A1"`, first character: collects a mount, a companion, two toys and two looks,
+   and sends every request, refusals included.
+2. `CollectionsQAPass = "B"`, another character of the same account: must know the mount and the companion.
+3. `CollectionsQAPass = "A2"`, the first character again: everything must have survived the relog. It
+   then puts the character back.
+
+The verdicts are the `COLQA|PASS|` and `COLQA|FAIL|` lines of the run's `MadosSelfTestLog.lua`. The
+account needs GM rights on the realm. The rules themselves are covered by `tests/game/AccountCollections.cpp`.
