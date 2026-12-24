@@ -87,6 +87,7 @@ local function Main()
         local before = GetItemCount(17029)
         CastBuff(21564)
         Verdict(GetItemCount(17029) == before - 1, "one candle used", before .. " -> " .. GetItemCount(17029))
+        Cmd(".modify mana 9000") Sleep(1)          -- the first prayer takes most of the bar
         CastBuff(27681) CastBuff(588)
     end
     Sleep(0.5)
