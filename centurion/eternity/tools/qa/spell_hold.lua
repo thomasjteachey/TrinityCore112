@@ -85,9 +85,10 @@ local function Main()
         for _, id in ipairs({ 21564, 27681 }) do Cmd(".learn " .. id) Sleep(1) end
         Cmd(".additem 17029 5") Sleep(2)
         local before = GetItemCount(17029)
+        Cmd(".modify mana 9000") Sleep(1)          -- each prayer takes most of the bar, and a login keeps what was left
         CastBuff(21564)
         Verdict(GetItemCount(17029) == before - 1, "one candle used", before .. " -> " .. GetItemCount(17029))
-        Cmd(".modify mana 9000") Sleep(1)          -- the first prayer takes most of the bar
+        Cmd(".modify mana 9000") Sleep(1)
         CastBuff(27681) CastBuff(588)
     end
     Sleep(0.5)
