@@ -1027,9 +1027,10 @@ void Spell::MangosDummyPort()
 
 void Spell::EffectDummy()
 {
-    MangosDummyPort();
     if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET)
         return;
+
+    MangosDummyPort();
 
     if (!unitTarget && !gameObjTarget && !itemTarget && !m_corpseTarget)
         return;
