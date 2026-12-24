@@ -105,3 +105,19 @@ them. The harness has no mouse: clicks are the frames' own click handlers run as
 (`MadosQASecure`), with `MakeModifiers` standing in for Shift, Ctrl and Alt. No second character is
 online, so the party frame is pointed at the player. The art must be in the profile's
 `Interface\Centurion\ClickCast\` until a published patch carries it.
+
+## Cloth and hair (2026-12-24)
+
+`cloth.lua` on Madosprobe, `-Place '-1777.2,-198.8,-9.0,0.8' -Map 1 -Sql scenarios\cloth_setup.sql`, then
+`scenarios\cloth_cleanup.sql` through `~/wq.sh` once the character is offline (the setup changes its body,
+hair and bags). It wears a cape, a tabard and a robe in turn and runs, turns and jumps through the same
+course with the `clothPhysics` setting at 0, 0.5 and 1, taking a burst of screenshots each time, then rides
+a wolf at full. It checks that off takes effect at once. `make_cloth_gifs.py <run folder> <out folder>`
+turns the bursts into GIFs with the three settings side by side.
+
+`cloth_cost.lua`, any character, `-Place '1629.4,-4373.4,31.5,3.5' -Map 1` (the Orgrimmar crowd): off and
+full in turn, four rounds, logging the microseconds per character and the frame rates.
+
+The offline half is `..\test_cloth.py <centurion-mados checkout>`: the client's own simulation built on its
+own, at 10 to 300 frames a second and through hitches, teleports and a storm. `--models <folder>` runs it
+on extracted character models, and `--preview` draws one as a GIF.
