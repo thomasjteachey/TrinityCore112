@@ -34,9 +34,13 @@
  */
 
 #include "AddonRequestRoutes.h"
+#include "BattlegroundMgr.h"
 #include "Battlegrounds/Zones/BattlegroundTRT.h"
+#include "Chat.h"
+#include "ChatCommand.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "DBCStores.h"
 #include "GameObject.h"
 #include "Log.h"
 #include "Map.h"
@@ -44,11 +48,15 @@
 #include "ObjectAccessor.h"
 #include "RiftProgression.h"
 #include "Player.h"
+#include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "ThreatManager.h"
+#include "WorldPacket.h"
 #include "WorldSession.h"
+
+#include <cmath>
 
 namespace
 {
@@ -340,8 +348,148 @@ void HandleWarRequest(Player* sender, std::string_view argument)
         bg->War().HandleRequest(*bg, sender, argument);
 }
 
+// .rts: start a War for Tanaris without a lobby, and look into one that is
+// running. Every one takes the player it is about, so it works from the console.
+class rts_commandscript : public CommandScript
+{
+public:
+    using PlayerIdentifier = Trinity::ChatCommands::PlayerIdentifier;
+
+    rts_commandscript() : CommandScript("rts_commandscript") { }
+
+    Trinity::ChatCommands::ChatCommandTable GetCommands() const override
+    {
+        using namespace Trinity::ChatCommands;
+        static ChatCommandTable rtsTable =
+        {
+            { "start",    HandleStart,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "state",    HandleState,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "watch",    HandleWatch,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "supplies", HandleSupplies, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "workshop", HandleWorkshop, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "do",       HandleDo,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+        };
+        static ChatCommandTable commandTable =
+        {
+            { "rts", rtsTable },
+        };
+        return commandTable;
+    }
+
+    static BattlegroundTRT* Find(ChatHandler* handler, PlayerIdentifier const& who, Player*& player)
+    {
+        player = who.GetConnectedPlayer();
+        BattlegroundTRT* bg = WarOf(player);
+        if (!bg)
+            handler->SendSysMessage(player ? "That player is not in a War for Tanaris." : "That player is not online.");
+        return bg;
+    }
+
+    // Against the computer, on the Alliance side, after ten seconds.
+    static bool HandleStart(ChatHandler* handler, PlayerIdentifier who)
+    {
+        Player* player = who.GetConnectedPlayer();
+        if (!TanarisWar::IsEnabled() || !player || player->InBattleground() || player->InBattlegroundQueue() || player->IsBeingTeleported() || !player->IsAlive())
+        {
+            handler->SendSysMessage("The war is off on this realm, or that player cannot join one now.");
+            return true;
+        }
+        Battleground* bgTemplate = sBattlegroundMgr->GetBattlegroundTemplate(BATTLEGROUND_TRT);
+        PvPDifficultyEntry const* bracket = bgTemplate ? GetBattlegroundBracketByLevel(bgTemplate->GetMapId(), player->GetLevel()) : nullptr;
+        Battleground* bg = bracket ? sBattlegroundMgr->CreateNewBattleground(BATTLEGROUND_TRT, bracket, 0, false, true) : nullptr;
+        if (!bg)
+        {
+            handler->SendSysMessage("The battleground could not be created.");
+            return true;
+        }
+        bg->ConfigureCustomGame(BattlegroundCustomRules());
+        bg->SetCustomGameBotOnlyPreparation(true);
+        bg->SetMinPlayersPerTeam(0);
+        bg->SetMinPlayers(0);
+        bg->StartBattleground();
+
+        BattlegroundQueueTypeId const queueType = BattlegroundMgr::BGQueueTypeId(bg->GetTypeID(), bg->GetArenaType());
+        uint32 const queueSlot = player->AddBattlegroundQueueId(queueType);
+        if (queueSlot >= PLAYER_MAX_BATTLEGROUND_QUEUES)
+        {
+            handler->SendSysMessage("That player has no free battleground slot.");
+            return true;
+        }
+        player->SetBattlegroundEntryPoint();
+        player->SetInviteForBattlegroundQueueType(queueType, bg->GetInstanceID());
+        player->SetFactionForRace(RACE_HUMAN);
+        player->SetBGTeam(ALLIANCE);
+        player->SetBattlegroundId(bg->GetInstanceID(), bg->GetTypeID(), queueSlot, true, false, TEAM_ALLIANCE);
+        bg->IncreaseInvitedCount(ALLIANCE);
+        WorldPacket status;
+        sBattlegroundMgr->BuildBattlegroundStatusPacket(&status, bg, queueSlot, STATUS_WAIT_JOIN, 0, 0, bg->GetArenaType(), ALLIANCE);
+        player->SendDirectMessage(&status);
+        sBattlegroundMgr->SendToBattleground(player, bg->GetInstanceID(), bg->GetTypeID());
+        handler->PSendSysMessage("War for Tanaris %u started for %s.", bg->GetInstanceID(), player->GetName().c_str());
+        return true;
+    }
+
+    static bool HandleState(ChatHandler* handler, PlayerIdentifier who)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+            for (std::string const& line : bg->War().Describe(*bg))
+                handler->SendSysMessage(line);
+        return true;
+    }
+
+    static bool HandleWatch(ChatHandler* handler, PlayerIdentifier who)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+        {
+            bg->War().SetWatched(!bg->War().IsWatched());
+            handler->SendSysMessage(bg->War().IsWatched() ? "The computer now runs both sides." : "The players command again.");
+        }
+        return true;
+    }
+
+    static bool HandleSupplies(ChatHandler* handler, PlayerIdentifier who, int32 amount)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+            handler->SendSysMessage(bg->War().GrantSupplies(player, float(amount)) ? "Granted." : "That player is not commanding.");
+        return true;
+    }
+
+    // So many yards ahead of the player, its gate toward them.
+    static bool HandleWorkshop(ChatHandler* handler, PlayerIdentifier who, float yards)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+        {
+            Position pos = player->GetPosition();
+            pos.m_positionX += std::cos(player->GetOrientation()) * yards;
+            pos.m_positionY += std::sin(player->GetOrientation()) * yards;
+            char const* why = bg->War().CannotBuildWorkshop(*bg, player, pos);
+            if (!why)
+                bg->War().BuildWorkshop(*bg, player, pos);
+            handler->SendSysMessage(why ? why : "Built.");
+        }
+        return true;
+    }
+
+    // What the war panel would send: "TRAIN:0", "ORDER:7:A:1", "CANNON".
+    static bool HandleDo(ChatHandler* handler, PlayerIdentifier who, std::string_view request)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+        {
+            bg->War().HandleRequest(*bg, player, request);
+            handler->SendSysMessage("Sent.");
+        }
+        return true;
+    }
+};
+
 void AddSC_rts_building()
 {
+    new rts_commandscript();
     new npc_rts_building();
     RegisterCreatureAI(npc_rts_unit);
     RegisterSpellScript(spell_rts_workshop);

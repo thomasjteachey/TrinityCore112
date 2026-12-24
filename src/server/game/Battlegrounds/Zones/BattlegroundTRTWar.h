@@ -93,6 +93,13 @@ public:
     // "TRAIN:<kind>", "ORDER:<kind mask>:<H|F|A>:<objective>", "CANNON", "SYNC"
     void HandleRequest(BattlegroundTRT& bg, Player* player, std::string_view request);
 
+    // For the .rts commands.
+    std::vector<std::string> Describe(BattlegroundTRT& bg) const;
+    bool GrantSupplies(Player* player, float amount);
+    // Nobody commands: the computer runs both sides and the players look on.
+    void SetWatched(bool watched) { _watched = watched; }
+    bool IsWatched() const { return _watched; }
+
     struct FlowFields;
 
 private:
@@ -205,6 +212,7 @@ private:
 
     bool _active = false;
     bool _over = false;
+    bool _watched = false;
     uint8 _level = 60;
     uint8 _nextSlot = 0;
     uint32 _secondTimer = 0;

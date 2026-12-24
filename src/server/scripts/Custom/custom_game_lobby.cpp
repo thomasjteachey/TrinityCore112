@@ -1240,6 +1240,10 @@ public:
                 return false;
             }
         }
+        else if (blueCount + redCount && lobby->SelectedType == BATTLEGROUND_TRT && TanarisWar::IsEnabled())
+        {
+            // the computer commands a side nobody is on
+        }
         else if (!blueCount || !redCount)
         {
             Notify(owner, "Both teams need at least one player, playerbot, or player clone.");

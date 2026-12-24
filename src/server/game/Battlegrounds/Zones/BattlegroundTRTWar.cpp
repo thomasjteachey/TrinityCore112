@@ -811,7 +811,7 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
         if (!player || player->FindMap() != bg.FindBgMap() || bg.IsCustomGameSpectator(player))
             continue;
         level = std::max<uint8>(level, player->GetLevel());
-        if (IsVirtual(player))
+        if (IsVirtual(player) || _watched)
             continue;
 
         TeamId const team = player->GetBGTeam() == HORDE ? TEAM_HORDE : TEAM_ALLIANCE;
@@ -1394,6 +1394,55 @@ void TanarisWar::UpdateComputer(BattlegroundTRT& bg, uint8 commander)
             well = i;
         }
     GiveOrder(commander, EVERYONE, TRT_WAR_ORDER_ATTACK, well >= 0 ? uint8(2 + well) : uint8(Enemy(team)));
+}
+
+// ------------------------------------------------------------------- commands
+
+bool TanarisWar::GrantSupplies(Player* player, float amount)
+{
+    int32 const index = CommanderOf(player->GetGUID());
+    if (index < 0)
+        return false;
+    _commanders[index].Supplies = std::max(0.0f, _commanders[index].Supplies + amount);
+    return true;
+}
+
+std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
+{
+    std::vector<std::string> lines;
+    BattlegroundMap* map = bg.FindBgMap();
+    if (!_active || !map)
+        return { "No war here." };
+    lines.push_back(Trinity::StringFormat("status {} after {} s, level {}, Cores {}% / {}%{}{}", uint32(bg.GetStatus()),
+        bg.GetStartTime() / 1000, uint32(_level), uint32(_corePct[0]), uint32(_corePct[1]), _watched ? ", watched" : "", _over ? ", over" : ""));
+    std::string wells = "wells:";
+    for (uint8 i = 0; i < TRT_WAR_WELLS; ++i)
+        wells += Trinity::StringFormat(" {}={}{}", SITES[2 + i].Name, _wells[i].Owner == TEAM_ALLIANCE ? "Alliance" : _wells[i].Owner == TEAM_HORDE ? "Horde" : "nobody",
+            _wells[i].TakingMs ? " (being taken)" : "");
+    lines.push_back(wells);
+    for (size_t i = 0; i < _commanders.size(); ++i)
+    {
+        Commander const& c = _commanders[i];
+        lines.push_back(Trinity::StringFormat("commander {} {} {}{}: {:.0f} supplies, +{:.1f}/s, units {}/{}/{}, bruisers' order {} {}", i,
+            c.Team == TEAM_ALLIANCE ? "Alliance" : "Horde", c.Guid.IsEmpty() ? "computer" : c.Guid.ToString(), c.Present ? "" : " (absent)",
+            c.Supplies, SuppliesPerSecond(uint8(i)), uint32(CountUnits(uint8(i), 0, false)), uint32(CountUnits(uint8(i), 1, false)),
+            uint32(CountUnits(uint8(i), 2, false)), uint32(c.Orders[0].Order), uint32(c.Orders[0].Objective)));
+    }
+    for (Building const& building : _buildings)
+        if (Creature* creature = map->GetCreature(building.Guid))
+            lines.push_back(Trinity::StringFormat("{} {} {:.0f}% at {:.0f} {:.0f} {:.0f}, training {}", building.Team == TEAM_ALLIANCE ? "A" : "H",
+                creature->GetName(), creature->GetHealthPct(), building.Pos.GetPositionX(), building.Pos.GetPositionY(), building.Pos.GetPositionZ(),
+                building.Queue.size()));
+    for (WarUnit const& unit : _units)
+        if (Creature* creature = map->GetCreature(unit.Guid))
+        {
+            Unit* target = unit.Target.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(*creature, unit.Target);
+            lines.push_back(Trinity::StringFormat("{} {} {:.0f}% at {:.0f} {:.0f} {:.1f} (ground {:.1f}){}{}", unit.Team == TEAM_ALLIANCE ? "A" : "H",
+                UNITS[unit.Kind].Name, creature->GetHealthPct(), creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(),
+                map->GetGridHeight(creature->GetPositionX(), creature->GetPositionY()), creature->isMoving() ? " moving" : "",
+                target ? " fighting " + std::string(target->GetName()) : std::string()));
+        }
+    return lines;
 }
 
 // ------------------------------------------------------------- the war panel
