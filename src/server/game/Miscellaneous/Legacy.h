@@ -11,7 +11,8 @@
  *  - A PERK is a rank spell whose effect values are the perk's numbers. A few
  *    are real auras the core already understands; the rest are read by the
  *    one-line hooks declared at the bottom of this file.
- *  - The REWARD TRACK is a level with rewards to claim. It is shipped empty and,
+ *  - The REWARD TRACK is a level with rewards to claim. Forever's four rewards
+ *    (15, 25, 40, 55 points) are quests of Innkeeper Wiley in Ratchet. And,
  *    as in Forever, its level is the number of Legacy Points earned.
  *
  * The client talks to this through the addon request route `LEGACY`; the wire
@@ -92,6 +93,12 @@ namespace Legacy
     // ruleset, a bot, a tournament character). True for every other achievement.
     bool CanProgressCriteria(Player const* player, AchievementEntry const* achievement);
     void OnAchievementCompleted(Player* player, AchievementEntry const* achievement);
+
+    // ---- reward track ----------------------------------------------------------------------
+    // May this character take the quest that hands out a track reward? False when the
+    // level is not reached, the quest is no reward, or the system is off.
+    TC_GAME_API bool IsRewardQuestOpen(Player const* player, uint32 questId);
+    TC_GAME_API void OnQuestStatusChange(Player* player, uint32 questId);
 
     // ---- perks -----------------------------------------------------------------------------
     TC_GAME_API uint8 GetPerkRank(Player const* player, Perk perk);

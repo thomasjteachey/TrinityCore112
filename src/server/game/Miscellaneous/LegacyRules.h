@@ -43,7 +43,8 @@ namespace Legacy::Rules
         RESULT_TALENT_DEFICIT   = 7,
         RESULT_IN_COMBAT        = 8,
         RESULT_NO_REWARD        = 9,
-        RESULT_NO_ROOM          = 10
+        RESULT_NO_ROOM          = 10,
+        RESULT_AT_NPC           = 11    // this reward is a quest, handed out by its quest giver
     };
 
     struct Node
