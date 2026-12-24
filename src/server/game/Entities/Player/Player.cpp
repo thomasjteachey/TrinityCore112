@@ -62,6 +62,7 @@
 #include "Containers.h"
 #include "CreatureAI.h"
 #include "DatabaseEnv.h"
+#include "DeathThrow.h"
 #include "DisableMgr.h"
 #include "Duration.h"
 #include "Errors.h"
@@ -9377,10 +9378,9 @@ void Player::DuelComplete(DuelCompleteType type)
 
         // Honor points after duel (the winner) - ImpConfig
         // transfer honor points
-        if (uint32 amount = sWorld->getIntConfig(CONFIG_HONOR_AFTER_DUEL) &&
-            this->GetHonorPoints() >= amount)
+        if (uint32 amount = sWorld->getIntConfig(CONFIG_HONOR_AFTER_DUEL); amount && GetHonorPoints() >= amount)
         {
-            this->ModifyHonorPoints(-1 * amount);
+            ModifyHonorPoints(-int32(amount));
             opponent->ModifyHonorPoints(amount);
         }
 
@@ -11151,6 +11151,10 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
     if (sWorld->getBoolConfig(CONFIG_ARENA_SEASON_IN_PROGRESS) && sWorld->getIntConfig(CONFIG_ARENA_SEASON_ID) > 0)
         previousArenaSeason = sWorld->getIntConfig(CONFIG_ARENA_SEASON_ID) - 1;
     packet.Worldstates.emplace_back(3901, previousArenaSeason);
+
+    // Centurion death throw: how far this server throws, for the Mados client's bodies
+    packet.Worldstates.emplace_back(DeathThrow::WORLD_STATE_DISTANCE, DeathThrow::GetDistanceWorldState());
+    packet.Worldstates.emplace_back(DeathThrow::WORLD_STATE_FULL_OVERKILL, DeathThrow::GetFullOverkillWorldState());
 
     if (mapId == 530) // Outland
     {

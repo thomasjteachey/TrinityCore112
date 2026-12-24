@@ -123,6 +123,11 @@ struct boss_mandokir : public BossAI
                 if (!speaker->IsAlive())
                     speaker->Respawn(true);
         }
+        else
+        {
+            events.Reset();
+            Initialize();
+        }
         summons.DespawnAll();
         me->Mount(MODEL_OHGAN_MOUNT);
     }

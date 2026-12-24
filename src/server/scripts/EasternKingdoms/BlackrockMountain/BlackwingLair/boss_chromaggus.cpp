@@ -297,7 +297,7 @@ struct go_chromaggus_lever : public GameObjectAI
             _instance->SetBossState(DATA_CHROMAGGUS, IN_PROGRESS);
 
             if (Creature* creature = _instance->GetCreature(DATA_CHROMAGGUS))
-                creature->AI()->JustEngagedWith(player);
+                creature->EngageWithTarget(player);
 
             if (GameObject* go = _instance->GetGameObject(DATA_GO_CHROMAGGUS_DOOR))
                 _instance->HandleGameObject(ObjectGuid::Empty, true, go);

@@ -401,7 +401,8 @@ class instance_stratholme : public InstanceMapScript
                         break;
                 }
 
-                if (data == DONE)
+                // The ziggurat bosses are "in progress" once dead, until Ramstein's gate.
+                if (data == DONE || (data == IN_PROGRESS && (type == TYPE_BARONESS || type == TYPE_NERUB || type == TYPE_PALLID)))
                     SaveToDB();
             }
 

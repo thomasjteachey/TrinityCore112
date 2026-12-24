@@ -24,6 +24,7 @@
 #include "Common.h"
 #include "DBCStores.h"
 #include "DoubleJump.h"
+#include "EternityClassRules.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "Log.h"
@@ -5827,6 +5828,22 @@ void AuraEffect::HandlePeriodicManaLeechAuraTick(Unit* target, Unit* caster) con
             caster->CastSpell(caster, 32554, args);
         }
     }
+
+    // Improved Drain Mana: part of the mana drained damages the target. Last, it can kill.
+    if (drainedAmount > 0 && !EternityRules::ForeverClasses()
+        && m_spellInfo->SpellFamilyName == SPELLFAMILY_WARLOCK && m_spellInfo->SpellFamilyFlags[0] & 0x00000010)
+    {
+        int32 const damagePct = caster->HasAura(18393) ? 30 : (caster->HasAura(17864) ? 15 : 0);
+        if (int32 const damage = CalculatePct(drainedAmount, damagePct))
+        {
+            SpellNonMeleeDamage damageInfo(caster, target, GetId(), GetSpellInfo()->GetSchoolMask());
+            damageInfo.periodicLog = true;
+            caster->CalculateSpellDamageTaken(&damageInfo, damage, GetSpellInfo());
+            Unit::DealDamageMods(damageInfo.target, damageInfo.damage, &damageInfo.absorb);
+            caster->SendSpellNonMeleeDamageLog(&damageInfo);
+            caster->DealSpellDamage(&damageInfo, false);
+        }
+    }
 }
 
 void AuraEffect::HandleObsModPowerAuraTick(Unit* target, Unit* caster) const
@@ -6030,7 +6047,8 @@ void AuraEffect::HandleBreakableCCAuraProc(AuraApplication* aurApp, ProcEventInf
         uint32 const casterLevel = std::min<uint32>(caster->GetLevel(), CapLevel);
         // At least 1: the divide below must never see zero again.
         maxDamage = std::max(1, int32(uint32(MaxThresholdAtCap) * casterLevel / CapLevel));
-        if (caster->HasAura(81399) || caster->HasAura(81340))
+        // Khonsu's Grip, Penguin's Grip
+        if ((isEntanglingRootsAura && caster->HasAura(81399)) || (isFrostNovaAura && caster->HasAura(81400)))
             maxDamage = int32(float(maxDamage) * 1.2f);
     }
 

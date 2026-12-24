@@ -26,6 +26,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
+#include "Map.h"
 #include "ItemTemplate.h"
 #include "Player.h"
 #include "Random.h"
@@ -892,6 +893,61 @@ class spell_ety_sha_improved_stormstrike : public AuraScript
     }
 };
 
+// 408341, 408342, 408343, 408344, 408345 - Fire Nova
+// "Instantly inflicts $408423s1 fire damage to enemies within $408423a1 yd of
+// your active Fire totem."
+class spell_ety_sha_fire_nova : public SpellScript
+{
+    PrepareSpellScript(spell_ety_sha_fire_nova);
+
+    static uint32 GetDamageSpell(uint32 spellId)
+    {
+        switch (spellId)
+        {
+            case 408341: return 408423;
+            case 408342: return 408424;
+            case 408343: return 408426;
+            case 408344: return 408427;
+            case 408345: return 408428;
+            default:     return 0;
+        }
+    }
+
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        uint32 const damage = GetDamageSpell(spellInfo->Id);
+        return damage && ValidateSpellInfo({ damage });
+    }
+
+    Creature* GetFireTotem() const
+    {
+        Unit* caster = GetCaster();
+        Creature* totem = caster->GetMap()->GetCreature(caster->m_SummonSlot[SUMMON_SLOT_TOTEM_FIRE]);
+        return totem && totem->IsTotem() ? totem : nullptr;
+    }
+
+    SpellCastResult CheckFireTotem()
+    {
+        if (GetFireTotem())
+            return SPELL_CAST_OK;
+
+        SetCustomCastResultMessage(SPELL_CUSTOM_ERROR_MUST_HAVE_FIRE_TOTEM);
+        return SPELL_FAILED_CUSTOM_ERROR;
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        if (Creature* totem = GetFireTotem())
+            GetCaster()->CastSpell(totem, GetDamageSpell(GetSpellInfo()->Id), true);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_ety_sha_fire_nova::CheckFireTotem);
+        OnEffectHitTarget += SpellEffectFn(spell_ety_sha_fire_nova::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 void AddSC_eternity_shaman_spell_scripts()
 {
     RegisterSpellScript(spell_ety_sha_flametongue_totem);
@@ -911,4 +967,5 @@ void AddSC_eternity_shaman_spell_scripts()
     RegisterSpellScript(spell_ety_sha_earthbind_totem_passive);
     RegisterSpellScript(spell_ety_sha_stormstrike);
     RegisterSpellScript(spell_ety_sha_improved_stormstrike);
+    RegisterSpellScript(spell_ety_sha_fire_nova);
 }

@@ -11,6 +11,8 @@ import sys
 
 from lupa.lua51 import LuaRuntime
 
+from build_button_visuals_art import OVERLAYS
+
 MODULES = "WoW/Source/Ui/Centurion/Gameplay/Realm/Modules"
 
 SETUP = r"""
@@ -369,6 +371,45 @@ CHECK = r"""
 """
 
 
+# Centurion's own alert rows, sent through the module: each must reach the client half and put its
+# picture up, and no two that one class can have at once may share a place.
+ROWS = r"""
+    local rows, V = CenturionButtonVisuals.SpellAlertRows, CenturionButtonVisuals
+    assert(#rows >= 11 and CenturionSpellAlertData == nil, "the shipped rows are there")
+    V.SetMedia("Interface\\Centurion\\ButtonVisuals\\")
+    CenturionSpellAlert_SetOverlays(rows)
+    assert(#overlays == #rows)
+    local halves = {[9] = {1, 2}, [11] = {7, 8}}
+    local seen, textures = {}, {}
+    for i, row in ipairs(rows) do
+        assert(not seen[row[1]], "one row per aura: "..row[1])
+        seen[row[1]], textures[row[2]] = row[3], true
+        assert(overlays[i][2] == "Interface\\Centurion\\ButtonVisuals\\Overlays\\"..row[2])
+        assert((row[8] ~= 0) == (row[9] + row[10] + row[11] ~= 0), "a glow needs a class set and a mask: "..row[1])
+        fire("SPELL_ACTIVATION_OVERLAY_SHOW", row[1], overlays[i][2], row[3], row[4], row[5], row[6], row[7])
+        for _, place in ipairs(halves[row[3]] or {row[3]}) do
+            local up = false
+            for _, o in ipairs(V.SpellAlerts.overlays) do
+                up = up or (o.state and o.state ~= "out" and o.spellID == row[1] and o.location == place
+                    and o.texture.texture == overlays[i][2])
+            end
+            assert(up, "picture up for "..row[1].." at "..place)
+        end
+        fire("SPELL_ACTIVATION_OVERLAY_HIDE", row[1]); run(0.2)
+        for _, o in ipairs(V.SpellAlerts.overlays) do assert(not o.state, "gone: "..row[1]) end
+    end
+    local boon = 11
+    for class, auras in pairs({mage = {12536, 22008}, druid = {16870, 69369}, shaman = {16246, 89745}, priest = {81314, 81315, 90383}, warlock = {17941}, warrior = {21887}}) do
+        local taken = {[boon] = true}
+        for _, aura in ipairs(auras) do
+            assert(seen[aura] and not taken[seen[aura]], class.." "..aura.." has a place of its own")
+            taken[seen[aura]] = true
+        end
+    end
+    return textures
+"""
+
+
 def main(root):
     modules = Path(root) / MODULES
     lua = LuaRuntime()
@@ -376,6 +417,8 @@ def main(root):
     for name in ("CenturionButtonVisualsArt.lua", "CenturionSpellAlertData.lua", "CenturionButtonVisuals.lua"):
         lua.execute(modules.joinpath(name).read_text(encoding="utf-8"))
     lua.execute(CHECK)
+    drawn = {name + ".tga" for name in OVERLAYS}
+    assert set(lua.execute(ROWS).keys()) == drawn, "every picture is drawn, and every drawing is used"
 
     # Without the client half the module stays out of the way.
     bare = LuaRuntime()

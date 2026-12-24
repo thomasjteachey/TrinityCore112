@@ -25,7 +25,15 @@ EndScriptData */
 #include "ScriptMgr.h"
 #include "Creature.h"
 #include "InstanceScript.h"
+#include "Map.h"
+#include "MapReference.h"
+#include "Player.h"
+#include "TemporarySummon.h"
 #include "temple_of_ahnqiraj.h"
+
+// The quaking mound Ouro comes out of, and how near someone has to come.
+constexpr uint32 SPELL_OURO_MOUND_QUAKE = 26092;
+constexpr float OURO_WAKE_DISTANCE = 40.0f;
 
 ObjectData const creatureData[] =
 {
@@ -72,6 +80,8 @@ class instance_temple_of_ahnqiraj : public InstanceMapScript
                 BugTrioDeathCount = 0;
 
                 CthunPhase = 0;
+
+                OuroCheckTimer = 1000;
             }
 
             //If Vem is dead...
@@ -80,6 +90,68 @@ class instance_temple_of_ahnqiraj : public InstanceMapScript
             uint32 BugTrioDeathCount;
 
             uint32 CthunPhase;
+
+            ObjectGuid OuroGUID;
+            ObjectGuid OuroSpawnerGUID;
+            uint32 OuroCheckTimer;
+
+            void OnCreatureCreate(Creature* creature) override
+            {
+                InstanceScript::OnCreatureCreate(creature);
+
+                switch (creature->GetEntry())
+                {
+                    case NPC_OURO:
+                        OuroGUID = creature->GetGUID();
+                        break;
+                    case NPC_OURO_SPAWNER:
+                        OuroSpawnerGUID = creature->GetGUID();
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            void Update(uint32 diff) override
+            {
+                if (OuroCheckTimer > diff)
+                {
+                    OuroCheckTimer -= diff;
+                    return;
+                }
+
+                OuroCheckTimer = 1000;
+                UpdateOuroSpawner();
+            }
+
+            // Ouro has no spawn of his own: his mound is what stands in the room,
+            // and he comes out of it when someone walks up. After a wipe he stays.
+            void UpdateOuroSpawner()
+            {
+                Creature* spawner = instance->GetCreature(OuroSpawnerGUID);
+                if (!spawner)
+                    return;
+
+                if (GetBossState(DATA_OURO) != DONE && !instance->GetCreature(OuroGUID))
+                {
+                    bool someoneNear = false;
+                    for (MapReference const& ref : instance->GetPlayers())
+                        if (Player* player = ref.GetSource())
+                            if (player->IsAlive() && !player->IsGameMaster() && player->IsWithinDist(spawner, OURO_WAKE_DISTANCE))
+                            {
+                                someoneNear = true;
+                                break;
+                            }
+
+                    if (!someoneNear || !spawner->SummonCreature(NPC_OURO, spawner->GetPosition(), TEMPSUMMON_DEAD_DESPAWN))
+                        return;
+                }
+
+                // The mound is gone once he is up, or dead.
+                spawner->RemoveAurasDueToSpell(SPELL_OURO_MOUND_QUAKE);
+                if (spawner->IsVisible())
+                    spawner->SetVisible(false);
+            }
 
             bool IsEncounterInProgress() const override
             {

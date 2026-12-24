@@ -296,7 +296,7 @@ struct boss_razuvious_minion_40 : public ScriptedAI
                 me->SetSheath(SHEATH_STATE_UNARMED);
                 me->SetEmoteState(EMOTE_ONESHOT_NONE);
                 if (InstanceScript* instance = me->GetInstanceScript())
-                    if (Creature* razuvious = instance->GetCreature(DATA_RAZUVIOUS))
+                    if (Creature* razuvious = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_RAZUVIOUS)))
                         me->SetFacingToObject(razuvious);
                 break;
             case ACTION_TALK:
@@ -323,7 +323,7 @@ struct boss_razuvious_minion_40 : public ScriptedAI
 
         if (InstanceScript* instance = me->GetInstanceScript())
         {
-            if (Creature* razuvious = instance->GetCreature(DATA_RAZUVIOUS))
+            if (Creature* razuvious = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_RAZUVIOUS)))
             {
                 razuvious->AI()->DoZoneInCombat();
                 razuvious->AI()->AttackStart(who);

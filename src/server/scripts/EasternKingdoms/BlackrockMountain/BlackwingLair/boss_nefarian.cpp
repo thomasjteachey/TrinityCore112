@@ -226,7 +226,12 @@ struct boss_victor_nefarius : public BossAI
         }
     }
 
-    void JustSummoned(Creature* /*summon*/) override { }
+    // The drakonids go with the event; Nefarian runs his own fight.
+    void JustSummoned(Creature* summon) override
+    {
+        if (summon->GetEntry() != NPC_NEFARIAN)
+            summons.Summon(summon);
+    }
 
     void SetData(uint32 type, uint32 data) override
     {

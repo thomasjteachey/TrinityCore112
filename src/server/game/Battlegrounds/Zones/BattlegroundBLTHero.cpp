@@ -1537,7 +1537,7 @@ void BltHeroLayer::SpawnPickUnits()
     for (uint8 i = 0; i < kBltPlayableHeroes; ++i)
     {
         BltHeroInfo const& info = kBltHeroes[i];
-        if (!_pickUnits[i].IsEmpty() && map->GetCreature(_pickUnits[i]))
+        if (HeroOfIndex(i) != -1 || (!_pickUnits[i].IsEmpty() && map->GetCreature(_pickUnits[i])))
             continue;
         // From just above the WC3 ground, as the event engine's SpawnUnit: from
         // high up the search lands on the collision-only LOS boxes over the floor.
