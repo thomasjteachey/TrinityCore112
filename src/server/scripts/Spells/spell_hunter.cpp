@@ -1422,7 +1422,7 @@ class spell_hun_tame_beast : public SpellScript
     }
 };
 
-// -24604 - Furious Howl
+// 64494, 64495 - Furious Howl (the ranks for "the wolf and its master")
 //  53434 - Call of the Wild
 class spell_hun_target_only_pet_and_owner : public SpellScript
 {
