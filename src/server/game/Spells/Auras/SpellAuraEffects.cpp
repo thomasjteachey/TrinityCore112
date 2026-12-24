@@ -6030,7 +6030,8 @@ void AuraEffect::HandleBreakableCCAuraProc(AuraApplication* aurApp, ProcEventInf
         uint32 const casterLevel = std::min<uint32>(caster->GetLevel(), CapLevel);
         // At least 1: the divide below must never see zero again.
         maxDamage = std::max(1, int32(uint32(MaxThresholdAtCap) * casterLevel / CapLevel));
-        if (caster->HasAura(81399))     // Khonsu's Grip
+        // Khonsu's Grip, Penguin's Grip
+        if ((isEntanglingRootsAura && caster->HasAura(81399)) || (isFrostNovaAura && caster->HasAura(81400)))
             maxDamage = int32(float(maxDamage) * 1.2f);
     }
 
