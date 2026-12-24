@@ -2,7 +2,8 @@
 -- A scenario for the Mados self-test harness (centurion/eternity/tools/run_eternity_qa.ps1 on Eternity).
 -- Needs a GM account (it types GM commands) and the QA client's MadosQASecure for protected calls.
 --
--- It looks at who logged in and what the account already has, and runs one of three passes:
+-- It runs one of three passes: the one CollectionsQAPass names ("A1", "B", "A2"; the runner puts that
+-- line in front of this file), else the one that fits what the account already has:
 --   A1  first character, nothing collected yet: collects a mount, a companion, a toy and two looks,
 --       uses the toy from the box, transmogrifies at the NPC without the source item, and sends
 --       every other request once, the refusals included.
@@ -19,7 +20,7 @@ local LOOK_SOURCE, LOOK_TARGET = 16866, 16963       -- Helm of Might (look), Hel
 local token                                         -- the realm's transmog token, read from COLX
 local NPC_ENTRY, NPC_NAME = 110228, "Vashti"
 local RIDING_SPELL = 33388
-local TOY_MAKES = 21536                             -- Elune Stone, what the lantern makes
+local TOY_NEEDS, TOY_MAKES = 7912, 21536            -- the lantern turns a Solid Stone into an Elune Stone
 local OWN_HELM = 92798                              -- what the test warrior wore before the test
 local SET_ID = 209                                  -- Battlegear of Might
 
@@ -208,6 +209,7 @@ local function PassA1()
     Cmd(".collection remove " .. Me() .. " mount " .. MOUNT_SPELL)
     Cmd(".collection remove " .. Me() .. " companion " .. PET_SPELL)
     Cmd(".collection remove " .. Me() .. " toy " .. WORN_TOY)
+    Cmd(".collection remove " .. Me() .. " toy " .. TOY_ITEM)
     Cmd(".unlearn " .. MOUNT_SPELL)
     Cmd(".unlearn " .. PET_SPELL)
     Cmd(".collection remove " .. Me() .. " look " .. LOOK_SOURCE)
@@ -263,12 +265,24 @@ local function PassA1()
     Sleep(0.7)
     Verdict(GetItemCount(TOY_ITEM) == 0, "toy item was consumed", GetItemCount(TOY_ITEM))
 
+    -- without its reagent the spell is refused, and that starts no cooldown
+    local stones = GetItemCount(TOY_NEEDS)
+    if stones > 0 then Cmd(".additem " .. TOY_NEEDS .. " -" .. stones) Sleep(1) end
+    Clear()
+    Req("TOY:" .. TOY_ITEM)
+    Expect("toy without its reagent is refused", "COLR:TOY:failed:" .. TOY_ITEM .. ":")
+    ExpectNot("a refused toy has no cooldown", "COLC:")
+    Cmd(".additem " .. TOY_NEEDS)
+    Until(function() return GetItemCount(TOY_NEEDS) > 0 end)
+    local made = GetItemCount(TOY_MAKES)
     Clear()
     Req("TOY:" .. TOY_ITEM)
     Expect("toy cast from the box", "COLR:TOY:ok:" .. TOY_ITEM)
     Req("TOY:" .. TOY_ITEM)     -- 5 s cast: still going, and must not be cut short
     Expect("toy refused during a cast", "COLR:TOY:failed:" .. TOY_ITEM .. ":")
     Expect("toy went on cooldown", "COLC:" .. TOY_ITEM .. ",", 7)
+    Until(function() return GetItemCount(TOY_MAKES) > made end)
+    Verdict(GetItemCount(TOY_MAKES) == made + 1, "the toy did what it does", made .. " -> " .. GetItemCount(TOY_MAKES))
     Clear()
     Req("TOY:" .. TOY_ITEM)
     Expect("toy refused while cooling down", "COLR:TOY:cooldown:" .. TOY_ITEM)
@@ -454,11 +468,17 @@ local function PassB(mounts, pets, toys)
         Verdict(Known(MOUNT_SPELL), "second character is taught the mount once it has riding", MOUNT_SPELL)
     end
 
+    Secure('TargetUnit("player")')
+    Cmd(".cooldown " .. TOY_SPELL)
+    Cmd(".additem " .. TOY_NEEDS)
+    Until(function() return GetItemCount(TOY_NEEDS) > 0 end)
+    local made = GetItemCount(TOY_MAKES)
     Clear()
     Req("TOY:" .. TOY_ITEM)
     Expect("the toy works for the second character, on its own cooldown", "COLR:TOY:ok:" .. TOY_ITEM)
     Expect("its cooldown starts", "COLC:" .. TOY_ITEM .. ",", 7)
-    Sleep(1)
+    Until(function() return GetItemCount(TOY_MAKES) > made end)
+    Verdict(GetItemCount(TOY_MAKES) == made + 1, "the toy did what it does", made .. " -> " .. GetItemCount(TOY_MAKES))
     Tidy({ TOY_MAKES })
 end
 
@@ -474,6 +494,8 @@ local function PassA2(mounts, pets, toys, looks)
     Verdict(GetInventoryItemID("player", 1) == LOOK_TARGET, "the helm is still worn", GetInventoryItemID("player", 1))
     Verdict(Known(MOUNT_SPELL) and Known(PET_SPELL), "mount and companion still known", "")
 
+    Expect("the toy's cooldown survived", "COLC:" .. TOY_ITEM .. ",")
+
     -- tidy: the helm gets its own look back
     OpenTransmogrifier()
     Clear()
@@ -488,7 +510,7 @@ local function PassA2(mounts, pets, toys, looks)
     Until(function() return GetItemCount(OWN_HELM) > 0 end)
     Secure(string.format('EquipItemByName(GetItemInfo(%d) or "item:%d")', OWN_HELM, OWN_HELM))
     Until(function() return GetInventoryItemID("player", 1) == OWN_HELM end)
-    Tidy({ LOOK_TARGET, TOY_MAKES, token })
+    Tidy({ LOOK_TARGET, TOY_MAKES, TOY_NEEDS, token })
 end
 
 local function Main()
@@ -508,9 +530,10 @@ local function Main()
     ReadToken()
     local mounts, pets, toys, looks = ListOf("COLM"), ListOf("COLP"), ListOf("COLT"), ListOf("COLA")
 
-    if not toys[TOY_ITEM] then
+    local pass = CollectionsQAPass
+    if pass == "A1" or (not pass and not toys[TOY_ITEM]) then
         PassA1()
-    elseif Known(PET_SPELL) and GetInventoryItemID("player", 1) == LOOK_TARGET then
+    elseif pass == "A2" or (not pass and Known(PET_SPELL) and GetInventoryItemID("player", 1) == LOOK_TARGET) then
         PassA2(mounts, pets, toys, looks)
     else
         PassB(mounts, pets, toys)
