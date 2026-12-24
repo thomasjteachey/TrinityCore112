@@ -285,6 +285,21 @@ PetAI::PetAI(Creature* creature) : CreatureAI(creature), _tracker(TIME_INTERVAL_
 
 void PetAI::QueueSpell(uint32 spellId, SpellCastTargets const& targets)
 {
+    CharmInfo* charmInfo = me->GetCharmInfo();
+    Unit* ordered = targets.GetUnitTarget();
+    if (!charmInfo || !ordered || !me->IsValidAttackTarget(ordered))
+        return;
+
+    // An explicit order: the same flags as the Attack button, or CanAttack
+    // refuses the target and the chase below never moves.
+    if (me->GetVictim() && me->GetVictim() != ordered)
+        me->AttackStop();
+    charmInfo->SetIsCommandAttack(true);
+    charmInfo->SetIsAtStay(false);
+    charmInfo->SetIsFollowing(false);
+    charmInfo->SetIsCommandFollow(false);
+    charmInfo->SetIsReturning(false);
+
     _queuedSpellId = spellId;
     _queuedSpellTargets = targets;
     _queuedSpellTarget = targets.GetUnitTargetGUID();
@@ -304,6 +319,13 @@ void PetAI::ProcessSpellQueue()
 {
     if (!_queuedSpellId || me->HasUnitState(UNIT_STATE_CASTING))
         return;
+
+    // Follow, Stay, Move To and a stopped attack all drop this flag: the order is withdrawn.
+    if (!me->GetCharmInfo()->IsCommandAttack())
+    {
+        ClearQueuedSpell();
+        return;
+    }
 
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(_queuedSpellId);
     if (!spellInfo)
@@ -344,6 +366,11 @@ void PetAI::ProcessSpellQueue()
     if (result == SPELL_FAILED_OUT_OF_RANGE)
     {
         _AttackStart(target);
+        if (me->GetVictim() != target)
+        {
+            ClearQueuedSpell();
+            return;
+        }
         me->GetMotionMaster()->MoveChase(target, desiredRange);
         return;
     }
