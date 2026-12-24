@@ -16620,7 +16620,12 @@ namespace
         // "The same position" is under 2 yards a second, scaled to the tick so a
         // faster tick does not read a slow walk as standing still.
         float const victimDistance = bot->GetDistance(victim);
-        if (victimDistance > 35.0f && !bot->HasUnitState(UNIT_STATE_CASTING))
+        // Up close too, for a mob the bot picked on its own and has not managed to
+        // touch: PickGrindTarget skips its path check inside 25 yards and counts on
+        // this to let go.
+        bool const neverJoined = state.masterGuid.IsEmpty() && victim->GetTypeId() == TYPEID_UNIT &&
+            !bot->IsInCombat() && !engineCastThisTick && !bot->IsWithinMeleeRange(victim);
+        if ((victimDistance > 35.0f || neverJoined) && !bot->HasUnitState(UNIT_STATE_CASTING))
         {
             float const deltaX = bot->GetPositionX() - state.lastEngagedX;
             float const deltaY = bot->GetPositionY() - state.lastEngagedY;
