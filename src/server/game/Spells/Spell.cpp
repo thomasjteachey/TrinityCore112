@@ -2368,8 +2368,8 @@ void Spell::prepareDataForTriggerSystem()
         m_procVictim |= PROC_FLAG_TAKEN_SPELL_MAGIC_DMG_CLASS_NEG;
     }
 
-    // Hellfire Effect - trigger as DOT
-    if (m_spellInfo->SpellFamilyName == SPELLFAMILY_WARLOCK && m_spellInfo->SpellFamilyFlags[0] & 0x00000040)
+    // Hellfire Effect - trigger as DOT. Soul Fire (category 631) has the same family bit here.
+    if (m_spellInfo->SpellFamilyName == SPELLFAMILY_WARLOCK && m_spellInfo->SpellFamilyFlags[0] & 0x00000040 && m_spellInfo->GetCategory() != 631)
     {
         m_procAttacker = PROC_FLAG_DONE_PERIODIC;
         m_procVictim   = PROC_FLAG_TAKEN_PERIODIC;
@@ -8445,7 +8445,7 @@ void Spell::Delayed() // only called in DealDamage()
         return;
 
     //check pushback reduce
-    int32 delaytime = (1000 - ((m_delayAtDamageCount - 1) * 200));// spellcasting delay is normally 500ms
+    int32 delaytime = 1000 - int32(m_delayAtDamageCount) * 200;     // 1.0, 0.8, 0.6, 0.4, then 0.2 sec
     if (delaytime <= 200)
     {
         delaytime = 200;

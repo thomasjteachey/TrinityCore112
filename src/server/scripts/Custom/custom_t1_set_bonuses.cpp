@@ -23,6 +23,7 @@
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
@@ -251,20 +252,20 @@ class spell_t1_scorpid_r4 : public AuraScript
         caster->CastSpell(GetTarget(), SPELL_T1_SCORPID_DEBUFF, true);
         if (Aura* rider = GetTarget()->GetAura(SPELL_T1_SCORPID_DEBUFF, caster->GetGUID()))
         {
-            rider->SetMaxDuration(GetAura()->GetDuration());
-            rider->SetDuration(GetAura()->GetDuration());
+            // the full duration: a refresh gets here before the sting's own is renewed
+            rider->SetMaxDuration(GetAura()->GetMaxDuration());
+            rider->SetDuration(GetAura()->GetMaxDuration());
         }
     }
 
     void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
-        if (Unit* caster = GetCaster())
-            GetTarget()->RemoveAura(SPELL_T1_SCORPID_DEBUFF, caster->GetGUID());
+        GetTarget()->RemoveAura(SPELL_T1_SCORPID_DEBUFF, GetCasterGUID());
     }
 
     void Register() override
     {
-        AfterEffectApply += AuraEffectApplyFn(spell_t1_scorpid_r4::HandleApply, EFFECT_0, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectApply += AuraEffectApplyFn(spell_t1_scorpid_r4::HandleApply, EFFECT_0, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
         AfterEffectRemove += AuraEffectRemoveFn(spell_t1_scorpid_r4::HandleRemove, EFFECT_0, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
     }
 };
@@ -620,13 +621,21 @@ class spell_t1_feral_charge : public SpellScript
 {
     PrepareSpellScript(spell_t1_feral_charge);
 
+    void HandleOnCast()
+    {
+        if (Unit* target = GetExplTargetUnit())
+            _wasCasting = target->IsNonMeleeSpellCast(false, false, true);
+    }
+
     void HandleAfterHit()
     {
         Unit* caster = GetCaster();
         Unit* target = GetHitUnit();
         if (!caster || !target || !caster->HasAura(SPELL_T1_FERAL_CHARGE_PASSIVE))
             return;
-        if (target->IsNonMeleeSpellCast(false, false, true))
+        // Bear: the charge has already interrupted by now. Cat: it has no
+        // interrupt, arriving on a target that is mid-cast is enough.
+        if (_wasCasting && (GetSpellInfo()->Id != 16979 || !target->IsNonMeleeSpellCast(false, false, true)))
             caster->CastSpell(caster, SPELL_CLEARCASTING, true);
     }
 
@@ -635,8 +644,12 @@ class spell_t1_feral_charge : public SpellScript
         // AfterHit rather than an effect hook: bear charge is EFFECT_0
         // SPELL_EFFECT_CHARGE but cat charge is a jump+triggers layout, and
         // one effect-matched handler cannot fit both.
+        OnCast += SpellCastFn(spell_t1_feral_charge::HandleOnCast);
         AfterHit += SpellHitFn(spell_t1_feral_charge::HandleAfterHit);
     }
+
+private:
+    bool _wasCasting = false;
 };
 
 // 20185 / 20186 - Judgement of Light / Wisdom debuffs, carrying the ret 3pc
@@ -1059,9 +1072,9 @@ class spell_t1_earthshock_refund : public SpellScript
 {
     PrepareSpellScript(spell_t1_earthshock_refund);
 
-    void HandleBeforeHit(SpellMissInfo /*missInfo*/)
+    void HandleOnCast()     // before the launch phase, where the interrupt lands
     {
-        if (Unit* target = GetHitUnit())
+        if (Unit* target = GetExplTargetUnit())
             _wasCasting = target->IsNonMeleeSpellCast(false, false, true);
     }
 
@@ -1075,7 +1088,7 @@ class spell_t1_earthshock_refund : public SpellScript
             return;
         if (target->IsNonMeleeSpellCast(false, false, true))
             return;   // still casting - nothing was interrupted
-        int32 const cost = GetSpellInfo()->CalcPowerCost(caster, GetSpellInfo()->GetSchoolMask());
+        int32 const cost = GetSpell()->GetPowerCost();
         if (cost > 0)
         {
             caster->EnergizeBySpell(caster, GetSpellInfo(), cost, POWER_MANA);
@@ -1087,7 +1100,7 @@ class spell_t1_earthshock_refund : public SpellScript
 
     void Register() override
     {
-        BeforeHit += BeforeSpellHitFn(spell_t1_earthshock_refund::HandleBeforeHit);
+        OnCast += SpellCastFn(spell_t1_earthshock_refund::HandleOnCast);
         AfterHit += SpellHitFn(spell_t1_earthshock_refund::HandleAfterHit);
     }
 

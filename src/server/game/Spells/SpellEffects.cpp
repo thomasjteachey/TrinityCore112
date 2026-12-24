@@ -55,6 +55,7 @@
 #include "SpellAuras.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
+#include "EternityClassRules.h"
 #include "T2SpellHooks.h"
 #include "T2UnitHooks.h"
 #include "TemporarySummon.h"
@@ -448,7 +449,8 @@ void Spell::EffectSchoolDMG()
                     }
                 }
                 // Conflagrate - consumes Immolate or Shadowflame
-                else if (m_spellInfo->TargetAuraState == AURA_STATE_CONFLAGRATE)
+                // (Forever's classes: spell_ety_warl_conflagrate, with the talent's chance to keep it)
+                else if (m_spellInfo->TargetAuraState == AURA_STATE_CONFLAGRATE && !EternityRules::ForeverClasses())
                 {
                     AuraEffect const* aura = nullptr;                // found req. aura for damage calculation
 
@@ -1027,9 +1029,10 @@ void Spell::MangosDummyPort()
 
 void Spell::EffectDummy()
 {
-    MangosDummyPort();
     if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET)
         return;
+
+    MangosDummyPort();
 
     if (!unitTarget && !gameObjTarget && !itemTarget && !m_corpseTarget)
         return;
@@ -4539,6 +4542,7 @@ void Spell::EffectEnchantHeldItem()
         // Apply the temporary enchantment
         item->SetEnchantment(slot, enchant_id, duration, 0, m_caster->GetGUID());
         item_owner->ApplyEnchantment(item, slot, true);
+        item->SetEnchantmentModifier(0);                    // an earlier shaman's bonus
 
         // Improved Weapon Totems sits on the shaman who dropped the totem, so
         // this lookup only means anything when the caster is an owned unit. A
@@ -4552,7 +4556,7 @@ void Spell::EffectEnchantHeldItem()
                 if (dummyAuraIndex == EFFECT_0)
                 {
                     if (AuraEffect const* bonus = improvedWeaponTotems->GetBase()->GetEffect(EFFECT_0))
-                        item->SetEnchantmentModifier(bonus->GetBaseAmount());
+                        item->SetEnchantmentModifier(bonus->GetAmount());
                 }
             }
         }

@@ -1573,6 +1573,10 @@ class spell_pri_dispel_magic : public SpellScript
         if (!spellInfo)
             return;
 
+        // Abolish Magic's ticks (81355) are not a button press
+        if (GetSpell()->IsTriggered())
+            return;
+
         // Make sure 527 has a valid StartRecoveryCategory in DBC/DB
         if (!spellInfo->StartRecoveryCategory)
             return;

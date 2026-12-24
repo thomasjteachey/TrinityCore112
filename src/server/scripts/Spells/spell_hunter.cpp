@@ -28,6 +28,7 @@
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Map.h"
+#include "MotionMaster.h"
 #include "Pet.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
@@ -1787,6 +1788,13 @@ class spell_hun_rough_play : public AuraScript
 {
     PrepareAuraScript(spell_hun_rough_play);
 
+    // 19591 - Tamed Pet Passive: the hunter's modifier is read when its amounts are worked out
+    static void RefreshPetCrit(Pet* pet)
+    {
+        if (Aura* passive = pet->GetAura(19591))
+            passive->RecalculateAmountOfEffects();
+    }
+
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo(
@@ -1810,6 +1818,7 @@ class spell_hun_rough_play : public AuraScript
                     spellId = SPELL_HUNTER_ROUGH_PLAY_BUFF_R1;
                 }
                 GetCaster()->AddAura(spellId, GetCaster());
+                RefreshPetCrit(pet);
             }
         }
     }
@@ -1828,6 +1837,7 @@ class spell_hun_rough_play : public AuraScript
                     spellId = SPELL_HUNTER_ROUGH_PLAY_BUFF_R1;
                 }
                 GetCaster()->RemoveAurasDueToSpell(spellId);
+                RefreshPetCrit(pet);
             }
         }
     }
@@ -1896,10 +1906,16 @@ class spell_hun_outmaneuver : public SpellScript
         petPosition.SetOrientation(hunterPosition.GetOrientation());
         player->NearTeleportTo(petPosition);
         pet->NearTeleportTo(hunterPosition);
+        pet->AttackStop();
+        pet->GetMotionMaster()->Clear(MOTION_PRIORITY_NORMAL);
+        pet->GetMotionMaster()->MoveIdle();
         pet->GetCharmInfo()->SetCommandState(COMMAND_STAY);
         pet->GetCharmInfo()->SetIsAtStay(true);
         pet->GetCharmInfo()->SetIsCommandAttack(false);
         pet->GetCharmInfo()->SetIsCommandFollow(false);
+        pet->GetCharmInfo()->SetIsFollowing(false);
+        pet->GetCharmInfo()->SetIsReturning(false);
+        pet->GetCharmInfo()->SetStayPosition(hunterPosition.GetPositionX(), hunterPosition.GetPositionY(), hunterPosition.GetPositionZ());
 
         // Gurubashi chest teleport visual
         player->CastSpell(player, SPELL_TELEPORT_VISUAL_GURUBASHI, TRIGGERED_FULL_MASK);

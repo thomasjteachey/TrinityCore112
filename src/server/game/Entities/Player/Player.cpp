@@ -9368,10 +9368,9 @@ void Player::DuelComplete(DuelCompleteType type)
 
         // Honor points after duel (the winner) - ImpConfig
         // transfer honor points
-        if (uint32 amount = sWorld->getIntConfig(CONFIG_HONOR_AFTER_DUEL) &&
-            this->GetHonorPoints() >= amount)
+        if (uint32 amount = sWorld->getIntConfig(CONFIG_HONOR_AFTER_DUEL); amount && GetHonorPoints() >= amount)
         {
-            this->ModifyHonorPoints(-1 * amount);
+            ModifyHonorPoints(-int32(amount));
             opponent->ModifyHonorPoints(amount);
         }
 

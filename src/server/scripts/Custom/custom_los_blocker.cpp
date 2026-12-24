@@ -22,6 +22,7 @@
 #include "SpellScript.h"
 #include "SpellAuraEffects.h"
 #include "LosBlocker.h"
+#include "Player.h"
 #include "Unit.h"
 
 class spell_los_blocker : public AuraScript
@@ -51,7 +52,26 @@ class spell_los_blocker : public AuraScript
     }
 };
 
+// The registry is kept per map and the aura survives a map change, so the
+// wearer has to be filed again under the new map.
+class los_blocker_map_change : public PlayerScript
+{
+public:
+    los_blocker_map_change() : PlayerScript("los_blocker_map_change") { }
+
+    void OnMapChanged(Player* player) override
+    {
+        constexpr uint32 SPELL_OBSTRUCTING_PRESENCE = 90214;
+        if (!player->HasAura(SPELL_OBSTRUCTING_PRESENCE))
+            return;
+
+        LosBlocker::Remove(player);
+        LosBlocker::Add(player, SPELL_OBSTRUCTING_PRESENCE);
+    }
+};
+
 void AddSC_custom_los_blocker()
 {
     RegisterSpellScript(spell_los_blocker);
+    new los_blocker_map_change();
 }
