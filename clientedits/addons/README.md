@@ -1,5 +1,12 @@
 # Centurion UI modules (formerly addons)
 
+**Frozen 2026-12-24 (owner).** Players run the Mados client, whose Centurion UI
+is compiled into `WowClient64.exe` from the `centurion-mados` source. The old
+3.3.5 client no longer receives updates, so nothing here is published to
+patch-enUS-A any more, and `publish_files.py` refuses to run without
+`CENTURION_PUBLISH_OLD_CLIENT=1`. The steps below are a record of how the old
+client was fed. Make UI changes in the Mados source instead.
+
 Since patch-enUS-A 1.00393 / addons.zip 1.00180 (2026-12-19) every `CENTURION_*`
 folder here that players get ships **inside the default UI** (FrameXML in
 patch-enUS-A), not as an addon. The folders stay the source; their `.toc`

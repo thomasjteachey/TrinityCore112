@@ -217,6 +217,30 @@ a full rebuild from the mirror is safe. Deploy the result to all three
 
 ## 4. Client patches — TWO STREAMS, and load order
 
+### The old 3.3.5 client is frozen (owner, 2026-12-24)
+
+Players run the Mados client (`WowClient64.exe`). The launcher updates it from
+`/var/www/html/downloads/mados/patches/`. The 3.3.5 client (`WoW.exe` with the
+`dinput8.dll` client-tweaks DLL) no longer receives updates:
+
+- Publish nothing under `/var/www/html/downloads/patches/`: no `patch-enUS-A`,
+  `client-tweaks`, `stealth-glide`, `addons` or optional pack, and no `.version`
+  bump there. `publish_files.py` and the DLL's `package.ps1` (both in
+  `C:\Projects\Gamedev\wow\clientedits`) refuse to run unless asked for the old
+  client by name.
+- Release no old-client launcher (1.1.x). The Windows 7/8 channel
+  (`centurionlauncher-legacy`) is moving to the Mados launcher, which
+  `scripts/build-legacy.ps1` in the launcher repository builds.
+- Send client-visible changes to Mados only: DBCs and art with
+  `publish-mados-patch.py`, UI and client code through the `centurion-mados`
+  source and a runtime publish.
+- Delete nothing. The files under `patches/`, the legacy full-client ZIP and the
+  launcher's fallback to `WoW.exe` stay until the owner says otherwise.
+
+What this section says below about publishing to `patches/` is kept as a record
+of how the old client was fed. Server binaries and SQL mirrors are unchanged,
+and the Item Forge still writes its own test stream.
+
 ### The two streams
 
 | path | served as | notes |
