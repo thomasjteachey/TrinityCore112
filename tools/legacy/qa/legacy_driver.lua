@@ -58,13 +58,14 @@ end)
 
 -- The last complete state block and the counts of the last definitions block.
 local state, defs = {}, {}
+local twin = {}   -- challenge -> true when it is the Hardcore twin
 local function Read()
     for _, line in ipairs(got) do
         local kind, rest = line:match("^(%S+) ?(.*)$")
         if kind == "DEFS" then
             defs = { NODE = 0, ENTRY = 0, EDGE = 0, TREE = 0, CHAL = 0, TRWD = 0 }
         elseif kind == "CHAL" then
-            for _ in rest:gmatch("[^,]+") do defs.CHAL = defs.CHAL + 1 end
+            for id, rules in rest:gmatch("(%d+):%d+:(%d)") do defs.CHAL = defs.CHAL + 1 twin[tonumber(id)] = rules == "1" end
         elseif defs[kind] then
             defs[kind] = defs[kind] + 1
         elseif kind == "DEFSEND" then
@@ -462,6 +463,12 @@ end
 
 local function PassH()
     L("PASS-NAME|H")
+    Req("SYNC")
+    local right, wrong = 0, 0
+    for id, c in pairs(state.challenge) do
+        if c.mine then if twin[id] then right = right + 1 else wrong = wrong + 1 end end
+    end
+    Verdict(right > 0 and wrong == 0, "a Hardcore character earns the Hardcore twins only", right .. " twins, " .. wrong .. " normal")
     if not IsInGuild() then   -- the pass makes its own guild; the clean-up deletes it
         Secure('TargetUnit("player")')
         Cmd('.guild create "' .. HARDCORE_GUILD .. '"')
