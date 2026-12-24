@@ -58,3 +58,6 @@ of the file to choose the pass, and run the three in order:
 
 The verdicts are the `COLQA|PASS|` and `COLQA|FAIL|` lines of the run's `MadosSelfTestLog.lua`. The
 account needs GM rights on the realm. The rules themselves are covered by `tests/game/AccountCollections.cpp`.
+
+`Eternity.Collections.LogWire = 1` logs every request and reply under the `misc` logger at info level, which
+the realm does not show by default: add `Logger.misc=3,Server` as well.

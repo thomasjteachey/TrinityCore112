@@ -20,6 +20,7 @@ local LOOK_SOURCE, LOOK_TARGET = 16866, 16963       -- Helm of Might (look), Hel
 local token                                         -- the realm's transmog token, read from COLX
 local NPC_ENTRY, NPC_NAME = 110228, "Vashti"
 local RIDING_SPELL = 33388
+local NEW_PET_SPELL = 43697                         -- Toothy: summoned the 3.3.5 way (effect 28)
 local TOY_NEEDS, TOY_MAKES = 7912, 21536            -- the lantern turns a Solid Stone into an Elune Stone
 local OWN_HELM = 92798                              -- what the test warrior wore before the test
 local SET_ID = 209                                  -- Battlegear of Might
@@ -252,9 +253,8 @@ local function PassA1()
     Sleep(0.7)
     Verdict(GetItemCount(PET_ITEM) == 0, "companion item was consumed", GetItemCount(PET_ITEM))
     Verdict(Known(PET_SPELL), "companion is in the spellbook", PET_SPELL)
-    CallOut("CRITTER", PET_SPELL)
-    Until(function() return CompanionOut("CRITTER", PET_SPELL) end)
-    Verdict(CompanionOut("CRITTER", PET_SPELL), "the companion comes out", PET_SPELL)
+    -- it does not come out: the realm's old companion spells use effect 97, which the server has no
+    -- summon for and which keeps them out of the client's companion list. Pass A2 summons a newer one.
 
     -- toy: first use puts it in the box
     Cmd(".additem " .. TOY_ITEM)
@@ -357,6 +357,7 @@ local function PassA1()
     Expect("a look the account lacks", "COLR:TMOG:4:0:")
     Req("TMOG:1=" .. LOOK_SOURCE)
     Expect("a slot that carries no look", "COLR:TMOG:2:1:")
+    Clear()
     Req("TMOG:4=" .. LOOK_SOURCE)
     Expect("a helm on the chest", "COLR:TMOG:")
     ExpectNot("a helm on the chest is not accepted", "COLR:TMOG:ok")
@@ -492,10 +493,23 @@ local function PassA2(mounts, pets, toys, looks)
     Expect("the look on the helm survived the relog", "0=" .. LOOK_SOURCE)
     Expect("the mount favourite survived", "COLG:0|")
     Expect("the set favourite survived", "COLG:4|")
+    Expect("the toy's cooldown survived", "COLC:" .. TOY_ITEM .. ",")
     Verdict(GetInventoryItemID("player", 1) == LOOK_TARGET, "the helm is still worn", GetInventoryItemID("player", 1))
     Verdict(Known(MOUNT_SPELL) and Known(PET_SPELL), "mount and companion still known", "")
 
-    Expect("the toy's cooldown survived", "COLC:" .. TOY_ITEM .. ",")
+    Secure('TargetUnit("player")')
+    Clear()
+    Cmd(".learn " .. NEW_PET_SPELL)
+    Expect("a companion learned by spell is collected", "COL+:1:" .. NEW_PET_SPELL)
+    Sleep(0.5)
+    CallOut("CRITTER", NEW_PET_SPELL)
+    Until(function() return CompanionOut("CRITTER", NEW_PET_SPELL) end)
+    Verdict(CompanionOut("CRITTER", NEW_PET_SPELL), "that companion comes out", NEW_PET_SPELL)
+    Cmd(".unlearn " .. NEW_PET_SPELL)
+    Cmd(".collection remove " .. Me() .. " companion " .. NEW_PET_SPELL)
+    Sleep(0.5)
+    Verdict(Find("COL-:1:" .. NEW_PET_SPELL) ~= nil, "and is removed again", NEW_PET_SPELL)
+
 
     -- tidy: the helm gets its own look back
     OpenTransmogrifier()
