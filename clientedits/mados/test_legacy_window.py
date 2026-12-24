@@ -138,6 +138,9 @@ CLIENT = r"""
     end
     function RegisterForSavePerCharacter(name) LG.saved = name end
     function UpdateMicroButtons() LG.updates = (LG.updates or 0) + 1 end
+    LG.bindings = { "HEADER_MOVEMENT", "JUMP", "HEADER_CENTURIONLEGACY", "TOGGLELEGACYSYSTEM", "HEADER_ADDON", "ADDONKEY" }
+    function GetNumBindings() return #LG.bindings end
+    function GetBinding(i) return LG.bindings[i], "KEY" .. i end
     function MicroButtonTooltipText(text) return text end
     function IsModifiedClick(what) return LG.modified == what end
     function IsShiftKeyDown() return LG.shift or false end
