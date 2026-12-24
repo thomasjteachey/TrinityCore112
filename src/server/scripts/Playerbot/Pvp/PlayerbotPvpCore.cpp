@@ -7829,9 +7829,9 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
             (target && target->GetTypeId() != TYPEID_PLAYER && player->IsWithinDistInMap(target, 20.0f))), 55.0f,
         { "shaman frost shock", isEnhancementShaman && enhNeedsGapClose ? "snare the kill target while chasing" : "snare medium-range melee threats",
             10473, playerbot::PvpClassSpellContext::TargetMode::Enemy });
-    Unit const* poisonedAllyInTotemRange = inCombat && IsSpellReady(player, 8170) ? SelectFriendlyDispelTarget(player, DISPEL_POISON, 20.0f) : nullptr;
+    Unit const* poisonedAllyInTotemRange = inCombat && IsSpellReady(player, 81477) ? SelectFriendlyDispelTarget(player, DISPEL_POISON, 20.0f) : nullptr;
     AddDecisionCandidate(candidates, inCombat && poisonedAllyInTotemRange && poisonEnemyNearby && !HasActiveWaterTotem(player), 54.0f,
-        { "shaman poison cleansing totem", "answer rogue/hunter poison pressure with a nearby water totem", 8170, playerbot::PvpClassSpellContext::TargetMode::Self });
+        { "shaman poison cleansing totem", "answer rogue/hunter poison pressure with a nearby water totem", 81477, playerbot::PvpClassSpellContext::TargetMode::Self });
     AddDecisionCandidate(candidates, inCombat && fearCasterEnemyNearby && !HasActiveEarthTotem(player) && IsSpellReady(player, 81476), 53.0f,
         { "shaman tremor totem", "mitigate fear pressure from a warrior/warlock/priest within 50 yards", 81476, playerbot::PvpClassSpellContext::TargetMode::Self });
     AddDecisionCandidate(candidates, inCombat && isRestoShaman && player->GetPowerPct(POWER_MANA) < 50.0f && !HasActiveWaterTotem(player) && IsSpellReady(player, 16190), 52.8f,
