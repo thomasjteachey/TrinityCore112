@@ -13,8 +13,10 @@ local WO, BH, CHEF, BART, LURE, STUDY = 110290, 110291, 110289, 110286, 110293, 
 local REST, THRILL, ALERT, TALENTED, MEDIC, FLIER = 110301, 110296, 110305, 110298, 110303, 110300
 local FOOD, QUICK, REINF, HONOR, PERM, DIPLO, REAG = 110313, 110315, 110318, 110319, 110316, 110314, 110309
 local PLACEHOLDER, BONUS = 113508, 110292
+LEGACY_QA_PARTS = LEGACY_QA_PARTS or "professions fishing cooking adventure resourcefulness candle"   -- pass A: which trees to check
 local TREES = 3
 local LOOT = 1505                                   -- gameobject loot of an iron deposit (Bountiful Harvest)
+local HARDCORE_GUILD = "Legacy Watch"               -- pass H: its guild
 local HARDCORE_HEIR = "Madosqaa"                   -- pass H: a member of the Hardcore character's guild
 
 local function L(s) table.insert(MadosSelfTestLog, "LEGQA|" .. (tostring(s):gsub("[\r\n]", " "))) end
@@ -56,13 +58,14 @@ end)
 
 -- The last complete state block and the counts of the last definitions block.
 local state, defs = {}, {}
+local twin = {}   -- challenge -> true when it is the Hardcore twin
 local function Read()
     for _, line in ipairs(got) do
         local kind, rest = line:match("^(%S+) ?(.*)$")
         if kind == "DEFS" then
             defs = { NODE = 0, ENTRY = 0, EDGE = 0, TREE = 0, CHAL = 0, TRWD = 0 }
         elseif kind == "CHAL" then
-            for _ in rest:gmatch("[^,]+") do defs.CHAL = defs.CHAL + 1 end
+            for id, rules in rest:gmatch("(%d+):%d+:(%d)") do defs.CHAL = defs.CHAL + 1 twin[tonumber(id)] = rules == "1" end
         elseif defs[kind] then
             defs[kind] = defs[kind] + 1
         elseif kind == "DEFSEND" then
@@ -85,16 +88,27 @@ end
 local function Find(text)
     for _, line in ipairs(got) do if line:sub(1, #text) == text then return line end end
 end
-local function Req(request, wait)
+-- Waits only as long as it takes: until check() holds, at most `limit` seconds.
+local function Until(check, limit)
+    local stop = GetTime() + limit
+    while not check() and GetTime() < stop do Sleep(0.1) end
+    return check()
+end
+local function Req(request)
     got = {}
     SendAddonMessage("CCGAMEREQ", "LEGACY:" .. request, "WHISPER", UnitName("player"))
-    Sleep(wait or 1.2)
+    Until(function()
+        local result = Find("RESULT ")
+        if Find("OFF") then return true end
+        if result and result:match("^RESULT SET [1-9]") then return true end
+        return got[#got] == "STATEEND"
+    end, 4)
     Read()
 end
-local function Hard(request, wait)
+local function Hard(request)
     hard = {}
     SendAddonMessage("CCGAMEREQ", "HARDCORE:" .. request, "WHISPER", UnitName("player"))
-    Sleep(wait or 1.2)
+    Until(function() return hard[1] end, 3)
     return hard[#hard]
 end
 local function Build(pairs_)
@@ -114,7 +128,7 @@ local function SetBuild(label, pairs_)
     Verdict(Find("RESULT RESET 0") and state.spent == 0, "reset before " .. label, state.spent)
     local total = 0
     for i = 2, #pairs_, 2 do total = total + pairs_[i] end
-    Req("SET " .. Build(pairs_), 2)
+    Req("SET " .. Build(pairs_))
     Verdict(Find("RESULT SET 0"), "build " .. label .. " accepted", got[1])
     Verdict(state.spent == total and state.available == math.min(state.earned, state.cap) - total, "points after " .. label,
         tostring(state.spent) .. " spent, " .. tostring(state.available) .. " left")
@@ -122,7 +136,7 @@ end
 local function Measure(loot)
     measured = {}
     Cmd(".legacy measure" .. (loot and (" " .. loot) or ""))
-    Sleep(3)
+    Until(function() return measured[19] end, 5)
 end
 local function Is(where, perk, want)
     local value = measured[perk] and measured[perk][1]
@@ -149,9 +163,15 @@ local function CastSelf(spell, wait)
     Cmd(".cast self " .. spell .. " triggered")
     Sleep(wait or 1.5)
 end
-local function Go(where, wait)
+local entered = 0
+local world = CreateFrame("Frame")
+world:RegisterEvent("PLAYER_ENTERING_WORLD")
+world:SetScript("OnEvent", function() entered = entered + 1 end)
+local function Go(where)
+    local before = entered
     Cmd(".go xyz " .. where)
-    Sleep(wait or 14)
+    Until(function() return entered > before end, 4)      -- no loading screen on the same map
+    Sleep(entered > before and 2.5 or 1)
 end
 local HOME = "-13207 275 21.9 0"
 local STOCKADE = "54.23 0.28 -18.34 34"
@@ -159,7 +179,7 @@ local STOCKADE = "54.23 0.28 -18.34 34"
 -- ------------------------------------------------------------------ pass A
 
 local function EarnChallenges()
-    Req("SYNC", 3)
+    Req("SYNC")
     local counts = string.format("%d %d %d %d %d %d", defs.TREE or 0, defs.NODE or 0, defs.ENTRY or 0, defs.EDGE or 0, defs.CHAL or 0, defs.TRWD or 0)
     Verdict(defs.ends == counts and defs.TREE == TREES, "definitions are complete", counts .. " / " .. tostring(defs.ends))
     Verdict(defs.CHAL == 96, "96 challenges", defs.CHAL)
@@ -224,13 +244,6 @@ local function Professions()
     Measure(LOOT)
     Is("rank 5", 1, "600") Is("rank 2", 4, "9000") Near("rank 1", 3, 850, 1150)
     for _, text in ipairs(measured[2] or {}) do L("HARVEST|" .. text) end
-    Is("no lure", 5, "0")
-    Cmd(".additem 6256") Cmd(".additem 6529 2") Sleep(2.5)
-    Secure('EquipItemByName("Fishing Pole")') Sleep(2)
-    Secure('UseItemByName("Shiny Bauble")') Sleep(0.5) Secure('PickupInventoryItem(16)') Sleep(6)
-    Secure('ClearCursor()')
-    Measure()
-    Near("rank 2 with a lure", 5, 4700, 5300)
 
     -- Dedicated Study, cast by the client's own spell when it knows it, by the server otherwise
     Cmd(".setskill 171 280 300") Sleep(1) Cmd(".setskill 164 290 300") Sleep(1)
@@ -246,17 +259,7 @@ local function Professions()
     Secure('CastSpellByID(96110)') Sleep(2)
     Verdict(Skill("Alchemy") == 281, "and only once in 23 hours", Skill("Alchemy"))
 
-    SetBuild("cooking", { WO, 5, CHEF, 5, BART, 2 })
-    Measure()
-    Near("rank 5", 3, 4700, 5300)
-    Cmd(".additem 2679 -200") Sleep(1.5)
-    local before = GetItemCount(2679)
-    Secure('TargetUnit("player")')
-    for _ = 1, 40 do Cmd(".cast self 2538 triggered") Sleep(0.35) end
-    Sleep(2)
-    local made = GetItemCount(2679) - before
-    Verdict(made > 46 and made < 76, "40 cooked meals at 50%", made)
-
+    SetBuild("vendor", { WO, 5, BART, 2 })
     -- a vendor: the shown price is the paid price
     Cmd(".npc add temp 1257") Sleep(2.5)                  -- a trade goods vendor
     Secure('TargetUnit("Keldric Boucher")') Sleep(0.5) Secure('InteractUnit("target")') Sleep(2)
@@ -273,6 +276,59 @@ local function Professions()
     end
     CloseMerchant()
     if UnitName("target") == "Keldric Boucher" then Cmd(".npc delete") Sleep(1) end
+end
+
+local function Fishing()
+    SetBuild("fishing", { WO, 5, BH, 5, LURE, 2 })
+    Cmd(".learn 7620") Cmd(".learn 7738") Sleep(1) Cmd(".setskill 356 300 300") Sleep(1)
+    Measure()
+    Is("no lure", 5, "0")
+    Cmd(".additem 6256") Cmd(".additem 6529 2") Sleep(2.5)
+    Secure('EquipItemByName("Fishing Pole")') Sleep(2)
+    Secure('UseItemByName("Shiny Bauble")') Sleep(0.5) Secure('PickupInventoryItem(16)') Sleep(6)
+    Secure('ClearCursor()')
+    Measure()
+    Near("rank 2 with a lure", 5, 4700, 5300)
+end
+
+local function Cooking()
+    SetBuild("cooking", { WO, 5, CHEF, 5, BART, 2 })
+    Measure()
+    Near("rank 5", 3, 4700, 5300)
+    Cmd(".additem 2679 -200") Sleep(1.5)
+    local before = GetItemCount(2679)
+    Cmd(".gobject add temp 29784 60") Sleep(1.5)            -- a campfire
+    Secure('TargetUnit("player")')
+    for _ = 1, 40 do Cmd(".cast self 2538 triggered") Sleep(0.35) end
+    Sleep(2)
+    local made = GetItemCount(2679) - before
+    Verdict(made > 46 and made < 76, "40 cooked meals at 50%", made)
+end
+
+local function Candle()
+    SetBuild("candle", { FOOD, 3, QUICK, 2, REINF, 5, PERM, 2, REAG, 1 })
+    -- no candles in the bags
+    Cmd(".additem 17028 -40") Cmd(".additem 17029 -40") Sleep(2)
+    Cmd(".unaura 21564") Sleep(1) Cmd(".modify mana 20000") Sleep(1)
+    Req("STATE")
+    Verdict(state.reagent[21564], "the prayer is in the no-reagent list", "")
+    local function Try(label)
+        local start, length = GetSpellCooldown(21564)
+        L("CAST|" .. label .. "|cooldown " .. tostring(start) .. " " .. tostring(length) .. "|usable " .. tostring(IsUsableSpell(21564))
+            .. "|known " .. tostring(IsSpellKnown(21564)) .. "|candles " .. GetItemCount(17029))
+        Secure('TargetUnit("player")') Secure('CastSpellByID(21564)') Sleep(3)
+        L("CAST|" .. label .. "|" .. tostring(AuraLeft("Prayer of Fortitude")))
+    end
+    Try("owned")
+    Verdict(AuraLeft("Prayer of Fortitude"), "Prayer of Fortitude cast without a candle", AuraLeft("Prayer of Fortitude"))
+    Try("owned, second try")
+    Cmd(".unaura 21564") Sleep(1)
+    Req("RESET 0")
+    Try("not owned, no candle")
+    Verdict(AuraLeft("Prayer of Fortitude") == nil, "without the perk the candle is needed", AuraLeft("Prayer of Fortitude"))
+    Cmd(".additem 17029 5") Sleep(1.5)
+    Try("not owned, with candles")
+    Cmd(".unaura 21564") Cmd(".additem 17029 -5") Sleep(1)
 end
 
 local function Adventure()
@@ -317,20 +373,22 @@ local function Adventure()
         Sleep(1.5)
         if select(2, IsInInstance()) == "pvp" then break end
     end
-    Sleep(10)
+    Sleep(3)
     Verdict(select(2, IsInInstance()) == "pvp", "in a battleground", GetRealZoneText())
     Measure()
     Is("in a battleground", 9, "0") Is("in a battleground", 11, "60000")
     CastSelf(11196)
     Verdict(AuraLeft("Recently Bandaged") == 60, "Recently Bandaged keeps 60 s in a battleground", AuraLeft("Recently Bandaged"))
-    LeaveBattlefield() Sleep(14)
+    local before = entered
+    LeaveBattlefield()
+    Until(function() return entered > before end, 20) Sleep(2.5)
     Measure()
     Is("back outside", 9, "10")
     Cmd(".debug bg") Sleep(1)
 
     -- a flight: Stormwind to Sentinel Hill
     Cmd(".modify money 100000") Cmd(".cheat taxi on")
-    Go("-8840.56 489.7 109.6 0", 12)
+    Go("-8840.56 489.7 109.6 0")
     Secure('TargetUnit("Dungar Longdrink")') Sleep(0.5) Secure('InteractUnit("target")') Sleep(2)
     if GossipFrame:IsShown() then SelectGossipOption(1) Sleep(2) end
     if NumTaxiNodes() > 0 then
@@ -348,8 +406,7 @@ local function Adventure()
         L("FAIL|no taxi map|" .. tostring(UnitName("target")))
     end
     Cmd(".cheat taxi off")
-    for _ = 1, 90 do if not UnitOnTaxi("player") then break end Sleep(2) end
-    Go(HOME, 12)
+    Go(HOME)
 
     SetBuild("talented", { REST, 5, TALENTED, 5 })
     Measure()
@@ -363,15 +420,7 @@ local function Resourcefulness()
     CastSelf(19705) L("FOODBUFF|" .. tostring(AuraLeft("Well Fed")))
     CastSelf(18194) Verdict(AuraLeft("Mana Regeneration") == 1200, "Nightfin Soup's buff lasts 20 min", AuraLeft("Mana Regeneration"))
     CastSelf(21562) Verdict(AuraLeft("Prayer of Fortitude") == 7200, "Prayer of Fortitude lasts 2 h", AuraLeft("Prayer of Fortitude"))
-    CastSelf(1243) L("SINGLE|" .. tostring(AuraLeft("Power Word: Fortitude")) .. "|1800 is stock: single buffs are not lengthened")
-
-    -- no candles in the bags
-    Cmd(".learn 21562") Cmd(".additem 17028 -40") Cmd(".additem 17029 -40") Sleep(2)
-    Cmd(".unaura 21562") Sleep(1) Cmd(".modify mana 20000") Sleep(1)
-    Req("STATE")
-    Verdict(state.reagent[21562], "the prayer is in the no-reagent list", "")
-    Secure('TargetUnit("player")') Secure('CastSpellByID(21562)') Sleep(3)
-    Verdict(AuraLeft("Prayer of Fortitude"), "Prayer of Fortitude cast without a candle", AuraLeft("Prayer of Fortitude"))
+    CastSelf(1243) L("SINGLE|" .. tostring(AuraLeft("Power Word: Fortitude")) .. "|3600 is stock: single buffs are not lengthened")
 
     -- death, ghost, resurrection
     Secure('TargetUnit("player")') Cmd(".die") Sleep(3)
@@ -405,12 +454,20 @@ end
 
 local function PassA()
     L("PASS-NAME|A")
-    EarnChallenges()
-    Refusals()
-    Baseline()
-    Professions()
-    Adventure()
-    Resourcefulness()
+    local first = not state.challenge[62023]
+    if first then
+        EarnChallenges()
+        Refusals()
+        Baseline()
+    end
+    for name, part in pairs({ professions = Professions, fishing = Fishing, cooking = Cooking,
+        adventure = Adventure, resourcefulness = Resourcefulness, candle = Candle }) do
+        if LEGACY_QA_PARTS:find(name) then
+            local began = GetTime()
+            part()
+            L(string.format("TIME|%s|%.0f s", name, GetTime() - began))
+        end
+    end
     Req("RESET 0")
     Verdict(state.spent == 0 and state.available == 16, "everything handed back", state.available)
     Measure()
@@ -435,6 +492,18 @@ end
 
 local function PassH()
     L("PASS-NAME|H")
+    Req("SYNC")
+    local right, wrong = 0, 0
+    for id, c in pairs(state.challenge) do
+        if c.mine then if twin[id] then right = right + 1 else wrong = wrong + 1 end end
+    end
+    Verdict(right > 0 and wrong == 0, "a Hardcore character earns the Hardcore twins only", right .. " twins, " .. wrong .. " normal")
+    if not IsInGuild() then   -- the pass makes its own guild; the clean-up deletes it
+        Secure('TargetUnit("player")')
+        Cmd('.guild create "' .. HARDCORE_GUILD .. '"')
+        Until(IsInGuild, 5)
+        Cmd('.guild invite ' .. HARDCORE_HEIR .. ' "' .. HARDCORE_GUILD .. '"') Sleep(1.5)
+    end
     local first = Hard("STATE")
     Verdict(first and first:match("^STATE 1 0 1 0 0 1 %d+$"), "a living Hardcore guild master", first)
     Verdict(Hard("MEMBER nobodyatall") == "MEMBER nobodyatall 0", "a stranger is no member", hard[#hard])
@@ -455,7 +524,7 @@ local function Main()
     L(string.format("WHO|%s|%s|%s|%d", GetRealmName(), UnitName("player"), select(2, UnitClass("player")), UnitLevel("player")))
     L("PUSHED|" .. #got .. " Legacy and " .. #hard .. " Hardcore records arrived without asking")
     local mode = Hard("STATE")
-    Req("SYNC", 3)
+    Req("SYNC")
     if not state.earned then
         L("FAIL|the system did not answer|" .. tostring(got[1]))
     elseif mode and mode:match("^STATE 1 ") then
