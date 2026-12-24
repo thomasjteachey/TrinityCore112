@@ -110,6 +110,9 @@ bool BattlegroundSA::ResetObjs()
     // The boats go: nobody is left standing on one.
     ReleaseBoatRiders(false);
 
+    // These timers were the last round's demolishers'.
+    DemoliserRespawnList.clear();
+
     for (BattlegroundPlayerMap::const_iterator itr = GetPlayers().begin(); itr != GetPlayers().end(); ++itr)
         if (Player* player = ObjectAccessor::FindPlayer(itr->first))
             SendTransportsRemove(player);
