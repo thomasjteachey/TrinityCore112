@@ -215,8 +215,8 @@ def mount(stock):
 
     # the stock ghost skin fades to nothing from the shoulders back; carry the whole body, keep the veins
     f = stock.image('Creature\\Bear\\BearSkinSpectral.blp')
-    fur = f.convert('RGB').point([min(255, int(255 * (v / 255) ** .72 * 1.1)) for v in range(256)] * 3)
-    fur.putalpha(f.getchannel('A').point(lambda v: v if v < 16 else int(125 + v * 130 / 255)))
+    fur = f.convert('RGB').point([min(255, int(255 * (v / 255) ** .85)) for v in range(256)] * 3)
+    fur.putalpha(f.getchannel('A').point(lambda v: v if v < 16 else int(75 + v * 60 / 255)))
     return bytes(m2), bytes(skin00), anims, tint, fur
 
 
