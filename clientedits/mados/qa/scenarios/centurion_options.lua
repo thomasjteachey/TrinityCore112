@@ -1,0 +1,508 @@
+-- Centurion options (Interface > Game > Centurion): every page opens, its rows are in the
+-- list in order, everything on it sits inside the panel without overlapping, and every
+-- control still reads and writes its setting. Each change is put back.
+--
+--   run_qa.ps1 -Exe <QA exe> -Scenario scenarios\centurion_options.lua
+--
+-- Pass: the log ends with "OPT RESULT ... 0 failed". One screenshot per page: look at them
+-- for cut-off text, which the script can only guess at ("OPT WARN").
+
+local passed, failed = 0, 0
+
+local function Log(text)
+    table.insert(MadosSelfTestLog, "OPT " .. text)
+end
+
+local function Check(what, got, want)
+    if got == want then
+        passed = passed + 1
+        Log("PASS " .. what)
+    else
+        failed = failed + 1
+        Log("FAIL " .. what .. ": got " .. tostring(got) .. ", want " .. tostring(want))
+    end
+end
+
+-- A step that throws is a failure with its message, not a silent stop.
+local function Step(name, body)
+    _G[name] = function(...)
+        local ok, problem = pcall(body, ...)
+        if not ok then
+            failed = failed + 1
+            Log("FAIL " .. name .. " stopped: " .. tostring(problem))
+        end
+    end
+end
+
+local function Value(expression)
+    local read, problem = loadstring("return " .. expression)
+    if not read then error(problem) end
+    return read()
+end
+
+local function IsOn(value)
+    return value == true or value == 1 or value == "1"
+end
+
+-- ------------------------------------------------------------------ pages and the list
+Step("OptOpen", function(name)
+    local page = _G[name]
+    if not page then Check(name .. " exists", false, true) return end
+    if not InterfaceOptionsFrame:IsShown() then InterfaceOptionsFrame_Show() end
+    if CenturionOptions and CenturionOptions.Open then
+        CenturionOptions.Open(page)
+    else
+        InterfaceOptionsFrame_OpenToCategory(page)
+    end
+    Check(name .. " is the page shown",
+        (InterfaceOptionsFramePanelContainer.displayedPanel == page and page:IsVisible()) and true or false, true)
+end)
+
+Step("OptGone", function(name)
+    Check(name .. " is gone", _G[name], nil)
+end)
+
+-- want: the rows from Centurion down, joined by "|"
+Step("OptList", function(want)
+    local rows, from = {}, nil
+    for _, button in ipairs(InterfaceOptionsFrameCategories.buttons) do
+        if button:IsShown() and button.element then
+            rows[#rows + 1] = tostring(button.element.name)
+            if button.element == CenturionOptionsPanel then from = #rows end
+        end
+    end
+    Log("list: " .. table.concat(rows, " | "))
+    Check("rows under Centurion", from and table.concat(rows, "|", from) or "(the Centurion row is not on screen)", want)
+end)
+
+-- ------------------------------------------------------------------ layout
+-- Where a region sits on screen. Not GetWidth: for a font string sized by its anchors that is the
+-- width of its text on one line.
+local function Rect(region)
+    local left, bottom, right, top = region:GetLeft(), region:GetBottom(), region:GetRight(), region:GetTop()
+    if not left or not bottom or not right or not top then return end
+    return { l = left, r = right, b = bottom, t = top }
+end
+
+local function Union(a, b)
+    if not a then return b end
+    if not b then return a end
+    return { l = math.min(a.l, b.l), r = math.max(a.r, b.r), b = math.min(a.b, b.b), t = math.max(a.t, b.t) }
+end
+
+-- The part of a font string its text covers. Also says when the text does not fit it.
+local function TextRect(text, warnings)
+    local words = text:GetText()
+    if not words or words == "" or not text:IsVisible() then return end
+    local rect = Rect(text)
+    if not rect then return end
+    local width, height = rect.r - rect.l, rect.t - rect.b
+    local needs = text:GetStringWidth() or 0
+    if needs > width + 1 then
+        -- wrapped text: enough lines for it?
+        local _, lineHeight = text:GetFont()
+        local lines = math.max(1, math.floor(height / (lineHeight or 12) + 0.25))
+        if needs > width * lines then
+            warnings[#warnings + 1] = ("text may be cut off (needs %d px, has %d x %d line(s)): %s"):format(
+                needs, width, lines, words:sub(1, 40))
+        end
+    elseif text:GetJustifyH() == "LEFT" then
+        rect.r = rect.l + needs
+    end
+    return rect
+end
+
+local function Labels(frame, warnings)
+    local rect
+    for _, region in ipairs({ frame:GetRegions() }) do
+        if region:GetObjectType() == "FontString" then
+            rect = Union(rect, TextRect(region, warnings))
+        end
+    end
+    return rect
+end
+
+local function Shrink(rect, x, top, bottom)
+    if not rect then return end
+    return { l = rect.l + x, r = rect.r - x, t = rect.t - top, b = rect.b + (bottom or top) }
+end
+
+-- Every control and every piece of text on a page, each with the rectangle it covers.
+local function Collect(frame, items, warnings)
+    for _, region in ipairs({ frame:GetRegions() }) do
+        if region:GetObjectType() == "FontString" then
+            local rect = TextRect(region, warnings)
+            if rect then
+                items[#items + 1] = { rect = rect, what = '"' .. region:GetText():sub(1, 30) .. '"' }
+            end
+        end
+    end
+    for _, child in ipairs({ frame:GetChildren() }) do
+        if child:IsVisible() then
+            local kind, name = child:GetObjectType(), child:GetName()
+            if name and _G[name .. "Middle"] and _G[name .. "Button"] then
+                -- a drop-down: its frame is wider and taller than the box it draws
+                items[#items + 1] = { rect = Shrink(Rect(child), 17, 3, 6), what = name }
+            elseif kind == "CheckButton" then
+                -- the box art has a few pixels of air around it
+                items[#items + 1] = { rect = Union(Shrink(Rect(child), 4, 4), Labels(child, warnings)), what = name or "box" }
+            elseif kind == "Button" and name and name:find("Tab%d+$") then
+                -- tabs share the slanted ends of their art
+                items[#items + 1] = { rect = Shrink(Rect(child), 10, 0), what = name }
+            elseif kind == "Slider" or kind == "Button" or kind == "EditBox" then
+                items[#items + 1] = { rect = Union(Rect(child), Labels(child, warnings)), what = name or kind }
+            else
+                Collect(child, items, warnings)
+            end
+        end
+    end
+end
+
+Step("OptFit", function(name)
+    local page = _G[name]
+    local bounds = Rect(page)
+    local items, warnings = {}, {}
+    Collect(page, items, warnings)
+    local outside, overlaps = {}, {}
+    for i, item in ipairs(items) do
+        local r = item.rect
+        if r then
+            if r.l < bounds.l - 1 or r.r > bounds.r + 1 or r.b < bounds.b - 1 or r.t > bounds.t + 1 then
+                outside[#outside + 1] = ("%s (%d,%d to %d,%d of %d x %d)"):format(item.what,
+                    r.l - bounds.l, bounds.t - r.t, r.r - bounds.l, bounds.t - r.b,
+                    bounds.r - bounds.l, bounds.t - bounds.b)
+            end
+            for j = i + 1, #items do
+                local o = items[j].rect
+                if o then
+                    local w = math.min(r.r, o.r) - math.max(r.l, o.l)
+                    local h = math.min(r.t, o.t) - math.max(r.b, o.b)
+                    if w > 3 and h > 3 then
+                        overlaps[#overlaps + 1] = ("%s over %s by %d x %d"):format(item.what, items[j].what, w, h)
+                    end
+                end
+            end
+        end
+    end
+    Log(("%s: %d item(s), page %d x %d"):format(name, #items, bounds.r - bounds.l, bounds.t - bounds.b))
+    Check(name .. " has things on it", #items > 0, true)
+    Check(name .. " keeps everything inside the panel", table.concat(outside, "; "), "")
+    Check(name .. " has nothing overlapping", table.concat(overlaps, "; "), "")
+    for _, warning in ipairs(warnings) do
+        Log("WARN " .. name .. " " .. warning)
+    end
+end)
+
+-- ------------------------------------------------------------------ controls
+-- A box: it shows its setting, a click flips the setting, the box reads the new value back
+-- and a second click restores it. expression: Lua for the setting's value.
+-- greyOk: a box that is greyed out here (the gamepad boxes without a gamepad) is only read.
+Step("OptBox", function(name, expression, greyOk)
+    local box = _G[name]
+    if not box then Check(name .. " exists", false, true) return end
+    local function Setting() return IsOn(Value(expression)) end
+    local function Shown() return box:GetChecked() and true or false end
+    local function Click()
+        local was = Shown()
+        box:Click()
+        if Shown() == was then
+            -- :Click() did nothing here: do what a click does
+            Log("NOTE " .. name .. ": Click() left the box as it was, running its OnClick by hand")
+            box:SetChecked(not was)
+            box:GetScript("OnClick")(box, "LeftButton")
+        end
+    end
+    local before = Setting()
+    Check(name .. " shows its setting", Shown(), before)
+    if not box:IsEnabled() or box:IsEnabled() == 0 then
+        if greyOk then
+            Log("NOTE " .. name .. " is greyed out here: read only")
+        else
+            Check(name .. " can be clicked", false, true)
+        end
+        return
+    end
+    Click()
+    Check(name .. " click changes the setting", Setting(), not before)
+    if box.Load then box:Load() end
+    Check(name .. " reads the new value", Shown(), not before)
+    Click()
+    Check(name .. " second click puts it back", Setting(), before)
+end)
+
+local function Near(a, b)
+    return type(a) == "number" and type(b) == "number" and math.abs(a - b) < 0.011
+end
+
+Step("OptSlider", function(name, expression)
+    local slider = _G[name]
+    if not slider then Check(name .. " exists", false, true) return end
+    local function Setting() return tonumber(Value(expression)) end
+    local before = Setting()
+    local low, high = slider:GetMinMaxValues()
+    local step = slider:GetValueStep()
+    if not step or step == 0 then step = 1 end
+    Check(name .. " shows its setting", Near(slider:GetValue(), before), true)
+    local target = before + step
+    if target > high then target = before - step end
+    slider:SetValue(target)
+    Check(name .. " moving it changes the setting", Near(Setting(), target), true)
+    if slider.Load then slider:Load() end
+    Check(name .. " reads the new value", Near(slider:GetValue(), target), true)
+    slider:SetValue(before)
+    Check(name .. " moved back", Near(Setting(), before), true)
+end)
+
+Step("OptDrop", function(name, expression)
+    local drop = _G[name]
+    if not drop then Check(name .. " exists", false, true) return end
+    -- opens the menu and clicks the first row that match() accepts
+    local function Pick(match)
+        CloseDropDownMenus()
+        ToggleDropDownMenu(1, nil, drop)
+        for index = 1, DropDownList1.numButtons or 0 do
+            local row = _G["DropDownList1Button" .. index]
+            if row and row:IsShown() and match(row) then
+                local value, text = row.value, row:GetText()
+                row:Click()
+                CloseDropDownMenus()
+                return value, text
+            end
+        end
+        CloseDropDownMenus()
+    end
+    local before = Value(expression)
+    local value, text = Pick(function(row) return row.value ~= before end)
+    if value == nil then Check(name .. " has another choice", false, true) return end
+    Check(name .. " picking a row changes the setting", Value(expression), value)
+    Check(name .. " shows the row picked", UIDropDownMenu_GetText(drop), text)
+    Pick(function(row) return row.value == before end)
+    Check(name .. " put back", Value(expression), before)
+end)
+
+-- ------------------------------------------------------------------ graphics packs
+local PACKS = { 1, 6, 3, 2, 8, 4, 7, 9 }
+local packBefore
+
+local function PackOn(selection, index)
+    return math.floor(selection / 2 ^ (index - 1)) % 2 == 1
+end
+
+Step("OptPacks", function()
+    if not CenturionGetGraphicsPacks then Check("graphics packs in this client", false, true) return end
+    local active, message, requested = CenturionGetGraphicsPacks()
+    requested = requested or active
+    Log("packs: active " .. tostring(active) .. ", requested " .. tostring(requested) .. ", status " .. tostring(message))
+    local boxes = 0
+    for _, index in ipairs(PACKS) do
+        local box = _G["CenturionGraphicsPack" .. index]
+        if box then
+            boxes = boxes + 1
+            Check("pack " .. index .. " box shows its state", box:GetChecked() and true or false, PackOn(requested, index))
+        end
+    end
+    Check("pack boxes on the page", boxes >= 6, true)
+end)
+
+-- First call flips one pack, the second (once the client has applied it) flips it back.
+Step("OptPackFlip", function(index)
+    local box = _G["CenturionGraphicsPack" .. index]
+    if not box then Check("pack " .. index .. " box exists", false, true) return end
+    local active, _, requested = CenturionGetGraphicsPacks()
+    requested = requested or active
+    Check("pack " .. index .. " box can be clicked", (box:IsEnabled() and box:IsEnabled() ~= 0) and true or false, true)
+    local was = PackOn(requested, index)
+    if packBefore == nil then packBefore = was end
+    box:Click()
+    local nowActive, message, nowRequested = CenturionGetGraphicsPacks()
+    nowRequested = nowRequested or nowActive
+    Log("pack " .. index .. " after the click: requested " .. tostring(nowRequested) .. ", status " .. tostring(message))
+    Check("pack " .. index .. " click asks the client for the change", PackOn(nowRequested, index), not was)
+end)
+
+Step("OptPackBack", function(index)
+    local active, _, requested = CenturionGetGraphicsPacks()
+    Check("pack " .. index .. " is back as it was", PackOn(requested or active, index), packBefore)
+end)
+
+-- ------------------------------------------------------------------ the rest
+Step("OptEditMode", function()
+    CenturionOptionsEditMode:Click()
+    Check("Edit Mode button closes the options", InterfaceOptionsFrame:IsShown() and true or false, false)
+    Check("Edit Mode button opens Edit Mode", CenturionEditModeOverlays:IsShown() and true or false, true)
+end)
+
+Step("OptStockAutoShot", function()
+    local box = InterfaceOptionsCombatPanelAutoRange
+    Check("stock Auto Attack/Auto Shot box exists", box ~= nil, true)
+    if box then
+        Check("stock Auto Attack/Auto Shot box is on its page", box:IsVisible() and true or false, true)
+        Check("stock Auto Attack/Auto Shot box drives autoRangedCombat", box.cvar, "autoRangedCombat")
+    end
+end)
+
+-- The Gamepad page greys its other controls out while the gamepad is off: switch it on for the
+-- checks (true), then back to what it was (false).
+local gamepadWas
+Step("OptGamepad", function(on)
+    if on then
+        gamepadWas = GetCVar("gamepadEnabled")
+        SetCVar("gamepadEnabled", "1")
+    else
+        SetCVar("gamepadEnabled", gamepadWas)
+        Check("gamepad switch is back as it was", GetCVar("gamepadEnabled"), gamepadWas)
+    end
+    CenturionGamePadPanel.Refresh()
+end)
+
+Step("OptVideo", function()
+    VideoOptionsFrame:Show()
+    for _, button in ipairs(VideoOptionsFrameCategoryFrame.buttons) do
+        if button.element and button.element.name == "Mados HD" then
+            button:Click()
+            Check("Video > Mados HD opens", button.element:IsVisible() and true or false, true)
+            return
+        end
+    end
+    Check("Video has a Mados HD page", false, true)
+end)
+
+Step("OptResult", function()
+    Log(("RESULT %d passed, %d failed"):format(passed, failed))
+end)
+
+-- ------------------------------------------------------------------ the run
+local LIST = "Centurion|Combat|Unit Frames|Graphics|Gamepad|Gamepad Bindings|Auction House|Presets"
+local NAMEPLATES = "CENTURION_FOREVER_NAMEPLATES"
+local AUCTION = "CenturionAutoAuction_Options.Get('%s')"
+local DIMINISH = "(DiminishStandaloneDB and DiminishStandaloneDB.%s)"
+
+local steps = { {"wait", 12} }
+local function Run(code) steps[#steps + 1] = {"run", code} end
+local function Wait(seconds) steps[#steps + 1] = {"wait", seconds} end
+local function Shot(label) steps[#steps + 1] = {"shot", label} end
+local function Page(name, label)
+    Run("OptOpen('" .. name .. "')")
+    Wait(1.5)
+    Run("OptList('" .. LIST .. "')")
+    Run("OptFit('" .. name .. "')")
+    Shot(label)
+end
+local function Box(name, expression, greyOk)
+    Run(("OptBox('%s', [[%s]]%s)"):format(name, expression, greyOk and ", true" or ""))
+end
+local function CVarBox(name, cvar, greyOk)
+    Box(name, "GetCVar('" .. cvar .. "')", greyOk)
+end
+local function Slider(name, expression)
+    Run(("OptSlider('%s', [[%s]])"):format(name, expression))
+end
+local function Drop(name, expression)
+    Run(("OptDrop('%s', [[%s]])"):format(name, expression))
+end
+
+for _, name in ipairs({ "CenturionControlOptionsPanel", "CenturionPvPOptionsPanel", "CenturionAutoRangedCombatCheck",
+    "CenturionOptionsQuickKeybind" }) do
+    Run("OptGone('" .. name .. "')")
+end
+
+-- Centurion
+Page("CenturionOptionsPanel", "Centurion")
+CVarBox("CenturionNameTagsCheck", "centurionNameTags")
+CVarBox("CenturionOutlineCheck", "centurionOutline")
+CVarBox("CenturionSolidZoomCheck", "centurionSolidZoom")
+Box("CenturionExpandedCharacterPaneCheck", "CENTURION_FOREVER_PANE_ENABLED")
+Box("CenturionForeverNameplatesCheck", "type(" .. NAMEPLATES .. ") ~= 'table' or " .. NAMEPLATES .. ".enabled ~= false")
+Box("CenturionForeverPlayerCastBarCheck", "type(" .. NAMEPLATES .. ") ~= 'table' or " .. NAMEPLATES .. ".playerCastBar ~= false")
+Drop("CenturionForeverNameplatesStyle", NAMEPLATES .. " and " .. NAMEPLATES .. ".style or 'thin'")
+Drop("CenturionForeverNameplatesSize", NAMEPLATES .. " and " .. NAMEPLATES .. ".size or 'small'")
+Run("ToggleDropDownMenu(1, nil, CenturionForeverNameplatesSize)")
+Wait(0.5)
+Shot("Centurion, Size menu open")
+Run("CloseDropDownMenus()")
+
+-- Combat
+Page("CenturionCombatOptionsPanel", "Combat")
+CVarBox("CenturionSwingTimerCheck", "showSwingTimer")
+CVarBox("CenturionRightClickAutoShotCheck", "rightClickAutoShot")
+
+-- Unit Frames
+Page("CenturionUnitFrameOptionsPanel", "Unit Frames")
+Drop("CenturionComboPointsDropDown",
+    "(CENTURION_COMBO_POINTS == 'character' or CENTURION_COMBO_POINTS == 'target') and CENTURION_COMBO_POINTS or 'dynamic'")
+Box("CenturionPvPDiminishGrey", DIMINISH:format("greyOut"))
+Slider("CenturionPvPDiminishSize", DIMINISH:format("iconSize") .. " or 24")
+Slider("CenturionPvPDiminishSpacing", DIMINISH:format("spacing") .. " or 2")
+
+-- Graphics
+Page("CenturionGraphicsPacksPanel", "Graphics")
+Run("OptPacks()")
+CVarBox("CenturionHDFontsCheck", "centurionHDFonts")
+CVarBox("CenturionIconSnapCheck", "centurionIconSnap")
+CVarBox("CenturionHDPortraitsCheck", "centurionHDPortraits")
+-- HD Spells off and on again: the client reloads the pack each time
+Run("OptPackFlip(3)")
+Wait(12)
+Shot("Graphics, one pack changed")
+Run("OptPackFlip(3)")
+Wait(12)
+Run("OptPackBack(3) OptPacks()")
+
+-- Gamepad. "Turn with the camera" stays greyed out while "Turn and run toward the stick" is on.
+Page("CenturionGamePadPanel", "Gamepad")
+CVarBox("CenturionGamePadEnable", "gamepadEnabled")
+Run("OptGamepad(true)")
+Wait(0.5)
+Shot("Gamepad, switched on")
+CVarBox("CenturionGamePadFace", "gamepadFaceMovement")
+CVarBox("CenturionGamePadFollow", "gamepadFollowCamera", true)
+CVarBox("CenturionGamePadInvert", "gamepadInvertY")
+CVarBox("CenturionGamePadHUDCheck", "gamepadHUD")
+for _, pair in ipairs({ { "CenturionGamePadCamera", "gamepadCameraSpeed" }, { "CenturionGamePadCursor", "gamepadCursorSpeed" },
+    { "CenturionGamePadLeftDead", "gamepadLeftDeadzone" }, { "CenturionGamePadRightDead", "gamepadRightDeadzone" } }) do
+    Slider(pair[1], "GetCVar('" .. pair[2] .. "')")
+end
+Run("OptGamepad(false)")
+
+Page("CenturionGamePadButtonsPanel", "Gamepad Bindings")
+
+-- Auction House
+Page("CenturionAuctionOptionsPanel", "Auction House")
+for _, pair in ipairs({ { "CenturionAuctionAuto", "auto" }, { "CenturionAuctionPanel", "panel" },
+    { "CenturionAuctionGear", "gearOnly" }, { "CenturionAuctionNormalize", "normalize" },
+    { "CenturionAuctionVerbose", "verbose" } }) do
+    Box(pair[1], AUCTION:format(pair[2]))
+end
+Drop("CenturionAuctionDuration", AUCTION:format("duration") .. " or 1")
+Slider("CenturionAuctionUndercutBid", AUCTION:format("undercutBid"))
+Slider("CenturionAuctionPages", AUCTION:format("maxPages"))
+
+-- Presets (its two buttons rewrite the character's settings: not pressed here)
+Page("CenturionInterfaceOptionsPanel", "Presets")
+Box("CenturionInterfaceMacroGlobals", "ClassBoot_IncludeGlobals()")
+
+-- The stock page that keeps the other Auto Shot switch
+Run("OptOpen('InterfaceOptionsCombatPanel')")
+Wait(1.5)
+Run("OptStockAutoShot()")
+CVarBox("InterfaceOptionsCombatPanelAutoRange", "autoRangedCombat")
+Shot("stock Interface > Combat")
+
+-- Edit Mode from the first page
+Run("OptOpen('CenturionOptionsPanel')")
+Wait(1)
+Run("OptEditMode()")
+Wait(2)
+Shot("Edit Mode, opened from the options")
+Run("SlashCmdList.CENTURIONEDITMODE()")
+Wait(1)
+
+-- Video > Mados HD, which the Graphics page points at
+Run("OptVideo()")
+Wait(1.5)
+Shot("Video > Mados HD")
+Run("VideoOptionsFrame:Hide()")
+
+Run("OptResult()")
+steps[#steps + 1] = {"quit"}
+MadosSelfTestScenario = steps

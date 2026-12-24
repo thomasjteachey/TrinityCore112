@@ -415,6 +415,15 @@ uint32 DoubleJump::GetDamageBonusPct(Unit const* attacker, Unit const* victim)
     return 0;
 }
 
+DoubleJump::GroundReach DoubleJump::CheckGround(uint32 mapId, float x, float y, float groundZ)
+{
+    MapSurface* surface = GetSurface(mapId);
+    if (!surface)
+        return GroundReach::NoData;
+    std::lock_guard<std::mutex> guard(surface->lock);
+    return surface->surface.IsLegitGround(x, y, groundZ) ? GroundReach::Reachable : GroundReach::Unreachable;
+}
+
 bool DoubleJump::InForbiddenAirspace(Player const* player)
 {
     State const* st = FindState(player);

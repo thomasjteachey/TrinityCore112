@@ -19,6 +19,7 @@
 #include "Bag.h"
 #include "Common.h"
 #include "DatabaseEnv.h"
+#include "Legacy.h"
 #include "DBCStores.h"
 #include "Opcodes.h"
 #include "Item.h"
@@ -720,6 +721,7 @@ void WorldSession::SendListInventory(ObjectGuid vendorGuid)
 
                 // reputation discount
                 int32 price = item->IsGoldRequired(itemTemplate) ? uint32(floor(itemTemplate->BuyPrice * discountMod)) : 0;
+                price = int32(Legacy::ModVendorPrice(_player, uint32(price)));     // Legacy perk: Bartering
 
                 data << uint32(slot + 1);       // client expects counting to start at 1
                 data << uint32(item->item);

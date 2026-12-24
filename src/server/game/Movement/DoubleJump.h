@@ -54,6 +54,12 @@ namespace DoubleJump
     // Air-jumped and currently over ground that is not legit (casts, object use).
     TC_GAME_API bool InForbiddenAirspace(Player const* player);
 
+    // Whether a player can get to this ground on foot (or with an ordinary jump or
+    // drop): the landing rule above, for anything else that must not end up on a
+    // roof, a wall top or out of bounds.
+    enum class GroundReach { NoData, Reachable, Unreachable };
+    TC_GAME_API GroundReach CheckGround(uint32 mapId, float x, float y, float groundZ);
+
     // Relays an accepted movement packet to other players (instead of
     // SendMessageToSet). After an air jump it sends them the jump as a spline
     // and holds back the jumper's in-air packets until he lands.

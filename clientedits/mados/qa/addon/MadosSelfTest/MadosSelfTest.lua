@@ -3,7 +3,8 @@
 --   {"wait", seconds}            {"cvar", name, value}       {"console", "command line"}
 --   {"shot", label}              {"zoom", yards} (< 0 zooms in)             {"run", "lua code"}
 --   {"hideui"}                   {"quit"}
-local steps = MadosSelfTestScenario or {}
+-- no scenario means Scenario.lua failed to load (see Logs\FrameXML.log): quit instead of idling
+local steps = MadosSelfTestScenario or { {"wait", 5}, {"quit"} }
 local index, delay, started = 1, 0, false
 
 MadosSelfTestLog = {}

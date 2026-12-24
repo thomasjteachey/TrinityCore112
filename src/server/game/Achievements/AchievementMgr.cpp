@@ -17,6 +17,7 @@
 
 #include "AchievementMgr.h"
 #include "ArenaTeamMgr.h"
+#include "Legacy.h"
 #include "Battleground.h"
 #include "CellImpl.h"
 #include "ChatTextBuilder.h"
@@ -1535,6 +1536,8 @@ void AchievementMgr::CompletedAchievement(AchievementEntry const* achievement)
     if (achievement->Flags & (ACHIEVEMENT_FLAG_REALM_FIRST_REACH | ACHIEVEMENT_FLAG_REALM_FIRST_KILL))
         sAchievementMgr->SetRealmCompleted(achievement);
 
+    Legacy::OnAchievementCompleted(m_player, achievement);  // a Legacy challenge gives the account its point
+
     UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_ACHIEVEMENT, achievement->ID);
     UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_EARN_ACHIEVEMENT_POINTS, achievement->Points);
 
@@ -1662,6 +1665,10 @@ bool AchievementMgr::CanUpdateCriteria(AchievementCriteriaEntry const* criteria,
             criteria->ID, AchievementGlobalMgr::GetCriteriaTypeString(criteria->Type));
         return false;
     }
+
+    // Legacy challenges: only the right class, the right ruleset, never a bot.
+    if (!Legacy::CanProgressCriteria(GetPlayer(), achievement))
+        return false;
 
     if (achievement->InstanceID != -1 && GetPlayer()->GetMapId() != uint32(achievement->InstanceID))
     {

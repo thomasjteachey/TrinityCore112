@@ -79,3 +79,17 @@ It checks the bar (Attack, Follow, Move To, converted from a saved bar with Stay
 click past 100 yd, and that the pet walks to the spot and stays. The QA build's `PetMoveTo` takes arguments
 for this: `true` starts the reticle as secure code, `'cancel'` drops it, `'hover', x, y, z` holds it on a
 spot for a screenshot, and `x, y, z` also clicks that spot.
+
+## Centurion options (2026-12-24)
+
+`centurion_options.lua`, any character and place. It opens every page under Interface > Game >
+Centurion and takes a screenshot of each. On each page it checks that the rows under Centurion are
+in the list in order, that every control and text sits inside the 413 x 428 panel and none overlaps
+another, and that each box, slider and drop-down shows its setting, changes it and puts it back (one
+graphics pack is switched off and on again; the two Presets buttons are not pressed). It also checks
+that the stock Interface > Combat box still drives `autoRangedCombat` and that the Edit Mode button
+closes the options and opens Edit Mode. Pass: `OPT RESULT ... 0 failed` in `MadosSelfTestLog`; read the
+`OPT WARN` lines (text that may be cut off) against the screenshots.
+
+The headless half is `..\test_centurion_options.py <centurion-mados checkout> C:/Projects/Gamedev/wow`:
+the real `Options.lua` against the stock `InterfaceOptionsFrame.lua`.

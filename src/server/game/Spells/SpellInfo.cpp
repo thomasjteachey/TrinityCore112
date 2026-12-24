@@ -19,6 +19,7 @@
 #include "EternityClassRules.h"
 #include "Battleground.h"
 #include "Corpse.h"
+#include "Legacy.h"
 #include "Creature.h"
 #include "DBCStores.h"
 #include "EternityCastRules.h"
@@ -3686,7 +3687,8 @@ int32 SpellInfo::CalcPowerCost(WorldObject const* caster, SpellSchoolMask school
     }
 
     // PCT mod from user auras by school
-    powerCost = int32(powerCost * (1.0f + unitCaster->GetFloatValue(UNIT_FIELD_POWER_COST_MULTIPLIER + AsUnderlyingType(school))));
+    // (Legacy::HarmfulCostCorrection: the "free helpful spells" buff must not make a harmful spell free)
+    powerCost = int32(powerCost * (1.0f + unitCaster->GetFloatValue(UNIT_FIELD_POWER_COST_MULTIPLIER + AsUnderlyingType(school)) + Legacy::HarmfulCostCorrection(unitCaster, this)));
 
     // Violet Hold Wildcaller's caster-form rally: mana spells only.
     if (PowerType == POWER_MANA)
