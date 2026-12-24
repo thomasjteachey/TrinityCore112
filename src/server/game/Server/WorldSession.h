@@ -44,6 +44,7 @@ class Item;
 class LoginQueryHolder;
 class Object;
 class Player;
+struct Position;
 class Quest;
 class SpellCastTargets;
 class Unit;
@@ -1049,7 +1050,7 @@ class TC_GAME_API WorldSession
         //Pet
         void HandlePetAction(WorldPacket& recvData);
         void HandlePetStopAttack(WorldPackets::Pet::PetStopAttack& packet);
-        void HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spellid, uint16 flag, ObjectGuid guid2);
+        void HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spellid, uint16 flag, ObjectGuid guid2, Position const* destination = nullptr);
         void HandleQueryPetName(WorldPacket& recvData);
         void HandlePetSetAction(WorldPacket& recvData);
         void HandlePetAbandon(WorldPackets::Pet::PetAbandon& packet);

@@ -26,6 +26,8 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Optional.h"
+#include "PathGenerator.h"
 #include "Pet.h"
 #include "PetAI.h"
 #include "PetPackets.h"
@@ -66,6 +68,16 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
     recvData >> data;
     recvData >> guid2; // tag guid
 
+    // Centurion: the Move To order carries its destination after the tag guid.
+    Optional<Position> destination;
+    if (recvData.rpos() + 3 * sizeof(float) <= recvData.size())
+    {
+        float x, y, z;
+        recvData >> x >> y >> z;
+        destination.emplace(x, y, z);
+    }
+    Position const* destinationPtr = destination ? &*destination : nullptr;
+
     uint32 spellid = UNIT_ACTION_BUTTON_ACTION(data);
     uint8 flag = UNIT_ACTION_BUTTON_TYPE(data); // delete = 0x07 CastSpell = C1
 
@@ -100,7 +112,7 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
 
     
     if (GetPlayer()->m_Controlled.size() == 1)
-        HandlePetActionHelper(pet, guid1, spellid, flag, guid2);
+        HandlePetActionHelper(pet, guid1, spellid, flag, guid2, destinationPtr);
         
     else
     {
@@ -110,7 +122,7 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
             if ((*itr)->GetEntry() == pet->GetEntry() && (*itr)->IsAlive())
                 controlled.push_back(*itr);
         for (std::vector<Unit*>::iterator itr = controlled.begin(); itr != controlled.end(); ++itr)
-            HandlePetActionHelper(*itr, guid1, spellid, flag, guid2);
+            HandlePetActionHelper(*itr, guid1, spellid, flag, guid2, destinationPtr);
     }
 }
 
@@ -137,7 +149,7 @@ void WorldSession::HandlePetStopAttack(WorldPackets::Pet::PetStopAttack& packet)
     pet->AttackStop();
 }
 
-void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spellid, uint16 flag, ObjectGuid guid2)
+void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spellid, uint16 flag, ObjectGuid guid2, Position const* destination /*= nullptr*/)
 {
     CharmInfo* charmInfo = pet->GetCharmInfo();
     if (!charmInfo)
@@ -236,6 +248,70 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                             pet->SendPetAIReaction(guid1);
                         }
                     }
+                    break;
+                }
+                case COMMAND_MOVE_TO: // Centurion: walk to a chosen spot and stay there
+                {
+                    Creature* creature = pet->ToCreature();
+                    if (!destination || !creature)
+                        return;
+
+                    float const x = destination->GetPositionX();
+                    float const y = destination->GetPositionY();
+                    float const z = destination->GetPositionZ();
+                    if (!Trinity::IsValidMapCoord(x, y, z) || _player->GetExactDist(x, y, z) > PET_MOVE_TO_RANGE + 5.0f)
+                        return;
+
+                    // An owned pet under someone's direct control (Eyes of the
+                    // Beast, an enemy's charm) or one that cannot act does not
+                    // take the order.
+                    if (pet->GetOwnerGUID() == _player->GetGUID() && pet->GetCharmerGUID())
+                        return;
+
+                    if (pet->HasUnitFlag(UNIT_FLAG_STUNNED) || pet->HasUnitFlag(UNIT_FLAG_FLEEING) || pet->HasUnitFlag(UNIT_FLAG_CONFUSED))
+                        return;
+
+                    PathGenerator path(pet);
+                    bool const pathFound = path.CalculatePath(x, y, z);
+                    PathType const pathType = path.GetPathType();
+                    if (!pathFound || (pathType & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE)) ||
+                        (path.HasNavigationData() && (pathType & (PATHFIND_NOT_USING_PATH | PATHFIND_SHORTCUT))))
+                    {
+                        pet->SendPetActionFeedback(FEEDBACK_NO_PATH);
+                        return;
+                    }
+
+                    pet->GetMotionMaster()->Clear(MOTION_PRIORITY_NORMAL);
+                    pet->GetMotionMaster()->MoveIdle();
+
+                    // The spot becomes the pet's stay position: it walks
+                    // there, stays, and comes back to it after a fight.
+                    charmInfo->SetCommandState(COMMAND_STAY);
+                    charmInfo->SetIsMoveTo(true);
+                    charmInfo->SetIsCommandAttack(false);
+                    charmInfo->SetIsAtStay(false);
+                    charmInfo->SetIsCommandFollow(false);
+                    charmInfo->SetIsFollowing(false);
+                    charmInfo->SetIsReturning(false);
+                    charmInfo->SetStayPosition(x, y, z);
+
+                    PetAI* petAI = creature->IsAIEnabled() ? dynamic_cast<PetAI*>(creature->AI()) : nullptr;
+                    if (petAI && !pet->IsCharmed())
+                        petAI->HandleReturnMovement("you sent it to a spot with the Move To order");
+                    else
+                    {
+                        // A charmed creature: PetAI will not walk it back, so send it directly.
+                        charmInfo->SetIsReturning(true);
+                        pet->GetMotionMaster()->MovePoint(pet->GetGUID().GetCounter(), x, y, z, true);
+                    }
+
+                    // Lights the Move To button on the owner's pet bar.
+                    WorldPacket data(SMSG_PET_MODE, 8 + 4);
+                    data << pet->GetGUID();
+                    data << uint8(creature->GetReactState());
+                    data << uint8(charmInfo->GetClientCommandState());
+                    data << uint16(0);
+                    SendPacket(&data);
                     break;
                 }
                 case COMMAND_ABANDON: // abandon (hunter pet) or dismiss (summoned pet)

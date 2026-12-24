@@ -681,8 +681,13 @@ struct TC_GAME_API CharmInfo
         uint32 GetPetNumber() const { return _petnumber; }
         void SetPetNumber(uint32 petnumber, bool statwindow);
 
-        void SetCommandState(CommandStates st) { _CommandState = st; }
+        void SetCommandState(CommandStates st) { _CommandState = st; _isMoveTo = false; }
         CommandStates GetCommandState() const { return _CommandState; }
+
+        // Centurion: the Move To order is a stay at a chosen spot. The AI sees
+        // COMMAND_STAY; the owner's pet bar is told COMMAND_MOVE_TO.
+        void SetIsMoveTo(bool val) { _isMoveTo = val; }
+        CommandStates GetClientCommandState() const { return (_isMoveTo && _CommandState == COMMAND_STAY) ? COMMAND_MOVE_TO : _CommandState; }
         bool HasCommandState(CommandStates state) const { return (_CommandState == state); }
 
         void InitPossessCreateSpells();
@@ -736,6 +741,7 @@ struct TC_GAME_API CharmInfo
         bool _isAtStay;
         bool _isFollowing;
         bool _isReturning;
+        bool _isMoveTo;
         float _stayX;
         float _stayY;
         float _stayZ;

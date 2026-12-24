@@ -107,77 +107,6 @@ class spell_shadowmeld : public SpellScript
     }
 };
 
-//pet move to - 81354
-class spell_pet_moveto : public SpellScript
-{
-    PrepareSpellScript(spell_pet_moveto);
-
-    SpellCastResult DoCheckCast()
-    {
-        Guardian* pet = GetCaster()->ToPlayer()->GetGuardianPet();
-        if(!pet)
-            return SPELL_FAILED_NO_PET;
-
-        if (!pet->IsPet() || !pet->IsAlive())
-            return SPELL_FAILED_NO_PET;
-        // The client shows an area as unreachable once the target destination is 4 yards above your position
-        WorldLocation const* destination = GetExplTargetDest();
-
-        PathGenerator path(pet);
-        if (!path.CalculatePath(destination->GetPositionX(), destination->GetPositionY(), destination->GetPositionZ()))
-            return SPELL_FAILED_NOPATH;
-
-        PathType const pathType = path.GetPathType();
-        if ((pathType & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE)) ||
-            (path.HasNavigationData() && (pathType & (PATHFIND_NOT_USING_PATH | PATHFIND_SHORTCUT))))
-            return SPELL_FAILED_NOPATH;
-        // Do a mini Spell::CheckCasterAuras on the pet, no other way of doing this
-        SpellCastResult result = SPELL_CAST_OK;
-        uint32 const unitflag = pet->GetUnitFlags();
-        if (pet->GetCharmerGUID())
-            result = SPELL_FAILED_CHARMED;
-        else if (unitflag & UNIT_FLAG_STUNNED)
-            result = SPELL_FAILED_STUNNED;
-        else if (unitflag & UNIT_FLAG_FLEEING)
-            result = SPELL_FAILED_FLEEING;
-        else if (unitflag & UNIT_FLAG_CONFUSED)
-            result = SPELL_FAILED_CONFUSED;
-
-        if (result != SPELL_CAST_OK)
-            return result;
-
-        return SPELL_CAST_OK;
-    }
-
-    void CommandMove()
-    {
-        Guardian* pet = GetCaster()->ToPlayer()->GetGuardianPet();
-        if (!pet)
-            return;
-        pet->GetMotionMaster()->Clear(MOTION_PRIORITY_NORMAL);
-        pet->GetMotionMaster()->MoveIdle();
-        CharmInfo* charmInfo = pet->GetCharmInfo();
-        charmInfo->SetCommandState(COMMAND_STAY);
-        charmInfo->SetIsCommandAttack(false);
-        charmInfo->SetIsAtStay(false);
-        charmInfo->SetIsCommandFollow(false);
-        charmInfo->SetIsFollowing(false);
-        charmInfo->SetIsReturning(false);
-        const WorldLocation* stayPos = GetExplTargetDest();
-        charmInfo->SetStayPosition(stayPos->GetPositionX(), stayPos->GetPositionY(), stayPos->GetPositionZ());
-        //pet->GetMotionMaster()->MoveChase();
-        CreatureAI* AI = pet->ToCreature()->AI();
-        if (PetAI* petAI = dynamic_cast<PetAI*>(AI))
-            petAI->HandleReturnMovement("you sent it to a spot with the move-to command");
-    }
-
-    void Register() override
-    {
-        OnCheckCast += SpellCheckCastFn(spell_pet_moveto::DoCheckCast);
-        AfterCast += SpellCastFn(spell_pet_moveto::CommandMove);
-    }
-};
-
 // 28764 - Adaptive Warding (Frostfire Regalia Set)
 enum AdaptiveWarding
 {
@@ -5239,6 +5168,5 @@ void AddSC_generic_spell_scripts()
     RegisterSpellScript(spell_gen_charmed_unit_spell_cooldown);
     RegisterSpellScript(spell_gen_cannon_blast);
     RegisterSpellScript(spell_gen_submerged);
-    RegisterSpellScript(spell_pet_moveto);
     RegisterSpellScript(spell_shadowmeld);
 }

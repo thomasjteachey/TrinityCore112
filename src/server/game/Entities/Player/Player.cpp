@@ -24172,7 +24172,7 @@ void Player::PetSpellInitialize()
     data << uint16(pet->GetCreatureTemplate()->family);         // creature family (required for pet talents)
     data << uint32(pet->GetDuration());
     data << uint8(pet->GetReactState());
-    data << uint8(charmInfo->GetCommandState());
+    data << uint8(charmInfo->GetClientCommandState());
     data << uint16(0); // Flags, mostly unknown
 
     TC_LOG_DEBUG("entities.pet", "Player::PetspellInitialize: Creating spellgroups for summoned pet");
@@ -24318,7 +24318,7 @@ void Player::CharmSpellInitialize()
     data << uint32(0);
 
     if (charm->GetTypeId() != TYPEID_PLAYER)
-        data << uint8(charm->ToCreature()->GetReactState()) << uint8(charmInfo->GetCommandState()) << uint16(0);
+        data << uint8(charm->ToCreature()->GetReactState()) << uint8(charmInfo->GetClientCommandState()) << uint16(0);
     else
         data << uint32(0);
 

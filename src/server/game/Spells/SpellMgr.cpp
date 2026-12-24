@@ -3265,14 +3265,6 @@ void SpellMgr::LoadSpellInfoCorrections()
         });
 
         ApplySpellFix({
-            81354 //Pet Move To
-        }, [](SpellInfo* spellInfo)
-        {
-            // first effect has correct amplitude
-            spellInfo->AttributesEx4 = 128;
-        });
-
-        ApplySpellFix({
             24707, // Food
             26263, // Dim Sum
             29055, // Refreshing Red Apple

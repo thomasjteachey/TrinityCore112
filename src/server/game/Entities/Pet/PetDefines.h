@@ -72,8 +72,12 @@ enum ActionFeedback
     FEEDBACK_NONE            = 0,
     FEEDBACK_PET_DEAD        = 1,
     FEEDBACK_NOTHING_TO_ATT  = 2,
-    FEEDBACK_CANT_ATT_TARGET = 3
+    FEEDBACK_CANT_ATT_TARGET = 3,
+    FEEDBACK_NO_PATH         = 4
 };
+
+// Centurion: how far from its owner a pet can be sent with the Move To order.
+constexpr float PET_MOVE_TO_RANGE = 100.0f;
 
 enum PetTalk
 {

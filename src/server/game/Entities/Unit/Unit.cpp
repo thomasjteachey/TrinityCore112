@@ -11981,7 +11981,7 @@ void Unit::DeleteCharmInfo()
 CharmInfo::CharmInfo(Unit* unit)
 : _unit(unit), _CommandState(COMMAND_FOLLOW), _petnumber(0), _oldReactState(REACT_PASSIVE),
   _isCommandAttack(false), _isCommandFollow(false), _isAtStay(false), _isFollowing(false), _isReturning(false),
-  _stayX(0.0f), _stayY(0.0f), _stayZ(0.0f)
+  _isMoveTo(false), _stayX(0.0f), _stayY(0.0f), _stayZ(0.0f)
 {
     for (uint8 i = 0; i < MAX_SPELL_CHARM; ++i)
         _charmspells[i].SetActionAndType(0, ACT_DISABLED);
@@ -12003,9 +12003,11 @@ void CharmInfo::RestoreState()
 
 void CharmInfo::InitPetActionBar()
 {
-    // the first 3 SpellOrActions are attack, follow and stay
+    // the first 3 SpellOrActions are attack, follow and move to
+    // (Centurion: Move To took Stay's slot, as on the modern client)
+    static constexpr CommandStates commands[] = { COMMAND_ATTACK, COMMAND_FOLLOW, COMMAND_MOVE_TO };
     for (uint32 i = 0; i < ACTION_BAR_INDEX_PET_SPELL_START - ACTION_BAR_INDEX_START; ++i)
-        SetActionBar(ACTION_BAR_INDEX_START + i, COMMAND_ATTACK - i, ACT_COMMAND);
+        SetActionBar(ACTION_BAR_INDEX_START + i, commands[i], ACT_COMMAND);
 
     // middle 4 SpellOrActions are spells/special attacks/abilities
     for (uint32 i = 0; i < ACTION_BAR_INDEX_PET_SPELL_END-ACTION_BAR_INDEX_PET_SPELL_START; ++i)
@@ -12200,6 +12202,10 @@ void CharmInfo::LoadPetActionBar(const std::string& data)
             continue;
 
         PetActionBar[index].SetActionAndType(*action, static_cast<ActiveStates>(*type));
+
+        // Centurion: a bar saved before Move To took Stay's slot
+        if (PetActionBar[index].GetType() == ACT_COMMAND && PetActionBar[index].GetAction() == COMMAND_STAY)
+            SetActionBar(index, COMMAND_MOVE_TO, ACT_COMMAND);
 
         // check correctness
         if (PetActionBar[index].IsActionBarForSpell())
