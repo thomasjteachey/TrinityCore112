@@ -8793,14 +8793,7 @@ float Unit::SpellDamagePctDone(Unit* victim, SpellInfo const* spellProto, Damage
             }
             break;
         case SPELLFAMILY_DRUID:
-            // Thorns
-            if (spellProto->SpellFamilyFlags[0] & 0x100)
-            {
-                // Brambles (Centurion's talent; with Forever's classes 16918 is Improved Entangling Roots)
-                if (!EternityRules::ForeverClasses())
-                    if (AuraEffect* aurEff = GetAuraEffectOfRankedSpell(16918, 0))
-                        AddPct(DoneTotalMod, aurEff->GetAmount());
-            }
+            // Thorns: Brambles raises it through its own spell modifier (effect 1)
             break;
         case SPELLFAMILY_WARLOCK:
             // Fire and Brimstone
