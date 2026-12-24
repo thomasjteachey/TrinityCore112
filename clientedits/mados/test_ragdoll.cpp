@@ -1,0 +1,342 @@
+// From an x64 MSVC shell, with R = the Mados source root:
+//   cl /nologo /EHsc /std:c++17 /O2 /I"%R%" test_ragdoll.cpp "%R%\Engine\Source\Model2\M2Ragdoll.cpp"
+//      "%R%\Engine\Source\Tempest\C3Vector.cpp" "%R%\Engine\Source\Tempest\C44Matrix.cpp" (and what those two need)
+// then run test_ragdoll.exe. test_ragdoll.py does both.
+// Claude RAGDOLL: the limp body (CM2Ragdoll) on a made-up biped, without the client. A body must fall over,
+// keep its bones the length they were, stay on the ground and within its leash of the unit, follow a unit the
+// server throws, come to rest, and never produce a broken matrix, whatever the frame rate.
+#include "Engine/Source/Model2/M2Data.h"
+#include "Engine/Source/Model2/M2Model.h"
+#include <vector>
+#define private public      // the test reads the particles
+#include "Engine/Source/Model2/M2Ragdoll.h"
+#undef private
+#include "Engine/Source/Model2/M2Scene.h"
+#include "Engine/Source/Model2/M2Shared.h"
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+static int failures = 0;
+static const char* run = "";
+#define CHECK(condition) do { if (!(condition)) { ++failures; std::printf("FAILED [%s]: %s\n", run, #condition); } } while (0)
+
+// The one thing M2Ragdoll.cpp needs from M2Data.cpp, which drags the engine in.
+uint8_t ubyte4::operator[](uint32_t index) const {
+    return this->b[index];
+}
+
+struct Bone { int parent; float x, y, z; int vertices; };
+
+// z up, facing +x, feet on z = 0.
+static const Bone kBones[] = {
+    {-1, 0.0f, 0.0f, 0.0f, 0},          // 0 root (carries nothing)
+    {0, 0.0f, 0.0f, 1.0f, 300},         // 1 hips
+    {1, 0.0f, 0.0f, 1.25f, 250},        // 2 spine
+    {2, 0.0f, 0.0f, 1.5f, 400},         // 3 chest
+    {3, 0.0f, 0.0f, 1.7f, 50},          // 4 neck
+    {4, 0.0f, 0.0f, 1.8f, 250},         // 5 head
+    {3, 0.0f, 0.25f, 1.55f, 120},       // 6 left upper arm
+    {6, 0.0f, 0.3f, 1.25f, 100},        // 7 left forearm
+    {7, 0.0f, 0.3f, 0.95f, 40},         // 8 left hand
+    {8, 0.0f, 0.3f, 0.88f, 5},          // 9 left finger
+    {3, 0.0f, -0.25f, 1.55f, 120},      // 10 right upper arm
+    {10, 0.0f, -0.3f, 1.25f, 100},      // 11 right forearm
+    {11, 0.0f, -0.3f, 0.95f, 40},       // 12 right hand
+    {12, 0.0f, -0.3f, 0.88f, 5},        // 13 right finger
+    {1, 0.0f, 0.12f, 0.95f, 200},       // 14 left thigh
+    {14, 0.0f, 0.12f, 0.5f, 150},       // 15 left calf
+    {15, 0.0f, 0.12f, 0.08f, 60},       // 16 left foot
+    {16, 0.15f, 0.12f, 0.02f, 10},      // 17 left toe
+    {1, 0.0f, -0.12f, 0.95f, 200},      // 18 right thigh
+    {18, 0.0f, -0.12f, 0.5f, 150},      // 19 right calf
+    {19, 0.0f, -0.12f, 0.08f, 60},      // 20 right foot
+    {20, 0.15f, -0.12f, 0.02f, 10},     // 21 right toe
+    {0, 0.0f, 0.0f, 3.0f, 0},           // 22 a name-plate bone outside the body
+};
+static const int kBoneCount = sizeof(kBones) / sizeof(kBones[0]);
+// Bones long enough to be simulated, as (bone, the bone its stick goes to).
+static const int kSticks[][2] = {{2, 1}, {3, 2}, {4, 3}, {6, 3}, {7, 6}, {8, 7}, {10, 3}, {11, 10}, {12, 11},
+    {14, 1}, {15, 14}, {16, 15}, {18, 1}, {19, 18}, {20, 19}};
+
+static float groundSlope = 0.0f;
+static const C3Vector kStart(100.0f, 200.0f, 50.0f);
+
+static float GroundAt(float x) {
+    return kStart.z + groundSlope * (x - kStart.x);
+}
+
+static bool Ground(const C3Vector& pos, float up, float down, float* height) {
+    float z = GroundAt(pos.x);
+    if (z > pos.z + up || z < pos.z - down) return false;
+    *height = z;
+    return true;
+}
+
+struct Fake {
+    CM2Model* model;
+    CM2Scene* scene;
+    CM2Shared* shared;
+    M2Data* data;
+    std::vector<C44Matrix> bones;
+    void* block;
+};
+
+static C44Matrix Translation(const C3Vector& t) {
+    C44Matrix m;
+    m.Identity();
+    m.d0 = t.x; m.d1 = t.y; m.d2 = t.z;
+    return m;
+}
+
+static Fake MakeFake(float facing) {
+    Fake fake{};
+    int vertexCount = 0;
+    for (const Bone& bone : kBones) vertexCount += bone.vertices;
+
+    // M2Array holds an offset from itself, so the arrays live in the block the header lives in.
+    size_t size = sizeof(M2Data) + sizeof(M2CompBone) * kBoneCount + sizeof(M2Vertex) * vertexCount + 64;
+    fake.block = std::calloc(1, size);
+    fake.data = static_cast<M2Data*>(fake.block);
+    M2CompBone* bones = reinterpret_cast<M2CompBone*>(fake.data + 1);
+    M2Vertex* vertices = reinterpret_cast<M2Vertex*>(bones + kBoneCount);
+    fake.data->m_bones.m_count = kBoneCount;
+    fake.data->m_bones.Set(bones);
+    fake.data->m_vertices.m_count = vertexCount;
+    fake.data->m_vertices.Set(vertices);
+
+    int v = 0;
+    for (int b = 0; b < kBoneCount; b++) {
+        bones[b].m_parentIndex = kBones[b].parent < 0 ? 0xFFFF : static_cast<uint16_t>(kBones[b].parent);
+        bones[b].m_pivot = C3Vector(kBones[b].x, kBones[b].y, kBones[b].z);
+        for (int i = 0; i < kBones[b].vertices; i++, v++) {
+            vertices[v].m_weights.b[0] = 255;
+            vertices[v].m_indices.b[0] = static_cast<uint8_t>(b);
+        }
+    }
+
+    fake.model = static_cast<CM2Model*>(std::calloc(1, sizeof(CM2Model)));
+    fake.scene = static_cast<CM2Scene*>(std::calloc(1, sizeof(CM2Scene)));
+    fake.shared = static_cast<CM2Shared*>(std::calloc(1, sizeof(CM2Shared)));
+    fake.shared->m_data = fake.data;
+    fake.model->m_fFlags = 1;
+    fake.model->m_shared = fake.shared;
+    fake.model->m_scene = fake.scene;
+
+    // The unit stands at kStart, turned by `facing`; the camera looks from somewhere else entirely.
+    C44Matrix world;
+    world.Identity();
+    world.a0 = cosf(facing); world.a1 = sinf(facing);
+    world.b0 = -sinf(facing); world.b1 = cosf(facing);
+    world.d0 = kStart.x; world.d1 = kStart.y; world.d2 = kStart.z;
+    fake.model->m_worldTransform = world;
+
+    C44Matrix view;
+    view.Identity();
+    view.a0 = cosf(0.7f); view.a2 = sinf(0.7f);
+    view.c0 = -sinf(0.7f); view.c2 = cosf(0.7f);
+    view = Translation(C3Vector(-93.0f, -188.0f, -57.0f)) * view;
+    fake.scene->m_view = view;
+    fake.scene->m_viewInv = view.Inverse(view.Determinant());
+    fake.scene->m_time = 1234;
+
+    fake.bones.assign(kBoneCount, world * view);
+    fake.model->m_boneMatrices = fake.bones.data();
+    return fake;
+}
+
+static void FreeFake(Fake& fake) {
+    std::free(fake.block);
+    std::free(fake.model);
+    std::free(fake.scene);
+    std::free(fake.shared);
+}
+
+static C3Vector Pivot(const Fake& fake, const CM2Ragdoll* rag, int bone) {
+    return C3Vector(kBones[bone].x, kBones[bone].y, kBones[bone].z) * rag->World()[bone];
+}
+
+static float Dist(const C3Vector& a, const C3Vector& b) {
+    return sqrtf((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
+}
+
+// Every matrix a rotation and a move, nothing else.
+static bool Rigid(const CM2Ragdoll* rag) {
+    for (uint32_t b = 0; b < rag->BoneCount(); b++) {
+        const C44Matrix& m = rag->World()[b];
+        const float rows[3][3] = {{m.a0, m.a1, m.a2}, {m.b0, m.b1, m.b2}, {m.c0, m.c1, m.c2}};
+        for (int i = 0; i < 3; i++) {
+            for (int j = i; j < 3; j++) {
+                float dot = rows[i][0] * rows[j][0] + rows[i][1] * rows[j][1] + rows[i][2] * rows[j][2];
+                if (!std::isfinite(dot) || fabsf(dot - (i == j ? 1.0f : 0.0f)) > 0.01f) return false;
+            }
+        }
+        if (!std::isfinite(m.d0) || !std::isfinite(m.d1) || !std::isfinite(m.d2)) return false;
+    }
+    return true;
+}
+
+struct Result { float headHeight, away, hipsFromUnit, lowest, worstStick, sleptAt, travel; bool asleep; uint32_t bodies, particles; float size; };
+
+// frameTime: seconds a frame; throwYards: how far the server throws the unit (0: it dies where it stands).
+static Result SimulateOne(const char* name, float frameTime, float throwYards, float slope, const M2RagdollParams& tune, bool hitch, uint32_t seed) {
+    run = name;
+    groundSlope = slope;
+    Fake fake = MakeFake(0.4f);
+    M2RagdollParams params = tune;
+    params.ground = &Ground;
+    params.seed = seed;
+    params.push = C3Vector(-cosf(0.4f) * 2.0f, -sinf(0.4f) * 2.0f, 0.4f);
+    CM2Ragdoll* rag = CM2Ragdoll::Create(fake.model, params);
+    Result result{};
+    CHECK(rag != nullptr);
+    if (!rag) { FreeFake(fake); return result; }
+    CHECK(CM2Ragdoll::ActiveCount() == 1);
+    CHECK(rag->BoneCount() == static_cast<uint32_t>(kBoneCount));
+
+    float rest[32];
+    int sticks = sizeof(kSticks) / sizeof(kSticks[0]);
+    for (int i = 0; i < sticks; i++) rest[i] = Dist(Pivot(fake, rag, kSticks[i][0]), Pivot(fake, rag, kSticks[i][1]));
+    // Before the first step nothing has moved.
+    CHECK(Dist(Pivot(fake, rag, 5), C3Vector(kStart.x, kStart.y, kStart.z + 1.8f)) < 0.01f);
+
+    const float throwTime = 0.86f;
+    C3Vector anchor = kStart;
+    bool rigid = true;
+    float time = 0.0f;
+    int frame = 0;
+
+    while (time < 14.0f) {
+        float dt = hitch && frame % 37 == 5 ? 0.25f : frameTime;
+        time += dt;
+        frame++;
+        if (throwYards > 0.0f) {
+            float t = std::fmin(time / throwTime, 1.0f);
+            anchor.x = kStart.x + throwYards * t;
+            anchor.z = GroundAt(anchor.x) + 2.6f * t * (1.0f - t);
+        }
+        C3Vector was[32];
+        for (int b = 0; b < kBoneCount; b++) was[b] = Pivot(fake, rag, b);
+        rag->Step(dt, anchor);
+        rigid = rigid && Rigid(rag);
+        // RAGDOLL_TEST_TRACE=<part of a case's name> prints that case's first body four times a second.
+        if (std::getenv("RAGDOLL_TEST_TRACE") && std::strstr(name, std::getenv("RAGDOLL_TEST_TRACE")) && seed == 7919 && time < 9.0f
+            && static_cast<int>(time * 4.0f) != static_cast<int>((time - dt) * 4.0f)) {
+            float fastest = 0.0f, highest = 0.0f;
+            int grounded = 0;
+            for (const auto& p : rag->m_particles) {
+                fastest = std::fmax(fastest, Dist(p.pos, p.prev) / rag->m_time);
+                highest = std::fmax(highest, p.pos.z - GroundAt(p.pos.x));
+                if (p.pos.z - GroundAt(p.pos.x) < p.radius + 0.01f) grounded++;
+            }
+            const auto& hips = rag->m_particles[0];
+            std::printf("    %5.2f s fastest %.3f yd/s, highest %.3f, %d/%d on the ground, hips %.3f %.3f %.3f from the unit, calm %u, still %u\n",
+                time, fastest, highest, grounded, static_cast<int>(rag->m_particles.size()), hips.pos.x - anchor.x, hips.pos.y - anchor.y,
+                hips.pos.z - anchor.z, rag->m_calm, rag->m_still);
+        }
+        // When the body last moved at all.
+        for (int b = 0; b < kBoneCount; b++) {
+            if (Dist(was[b], Pivot(fake, rag, b)) / dt > 0.25f) result.travel = time;
+        }
+        if (rag->Asleep() && result.sleptAt == 0.0f) result.sleptAt = time;
+        for (int i = 0; i < sticks; i++) {
+            float now = Dist(Pivot(fake, rag, kSticks[i][0]), Pivot(fake, rag, kSticks[i][1]));
+            result.worstStick = std::fmax(result.worstStick, fabsf(now - rest[i]) / rest[i]);
+        }
+    }
+
+    float age;
+    rag->Describe(result.bodies, result.particles, result.size, age, result.away);
+    result.asleep = rag->Asleep();
+    C3Vector head = Pivot(fake, rag, 5);
+    C3Vector hips = Pivot(fake, rag, 1);
+    result.headHeight = head.z - GroundAt(head.x);
+    result.hipsFromUnit = sqrtf((hips.x - anchor.x) * (hips.x - anchor.x) + (hips.y - anchor.y) * (hips.y - anchor.y));
+    result.lowest = 1000.0f;
+    for (int i = 0; i < sticks; i++) {
+        C3Vector p = Pivot(fake, rag, kSticks[i][0]);
+        result.lowest = std::fmin(result.lowest, p.z - GroundAt(p.x));
+    }
+
+    if (std::getenv("RAGDOLL_TEST_VERBOSE")) {
+        std::printf("  %-24s seed %2u | head %.2f up, hips %.2f yd from the unit (leash %.2f), lowest %.2f, worst stick %.1f%%, "
+            "asleep at %.1f s, last moved at %.1f s\n", name, seed, result.headHeight, result.hipsFromUnit,
+            params.leash * result.size, result.lowest, result.worstStick * 100.0f, result.sleptAt, result.travel);
+    }
+
+    CHECK(rigid);
+    CHECK(result.bodies >= 14 && result.bodies <= 18);      // every long bone, not the fingers, toes or the plate bone
+    CHECK(result.asleep);
+    CHECK(CM2Ragdoll::ActiveCount() == 0);
+    CHECK(result.headHeight < 0.75f);                       // it fell over (the head started 1.8 up)
+    CHECK(result.lowest > -0.05f - fabsf(slope) * 0.25f);   // no joint under the ground (on a slope the ground is sampled)
+    CHECK(result.sleptAt > 0.0f && result.sleptAt < 7.0f);  // at rest long before the 12 s limit: it does not lie there twitching
+    CHECK(result.worstStick < 0.15f);                       // bones keep their length, even for a frame
+    CHECK(result.hipsFromUnit < params.leash * result.size + 0.35f);     // the body lies where the unit is
+
+    // A body at rest still goes where the unit goes.
+    C3Vector before = Pivot(fake, rag, 3);
+    anchor.x += 3.0f;
+    rag->Step(0.016f, anchor);
+    CHECK(fabsf(Pivot(fake, rag, 3).x - before.x - 3.0f) < 0.001f);
+
+    delete rag;
+    CHECK(CM2Ragdoll::ActiveCount() == 0);
+    FreeFake(fake);
+    return result;
+}
+
+// Each case with a dozen different starts; the line printed is the worst of them.
+static void Simulate(const char* name, float frameTime, float throwYards, float slope, const M2RagdollParams& tune, bool hitch) {
+    Result worst{};
+    int before = failures;
+    for (uint32_t seed = 1; seed <= 12; seed++) {
+        Result r = SimulateOne(name, frameTime, throwYards, slope, tune, hitch, seed * 7919u);
+        if (seed == 1) worst = r;
+        worst.headHeight = std::fmax(worst.headHeight, r.headHeight);
+        worst.hipsFromUnit = std::fmax(worst.hipsFromUnit, r.hipsFromUnit);
+        worst.lowest = std::fmin(worst.lowest, r.lowest);
+        worst.worstStick = std::fmax(worst.worstStick, r.worstStick);
+        worst.sleptAt = r.sleptAt == 0.0f || worst.sleptAt == 0.0f ? 0.0f : std::fmax(worst.sleptAt, r.sleptAt);
+    }
+    std::printf("%-24s %s | %u bodies, %u particles | head at most %.2f up, hips at most %.2f yd from the unit, lowest joint %.2f, "
+        "worst stick %.1f%%, all asleep by %.1f s\n", name, failures == before ? "ok    " : "FAILED", worst.bodies, worst.particles,
+        worst.headHeight, worst.hipsFromUnit, worst.lowest, worst.worstStick * 100.0f, worst.sleptAt);
+}
+
+int main() {
+    M2RagdollParams normal;
+    Simulate("60 fps", 1.0f / 60.0f, 0.0f, 0.0f, normal, false);
+    Simulate("30 fps", 1.0f / 30.0f, 0.0f, 0.0f, normal, false);
+    Simulate("144 fps", 1.0f / 144.0f, 0.0f, 0.0f, normal, false);
+    Simulate("12 fps", 1.0f / 12.0f, 0.0f, 0.0f, normal, false);
+    Simulate("60 fps with hitches", 1.0f / 60.0f, 0.0f, 0.0f, normal, true);
+    Simulate("slope", 1.0f / 60.0f, 0.0f, 0.35f, normal, false);
+    Simulate("thrown 6 yd", 1.0f / 60.0f, 6.0f, 0.0f, normal, false);
+    Simulate("thrown 6 yd, 30 fps", 1.0f / 30.0f, 6.0f, 0.0f, normal, false);
+    Simulate("thrown 3 yd up a slope", 1.0f / 60.0f, 3.0f, 0.2f, normal, false);
+
+    M2RagdollParams stiff;
+    stiff.bendStiffness = 40.0f;
+    Simulate("stiff joints", 1.0f / 60.0f, 0.0f, 0.0f, stiff, false);
+
+    M2RagdollParams loose;
+    loose.bendStiffness = 0.0f;
+    loose.bendMinCos = cosf(20.0f * 0.017453292f);
+    loose.drag = 0.4f;
+    Simulate("loose joints", 1.0f / 60.0f, 0.0f, 0.0f, loose, false);
+
+    // A model with too little to simulate gives no body, and says so with nullptr.
+    run = "no body";
+    Fake fake = MakeFake(0.0f);
+    fake.data->m_bones.m_count = 3;
+    M2RagdollParams params;
+    CHECK(CM2Ragdoll::Create(fake.model, params) == nullptr);
+    CHECK(CM2Ragdoll::ActiveCount() == 0);
+    FreeFake(fake);
+
+    std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
+    return failures ? 1 : 0;
+}
