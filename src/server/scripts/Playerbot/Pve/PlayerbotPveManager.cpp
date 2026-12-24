@@ -21230,6 +21230,9 @@ namespace playerbot
             Player* bot = pair.second;
             if (!bot || !bot->IsInWorld() || !playerbot::IsManagedRandomBot(bot))
                 continue;
+            // Named on a notice: it stays who and where it is.
+            if (playerbot::PveManager::IsNoticeHeld(bot->GetGUID()))
+                continue;
             // A band home of zero already means guardian, veteran or PvP-only,
             // which are exactly the roles that must never be drafted.
             if (uint32 const home = GetLocalHomeZoneId(bot))
@@ -21620,6 +21623,7 @@ namespace playerbot
                 if (bot->IsAlive() && !bot->IsInCombat() &&
                     !bot->InBattleground() && !bot->InArena() &&
                     !bot->InBattlegroundQueue() && !bot->IsInFlight() &&
+                    !playerbot::PveManager::IsNoticeHeld(bot->GetGUID()) &&
                     !bot->IsBeingTeleportedFar() && !bot->IsBeingTeleportedNear())
                     proddableBots.push_back(bot);
             }
