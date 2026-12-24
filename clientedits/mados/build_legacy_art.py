@@ -21,6 +21,7 @@ BEAR = 'Creature\\NorthrendBearMount\\NorthrendBearMountBlizzcon'
 MOUNT_DIR = 'Creature\\SpectralBearMount\\'
 MOUNT = MOUNT_DIR + 'SpectralBearMount'
 SADDLE = 'SpectralBearMountSaddle'
+SKIN = 'SpectralBearMountSkin'
 TABARD = 'Tabard_Legacy_SpectralBear_Chest_'
 ICON = 'INV_Tabard_Legacy_SpectralBear'
 S = 4                                   # supersampling
@@ -175,14 +176,16 @@ def mount(stock):
 
     n, o = pair(0x50)                                   # textures: the fixed fur skin -> the spectral fur skin
     kind, _, length, name = struct.unpack_from('<IIII', m2, o)
-    skin = b'CREATURE\\BEAR\\BEARSKINSPECTRAL.BLP\0'
+    skin = (MOUNT_DIR + SKIN + '.blp').upper().encode() + b'\0'
     if kind or len(skin) > length or struct.unpack_from('<I', m2, o + 16)[0] != 12:
         raise SystemExit('unexpected bear textures')
     m2[name:name + length] = skin.ljust(length, b'\0')
     struct.pack_into('<I', m2, o + 8, len(skin))
 
-    n, o = pair(0x70)                                   # materials: unlit, additive, no depth write
-    for i, (flags, blend) in {0: (17, 4), 1: (17, 4), 3: (21, 4), 4: (17, 4), 8: (21, 4)}.items():
+    # materials: unlit and additive. Body, saddle and teeth write depth: the engine then lays the model's
+    # depth down first and only the nearest surface glows. Without it every inner face shows as a shard.
+    n, o = pair(0x70)
+    for i, (flags, blend) in {0: (1, 4), 1: (1, 4), 3: (5, 4), 4: (17, 4), 8: (21, 4)}.items():
         struct.pack_into('<HH', m2, o + i * 4, flags, blend)
 
     skin00 = bytearray(stock.get(BEAR + '00.skin'))
@@ -209,7 +212,12 @@ def mount(stock):
     g = ImageOps.autocontrast(ImageOps.grayscale(s.convert('RGB')))
     tint = ImageOps.colorize(g, (0, 6, 12), (170, 236, 248), mid=(18, 74, 104))
     tint.putalpha(s.getchannel('A'))
-    return bytes(m2), bytes(skin00), anims, tint
+
+    # the stock ghost skin fades to nothing from the shoulders back; carry the whole body, keep the veins
+    f = stock.image('Creature\\Bear\\BearSkinSpectral.blp')
+    fur = f.convert('RGB').point([min(255, int(255 * (v / 255) ** .85)) for v in range(256)] * 3)
+    fur.putalpha(f.getchannel('A').point(lambda v: v if v < 16 else int(75 + v * 60 / 255)))
+    return bytes(m2), bytes(skin00), anims, tint, fur
 
 
 def main():
@@ -226,12 +234,13 @@ def main():
     ic = icon()
     write(a.out, 'Interface\\Icons\\%s.blp' % ICON, blp.write_dxt(ic, blp.DXT1) if hasattr(blp, 'DXT1') else blp.write_dxt(ic))
 
-    m2, skin00, anims, saddle = mount(stock)
+    m2, skin00, anims, saddle, fur = mount(stock)
     write(a.out, MOUNT + '.m2', m2)
     write(a.out, MOUNT + '00.skin', skin00)
     for n, d in sorted(anims.items()):
         write(a.out, n, d)
     write(a.out, MOUNT_DIR + SADDLE + '.blp', blp.write_dxt(saddle))
+    write(a.out, MOUNT_DIR + SKIN + '.blp', blp.write_dxt(fur))
 
     if a.preview:
         p = Image.new('RGB', (1060, 640), (90, 90, 96))
@@ -246,6 +255,9 @@ def main():
         b = ic.resize((192, 192), Image.LANCZOS)
         p.paste(b, (10, 420), b)
         p.paste(saddle.convert('RGB').resize((200, 200)), (230, 420))
+        ghost = Image.new('RGBA', fur.size, (30, 30, 34, 255))
+        ghost.alpha_composite(fur)
+        p.paste(ghost.convert('RGB').resize((200, 200)), (450, 420))
         p.save(a.preview)
 
 

@@ -424,10 +424,10 @@ local function Resourcefulness()
     SetBuild("resourcefulness", { FOOD, 3, QUICK, 2, REINF, 5, PERM, 2, REAG, 1 })
     Measure()
     Is("rank 3", 13, "120000") Is("rank 5", 15, "0.0600") Is("rank 2", 17, "120000")
-    CastSelf(19705) L("FOODBUFF|" .. tostring(AuraLeft("Well Fed")))
+    CastSelf(19705) L("FOODBUFF|" .. tostring((AuraLeft("Well Fed"))))
     CastSelf(18194) Verdict(AuraLeft("Mana Regeneration") == 1200, "Nightfin Soup's buff lasts 20 min", AuraLeft("Mana Regeneration"))
     CastSelf(21562) Verdict(AuraLeft("Prayer of Fortitude") == 7200, "Prayer of Fortitude lasts 2 h", AuraLeft("Prayer of Fortitude"))
-    CastSelf(1243) L("SINGLE|" .. tostring(AuraLeft("Power Word: Fortitude")) .. "|3600 is stock: single buffs are not lengthened")
+    CastSelf(1243) L("SINGLE|" .. tostring((AuraLeft("Power Word: Fortitude"))) .. "|3600 is stock: single buffs are not lengthened")
 
     -- death, ghost, resurrection
     Secure('TargetUnit("player")') Cmd(".die") Sleep(3)
@@ -604,6 +604,11 @@ local function Shots(label, count)
     end
 end
 
+-- the three seconds between shots start when a shot has left the barrel
+local function Fire()
+    Until(function() return not UnitCastingInfo("player") and GetInventoryItemCooldown("player", 18) == 0 end, 10)
+    Secure('UseInventoryItem(18)')
+end
 local function Rifle()
     Secure('UseItemByName("Holstered Replica Ironforge Air Rifle")')
     Until(function() return GetItemCount(96205) == 1 end, 5)
@@ -612,18 +617,20 @@ local function Rifle()
     Verdict(GetInventoryItemID("player", 18) == 96205, "it can be equipped", GetInventoryItemID("player", 18))
     Verdict(AuraLeft("Fair Game!"), "and makes its holder fair game", (AuraLeft("Fair Game!")))
 
-    Secure('UseInventoryItem(18)') Sleep(3.2)
+    Fire() Sleep(3.2)
     Verdict(not AuraLeft("Air Rifle Score"), "a shot into the air scores nothing", "")
     local bot = LEGACY_QA_BOT
     if bot then
-        Cmd(".playerbot pve summon " .. bot) Sleep(8)
-        Cmd(".summon " .. bot) Sleep(2) Cmd(".freeze " .. bot) Sleep(1)
-        Secure('TargetUnit("' .. bot .. '")') Sleep(0.5)
+        Cmd(".playerbot pve summon " .. bot)
+        Verdict(Until(function() return GetNumPartyMembers() > 0 and UnitIsConnected("party1") end, 60), "the bot has come", "")
+        if GetNumPartyMembers() == 0 then return end
+        Sleep(3) Cmd(".summon " .. bot) Sleep(1) Secure('TargetUnit("' .. bot .. '")') Cmd(".aura 42716") Sleep(1)      -- to right in front, rooted (a GM freeze is immune to the stun)
+        Cmd(".gps") Sleep(0.5) Secure('TargetUnit("' .. bot .. '")') Sleep(0.5) Cmd(".gps") Cmd(".distance") Sleep(0.5)
         L("BOT|" .. tostring(UnitName("target")) .. "|" .. tostring(CheckInteractDistance("target", 3)))
-        Secure('UseInventoryItem(18)') Sleep(3.2)
+        Fire() Sleep(3.2)
         Verdict(not AuraLeft("Air Rifle Score"), "someone without a rifle is not hit", "")
         Secure('TargetUnit("' .. bot .. '")') Cmd(".aura 96143") Sleep(1)
-        Secure('UseInventoryItem(18)')
+        Fire()
         local stunned
         Until(function()
             for i = 1, 16 do
@@ -635,7 +642,7 @@ local function Rifle()
         Shots("shootout", 1)
         Verdict(stunned == 2.5, "one with a rifle is stunned", tostring(stunned) .. " s")
         Verdict(AuraLeft("Air Rifle Score"), "and it counts", "")
-        Cmd(".unfreeze " .. bot) Sleep(0.5)
+        Cmd(".unaura 42716") Sleep(0.5)
         Secure('TargetUnit("' .. bot .. '")') Cmd(".playerbot pve dismiss") Sleep(1)
     else
         Secure('TargetUnit("player")') Cmd(".aura 96146") Sleep(1)
@@ -646,8 +653,44 @@ local function Rifle()
     Verdict(AuraLeft("Quitter") == 40, "and the quitter waits", tostring((AuraLeft("Quitter"))) .. " s")
     Secure('EquipItemByName("Replica Ironforge Air Rifle")') Sleep(1.5)
     got = {}
-    Secure('UseInventoryItem(18)') Sleep(0.6)
+    Fire() Sleep(0.6)
     Verdict(not UnitCastingInfo("player"), "no shot while waiting", tostring((UnitCastingInfo("player"))))
+end
+
+-- what the four rewards do, once they are in the bags
+local function Items()
+    CloseGossip()
+    Go(HOME)
+    for _, item in ipairs({ 96201, 96202, 96203, 96204, 96205 }) do
+        local name, _, quality, _, level, class, sub, _, slot, icon = GetItemInfo(item)
+        L("ITEM|" .. table.concat({ item, tostring(name), tostring(quality), tostring(level), tostring(slot), tostring(icon) }, "|"))
+    end
+
+    Cmd(".learn 33391") Sleep(1.5)
+    Secure('UseItemByName("Spectral Bear Cub")') Sleep(2.5)
+    Secure('UseItemByName("Reins of the Spectral Bear")') Sleep(4.5)
+    local cub, mount = Unit("CRITTER", "Spectral Bear Cub"), Unit("MOUNT", "Spectral Bear")
+    Verdict(cub, "the cub is learnt", select(3, Unit("CRITTER", "Spectral Bear Cub")))
+    Verdict(mount, "the mount is learnt", select(3, Unit("MOUNT", "Spectral Bear")))
+    Secure('EquipItemByName("Spectral Bear Tabard")') Sleep(1.5)
+    Verdict(GetInventoryItemID("player", 19) == 96203, "the tabard is worn", GetInventoryItemID("player", 19))
+    SetView(2) Sleep(1.5)
+    MoveViewRightStart(1) Sleep(1) MoveViewRightStop()
+    Shots("tabard", 2)
+    if cub then CallCompanion("CRITTER", cub) Sleep(3) Shots("cub", 2) end
+    if mount then
+        CallCompanion("MOUNT", mount) Sleep(4.5)
+        Verdict(IsMounted(), "mounted", "")
+        local speed = GetUnitSpeed and GetUnitSpeed("player")
+        L("AURA|" .. tostring((AuraLeft("Spectral Bear"))) .. "|" .. tostring(speed))
+        Shots("mount", 5)
+        Secure('MoveForwardStart()') Sleep(0.8) L("SPEED|" .. tostring(GetUnitSpeed("player"))) Screenshot() Sleep(0.4)
+        Verdict(math.abs((GetUnitSpeed("player") or 0) - 14) < 0.1, "twice as fast as on foot", GetUnitSpeed("player"))
+        Secure('MoveForwardStop()') Sleep(0.5) Dismount() Sleep(1)
+    end
+    Go(WILEY)
+    Rifle()
+    Go(HOME)
 end
 
 local function PassR()
@@ -657,6 +700,10 @@ local function PassR()
         Talk()
         Verdict(at.GOSSIP_SHOW and not Offers(GetGossipAvailableQuests()).n, "system off: Wiley keeps the rewards to himself", tostring(at.GOSSIP_SHOW))
         return
+    end
+    if LEGACY_QA_PARTS:find("items") then      -- only what the rewards do
+        for _, r in ipairs(REWARD) do Cmd(".additem " .. r[3]) Sleep(0.5) end
+        return Items()
     end
     Verdict(defs.TRWD == 4, "four rewards on the track", defs.TRWD)
     for i = GetNumQuestLogEntries(), 1, -1 do      -- a borrowed bot's log may be full
@@ -678,38 +725,7 @@ local function PassR()
         Verdict(Claimed() == table.concat(want, ","), "the state says so at once", Claimed())
         Verdict(not Offered()[r[4]], "only once", "")
     end
-    CloseGossip()
-    Go(HOME)
-    for _, item in ipairs({ 96201, 96202, 96203, 96204, 96205 }) do
-        local name, _, quality, _, level, class, sub, _, slot, icon = GetItemInfo(item)
-        L("ITEM|" .. table.concat({ item, tostring(name), tostring(quality), tostring(level), tostring(slot), tostring(icon) }, "|"))
-    end
-
-    Cmd(".learn 33391") Sleep(1.5)
-    Secure('UseItemByName("Spectral Bear Cub")') Sleep(2.5)
-    Secure('UseItemByName("Reins of the Spectral Bear")') Sleep(4.5)
-    local cub, mount = Unit("CRITTER", "Spectral Bear Cub"), Unit("MOUNT", "Spectral Bear")
-    Verdict(cub, "the cub is learnt", select(3, Unit("CRITTER", "Spectral Bear Cub")))
-    Verdict(mount, "the mount is learnt", select(3, Unit("MOUNT", "Spectral Bear")))
-    Secure('EquipItemByName("Spectral Bear Tabard")') Sleep(1.5)
-    Verdict(GetInventoryItemID("player", 19) == 96203, "the tabard is worn", GetInventoryItemID("player", 19))
-    SetView(3) Sleep(1)
-    for i = 1, 3 do CameraZoomIn(3) Sleep(0.3) end
-    Shots("tabard", 3)
-    CameraZoomOut(8) Sleep(1)
-    if cub then CallCompanion("CRITTER", cub) Sleep(3) Shots("cub", 2) end
-    Rifle()
-    if mount then
-        CallCompanion("MOUNT", mount) Sleep(4.5)
-        Verdict(IsMounted(), "mounted", "")
-        local speed = GetUnitSpeed and GetUnitSpeed("player")
-        L("AURA|" .. tostring(AuraLeft("Spectral Bear")) .. "|" .. tostring(speed))
-        Shots("mount", 5)
-        MoveForwardStart() Sleep(0.8) L("SPEED|" .. tostring(GetUnitSpeed("player"))) Screenshot() Sleep(0.4)
-        Verdict(math.abs((GetUnitSpeed("player") or 0) - 14) < 0.1, "twice as fast as on foot", GetUnitSpeed("player"))
-        MoveForwardStop() Sleep(0.5) Dismount() Sleep(1)
-    end
-    Go(HOME)
+    Items()
 end
 
 -- ------------------------------------------------------------------ start

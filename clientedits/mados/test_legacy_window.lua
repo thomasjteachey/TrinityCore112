@@ -26,6 +26,13 @@ check(not CenturionLegacyMicroButton:IsShown() and anchor() == TalentMicroButton
 CenturionLegacy_Toggle()
 check(not CenturionLegacyFrame:IsShown(), "and the key does nothing")
 check(LG.fare == 100 and SHOW_TALENT_LEVEL == 10, "flights at full price, talents at 10")
+local function bindingList()
+	local list = {}
+	for i = 1, GetNumBindings() do list[i] = (GetBinding(i)) end
+	return table.concat(list, " ")
+end
+check(bindingList() == "HEADER_MOVEMENT JUMP HEADER_ADDON ADDONKEY", "the key binding is not listed there")
+check(select(2, GetBinding(4)) == "KEY6", "the bindings after it keep their keys")
 FireEvent("PLAYER_ENTERING_WORLD")
 CenturionLegacyLink.scripts.OnUpdate(CenturionLegacyLink, 5)
 check(lastSent() == "LEGACY:SYNC", "the client asks once when nothing came")
@@ -56,6 +63,7 @@ local function status(earned, level, ranks, more)
 end
 status(0, 0)
 check(L.IsActive() and not L.IsUnlocked(), "the system is there, the window waits for the first point")
+check(bindingList():find("TOGGLELEGACYSYSTEM") and GetNumBindings() == 6, "and its key binding is listed")
 check(CenturionLegacyMicroButton:IsShown() and CenturionLegacyMicroButton:IsEnabled() == false and anchor() == CenturionLegacyMicroButton,
 	"its button stands greyed between Talents and Achievements")
 check(enter(CenturionLegacyMicroButton):find("first Legacy Point"), "and says why")
@@ -273,6 +281,7 @@ UpdateMicroButtons()
 check(anchor() == CenturionLegacyMicroButton, "and goes back after")
 
 hear("OFF")
+check(not bindingList():find("LEGACY"), "a character the system leaves out has no key binding for it either")
 check(not CenturionLegacyFrame:IsShown() and not CenturionLegacyMicroButton:IsShown() and anchor() == TalentMicroButton
 	and LG.fare == 100 and SHOW_TALENT_LEVEL == 10, "switched off, all of it goes away")
 
