@@ -149,7 +149,9 @@ def sql():
              RequiredLevel=60, RequiredSkill=762, RequiredSkillRank=150, spellid_1=55884, spellcharges_1=-1,
              spellid_2=MOUNT, spelltrigger_2=6, description='Teaches you how to summon this mount.  This is a very fast mount.'),
         # out of the holster for an hour of real time, conjured
-        dict(base, entry=I_RIFLE, subclass=4, name='Replica Ironforge Air Rifle', displayid=D_RIFLE, Flags=2, InventoryType=26,
+        dict(base, entry=I_RIFLE, subclass=4, name='Replica Ironforge Air Rifle', displayid=D_RIFLE,
+             Flags=0x100C2,     # Forever's: conjured, no wait after equipping, lasts an hour of real time
+             InventoryType=26,
              maxcount=1, spellid_1=FAIR_GAME, spelltrigger_1=1, spellid_2=SHOT, spelltrigger_2=0, spellcooldown_2=3000,
              description=rifle, Material=1, duration=3600, flagsCustom=1),
     ]

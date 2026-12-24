@@ -647,7 +647,7 @@ local function Rifle()
     Secure('EquipItemByName("Replica Ironforge Air Rifle")') Sleep(1.5)
     got = {}
     Secure('UseInventoryItem(18)') Sleep(0.6)
-    Verdict(not UnitCastingInfo("player"), "no shot while waiting", tostring(UnitCastingInfo("player")))
+    Verdict(not UnitCastingInfo("player"), "no shot while waiting", tostring((UnitCastingInfo("player"))))
 end
 
 local function PassR()
@@ -679,7 +679,7 @@ local function PassR()
         Verdict(not Offered()[r[4]], "only once", "")
     end
     CloseGossip()
-    Go("-1003.5 -3683 23.5 1 1.6")
+    Go(HOME)
     for _, item in ipairs({ 96201, 96202, 96203, 96204, 96205 }) do
         local name, _, quality, _, level, class, sub, _, slot, icon = GetItemInfo(item)
         L("ITEM|" .. table.concat({ item, tostring(name), tostring(quality), tostring(level), tostring(slot), tostring(icon) }, "|"))
