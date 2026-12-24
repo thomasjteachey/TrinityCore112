@@ -406,6 +406,70 @@ static void SessionsSplit() {
     CHECK(NEAR(Total(meter, DamageDone, 1000).totalAmount, 440));
 }
 
+// The client asks "in combat?" and ticks ten times a second, in and out of combat: a fight still
+// ends 2 seconds after combat does, and its length stops where combat stopped.
+static void PolledLikeTheClient() {
+    Meter meter;
+    auto poll = [&](double from, double to, bool inCombat) {
+        for (int i = 0; from + i * 0.1 < to - 1e-9; i++) {
+            meter.SetGroupInCombat(inCombat, from + i * 0.1);
+            meter.Tick(from + i * 0.1);
+        }
+    };
+    auto length = [&](int32_t id, double now) {
+        CombatSession session;
+        return meter.GetSessionFromId(id, DamageDone, now, session) ? session.durationSeconds : -1.0;
+    };
+    poll(0, 1, false);
+    CHECK(meter.OpenSessionId() == 0);
+    poll(1, 2, true);
+    meter.OnEvent(Hit(2, Me(), Mob(), 6603, 7));
+    poll(2, 6, true);
+    poll(6, 7.5, false);
+    CHECK(meter.OpenSessionId() == 1);  // still within the 2 seconds
+    poll(7.5, 10, false);
+    CHECK(meter.OpenSessionId() == 0);
+    CHECK(NEAR(length(1, 10), 5));
+
+    // the next pull is a fight of its own
+    poll(10, 11, true);
+    meter.OnEvent(Hit(11, Me(), Mob(), 6603, 3));
+    poll(11, 12, true);
+    poll(12, 20, false);
+    CHECK(meter.CurrentSessionId() == 2);
+    CHECK(meter.OpenSessionId() == 0);
+    CHECK(NEAR(length(1, 20), 5));
+    CHECK(NEAR(length(2, 20), 2));
+
+    // back in combat within the 2 seconds: the same fight goes on
+    poll(20, 22, true);
+    meter.OnEvent(Hit(22, Me(), Mob(), 6603, 3));
+    poll(22, 23.5, false);
+    poll(23.5, 25, true);
+    CHECK(meter.CurrentSessionId() == 3);
+    poll(25, 30, false);
+    CHECK(meter.CurrentSessionId() == 3 && meter.OpenSessionId() == 0);
+}
+
+static void TrainingDummies() {
+    // 1 health, never dies: the server's overkill is damage done all the same
+    Meter meter;
+    Event hit = Hit(1, Me(), Mob(32666, "Expert's Training Dummy"), 6603, 71, 70);
+    hit.destHealth = hit.destMaxHealth = 1;
+    meter.OnEvent(hit);
+    CHECK(NEAR(Now(meter, DamageDone, 2).totalAmount, 71));
+    CHECK(NEAR(Now(meter, EnemyDamageTaken, 2).totalAmount, 71));
+    hit = Hit(2, Me(), Mob(4952, "Theramore Combat Dummy"), 6603, 100, 58);
+    hit.destHealth = hit.destMaxHealth = 42;
+    meter.OnEvent(hit);
+    CHECK(NEAR(Now(meter, DamageDone, 3).totalAmount, 171));
+    // anything else with little health dies of it
+    hit = Hit(3, Me(), Mob(721, "Rabbit"), 6603, 100, 92);
+    hit.destHealth = hit.destMaxHealth = 8;
+    meter.OnEvent(hit);
+    CHECK(NEAR(Now(meter, DamageDone, 4).totalAmount, 179));
+}
+
 static void BossNames() {
     Meter meter;
     Unit boss = Mob(11583, "Nefarian");
@@ -580,6 +644,8 @@ int main() {
     HealingAbsorbsAndCounts();
     DeathsAndRecap();
     SessionsSplit();
+    PolledLikeTheClient();
+    TrainingDummies();
     BossNames();
     Matches();
     ResetAndOrder();

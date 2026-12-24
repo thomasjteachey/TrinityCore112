@@ -2,6 +2,8 @@
 -- fixed item guids of combat_input_setup.sql) and the level 60 wolf of click_cast_setup.sql as the
 -- current pet, whose hits the meter must credit to the hunter. Dev realm only.
 UPDATE centuriondevcharacters.characters SET level = 60, power1 = 9000, health = 9000, ammoId = 2512 WHERE name = 'Madoshunt' AND online = 0;
+UPDATE centuriondevcharacters.character_skills s JOIN centuriondevcharacters.characters c ON c.guid = s.guid
+SET s.value = 300, s.max = 300 WHERE c.name = 'Madoshunt' AND c.online = 0 AND s.skill = 45; -- bows: at 1 every shot misses
 INSERT IGNORE INTO centuriondevcharacters.character_spell (guid, spell, active, disabled)
 SELECT c.guid, s.spell, 1, 0 FROM centuriondevcharacters.characters c
 JOIN (SELECT 2643 AS spell UNION SELECT 3044 UNION SELECT 136 UNION SELECT 883) s

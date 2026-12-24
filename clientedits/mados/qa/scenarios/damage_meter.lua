@@ -33,18 +33,19 @@ listener:SetScript("OnEvent", function(_, _, _, event, source, _, _, dest, _, _,
     local pet = UnitGUID("pet")
     if source ~= UnitGUID("player") and (not pet or source ~= pet) then return end
     if dest == UnitGUID("player") or (pet and dest == pet) then return end
-    local spell, amount, overkill
+    local spell, amount
     if event == "SWING_DAMAGE" then
-        spell, amount, overkill = 6603, ...
+        spell, amount = 6603, ...
     elseif SPELL_EVENTS[event] then
-        local id, _, _, a, o = ...
-        spell, amount, overkill = id, a, o
+        local id, _, _, a = ...
+        spell, amount = id, a
     else
+        if event:find("_MISSED") then Log("log: " .. event .. " " .. tostring(select(event == "SWING_MISSED" and 1 or 4, ...))) end
         return
     end
-    local counted = amount - math.max(overkill or 0, 0)
-    seen.done = seen.done + counted
-    seen.bySpell[spell] = (seen.bySpell[spell] or 0) + counted
+    -- The whole blow: the dummy has 1 health and never dies, so its overkill is damage done.
+    seen.done = seen.done + amount
+    seen.bySpell[spell] = (seen.bySpell[spell] or 0) + amount
     seen.events = seen.events + 1
 end)
 
