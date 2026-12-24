@@ -585,6 +585,8 @@ class spell_dru_frenzied_regeneration : public AuraScript
 
     void PeriodicTick(AuraEffect const* aurEff)
     {
+        PreventDefaultAction();     // ranks 2 and 3 are trigger auras without a spell to trigger
+
         // Converts up to 10 rage per second into health for $d.  Each point of rage is converted into ${$m2/10}.1% of max health.
         if (GetTarget()->GetPowerType() != POWER_RAGE)
             return;
@@ -607,7 +609,7 @@ class spell_dru_frenzied_regeneration : public AuraScript
 
     void Register() override
     {
-        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_frenzied_regeneration::PeriodicTick, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_frenzied_regeneration::PeriodicTick, EFFECT_0, SPELL_AURA_ANY);
     }
 };
 
