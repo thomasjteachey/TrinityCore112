@@ -91,17 +91,6 @@ local function Course(label, value)
     Told(label .. " at " .. value, value ~= "0")
 end
 
--- The shield and the weapon hang on the back, over the cape. (The dev realm hands out a new set of them at every login.)
-local function Bare()
-    for slot = 16, 17 do
-        if GetInventoryItemLink("player", slot) then
-            Secure(("PickupInventoryItem(%d) PutItemInBackpack()"):format(slot))
-            wait(1)
-        end
-    end
-    Log(("bare back: %s, %s"):format(GetInventoryItemLink("player", 16) or "nothing", GetInventoryItemLink("player", 17) or "nothing"))
-end
-
 local errors = CreateFrame("Frame")
 errors:RegisterEvent("UI_ERROR_MESSAGE")
 errors:SetScript("OnEvent", function(_, _, text) Log("message: " .. tostring(text)) end)
@@ -116,7 +105,7 @@ function ClothStart()
         CameraZoomIn(50)            -- the game remembers the last distance: from the eyes, then out
         wait(1.5)
         CameraZoomOut(5)
-        Bare()
+        wait(1)
         Secure("EquipItemByName(3475)")
         ShowCloak(true)
         wait(2)
@@ -136,7 +125,7 @@ function ClothStart()
         Three("hair")
         -- Riding: the cape is on again.
         ShowCloak(true)
-        CameraZoomOut(4)
+        CameraZoomOut(3)
         FlipCameraYaw(-20)
         Log(("the wolf: %s, known: %s"):format(GetSpellInfo(6653) or "?", IsSpellKnown(6653) and "yes" or "no"))
         Secure("CastSpellByName(GetSpellInfo(6653))")
@@ -151,6 +140,7 @@ function ClothStart()
         Log(("CHECK %s off takes effect at once"):format(MadosQAClothInfo("player") == nil and "ok" or "FAIL"))
         Secure("MoveForwardStop()")
         SetCVar("clothPhysics", "0.5")
+        Secure("Dismount()")
     end)
 end
 
