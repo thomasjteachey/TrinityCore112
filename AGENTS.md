@@ -244,6 +244,26 @@ What this section says below about publishing to `patches/` is kept as a record
 of how the old client was fed. Server binaries and SQL mirrors are unchanged,
 and the Item Forge still writes its own test stream.
 
+### Client release builds come from Jenkins (owner, 2026-12-24)
+
+A `WowClient64.exe` meant for players is built on the Jenkins box, never on a PC:
+
+1. Push the finished work to `main` of the private `centurion-mados` repository.
+2. By hand, from a clone that contains `origin/main`, run
+   `Tools/publish-public/publish.sh` to check, then again with `--push`. It copies
+   all of `main` to the public `centurion-mados-public`, not only your commits, so
+   nothing secret, unfinished or taken from the game may be on `main`. Never commit
+   to the public repository directly, and do not automate this step.
+3. On the server, `~/wow/bin/jenkinsbuild.sh mados`, then
+   `~/wow/bin/jenkinsbuild.sh mados status`. The job shares the realm build slot,
+   so a realm build waits for it.
+4. Take the exe from the build page and check that the commit subject in
+   `build-info.txt` is yours. Skipping step 2 builds the old code without an error.
+
+Jenkins builds only the public `main` and publishes nothing: the runtime publish
+stays a separate step. Test builds of feature branches and self-test builds are
+still made on the PC.
+
 ### The two streams
 
 | path | served as | notes |
