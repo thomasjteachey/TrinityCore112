@@ -1,0 +1,16 @@
+SpellId	SchoolMask	SpellFamilyName	SpellFamilyMask0	SpellFamilyMask1	SpellFamilyMask2	ProcFlags	SpellTypeMask	SpellPhaseMask	HitMask	AttributesMask	DisableEffectsMask	ProcsPerMinute	Chance	Cooldown	Charges	note
+11180	0	3	32	0	0	65536	1	2	0	0	0	0	0	0	0	Winter's Chill rank 1: Frostbolt damage hits; chance rolled by spell_ety_mage_winters_chill
+28592	0	3	32	0	0	65536	1	2	0	0	0	0	0	0	0	Winter's Chill rank 2: Frostbolt damage hits; chance rolled by spell_ety_mage_winters_chill
+28593	0	3	32	0	0	65536	1	2	0	0	0	0	0	0	0	Winter's Chill rank 3: Frostbolt damage hits; chance rolled by spell_ety_mage_winters_chill
+1400105	0	3	32	0	0	65536	1	2	0	0	0	0	0	0	0	Winter's Chill rank 4: Frostbolt damage hits; chance rolled by spell_ety_mage_winters_chill
+1400106	0	3	32	0	0	65536	1	2	0	0	0	0	0	0	0	Winter's Chill rank 5: Frostbolt damage hits; chance rolled by spell_ety_mage_winters_chill
+400588	0	3	536870945	36864	0	65536	1	2	0	0	0	0	0	0	0	Missile Barrage rank 1: Arcane Blast, Fireball, Frostbolt, Frostfire Bolt, Arcane Wrath hits; chance rolled by spell_ety_mage_missile_barrage
+1400115	0	3	536870945	36864	0	65536	1	2	0	0	0	0	0	0	0	Missile Barrage rank 2: Arcane Blast, Fireball, Frostbolt, Frostfire Bolt, Arcane Wrath hits; chance rolled by spell_ety_mage_missile_barrage
+400624	0	3	19	4096	0	65536	1	2	0	0	0	0	0	0	0	Heating Up: Fireball, Fire Blast, Scorch, Frostfire Bolt direct damage; crit or Fire Blast checked by spell_ety_mage_heating_up
+400647	0	3	1048576	0	0	65536	5	2	0	2	0	0	0	0	0	Fingers of Frost rank 1: any Chill (family flag 0x100000), triggered ones included; chance rolled by spell_ety_mage_fingers_of_frost
+1400107	0	3	1048576	0	0	65536	5	2	0	2	0	0	0	0	0	Fingers of Frost rank 2: any Chill (family flag 0x100000), triggered ones included; chance rolled by spell_ety_mage_fingers_of_frost
+400669	0	3	0	0	0	65536	5	1	0	0	0	0	0	0	2	Fingers of Frost buff: one charge per harmful mage spell cast (not triggered ones); the talent script sets the charges to its rank's number
+400735	0	0	0	0	0	664232	1	2	0	2	0	0	0	0	0	Temporal Beacon: sees all damage its target takes (melee, ranged, spell, periodic) for Rewind Time
+11071	0	3	1048576	0	0	65536	5	2	0	2	0	0	0	0	0	Frostbite rank 1: any Chill (family flag 0x100000), triggered ones included, as for Fingers of Frost; chance rolled by spell_ety_mage_frostbite
+12496	0	3	1048576	0	0	65536	5	2	0	2	0	0	0	0	0	Frostbite rank 2: any Chill (family flag 0x100000), triggered ones included, as for Fingers of Frost; chance rolled by spell_ety_mage_frostbite
+12497	0	3	1048576	0	0	65536	5	2	0	2	0	0	0	0	0	Frostbite rank 3: any Chill (family flag 0x100000), triggered ones included, as for Fingers of Frost; chance rolled by spell_ety_mage_frostbite

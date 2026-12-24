@@ -1,0 +1,5 @@
+SpellId	SchoolMask	SpellFamilyName	SpellFamilyMask0	SpellFamilyMask1	SpellFamilyMask2	ProcFlags	SpellTypeMask	SpellPhaseMask	HitMask	AttributesMask	DisableEffectsMask	ProcsPerMinute	Chance	Cooldown	Charges	note
+437032	0	0	0	0	0	2	0	0	0	1	0	0	0	0	0	Soul Harvest rank 1: a kill that gives experience or honor; spell_ety_warl_soul_harvest checks for Drain Soul
+1400170	0	0	0	0	0	2	0	0	0	1	0	0	0	0	0	Soul Harvest rank 2: a kill that gives experience or honor; spell_ety_warl_soul_harvest checks for Drain Soul
+18094	0	5	16394	262144	0	0	1	2	0	0	0	0	0	0	0	Nightfall rank 1: periodic damage of Corruption 0x2, Drain Life 0x8, Drain Soul 0x4000 and Wrack [1] 0x40000; the script rolls the chance; replaces the realm row (Corruption and Drain Life only, 6 sec cooldown the tooltip does not have)
+18095	0	5	16394	262144	0	0	1	2	0	0	0	0	0	0	0	Nightfall rank 2: periodic damage of Corruption 0x2, Drain Life 0x8, Drain Soul 0x4000 and Wrack [1] 0x40000; the script rolls the chance; replaces the realm row (Corruption and Drain Life only, 6 sec cooldown the tooltip does not have)

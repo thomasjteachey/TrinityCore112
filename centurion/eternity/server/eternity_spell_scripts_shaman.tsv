@@ -1,0 +1,44 @@
+spell_id	ScriptName	note
+8230	spell_ety_sha_flametongue_totem	Flametongue Totem (Rank 1)
+8250	spell_ety_sha_flametongue_totem	Flametongue Totem (Rank 2)
+10521	spell_ety_sha_flametongue_totem	Flametongue Totem (Rank 3)
+15036	spell_ety_sha_flametongue_totem	Flametongue Totem (Rank 4)
+8253	spell_ety_sha_flametongue_totem_proc	Flametongue Totem Proc (Rank 1)
+8248	spell_ety_sha_flametongue_totem_proc	Flametongue Totem Proc (Rank 2)
+10523	spell_ety_sha_flametongue_totem_proc	Flametongue Totem Proc (Rank 3)
+16389	spell_ety_sha_flametongue_totem_proc	Flametongue Totem Proc (Rank 4)
+8515	spell_ety_sha_windfury_totem	Windfury Totem (Rank 1)
+10609	spell_ety_sha_windfury_totem	Windfury Totem (Rank 2)
+10612	spell_ety_sha_windfury_totem	Windfury Totem (Rank 3)
+16176	spell_ety_sha_ancestral_healing	Ancestral Healing (Rank 1)
+16235	spell_ety_sha_ancestral_healing	Ancestral Healing (Rank 2)
+16240	spell_ety_sha_ancestral_healing	Ancestral Healing (Rank 3)
+16256	spell_ety_sha_flurry	Flurry (Rank 1)
+16281	spell_ety_sha_flurry	Flurry (Rank 2)
+16282	spell_ety_sha_flurry	Flurry (Rank 3)
+16283	spell_ety_sha_flurry	Flurry (Rank 4)
+16284	spell_ety_sha_flurry	Flurry (Rank 5)
+30160	spell_ety_sha_elemental_devastation	Elemental Devastation (Rank 1)
+29179	spell_ety_sha_elemental_devastation	Elemental Devastation (Rank 2)
+29180	spell_ety_sha_elemental_devastation	Elemental Devastation (Rank 3)
+16268	spell_ety_sha_spirit_weapons	Spirit Weapons
+26545	spell_ety_sha_lightning_shield_proc	Lightning Shield (the dummy the shield ranks trigger)
+408498	spell_ety_sha_maelstrom_weapon	Maelstrom Weapon (Rank 1)
+1400006	spell_ety_sha_maelstrom_weapon	Maelstrom Weapon (Rank 2)
+1400007	spell_ety_sha_maelstrom_weapon	Maelstrom Weapon (Rank 3)
+1400008	spell_ety_sha_maelstrom_weapon	Maelstrom Weapon (Rank 4)
+1400009	spell_ety_sha_maelstrom_weapon	Maelstrom Weapon (Rank 5)
+408514	spell_ety_sha_earth_shield	Earth Shield
+408696	spell_ety_sha_spirit_of_the_alpha	Spirit of the Alpha
+409324	spell_ety_sha_ancestral_guidance	Ancestral Guidance
+425339	spell_ety_sha_molten_blast	Molten Blast
+8050	spell_ety_sha_flame_shock	Flame Shock (Rank 1), for Molten Blast
+8052	spell_ety_sha_flame_shock	Flame Shock (Rank 2), for Molten Blast
+8053	spell_ety_sha_flame_shock	Flame Shock (Rank 3), for Molten Blast
+10447	spell_ety_sha_flame_shock	Flame Shock (Rank 4), for Molten Blast
+10448	spell_ety_sha_flame_shock	Flame Shock (Rank 5), for Molten Blast
+29228	spell_ety_sha_flame_shock	Flame Shock (Rank 6), for Molten Blast
+6474	spell_ety_sha_earthbind_totem_passive	Earthbind Totem Passive (for Earthbound 1222988)
+17364	spell_ety_sha_stormstrike	Stormstrike (for Improved Stormstrike)
+1223031	spell_ety_sha_improved_stormstrike	Improved Stormstrike (Rank 1)
+1400010	spell_ety_sha_improved_stormstrike	Improved Stormstrike (Rank 2)

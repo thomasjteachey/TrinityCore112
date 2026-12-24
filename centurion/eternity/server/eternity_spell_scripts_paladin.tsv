@@ -1,0 +1,80 @@
+spell_id	ScriptName	note
+20271	spell_ety_pal_judgement	Judgement
+1310994	spell_ety_pal_judgement	Swift Judgement
+1311649	spell_ety_pal_seal_of_fury	Seal of Fury (Rank 1)
+1311656	spell_ety_pal_seal_of_fury	Seal of Fury (Rank 2)
+20163	spell_ety_pal_seal_of_fury	Seal of Fury (Rank 3)
+20419	spell_ety_pal_seal_of_fury	Seal of Fury (Rank 4)
+20421	spell_ety_pal_seal_of_fury	Seal of Fury (Rank 5)
+20422	spell_ety_pal_seal_of_fury	Seal of Fury (Rank 6)
+20423	spell_ety_pal_seal_of_fury	Seal of Fury (Rank 7)
+1311650	spell_ety_pal_judgement_of_fury	Judgement of Fury (Rank 1)
+1311655	spell_ety_pal_judgement_of_fury	Judgement of Fury (Rank 2)
+20183	spell_ety_pal_judgement_of_fury	Judgement of Fury (Rank 3)
+20411	spell_ety_pal_judgement_of_fury	Judgement of Fury (Rank 4)
+20412	spell_ety_pal_judgement_of_fury	Judgement of Fury (Rank 5)
+20413	spell_ety_pal_judgement_of_fury	Judgement of Fury (Rank 6)
+20414	spell_ety_pal_judgement_of_fury	Judgement of Fury (Rank 7)
+20185	spell_ety_pal_judgement_restore	Judgement of Light (Rank 1)
+20344	spell_ety_pal_judgement_restore	Judgement of Light (Rank 2)
+20345	spell_ety_pal_judgement_restore	Judgement of Light (Rank 3)
+20346	spell_ety_pal_judgement_restore	Judgement of Light (Rank 4)
+20186	spell_ety_pal_judgement_restore	Judgement of Wisdom (Rank 1)
+20354	spell_ety_pal_judgement_restore	Judgement of Wisdom (Rank 2)
+20355	spell_ety_pal_judgement_restore	Judgement of Wisdom (Rank 3)
+21183	spell_ety_pal_judgement_refresh	Judgement of the Crusader (Rank 1)
+20188	spell_ety_pal_judgement_refresh	Judgement of the Crusader (Rank 2)
+20300	spell_ety_pal_judgement_refresh	Judgement of the Crusader (Rank 3)
+20301	spell_ety_pal_judgement_refresh	Judgement of the Crusader (Rank 4)
+20302	spell_ety_pal_judgement_refresh	Judgement of the Crusader (Rank 5)
+20303	spell_ety_pal_judgement_refresh	Judgement of the Crusader (Rank 6)
+20184	spell_ety_pal_judgement_refresh	Judgement of Justice
+9452	spell_ety_pal_vindication	Vindication (Rank 1)
+26016	spell_ety_pal_vindication	Vindication (Rank 2)
+1400083	spell_ety_pal_vindication	Vindication (Rank 3)
+20127	spell_ety_pal_redoubt	Redoubt (Rank 1)
+20130	spell_ety_pal_redoubt	Redoubt (Rank 2)
+20135	spell_ety_pal_redoubt	Redoubt (Rank 3)
+1400074	spell_ety_pal_redoubt	Redoubt (Rank 4)
+1400075	spell_ety_pal_redoubt	Redoubt (Rank 5)
+20177	spell_ety_pal_reckoning	Reckoning (Rank 1)
+20179	spell_ety_pal_reckoning	Reckoning (Rank 2)
+20181	spell_ety_pal_reckoning	Reckoning (Rank 3)
+20180	spell_ety_pal_reckoning	Reckoning (Rank 4)
+20182	spell_ety_pal_reckoning	Reckoning (Rank 5)
+1326084	spell_ety_pal_reckoning_attacks	Reckoning (stored extra attacks)
+20210	spell_ety_pal_illumination	Illumination (Rank 1)
+20212	spell_ety_pal_illumination	Illumination (Rank 2)
+20213	spell_ety_pal_illumination	Illumination (Rank 3)
+20214	spell_ety_pal_illumination	Illumination (Rank 4)
+20215	spell_ety_pal_illumination	Illumination (Rank 5)
+1410057	spell_ety_pal_righteous_fury_absorb	Righteous Fury (helper of 407627: damage reduction below the health threshold)
+1410058	spell_ety_pal_righteous_fury_mana	Righteous Fury (helper of 407627: mana from heals received)
+407798	spell_ety_pal_seal_of_martyrdom	Seal of Martyrdom
+407799	spell_ety_pal_martyrdom_damage	Seal of Martyrdom (weapon damage)
+407803	spell_ety_pal_martyrdom_damage	Judgement of Martyrdom
+407804	spell_ety_pal_divine_sacrifice	Divine Sacrifice (cast check)
+407804	spell_ety_pal_divine_sacrifice_aura	Divine Sacrifice (breaks at low health)
+412019	spell_ety_pal_sacred_shield	Sacred Shield
+425600	spell_ety_pal_horn_of_lordaeron	Horn of Lordaeron
+426065	spell_ety_pal_infusion_of_light	Infusion of Light (Rank 1)
+1400214	spell_ety_pal_infusion_of_light	Infusion of Light (Rank 2)
+458856	spell_ety_pal_divine_light	Divine Light
+1310911	spell_ety_pal_lights_vigil	Light's Vigil (Rank 1)
+1311590	spell_ety_pal_lights_vigil	Light's Vigil (Rank 2)
+1311595	spell_ety_pal_lights_vigil	Light's Vigil (Rank 3)
+1310909	spell_ety_pal_lights_vigil_aura	Light's Vigil (Rank 1, the aura on the target)
+1311593	spell_ety_pal_lights_vigil_aura	Light's Vigil (Rank 2, the aura on the target)
+1311597	spell_ety_pal_lights_vigil_aura	Light's Vigil (Rank 3, the aura on the target)
+1310912	spell_ety_pal_lights_vigil_heal	Light's Vigil (Rank 1, the heal): only the target and its party
+1311591	spell_ety_pal_lights_vigil_heal	Light's Vigil (Rank 2, the heal): only the target and its party
+1311596	spell_ety_pal_lights_vigil_heal	Light's Vigil (Rank 3, the heal): only the target and its party
+1311606	spell_ety_pal_holy_shock	Holy Shock (Rank 1): replaces stock spell_pal_holy_shock, which must be unbound from -1311606 on this realm
+20473	spell_ety_pal_holy_shock	Holy Shock (Rank 2): as rank 1
+20929	spell_ety_pal_holy_shock	Holy Shock (Rank 3): as rank 1
+20930	spell_ety_pal_holy_shock	Holy Shock (Rank 4): as rank 1
+1022	spell_ety_pal_forbearance	Blessing of Protection (Rank 1): applies Forbearance
+5599	spell_ety_pal_forbearance	Blessing of Protection (Rank 2): applies Forbearance
+10278	spell_ety_pal_forbearance	Blessing of Protection (Rank 3): applies Forbearance
+5573	spell_ety_pal_forbearance	Divine Protection (Rank 2): applies Forbearance (rank 1 keeps spell_pal_immunities)
+1020	spell_ety_pal_forbearance	Divine Shield (Rank 2): applies Forbearance (rank 1 keeps spell_pal_immunities)

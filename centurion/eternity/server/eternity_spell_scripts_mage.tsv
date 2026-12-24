@@ -1,0 +1,91 @@
+spell_id	ScriptName	note
+120	spell_ety_mage_cone_of_cold	Cone of Cold rank 1
+8492	spell_ety_mage_cone_of_cold	Cone of Cold rank 2
+10159	spell_ety_mage_cone_of_cold	Cone of Cold rank 3
+10160	spell_ety_mage_cone_of_cold	Cone of Cold rank 4
+10161	spell_ety_mage_cone_of_cold	Cone of Cold rank 5
+11180	spell_ety_mage_winters_chill	Winter's Chill talent rank 1
+28592	spell_ety_mage_winters_chill	Winter's Chill talent rank 2
+28593	spell_ety_mage_winters_chill	Winter's Chill talent rank 3
+1400105	spell_ety_mage_winters_chill	Winter's Chill talent rank 4
+1400106	spell_ety_mage_winters_chill	Winter's Chill talent rank 5
+400647	spell_ety_mage_fingers_of_frost	Fingers of Frost talent rank 1
+1400107	spell_ety_mage_fingers_of_frost	Fingers of Frost talent rank 2
+400669	spell_ety_mage_fingers_of_frost_buff	Fingers of Frost buff
+1312002	spell_ety_mage_ice_lance	Ice Lance rank 1
+400640	spell_ety_mage_ice_lance	Ice Lance rank 2
+1240044	spell_ety_mage_ice_lance	Ice Lance rank 3
+1240045	spell_ety_mage_ice_lance	Ice Lance rank 4
+1240046	spell_ety_mage_ice_lance	Ice Lance rank 5
+1240047	spell_ety_mage_ice_lance	Ice Lance rank 6
+42208	spell_ety_mage_blizzard_chill	Blizzard rank 1 wave damage (Improved Blizzard's Chill)
+42209	spell_ety_mage_blizzard_chill	Blizzard rank 2 wave damage (Improved Blizzard's Chill)
+42210	spell_ety_mage_blizzard_chill	Blizzard rank 3 wave damage (Improved Blizzard's Chill)
+42211	spell_ety_mage_blizzard_chill	Blizzard rank 4 wave damage (Improved Blizzard's Chill)
+42212	spell_ety_mage_blizzard_chill	Blizzard rank 5 wave damage (Improved Blizzard's Chill)
+42213	spell_ety_mage_blizzard_chill	Blizzard rank 6 wave damage (Improved Blizzard's Chill)
+11255	spell_ety_mage_improved_counterspell	Improved Counterspell rank 1
+12598	spell_ety_mage_improved_counterspell	Improved Counterspell rank 2
+12472	spell_ety_mage_cold_snap	Cold Snap
+400588	spell_ety_mage_missile_barrage	Missile Barrage talent rank 1
+1400115	spell_ety_mage_missile_barrage	Missile Barrage talent rank 2
+5143	spell_ety_mage_arcane_missiles	Arcane Missiles rank 1 (Missile Barrage wave time)
+5144	spell_ety_mage_arcane_missiles	Arcane Missiles rank 2 (Missile Barrage wave time)
+5145	spell_ety_mage_arcane_missiles	Arcane Missiles rank 3 (Missile Barrage wave time)
+8416	spell_ety_mage_arcane_missiles	Arcane Missiles rank 4 (Missile Barrage wave time)
+8417	spell_ety_mage_arcane_missiles	Arcane Missiles rank 5 (Missile Barrage wave time)
+10211	spell_ety_mage_arcane_missiles	Arcane Missiles rank 6 (Missile Barrage wave time)
+10212	spell_ety_mage_arcane_missiles	Arcane Missiles rank 7 (Missile Barrage wave time)
+25345	spell_ety_mage_arcane_missiles	Arcane Missiles rank 8 (Missile Barrage wave time)
+400613	spell_ety_mage_living_bomb	Living Bomb (explodes at its end or when dispelled)
+400624	spell_ety_mage_heating_up	Heating Up talent
+400735	spell_ety_mage_temporal_beacon	Temporal Beacon (damage record for Rewind Time)
+401417	spell_ety_mage_regeneration	Regeneration (applies Temporal Beacon)
+412510	spell_ety_mage_mass_regeneration	Mass Regeneration (applies Temporal Beacon)
+401462	spell_ety_mage_rewind_time	Rewind Time
+425124	spell_ety_mage_arcane_surge	Arcane Surge
+440804	spell_ety_mage_frozen_orb	Frozen Orb, the orb's periodic aura
+440809	spell_ety_mage_frozen_orb_damage	Frozen Orb, pulse damage (first hit grants Fingers of Frost)
+1326079	spell_ety_mage_arcane_wrath	Arcane Wrath rank 1
+1326080	spell_ety_mage_arcane_wrath	Arcane Wrath rank 2
+1326081	spell_ety_mage_arcane_wrath	Arcane Wrath rank 3
+1326082	spell_ety_mage_arcane_wrath	Arcane Wrath rank 4
+7268	spell_ety_mage_chronomantic_healing	Arcane Missile rank 1 missile (Temporal Beacon healing)
+7269	spell_ety_mage_chronomantic_healing	Arcane Missiles rank 2 missile (Temporal Beacon healing)
+7270	spell_ety_mage_chronomantic_healing	Arcane Missiles rank 3 missile (Temporal Beacon healing)
+8419	spell_ety_mage_chronomantic_healing	Arcane Missiles rank 4 missile (Temporal Beacon healing)
+8418	spell_ety_mage_chronomantic_healing	Arcane Missiles rank 5 missile (Temporal Beacon healing)
+10273	spell_ety_mage_chronomantic_healing	Arcane Missiles rank 6 missile (Temporal Beacon healing)
+10274	spell_ety_mage_chronomantic_healing	Arcane Missiles rank 7 missile (Temporal Beacon healing)
+25346	spell_ety_mage_chronomantic_healing	Arcane Missiles rank 8 missile (Temporal Beacon healing)
+1449	spell_ety_mage_chronomantic_healing	Arcane Explosion rank 1 (Temporal Beacon healing)
+8437	spell_ety_mage_chronomantic_healing	Arcane Explosion rank 2 (Temporal Beacon healing)
+8438	spell_ety_mage_chronomantic_healing	Arcane Explosion rank 3 (Temporal Beacon healing)
+8439	spell_ety_mage_chronomantic_healing	Arcane Explosion rank 4 (Temporal Beacon healing)
+10201	spell_ety_mage_chronomantic_healing	Arcane Explosion rank 5 (Temporal Beacon healing)
+10202	spell_ety_mage_chronomantic_healing	Arcane Explosion rank 6 (Temporal Beacon healing)
+400574	spell_ety_mage_chronomantic_healing	Arcane Blast rank 1 (Temporal Beacon healing)
+1239696	spell_ety_mage_chronomantic_healing	Arcane Blast rank 2 (Temporal Beacon healing)
+1239697	spell_ety_mage_chronomantic_healing	Arcane Blast rank 3 (Temporal Beacon healing)
+1239699	spell_ety_mage_chronomantic_healing	Arcane Blast rank 4 (Temporal Beacon healing)
+1239700	spell_ety_mage_chronomantic_healing	Arcane Blast rank 5 (Temporal Beacon healing)
+400610	spell_ety_mage_chronomantic_healing	Arcane Barrage (Temporal Beacon healing)
+425124	spell_ety_mage_chronomantic_healing	Arcane Surge (Temporal Beacon healing)
+1326079	spell_ety_mage_chronomantic_healing	Arcane Wrath rank 1 (Temporal Beacon healing)
+1326080	spell_ety_mage_chronomantic_healing	Arcane Wrath rank 2 (Temporal Beacon healing)
+1326081	spell_ety_mage_chronomantic_healing	Arcane Wrath rank 3 (Temporal Beacon healing)
+1326082	spell_ety_mage_chronomantic_healing	Arcane Wrath rank 4 (Temporal Beacon healing)
+412532	spell_ety_mage_chronomantic_healing	Spellfrost Bolt, Frost and Arcane (Temporal Beacon healing)
+428878	spell_ety_mage_chronomantic_healing	Balefire Bolt, Fire, Frost and Arcane (Temporal Beacon healing)
+11213	spell_ety_mage_arcane_concentration	Arcane Concentration rank 1 (rolls the chance the row holds as the effect's value)
+12574	spell_ety_mage_arcane_concentration	Arcane Concentration rank 2 (rolls the chance the row holds as the effect's value)
+12575	spell_ety_mage_arcane_concentration	Arcane Concentration rank 3 (rolls the chance the row holds as the effect's value)
+12576	spell_ety_mage_arcane_concentration	Arcane Concentration rank 4 (rolls the chance the row holds as the effect's value)
+12577	spell_ety_mage_arcane_concentration	Arcane Concentration rank 5 (rolls the chance the row holds as the effect's value)
+11071	spell_ety_mage_frostbite	Frostbite rank 1 (rolls the chance; needs its spell_proc row)
+12496	spell_ety_mage_frostbite	Frostbite rank 2 (rolls the chance; needs its spell_proc row)
+12497	spell_ety_mage_frostbite	Frostbite rank 3 (rolls the chance; needs its spell_proc row)
+11426	spell_ety_mage_ice_barrier	Ice Barrier rank 1 (casts Frigid Power 1326891)
+13031	spell_ety_mage_ice_barrier	Ice Barrier rank 2 (casts Frigid Power 1326891)
+13032	spell_ety_mage_ice_barrier	Ice Barrier rank 3 (casts Frigid Power 1326891)
+13033	spell_ety_mage_ice_barrier	Ice Barrier rank 4 (casts Frigid Power 1326891)
