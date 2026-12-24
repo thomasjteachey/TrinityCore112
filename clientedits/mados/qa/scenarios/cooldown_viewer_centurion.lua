@@ -3,7 +3,10 @@
 -- once as Madosprobe (warrior) and once with -Character Madoshunt (hunter), then pipe
 -- cooldown_viewer_centurion_teardown.sql. The exe needs MadosQASecure (see cooldown_viewer.lua).
 -- It checks that talent abilities, spells held under a Centurion id and the racial are listed, then
--- casts a few and looks at their icons. "CHECK ok/FAIL" in MadosSelfTestLog is the verdict.
+-- casts a few and looks at their icons. Racials start under Not Displayed, as in Forever, so Blood
+-- Fury is put on Utility first. A spell CenturionDev's own Spell.dbc lacks is dropped at login and
+-- logged as "not on this server" (on 2026-12-24: Fatal Strike, Dauntless Spin, Manhandle and Sniper
+-- Shot). "CHECK ok/FAIL" in MadosSelfTestLog is the verdict.
 local M, Category = CenturionCooldownViewer, Enum.CooldownViewerCategory
 local _, CLASS = UnitClass("player")
 
@@ -37,6 +40,9 @@ local WANT = {
     },
 }
 
+-- in the client's Spell.dbc, not in CenturionDev's
+local MISSING = { [81506] = true, [81513] = true, [81518] = true, [81542] = true }
+
 local function Info(category, spellID, unlearned)
     for _, id in ipairs(C_CooldownViewer.GetCooldownViewerCategorySet(Category[category], unlearned)) do
         local info = C_CooldownViewer.GetCooldownViewerCooldownInfo(id)
@@ -64,7 +70,12 @@ Guard("CDCLists", function()
         local category, spellID, held = want[1], want[2], want[3]
         local info = Info(category, spellID)
         local name = GetSpellInfo(spellID) or tostring(spellID)
-        Check(name .. " is learned and in " .. category, info and 1 or 0, 1)
+        if not info and MISSING[spellID] then
+            Log(name .. " is not on this server")
+            Check(name .. " is offered as unlearned in " .. category, Info(category, spellID, true) and 1 or 0, 1)
+        else
+            Check(name .. " is learned and in " .. category, info and 1 or 0, 1)
+        end
         if info and held then
             Check(name .. " stands for the spell held", info.overrideSpellID, held)
         end
@@ -106,6 +117,12 @@ Guard("CDCCleanup", function()
     M.Layouts:Save()
 end)
 
+Guard("CDCShowRacial", function()
+    local racial = Info("Utility", 20572)
+    Check("Blood Fury starts under Not Displayed", M.Data:GetItem(racial.cooldownID).category, Category.HiddenActive)
+    Check("Blood Fury to Utility", M.Data:SetCategory(racial.cooldownID, Category.Utility), Enum.CooldownLayoutStatus.Success)
+end)
+
 local function Cast(name)
     return { "run", ("MadosQASecure([[CastSpellByName(\"%s\")]])"):format(name) }
 end
@@ -115,6 +132,7 @@ MadosSelfTestScenario = {
     {"cvar", "cooldownViewerEnabled", "1"}, {"wait", 1},
     {"run", "CDCLists()"}, {"wait", 1},
     {"shot", "the viewers with Centurion's rows"},
+    {"run", "CDCShowRacial()"}, {"wait", 0.5},
     Cast("Blood Fury"), {"wait", 1},
     {"run", "CDCIcon('Blood Fury', 20572, 10)"},
 }

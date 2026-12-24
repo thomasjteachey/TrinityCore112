@@ -157,9 +157,9 @@ ROWS = [
     row(DRUID, BUFF, 33876, 'Mangled', HIDDEN, known=(48410,)),
     row(DRUID, BUFF, 82423, 'Moon Bash', HIDDEN),
 
-    # ---- racials Centurion added ----
-    row((0, HUMAN), UTILITY, 89148, 'Every Man for Himself', ranks=(89149, 89150, 89151, 89152)),
-    row((0, GNOME), UTILITY, 89160, 'Surprise!'),
+    # ---- racials Centurion added (Forever starts every racial hidden) ----
+    row((0, HUMAN), UTILITY, 89148, 'Every Man for Himself', HIDDEN, ranks=(89149, 89150, 89151, 89152)),
+    row((0, GNOME), UTILITY, 89160, 'Surprise!', HIDDEN),
 ]
 
 # Forever's rows whose spell a Centurion player holds under other ids: ranks Forever's lists leave
