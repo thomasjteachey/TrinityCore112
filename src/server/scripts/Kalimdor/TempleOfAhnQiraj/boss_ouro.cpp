@@ -102,14 +102,14 @@ public:
             {
                 DoCastVictim(SPELL_SWEEP);
                 Sweep_Timer = urand(15000, 30000);
-            } else Sweep_Timer -= diff;
+            } else if (!Submerged) Sweep_Timer -= diff;
 
             //SandBlast_Timer
             if (!Submerged && SandBlast_Timer <= diff)
             {
                 DoCastVictim(SPELL_SANDBLAST);
                 SandBlast_Timer = urand(20000, 35000);
-            } else SandBlast_Timer -= diff;
+            } else if (!Submerged) SandBlast_Timer -= diff;
 
             //Submerge_Timer
             if (!Submerged && Submerge_Timer <= diff)
@@ -132,7 +132,7 @@ public:
                     me->NearTeleportTo(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), me->GetOrientation());
 
                 ChangeTarget_Timer = urand(10000, 20000);
-            } else ChangeTarget_Timer -= diff;
+            } else if (Submerged) ChangeTarget_Timer -= diff;
 
             //Back_Timer
             if (Submerged && Back_Timer <= diff)
