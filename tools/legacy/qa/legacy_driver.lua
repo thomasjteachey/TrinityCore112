@@ -13,7 +13,7 @@ local WO, BH, CHEF, BART, LURE, STUDY = 110290, 110291, 110289, 110286, 110293, 
 local REST, THRILL, ALERT, TALENTED, MEDIC, FLIER = 110301, 110296, 110305, 110298, 110303, 110300
 local FOOD, QUICK, REINF, HONOR, PERM, DIPLO, REAG = 110313, 110315, 110318, 110319, 110316, 110314, 110309
 local PLACEHOLDER, BONUS = 113508, 110292
-LEGACY_QA_PARTS = LEGACY_QA_PARTS or "professions adventure resourcefulness"   -- pass A: which trees to check
+LEGACY_QA_PARTS = LEGACY_QA_PARTS or "professions fishing cooking adventure resourcefulness candle"   -- pass A: which trees to check
 local TREES = 3
 local LOOT = 1505                                   -- gameobject loot of an iron deposit (Bountiful Harvest)
 local HARDCORE_GUILD = "Legacy Watch"               -- pass H: its guild
@@ -244,13 +244,6 @@ local function Professions()
     Measure(LOOT)
     Is("rank 5", 1, "600") Is("rank 2", 4, "9000") Near("rank 1", 3, 850, 1150)
     for _, text in ipairs(measured[2] or {}) do L("HARVEST|" .. text) end
-    Is("no lure", 5, "0")
-    Cmd(".additem 6256") Cmd(".additem 6529 2") Sleep(2.5)
-    Secure('EquipItemByName("Fishing Pole")') Sleep(2)
-    Secure('UseItemByName("Shiny Bauble")') Sleep(0.5) Secure('PickupInventoryItem(16)') Sleep(6)
-    Secure('ClearCursor()')
-    Measure()
-    Near("rank 2 with a lure", 5, 4700, 5300)
 
     -- Dedicated Study, cast by the client's own spell when it knows it, by the server otherwise
     Cmd(".setskill 171 280 300") Sleep(1) Cmd(".setskill 164 290 300") Sleep(1)
@@ -266,17 +259,7 @@ local function Professions()
     Secure('CastSpellByID(96110)') Sleep(2)
     Verdict(Skill("Alchemy") == 281, "and only once in 23 hours", Skill("Alchemy"))
 
-    SetBuild("cooking", { WO, 5, CHEF, 5, BART, 2 })
-    Measure()
-    Near("rank 5", 3, 4700, 5300)
-    Cmd(".additem 2679 -200") Sleep(1.5)
-    local before = GetItemCount(2679)
-    Secure('TargetUnit("player")')
-    for _ = 1, 40 do Cmd(".cast self 2538 triggered") Sleep(0.35) end
-    Sleep(2)
-    local made = GetItemCount(2679) - before
-    Verdict(made > 46 and made < 76, "40 cooked meals at 50%", made)
-
+    SetBuild("vendor", { WO, 5, BART, 2 })
     -- a vendor: the shown price is the paid price
     Cmd(".npc add temp 1257") Sleep(2.5)                  -- a trade goods vendor
     Secure('TargetUnit("Keldric Boucher")') Sleep(0.5) Secure('InteractUnit("target")') Sleep(2)
@@ -293,6 +276,44 @@ local function Professions()
     end
     CloseMerchant()
     if UnitName("target") == "Keldric Boucher" then Cmd(".npc delete") Sleep(1) end
+end
+
+local function Fishing()
+    SetBuild("fishing", { WO, 5, BH, 5, LURE, 2 })
+    Cmd(".learn 7620") Cmd(".learn 7738") Sleep(1) Cmd(".setskill 356 300 300") Sleep(1)
+    Measure()
+    Is("no lure", 5, "0")
+    Cmd(".additem 6256") Cmd(".additem 6529 2") Sleep(2.5)
+    Secure('EquipItemByName("Fishing Pole")') Sleep(2)
+    Secure('UseItemByName("Shiny Bauble")') Sleep(0.5) Secure('PickupInventoryItem(16)') Sleep(6)
+    Secure('ClearCursor()')
+    Measure()
+    Near("rank 2 with a lure", 5, 4700, 5300)
+end
+
+local function Cooking()
+    SetBuild("cooking", { WO, 5, CHEF, 5, BART, 2 })
+    Measure()
+    Near("rank 5", 3, 4700, 5300)
+    Cmd(".additem 2679 -200") Sleep(1.5)
+    local before = GetItemCount(2679)
+    Cmd(".gobject add temp 29784 60") Sleep(1.5)            -- a campfire
+    Secure('TargetUnit("player")')
+    for _ = 1, 40 do Cmd(".cast self 2538 triggered") Sleep(0.35) end
+    Sleep(2)
+    local made = GetItemCount(2679) - before
+    Verdict(made > 46 and made < 76, "40 cooked meals at 50%", made)
+end
+
+local function Candle()
+    SetBuild("candle", { FOOD, 3, QUICK, 2, REINF, 5, PERM, 2, REAG, 1 })
+    -- no candles in the bags
+    Cmd(".additem 17028 -40") Cmd(".additem 17029 -40") Sleep(2)
+    Cmd(".unaura 21564") Sleep(1) Cmd(".modify mana 20000") Sleep(1)
+    Req("STATE")
+    Verdict(state.reagent[21564], "the prayer is in the no-reagent list", "")
+    Secure('TargetUnit("player")') Secure('CastSpellByID(21564)') Sleep(3)
+    Verdict(AuraLeft("Prayer of Fortitude"), "Prayer of Fortitude cast without a candle", AuraLeft("Prayer of Fortitude"))
 end
 
 local function Adventure()
@@ -384,15 +405,7 @@ local function Resourcefulness()
     CastSelf(19705) L("FOODBUFF|" .. tostring(AuraLeft("Well Fed")))
     CastSelf(18194) Verdict(AuraLeft("Mana Regeneration") == 1200, "Nightfin Soup's buff lasts 20 min", AuraLeft("Mana Regeneration"))
     CastSelf(21562) Verdict(AuraLeft("Prayer of Fortitude") == 7200, "Prayer of Fortitude lasts 2 h", AuraLeft("Prayer of Fortitude"))
-    CastSelf(1243) L("SINGLE|" .. tostring(AuraLeft("Power Word: Fortitude")) .. "|1800 is stock: single buffs are not lengthened")
-
-    -- no candles in the bags
-    Cmd(".learn 21562") Cmd(".additem 17028 -40") Cmd(".additem 17029 -40") Sleep(2)
-    Cmd(".unaura 21562") Sleep(1) Cmd(".modify mana 20000") Sleep(1)
-    Req("STATE")
-    Verdict(state.reagent[21562], "the prayer is in the no-reagent list", "")
-    Secure('TargetUnit("player")') Secure('CastSpellByID(21562)') Sleep(3)
-    Verdict(AuraLeft("Prayer of Fortitude"), "Prayer of Fortitude cast without a candle", AuraLeft("Prayer of Fortitude"))
+    CastSelf(1243) L("SINGLE|" .. tostring(AuraLeft("Power Word: Fortitude")) .. "|3600 is stock: single buffs are not lengthened")
 
     -- death, ghost, resurrection
     Secure('TargetUnit("player")') Cmd(".die") Sleep(3)
@@ -432,7 +445,8 @@ local function PassA()
         Refusals()
         Baseline()
     end
-    for name, part in pairs({ professions = Professions, adventure = Adventure, resourcefulness = Resourcefulness }) do
+    for name, part in pairs({ professions = Professions, fishing = Fishing, cooking = Cooking,
+        adventure = Adventure, resourcefulness = Resourcefulness, candle = Candle }) do
         if LEGACY_QA_PARTS:find(name) then
             local began = GetTime()
             part()
