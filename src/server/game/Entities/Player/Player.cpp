@@ -17084,15 +17084,12 @@ void Player::PrepareGossipMenu(WorldObject* source, uint32 menuId /*= 0*/, bool 
                 break;
             }
             case GOSSIP_OPTION_LEARNDUALSPEC:
-                // The same row sells the third spec to a player who has two,
+            case GOSSIP_OPTION_DUALSPEC_INFO:
+                // The same rows sell the third spec to a player who has two,
                 // on a client that can show it.
                 if (GetLevel() < sWorld->getIntConfig(CONFIG_MIN_DUALSPEC_LEVEL)
                     || !(GetSpecsCount() == 1 || (GetSpecsCount() == 2 && IsThirdSpecAvailable()
                         && GetSession()->GetClientTalentGroups() > STOCK_CLIENT_TALENT_SPECS)))
-                    canTalk = false;
-                break;
-            case GOSSIP_OPTION_DUALSPEC_INFO:
-                if (!(GetSpecsCount() == 1 && !(GetLevel() < sWorld->getIntConfig(CONFIG_MIN_DUALSPEC_LEVEL))))
                     canTalk = false;
                 break;
             case GOSSIP_OPTION_UNLEARNTALENTS:
@@ -17201,11 +17198,16 @@ void Player::PrepareGossipMenu(WorldObject* source, uint32 menuId /*= 0*/, bool 
                 }
             }
 
-            // The dual spec row doubles as the third spec's once the player has two.
-            if (itr->second.OptionType == GOSSIP_OPTION_LEARNDUALSPEC && GetSpecsCount() == 2)
+            // The dual spec rows double as the third spec's once the player has two.
+            if (GetSpecsCount() == 2)
             {
-                strOptionText = "Purchase a Third Talent Specialization";
-                strBoxText = "Are you sure you wish to purchase a Third Talent Specialization?";
+                if (itr->second.OptionType == GOSSIP_OPTION_LEARNDUALSPEC)
+                {
+                    strOptionText = "Purchase a Third Talent Specialization";
+                    strBoxText = "Are you sure you wish to purchase a Third Talent Specialization?";
+                }
+                else if (itr->second.OptionType == GOSSIP_OPTION_DUALSPEC_INFO)
+                    strOptionText = "I wish to know about a Third Talent Specialization.";
             }
 
             menu->GetGossipMenu().AddMenuItem(itr->second.OptionID, itr->second.OptionIcon, strOptionText, 0, itr->second.OptionType, strBoxText, itr->second.BoxMoney, itr->second.BoxCoded);
