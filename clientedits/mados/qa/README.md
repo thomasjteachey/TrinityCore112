@@ -70,3 +70,12 @@ Multi-Shot's hidden cast takes 0.50 s. Before ffccf6228f a shot also held Auto S
 arrow landed (Multi-Shot started less than 1.42 s before the shot at 14 yd made it late, Arcane
 Shot 0.8 s). With that fix a Multi-Shot is late only inside 0.97 s (its cast plus the aim, the
 gold line) and an Arcane Shot only inside the aim itself, 0.5 s (any cast restarts the aim).
+
+## Pet Move To order (2026-12-24)
+
+`pet_move_to.lua` on the hunter: `-Character Madoshunt -Place '1768.9,343.5,-62.3,0' -Sql scenarios\pet_move_to_setup.sql`,
+then run `scenarios\pet_move_to_cleanup.sql` through `~/wq.sh` so Madoshunt has no pet in the other scenarios.
+It checks the bar (Attack, Follow, Move To, converted from a saved bar with Stay), the reticle, a refused
+click past 100 yd, and that the pet walks to the spot and stays. The QA build's `PetMoveTo` takes arguments
+for this: `true` starts the reticle as secure code, `'cancel'` drops it, `'hover', x, y, z` holds it on a
+spot for a screenshot, and `x, y, z` also clicks that spot.
