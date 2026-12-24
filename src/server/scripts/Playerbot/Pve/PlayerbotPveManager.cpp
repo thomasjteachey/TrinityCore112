@@ -5894,8 +5894,32 @@ namespace
         if (!go->isSpawned() || go->getLootState() == GO_JUST_DEACTIVATED)
             return false;
 
-        if (!bot->IsWithinDistInMap(go, RemoteChestRadius()))
+        // Player::SendLoot refuses this kind of loot past 20 yards.
+        if (!bot->IsWithinDistInMap(go, std::min(RemoteChestRadius(), 20.0f)))
             return false;
+
+        // Unwatched is not unlocked: a vein or a herb still takes the trade and the
+        // skill, a locked chest its key, and a quest's crate its quest.
+        if (!CustomLootChests::IsPlayerBuiltChest(go->GetGUID()) && !go->ActivateToQuest(bot))
+        {
+            if (sObjectMgr->IsGameObjectForQuests(go->GetEntry()))
+                return false;
+
+            if (LockEntry const* lock = sLockStore.LookupEntry(go->GetGOInfo()->GetLockId()))
+                for (uint8 caseIndex = 0; caseIndex < MAX_LOCK_CASE; ++caseIndex)
+                {
+                    if (lock->Type[caseIndex] == LOCK_KEY_ITEM)
+                        return false;
+                    if (lock->Type[caseIndex] != LOCK_KEY_SKILL)
+                        continue;
+
+                    LockType const lockType = LockType(lock->Index[caseIndex]);
+                    if (lockType == LOCKTYPE_PICKLOCK)
+                        return false;
+                    if ((lockType == LOCKTYPE_HERBALISM || lockType == LOCKTYPE_MINING) && !IsGatherableNodeFor(bot, go, nullptr))
+                        return false;
+                }
+        }
 
         // A GM standing over the chest is a witness HERE, even though a GM is
         // deliberately not one for the gear-drop rule that shares the helper
