@@ -21477,7 +21477,16 @@ namespace playerbot
             if (zoneItr->second != zoneId)
                 misplaced.push_back(botGuid);
             else if (s_awaitingArrival.erase(botGuid))
-                arrived.emplace_back(botGuid, zoneId);
+            {
+                // Over the zone's border and back is not a new landing.
+                static std::unordered_map<uint64, uint32> s_lastLandedZone;
+                uint32& lastZone = s_lastLandedZone[botGuid];
+                if (lastZone != zoneId)
+                {
+                    lastZone = zoneId;
+                    arrived.emplace_back(botGuid, zoneId);
+                }
+            }
         }
         guard.unlock();
 
