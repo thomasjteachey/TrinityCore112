@@ -652,7 +652,7 @@ namespace
     void EnsureSmeltingRecipes(Player* bot);
     void SmeltGatheredOre(Player* bot, std::unordered_map<uint32, uint32> const& gathered);
     uint32 RequiredAmmoSubclass(Player const* bot);
-    void MoveTowardThrottled(Player* bot, Position const& destination);
+    WalkPathResult MoveTowardThrottled(Player* bot, Position const& destination);
     void TrimOverstockedConsumables(Player* bot);
     WalkPathResult CheckWalkPath(Player* bot, Position const& destination);
     void ProcessPendingLootExecutions();
@@ -4280,17 +4280,19 @@ namespace
         return nullptr;
     }
 
-    void MoveTowardThrottled(Player* bot, Position const& destination)
+    // Unreachable when there is no route there; anything else is under way or
+    // worth asking again.
+    WalkPathResult MoveTowardThrottled(Player* bot, Position const& destination)
     {
         if (bot->isMoving())
-            return;
+            return WalkPathResult::Reachable;
 
         // MovePoint falls back to a straight spline when mmap cannot produce a
         // route. Refuse that fallback here as well as in grind target selection;
         // a deferred fleet budget simply leaves the bot in place until the next
         // tick instead of turning an unverified route into a cliff crossing.
-        if (CheckWalkPath(bot, destination) != WalkPathResult::Reachable)
-            return;
+        if (WalkPathResult const result = CheckWalkPath(bot, destination); result != WalkPathResult::Reachable)
+            return result;
 
         playerbot::PvpClassActions::PrepareForExplicitMovement(bot);
         // A stale SWIMMING flag from a just-left pond would run the whole
@@ -4298,6 +4300,7 @@ namespace
         if (bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) && !(bot->GetLiquidStatus() & MAP_LIQUID_STATUS_IN_CONTACT))
             bot->SetSwim(false);
         bot->GetMotionMaster()->MovePoint(0, destination, true);
+        return WalkPathResult::Reachable;
     }
 
     template<typename Fn>
@@ -6985,6 +6988,9 @@ namespace
         // drops its errand and follows.
         if (!state.masterGuid.IsEmpty() || PveClock::now() > state.errandUntil)
         {
+            // Never got there: do not pick the same one straight back up.
+            if (state.masterGuid.IsEmpty())
+                MarkRecentErrandTarget(state, state.errandGuid);
             clearErrand();
             return false;
         }
@@ -7008,7 +7014,12 @@ namespace
 
             if (!atInteractDistance)
             {
-                MoveTowardThrottled(bot, questGo->GetPosition());
+                if (MoveTowardThrottled(bot, questGo->GetPosition()) == WalkPathResult::Unreachable)
+                {
+                    MarkRecentErrandTarget(state, questGo->GetGUID());
+                    clearErrand();
+                    return false;
+                }
                 return true;
             }
 
@@ -7035,7 +7046,12 @@ namespace
 
         if (!bot->IsWithinDistInMap(npc, INTERACTION_DISTANCE))
         {
-            MoveTowardThrottled(bot, npc->GetPosition());
+            if (MoveTowardThrottled(bot, npc->GetPosition()) == WalkPathResult::Unreachable)
+            {
+                MarkRecentErrandTarget(state, npc->GetGUID());
+                clearErrand();
+                return false;
+            }
             return true;
         }
 
