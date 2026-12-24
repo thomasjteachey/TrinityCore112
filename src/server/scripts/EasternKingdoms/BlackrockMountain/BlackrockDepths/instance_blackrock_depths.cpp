@@ -204,7 +204,12 @@ public:
                 case GO_SF_N: GoSFNGUID = go->GetGUID(); break;
                 case GO_GOLEM_ROOM_N: GoGolemNGUID = go->GetGUID(); break;
                 case GO_GOLEM_ROOM_S: GoGolemSGUID = go->GetGUID(); break;
-                case GO_THRONE_ROOM: GoThroneGUID = go->GetGUID(); break;
+                case GO_THRONE_ROOM:
+                    GoThroneGUID = go->GetGUID();
+                    // Magmus is not created again after a reload once he is dead.
+                    if (encounter[5] == DONE)
+                        HandleGameObject(ObjectGuid::Empty, true, go);
+                    break;
                 case GO_CHEST_SEVEN: GoChestGUID = go->GetGUID(); break;
                 case GO_SPECTRAL_CHALICE: GoSpectralChaliceGUID = go->GetGUID(); break;
             }
