@@ -4857,14 +4857,15 @@ namespace
             uint32 const perLot = std::max<uint32>(1, proto->BuyCount);
             uint32 const lots = std::max<uint32>(1, (desiredUnits + perLot - 1) / perLot);
             uint64 const moneyBefore = bot->GetMoney();
-            bool const bought = bot->BuyItemFromVendorSlot(vendor->GetGUID(), uint32(slot), proto->ItemId,
+            // (Its return value says the item is in limited stock, not that it was bought.)
+            bot->BuyItemFromVendorSlot(vendor->GetGUID(), uint32(slot), proto->ItemId,
                 uint8(std::min<uint32>(lots, 250)), NULL_BAG, NULL_SLOT);
 
             // Food and water cost a bot the same here as in BuyTravelRations. The
             // counter charges full price, so the difference is handed back after;
             // a bot holding the discounted price but not the full one still waits
             // for the next pass, which only ever delays it to the free fallback.
-            if (bought && ration && bot->GetMoney() < moneyBefore)
+            if (ration && bot->GetMoney() < moneyBefore)
             {
                 uint64 const paid = moneyBefore - bot->GetMoney();
                 if (uint64 const refund = paid - BotRationPrice(paid))
