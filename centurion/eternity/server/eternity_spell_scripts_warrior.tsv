@@ -1,0 +1,44 @@
+spell_id	ScriptName	note
+12292	spell_ety_warr_sweeping_strikes	Sweeping Strikes
+12311	spell_ety_warr_improved_shield_bash	Improved Shield Bash (Rank 1)
+12958	spell_ety_warr_improved_shield_bash	Improved Shield Bash (Rank 2)
+12317	spell_ety_warr_enrage	Enrage (Rank 1)
+13045	spell_ety_warr_enrage	Enrage (Rank 2)
+13046	spell_ety_warr_enrage	Enrage (Rank 3)
+13047	spell_ety_warr_enrage	Enrage (Rank 4)
+13048	spell_ety_warr_enrage	Enrage (Rank 5)
+12319	spell_ety_warr_flurry	Flurry (Rank 1)
+12971	spell_ety_warr_flurry	Flurry (Rank 2)
+12972	spell_ety_warr_flurry	Flurry (Rank 3)
+16487	spell_ety_warr_blood_craze	Blood Craze (Rank 1)
+16489	spell_ety_warr_blood_craze	Blood Craze (Rank 2)
+16492	spell_ety_warr_blood_craze	Blood Craze (Rank 3)
+20500	spell_ety_warr_improved_berserker_rage	Improved Berserker Rage (Rank 1)
+20501	spell_ety_warr_improved_berserker_rage	Improved Berserker Rage (Rank 2)
+402911	spell_ety_warr_raging_blow	Raging Blow
+12880	spell_ety_warr_raging_blow_cooldown	Enrage (the buff): Raging Blow cooldown reduction
+18499	spell_ety_warr_raging_blow_cooldown	Berserker Rage: Raging Blow cooldown reduction
+29131	spell_ety_warr_raging_blow_cooldown	Bloodrage (the buff): Raging Blow cooldown reduction
+402927	spell_ety_warr_victory_rush	Victory Rush
+440488	spell_ety_warr_shockwave	Shockwave
+403196	spell_ety_warr_devastate	Devastate
+7386	spell_ety_warr_sunder_armor_devastate	Sunder Armor (Rank 1): Devastate
+7405	spell_ety_warr_sunder_armor_devastate	Sunder Armor (Rank 2): Devastate
+8380	spell_ety_warr_sunder_armor_devastate	Sunder Armor (Rank 3): Devastate
+11596	spell_ety_warr_sunder_armor_devastate	Sunder Armor (Rank 4): Devastate
+11597	spell_ety_warr_sunder_armor_devastate	Sunder Armor (Rank 5): Devastate
+1289682	spell_ety_warr_bloodthrill	Bloodthrill (Rank 1)
+1400187	spell_ety_warr_bloodthrill	Bloodthrill (Rank 2)
+1290261	spell_ety_warr_weaponmaster	Weaponmaster (Rank 1)
+1400176	spell_ety_warr_weaponmaster	Weaponmaster (Rank 2)
+1400177	spell_ety_warr_weaponmaster	Weaponmaster (Rank 3)
+1400178	spell_ety_warr_weaponmaster	Weaponmaster (Rank 4)
+1400179	spell_ety_warr_weaponmaster	Weaponmaster (Rank 5)
+1680	spell_ety_warr_whirlwind	Whirlwind
+44949	spell_ety_warr_whirlwind	Whirlwind (off-hand)
+1323967	spell_ety_warr_gore_drinker	Gore Drinker (Rank 1)
+1400228	spell_ety_warr_gore_drinker	Gore Drinker (Rank 2)
+12834	spell_ety_warr_deep_wounds	Deep Wounds (Rank 1): replaces stock spell_warr_deep_wounds_aura, which must be unbound from -12834 on this realm
+12849	spell_ety_warr_deep_wounds	Deep Wounds (Rank 2): as rank 1
+12867	spell_ety_warr_deep_wounds	Deep Wounds (Rank 3): as rank 1
+403228	spell_ety_warr_meathook	Meathook: level and boss check, pull

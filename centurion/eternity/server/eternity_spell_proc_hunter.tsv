@@ -1,0 +1,9 @@
+SpellId	SchoolMask	SpellFamilyName	SpellFamilyMask0	SpellFamilyMask1	SpellFamilyMask2	ProcFlags	SpellTypeMask	SpellPhaseMask	HitMask	AttributesMask	DisableEffectsMask	ProcsPerMinute	Chance	Cooldown	Charges	note
+19184	0	0	0	0	0	2097152	0	2	0	2	0	0	0	0	0	Entrapment (Rank 1): trap activation only, each target the trap's spell hits (the row's own flags are every harmful spell)
+19387	0	0	0	0	0	2097152	0	2	0	2	0	0	0	0	0	Entrapment (Rank 2): as rank 1
+19388	0	0	0	0	0	2097152	0	2	0	2	0	0	0	0	0	Entrapment (Rank 3): as rank 1
+1400051	0	0	0	0	0	2097152	0	2	0	2	0	0	0	0	0	Entrapment (Rank 4): as rank 1
+1400052	0	0	0	0	0	2097152	0	2	0	2	0	0	0	0	0	Entrapment (Rank 5): as rank 1
+415370	0	0	0	0	0	87380	0	3	0	2	0	0	0	0	0	Lone Wolf: the hunter's attacks and spells, on which the script brings the damage bonus up to date with the pet
+415405	0	0	0	0	0	0	0	0	0	1	0	0	0	0	0	Rapid Killing (Rank 1): kills that give experience or honor ("non-trivial")
+1400062	0	0	0	0	0	0	0	0	0	1	0	0	0	0	0	Rapid Killing (Rank 2): as rank 1

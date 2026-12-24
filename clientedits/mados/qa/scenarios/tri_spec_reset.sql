@@ -1,7 +1,7 @@
 -- Before tri_spec.lua: Madosprobe (CenturionDev guid 200098, offline) back to one spec, no talents,
--- 100 gold, in front of Grezz Ragefist in Orgrimmar. Pipe to ~/wq.sh world on the game box.
+-- 300 gold, in front of Grezz Ragefist in Orgrimmar. Pipe to ~/wq.sh world on the game box.
 USE centuriondevcharacters;
-UPDATE characters SET talentGroupsCount = 1, activeTalentGroup = 0, money = 1000000,
+UPDATE characters SET talentGroupsCount = 1, activeTalentGroup = 0, money = 3000000,
     map = 1, zone = 1637, position_x = 1981.6, position_y = -4797.2, position_z = 56.6, orientation = 4.15
 WHERE guid = 200098 AND online = 0;
 DELETE FROM character_talent WHERE guid = 200098;

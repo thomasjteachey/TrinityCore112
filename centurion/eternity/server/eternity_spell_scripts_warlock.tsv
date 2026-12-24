@@ -1,0 +1,96 @@
+spell_id	ScriptName	note
+980	spell_warl_curse_of_agony	Bane of Agony (Centurion's existing script: damage builds up over the duration) rank 1
+1014	spell_warl_curse_of_agony	Bane of Agony (Centurion's existing script: damage builds up over the duration) rank 2
+6217	spell_warl_curse_of_agony	Bane of Agony (Centurion's existing script: damage builds up over the duration) rank 3
+11711	spell_warl_curse_of_agony	Bane of Agony (Centurion's existing script: damage builds up over the duration) rank 4
+11712	spell_warl_curse_of_agony	Bane of Agony (Centurion's existing script: damage builds up over the duration) rank 5
+11713	spell_warl_curse_of_agony	Bane of Agony (Centurion's existing script: damage builds up over the duration) rank 6
+17793	spell_ety_warl_improved_shadow_bolt	Improved Shadow Bolt rank 1
+17796	spell_ety_warl_improved_shadow_bolt	Improved Shadow Bolt rank 2
+17801	spell_ety_warl_improved_shadow_bolt	Improved Shadow Bolt rank 3
+17802	spell_ety_warl_improved_shadow_bolt	Improved Shadow Bolt rank 4
+17803	spell_ety_warl_improved_shadow_bolt	Improved Shadow Bolt rank 5
+18073	spell_ety_warl_pyroclasm	Pyroclasm rank 1
+1400145	spell_ety_warl_pyroclasm	Pyroclasm rank 2
+412798	spell_ety_warl_dance_of_the_wicked	Dance of the Wicked
+426301	spell_ety_warl_grimoire_of_synergy	Grimoire of Synergy
+426316	spell_ety_warl_shadow_and_flame	Shadow and Flame rank 1
+1400139	spell_ety_warl_shadow_and_flame	Shadow and Flame rank 2
+1400140	spell_ety_warl_shadow_and_flame	Shadow and Flame rank 3
+1400141	spell_ety_warl_shadow_and_flame	Shadow and Flame rank 4
+1400142	spell_ety_warl_shadow_and_flame	Shadow and Flame rank 5
+1293817	spell_ety_warl_conflagrate	Conflagrate rank 1
+1293818	spell_ety_warl_conflagrate	Conflagrate rank 2
+17962	spell_ety_warl_conflagrate	Conflagrate rank 3
+18930	spell_ety_warl_conflagrate	Conflagrate rank 4
+18931	spell_ety_warl_conflagrate	Conflagrate rank 5
+18932	spell_ety_warl_conflagrate	Conflagrate rank 6
+426320	spell_ety_warl_shadowflame	Shadowflame
+348	spell_ety_warl_immolate	Immolate rank 1
+707	spell_ety_warl_immolate	Immolate rank 2
+1094	spell_ety_warl_immolate	Immolate rank 3
+2941	spell_ety_warl_immolate	Immolate rank 4
+11665	spell_ety_warl_immolate	Immolate rank 5
+11667	spell_ety_warl_immolate	Immolate rank 6
+11668	spell_ety_warl_immolate	Immolate rank 7
+25309	spell_ety_warl_immolate	Immolate rank 8
+412758	spell_ety_warl_incinerate	Incinerate rank 1
+1293812	spell_ety_warl_incinerate	Incinerate rank 2
+1293813	spell_ety_warl_incinerate	Incinerate rank 3
+437032	spell_ety_warl_soul_harvest	Soul Harvest rank 1
+1400170	spell_ety_warl_soul_harvest	Soul Harvest rank 2
+440870	spell_ety_warl_decimation	Decimation rank 1
+1400160	spell_ety_warl_decimation	Decimation rank 2
+1225214	spell_ety_warl_demonic_energies	Demonic Energies rank 1
+1400161	spell_ety_warl_demonic_energies	Demonic Energies rank 2
+1316697	spell_ety_warl_wrack	Wrack
+1454	spell_ety_warl_life_tap	Life Tap rank 1 (takes the place of the stock spell_warl_life_tap bound at -1454: remove that binding, the two must not both run)
+1455	spell_ety_warl_life_tap	Life Tap rank 2 (takes the place of the stock spell_warl_life_tap bound at -1454: remove that binding, the two must not both run)
+1456	spell_ety_warl_life_tap	Life Tap rank 3 (takes the place of the stock spell_warl_life_tap bound at -1454: remove that binding, the two must not both run)
+11687	spell_ety_warl_life_tap	Life Tap rank 4 (takes the place of the stock spell_warl_life_tap bound at -1454: remove that binding, the two must not both run)
+11688	spell_ety_warl_life_tap	Life Tap rank 5 (takes the place of the stock spell_warl_life_tap bound at -1454: remove that binding, the two must not both run)
+11689	spell_ety_warl_life_tap	Life Tap rank 6 (takes the place of the stock spell_warl_life_tap bound at -1454: remove that binding, the two must not both run)
+686	spell_ety_warl_decimation_bonus	Shadow Bolt rank 1 (Decimation damage below the health threshold)
+695	spell_ety_warl_decimation_bonus	Shadow Bolt rank 2 (Decimation damage below the health threshold)
+705	spell_ety_warl_decimation_bonus	Shadow Bolt rank 3 (Decimation damage below the health threshold)
+1088	spell_ety_warl_decimation_bonus	Shadow Bolt rank 4 (Decimation damage below the health threshold)
+1106	spell_ety_warl_decimation_bonus	Shadow Bolt rank 5 (Decimation damage below the health threshold)
+7641	spell_ety_warl_decimation_bonus	Shadow Bolt rank 6 (Decimation damage below the health threshold)
+11659	spell_ety_warl_decimation_bonus	Shadow Bolt rank 7 (Decimation damage below the health threshold)
+11660	spell_ety_warl_decimation_bonus	Shadow Bolt rank 8 (Decimation damage below the health threshold)
+11661	spell_ety_warl_decimation_bonus	Shadow Bolt rank 9 (Decimation damage below the health threshold)
+25307	spell_ety_warl_decimation_bonus	Shadow Bolt rank 10 (Decimation damage below the health threshold)
+5676	spell_ety_warl_decimation_bonus	Searing Pain rank 1 (Decimation damage below the health threshold)
+17919	spell_ety_warl_decimation_bonus	Searing Pain rank 2 (Decimation damage below the health threshold)
+17920	spell_ety_warl_decimation_bonus	Searing Pain rank 3 (Decimation damage below the health threshold)
+17921	spell_ety_warl_decimation_bonus	Searing Pain rank 4 (Decimation damage below the health threshold)
+17922	spell_ety_warl_decimation_bonus	Searing Pain rank 5 (Decimation damage below the health threshold)
+17923	spell_ety_warl_decimation_bonus	Searing Pain rank 6 (Decimation damage below the health threshold)
+1120	spell_ety_warl_soul_siphon	Drain Soul rank 1 (Soul Siphon)
+8288	spell_ety_warl_soul_siphon	Drain Soul rank 2 (Soul Siphon)
+8289	spell_ety_warl_soul_siphon	Drain Soul rank 3 (Soul Siphon)
+11675	spell_ety_warl_soul_siphon	Drain Soul rank 4 (Soul Siphon)
+1316697	spell_ety_warl_soul_siphon	Wrack (Soul Siphon)
+689	spell_ety_warl_soul_siphon_leech	Drain Life rank 1 (Soul Siphon)
+699	spell_ety_warl_soul_siphon_leech	Drain Life rank 2 (Soul Siphon)
+709	spell_ety_warl_soul_siphon_leech	Drain Life rank 3 (Soul Siphon)
+7651	spell_ety_warl_soul_siphon_leech	Drain Life rank 4 (Soul Siphon)
+11699	spell_ety_warl_soul_siphon_leech	Drain Life rank 5 (Soul Siphon)
+11700	spell_ety_warl_soul_siphon_leech	Drain Life rank 6 (Soul Siphon)
+23785	spell_ety_warl_demon_talent_sync	Master Demonologist rank 1
+23822	spell_ety_warl_demon_talent_sync	Master Demonologist rank 2
+23823	spell_ety_warl_demon_talent_sync	Master Demonologist rank 3
+23824	spell_ety_warl_demon_talent_sync	Master Demonologist rank 4
+23825	spell_ety_warl_demon_talent_sync	Master Demonologist rank 5
+412732	spell_ety_warl_demon_talent_sync	Demonic Knowledge rank 1 (does nothing until Forever spells 1243120 and 412735 are in the data)
+1400154	spell_ety_warl_demon_talent_sync	Demonic Knowledge rank 2 (does nothing until Forever spells 1243120 and 412735 are in the data)
+1400155	spell_ety_warl_demon_talent_sync	Demonic Knowledge rank 3 (does nothing until Forever spells 1243120 and 412735 are in the data)
+688	spell_ety_warl_summon_demon	Summon Imp (Demonic Sacrifice / Demonic Pact cancel rule, Master Demonologist on the new demon)
+691	spell_ety_warl_summon_demon	Summon Felhunter (Demonic Sacrifice / Demonic Pact cancel rule, Master Demonologist on the new demon)
+697	spell_ety_warl_summon_demon	Summon Voidwalker (Demonic Sacrifice / Demonic Pact cancel rule, Master Demonologist on the new demon)
+712	spell_ety_warl_summon_demon	Summon Succubus (Demonic Sacrifice / Demonic Pact cancel rule, Master Demonologist on the new demon)
+713	spell_ety_warl_summon_demon	Summon Incubus (Demonic Sacrifice / Demonic Pact cancel rule, Master Demonologist on the new demon)
+18788	spell_ety_warl_demonic_sacrifice	Demonic Sacrifice (Incubus, which the core's list lacks)
+1225228	spell_ety_warl_bane_of_havoc	Bane of Havoc (the share is dealt by unit_ety_warlock, registered in the same file)
+18094	spell_ety_warl_nightfall	Nightfall rank 1 (takes the place of the stock spell_warl_glyph_of_corruption_nightfall bound at -18094: remove that binding)
+18095	spell_ety_warl_nightfall	Nightfall rank 2

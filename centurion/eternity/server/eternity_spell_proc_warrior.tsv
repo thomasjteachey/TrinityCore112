@@ -1,0 +1,19 @@
+SpellId	SchoolMask	SpellFamilyName	SpellFamilyMask0	SpellFamilyMask1	SpellFamilyMask2	ProcFlags	SpellTypeMask	SpellPhaseMask	HitMask	AttributesMask	DisableEffectsMask	ProcsPerMinute	Chance	Cooldown	Charges	note
+12317	0	0	0	0	0	0	1	2	3	0	0	0	0	0	0	Enrage (Rank 1): any damaging hit taken, normal or critical (the script rolls the chance); replaces the critical-only row
+13045	0	0	0	0	0	0	1	2	3	0	0	0	0	0	0	Enrage (Rank 2): as rank 1
+13046	0	0	0	0	0	0	1	2	3	0	0	0	0	0	0	Enrage (Rank 3): as rank 1
+13047	0	0	0	0	0	0	1	2	3	0	0	0	0	0	0	Enrage (Rank 4): as rank 1
+13048	0	0	0	0	0	0	1	2	3	0	0	0	0	0	0	Enrage (Rank 5): as rank 1
+16487	0	0	0	0	0	0	1	2	3	0	0	0	0	0	0	Blood Craze (Rank 1): critical hits and large hits taken (the script checks the size); replaces the critical-only row
+16489	0	0	0	0	0	0	1	2	3	0	0	0	0	0	0	Blood Craze (Rank 2): as rank 1
+16492	0	0	0	0	0	0	1	2	3	0	0	0	0	0	0	Blood Craze (Rank 3): as rank 1
+12880	0	0	0	0	0	16	0	1	0	0	0	0	0	0	0	Enrage (the buff): melee abilities cast, for Raging Blow's cooldown reduction
+18499	0	0	0	0	0	16	0	1	0	0	0	0	0	0	0	Berserker Rage: melee abilities cast, for Raging Blow's cooldown reduction
+29131	0	0	0	0	0	16	0	1	0	0	0	0	0	0	0	Bloodrage (the buff): melee abilities cast, for Raging Blow's cooldown reduction
+1290261	0	0	0	0	0	20	1	2	0	0	0	0	0	0	0	Weaponmaster (Rank 1): melee attacks and abilities that hit
+1400176	0	0	0	0	0	20	1	2	0	0	0	0	0	0	0	Weaponmaster (Rank 2): as rank 1
+1400177	0	0	0	0	0	20	1	2	0	0	0	0	0	0	0	Weaponmaster (Rank 3): as rank 1
+1400178	0	0	0	0	0	20	1	2	0	0	0	0	0	0	0	Weaponmaster (Rank 4): as rank 1
+1400179	0	0	0	0	0	20	1	2	0	0	0	0	0	0	0	Weaponmaster (Rank 5): as rank 1
+1323967	0	0	0	0	0	87380	7	2	0	2	0	0	0	0	0	Gore Drinker (Rank 1): melee attacks and the caster's own spells, triggered ones too
+1400228	0	0	0	0	0	87380	7	2	0	2	0	0	0	0	0	Gore Drinker (Rank 2): as rank 1

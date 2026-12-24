@@ -16,10 +16,12 @@
  */
 
 #include "SpellInfo.h"
+#include "EternityClassRules.h"
 #include "Battleground.h"
 #include "Corpse.h"
 #include "Creature.h"
 #include "DBCStores.h"
+#include "EternityCastRules.h"
 #include "FlatSet.h"
 #include "GameObject.h"
 #include "Item.h"
@@ -1347,6 +1349,11 @@ bool SpellInfo::IsMindVision() const
 
 float SpellInfo::GetStarfireSnareSpeedRate() const
 {
+    // Centurion's Feral Aggression. Forever's talent of the same ids does not
+    // let a druid walk while casting Starfire.
+    if (EternityRules::ForeverClasses())
+        return 0.0f;
+
     switch (Id)
     {
         case 16858: // Feral Aggression (Rank 1)
@@ -2253,6 +2260,13 @@ void SpellInfo::_LoadSpellSpecific()
 {
     _spellSpecific = [this]() -> SpellSpecificType
     {
+        // Forever's classes: which spells are seals, judgements, blessings...
+        // is in the realm's own table, written from Forever's data. The class
+        // masks below were laid out for 3.3.5 and Centurion.
+        uint32 foreverSpecific = 0;
+        if (EternityRules::GetSpellSpecific(Id, foreverSpecific))
+            return SpellSpecificType(foreverSpecific);
+
         switch (SpellFamilyName)
         {
             case SPELLFAMILY_GENERIC:
@@ -2531,7 +2545,8 @@ void SpellInfo::_LoadSpellDiminishInfo()
             }
             case SPELLFAMILY_WARRIOR:
             {
-                if (Id == 355)
+                // Centurion's Taunt is a fear-type area effect; Forever's is stock Taunt
+                if (Id == 355 && !EternityRules::ForeverClasses())
                     return DIMINISHING_FEAR;
                 // Hamstring - limit duration to 10s in PvP
                 if (SpellFamilyFlags[0] & 0x2)
@@ -2678,6 +2693,7 @@ void SpellInfo::_LoadSpellDiminishInfo()
             case DIMINISHING_OPENING_STUN:
             case DIMINISHING_CYCLONE:
             case DIMINISHING_CHARGE:
+            case DIMINISHING_DISTRACT:
                 return DRTYPE_ALL;
             case DIMINISHING_LIMITONLY:
             case DIMINISHING_NONE:
@@ -2713,6 +2729,20 @@ void SpellInfo::_LoadSpellDiminishInfo()
     normalInfo.DiminishReturnType = diminishingTypeCompute(normalInfo.DiminishGroup);
     normalInfo.DiminishMaxLevel = diminishingMaxLevelCompute(normalInfo.DiminishGroup);
     normalInfo.DiminishDurationLimit = diminishingLimitDurationCompute(normalInfo.DiminishGroup);
+
+    // Eternity (Eternity.Rules.DiminishingFromTable): Forever names the group per spell in data
+    // (eternity_spell_diminish); a listed spell takes that group however it was cast.
+    DiminishingGroup eternityGroup = DIMINISHING_NONE;
+    if (EternityRules::GetDiminishingGroupOverride(Id, eternityGroup))
+    {
+        for (SpellDiminishInfo* info : { &triggeredInfo, &normalInfo })
+        {
+            info->DiminishGroup = eternityGroup;
+            info->DiminishReturnType = diminishingTypeCompute(eternityGroup);
+            info->DiminishMaxLevel = diminishingMaxLevelCompute(eternityGroup);
+            info->DiminishDurationLimit = diminishingLimitDurationCompute(eternityGroup);
+        }
+    }
 
     _diminishInfoTriggered = triggeredInfo;
     _diminishInfoNonTriggered = normalInfo;

@@ -16,12 +16,14 @@
  */
 
 #include "Common.h"
+#include "EternityClassRules.h"
 #include "AutoBalance/AutoBalanceCreature.h"
 #include "CellImpl.h"
 #include "Chat.h"
 #include "Config.h"
 #include "DynamicObject.h"
 #include "Errors.h"
+#include "EternityCastRules.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "Log.h"
@@ -2458,7 +2460,9 @@ void Aura::PrepareProcToTrigger(AuraApplication* aurApp, ProcEventInfo& eventInf
     ASSERT(procEntry);
 
     // cooldowns should be added to the whole aura (see 51698 area aura)
-    AddProcCooldown(now + procEntry->Cooldown);
+    Milliseconds procCooldown = procEntry->Cooldown;
+    EternityRules::ApplyProcCooldownMods(aurApp->GetTarget(), GetId(), procCooldown);   // Eternity only (EternityClassRules.h)
+    AddProcCooldown(now + procCooldown);
 }
 
 uint8 Aura::GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo, TimePoint now) const
@@ -2669,6 +2673,9 @@ float Aura::CalcProcChance(SpellProcEntry const& procEntry, ProcEventInfo& event
     // proc chance is reduced by an additional 3.333% per level past 60
     if ((procEntry.AttributesMask & PROC_ATTR_REDUCE_PROC_60) && eventInfo.GetActor()->GetLevel() > 60)
         chance = std::max(0.f, (1.f - ((eventInfo.GetActor()->GetLevel() - 60) * 1.f / 30.f)) * chance);
+
+    // Eternity (Eternity.Rules.LowRankProcPenaltyPct, .ClearcastingForever): Forever's proc rules; unchanged with the keys off
+    chance = EternityRules::ModProcChance(this, eventInfo, chance);
 
     // Violet Hold Windlord: use the boon's fixed proc chance (cooldown still applies).
     return VioletHoldClassBoons::ModProcChance(this, chance);

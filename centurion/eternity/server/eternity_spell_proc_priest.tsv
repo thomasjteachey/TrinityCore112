@@ -1,0 +1,8 @@
+SpellId	SchoolMask	SpellFamilyName	SpellFamilyMask0	SpellFamilyMask1	SpellFamilyMask2	ProcFlags	SpellTypeMask	SpellPhaseMask	HitMask	AttributesMask	DisableEffectsMask	ProcsPerMinute	Chance	Cooldown	Charges	note
+1317006	0	0	0	0	0	0	0	1	0	0	0	0	0	0	0	Litany of Light (Rank 1): read when the heal is cast
+1400137	0	0	0	0	0	0	0	1	0	0	0	0	0	0	0	Litany of Light (Rank 2): read when the heal is cast
+1277462	0	0	0	0	0	0	1	0	0	2	0	0	0	0	0	Contingency Plan (Rank 1): any damage taken, triggered spells too
+1277634	0	0	0	0	0	0	1	0	0	2	0	0	0	0	0	Contingency Plan (Rank 2): any damage taken, triggered spells too
+1277638	0	0	0	0	0	0	1	0	0	2	0	0	0	0	0	Contingency Plan (Rank 3): any damage taken, triggered spells too
+1277639	0	0	0	0	0	0	1	0	0	2	0	0	0	0	0	Contingency Plan (Rank 4): any damage taken, triggered spells too
+1277640	0	0	0	0	0	0	1	0	0	2	0	0	0	0	0	Contingency Plan (Rank 5): any damage taken, triggered spells too

@@ -1,0 +1,40 @@
+spell_id	ScriptName	note
+13535	spell_ety_hun_tame_beast	Tame Beast (the spell the channel triggers)
+19184	spell_ety_hun_entrapment	Entrapment (Rank 1)
+19387	spell_ety_hun_entrapment	Entrapment (Rank 2)
+19388	spell_ety_hun_entrapment	Entrapment (Rank 3)
+1400051	spell_ety_hun_entrapment	Entrapment (Rank 4)
+1400052	spell_ety_hun_entrapment	Entrapment (Rank 5)
+409379	spell_ety_hun_kill_command	Kill Command
+409418	spell_ety_hun_kill_command_pet	Kill Command (the stacks on the pet)
+409580	spell_ety_hun_heart_of_the_lion	Heart of the Lion
+415370	spell_ety_hun_lone_wolf	Lone Wolf
+415405	spell_ety_hun_rapid_killing	Rapid Killing (Rank 1)
+1400062	spell_ety_hun_rapid_killing	Rapid Killing (Rank 2)
+1978	spell_ety_hun_serpent_sting_rapid_killing	Serpent Sting (Rank 1): Rapid Killing when the target dies
+13549	spell_ety_hun_serpent_sting_rapid_killing	Serpent Sting (Rank 2): Rapid Killing when the target dies
+13550	spell_ety_hun_serpent_sting_rapid_killing	Serpent Sting (Rank 3): Rapid Killing when the target dies
+13551	spell_ety_hun_serpent_sting_rapid_killing	Serpent Sting (Rank 4): Rapid Killing when the target dies
+13552	spell_ety_hun_serpent_sting_rapid_killing	Serpent Sting (Rank 5): Rapid Killing when the target dies
+13553	spell_ety_hun_serpent_sting_rapid_killing	Serpent Sting (Rank 6): Rapid Killing when the target dies
+13554	spell_ety_hun_serpent_sting_rapid_killing	Serpent Sting (Rank 7): Rapid Killing when the target dies
+13555	spell_ety_hun_serpent_sting_rapid_killing	Serpent Sting (Rank 8): Rapid Killing when the target dies
+25295	spell_ety_hun_serpent_sting_rapid_killing	Serpent Sting (Rank 9): Rapid Killing when the target dies
+1223987	spell_ety_hun_rapid_recuperation	Rapid Recuperation (Rank 1)
+1400061	spell_ety_hun_rapid_recuperation	Rapid Recuperation (Rank 2)
+415407	spell_ety_hun_rapid_killing_consumed	Rapid Killing (the buff): gives Rapid Recuperation at its second value when a Shot uses it up
+425711	spell_ety_hun_carve	Carve
+1310533	spell_ety_hun_lacerating_strikes	Lacerating Strikes
+13810	spell_ety_hun_entrapment_frost_trap	Frost Trap (the slowing area): Entrapment on each target the slow lands on
+409379	spell_ety_hun_kill_command_cast	Kill Command: cannot be cast without a living pet
+1310532	spell_ety_hun_expose_prey	Expose Prey (Rank 1): needs Hunter's Mark on the target, rolls the talent's chance
+1400047	spell_ety_hun_expose_prey	Expose Prey (Rank 2): needs Hunter's Mark on the target, rolls the talent's chance
+1310726	spell_ety_hun_expose_prey_state	Expose Prey (the buff): gives the state Mongoose Bite asks for
+1495	spell_ety_hun_mongoose_bite	Mongoose Bite (Rank 1): uses up Expose Prey
+14269	spell_ety_hun_mongoose_bite	Mongoose Bite (Rank 2): uses up Expose Prey
+14270	spell_ety_hun_mongoose_bite	Mongoose Bite (Rank 3): uses up Expose Prey
+14271	spell_ety_hun_mongoose_bite	Mongoose Bite (Rank 4): uses up Expose Prey
+1293241	spell_ety_hun_summon_hawk	Summon Hawk (Rank 1): ranged attack power part of the dive's damage
+1293525	spell_ety_hun_summon_hawk	Summon Hawk (Rank 2): ranged attack power part of the dive's damage
+1293526	spell_ety_hun_summon_hawk	Summon Hawk (Rank 3): ranged attack power part of the dive's damage
+1293527	spell_ety_hun_summon_hawk	Summon Hawk (Rank 4): ranged attack power part of the dive's damage

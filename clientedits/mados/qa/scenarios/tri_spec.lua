@@ -1,5 +1,5 @@
 -- Third talent spec, end to end. Before the run (reset_tri_spec.sql): Madosprobe has one spec, no
--- talents and 100 gold, and stands in front of the Orgrimmar warrior trainer Grezz Ragefist
+-- talents and 300 gold, and stands in front of the Orgrimmar warrior trainer Grezz Ragefist
 -- (map 1, 1981.6 -4797.2 56.6). The scenario buys the second and the third spec from him, spends
 -- one point in spec 1 and two in spec 3 (the same talent: the first of the first tree, the one the
 -- dev realm's talent data and the client's agree on), and switches 1 -> 3 -> 2 -> 3. "CHECK ok/FAIL"
@@ -64,6 +64,13 @@ function TriSpecNoOffer()
     TriSpecCheck("specialization rows with three specs", offered, 0)
 end
 
+-- The page above the gossip rows starts with this.
+function TriSpecPage(want)
+    local text = GetGossipText() or ""
+    Log("page: " .. text:sub(1, 60):gsub("\n", " "))
+    TriSpecCheck("page starts with '" .. want .. "'", text:sub(1, #want), want)
+end
+
 function TriSpecTabs()
     local shown = {}
     for index = 1, 4 do
@@ -75,21 +82,25 @@ end
 
 MadosSelfTestScenario = {
     {"wait", 15},
-    {"run", "TriSpecState('start') TriSpecCheck('groups at start', GetNumTalentGroups(), 1)"},
+    {"run", "TriSpecStartMoney = GetMoney() TriSpecState('start') TriSpecCheck('groups at start', GetNumTalentGroups(), 1)"},
 
     -- second spec, the stock purchase
     {"run", "MadosQASecure([[InteractUnit(\"" .. TRAINER .. "\")]])"}, {"wait", 3},
     {"run", "TriSpecGossip('Dual Specialization')"}, {"wait", 3},
+    {"run", "TriSpecPage('Dual Specialization allows you to keep two')"},
     {"run", "TriSpecGossip('wish to learn Dual', true)"}, {"wait", 4},
-    {"run", "TriSpecState('bought second') TriSpecCheck('groups after the second', GetNumTalentGroups(), 2)"},
+    {"run", "TriSpecState('bought second') TriSpecCheck('groups after the second', GetNumTalentGroups(), 2)"
+        .. " TriSpecCheck('price of the second, gold', (TriSpecStartMoney - GetMoney()) / 10000, 20)"},
     {"run", "CloseGossip()"}, {"wait", 2},
 
     -- third spec, the same rows with their new text
     {"run", "MadosQASecure([[InteractUnit(\"" .. TRAINER .. "\")]])"}, {"wait", 3},
     {"run", "TriSpecGossip('learn a Third Specialization')"}, {"wait", 3},
+    {"run", "TriSpecPage('A Third Specialization allows you to keep three')"},
     {"shot", "trainer offers the third spec"},
     {"run", "TriSpecGossip('wish to learn a Third', true)"}, {"wait", 4},
-    {"run", "TriSpecState('bought third') TriSpecCheck('groups after the third', GetNumTalentGroups(), 3)"},
+    {"run", "TriSpecState('bought third') TriSpecCheck('groups after the third', GetNumTalentGroups(), 3)"
+        .. " TriSpecCheck('price of the third, gold', (TriSpecStartMoney - GetMoney()) / 10000 - 20, 200)"},
     {"run", "TriSpecCheck('knows Activate Tertiary Spec like the secondary', IsSpellKnown(63656) and 1 or 0, IsSpellKnown(63644) and 1 or 0)"},
     {"run", "CloseGossip()"}, {"wait", 2},
 

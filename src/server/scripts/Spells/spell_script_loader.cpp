@@ -29,6 +29,17 @@ void AddSC_warlock_spell_scripts();
 void AddSC_warrior_spell_scripts();
 void AddSC_quest_spell_scripts();
 void AddSC_item_spell_scripts();
+// Eternity (Forever's classes): bound in eternityworld only, see spell_eternity_shared.cpp
+void AddSC_eternity_druid_spell_scripts();
+void AddSC_eternity_hunter_spell_scripts();
+void AddSC_eternity_mage_spell_scripts();
+void AddSC_eternity_paladin_spell_scripts();
+void AddSC_eternity_priest_spell_scripts();
+void AddSC_eternity_rogue_spell_scripts();
+void AddSC_eternity_shaman_spell_scripts();
+void AddSC_eternity_warlock_spell_scripts();
+void AddSC_eternity_warrior_spell_scripts();
+void AddSC_eternity_shared_spell_scripts();
 
 // The name of this function should match:
 // void Add${NameOfDirectory}Scripts()
@@ -47,4 +58,14 @@ void AddSpellsScripts()
     AddSC_warrior_spell_scripts();
     AddSC_quest_spell_scripts();
     AddSC_item_spell_scripts();
+    AddSC_eternity_druid_spell_scripts();
+    AddSC_eternity_hunter_spell_scripts();
+    AddSC_eternity_mage_spell_scripts();
+    AddSC_eternity_paladin_spell_scripts();
+    AddSC_eternity_priest_spell_scripts();
+    AddSC_eternity_rogue_spell_scripts();
+    AddSC_eternity_shaman_spell_scripts();
+    AddSC_eternity_warlock_spell_scripts();
+    AddSC_eternity_warrior_spell_scripts();
+    AddSC_eternity_shared_spell_scripts();
 }

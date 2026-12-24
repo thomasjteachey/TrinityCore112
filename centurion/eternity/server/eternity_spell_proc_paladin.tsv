@@ -1,0 +1,27 @@
+SpellId	SchoolMask	SpellFamilyName	SpellFamilyMask0	SpellFamilyMask1	SpellFamilyMask2	ProcFlags	SpellTypeMask	SpellPhaseMask	HitMask	AttributesMask	DisableEffectsMask	ProcsPerMinute	Chance	Cooldown	Charges	note
+21183	0	0	0	0	0	40	0	2	0	0	0	0	0	0	0	Judgement of the Crusader (Rank 1): melee hits taken, the script refreshes the duration on the caster's hits
+20188	0	0	0	0	0	40	0	2	0	0	0	0	0	0	0	Judgement of the Crusader (Rank 2): as rank 1
+20300	0	0	0	0	0	40	0	2	0	0	0	0	0	0	0	Judgement of the Crusader (Rank 3): as rank 1
+20301	0	0	0	0	0	40	0	2	0	0	0	0	0	0	0	Judgement of the Crusader (Rank 4): as rank 1
+20302	0	0	0	0	0	40	0	2	0	0	0	0	0	0	0	Judgement of the Crusader (Rank 5): as rank 1
+20303	0	0	0	0	0	40	0	2	0	0	0	0	0	0	0	Judgement of the Crusader (Rank 6): as rank 1
+20184	0	0	0	0	0	40	0	2	0	0	0	0	0	0	0	Judgement of Justice: melee hits taken, the script refreshes the duration on the caster's hits
+20177	0	0	0	0	0	0	1	2	66	0	0	0	0	0	0	Reckoning (Rank 1): critical hits and blocks; the script rolls the chance and holds the 1.5 sec block cooldown; replaces the block-only row
+20179	0	0	0	0	0	0	1	2	66	0	0	0	0	0	0	Reckoning (Rank 2): as rank 1
+20181	0	0	0	0	0	0	1	2	66	0	0	0	0	0	0	Reckoning (Rank 3): as rank 1
+20180	0	0	0	0	0	0	1	2	66	0	0	0	0	0	0	Reckoning (Rank 4): as rank 1
+20182	0	0	0	0	0	0	1	2	66	0	0	0	0	0	0	Reckoning (Rank 5): as rank 1
+1326084	0	0	0	0	0	4	0	0	0	0	0	0	0	0	0	Reckoning (stored extra attacks): the next melee swing; replaces the HitMask 66 row
+20210	0	0	0	0	0	0	2	2	2	2	0	0	0	0	0	Illumination (Rank 1): critical heals, triggered ones too (Holy Shock's and Light's Vigil's heals are triggered spells)
+20212	0	0	0	0	0	0	2	2	2	2	0	0	0	0	0	Illumination (Rank 2): as rank 1
+20213	0	0	0	0	0	0	2	2	2	2	0	0	0	0	0	Illumination (Rank 3): as rank 1
+20214	0	0	0	0	0	0	2	2	2	2	0	0	0	0	0	Illumination (Rank 4): as rank 1
+20215	0	0	0	0	0	0	2	2	2	2	0	0	0	0	0	Illumination (Rank 5): as rank 1
+1410058	0	0	0	0	0	0	2	2	0	2	0	0	0	0	0	Righteous Fury (helper): heals received, triggered ones too
+407804	0	0	0	0	0	0	1	2	0	2	0	0	0	0	0	Divine Sacrifice: damage taken by the paladin or a party member under the aura (the aura type has no proc entry of its own)
+412019	0	0	0	0	0	0	3	2	0	2	0	0	0	0	0	Sacred Shield: damage taken and heals received; replaces the critical-only row
+426065	0	0	0	0	0	0	3	2	2	2	0	0	0	0	0	Infusion of Light (Rank 1): critical Holy Shock (a triggered spell) and Flash of Light
+1400214	0	0	0	0	0	0	3	2	2	2	0	0	0	0	0	Infusion of Light (Rank 2): as rank 1
+1310909	0	0	0	0	0	0	2	2	0	2	0	0	0	0	0	Light's Vigil (Rank 1, aura): the caster's Holy Shock heal, a triggered spell
+1311593	0	0	0	0	0	0	2	2	0	2	0	0	0	0	0	Light's Vigil (Rank 2, aura): as rank 1
+1311597	0	0	0	0	0	0	2	2	0	2	0	0	0	0	0	Light's Vigil (Rank 3, aura): as rank 1

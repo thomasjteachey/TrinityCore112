@@ -25,6 +25,7 @@
 #include "SharedDefines.h"
 #include "SpellDefines.h"
 #include <memory>
+#include <vector>
 
 namespace WorldPackets
 {
@@ -464,6 +465,12 @@ class TC_GAME_API Spell
         uint32 GetHitMask() const { return m_hitMask; }
         uint32 GetUniqueTargetInfoSize() const { return uint32(m_UniqueTargetInfo.size()); }
         uint8 GetAuraScaleMask() const { return m_auraScaleMask; }
+
+        // Eternity rules (Eternity/EternityCastRules): was the caster in combat when this cast
+        // began, and which proc auras have made their one roll for it. Read only when
+        // Eternity.Rules.ClearcastingForever is on.
+        bool m_eternityCastStartedInCombat;
+        mutable std::vector<uint32> m_eternityOncePerCastProcs;
 
         bool UpdatePointers();                              // must be used at call Spell code after time delay (non triggered spell cast/update spell call/etc)
 

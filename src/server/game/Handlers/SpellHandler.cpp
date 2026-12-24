@@ -17,6 +17,7 @@
 
 #include "WorldSession.h"
 #include "AccountCollections.h"
+#include "EternityClassRules.h"
 #include "Common.h"
 #include "Config.h"
 #include "Creature.h"
@@ -481,6 +482,11 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
         }
         spellInfo = riftRank;
     }
+
+    // Forever's classes: a spell that a held talent or buff turns into another
+    // (Improved Slam, Metamorphosis ...) is cast as that other spell.
+    if (SpellInfo const* overrideSpell = EternityRules::GetOverrideSpell(_player, spellInfo))
+        spellInfo = overrideSpell;
 
     // auto-selection buff level base at target level (in spellInfo)
     // TODO: is this even necessary? client already seems to send correct rank for "standard" buffs

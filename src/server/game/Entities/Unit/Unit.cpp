@@ -16,6 +16,7 @@
  */
 
 #include "Unit.h"
+#include "EternityClassRules.h"
 #include "AutoBalance/AutoBalanceCreature.h"
 #include <algorithm>
 #include <array>
@@ -41,7 +42,9 @@
 #include "CreatureAIImpl.h"
 #include "CreatureGroups.h"
 #include "Errors.h"
+#include "EternityRageRules.h"
 #include "Formulas.h"
+#include "EternityStatRules.h"
 #include "GameClient.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
@@ -81,6 +84,7 @@
 #include "SpellInfo.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
+#include "Eternity/EternityCastRules.h"
 #include "T2SpellHooks.h"
 #include "T2UnitHooks.h"
 #include "StringConvert.h"
@@ -1516,7 +1520,12 @@ static bool IsDuelOpponentsBlow(Unit const* attacker, Player const* opponent)
     }
 
     // Rage from Damage made (only from direct weapon damage)
-    if (attacker && cleanDamage && damagetype == DIRECT_DAMAGE && attacker != victim && attacker->GetPowerType() == POWER_RAGE)
+    if (attacker && attacker != victim && EternityRules::Rage::AppliesTo(attacker))
+    {
+        // Eternity realm only (WoW: Forever rules, Eternity.Rules.Rage.Enable): rage by weapon speed,
+        // given once per swing in Unit::DealMeleeDamage. Nothing here, and never the formula below.
+    }
+    else if (attacker && cleanDamage && damagetype == DIRECT_DAMAGE && attacker != victim && attacker->GetPowerType() == POWER_RAGE)
     {
         uint32 weaponSpeedHitFactor;
 
@@ -1543,7 +1552,13 @@ static bool IsDuelOpponentsBlow(Unit const* attacker, Player const* opponent)
     {
         // Rage from absorbed damage
         if (hasAbsorbedDamage && victim->GetPowerType() == POWER_RAGE)
-            victim->RewardRage(cleanDamage->absorbed_damage, 0, false);
+        {
+            // Eternity realm only (Eternity.Rules.Rage.Enable): see Eternity/EternityRageRules.h
+            if (EternityRules::Rage::AppliesTo(victim))
+                EternityRules::Rage::RewardDamageTaken(victim, attacker, cleanDamage->absorbed_damage, cleanDamage->attackType, damagetype, damageSchoolMask, spellProto, true);
+            else
+                victim->RewardRage(cleanDamage->absorbed_damage, 0, false);
+        }
 
         return 0;
     }
@@ -1705,7 +1720,11 @@ static bool IsDuelOpponentsBlow(Unit const* attacker, Player const* opponent)
         if (attacker != victim && victim->GetPowerType() == POWER_RAGE)
         {
             rage_damage = damage + (cleanDamage ? cleanDamage->absorbed_damage : 0);
-            victim->RewardRage(rage_damage, 0, false);
+            // Eternity realm only (Eternity.Rules.Rage.Enable): see Eternity/EternityRageRules.h
+            if (EternityRules::Rage::AppliesTo(victim))
+                EternityRules::Rage::RewardDamageTaken(victim, attacker, rage_damage, cleanDamage ? cleanDamage->attackType : BASE_ATTACK, damagetype, damageSchoolMask, spellProto, cleanDamage != nullptr);
+            else
+                victim->RewardRage(rage_damage, 0, false);
         }
 
         if (attacker && attacker->GetTypeId() == TYPEID_PLAYER)
@@ -2315,16 +2334,32 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
         }
     }
 
+    bool swingReachedVictim = false;
     for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
     {
         if (!canTakeMeleeDamage() || (!damageInfo->Damages[i].Damage && !damageInfo->Damages[i].Absorb && !damageInfo->Damages[i].Resist))
             continue;
+
+        swingReachedVictim = true;
 
         // Call default DealDamage
         CleanDamage cleanDamage(damageInfo->CleanDamage, damageInfo->Damages[i].Absorb, damageInfo->AttackType, damageInfo->HitOutCome);
         Unit::DealDamage(this, victim, damageInfo->Damages[i].Damage, &cleanDamage, DIRECT_DAMAGE, SpellSchoolMask(damageInfo->Damages[i].DamageSchoolMask), nullptr, durabilityLoss);
         // League's life steal on a swing (Summoner's Rift)
         RiftProgression::OnBasicAttackDamage(this, victim, damageInfo->Damages[i].Damage, nullptr);
+    }
+
+    // Eternity realm only (WoW: Forever rules, Eternity.Rules.Rage.Enable; false for every unit otherwise).
+    // Rage from an auto attack goes by weapon speed, once per swing however many kinds of damage the weapon
+    // deals, and a swing blocked in part gives its victim the rage of the whole hit (a swing blocked in full
+    // gives none): Eternity/EternityRageRules.h.
+    if (swingReachedVictim && this != victim)
+    {
+        if (EternityRules::Rage::AppliesTo(this))
+            EternityRules::Rage::RewardSwing(this, damageInfo->AttackType, damageInfo->HitOutCome == MELEE_HIT_CRIT);
+
+        if (damageInfo->Blocked && victim->IsAlive() && EternityRules::Rage::AppliesTo(victim))
+            EternityRules::Rage::RewardBlockedDamage(victim, this, damageInfo->Blocked, damageInfo->AttackType, SpellSchoolMask(damageInfo->Damages[0].DamageSchoolMask));
     }
 
     if (GetTypeId() == TYPEID_PLAYER)
@@ -2551,7 +2586,8 @@ void Unit::HandleEmoteCommand(Emote emoteId)
             else
             {
                 float maxArmorPen = 0.f;
-                if (victim->GetLevel() < 60)
+                // Eternity: no extra term above level 59 (off unless its conf says so; EternityStatRules.h)
+                if (victim->GetLevel() < 60 || EternityRules::FlatArmorConstant())
                     maxArmorPen = float(400 + 85 * victim->GetLevel());
                 else
                     maxArmorPen = 400 + 85 * victim->GetLevel() + 4.5f * 85 * (victim->GetLevel() - 59);
@@ -2570,7 +2606,7 @@ void Unit::HandleEmoteCommand(Emote emoteId)
     // League's combat reads every attacker at the match's level, the one its
     // armor was converted at (RiftLeague::ToWowArmor).
     float levelModifier = league ? float(league->GetLeagueCombatLevel()) : attacker ? attacker->GetLevel() : attackerLevel;
-    if (levelModifier > 59.f)
+    if (levelModifier > 59.f && !EternityRules::FlatArmorConstant())
         levelModifier = levelModifier + 4.5f * (levelModifier - 59.f);
 
     float damageReduction = 0.1f * armor / (8.5f * levelModifier + 40.f);
@@ -2738,7 +2774,8 @@ void Unit::HandleEmoteCommand(Emote emoteId)
         return m / (100.0f + m);
     }
 
-    return std::min(victimResistance / RESIST_SCALE, RESIST_CAP);
+    // Eternity: the scale follows the caster's level (the fixed scale unless its conf says so)
+    return std::min(victimResistance / EternityRules::ResistScale(RESIST_SCALE, casterUnit), RESIST_CAP);
 }
 
 /*static*/ void Unit::CalcAbsorbResist(DamageInfo& damageInfo, Spell* spell /*= nullptr*/)
@@ -3720,7 +3757,7 @@ float Unit::GetUnitDodgeChance(WeaponAttackType attType, Unit const* victim) con
     if (GetTypeId() == TYPEID_PLAYER)
         chance -= ToPlayer()->GetExpertiseDodgeOrParryReduction(attType);
     else
-        chance -= GetTotalAuraModifier(SPELL_AURA_MOD_EXPERTISE) / 4.0f;
+        chance -= GetTotalAuraModifier(SPELL_AURA_MOD_EXPERTISE) / 4.0f + EternityRules::HunterPetExpertiseReduction(this); // Eternity: 0 unless its conf says so
     return std::max(chance, 0.0f);
 }
 
@@ -3775,7 +3812,7 @@ float Unit::GetUnitParryChance(WeaponAttackType attType, Unit const* victim) con
     if (GetTypeId() == TYPEID_PLAYER)
         chance -= ToPlayer()->GetExpertiseDodgeOrParryReduction(attType);
     else
-        chance -= GetTotalAuraModifier(SPELL_AURA_MOD_EXPERTISE) / 4.0f;
+        chance -= GetTotalAuraModifier(SPELL_AURA_MOD_EXPERTISE) / 4.0f + EternityRules::HunterPetExpertiseReduction(this); // Eternity: 0 unless its conf says so
     return std::max(chance, 0.0f);
 }
 
@@ -3862,6 +3899,8 @@ float Unit::GetUnitCriticalChanceDone(WeaponAttackType attackType) const
         if (!(ToCreature()->GetCreatureTemplate()->flags_extra & CREATURE_FLAG_EXTRA_NO_CRIT))
         {
             chance = 5.0f;
+            // Eternity: a hunter's pet starts from its master's chance (off unless its conf says so)
+            EternityRules::HunterPetInheritedCrit(this, chance);
             chance += GetTotalAuraModifier(SPELL_AURA_MOD_WEAPON_CRIT_PERCENT);
             chance += GetTotalAuraModifier(SPELL_AURA_MOD_CRIT_PCT);
         }
@@ -4651,7 +4690,8 @@ static uint32 const SPELLFAMILYFLAG_DRUID_ENTANGLING_ROOTS = 0x00000200;
 // How many targets one caster may hold a given single-target aura on at once (stock rule: one).
 static uint32 GetSingleTargetAuraLimit(Unit const* caster, SpellInfo const* spellInfo)
 {
-    if (spellInfo->SpellFamilyName == SPELLFAMILY_DRUID && (spellInfo->SpellFamilyFlags[0] & SPELLFAMILYFLAG_DRUID_ENTANGLING_ROOTS))
+    // Not with Forever's classes: its Nature's Reach (same ids) is a range talent.
+    if (!EternityRules::ForeverClasses() && spellInfo->SpellFamilyName == SPELLFAMILY_DRUID && (spellInfo->SpellFamilyFlags[0] & SPELLFAMILYFLAG_DRUID_ENTANGLING_ROOTS))
     {
         if (caster->HasAura(SPELL_DRUID_NATURES_REACH_RANK_2))
             return 3;
@@ -8753,9 +8793,10 @@ float Unit::SpellDamagePctDone(Unit* victim, SpellInfo const* spellProto, Damage
             // Thorns
             if (spellProto->SpellFamilyFlags[0] & 0x100)
             {
-                // Brambles
-                if (AuraEffect* aurEff = GetAuraEffectOfRankedSpell(16918, 0))
-                    AddPct(DoneTotalMod, aurEff->GetAmount());
+                // Brambles (Centurion's talent; with Forever's classes 16918 is Improved Entangling Roots)
+                if (!EternityRules::ForeverClasses())
+                    if (AuraEffect* aurEff = GetAuraEffectOfRankedSpell(16918, 0))
+                        AddPct(DoneTotalMod, aurEff->GetAmount());
             }
             break;
         case SPELLFAMILY_WARLOCK:
@@ -9970,6 +10011,9 @@ uint32 Unit::MeleeDamageBonusDone(Unit* victim, uint32 pdamage, WeaponAttackType
         }
     }
 
+    if (!spellProto)
+        EternityRules::ApplyAutoAttackMods(this, DoneTotalMod);     // Eternity only: Forever's auto-attack damage aura
+
     DoneTotalMod *= GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_DAMAGE_DONE_VERSUS, creatureTypeMask);
 
     // bonus against aurastate
@@ -11039,7 +11083,8 @@ DiminishingLevels Unit::GetDiminishing(DiminishingGroup group) const
         return DIMINISHING_LEVEL_0;
 
     // If last spell was cast more than 15 seconds ago - reset level
-    if (!diminish.stack && GetMSTimeDiffToNow(diminish.hitTime) > 15000)
+    // (Eternity.Rules.DiminishingFromTable: the group's own reset time; 15000 otherwise)
+    if (!diminish.stack && GetMSTimeDiffToNow(diminish.hitTime) > EternityRules::DiminishingResetMs(group))
         return DIMINISHING_LEVEL_0;
 
     return DiminishingLevels(diminish.hitCount);
@@ -11093,6 +11138,9 @@ bool Unit::ApplyDiminishingToDuration(SpellInfo const* auraSpellInfo, bool trigg
             case DIMINISHING_LEVEL_IMMUNE: mod = 0.0f; break;
             default: break;
         }
+
+        // Eternity (Eternity.Rules.DiminishingFromTable): the group's own multiplier and immunity step
+        mod = EternityRules::DiminishingDurationMod(group, diminish, mod);
     }
 
     duration = int32(duration * mod);
