@@ -16,6 +16,8 @@ local function Log(text)
     table.insert(MadosSelfTestLog, "METER " .. text)
 end
 
+function MeterNote(text) Log(text) end
+
 function MeterCheck(what, got, want)
     Log(("CHECK %s %s: got %s, want %s"):format(got == want and "ok" or "FAIL", what, tostring(got), tostring(want)))
 end
@@ -199,6 +201,17 @@ function MeterEditDiscard()
     if popup then _G[popup:GetName() .. "Button2"]:Click() end
 end
 
+-- The hunter is here for the pet's damage; the warrior's run covers Edit Mode and the options.
+function MeterSkipForHunter()
+    if select(2, UnitClass("player")) ~= "HUNTER" then return end
+    local steps, from, to = MadosSelfTestScenario, nil, nil
+    for i, step in ipairs(steps) do
+        if step.mark == "edit mode" then from = i elseif step.mark == "end" then to = i end
+    end
+    for i = to - 1, from, -1 do table.remove(steps, i) end
+    Log("hunter: Edit Mode and options steps left out")
+end
+
 local FIGHT = "MadosQASecure([[TargetUnit(\"" .. DUMMY .. "\") AttackTarget() PetAttack()]])"
 -- whatever of these the character knows
 local STRIKES = "MadosQASecure([[CastSpellByName('Rend') CastSpellByName('Serpent Sting')]])"
@@ -221,6 +234,7 @@ MadosSelfTestScenario = {
     {"shot", "enabled, nothing counted yet"},
 
     -- first fight
+    {"run", "MeterNote('pet: ' .. tostring(UnitName('pet')) .. ', class ' .. tostring(select(2, UnitClass('player'))))"},
     {"run", FIGHT}, {"wait", 1}, {"run", STRIKES}, {"wait", 3}, {"run", STRIKES2}, {"wait", 4},
     {"run", "MeterCheck('target', UnitName('target'), \"" .. DUMMY .. "\")"},
     {"run", "MeterCompare('first fight, fighting', 1) MeterDump('fighting')"},
@@ -291,7 +305,8 @@ MadosSelfTestScenario = {
     {"run", "MeterCheck('fights are numbered from 1 again', C_DamageMeter.GetAvailableCombatSessions()[1].sessionID, 1)"},
 
     -- Edit Mode: placement and the settings
-    {"run", "MeterCheck('out of combat', UnitAffectingCombat('player') and 1 or 0, 0)"},
+    {"run", "MeterSkipForHunter()"},
+    {"run", "MeterCheck('out of combat', UnitAffectingCombat('player') and 1 or 0, 0)", mark = "edit mode"},
     {"run", "CenturionEditMode_Open()"}, {"wait", 2},
     {"run", "MeterDump('edit mode')"},
     {"shot", "Edit Mode: the meter's box with sample rows"},
@@ -315,7 +330,7 @@ MadosSelfTestScenario = {
     {"run", "MeterCheck('Enable Damage Meter is ticked', CenturionDamageMeterCheck:GetChecked() and 1 or 0, 1)"},
     {"shot", "Interface options: Centurion, Combat"},
     {"run", "HideUIPanel(InterfaceOptionsFrame)"},
-    {"cvar", "damageMeterEnabled", "0"},
+    {"cvar", "damageMeterEnabled", "0", mark = "end"},
     {"wait", 1},
     {"quit"},
 }
