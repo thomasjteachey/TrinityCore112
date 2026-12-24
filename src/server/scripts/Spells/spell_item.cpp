@@ -2372,11 +2372,8 @@ class spell_item_six_demon_bag : public SpellScript
             }
             else if (rand < 95)                 // Enveloping Winds (15% chance)
                 spellId = SPELL_ENVELOPING_WINDS;
-            else                                // Summon Felhund minion (5% chance)
-            {
+            else                                // Frostbolt instead of the Felhound minion (5% chance)
                 spellId = SPELL_FROSTBOLT;
-                target = caster;
-            }
 
             caster->CastSpell(target, spellId, GetCastItem());
         }
