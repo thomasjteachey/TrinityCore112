@@ -44,17 +44,18 @@ local function After(seconds, fn)
     table.insert(timers, { at = GetTime() + seconds, fn = fn })
 end
 
-local died, last
+local died, last, corpse
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
-watcher:SetScript("OnEvent", function(_, _, _, sub, _, _, _, _, name)
+watcher:SetScript("OnEvent", function(_, _, _, sub, _, _, _, guid, name)
     if not died and (sub == "UNIT_DIED" or sub == "PARTY_KILL") and name == VICTIM then
         died = GetTime()
+        corpse = guid       -- the client drops a dead target, so the body is asked for by GUID
         Log("died: " .. sub)
         for _, at in ipairs({ 0.25, 0.8, 1.6, 3.5 }) do
             After(at, function()
                 Shot(("kill +%.2f s"):format(GetTime() - died))
-                local x, y, z = Info("target", "kill")
+                local x, y, z = Info(corpse, "kill")
                 if x and last then
                     Log(("the corpse is %.2f yd from where the unit stood (%.2f up)")
                         :format(math.sqrt((x - last[1]) ^ 2 + (y - last[2]) ^ 2), z - last[3]))
@@ -77,7 +78,7 @@ function RagTarget()
         Log("FAIL: no secure-call hook in this build")
         return
     end
-    Secure(('TargetUnit("%s")'):format(VICTIM))
+    Secure("TargetNearestEnemy()")
     Log(("target %s, health %s, in melee range %s"):format(tostring(UnitName("target")), tostring(UnitHealth("target")),
         tostring(CheckInteractDistance("target", 3))))
 end
@@ -116,20 +117,19 @@ end
 function RagResult()
     Log(("CHECK %s the victim died"):format(died and "ok" or "FAIL"))
     Log(("target dead %s, %d screenshots"):format(tostring(UnitIsDead("target")), shotCount))
-    Info("target", "end")
+    if corpse then
+        Info(corpse, "end")
+    end
 end
 
 MadosSelfTestScenario = {
     {"wait", 14}, {"cvar", "ragdollDeaths", "1"},
-    {"run", "FlipCameraYaw(65)"}, {"zoom", 6}, {"wait", 2},
+    {"run", "FlipCameraYaw(65)"}, {"zoom", 1}, {"wait", 2},
     {"run", "RagTarget()"},
     {"run", "RagTrial('target', '')"}, {"wait", 5.5},
-    {"run", "RagTrial('target', 'bend=40')"}, {"wait", 5.5},
-    {"run", "RagTrial('target', 'push=7,lift=4')"}, {"wait", 5.5},
     {"run", "RagTrial('player', '')"}, {"wait", 5.5},
-    {"run", "RagTrial('player', 'bend=0,fold=20,drag=0.4')"}, {"wait", 5.5},
     {"cvar", "ragdollDeaths", RAGDOLL},
-    {"run", "RagAttack()"}, {"wait", 9},
+    {"hideui"}, {"run", "RagAttack()"}, {"wait", 9},
     {"run", "RagResult()"},
     {"quit"},
 }

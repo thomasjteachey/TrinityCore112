@@ -306,7 +306,101 @@ static void Simulate(const char* name, float frameTime, float throwYards, float 
         worst.headHeight, worst.hipsFromUnit, worst.lowest, worst.worstStick * 100.0f, worst.sleptAt);
 }
 
-int main() {
+// test_ragdoll.exe --model <file.m2> <out.txt> [throw yards]: the body a real skeleton gets, dropped (or thrown)
+// on flat ground; writes its particles and sticks at a few moments for test_ragdoll.py to draw.
+static int RunModel(const char* path, const char* outPath, float throwYards) {
+    FILE* file = std::fopen(path, "rb");
+    if (!file) { std::printf("cannot open %s\n", path); return 2; }
+    std::fseek(file, 0, SEEK_END);
+    long length = std::ftell(file);
+    std::fseek(file, 0, SEEK_SET);
+    std::vector<uint8_t> bytes(length);
+    std::fread(bytes.data(), 1, length, file);
+    std::fclose(file);
+    const uint8_t* m2 = bytes.data();
+    if (!std::memcmp(m2, "MD21", 4)) m2 += 8;       // newer files wrap the same header in a chunk
+    if (std::memcmp(m2, "MD20", 4)) { std::printf("not an M2\n"); return 2; }
+    auto u32 = [&](size_t at) { uint32_t v; std::memcpy(&v, m2 + at, 4); return v; };
+    uint32_t boneCount = u32(0x2C), boneAt = u32(0x30), vertexCount = u32(0x3C), vertexAt = u32(0x40);
+
+    size_t size = sizeof(M2Data) + sizeof(M2CompBone) * boneCount + sizeof(M2Vertex) * vertexCount + 64;
+    void* block = std::calloc(1, size);
+    M2Data* data = static_cast<M2Data*>(block);
+    M2CompBone* bones = reinterpret_cast<M2CompBone*>(data + 1);
+    M2Vertex* vertices = reinterpret_cast<M2Vertex*>(bones + boneCount);
+    data->m_bones.m_count = boneCount;
+    data->m_bones.Set(bones);
+    data->m_vertices.m_count = vertexCount;
+    data->m_vertices.Set(vertices);
+    for (uint32_t b = 0; b < boneCount; b++) {
+        const uint8_t* bone = m2 + boneAt + 88 * b;
+        int16_t parent; std::memcpy(&parent, bone + 8, 2);
+        float pivot[3]; std::memcpy(pivot, bone + 0x4C, 12);
+        bones[b].m_parentIndex = static_cast<uint16_t>(parent);
+        bones[b].m_pivot = C3Vector(pivot[0], pivot[1], pivot[2]);
+    }
+    for (uint32_t v = 0; v < vertexCount; v++) {
+        std::memcpy(vertices[v].m_weights.b, m2 + vertexAt + 48 * v + 12, 4);
+        std::memcpy(vertices[v].m_indices.b, m2 + vertexAt + 48 * v + 16, 4);
+    }
+
+    Fake fake = MakeFake(0.0f);
+    std::free(fake.block);
+    fake.block = block;
+    fake.data = data;
+    fake.shared->m_data = data;
+    fake.bones.assign(boneCount, fake.model->m_worldTransform * fake.scene->m_view);
+    fake.model->m_boneMatrices = fake.bones.data();
+
+    groundSlope = 0.0f;
+    M2RagdollParams params;
+    params.ground = &Ground;
+    params.seed = 7919;
+    params.push = C3Vector(-2.0f, 0.0f, 0.4f);
+    CM2Ragdoll* rag = CM2Ragdoll::Create(fake.model, params);
+    if (!rag) { std::printf("%s: no body\n", path); return 1; }
+
+    FILE* out = std::fopen(outPath, "w");
+    const float moments[] = {0.0f, 0.2f, 0.4f, 0.7f, 1.0f, 1.5f, 2.5f, 8.0f};
+    size_t next = 0;
+    C3Vector anchor = kStart;
+    float time = 0.0f, sleptAt = 0.0f;
+    auto dump = [&]() {
+        std::fprintf(out, "T %.2f %.3f %.3f %.3f\n", time, anchor.x, anchor.y, anchor.z);
+        for (const auto& p : rag->m_particles) std::fprintf(out, "P %.4f %.4f %.4f %.4f\n", p.pos.x, p.pos.y, p.pos.z, p.radius);
+        for (const auto& l : rag->m_links) std::fprintf(out, "L %d %d %d\n", l.a, l.b, l.soft ? 1 : 0);
+    };
+    while (next < sizeof(moments) / sizeof(moments[0])) {
+        if (time >= moments[next] - 1.0e-4f) { dump(); next++; continue; }
+        time += 1.0f / 60.0f;
+        if (throwYards > 0.0f) {
+            float t = std::fmin(time / 0.86f, 1.0f);
+            anchor.x = kStart.x + throwYards * t;
+            anchor.z = kStart.z + 2.6f * t * (1.0f - t);
+        }
+        rag->Step(1.0f / 60.0f, anchor);
+        if (rag->Asleep() && sleptAt == 0.0f) sleptAt = time;
+    }
+    std::fclose(out);
+
+    // How spread out the body lies: the widest it is across the ground, and how high it piles up.
+    float widest = 0.0f, highest = 0.0f;
+    for (const auto& a : rag->m_particles) {
+        highest = std::fmax(highest, a.pos.z - kStart.z);
+        for (const auto& b : rag->m_particles)
+            widest = std::fmax(widest, sqrtf((a.pos.x - b.pos.x) * (a.pos.x - b.pos.x) + (a.pos.y - b.pos.y) * (a.pos.y - b.pos.y)));
+    }
+    uint32_t bodies, particles; float bodySize, age, away;
+    rag->Describe(bodies, particles, bodySize, age, away);
+    std::printf("%s: %u bones, %u bodies, %u particles, %u links, size %.2f | lies %.2f sizes wide, piled %.2f sizes high, asleep at %.1f s, rigid %s\n",
+        path, boneCount, bodies, particles, static_cast<unsigned>(rag->m_links.size()), bodySize, widest / bodySize, highest / bodySize, sleptAt, Rigid(rag) ? "yes" : "NO");
+    delete rag;
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc >= 4 && !std::strcmp(argv[1], "--model")) return RunModel(argv[2], argv[3], argc > 4 ? static_cast<float>(std::atof(argv[4])) : 0.0f);
+
     M2RagdollParams normal;
     Simulate("60 fps", 1.0f / 60.0f, 0.0f, 0.0f, normal, false);
     Simulate("30 fps", 1.0f / 30.0f, 0.0f, 0.0f, normal, false);

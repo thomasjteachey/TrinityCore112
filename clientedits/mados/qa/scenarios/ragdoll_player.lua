@@ -1,11 +1,11 @@
 -- Ragdoll deaths, the player's own death (client: ragdollDeaths; server: Centurion.DeathThrow.Enable and
 -- Centurion.DeathThrow.Players). Run with
---   -Place '1942.6,1571.2,83.6,3.14' -Sql ragdoll_player_setup.sql
+--   -Place '2782.1,-1603.5,130.9,1.863' -Sql ragdoll_player_setup.sql
 -- and apply ragdoll_player_cleanup.sql afterwards: the character logs out dead.
--- Madosprobe stands at 1 health, sitting, 3 yd from a Mindless Zombie; the zombie's first blow kills it.
+-- Madosprobe logs in at 1 health, sitting, 3 yd from a hostile Scarlet Sentinel (elite, 55), who kills it.
 -- Screenshots 0.25, 0.8, 1.6 and 3.5 s after the death; the log says how far the server threw the body
 -- from where it stood, and how far its hips lie from where the server has the unit.
-local PLACE = { 1942.6, 1571.2, 83.6 }
+local PLACE = { 2782.1, -1603.5, 130.9 }
 local Secure = MadosQARagdollSecure or MadosQASecure
 
 local function Log(text)
