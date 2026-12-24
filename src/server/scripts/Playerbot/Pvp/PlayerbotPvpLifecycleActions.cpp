@@ -5964,8 +5964,8 @@ namespace playerbot
             return true;
         }
 
-        Position const* allianceStart = battleground->GetTeamStartPosition(Battleground::GetTeamIndexByTeamId(TEAM_ALLIANCE));
-        Position const* hordeStart = battleground->GetTeamStartPosition(Battleground::GetTeamIndexByTeamId(TEAM_HORDE));
+        Position const* allianceStart = battleground->GetTeamStartPosition(TEAM_ALLIANCE);
+        Position const* hordeStart = battleground->GetTeamStartPosition(TEAM_HORDE);
 
         if (allianceStart && hordeStart)
         {
@@ -5978,7 +5978,7 @@ namespace playerbot
 
         TeamId const botTeam = ResolveBotTeamId(player);
         TeamId const enemyTeam = (botTeam == TEAM_ALLIANCE) ? TEAM_HORDE : TEAM_ALLIANCE;
-        if (Position const* enemyStart = battleground->GetTeamStartPosition(Battleground::GetTeamIndexByTeamId(enemyTeam)))
+        if (Position const* enemyStart = battleground->GetTeamStartPosition(enemyTeam))
         {
             destination = Position(*enemyStart);
             ApplyDeterministicObjectiveOffset(battleground, player, destination);
