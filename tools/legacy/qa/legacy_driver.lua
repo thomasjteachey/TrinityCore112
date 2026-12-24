@@ -20,12 +20,14 @@ local LOOT = 1505                                   -- gameobject loot of an iro
 local HARDCORE_GUILD = "Legacy Watch"               -- pass H: its guild
 local HARDCORE_HEIR = "Madosqaa"                   -- pass H: a member of the Hardcore character's guild
 
+-- the server knows a character by its first name; UnitName adds the surname where a realm has them
+local function FirstName() return (UnitName("player"):match("^%S+")) end
 local function L(s) table.insert(MadosSelfTestLog, "LEGQA|" .. (tostring(s):gsub("[\r\n]", " "))) end
 local function Sleep(t) coroutine.yield(t) end
 local function Secure(code) if MadosQASecure then MadosQASecure(code) else RunScript(code) end end
 -- the client sends no /say while dead; the server reads commands out of any chat type
 local function Cmd(s)
-    if UnitIsDeadOrGhost("player") then SendChatMessage(s, "WHISPER", nil, UnitName("player")) else SendChatMessage(s, "SAY") end
+    if UnitIsDeadOrGhost("player") then SendChatMessage(s, "WHISPER", nil, FirstName()) else SendChatMessage(s, "SAY") end
 end
 local function Verdict(ok, label, detail) L((ok and "PASS|" or "FAIL|") .. label .. "|" .. tostring(detail or "")) end
 
@@ -97,7 +99,7 @@ local function Until(check, limit)
 end
 local function Req(request)
     got = {}
-    SendAddonMessage("CCGAMEREQ", "LEGACY:" .. request, "WHISPER", UnitName("player"))
+    SendAddonMessage("CCGAMEREQ", "LEGACY:" .. request, "WHISPER", FirstName())
     Until(function()
         local result = Find("RESULT ")
         if Find("OFF") then return true end
@@ -108,7 +110,7 @@ local function Req(request)
 end
 local function Hard(request)
     hard = {}
-    SendAddonMessage("CCGAMEREQ", "HARDCORE:" .. request, "WHISPER", UnitName("player"))
+    SendAddonMessage("CCGAMEREQ", "HARDCORE:" .. request, "WHISPER", FirstName())
     Until(function() return hard[1] end, 3)
     return hard[#hard]
 end
@@ -518,7 +520,7 @@ local function PassH()
     Secure('TargetUnit("player")') Cmd(".die") Sleep(3)
     Verdict(hard[1] and hard[1]:match("^STATE 1 1 1 0 0 1 "), "the death sends the rule", hard[1])
     hard = {}
-    SendAddonMessage("CCGAMEREQ", "HARDCORE:SETLEADER " .. HARDCORE_HEIR, "WHISPER", UnitName("player")) Sleep(2.5)
+    SendAddonMessage("CCGAMEREQ", "HARDCORE:SETLEADER " .. HARDCORE_HEIR, "WHISPER", FirstName()) Sleep(2.5)
     Verdict(hard[1] == "SETLEADER 0 " .. HARDCORE_HEIR, "the dead master hands over", hard[1])
     Verdict(hard[2] and hard[2]:match("^STATE 1 1 1 0 0 0 "), "and leads no more", hard[2])
 end
@@ -608,7 +610,7 @@ local function Rifle()
     Verdict(GetItemCount(96205) == 1, "the holster hands out a rifle", GetItemCount(96205))
     Secure('EquipItemByName("Replica Ironforge Air Rifle")') Sleep(1.5)
     Verdict(GetInventoryItemID("player", 18) == 96205, "it can be equipped", GetInventoryItemID("player", 18))
-    Verdict(AuraLeft("Fair Game!"), "and makes its holder fair game", AuraLeft("Fair Game!"))
+    Verdict(AuraLeft("Fair Game!"), "and makes its holder fair game", (AuraLeft("Fair Game!")))
 
     Secure('UseInventoryItem(18)') Sleep(3.2)
     Verdict(not AuraLeft("Air Rifle Score"), "a shot into the air scores nothing", "")
@@ -641,7 +643,7 @@ local function Rifle()
     Secure('EquipItemByName(96203)') Sleep(0.5)
     PickupInventoryItem(18) PutItemInBackpack() Sleep(1.5)
     Verdict(not AuraLeft("Fair Game!") and not AuraLeft("Air Rifle Score"), "putting it away ends the game", "")
-    Verdict(AuraLeft("Quitter") == 40, "and the quitter waits", tostring(AuraLeft("Quitter")) .. " s")
+    Verdict(AuraLeft("Quitter") == 40, "and the quitter waits", tostring((AuraLeft("Quitter"))) .. " s")
     Secure('EquipItemByName("Replica Ironforge Air Rifle")') Sleep(1.5)
     got = {}
     Secure('UseInventoryItem(18)') Sleep(0.6)
@@ -657,6 +659,11 @@ local function PassR()
         return
     end
     Verdict(defs.TRWD == 4, "four rewards on the track", defs.TRWD)
+    for i = GetNumQuestLogEntries(), 1, -1 do      -- a borrowed bot's log may be full
+        SelectQuestLogEntry(i)
+        if not select(5, GetQuestLogTitle(i)) then SetAbandonQuest() AbandonQuest() Sleep(0.15) end
+    end
+    Sleep(1) L("LOG|" .. select(2, GetNumQuestLogEntries()) .. " quests left")
     AddPoints(14)
     Verdict(not Offered().n, "nothing at 14 points", "")
     Req("CLAIM 1") Verdict(Find("RESULT CLAIM 9 1"), "the window cannot claim before the level", got[1])

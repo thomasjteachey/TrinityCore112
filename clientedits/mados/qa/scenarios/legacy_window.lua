@@ -3,11 +3,13 @@
 -- earns some with .achievement add) and leaves them behind: restore the character afterwards.
 -- Lines start with "LEGQA|"; PASS and FAIL are the verdicts, SHOT names the screenshots in order.
 
+-- the server knows a character by its first name; UnitName adds the surname where a realm has them
+local function FirstName() return (UnitName("player"):match("^%S+")) end
 local function L(s) table.insert(MadosSelfTestLog, "LEGQA|" .. (tostring(s):gsub("[\r\n]", " "))) end
 local function Sleep(t) coroutine.yield(t) end
 local function Secure(code) if MadosQASecure then MadosQASecure(code) else RunScript(code) end end
 local function Cmd(s)
-	if UnitIsDeadOrGhost("player") then SendChatMessage(s, "WHISPER", nil, UnitName("player")) else SendChatMessage(s, "SAY") end
+	if UnitIsDeadOrGhost("player") then SendChatMessage(s, "WHISPER", nil, FirstName()) else SendChatMessage(s, "SAY") end
 end
 local function Verdict(ok, label, detail) L((ok and "PASS|" or "FAIL|") .. label .. "|" .. tostring(detail or "")) end
 local function Shot(label) Sleep(0.3) Screenshot() L("SHOT|" .. label) Sleep(0.9) end
@@ -50,7 +52,6 @@ local function Main()
 	end
 
 	-- points: this class first, so its page has finished ones, then others
-	TargetUnit("player")
 	local _, class = UnitClass("player")
 	local ids = {}
 	for _, category in ipairs(Legacy.GetCategories()) do
@@ -103,9 +104,9 @@ local function Main()
 	Verdict(select("#", GetTrackedAchievements()) == 1 and open.Track:GetChecked(), "tracking", tostring(GetTrackedAchievements()))
 	local tracked = open.id
 	Shot("tracked")
-	UI.Challenges.SearchBox:SetText("fish")
-	Shot("search: fish")
-	Verdict(#Shown("Ribbon") > 0, "search finds fishing", #Shown("Ribbon"))
+	UI.Challenges.SearchBox:SetText("alch")
+	Shot("search: alch")
+	Verdict(#Shown("Ribbon") > 0, "search finds alchemy", #Shown("Ribbon"))
 	UI.Challenges.SearchBox:SetText("no such thing")
 	Shot("search without a result")
 	UI.Challenges.SearchBox:SetText("")
@@ -185,8 +186,9 @@ local function Main()
 	CenturionLegacyFrame:Hide()
 
 	-- the death dialogs: a real death, with the record a Hardcore character would get
-	Cmd(".die")
-	if Until(function() return UnitIsDead("player") end, 5) then
+	Cmd(".gm fly off") Cmd(".gm off")
+	Cmd(".go xyz -13207 275 160 0")      -- a fall: .die needs a target, which a script may not pick
+	if Until(function() return UnitIsDead("player") end, 20) then
 		Sleep(1)
 		CenturionHardcore.OnMessage("HARDCORE:STATE 1 1 1 0 0 1 9")
 		Verdict(StaticPopup_Visible("CENTURION_HARDCORE_HANDOFF") and not StaticPopup_Visible("DEATH"), "guild leader: who leads from now on", "")
