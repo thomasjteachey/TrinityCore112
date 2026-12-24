@@ -4140,7 +4140,17 @@ void Unit::_UpdateAutoRepeatSpell()
     // It was a flat 434 ms whatever the attack speed (owner, 2026-10-22: "need
     // to be based on attack speed").
     uint32 const aim = uint32(500.0f * m_modAttackSpeedPct[RANGED_ATTACK]);
-    if ((m_currentSpells[CURRENT_GENERIC_SPELL] || m_currentSpells[CURRENT_CHANNELED_SPELL]) && getAttackTimer(RANGED_ATTACK) < aim)
+
+    // Only a spell that is still being cast holds the shot back (Multi-Shot's
+    // half second). A shot that has left the bow stays in its slot until the
+    // arrow lands, and an instant one for a tick after it finishes: counting
+    // those pushed Auto Shot back by the arrow's flight plus a fresh aim, so
+    // even an Arcane Shot late in the swing cost most of a second.
+    auto beingCast = [](Spell const* spell)
+    {
+        return spell && (spell->getState() == SPELL_STATE_PREPARING || spell->getState() == SPELL_STATE_CASTING);
+    };
+    if ((beingCast(m_currentSpells[CURRENT_GENERIC_SPELL]) || beingCast(m_currentSpells[CURRENT_CHANNELED_SPELL])) && getAttackTimer(RANGED_ATTACK) < aim)
         setAttackTimer(RANGED_ATTACK, aim);
 
     if (m_AutoRepeatFirstCast && getAttackTimer(RANGED_ATTACK) < aim)
