@@ -133,16 +133,15 @@ local function Main()
 	local function Buy(id, times)
 		for i = 1, times do Node(id):Click("LeftButton") end
 	end
-	-- Adventure: Talented to the full, then what it opens
+	-- Adventure: Well Rested opens Talented, ten points open Frequent Flier
+	Node(110301):Click("LeftButton")
+	Node(110298):Click("LeftButton")
+	Verdict(Legacy.GetRank(110301) == 1 and Legacy.GetRank(110298) == 0, "Talented waits for Well Rested", "")
+	Buy(110301, 4)
 	Buy(110298, 5)
 	Verdict(Legacy.GetRank(110298) == 5, "five clicks, five ranks", Legacy.GetRank(110298))
-	for _, b in ipairs(Shown("Box")) do
-		if Legacy.CanPurchase(b.node.id) and Legacy.GetSpent(1188) < 14 then Buy(b.node.id, b.node.maxRanks) end
-	end
-	for _, b in ipairs(Shown("Box")) do
-		if Legacy.CanPurchase(b.node.id) and Legacy.GetSpent(1188) < 14 then Buy(b.node.id, b.node.maxRanks) end
-	end
 	Buy(110300, 1)
+	Verdict(Legacy.GetRank(110300) == 1, "Frequent Flier behind ten points", Legacy.GetRank(110300))
 	local button = Node(110300)
 	button:GetScript("OnEnter")(button)
 	Shot("Adventure with points placed")
@@ -159,7 +158,7 @@ local function Main()
 	local taken = Node(110298)
 	taken:Click("RightButton")
 	Shot("a point taken back, with what stood on it")
-	Verdict(Legacy.GetRank(110298) == 4, "right click takes one back", Legacy.GetRank(110298))
+	Verdict(Legacy.GetRank(110298) == 4 and Legacy.GetRank(110300) == 0, "right click takes one back, and Frequent Flier with it", Legacy.GetRank(110298))
 	Legacy.Undo()
 	Verdict(Legacy.GetRank(110298) == 5 and not Legacy.HasChanges(), "Undo", "")
 	UI.Trees.SearchBox:SetText("fish")
