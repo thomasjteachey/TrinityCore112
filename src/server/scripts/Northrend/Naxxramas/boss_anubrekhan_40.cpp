@@ -108,10 +108,10 @@ struct boss_anubrekhan_40 : public VanillaRaidsBossAI
         if (!summons.HasEntry(NPC_CRYPT_GUARD_40))
             SummonCryptGuards();
 
-        me->m_Events.AddEventAtOffset([this]
+        scheduler.Schedule(15s, 20s, [this](TaskContext /*context*/)
         {
             me->SummonCreature(NPC_CRYPT_GUARD_40, cryptguardPositions40[2], TEMPSUMMON_CORPSE_TIMED_DESPAWN, 60s);
-        }, Milliseconds(urand(15000, 20000)));
+        });
 
         ScheduleTimedEvent(15s, [this]
         {

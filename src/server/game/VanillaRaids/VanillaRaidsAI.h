@@ -66,9 +66,12 @@ struct VanillaRaidsBossAI : public BossAI
     // resets an encounter does on a phase change - as upstream.
     void ScheduleEnrageTimer(uint32 spellId, Milliseconds timer, uint8 textId = 0)
     {
-        me->m_Events.AddEventAtOffset([this, spellId, textId]
+        // Nothing takes the event back after a wipe, so it checks that this is
+        // still the pull it was set for.
+        uint32 const pull = ++_enragePull;
+        me->m_Events.AddEventAtOffset([this, spellId, textId, pull]
         {
-            if (!me->IsAlive())
+            if (!me->IsAlive() || !me->IsInCombat() || pull != _enragePull)
                 return;
 
             if (textId)
@@ -107,6 +110,9 @@ protected:
         events.Update(diff);
         scheduler.Update(diff);
     }
+
+private:
+    uint32 _enragePull = 0;
 };
 
 #endif // VANILLA_RAIDS_AI_H
