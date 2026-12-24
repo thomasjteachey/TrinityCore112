@@ -252,20 +252,20 @@ class spell_t1_scorpid_r4 : public AuraScript
         caster->CastSpell(GetTarget(), SPELL_T1_SCORPID_DEBUFF, true);
         if (Aura* rider = GetTarget()->GetAura(SPELL_T1_SCORPID_DEBUFF, caster->GetGUID()))
         {
-            rider->SetMaxDuration(GetAura()->GetDuration());
-            rider->SetDuration(GetAura()->GetDuration());
+            // the full duration: a refresh gets here before the sting's own is renewed
+            rider->SetMaxDuration(GetAura()->GetMaxDuration());
+            rider->SetDuration(GetAura()->GetMaxDuration());
         }
     }
 
     void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
-        if (Unit* caster = GetCaster())
-            GetTarget()->RemoveAura(SPELL_T1_SCORPID_DEBUFF, caster->GetGUID());
+        GetTarget()->RemoveAura(SPELL_T1_SCORPID_DEBUFF, GetCasterGUID());
     }
 
     void Register() override
     {
-        AfterEffectApply += AuraEffectApplyFn(spell_t1_scorpid_r4::HandleApply, EFFECT_0, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectApply += AuraEffectApplyFn(spell_t1_scorpid_r4::HandleApply, EFFECT_0, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
         AfterEffectRemove += AuraEffectRemoveFn(spell_t1_scorpid_r4::HandleRemove, EFFECT_0, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
     }
 };
