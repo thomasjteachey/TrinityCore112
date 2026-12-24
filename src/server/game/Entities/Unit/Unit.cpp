@@ -13017,6 +13017,9 @@ void Unit::UpdateReactives(uint32 p_time)
             switch (reactive)
             {
                 case REACTIVE_DEFENSE:
+                    // Forever's Expose Prey holds the state for as long as it lasts
+                    if (EternityRules::ForeverClasses() && HasAura(1310726))
+                        break;
                     if (HasAuraState(AURA_STATE_DEFENSE))
                         ModifyAuraState(AURA_STATE_DEFENSE, false);
                     break;
