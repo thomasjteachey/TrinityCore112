@@ -17,6 +17,7 @@
 
 #include "FlightPathMovementGenerator.h"
 #include "DBCStores.h"
+#include "Legacy.h"
 #include "Log.h"
 #include "MapManager.h"
 #include "MovementDefines.h"
@@ -93,7 +94,7 @@ void FlightPathMovementGenerator::DoReset(Player* owner)
     }
     init.SetFirstPointId(GetCurrentNode());
     init.SetFly();
-    init.SetVelocity(PLAYER_FLIGHT_SPEED);
+    init.SetVelocity(PLAYER_FLIGHT_SPEED * Legacy::TaxiSpeedMultiplier(owner));   // Legacy perk: Frequent Flier
     init.Launch();
 }
 

@@ -59,6 +59,8 @@ struct TalentEntry;
 struct TrainerSpell;
 struct VendorItem;
 
+namespace Legacy { struct PlayerState; }
+
 class AchievementMgr;
 class Bag;
 class Battleground;
@@ -1718,6 +1720,10 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         // _LoadTalents/_LoadSpells and before InitTalentForLevel, otherwise the
         // count is whatever AddSpell scraped out of the spellbook.
         void RecountUsedTalentsFromTalentMap();
+
+        // Legacy system (Miscellaneous/Legacy.h): the account's challenges and this
+        // character's trees. Empty for a playerbot or a virtual session.
+        std::shared_ptr<Legacy::PlayerState> LegacyState;
 
         uint32 CalculateTalentsPoints() const;
         // Points a character of `level` (this class) would have; the same

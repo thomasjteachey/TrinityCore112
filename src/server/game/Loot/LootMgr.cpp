@@ -17,6 +17,7 @@
 
 #include "LootMgr.h"
 #include "Containers.h"
+#include "Legacy.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "Group.h"
@@ -283,14 +284,18 @@ bool LootStoreItem::Roll(bool rate) const
     if (chance >= 100.0f)
         return true;
 
+    // Legacy perk "Bountiful Harvest": scarce gathering entries roll better
+    // (a no-op unless a Legacy::ScarceLootScope is open on this thread).
+    float const rollChance = Legacy::ScarceLootChance(chance);
+
     if (reference > 0)                                   // reference case
-        return roll_chance_f(chance* (rate ? sWorld->getRate(RATE_DROP_ITEM_REFERENCED) : 1.0f));
+        return roll_chance_f(rollChance * (rate ? sWorld->getRate(RATE_DROP_ITEM_REFERENCED) : 1.0f));
 
     ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(itemid);
 
     float qualityModifier = pProto && rate ? sWorld->getRate(qualityToRate[pProto->Quality]) : 1.0f;
 
-    return roll_chance_f(chance*qualityModifier);
+    return roll_chance_f(rollChance * qualityModifier);
 }
 
 // Checks correctness of values
@@ -387,7 +392,7 @@ LootStoreItem const* LootTemplate::LootGroup::Roll(Loot& loot, uint16 lootMode) 
             if (item->chance >= 100.0f)
                 return item;
 
-            roll -= item->chance;
+            roll -= Legacy::ScarceLootChance(item->chance);    // Legacy perk: Bountiful Harvest
             if (roll < 0)
                 return item;
         }
