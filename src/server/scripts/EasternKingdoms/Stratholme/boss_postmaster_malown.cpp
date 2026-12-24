@@ -61,7 +61,10 @@ class boss_postmaster_malown : public CreatureScript
         {
             boss_postmaster_malownAI(Creature* creature) : BossAI(creature, TYPE_MALOWN) { }
 
-            void Reset() override { }
+            void Reset() override
+            {
+                events.Reset();
+            }
 
             void JustEngagedWith(Unit* /*who*/) override
             {
@@ -99,22 +102,22 @@ class boss_postmaster_malown : public CreatureScript
                         case EVENT_BACKHAND:
                             if (rand32() % 100 < 45) //45% chance to cast
                                 DoCastVictim(SPELL_BACKHAND, true);
-                            events.ScheduleEvent(EVENT_WAILINGDEAD, 8s);
+                            events.ScheduleEvent(EVENT_BACKHAND, 8s);
                             break;
                         case EVENT_CURSEOFWEAKNESS:
                             if (rand32() % 100 < 3) //3% chance to cast
                                 DoCastVictim(SPELL_CURSEOFWEAKNESS, true);
-                            events.ScheduleEvent(EVENT_WAILINGDEAD, 20s);
+                            events.ScheduleEvent(EVENT_CURSEOFWEAKNESS, 20s);
                             break;
                         case EVENT_CURSEOFTONGUES:
                             if (rand32() % 100 < 3) //3% chance to cast
                                 DoCastVictim(SPELL_CURSEOFTONGUES, true);
-                            events.ScheduleEvent(EVENT_WAILINGDEAD, 22s);
+                            events.ScheduleEvent(EVENT_CURSEOFTONGUES, 22s);
                             break;
                         case EVENT_CALLOFTHEGRAVE:
                             if (rand32() % 100 < 5) //5% chance to cast
                                 DoCastVictim(SPELL_CALLOFTHEGRAVE, true);
-                            events.ScheduleEvent(EVENT_WAILINGDEAD, 25s);
+                            events.ScheduleEvent(EVENT_CALLOFTHEGRAVE, 25s);
                             break;
                         default:
                             break;
