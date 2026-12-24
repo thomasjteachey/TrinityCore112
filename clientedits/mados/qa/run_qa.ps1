@@ -1,0 +1,68 @@
+# Runs one Mados self-test in the QA profile and collects its screenshots and logs.
+#   run_qa.ps1 -Exe <WowClient64.exe built with MADOS_DEV_CLIENT_AUTOMATION> -Scenario <scenarios\name.lua>
+# The client logs in to CenturionDev as the MADOSQA account (password piped from its DPAPI file by
+# Start-MadosDevBenchmark.ps1, never printed), enters the world as Madosprobe, runs the scenario
+# through the MadosSelfTest addon and quits. Output: <Profile>\qa-runs\<timestamp>-<scenario>\.
+# -Place 'x,y,z,o' (map 0) moves Madosprobe first, through ~/wq.sh on the game box (Pageant key).
+# The dev server keeps a quit character online for about a minute, so the script waits for that.
+# Scenes: Gurubashi tunnel facing the Tunnel Watcher (a model the baseMip bug blackens) =
+# '-13235,201.5,31,0.23'.
+param(
+    [Parameter(Mandatory)][string]$Exe,
+    [Parameter(Mandatory)][string]$Scenario,
+    [string]$Profile = 'C:\Projects\Gamedev\wow\clients\centurion-qa',
+    [string]$Account = 'MADOSQAA5E223',
+    [string]$CredentialFile = "$env:USERPROFILE\.codex\centurion-dev\MADOSQAA5E223.dpapi",
+    [int]$TimeoutSeconds = 300,
+    [switch]$KeepConfig,
+    [string]$Place,
+    [string]$GameHost = 'brokilodeluxe@192.168.1.226'
+)
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+if (-not $KeepConfig -or -not (Test-Path (Join-Path $Profile 'WTF\Config.wtf'))) {
+    & (Join-Path $root 'make_qa_profile.ps1') -Profile $Profile | Out-Null
+} else {
+    Copy-Item (Join-Path $root 'addon\MadosSelfTest\*') (Join-Path $Profile 'Interface\AddOns\MadosSelfTest') -Force
+}
+Copy-Item $Scenario (Join-Path $Profile 'Interface\AddOns\MadosSelfTest\Scenario.lua') -Force
+Copy-Item $Exe (Join-Path $Profile 'WowClient64.exe') -Force
+
+$plink = 'C:\Program Files\PuTTY\plink.exe'
+function Invoke-DevSql([string]$Sql) { $Sql | & $plink -agent -batch $GameHost '~/wq.sh world' }
+for ($i = 0; $i -lt 12; $i++) {
+    $online = Invoke-DevSql "SELECT online FROM centuriondevcharacters.characters WHERE name='Madosprobe';" | Select-String '\|\s*([01])\s*\|'
+    if ($online -and $online.Matches[0].Groups[1].Value -eq '0') { break }
+    Start-Sleep -Seconds 10
+}
+if ($Place) {
+    $x, $y, $z, $o = $Place.Split(',')
+    Invoke-DevSql "UPDATE centuriondevcharacters.characters SET map=0, position_x=$x, position_y=$y, position_z=$z, orientation=$o WHERE name='Madosprobe' AND online=0;" | Out-Null
+}
+
+$shots = Join-Path $Profile 'Screenshots'
+Get-ChildItem $shots -File -ErrorAction SilentlyContinue | Remove-Item -Force
+Remove-Item (Join-Path $Profile 'Logs\DevClientAutomation.log') -ErrorAction SilentlyContinue
+
+$start = Get-Date
+$clientId = & 'C:\Projects\Gamedev\wow\clients\centurion-remastered-source\Start-MadosDevBenchmark.ps1' -Profile $Profile -Account $Account -CredentialFile $CredentialFile
+$client = Get-Process -Id $clientId
+if (-not $client.WaitForExit($TimeoutSeconds * 1000)) {
+    Stop-Process -Id $clientId -Force
+    Write-Output "TIMEOUT after $TimeoutSeconds s: client stopped"
+}
+$elapsed = [int]((Get-Date) - $start).TotalSeconds
+
+$name = [IO.Path]::GetFileNameWithoutExtension($Scenario)
+$out = Join-Path $Profile ("qa-runs\{0:yyyyMMdd-HHmmss}-{1}" -f $start, $name)
+New-Item -ItemType Directory -Force $out | Out-Null
+Get-ChildItem $shots -File | Sort-Object LastWriteTime | ForEach-Object -Begin { $i = 0 } -Process {
+    $i++; Copy-Item $_.FullName (Join-Path $out ('{0:D2}{1}' -f $i, $_.Extension))
+}
+foreach ($log in 'DevClientAutomation.log','Vulkan.log','FrameXML.log') {
+    $p = Join-Path $Profile "Logs\$log"
+    if (Test-Path $p) { Copy-Item $p $out }
+}
+$saved = Get-ChildItem (Join-Path $Profile 'WTF\Account') -Recurse -Filter MadosSelfTest.lua -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($saved) { Copy-Item $saved.FullName (Join-Path $out 'MadosSelfTestLog.lua') }
+Write-Output "run: $out ($elapsed s, $((Get-ChildItem $out -Filter *.tga).Count) screenshot(s))"

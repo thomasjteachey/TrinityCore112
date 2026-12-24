@@ -1,0 +1,57 @@
+-- QA profile only. Runs MadosSelfTestScenario (Scenario.lua, written by run_qa.ps1) once the
+-- player is in the world. Steps:
+--   {"wait", seconds}            {"cvar", name, value}       {"console", "command line"}
+--   {"shot", label}              {"zoom", yards} (< 0 zooms in)             {"run", "lua code"}
+--   {"hideui"}                   {"quit"}
+local steps = MadosSelfTestScenario or {}
+local index, delay, started = 1, 0, false
+
+MadosSelfTestLog = {}
+
+local function Log(message)
+    local line = string.format("%.1f %s", GetTime(), message)
+    table.insert(MadosSelfTestLog, line)
+    DEFAULT_CHAT_FRAME:AddMessage("|cff88ff88SelfTest|r " .. message)
+end
+
+local function Step(self, elapsed)
+    delay = delay - elapsed
+    if delay > 0 then return end
+    local step = steps[index]
+    if not step then return end
+    index = index + 1
+    local op = step[1]
+    if op == "wait" then
+        delay = step[2]
+    elseif op == "cvar" then
+        SetCVar(step[2], step[3])
+        Log("cvar " .. step[2] .. " = " .. tostring(GetCVar(step[2])))
+    elseif op == "console" then
+        ConsoleExec(step[2])
+        Log("console " .. step[2])
+    elseif op == "shot" then
+        Screenshot()
+        Log("shot " .. tostring(step[2]))
+        delay = 2
+    elseif op == "zoom" then
+        if step[2] < 0 then CameraZoomIn(-step[2]) else CameraZoomOut(step[2]) end
+        Log("zoom " .. step[2])
+    elseif op == "run" then
+        RunScript(step[2])
+        Log("run " .. step[2])
+    elseif op == "hideui" then
+        UIParent:Hide()
+    elseif op == "quit" then
+        Log("quit")
+        ForceQuit()
+    end
+end
+
+local frame = CreateFrame("Frame")
+frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+frame:SetScript("OnEvent", function()
+    if started then return end
+    started = true
+    Log("in world, " .. #steps .. " step(s)")
+    frame:SetScript("OnUpdate", Step)
+end)

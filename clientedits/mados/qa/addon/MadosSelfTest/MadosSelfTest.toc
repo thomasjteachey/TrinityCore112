@@ -1,0 +1,6 @@
+## Interface: 30300
+## Title: Mados Self Test
+## Notes: QA profile only: runs Scenario.lua after entering the world (screenshots, CVars, quit). Never ship.
+## SavedVariables: MadosSelfTestLog
+Scenario.lua
+MadosSelfTest.lua
