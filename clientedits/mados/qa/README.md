@@ -66,5 +66,7 @@ the profile needs a `Data\patch-R.MPQ` that has `Interface\Centurion\SwingTimer\
 
 Measured on CenturionDev (weapon speed 2.5, swing 2.27): the next Auto Shot comes about 0.45 to
 0.55 s after a step ends (the aim, 0.5 s scaled by ranged haste, plus the server's tick);
-Multi-Shot's hidden cast takes 0.50 s; and a shot also holds Auto Shot back until its arrow lands
-(Multi-Shot started less than 1.42 s before the shot at 14 yd made it late, Arcane Shot 0.8 s).
+Multi-Shot's hidden cast takes 0.50 s. Before ffccf6228f a shot also held Auto Shot back until its
+arrow landed (Multi-Shot started less than 1.42 s before the shot at 14 yd made it late, Arcane
+Shot 0.8 s). With that fix a Multi-Shot is late only inside 0.97 s (its cast plus the aim, the
+gold line) and an Arcane Shot only inside the aim itself, 0.5 s (any cast restarts the aim).
