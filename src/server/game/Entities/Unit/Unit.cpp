@@ -11102,6 +11102,18 @@ void Unit::IncrDiminishing(SpellInfo const* auraSpellInfo, bool triggered)
         diminish.hitCount = currentLevel + 1;
 }
 
+void Unit::UndoIncrDiminishing(SpellInfo const* auraSpellInfo, bool triggered)
+{
+    // the same condition as in Spell::PreprocessSpellHit
+    DiminishingReturnsType const type = auraSpellInfo->GetDiminishingReturnsGroupType(triggered);
+    if (type != DRTYPE_ALL && !(type == DRTYPE_PLAYER && IsAffectedByDiminishingReturns()))
+        return;
+
+    DiminishingReturn& diminish = m_Diminishing[auraSpellInfo->GetDiminishingReturnsGroupForSpell(triggered)];
+    if (diminish.hitCount)
+        --diminish.hitCount;
+}
+
 bool Unit::ApplyDiminishingToDuration(SpellInfo const* auraSpellInfo, bool triggered, int32& duration, WorldObject* caster, DiminishingLevels previousLevel) const
 {
     DiminishingGroup const group = auraSpellInfo->GetDiminishingReturnsGroupForSpell(triggered);

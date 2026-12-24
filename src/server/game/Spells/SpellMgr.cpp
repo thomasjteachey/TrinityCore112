@@ -5281,6 +5281,49 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AttributesEx3 |= SPELL_ATTR3_IGNORE_HIT_RESULT;
     });
 
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    ApplySpellFix({ 81425 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_0).ApplyAuraName = SPELL_AURA_ADD_FLAT_MODIFIER; // -250 ms, not percent
+    });
+
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Relentless Strikes
+    ApplySpellFix({ 14179 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_0).SpellClassMask[1] |= 0x00000001; // Deadly Shot
+    });
+
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Elemental Weapons
+    ApplySpellFix({ 16266, 29079, 29080 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_0).MiscValue = SPELLMOD_EFFECT1;           // Rockbiter Weapon's attack power
+        spellInfo->_GetEffect(EFFECT_1).MiscValue = SPELLMOD_DAMAGE;            // Flametongue Attack
+        spellInfo->_GetEffect(EFFECT_1).SpellClassMask[0] |= 0x01000000;        // Frostbrand Attack
+    });
+
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Enhanced Totems
+    ApplySpellFix({ 82421, 82422 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_2).SpellClassMask = flag96(0x00020000);    // Grace of Air, was Strength of Earth again
+    });
+
+    if (!EternityRules::ForeverClasses())
+    ApplySpellFix({ 29192, 29193, 82421, 82422 }, [](SpellInfo* spellInfo)
+    {
+        // Windfury Totem's bonus is read in Spell::EffectEnchantHeldItem; the mask is Windfury Weapon's
+        spellInfo->_GetEffect(EFFECT_0).ApplyAuraName = SPELL_AURA_DUMMY;
+    });
+
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Focused Insight (Rank 2)
+    ApplySpellFix({ 77795 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_1).ApplyAuraName = SPELL_AURA_DUMMY;       // the amount for 77800, which the script reads
+    });
+
     for (SpellInfo* spellInfo : _SpellInfosToLoad())
     {
         if (!spellInfo)

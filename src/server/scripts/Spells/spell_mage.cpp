@@ -1697,6 +1697,9 @@ class spell_mage_polymorph_redirect_to_penguin : public SpellScript
         for (uint8 i = 0; i <= 2; ++i)
             PreventHitDefaultEffect(SpellEffIndex(i));
 
+        // This hit has counted for diminishing returns; the penguin's own is the one that should
+        target->UndoIncrDiminishing(GetSpellInfo(), false);
+
         // Fire the matching penguin-rank spell instead
         CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
         // Preserve the original hit target; caster handles LoS/validity already

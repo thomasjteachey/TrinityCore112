@@ -1422,7 +1422,7 @@ class spell_hun_tame_beast : public SpellScript
     }
 };
 
-// -24604 - Furious Howl
+// 64494, 64495 - Furious Howl (the ranks for "the wolf and its master")
 //  53434 - Call of the Wild
 class spell_hun_target_only_pet_and_owner : public SpellScript
 {
@@ -2075,6 +2075,9 @@ class spell_int_cd_reduce : public SpellScript
 
     void HandleDummy(SpellEffIndex /*effIndex*/)
     {
+        if (!GetCaster()->HasAura(81387))       // Beastmaster Versatility, the set bonus
+            return;
+
         //uint32 cdreduce = GetEffectValue();
         uint32 cdreduce = -10000;
         GetCaster()->GetSpellHistory()->ModifyCooldown(19577, cdreduce);
