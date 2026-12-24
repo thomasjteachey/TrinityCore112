@@ -13,6 +13,7 @@
 #undef private
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -383,6 +384,16 @@ static int RunModel(const char* path, const char* outPath, float throwYards) {
     }
     std::fclose(out);
 
+    // What a frame of it costs while it moves (the ground rays are the client's, so not counted).
+    double microseconds = 0.0;
+    {
+        CM2Ragdoll* timed = CM2Ragdoll::Create(fake.model, params);
+        const auto begin = std::chrono::steady_clock::now();
+        for (int i = 0; i < 60; i++) timed->Step(1.0f / 60.0f, kStart);
+        microseconds = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - begin).count() / 60.0;
+        delete timed;
+    }
+
     // How spread out the body lies: the widest it is across the ground, and how high it piles up.
     float widest = 0.0f, highest = 0.0f;
     for (const auto& a : rag->m_particles) {
@@ -392,8 +403,8 @@ static int RunModel(const char* path, const char* outPath, float throwYards) {
     }
     uint32_t bodies, particles; float bodySize, age, away;
     rag->Describe(bodies, particles, bodySize, age, away);
-    std::printf("%s: %u bones, %u bodies, %u particles, %u links, size %.2f | lies %.2f sizes wide, piled %.2f sizes high, asleep at %.1f s, rigid %s\n",
-        path, boneCount, bodies, particles, static_cast<unsigned>(rag->m_links.size()), bodySize, widest / bodySize, highest / bodySize, sleptAt, Rigid(rag) ? "yes" : "NO");
+    std::printf("%s: %u bones, %u bodies, %u particles, %u links, size %.2f | lies %.2f sizes wide, piled %.2f sizes high, asleep at %.1f s, rigid %s, %.0f us a frame\n",
+        path, boneCount, bodies, particles, static_cast<unsigned>(rag->m_links.size()), bodySize, widest / bodySize, highest / bodySize, sleptAt, Rigid(rag) ? "yes" : "NO", microseconds);
     delete rag;
     return 0;
 }
