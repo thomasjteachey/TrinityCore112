@@ -2781,7 +2781,8 @@ namespace
         // Tame Beast cannot be cast in combat and wants a peaceful beast, so this
         // only ever gets to run in the gaps between kills. Those gaps are exactly
         // what the old idle-only gate kept losing to the next pull.
-        if (!bot->IsAlive() || bot->IsInCombat() || bot->HasUnitState(UNIT_STATE_CASTING))
+        if (!bot->IsAlive() || bot->IsInCombat() || bot->HasUnitState(UNIT_STATE_CASTING) ||
+            IsRestingNow(bot, state) || NeedsRecovery(bot, g_PveConfig))
             return false;
 
         PveTimePoint const now = PveClock::now();
@@ -2791,6 +2792,7 @@ namespace
         Creature* beast = FindTameableBeast(bot, state, 80.0f);
         if (!beast)
         {
+            state.tameBackoffUntil = now + std::chrono::seconds(2);
             state.tameDriveSince = PveTimePoint{};
             return false;
         }
