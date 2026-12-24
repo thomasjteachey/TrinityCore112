@@ -11,6 +11,7 @@
 #include "Log.h"
 #include "Player.h"
 #include "SpellAuraDefines.h"
+#include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "StringConvert.h"
 #include "Unit.h"
@@ -33,14 +34,16 @@ namespace
 
     uint32 const SPELL_BERSERKER_RAGE = 18499;
 
-    // The defaults are the measured values (eternity_rules_rage.conf names the source of each), so
-    // "Eternity.Rules.Rage.Enable = 1" alone gives the measured rule. Every read is quiet: a key
-    // that is not in the file is the normal case on Centurion and must not write to its log.
-    char const* const DEFAULT_ARMOR_SHARE = "42:20.3 44:29.9 46:35.6 50:37.9";
+    // The defaults are the values of eternity_rules_rage.conf (which names the source of each), so
+    // "Eternity.Rules.Rage.Enable = 1" alone gives the same rule. Every read is quiet: a key that
+    // is not in the file is the normal case on Centurion and must not write to its log.
+    char const* const DEFAULT_ARMOR_SHARE = "38:21.8 42:23.9 44:31 46:36 47:37.7 50:38 55:38.1 59:38 63:40";
+    char const* const DEFAULT_OFF_HAND_BONUS_SPELLS = "23584 23585 23586 23587 23588";
 
     std::mutex sLock;
     Constants sConstants;                       // guarded by sLock
-    std::string sArmorShareText;                // guarded by sLock; the text sConstants.TakenArmorShare was parsed from
+    std::string sArmorShareText;                // guarded by sLock; the texts the two lists in sConstants were parsed from
+    std::string sOffHandBonusSpellsText;
     std::atomic<bool> sEnabled{ false };
     std::atomic<time_t> sNextRead{ 0 };
 
@@ -71,6 +74,28 @@ namespace
             [](ArmorSharePoint const& a, ArmorSharePoint const& b) { return a.Level < b.Level; });
     }
 
+    void ParseOffHandBonusSpells(std::string const& text, Constants& k)
+    {
+        k.DealtOffHandBonusSpellCount = 0;
+        for (std::string_view token : Trinity::Tokenize(text, ' ', false))
+        {
+            Optional<uint32> spellId = Trinity::StringTo<uint32>(token);
+            if (!spellId || !*spellId)
+            {
+                TC_LOG_ERROR("server.loading", "Eternity.Rules.Rage.Dealt.OffHandBonusSpells: '{}' is not a spell id, skipped", std::string(token));
+                continue;
+            }
+
+            if (k.DealtOffHandBonusSpellCount >= MAX_OFF_HAND_BONUS_SPELLS)
+            {
+                TC_LOG_ERROR("server.loading", "Eternity.Rules.Rage.Dealt.OffHandBonusSpells: more than {} spells, the rest are skipped", MAX_OFF_HAND_BONUS_SPELLS);
+                break;
+            }
+
+            k.DealtOffHandBonusSpells[k.DealtOffHandBonusSpellCount++] = *spellId;
+        }
+    }
+
     // Caller holds sLock.
     void Read()
     {
@@ -84,18 +109,22 @@ namespace
             k.DealtOffHandFactor            = sConfigMgr->GetFloatDefault("Eternity.Rules.Rage.Dealt.OffHandFactor", 0.5f, true);
             k.DealtCritBonusWarrior         = sConfigMgr->GetFloatDefault("Eternity.Rules.Rage.Dealt.CritBonus.Warrior", 1.0f, true);
             k.DealtCritBonusBear            = sConfigMgr->GetFloatDefault("Eternity.Rules.Rage.Dealt.CritBonus.Bear", 1.0f, true);
-            k.DealtCritBonusWithHandFactor  = sConfigMgr->GetBoolDefault("Eternity.Rules.Rage.Dealt.CritBonusWithHandFactor", false, true);
+            k.DealtCritBonusWithHandFactor  = sConfigMgr->GetBoolDefault("Eternity.Rules.Rage.Dealt.CritBonusWithHandFactor", true, true);
             k.DealtUseHastedSpeed           = sConfigMgr->GetBoolDefault("Eternity.Rules.Rage.Dealt.UseHastedSpeed", false, true);
 
             k.TakenFactor                   = sConfigMgr->GetFloatDefault("Eternity.Rules.Rage.Taken.Factor", 2.5f, true);
+            k.TakenSpellFactor              = sConfigMgr->GetFloatDefault("Eternity.Rules.Rage.Taken.SpellFactor", 2.0f, true);
+            k.TakenSpecialFactor            = sConfigMgr->GetFloatDefault("Eternity.Rules.Rage.Taken.SpecialFactor", 2.0f, true);
+            k.TakenManaEnergyAttackerFactor = sConfigMgr->GetFloatDefault("Eternity.Rules.Rage.Taken.ManaEnergyAttackerFactor", 0.5f, true);
             k.TakenUseAttackerLevel         = sConfigMgr->GetBoolDefault("Eternity.Rules.Rage.Taken.UseAttackerLevel", true, true);
             k.TakenCountBlocked             = sConfigMgr->GetBoolDefault("Eternity.Rules.Rage.Taken.CountBlocked", true, true);
             k.TakenBerserkerRageFactor      = sConfigMgr->GetFloatDefault("Eternity.Rules.Rage.Taken.BerserkerRageFactor", 2.0f, true);
 
+            // The two lists are parsed again only when their text changed, so a complaint about a bad
+            // entry is logged once and not every few seconds.
             std::string armorShare = sConfigMgr->GetStringDefault("Eternity.Rules.Rage.Taken.ArmorShare", DEFAULT_ARMOR_SHARE, true);
-            if (armorShare == sArmorShareText)
+            if (sConstants.Enabled && armorShare == sArmorShareText)
             {
-                // unchanged: keep the parsed points (and do not repeat a complaint about a bad pair every few seconds)
                 k.TakenArmorShare = sConstants.TakenArmorShare;
                 k.TakenArmorSharePoints = sConstants.TakenArmorSharePoints;
             }
@@ -105,15 +134,23 @@ namespace
                 sArmorShareText = std::move(armorShare);
             }
 
+            std::string offHandSpells = sConfigMgr->GetStringDefault("Eternity.Rules.Rage.Dealt.OffHandBonusSpells", DEFAULT_OFF_HAND_BONUS_SPELLS, true);
+            if (sConstants.Enabled && offHandSpells == sOffHandBonusSpellsText)
+            {
+                k.DealtOffHandBonusSpells = sConstants.DealtOffHandBonusSpells;
+                k.DealtOffHandBonusSpellCount = sConstants.DealtOffHandBonusSpellCount;
+            }
+            else
+            {
+                ParseOffHandBonusSpells(offHandSpells, k);
+                sOffHandBonusSpellsText = std::move(offHandSpells);
+            }
+
             if (!sConstants.Enabled)
                 TC_LOG_INFO("server.loading", "Eternity rules: WoW: Forever rage generation is ON (Eternity.Rules.Rage.Enable)");
         }
-        else
-        {
-            sArmorShareText.clear();
-            if (sConstants.Enabled)
-                TC_LOG_INFO("server.loading", "Eternity rules: WoW: Forever rage generation is OFF (Eternity.Rules.Rage.Enable)");
-        }
+        else if (sConstants.Enabled)
+            TC_LOG_INFO("server.loading", "Eternity rules: WoW: Forever rage generation is OFF (Eternity.Rules.Rage.Enable)");
 
         sConstants = k;
         sEnabled.store(k.Enabled, std::memory_order_relaxed);
@@ -150,9 +187,32 @@ namespace
         return weapon && weapon->GetTemplate()->InventoryType == INVTYPE_2HWEAPON;
     }
 
+    // Dual Wield Specialization: the second effect of each rank is a dummy holding the percent.
+    float OffHandBonusPct(Constants const& k, Unit const* attacker)
+    {
+        float pct = 0.0f;
+        for (uint8 i = 0; i < k.DealtOffHandBonusSpellCount; ++i)
+            if (AuraEffect const* bonus = attacker->GetAuraEffect(k.DealtOffHandBonusSpells[i], EFFECT_1))
+                pct += float(bonus->GetAmount());
+
+        return pct;
+    }
+
+    TakenKind KindOf(DamageEffectType damageType, SpellSchoolMask schoolMask, SpellInfo const* spellProto, bool mitigated)
+    {
+        if (damageType == DOT || !(schoolMask & SPELL_SCHOOL_MASK_NORMAL))
+            return TAKEN_SPELL;
+
+        // a weapon swing has no spell; DIRECT_DAMAGE with a spell is damage redirected to another unit
+        if (damageType == DIRECT_DAMAGE && !spellProto && mitigated)
+            return TAKEN_SWING;
+
+        return TAKEN_SPECIAL;
+    }
+
     // Did the core reduce this damage by the victim's armor before it reached Unit::DealDamage?
-    // The same tests the three paths that deal mitigated damage make (Unit::CalculateMeleeDamage,
-    // Unit::CalculateSpellDamageTaken, AuraEffect::HandlePeriodicDamageAurasTick / ...HealthLeechAuraTick).
+    // The same tests the paths that deal mitigated damage make (Unit::CalculateMeleeDamage,
+    // AuraEffect::HandlePeriodicDamageAurasTick / ...HealthLeechAuraTick).
     bool WasReducedByArmor(DamageEffectType damageType, SpellSchoolMask schoolMask, SpellInfo const* spellProto, bool mitigated)
     {
         if (!mitigated)                         // raw damage from a script or the environment: no armor was applied
@@ -161,15 +221,21 @@ namespace
         switch (damageType)
         {
             case DIRECT_DAMAGE:
-                // a weapon swing has no spell; with a spell this is damage redirected to another unit, dealt as it is
                 return !spellProto && Unit::IsDamageReducedByArmor(schoolMask);
-            case SPELL_DIRECT_DAMAGE:
-                return spellProto && !spellProto->HasAttribute(SPELL_ATTR4_FIXED_DAMAGE) && Unit::IsDamageReducedByArmor(schoolMask, spellProto);
             case DOT:
                 return spellProto && Unit::IsDamageReducedByArmor(schoolMask, spellProto);
             default:
                 return false;
         }
+    }
+
+    bool UsesManaOrEnergy(Unit const* attacker)
+    {
+        if (!attacker)
+            return false;
+
+        Powers const power = attacker->GetPowerType();
+        return power == POWER_MANA || power == POWER_ENERGY;
     }
 
     // The modifiers the core's Unit::RewardRage applies to both kinds of rage, then the award itself.
@@ -185,11 +251,12 @@ namespace
             unit->ModifyPower(POWER_RAGE, int32(addRage * 10));
     }
 
-    void RewardTaken(Unit* victim, Unit const* attacker, float damage, bool reducedByArmor, WeaponAttackType attackType, SpellInfo const* spellProto)
+    void RewardTaken(Unit* victim, Unit const* attacker, float damage, TakenKind kind, bool undoArmor, WeaponAttackType attackType, SpellInfo const* spellProto)
     {
         Constants const k = GetConstants();
 
-        if (reducedByArmor)
+        // A swing and a periodic tick are read before armor; a special attack as it landed (KindOf, the header's table).
+        if (undoArmor && kind != TAKEN_SPECIAL)
         {
             // Undo the victim's real armor: what share of a hit does it let through against this attacker?
             // The share does not depend on the size of the hit, so a large probe gives it exactly enough.
@@ -202,7 +269,7 @@ namespace
         }
 
         uint8 const level = (k.TakenUseAttackerLevel && attacker) ? attacker->GetLevelForTarget(victim) : victim->GetLevel();
-        float addRage = DamageTakenRage(k, damage, reducedByArmor, level);
+        float addRage = DamageTakenRage(k, kind, damage, level, UsesManaOrEnergy(attacker));
 
         if (victim->HasAura(SPELL_BERSERKER_RAGE))
             addRage *= k.TakenBerserkerRageFactor;
@@ -227,11 +294,11 @@ bool AppliesTo(Unit const* unit)
     return unit && unit->GetTypeId() == TYPEID_PLAYER && unit->GetPowerType() == POWER_RAGE;
 }
 
-float SwingRage(Constants const& k, bool bear, bool twoHand, bool offHand, bool crit, uint32 weaponSpeedMs)
+float SwingRage(Constants const& k, bool bear, bool twoHand, bool offHand, bool crit, uint32 weaponSpeedMs, float offHandBonusPct /*= 0.0f*/)
 {
     float base = k.DealtPerSecond * float(weaponSpeedMs) / float(IN_MILLISECONDS);
     if (offHand)
-        base *= k.DealtOffHandFactor;
+        base *= k.DealtOffHandFactor * (1.0f + offHandBonusPct / 100.0f);
 
     float handFactor = 1.0f;
     if (bear)
@@ -289,13 +356,26 @@ float LevelConstant(uint8 level)
     return c;
 }
 
-float DamageTakenRage(Constants const& k, float damageBeforeArmor, bool reducedByArmor, uint8 level)
+float DamageTakenRage(Constants const& k, TakenKind kind, float damage, uint8 level, bool manaOrEnergyAttacker /*= false*/)
 {
-    float damage = damageBeforeArmor;
-    if (reducedByArmor)
-        damage *= 1.0f - ArmorSharePct(k, level) / 100.0f;
+    float rage = k.TakenFactor * (1.0f - ArmorSharePct(k, level) / 100.0f) * damage / LevelConstant(level);
 
-    return k.TakenFactor * damage / LevelConstant(level);
+    switch (kind)
+    {
+        case TAKEN_SPELL:
+            rage *= k.TakenSpellFactor;
+            break;
+        case TAKEN_SPECIAL:
+            rage *= k.TakenSpecialFactor;
+            break;
+        default:
+            break;
+    }
+
+    if (manaOrEnergyAttacker)
+        rage *= k.TakenManaEnergyAttackerFactor;
+
+    return rage;
 }
 
 void RewardSwing(Unit* attacker, WeaponAttackType attackType, bool crit)
@@ -311,7 +391,9 @@ void RewardSwing(Unit* attacker, WeaponAttackType attackType, bool crit)
         : attacker->GetAttackTime(attackType);
 
     bool const bear = IsBear(attacker);
-    float addRage = SwingRage(k, bear, !bear && HoldsTwoHander(attacker), attackType == OFF_ATTACK, crit, speedMs);
+    bool const offHand = attackType == OFF_ATTACK;
+    float addRage = SwingRage(k, bear, !bear && HoldsTwoHander(attacker), offHand, crit, speedMs,
+        offHand ? OffHandBonusPct(k, attacker) : 0.0f);
 
     // talents and effects that give more rage on attack
     AddPct(addRage, attacker->GetTotalAuraModifier(SPELL_AURA_MOD_RAGE_FROM_DAMAGE_DEALT));
@@ -325,18 +407,18 @@ void RewardDamageTaken(Unit* victim, Unit const* attacker, uint32 damage, Weapon
     if (!damage)
         return;
 
-    RewardTaken(victim, attacker, float(damage), WasReducedByArmor(damageType, schoolMask, spellProto, mitigated), attackType, spellProto);
+    RewardTaken(victim, attacker, float(damage), KindOf(damageType, schoolMask, spellProto, mitigated),
+        WasReducedByArmor(damageType, schoolMask, spellProto, mitigated), attackType, spellProto);
 }
 
-void RewardBlockedDamage(Unit* victim, Unit const* attacker, uint32 blocked, WeaponAttackType attackType,
-    SpellSchoolMask schoolMask, SpellInfo const* spellProto)
+void RewardBlockedDamage(Unit* victim, Unit const* attacker, uint32 blocked, WeaponAttackType attackType, SpellSchoolMask schoolMask)
 {
     if (!blocked || !GetConstants().TakenCountBlocked)
         return;
 
     // The block came off the damage after armor, so the blocked part had the armor applied to it as well.
-    DamageEffectType const damageType = spellProto ? SPELL_DIRECT_DAMAGE : DIRECT_DAMAGE;
-    RewardTaken(victim, attacker, float(blocked), WasReducedByArmor(damageType, schoolMask, spellProto, true), attackType, spellProto);
+    RewardTaken(victim, attacker, float(blocked), KindOf(DIRECT_DAMAGE, schoolMask, nullptr, true),
+        WasReducedByArmor(DIRECT_DAMAGE, schoolMask, nullptr, true), attackType, nullptr);
 }
 }
 }

@@ -1943,9 +1943,6 @@ void Unit::DealSpellDamage(SpellNonMeleeDamage const* damageInfo, bool durabilit
     // Call default DealDamage
     CleanDamage cleanDamage(damageInfo->cleanDamage, damageInfo->absorb, BASE_ATTACK, MELEE_HIT_NORMAL);
     Unit::DealDamage(this, victim, damageInfo->damage, &cleanDamage, SPELL_DIRECT_DAMAGE, SpellSchoolMask(damageInfo->schoolMask), spellProto, durabilityLoss);
-    // Eternity realm only (Eternity.Rules.Rage.Enable): a blocked hit gives the rage of the whole hit
-    if (damageInfo->blocked && this != victim && victim->IsAlive() && EternityRules::Rage::AppliesTo(victim))
-        EternityRules::Rage::RewardBlockedDamage(victim, this, damageInfo->blocked, spellProto->GetAttackType(), SpellSchoolMask(damageInfo->schoolMask), spellProto);
     // League's life steal on a ranged basic attack (Summoner's Rift)
     RiftProgression::OnBasicAttackDamage(this, victim, damageInfo->damage, spellProto);
 }
@@ -2351,14 +2348,15 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
 
     // Eternity realm only (WoW: Forever rules, Eternity.Rules.Rage.Enable; false for every unit otherwise).
     // Rage from an auto attack goes by weapon speed, once per swing however many kinds of damage the weapon
-    // deals, and a blocked hit gives its victim the rage of the whole hit (Eternity/EternityRageRules.h).
-    if (this != victim)
+    // deals, and a swing blocked in part gives its victim the rage of the whole hit (a swing blocked in full
+    // gives none): Eternity/EternityRageRules.h.
+    if (swingReachedVictim && this != victim)
     {
-        if (swingReachedVictim && EternityRules::Rage::AppliesTo(this))
+        if (EternityRules::Rage::AppliesTo(this))
             EternityRules::Rage::RewardSwing(this, damageInfo->AttackType, damageInfo->HitOutCome == MELEE_HIT_CRIT);
 
         if (damageInfo->Blocked && victim->IsAlive() && EternityRules::Rage::AppliesTo(victim))
-            EternityRules::Rage::RewardBlockedDamage(victim, this, damageInfo->Blocked, damageInfo->AttackType, SpellSchoolMask(damageInfo->Damages[0].DamageSchoolMask), nullptr);
+            EternityRules::Rage::RewardBlockedDamage(victim, this, damageInfo->Blocked, damageInfo->AttackType, SpellSchoolMask(damageInfo->Damages[0].DamageSchoolMask));
     }
 
     if (GetTypeId() == TYPEID_PLAYER)
