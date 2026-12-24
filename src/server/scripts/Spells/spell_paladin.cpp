@@ -1290,7 +1290,7 @@ class spell_pal_illumination : public AuraScript
             SpellInfo const* originalSpell = nullptr;
 
             // if proc comes from the Holy Shock heal, need to get mana cost of original spell - else it's the original heal itself
-            if (eventInfo.GetHealInfo()->GetSpellInfo()->SpellFamilyFlags[1] & 0x00010000)
+            if (eventInfo.GetHealInfo()->GetSpellInfo()->SpellFamilyFlags[0] & 0x00200000 || eventInfo.GetHealInfo()->GetSpellInfo()->SpellFamilyFlags[1] & 0x00010000)
                 originalSpell = sSpellMgr->GetSpellInfo(sSpellMgr->GetSpellWithRank(SPELL_PALADIN_HOLY_SHOCK_R1, eventInfo.GetHealInfo()->GetSpellInfo()->GetRank()));
             else
                 originalSpell = eventInfo.GetHealInfo()->GetSpellInfo();
