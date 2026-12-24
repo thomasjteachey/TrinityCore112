@@ -264,6 +264,27 @@ bool HandleSquadFeedRequest(Player* sender, uint32 lang, std::string const& msg)
     return true;
 }
 
+// A client that can show a third talent spec says so once its UI is up. Until
+// then it is sent two at most, because the stock client has room for two and
+// believes whatever count the packet carries.
+bool HandleTalentGroupsRequest(Player* sender, uint32 lang, std::string const& msg)
+{
+    static constexpr std::string_view Request = "CCGAMEREQ\tTALENTGROUPS:";
+    if (!sender || lang != LANG_ADDON || !StringStartsWith(msg, Request))
+        return false;
+
+    uint8 const groups = uint8(std::clamp<int32>(atoi(msg.c_str() + Request.size()), STOCK_CLIENT_TALENT_SPECS, MAX_TALENT_SPECS));
+    WorldSession* session = sender->GetSession();
+    if (session->GetClientTalentGroups() != groups)
+    {
+        session->SetClientTalentGroups(groups);
+        if (sender->GetSpecsCount() > STOCK_CLIENT_TALENT_SPECS)
+            sender->SendTalentsInfoData(false);
+    }
+
+    return true;
+}
+
 bool HandleCustomGameRulesRequest(Player* sender, uint32 type, uint32 lang, std::string const& msg)
 {
     if (!sender || lang != LANG_ADDON || type != CHAT_MSG_BATTLEGROUND || msg != "CCGAMEREQ\tRULES")
@@ -475,6 +496,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
         if (HandleCustomGameRulesRequest(sender, type, lang, msg))
             return;
         if (HandleSquadFeedRequest(sender, lang, msg))
+            return;
+        if (HandleTalentGroupsRequest(sender, lang, msg))
             return;
         if (Tournament::HandleAddonRequest(sender, lang, msg))
             return;

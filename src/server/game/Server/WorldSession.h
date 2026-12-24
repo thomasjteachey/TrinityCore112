@@ -657,6 +657,12 @@ class TC_GAME_API WorldSession
         bool CanSpeak() const;
         time_t m_muteTime;
 
+        // How many talent specs this client can show. The stock client keeps
+        // two and trusts the count in SMSG_TALENTS_INFO, so it is only ever
+        // sent more after it has asked ("CCGAMEREQ\tTALENTGROUPS:3").
+        uint8 GetClientTalentGroups() const { return m_clientTalentGroups; }
+        void SetClientTalentGroups(uint8 groups) { m_clientTalentGroups = groups; }
+
         // Locales
         LocaleConstant GetSessionDbcLocale() const { return m_sessionDbcLocale; }
         LocaleConstant GetSessionDbLocaleIndex() const { return m_sessionDbLocaleIndex; }
@@ -1305,6 +1311,7 @@ class TC_GAME_API WorldSession
         bool m_playerLogout;                                // code processed in LogoutPlayer
         bool m_playerRecentlyLogout;
         bool m_playerSave;
+        uint8 m_clientTalentGroups;
         LocaleConstant m_sessionDbcLocale;
         LocaleConstant m_sessionDbLocaleIndex;
         Minutes _timezoneOffset;

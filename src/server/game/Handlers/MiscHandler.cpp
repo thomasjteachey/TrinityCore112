@@ -1204,7 +1204,7 @@ void WorldSession::HandleInspectOpcode(WorldPacket& recvData)
     // Talents come with the inspect, whoever is asking - an inspect that
     // shows gear but blanks the tree is the half-answer that started this.
     (void)sameCustomGameLobby;
-    player->BuildPlayerTalentsInfoData(&data);
+    player->BuildPlayerTalentsInfoData(&data, GetClientTalentGroups());
 
     player->BuildEnchantmentsInfoData(&data);
     SendPacket(&data);

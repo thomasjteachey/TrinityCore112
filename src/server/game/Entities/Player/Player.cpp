@@ -17020,6 +17020,11 @@ void Player::SendNewItem(Item* item, uint32 count, bool received, bool created, 
 /***                    GOSSIP SYSTEM                  ***/
 /*********************************************************/
 
+bool Player::IsThirdSpecAvailable()
+{
+    return sSpellMgr->GetSpellInfo(SPELL_ACTIVATE_TERTIARY_SPEC) != nullptr;
+}
+
 void Player::PrepareGossipMenu(WorldObject* source, uint32 menuId /*= 0*/, bool showQuests /*= false*/)
 {
     PlayerMenu* menu = PlayerTalkClass;
@@ -17079,6 +17084,13 @@ void Player::PrepareGossipMenu(WorldObject* source, uint32 menuId /*= 0*/, bool 
                 break;
             }
             case GOSSIP_OPTION_LEARNDUALSPEC:
+                // The same row sells the third spec to a player who has two,
+                // on a client that can show it.
+                if (GetLevel() < sWorld->getIntConfig(CONFIG_MIN_DUALSPEC_LEVEL)
+                    || !(GetSpecsCount() == 1 || (GetSpecsCount() == 2 && IsThirdSpecAvailable()
+                        && GetSession()->GetClientTalentGroups() > STOCK_CLIENT_TALENT_SPECS)))
+                    canTalk = false;
+                break;
             case GOSSIP_OPTION_DUALSPEC_INFO:
                 if (!(GetSpecsCount() == 1 && !(GetLevel() < sWorld->getIntConfig(CONFIG_MIN_DUALSPEC_LEVEL))))
                     canTalk = false;
@@ -17187,6 +17199,13 @@ void Player::PrepareGossipMenu(WorldObject* source, uint32 menuId /*= 0*/, bool 
                     if (GossipMenuItemsLocale const* gossipMenuLocale = sObjectMgr->GetGossipMenuItemsLocale(menuId, itr->second.OptionID))
                         ObjectMgr::GetLocaleString(gossipMenuLocale->BoxText, locale, strBoxText);
                 }
+            }
+
+            // The dual spec row doubles as the third spec's once the player has two.
+            if (itr->second.OptionType == GOSSIP_OPTION_LEARNDUALSPEC && GetSpecsCount() == 2)
+            {
+                strOptionText = "Purchase a Third Talent Specialization";
+                strBoxText = "Are you sure you wish to purchase a Third Talent Specialization?";
             }
 
             menu->GetGossipMenu().AddMenuItem(itr->second.OptionID, itr->second.OptionIcon, strOptionText, 0, itr->second.OptionType, strBoxText, itr->second.BoxMoney, itr->second.BoxCoded);
@@ -17326,6 +17345,23 @@ void Player::OnGossipSelect(WorldObject* source, uint32 gossipListId, uint32 men
 
             PrepareGossipMenu(source, menuItemData->GossipActionMenuId);
             SendPreparedGossip(source);
+        }
+        else if (GetSpecsCount() == 2 && GetLevel() >= sWorld->getIntConfig(CONFIG_MIN_DUALSPEC_LEVEL) && IsThirdSpecAvailable()
+            && GetSession()->GetClientTalentGroups() > STOCK_CLIENT_TALENT_SPECS)
+        {
+            // No teaching spells for this one: the activation spell and the
+            // count are all there is to it.
+            LearnSpell(SPELL_ACTIVATE_TERTIARY_SPEC, false);
+            UpdateSpecCount(3);
+
+            PrepareGossipMenu(source, menuItemData->GossipActionMenuId);
+            SendPreparedGossip(source);
+        }
+        else
+        {
+            // Bought already (a second click on a stale menu): nothing to charge for.
+            PlayerTalkClass->SendCloseGossip();
+            return;
         }
         break;
     case GOSSIP_OPTION_UNLEARNTALENTS:
@@ -30667,20 +30703,36 @@ bool Player::CanSeeSpellClickOn(Creature const* c) const
     return false;
 }
 
-void Player::BuildPlayerTalentsInfoData(WorldPacket* data)
+void Player::BuildPlayerTalentsInfoData(WorldPacket* data, uint8 clientGroups)
 {
-    *data << uint32(GetFreeTalentPoints());                 // unspentTalentPoints
-    *data << uint8(m_specsCount);                           // talent group count (0, 1 or 2)
-    *data << uint8(m_activeSpec);                           // talent group index (0 or 1)
+    if (m_specsCount > MAX_TALENT_SPECS)
+        m_specsCount = MAX_TALENT_SPECS;
 
-    if (m_specsCount)
+    // A client indexes its talent groups by the count in this packet, and the
+    // stock one has room for two: a third would be read out of whatever
+    // follows them. So a client is sent no more specs than it has said it can
+    // show - the first ones, with the last place given to the active spec when
+    // that is one of the others (two specs shown, third active: first + third).
+    uint8 shownSpecs[MAX_TALENT_SPECS];
+    uint8 shownCount = std::min<uint8>(m_specsCount, std::max<uint8>(clientGroups, 1));
+    uint8 shownActive = m_activeSpec;
+    for (uint8 i = 0; i < shownCount; ++i)
+        shownSpecs[i] = i;
+    if (shownCount && m_activeSpec >= shownCount)
     {
-        if (m_specsCount > MAX_TALENT_SPECS)
-            m_specsCount = MAX_TALENT_SPECS;
+        shownSpecs[shownCount - 1] = m_activeSpec;
+        shownActive = shownCount - 1;
+    }
 
-        // loop through all specs (only 1 for now)
-        for (uint32 specIdx = 0; specIdx < m_specsCount; ++specIdx)
+    *data << uint32(GetFreeTalentPoints());                 // unspentTalentPoints
+    *data << uint8(shownCount);                             // talent group count (0 to 3)
+    *data << uint8(shownActive);                            // talent group index (0 to 2)
+
+    if (shownCount)
+    {
+        for (uint8 shown = 0; shown < shownCount; ++shown)
         {
+            uint8 const specIdx = shownSpecs[shown];
             uint8 talentIdCount = 0;
             size_t pos = data->wpos();
             *data << uint8(talentIdCount);                  // [PH], talentIdCount
@@ -30822,7 +30874,7 @@ void Player::SendTalentsInfoData(bool pet)
     if (pet)
         BuildPetTalentsInfoData(&data);
     else
-        BuildPlayerTalentsInfoData(&data);
+        BuildPlayerTalentsInfoData(&data, GetSession()->GetClientTalentGroups());
     SendDirectMessage(&data);
 }
 
@@ -31157,7 +31209,7 @@ void Player::_SaveTalents(CharacterDatabaseTransaction trans)
 void Player::UpdateSpecCount(uint8 count)
 {
     uint32 curCount = GetSpecsCount();
-    if (curCount == count)
+    if (curCount == count || count < MIN_TALENT_SPECS || count > MAX_TALENT_SPECS)
         return;
 
     if (m_activeSpec >= count)
@@ -31170,15 +31222,25 @@ void Player::UpdateSpecCount(uint8 count)
     if (count > curCount)
     {
         _SaveActions(trans); // make sure the button list is cleaned up
-        for (ActionButtonList::iterator itr = m_actionButtons.begin(); itr != m_actionButtons.end(); ++itr)
+        // every spec gained starts with the bars in use now
+        for (uint8 spec = uint8(curCount); spec < count; ++spec)
         {
-            stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHAR_ACTION);
-            stmt->setUInt32(0, GetGUID().GetCounter());
-            stmt->setUInt8(1, 1);
-            stmt->setUInt8(2, itr->first);
-            stmt->setUInt32(3, itr->second.GetAction());
-            stmt->setUInt8(4, uint8(itr->second.GetType()));
-            trans->Append(stmt);
+            for (ActionButtonList::iterator itr = m_actionButtons.begin(); itr != m_actionButtons.end(); ++itr)
+            {
+                stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_ACTION_BY_BUTTON_SPEC);
+                stmt->setUInt32(0, GetGUID().GetCounter());
+                stmt->setUInt8(1, itr->first);
+                stmt->setUInt8(2, spec);
+                trans->Append(stmt);
+
+                stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHAR_ACTION);
+                stmt->setUInt32(0, GetGUID().GetCounter());
+                stmt->setUInt8(1, spec);
+                stmt->setUInt8(2, itr->first);
+                stmt->setUInt32(3, itr->second.GetAction());
+                stmt->setUInt8(4, uint8(itr->second.GetType()));
+                trans->Append(stmt);
+            }
         }
     }
     // Delete spec data for removed spec.
@@ -31215,7 +31277,7 @@ void Player::ActivateSpec(uint8 spec)
     if (HasAllStarPersona())
         return;
 
-    if (spec > GetSpecsCount())
+    if (spec >= GetSpecsCount())
         return;
 
     if (IsNonMeleeSpellCast(false))

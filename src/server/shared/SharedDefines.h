@@ -697,9 +697,15 @@ enum SpellAttr7 : uint32
 };
 
 #define MIN_TALENT_SPEC         0
-#define MAX_TALENT_SPEC         1
+#define MAX_TALENT_SPEC         2
 #define MIN_TALENT_SPECS        1
-#define MAX_TALENT_SPECS        2
+#define MAX_TALENT_SPECS        3
+// What a client shows unless it has said it can show more (see
+// WorldSession::SetClientTalentGroups).
+#define STOCK_CLIENT_TALENT_SPECS 2
+// "Activate Tertiary Spec": 63644 with the third spec as its target. Custom,
+// so the third spec is only sold where Spell.dbc carries it.
+#define SPELL_ACTIVATE_TERTIARY_SPEC 63656
 #define MAX_GLYPH_SLOT_INDEX    6
 
 // Custom values

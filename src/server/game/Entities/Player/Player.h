@@ -1696,7 +1696,11 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         bool ResetTalents(bool no_cost = false);
         uint32 ResetTalentsCost() const;
         void InitTalentForLevel();
-        void BuildPlayerTalentsInfoData(WorldPacket* data);
+        // clientGroups: how many specs the client reading the packet can show
+        // (WorldSession::GetClientTalentGroups of whoever it is sent to).
+        void BuildPlayerTalentsInfoData(WorldPacket* data, uint8 clientGroups);
+        // The third spec exists on this realm (its activation spell is in Spell.dbc).
+        static bool IsThirdSpecAvailable();
         void BuildPetTalentsInfoData(WorldPacket* data);
         void SendTalentsInfoData(bool pet);
         void LearnTalent(uint32 talentId, uint32 talentRank);

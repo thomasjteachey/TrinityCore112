@@ -6057,7 +6057,7 @@ void Spell::EffectActivateSpec()
     if (Tournament::RefuseTalentChangeInMatch(unitTarget->ToPlayer(), "change specialization"))
         return;
 
-    unitTarget->ToPlayer()->ActivateSpec(damage-1);  // damage is 1 or 2, spec is 0 or 1
+    unitTarget->ToPlayer()->ActivateSpec(damage-1);  // damage is 1, 2 or 3, spec is 0, 1 or 2
 }
 
 void Spell::EffectPlaySound()
