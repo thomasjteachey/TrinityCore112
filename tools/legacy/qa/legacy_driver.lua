@@ -14,8 +14,8 @@ local REST, THRILL, ALERT, TALENTED, MEDIC, FLIER = 110301, 110296, 110305, 1102
 local FOOD, QUICK, REINF, HONOR, PERM, DIPLO, REAG = 110313, 110315, 110318, 110319, 110316, 110314, 110309
 local PLACEHOLDER, BONUS = 113508, 110292
 local TREES = 3
-local LOOT = 1731                                   -- gameobject loot of a mineral vein (Bountiful Harvest)
-local HARDCORE_HEIR = "Madosheir"                  -- pass H: a member of the Hardcore character's guild
+local LOOT = 1505                                   -- gameobject loot of an iron deposit (Bountiful Harvest)
+local HARDCORE_HEIR = "Madosqaa"                   -- pass H: a member of the Hardcore character's guild
 
 local function L(s) table.insert(MadosSelfTestLog, "LEGQA|" .. (tostring(s):gsub("[\r\n]", " "))) end
 local function Sleep(t) coroutine.yield(t) end

@@ -15,6 +15,7 @@
 #include "ChallengeModes.h"
 #include "CharacterCache.h"
 #include "Chat.h"
+#include "Creature.h"
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "Legacy.h"
