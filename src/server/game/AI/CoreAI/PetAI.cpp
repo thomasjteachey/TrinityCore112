@@ -1046,7 +1046,7 @@ bool PetAI::NeedToStop(char const** reason)
 
     // dont allow pets to follow targets far away from owner
     if (Unit* owner = me->GetCharmerOrOwner())
-        if (owner->GetExactDist(me) >= (owner->GetVisibilityRange() - 10.0f))
+        if (owner->GetExactDist(me) >= (me->IsPet() ? std::min(owner->GetVisibilityRange(), PET_MAX_OWNER_DISTANCE) : owner->GetVisibilityRange()) - 10.0f)
         {
             if (reason)
                 *reason = "it hit the leash - it got further from you than the visibility range allows";
