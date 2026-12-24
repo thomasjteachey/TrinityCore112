@@ -5281,6 +5281,12 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AttributesEx3 |= SPELL_ATTR3_IGNORE_HIT_RESULT;
     });
 
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    ApplySpellFix({ 81425 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_0).ApplyAuraName = SPELL_AURA_ADD_FLAT_MODIFIER; // -250 ms, not percent
+    });
+
     for (SpellInfo* spellInfo : _SpellInfosToLoad())
     {
         if (!spellInfo)
