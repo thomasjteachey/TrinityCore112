@@ -44,6 +44,16 @@ is the `TOYS` constant at the top of the script.
 - An entry is `hidden` when nothing on the realm hands it out, or only above the level cap
   (`LEVEL_CAP`, `RIDING_CAP`).
 
+## Classic pets that do not come out
+
+The pet spells that came from the 1.12 data carry effect 97 (summon a critter there, something else in
+3.3.5). The server then summons nothing and the client leaves the pet out of its companion list. On a
+realm with that data, `fix_companion_spells.py --stock <stock 3.3.5 Spell.dbc> --write <Spell.dbc> ...`
+puts the summon effect (28) back. Run it on the server's file and on the client's; without `--write` it
+only counts. Eternity: 94 spells, 89 of them companions, corrected 2026-12-24 in the realm's file, in the
+client pack's and in the base files both are built from. Centurion and CenturionDev have the same data and
+were left alone.
+
 ## Self-test
 
 `qa/collections_driver.lua` drives every `COLL` request from a real client. It is a scenario for
@@ -55,6 +65,10 @@ of the file to choose the pass, and run the three in order:
 2. `CollectionsQAPass = "B"`, another character of the same account: must know the mount and the companion.
 3. `CollectionsQAPass = "A2"`, the first character again: everything must have survived the relog. It
    then puts the character back.
+
+`CollectionsQAPass = "P"` is on its own: it uses a pet item and then calls out every companion the account
+has (about two minutes for 89). Insert the pets to try into `account_collection_companions` while the
+account is offline, and take them out again afterwards, `character_spell` included.
 
 The verdicts are the `COLQA|PASS|` and `COLQA|FAIL|` lines of the run's `MadosSelfTestLog.lua`. The
 account needs GM rights on the realm. The rules themselves are covered by `tests/game/AccountCollections.cpp`.

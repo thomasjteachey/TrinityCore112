@@ -2,7 +2,7 @@
 -- A scenario for the Mados self-test harness (centurion/eternity/tools/run_eternity_qa.ps1 on Eternity).
 -- Needs a GM account (it types GM commands) and the QA client's MadosQASecure for protected calls.
 --
--- It runs one of three passes: the one CollectionsQAPass names ("A1", "B", "A2"; the runner puts that
+-- It runs one of four passes: the one CollectionsQAPass names ("A1", "B", "A2", "P"; the runner puts that
 -- line in front of this file), else the one that fits what the account already has:
 --   A1  first character, nothing collected yet: collects a mount, a companion, a toy and two looks,
 --       uses the toy from the box, transmogrifies at the NPC without the source item, and sends
@@ -10,6 +10,8 @@
 --   B   another character of the same account: must know the companion at login, is taught the
 --       mount (at login, or once it has riding), and uses the toy on its own cooldown.
 --   A2  the first character again: the look, the lists and the flags must have survived the relog.
+--   P   only when named: calls out one companion after the other, all that the character knows. Put the
+--       pets to try into account_collection_companions first; the login teaches them.
 -- Every line it logs starts with "COLQA|"; PASS and FAIL lines are the verdicts.
 
 local MOUNT_ITEM, MOUNT_SPELL = 2414, 472           -- Pinto Bridle, riding 75
@@ -21,6 +23,7 @@ local token                                         -- the realm's transmog toke
 local NPC_ENTRY, NPC_NAME = 110228, "Vashti"
 local RIDING_SPELL = 33388
 local NEW_PET_SPELL = 43697                         -- Toothy: summoned the 3.3.5 way (effect 28)
+local SNOWBALL = 17202                              -- the three Winter Veil pets use one up each time
 local TOY_NEEDS, TOY_MAKES = 7912, 21536            -- the lantern turns a Solid Stone into an Elune Stone
 local OWN_HELM = 92798                              -- what the test warrior wore before the test
 local SET_ID = 209                                  -- Battlegear of Might
@@ -141,6 +144,14 @@ local function CallOut(kind, spell)
     L("CALL|" .. kind .. "|" .. spell .. " is not in the list")
 end
 
+-- Calls a companion and waits until it stands there: the client marks it active once it sees the creature.
+local function ComesOut(spell, label)
+    CallOut("CRITTER", spell)
+    local out = Until(function() return CompanionOut("CRITTER", spell) end)
+    if label then Verdict(out, label, spell) end
+    return out
+end
+
 -- An id list as the protocol file describes it.
 local function DecodeIds(chunk, into)
     local previous
@@ -253,8 +264,7 @@ local function PassA1()
     Sleep(0.7)
     Verdict(GetItemCount(PET_ITEM) == 0, "companion item was consumed", GetItemCount(PET_ITEM))
     Verdict(Known(PET_SPELL), "companion is in the spellbook", PET_SPELL)
-    -- it does not come out: the realm's old companion spells use effect 97, which the server has no
-    -- summon for and which keeps them out of the client's companion list. Pass A2 summons a newer one.
+    ComesOut(PET_SPELL, "the companion comes out")
 
     -- toy: first use puts it in the box
     Cmd(".additem " .. TOY_ITEM)
@@ -502,9 +512,7 @@ local function PassA2(mounts, pets, toys, looks)
     Cmd(".learn " .. NEW_PET_SPELL)
     Expect("a companion learned by spell is collected", "COL+:1:" .. NEW_PET_SPELL)
     Sleep(0.5)
-    CallOut("CRITTER", NEW_PET_SPELL)
-    Until(function() return CompanionOut("CRITTER", NEW_PET_SPELL) end)
-    Verdict(CompanionOut("CRITTER", NEW_PET_SPELL), "that companion comes out", NEW_PET_SPELL)
+    ComesOut(NEW_PET_SPELL, "that companion comes out")
     Cmd(".unlearn " .. NEW_PET_SPELL)
     Cmd(".collection remove " .. Me() .. " companion " .. NEW_PET_SPELL)
     Sleep(0.5)
@@ -526,6 +534,59 @@ local function PassA2(mounts, pets, toys, looks)
     Secure(string.format('EquipItemByName(GetItemInfo(%d) or "item:%d")', OWN_HELM, OWN_HELM))
     Until(function() return GetInventoryItemID("player", 1) == OWN_HELM end)
     Tidy({ LOOK_TARGET, TOY_MAKES, TOY_NEEDS, token })
+end
+
+-- ------------------------------------------------------------------ pass P
+
+local function PassP(pets)
+    L("PASS-NAME|P")
+    Secure('TargetUnit("player")')
+    Cmd(".collection remove " .. Me() .. " companion " .. PET_SPELL)
+    Cmd(".unlearn " .. PET_SPELL)
+    Sleep(1.5)
+    pets[PET_SPELL] = nil
+
+    -- from its item, as a player gets it
+    Cmd(".additem " .. PET_ITEM)
+    Until(function() return GetItemCount(PET_ITEM) > 0 end)
+    Sleep(0.3)
+    Clear()
+    Use(PET_ITEM)
+    Expect("companion item collected on first use", "COL+:1:" .. PET_SPELL)
+    Sleep(0.7)
+    ComesOut(PET_SPELL, "the companion from the item comes out")
+
+    -- every other one the account has
+    local snowballs = GetItemCount(SNOWBALL)
+    Cmd(".additem " .. SNOWBALL .. " 3")
+    Until(function() return GetItemCount(SNOWBALL) == snowballs + 3 end)
+    local owned, listed, names = 0, {}, {}
+    for i = 1, GetNumCompanions("CRITTER") do
+        local creature, name, spell = GetCompanionInfo("CRITTER", i)
+        listed[spell], names[spell] = true, tostring(name) .. ", creature " .. tostring(creature)
+    end
+    local order, missing, silent, called = {}, {}, {}, 0
+    for spell in pairs(pets) do
+        owned = owned + 1
+        table.insert(listed[spell] and order or missing, spell)
+    end
+    table.sort(order)
+    for _, spell in ipairs(order) do
+        called = called + 1
+        if ComesOut(spell) then L("OUT|" .. spell .. "|" .. names[spell]) else table.insert(silent, spell) end
+    end
+    Verdict(owned > 0 and #missing == 0, "the companion list has every pet of the account",
+            owned .. " owned, missing: " .. table.concat(missing, " "))
+    Verdict(called > 0 and #silent == 0, "every one of them comes out",
+            (called - #silent) .. " of " .. called .. ", not: " .. table.concat(silent, " "))
+    Secure('DismissCompanion("CRITTER")')
+    Sleep(1)
+    Verdict(#order > 0 and not CompanionOut("CRITTER", order[#order]), "the last one can be sent away", order[#order])
+    local extra = GetItemCount(SNOWBALL) - snowballs
+    if extra > 0 then Cmd(".additem " .. SNOWBALL .. " -" .. extra) end
+    Cmd(".collection remove " .. Me() .. " companion " .. PET_SPELL)
+    Cmd(".unlearn " .. PET_SPELL)
+    Sleep(1)
 end
 
 local function Main()
@@ -550,6 +611,8 @@ local function Main()
         PassA1()
     elseif pass == "A2" or (not pass and Known(PET_SPELL) and GetInventoryItemID("player", 1) == LOOK_TARGET) then
         PassA2(mounts, pets, toys, looks)
+    elseif pass == "P" then
+        PassP(pets)
     else
         PassB(mounts, pets, toys)
     end
