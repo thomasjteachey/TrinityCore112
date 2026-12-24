@@ -23,6 +23,7 @@
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
@@ -1059,9 +1060,9 @@ class spell_t1_earthshock_refund : public SpellScript
 {
     PrepareSpellScript(spell_t1_earthshock_refund);
 
-    void HandleBeforeHit(SpellMissInfo /*missInfo*/)
+    void HandleOnCast()     // before the launch phase, where the interrupt lands
     {
-        if (Unit* target = GetHitUnit())
+        if (Unit* target = GetExplTargetUnit())
             _wasCasting = target->IsNonMeleeSpellCast(false, false, true);
     }
 
@@ -1075,7 +1076,7 @@ class spell_t1_earthshock_refund : public SpellScript
             return;
         if (target->IsNonMeleeSpellCast(false, false, true))
             return;   // still casting - nothing was interrupted
-        int32 const cost = GetSpellInfo()->CalcPowerCost(caster, GetSpellInfo()->GetSchoolMask());
+        int32 const cost = GetSpell()->GetPowerCost();
         if (cost > 0)
         {
             caster->EnergizeBySpell(caster, GetSpellInfo(), cost, POWER_MANA);
@@ -1087,7 +1088,7 @@ class spell_t1_earthshock_refund : public SpellScript
 
     void Register() override
     {
-        BeforeHit += BeforeSpellHitFn(spell_t1_earthshock_refund::HandleBeforeHit);
+        OnCast += SpellCastFn(spell_t1_earthshock_refund::HandleOnCast);
         AfterHit += SpellHitFn(spell_t1_earthshock_refund::HandleAfterHit);
     }
 
