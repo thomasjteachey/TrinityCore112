@@ -2,7 +2,7 @@
 -- Centurion.DeathThrow.Players). Run with
 --   -Place '2782.1,-1603.5,130.9,1.863' -Sql ragdoll_player_setup.sql
 -- and apply ragdoll_player_cleanup.sql afterwards: the character logs out dead.
--- Madosprobe logs in at 1 health, sitting, 3 yd from a hostile Scarlet Sentinel (elite, 55), who kills it.
+-- Madosprobe logs in at half health, sitting, 3 yd from a hostile Scarlet Sentinel (elite, 55), who kills it.
 -- Screenshots 0.25, 0.8, 1.6 and 3.5 s after the death; the log says how far the server threw the body
 -- from where it stood, and how far its hips lie from where the server has the unit.
 local PLACE = { 2782.1, -1603.5, 130.9 }
@@ -53,16 +53,11 @@ local function Info(label)
             math.sqrt((x - PLACE[1]) ^ 2 + (y - PLACE[2]) ^ 2), z - PLACE[3]))
 end
 
-local died
+local died, filming
 local timers = {}
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("PLAYER_DEAD")
-watcher:RegisterEvent("PLAYER_REGEN_DISABLED")
 watcher:SetScript("OnEvent", function(_, event)
-    if event == "PLAYER_REGEN_DISABLED" then
-        if not died then Burst("fight", 20) end
-        return
-    end
     if died then return end
     died = GetTime()
     Log("PLAYER_DEAD at shot " .. shotCount)
@@ -75,6 +70,10 @@ watcher:SetScript("OnEvent", function(_, event)
 end)
 watcher:SetScript("OnUpdate", function()
     local now = GetTime()
+    if not filming and UnitHealth("player") < 500 then
+        filming = true
+        Burst("last blows", 25)
+    end
     BurstUpdate(now)
     for i = #timers, 1, -1 do
         if now >= timers[i].at then
