@@ -67,7 +67,8 @@ namespace
     }
 
     // STATE <modes> <dead> <kickOnRelease> <canResurrect> <loseGear> <guildMaster> <guildId>
-    void SendState(Player* player)
+    // dying: the death hook runs before the core changes the death state.
+    void SendState(Player* player, bool dying = false)
     {
         if (!player || !Legacy::IsEnabled() || BarracksHardcore::IsPlayerbot(player))
             return;
@@ -92,7 +93,7 @@ namespace
         // character back. Iron Man cannot be resurrected either but is not kicked.
         // Semi-Hardcore lives on and loses its equipped items and its gold.
         SendLine(player, Trinity::StringFormat("STATE {} {} {} {} {} {} {}", modes,
-            (hardcore && (IsRunOver(player) || !player->IsAlive())) ? 1 : 0,
+            (hardcore && (dying || IsRunOver(player) || !player->IsAlive())) ? 1 : 0,
             hardcore ? 1 : 0,
             (hardcore || ironMan) ? 0 : 1,
             semi ? 1 : 0,
@@ -230,7 +231,7 @@ public:
     {
         // the death dialog states the rule from this
         if (victim && !BarracksHardcore::IsPlayerbot(victim))
-            SendState(victim);
+            SendState(victim, true);
     }
 };
 
