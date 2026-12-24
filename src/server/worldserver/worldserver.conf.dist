@@ -7250,3 +7250,12 @@ Centurion.DeathThrow.MaxHeightChange = 2.5
 Centurion.VoidPull.KnockbackDistance = 2
 Centurion.TidalWave.Width = 16
 Centurion.TidalWave.Speed = 6
+
+#
+#    Centurion.TanarisWar.Enable
+#        Description: The Tanaris battleground (type 104) is an RTS, the War for Tanaris, instead
+#                     of a deathmatch, and private games offer it.
+#        Default:     0 - (Deathmatch)
+#                     1 - (War for Tanaris)
+#
+Centurion.TanarisWar.Enable = 0
