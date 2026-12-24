@@ -133,6 +133,7 @@ FAMILY_CLASS = {3: 8, 4: 1, 5: 9, 6: 5, 7: 11, 8: 4, 9: 3, 10: 2, 11: 7}   # Spe
 CLASS_NAME = {1: 'Warrior', 2: 'Paladin', 3: 'Hunter', 4: 'Rogue', 5: 'Priest', 7: 'Shaman', 8: 'Mage', 9: 'Warlock', 11: 'Druid'}
 
 # Forever icon names that 3.3.5 does not have -> stock 3.3.5 art used instead.
+# Stand-ins from the 3.3.5 client; forever_icons.py replaces them with Forever's own afterwards.
 ICON_MAP = {
     'classicon_warrior': 'inv_sword_27', 'classicon_paladin': 'inv_hammer_01', 'classicon_hunter': 'inv_weapon_bow_07',
     'classicon_rogue': 'inv_throwingknife_04', 'classicon_priest': 'inv_staff_30', 'classicon_shaman': 'inv_jewelry_talisman_04',
@@ -475,7 +476,7 @@ class Builder:
                 '', '## Spells', '', '| Id | Name | What |', '| --- | --- | --- |']
         head += ['| %d | %s | %s |' % x for x in self.spell_rows]
         head += ['', '## New SpellIcon rows', '',
-                 'Stock item icons that had no SpellIcon row. All art is the client\'s own; nothing to ship.', '',
+                 'Stock item icons that had no SpellIcon row. forever_icons.py then puts Forever\'s own icons where stand-ins are used.', '',
                  '| Id | Texture |', '| --- | --- |']
         head += ['| %d | %s |' % x for x in self.new_icons]
         open(os.path.join(a.out_dbc, 'README.md'), 'w', encoding='utf8', newline='\n').write('\n'.join(head + self.readme) + '\n')
