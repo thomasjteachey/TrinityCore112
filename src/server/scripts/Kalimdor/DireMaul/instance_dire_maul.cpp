@@ -126,6 +126,8 @@ public:
                     _forcefieldGUID = go->GetGUID();
                     if (GetBossState(DATA_FORCEFIELD) != DONE)
                         _events.ScheduleEvent(EVENT_CRYSTAL_CREATURE_STORE, 1s);
+                    else
+                        HandleGameObject(ObjectGuid::Empty, true, go);
                     break;
                 default:
                     break;

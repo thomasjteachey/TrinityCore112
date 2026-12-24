@@ -110,6 +110,7 @@ class boss_viscidus : public CreatureScript
             {
                 _Reset();
                 Initialize();
+                me->SetVisible(true);   // hidden while he is globs
             }
 
             void DamageTaken(Unit* attacker, uint32& /*damage*/, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo = nullptr*/) override

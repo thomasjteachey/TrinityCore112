@@ -52,6 +52,9 @@ struct boss_renataki : public BossAI
     {
         _Reset();
         Initialize();
+        // He may have been reset while vanished.
+        me->RemoveUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
+        me->SetDisplayId(15268);
     }
 
     void UpdateAI(uint32 diff) override

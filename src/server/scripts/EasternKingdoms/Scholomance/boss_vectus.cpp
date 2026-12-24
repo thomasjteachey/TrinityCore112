@@ -51,6 +51,7 @@ public:
         void Reset() override
         {
             events.Reset();
+            _frenzied = false;
         }
 
         void JustEngagedWith(Unit* /*who*/) override
@@ -61,8 +62,9 @@ public:
 
         void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo = nullptr*/) override
         {
-            if (me->HealthBelowPctDamaged(25, damage))
+            if (!_frenzied && me->HealthBelowPctDamaged(25, damage))
             {
+                _frenzied = true;
                 DoCast(me, SPELL_FRENZY);
                 Talk(EMOTE_FRENZY);
                 events.ScheduleEvent(EVENT_FRENZY, 24s);
@@ -109,6 +111,7 @@ public:
 
         private:
             EventMap events;
+            bool _frenzied = false;
     };
 
     CreatureAI* GetAI(Creature* creature) const override

@@ -123,6 +123,7 @@ struct boss_noth_40 : public VanillaRaidsBossAI
         DoCastSelf(SPELL_TELEPORT_BACK, CastSpellExtraArgs(true));
         me->SetControlled(false, UNIT_STATE_ROOT);
         me->SetReactState(REACT_AGGRESSIVE);
+        me->RemoveUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
         _timesInBalcony = 0;
     }
 

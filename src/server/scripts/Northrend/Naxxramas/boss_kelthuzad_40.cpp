@@ -227,7 +227,7 @@ struct boss_kelthuzad_40 : public VanillaRaidsBossAI
     void SetPortalsState(GOState state)
     {
         for (uint32 portal : { DATA_KELTHUZAD_PORTAL01, DATA_KELTHUZAD_PORTAL02, DATA_KELTHUZAD_PORTAL03, DATA_KELTHUZAD_PORTAL04 })
-            if (GameObject* go = instance->GetGameObject(portal))
+            if (GameObject* go = ObjectAccessor::GetGameObject(*me, instance->GetGuidData(portal)))
                 go->SetGoState(state);
     }
 
@@ -440,7 +440,7 @@ struct boss_kelthuzad_40 : public VanillaRaidsBossAI
                 break;
             case EVENT_P3_LICH_KING_SAY:
             {
-                if (Creature* lichKing = instance->GetCreature(DATA_LICH_KING))
+                if (Creature* lichKing = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_LICH_KING)))
                     lichKing->AI()->Talk(SAY_ANSWER_REQUEST);
 
                 uint32 const guardians = RAID_MODE<uint32>(2, 4, 4, 4);

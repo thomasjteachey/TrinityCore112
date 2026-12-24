@@ -70,6 +70,7 @@ public:
         void Reset() override
         {
             me->SetFaction(FACTION_FRIENDLY); // areatrigger sets faction to enemy
+            events.Reset();
             Initialize();
         }
 
