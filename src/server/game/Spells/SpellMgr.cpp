@@ -5294,6 +5294,15 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->_GetEffect(EFFECT_0).SpellClassMask[1] |= 0x00000001; // Deadly Shot
     });
 
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Elemental Weapons
+    ApplySpellFix({ 16266, 29079, 29080 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_0).MiscValue = SPELLMOD_EFFECT1;           // Rockbiter Weapon's attack power
+        spellInfo->_GetEffect(EFFECT_1).MiscValue = SPELLMOD_DAMAGE;            // Flametongue Attack
+        spellInfo->_GetEffect(EFFECT_1).SpellClassMask[0] |= 0x01000000;        // Frostbrand Attack
+    });
+
     for (SpellInfo* spellInfo : _SpellInfosToLoad())
     {
         if (!spellInfo)
