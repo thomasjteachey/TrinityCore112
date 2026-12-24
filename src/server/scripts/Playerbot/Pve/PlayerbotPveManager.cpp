@@ -21880,6 +21880,11 @@ namespace playerbot
                         if (KeepsItsOwnLevel(bot))
                             continue;
 
+                        // On levy: its level and zone are borrowed, and
+                        // ReturnLeviedBots owns the trip home.
+                        if (g_LeviedBots.count(botRawGuid))
+                            continue;
+
                         // Not in the middle of a fight with somebody - see
                         // IsFightingAPerson. Put back rather than dropped, and
                         // before the once-a-minute stamp below, so the rebirth
