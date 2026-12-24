@@ -2517,6 +2517,8 @@ void BattlegroundSRF::HandleKillUnit(Creature* creature, Player* killer)
         it->Denied = true;
         return;
     }
+    // Gold shared by the players nearby is paid by OnMinionDied.
+    it->Paid = GetCustomRules().RiftLastHitGold;
     ++_stats[killer->GetGUID()].Minions;
     RiftProgression::OnUnitKill(killer);
     if (GetCustomRules().RiftLastHitGold)
