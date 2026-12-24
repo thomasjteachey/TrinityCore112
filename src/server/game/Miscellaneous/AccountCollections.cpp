@@ -1291,7 +1291,7 @@ namespace
     {
         using namespace Trinity::Transmog;
 
-        if (!IsEnabled())
+        if (!Trinity::Transmog::IsEnabled())
             return Reply(player, "TMOG", Trinity::StringFormat("{}:255:{}", uint32(Result::Disabled), GetResultText(Result::Disabled)));
 
         if (!TransmogrifierOf(player))
