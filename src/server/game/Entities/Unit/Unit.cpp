@@ -8817,7 +8817,8 @@ float Unit::SpellDamagePctDone(Unit* victim, SpellInfo const* spellProto, Damage
                 DoneTotalMod *= 4;
 
             // Don't let Conflagrate double dip from damage done bonuses (from Immolate/Shadowflame and then for itself)
-            if (spellProto->SpellFamilyFlags[1] & 0x800000)
+            // (Forever's Conflagrate deals its own amount, nothing of Immolate's, so the bonuses count)
+            if (spellProto->SpellFamilyFlags[1] & 0x800000 && !EternityRules::ForeverClasses())
                 DoneTotalMod = 1.0f;
             break;
         case SPELLFAMILY_HUNTER:
