@@ -23,6 +23,7 @@
 #include "Config.h"
 #include "DynamicObject.h"
 #include "Errors.h"
+#include "EternityCastRules.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "Log.h"
@@ -2672,6 +2673,9 @@ float Aura::CalcProcChance(SpellProcEntry const& procEntry, ProcEventInfo& event
     // proc chance is reduced by an additional 3.333% per level past 60
     if ((procEntry.AttributesMask & PROC_ATTR_REDUCE_PROC_60) && eventInfo.GetActor()->GetLevel() > 60)
         chance = std::max(0.f, (1.f - ((eventInfo.GetActor()->GetLevel() - 60) * 1.f / 30.f)) * chance);
+
+    // Eternity (Eternity.Rules.LowRankProcPenaltyPct, .ClearcastingForever): Forever's proc rules; unchanged with the keys off
+    chance = EternityRules::ModProcChance(this, eventInfo, chance);
 
     // Violet Hold Windlord: use the boon's fixed proc chance (cooldown still applies).
     return VioletHoldClassBoons::ModProcChance(this, chance);

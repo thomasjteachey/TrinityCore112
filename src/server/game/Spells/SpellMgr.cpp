@@ -24,6 +24,7 @@
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "DBCfmt.h"
+#include "EternityCastRules.h"
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -5405,6 +5406,9 @@ void SpellMgr::LoadSpellInfoSpellSpecificAndAuraState()
 void SpellMgr::LoadSpellInfoDiminishing()
 {
     uint32 oldMSTime = getMSTime();
+
+    // Eternity (Eternity.Rules.DiminishingFromTable): reads eternity_spell_diminish; nothing with the key off
+    EternityRules::LoadDiminishingTable();
 
     for (SpellInfo* spellInfo : _SpellInfosToLoad())
     {

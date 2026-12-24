@@ -3295,6 +3295,7 @@ enum DiminishingGroup : uint16
     DIMINISHING_LIMITONLY           = 19,
     DIMINISHING_DRAGONS_BREATH      = 20,
     DIMINISHING_KIDNEY              = 21,
+    DIMINISHING_DISTRACT            = 22, // Eternity only (Eternity.Rules.DiminishingFromTable): Forever's Distract group
 
     DIMINISHING_MAX
 };

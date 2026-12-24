@@ -84,6 +84,7 @@
 #include "SpellInfo.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
+#include "Eternity/EternityCastRules.h"
 #include "T2SpellHooks.h"
 #include "T2UnitHooks.h"
 #include "StringConvert.h"
@@ -11082,7 +11083,8 @@ DiminishingLevels Unit::GetDiminishing(DiminishingGroup group) const
         return DIMINISHING_LEVEL_0;
 
     // If last spell was cast more than 15 seconds ago - reset level
-    if (!diminish.stack && GetMSTimeDiffToNow(diminish.hitTime) > 15000)
+    // (Eternity.Rules.DiminishingFromTable: the group's own reset time; 15000 otherwise)
+    if (!diminish.stack && GetMSTimeDiffToNow(diminish.hitTime) > EternityRules::DiminishingResetMs(group))
         return DIMINISHING_LEVEL_0;
 
     return DiminishingLevels(diminish.hitCount);
@@ -11136,6 +11138,9 @@ bool Unit::ApplyDiminishingToDuration(SpellInfo const* auraSpellInfo, bool trigg
             case DIMINISHING_LEVEL_IMMUNE: mod = 0.0f; break;
             default: break;
         }
+
+        // Eternity (Eternity.Rules.DiminishingFromTable): the group's own multiplier and immunity step
+        mod = EternityRules::DiminishingDurationMod(group, diminish, mod);
     }
 
     duration = int32(duration * mod);
