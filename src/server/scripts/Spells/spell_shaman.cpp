@@ -2179,13 +2179,10 @@ class spell_sha_windfury_totem : public AuraScript
     PrepareAuraScript(spell_sha_windfury_totem);
     void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
-        // Set absorbtion amount to unlimited
-        AuraApplication* aa = GetCaster()->GetAuraApplicationOfRankedSpell(SPELL_SHAMAN_IMPROVED_WEAPON_TOTEMS);
-
-        if (aa)
-        {
-            amount += (amount * aa->GetBase()->GetEffect(EFFECT_0)->GetAmount() * .01);
-        }
+        // The totem owner's Enhanced Totems, left on the weapon by Spell::EffectEnchantHeldItem.
+        Player* player = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
+        if (Item* weapon = player ? player->GetItemByGuid(GetAura()->GetCastItemGUID()) : nullptr)
+            AddPct(amount, int32(weapon->GetEnchantmentModifier()));
     }
     void Register() override
     {

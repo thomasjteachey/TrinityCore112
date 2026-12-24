@@ -4542,6 +4542,7 @@ void Spell::EffectEnchantHeldItem()
         // Apply the temporary enchantment
         item->SetEnchantment(slot, enchant_id, duration, 0, m_caster->GetGUID());
         item_owner->ApplyEnchantment(item, slot, true);
+        item->SetEnchantmentModifier(0);                    // an earlier shaman's bonus
 
         // Improved Weapon Totems sits on the shaman who dropped the totem, so
         // this lookup only means anything when the caster is an owned unit. A
@@ -4555,7 +4556,7 @@ void Spell::EffectEnchantHeldItem()
                 if (dummyAuraIndex == EFFECT_0)
                 {
                     if (AuraEffect const* bonus = improvedWeaponTotems->GetBase()->GetEffect(EFFECT_0))
-                        item->SetEnchantmentModifier(bonus->GetBaseAmount());
+                        item->SetEnchantmentModifier(bonus->GetAmount());
                 }
             }
         }
