@@ -16,6 +16,7 @@
  */
 
 #include "Unit.h"
+#include "DeathThrow.h"
 #include "EternityClassRules.h"
 #include "AutoBalance/AutoBalanceCreature.h"
 #include <algorithm>
@@ -1685,6 +1686,8 @@ static bool IsDuelOpponentsBlow(Unit const* attacker, Player const* opponent)
         if (health && attacker && attacker != victim && damage > health)
             VioletHoldBoons::OnKillingBlow(attacker, victim, damage - health, spellProto);
 
+        // Centurion death throw: Kill() gets to know what kind of blow this was.
+        DeathThrow::KillingBlow killingBlow(victim, damage, damagetype);
         Unit::Kill(attacker, victim, durabilityLoss);
     }
     else
@@ -13569,6 +13572,10 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
     {
         TC_LOG_DEBUG("entities.unit", "SET JUST_DIED");
         victim->setDeathState(JUST_DIED);
+
+        // Centurion death throw: the body flies from the blow. After the death state on purpose:
+        // dying clears the victim's movement, and the throw is the one move a body still makes.
+        DeathThrow::OnUnitKilled(attacker, victim);
     }
 
     if (attacker)
