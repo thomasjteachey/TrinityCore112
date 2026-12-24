@@ -37,7 +37,7 @@
 enum MaexxnaSpells40
 {
     SPELL_WEB_SPRAY_40                  = 29484,
-    SPELL_POISON_SHOCK_40               = 28732,
+    SPELL_POISON_SHOCK_40               = 28741,
     SPELL_NECROTIC_POISON_40            = 54121,
     SPELL_FRENZY_40                     = 54123,
     SPELL_WEB_WRAP_STUN_40              = 28622,
