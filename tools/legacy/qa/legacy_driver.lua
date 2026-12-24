@@ -16,6 +16,7 @@ local PLACEHOLDER, BONUS = 113508, 110292
 LEGACY_QA_PARTS = LEGACY_QA_PARTS or "professions adventure resourcefulness"   -- pass A: which trees to check
 local TREES = 3
 local LOOT = 1505                                   -- gameobject loot of an iron deposit (Bountiful Harvest)
+local HARDCORE_GUILD = "Legacy Watch"               -- pass H: its guild
 local HARDCORE_HEIR = "Madosqaa"                   -- pass H: a member of the Hardcore character's guild
 
 local function L(s) table.insert(MadosSelfTestLog, "LEGQA|" .. (tostring(s):gsub("[\r\n]", " "))) end
@@ -461,6 +462,12 @@ end
 
 local function PassH()
     L("PASS-NAME|H")
+    if not IsInGuild() then   -- the pass makes its own guild; the clean-up deletes it
+        Secure('TargetUnit("player")')
+        Cmd('.guild create "' .. HARDCORE_GUILD .. '"')
+        Until(IsInGuild, 5)
+        Cmd('.guild invite ' .. HARDCORE_HEIR .. ' "' .. HARDCORE_GUILD .. '"') Sleep(1.5)
+    end
     local first = Hard("STATE")
     Verdict(first and first:match("^STATE 1 0 1 0 0 1 %d+$"), "a living Hardcore guild master", first)
     Verdict(Hard("MEMBER nobodyatall") == "MEMBER nobodyatall 0", "a stranger is no member", hard[#hard])
