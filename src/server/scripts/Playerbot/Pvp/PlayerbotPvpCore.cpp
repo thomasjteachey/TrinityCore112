@@ -811,7 +811,10 @@ bool HasCastTimeSpellTargetingPlayer(Unit const* caster, Player const* target)
         for (Map::PlayerList::const_iterator itr = mapPlayers.begin(); itr != mapPlayers.end(); ++itr)
         {
             Player* candidate = itr->GetSource();
-            if (!HasHostileTarget(player, candidate) || !candidate->IsAlive() || !player->IsWithinDistInMap(candidate, maxDistance))
+            // Not HasHostileTarget: it wants the enemy visible, and the ones that
+            // matter here have just stopped being that.
+            if (!candidate || candidate == player || !candidate->IsAlive() || candidate->IsSpectator() ||
+                !player->IsHostileTo(candidate) || !player->IsWithinDistInMap(candidate, maxDistance))
                 continue;
 
             bool const currentlyStealthed = candidate->HasStealthAura();
