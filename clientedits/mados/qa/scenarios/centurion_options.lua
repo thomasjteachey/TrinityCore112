@@ -372,7 +372,7 @@ Step("OptResult", function()
 end)
 
 -- ------------------------------------------------------------------ the run
-local LIST = "Centurion|Combat|Unit Frames|Graphics|Gamepad|Gamepad Bindings|Auction House|Presets"
+local LIST = "Centurion|Combat|Unit Frames|Graphics|Gamepad|Gamepad Bindings|Auction House|Presets|Cooldown Manager|Accessibility"
 local NAMEPLATES = "CENTURION_FOREVER_NAMEPLATES"
 local AUCTION = "CenturionAutoAuction_Options.Get('%s')"
 local DIMINISH = "(DiminishStandaloneDB and DiminishStandaloneDB.%s)"
@@ -487,6 +487,16 @@ Wait(1.5)
 Run("OptStockAutoShot()")
 CVarBox("InterfaceOptionsCombatPanelAutoRange", "autoRangedCombat")
 Shot("stock Interface > Combat")
+
+-- The other pages that carry options of ours: nothing may land on anything else (on 2026-12-24 two
+-- features had each put a box on the same spot of the Combat page)
+for _, page in ipairs({ "InterfaceOptionsCombatPanel", "InterfaceOptionsControlsPanel", "InterfaceOptionsActionBarsPanel",
+        "CenturionAccessibilityOptionsPanel", "CenturionCooldownViewerOptionsPanel" }) do
+    Run("OptOpen('" .. page .. "')")
+    Wait(1)
+    Run("OptFit('" .. page .. "')")
+    Shot(page)
+end
 
 -- Edit Mode from the first page
 Run("OptOpen('CenturionOptionsPanel')")
