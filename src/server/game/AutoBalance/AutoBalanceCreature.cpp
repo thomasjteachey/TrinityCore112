@@ -455,6 +455,12 @@ void ScaleCreature(Creature* creature)
     if (creature->GetGUID().IsPet())
         return;
 
+    // So do a player's guardians and totems, which carry ordinary creature guids.
+    // The summoner is asked because the owner field is not set yet on creation.
+    if (creature->HasUnitTypeMask(UNIT_MASK_MINION) && creature->IsSummon() &&
+        creature->ToTempSummon()->GetSummonerGUID().IsPlayer())
+        return;
+
     if (!IsEnabled())
         return;
 
