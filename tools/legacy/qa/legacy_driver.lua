@@ -13,6 +13,7 @@ local WO, BH, CHEF, BART, LURE, STUDY = 110290, 110291, 110289, 110286, 110293, 
 local REST, THRILL, ALERT, TALENTED, MEDIC, FLIER = 110301, 110296, 110305, 110298, 110303, 110300
 local FOOD, QUICK, REINF, HONOR, PERM, DIPLO, REAG = 110313, 110315, 110318, 110319, 110316, 110314, 110309
 local PLACEHOLDER, BONUS = 113508, 110292
+LEGACY_QA_PARTS = LEGACY_QA_PARTS or "professions adventure resourcefulness"   -- pass A: which trees to check
 local TREES = 3
 local LOOT = 1505                                   -- gameobject loot of an iron deposit (Bountiful Harvest)
 local HARDCORE_HEIR = "Madosqaa"                   -- pass H: a member of the Hardcore character's guild
@@ -85,16 +86,27 @@ end
 local function Find(text)
     for _, line in ipairs(got) do if line:sub(1, #text) == text then return line end end
 end
-local function Req(request, wait)
+-- Waits only as long as it takes: until check() holds, at most `limit` seconds.
+local function Until(check, limit)
+    local stop = GetTime() + limit
+    while not check() and GetTime() < stop do Sleep(0.1) end
+    return check()
+end
+local function Req(request)
     got = {}
     SendAddonMessage("CCGAMEREQ", "LEGACY:" .. request, "WHISPER", UnitName("player"))
-    Sleep(wait or 1.2)
+    Until(function()
+        local result = Find("RESULT ")
+        if Find("OFF") then return true end
+        if result and result:match("^RESULT SET [1-9]") then return true end
+        return got[#got] == "STATEEND"
+    end, 4)
     Read()
 end
-local function Hard(request, wait)
+local function Hard(request)
     hard = {}
     SendAddonMessage("CCGAMEREQ", "HARDCORE:" .. request, "WHISPER", UnitName("player"))
-    Sleep(wait or 1.2)
+    Until(function() return hard[1] end, 3)
     return hard[#hard]
 end
 local function Build(pairs_)
@@ -114,7 +126,7 @@ local function SetBuild(label, pairs_)
     Verdict(Find("RESULT RESET 0") and state.spent == 0, "reset before " .. label, state.spent)
     local total = 0
     for i = 2, #pairs_, 2 do total = total + pairs_[i] end
-    Req("SET " .. Build(pairs_), 2)
+    Req("SET " .. Build(pairs_))
     Verdict(Find("RESULT SET 0"), "build " .. label .. " accepted", got[1])
     Verdict(state.spent == total and state.available == math.min(state.earned, state.cap) - total, "points after " .. label,
         tostring(state.spent) .. " spent, " .. tostring(state.available) .. " left")
@@ -122,7 +134,7 @@ end
 local function Measure(loot)
     measured = {}
     Cmd(".legacy measure" .. (loot and (" " .. loot) or ""))
-    Sleep(3)
+    Until(function() return measured[19] end, 5)
 end
 local function Is(where, perk, want)
     local value = measured[perk] and measured[perk][1]
@@ -149,9 +161,15 @@ local function CastSelf(spell, wait)
     Cmd(".cast self " .. spell .. " triggered")
     Sleep(wait or 1.5)
 end
-local function Go(where, wait)
+local entered = 0
+local world = CreateFrame("Frame")
+world:RegisterEvent("PLAYER_ENTERING_WORLD")
+world:SetScript("OnEvent", function() entered = entered + 1 end)
+local function Go(where)
+    local before = entered
     Cmd(".go xyz " .. where)
-    Sleep(wait or 14)
+    Until(function() return entered > before end, 4)      -- no loading screen on the same map
+    Sleep(entered > before and 2.5 or 1)
 end
 local HOME = "-13207 275 21.9 0"
 local STOCKADE = "54.23 0.28 -18.34 34"
@@ -159,7 +177,7 @@ local STOCKADE = "54.23 0.28 -18.34 34"
 -- ------------------------------------------------------------------ pass A
 
 local function EarnChallenges()
-    Req("SYNC", 3)
+    Req("SYNC")
     local counts = string.format("%d %d %d %d %d %d", defs.TREE or 0, defs.NODE or 0, defs.ENTRY or 0, defs.EDGE or 0, defs.CHAL or 0, defs.TRWD or 0)
     Verdict(defs.ends == counts and defs.TREE == TREES, "definitions are complete", counts .. " / " .. tostring(defs.ends))
     Verdict(defs.CHAL == 96, "96 challenges", defs.CHAL)
@@ -317,20 +335,22 @@ local function Adventure()
         Sleep(1.5)
         if select(2, IsInInstance()) == "pvp" then break end
     end
-    Sleep(10)
+    Sleep(3)
     Verdict(select(2, IsInInstance()) == "pvp", "in a battleground", GetRealZoneText())
     Measure()
     Is("in a battleground", 9, "0") Is("in a battleground", 11, "60000")
     CastSelf(11196)
     Verdict(AuraLeft("Recently Bandaged") == 60, "Recently Bandaged keeps 60 s in a battleground", AuraLeft("Recently Bandaged"))
-    LeaveBattlefield() Sleep(14)
+    local before = entered
+    LeaveBattlefield()
+    Until(function() return entered > before end, 20) Sleep(2.5)
     Measure()
     Is("back outside", 9, "10")
     Cmd(".debug bg") Sleep(1)
 
     -- a flight: Stormwind to Sentinel Hill
     Cmd(".modify money 100000") Cmd(".cheat taxi on")
-    Go("-8840.56 489.7 109.6 0", 12)
+    Go("-8840.56 489.7 109.6 0")
     Secure('TargetUnit("Dungar Longdrink")') Sleep(0.5) Secure('InteractUnit("target")') Sleep(2)
     if GossipFrame:IsShown() then SelectGossipOption(1) Sleep(2) end
     if NumTaxiNodes() > 0 then
@@ -348,8 +368,7 @@ local function Adventure()
         L("FAIL|no taxi map|" .. tostring(UnitName("target")))
     end
     Cmd(".cheat taxi off")
-    for _ = 1, 90 do if not UnitOnTaxi("player") then break end Sleep(2) end
-    Go(HOME, 12)
+    Go(HOME)
 
     SetBuild("talented", { REST, 5, TALENTED, 5 })
     Measure()
@@ -405,12 +424,19 @@ end
 
 local function PassA()
     L("PASS-NAME|A")
-    EarnChallenges()
-    Refusals()
-    Baseline()
-    Professions()
-    Adventure()
-    Resourcefulness()
+    local first = not state.challenge[62023]
+    if first then
+        EarnChallenges()
+        Refusals()
+        Baseline()
+    end
+    for name, part in pairs({ professions = Professions, adventure = Adventure, resourcefulness = Resourcefulness }) do
+        if LEGACY_QA_PARTS:find(name) then
+            local began = GetTime()
+            part()
+            L(string.format("TIME|%s|%.0f s", name, GetTime() - began))
+        end
+    end
     Req("RESET 0")
     Verdict(state.spent == 0 and state.available == 16, "everything handed back", state.available)
     Measure()
@@ -455,7 +481,7 @@ local function Main()
     L(string.format("WHO|%s|%s|%s|%d", GetRealmName(), UnitName("player"), select(2, UnitClass("player")), UnitLevel("player")))
     L("PUSHED|" .. #got .. " Legacy and " .. #hard .. " Hardcore records arrived without asking")
     local mode = Hard("STATE")
-    Req("SYNC", 3)
+    Req("SYNC")
     if not state.earned then
         L("FAIL|the system did not answer|" .. tostring(got[1]))
     elseif mode and mode:match("^STATE 1 ") then
