@@ -6,6 +6,7 @@
 --   A  a level 60 priest of an account with no trades learnt yet: earns challenges the natural way, spends and
 --      resets points, tries every refusal, and checks all nineteen perks (outside, in a dungeon, in a battleground).
 --   B  any other class of the same account: must know the first character's challenges and points at login.
+--   R  LEGACY_QA_PARTS "rewards": the four rewards of the track, from the quest to the rifle, the cub and the mount.
 --   H  a Hardcore character that leads a guild: the death facts and the guild hand-over.
 -- Every line starts with "LEGQA|"; PASS and FAIL lines are the verdicts.
 
@@ -522,6 +523,188 @@ local function PassH()
     Verdict(hard[2] and hard[2]:match("^STATE 1 1 1 0 0 0 "), "and leads no more", hard[2])
 end
 
+-- ------------------------------------------------------------------ pass R: the reward track
+-- LEGACY_QA_PARTS = "rewards" (or "rewards off" with the system switched off), a level 60 character of an account
+-- with few points. LEGACY_QA_BOT: a playerbot to shoot at.
+
+local WILEY = "-1048.2 -3663.2 23.9 1 4.1"
+local REWARD = {   -- points, reward id, item, quest title
+    { 15, 1, 96201, "Legacy Reward: Replica Ironforge Air Rifle" }, { 25, 2, 96202, "Legacy Reward: Spectral Bear Cub" },
+    { 40, 3, 96203, "Legacy Reward: Spectral Bear Tabard" }, { 55, 4, 96204, "Legacy Reward: Reins of the Spectral Bear" },
+}
+local quest = CreateFrame("Frame")
+local at = {}
+for _, e in ipairs({ "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_FINISHED" }) do quest:RegisterEvent(e) end
+quest:SetScript("OnEvent", function(_, event) at[event] = true end)
+
+local function Talk()
+    at = {}
+    CloseGossip() CloseQuest() Sleep(0.3)
+    Secure('TargetUnit("Innkeeper Wiley")') Sleep(0.3)
+    Secure('InteractUnit("target")')
+    Until(function() return at.GOSSIP_SHOW or at.QUEST_GREETING or at.QUEST_DETAIL end, 4)
+    Sleep(0.3)
+end
+-- the Legacy quests Wiley shows: title -> index
+local function Offers(...)
+    local list, index = {}, 0
+    for i = 1, select("#", ...) do
+        local text = select(i, ...)
+        if type(text) == "string" then
+            index = index + 1
+            if text:find("^Legacy Reward") then list[text] = index list.n = (list.n or 0) + 1 end
+        end
+    end
+    return list
+end
+local function Offered() Talk() return Offers(GetGossipAvailableQuests()) end
+local function AddPoints(total)      -- any challenge counts; earned by command, one by one
+    Secure('TargetUnit("player")')
+    for id in pairs(twin) do
+        if state.earned >= total then break end
+        if not state.challenge[id] then Cmd(".achievement add " .. id) Sleep(0.35) state.earned = state.earned + 1 state.challenge[id] = {} end
+    end
+    Sleep(1) Req("STATE")
+    Verdict(state.earned == total and state.level == total, total .. " points", state.earned .. ", track level " .. tostring(state.level))
+end
+local function Take(title)
+    local list = Offered()
+    if not list[title] then return false end
+    SelectGossipAvailableQuest(list[title])
+    if not Until(function() return at.QUEST_DETAIL end, 3) then return false end
+    L("TEXT|" .. GetQuestText()) Sleep(0.3)
+    if title == REWARD[1][4] then Screenshot() Sleep(0.5) end
+    AcceptQuest() Sleep(1.2)
+    Talk()
+    local active = Offers(GetGossipActiveQuests())
+    if active[title] then SelectGossipActiveQuest(active[title]) end
+    Until(function() return at.QUEST_PROGRESS or at.QUEST_COMPLETE end, 3)
+    if at.QUEST_PROGRESS and not at.QUEST_COMPLETE then CompleteQuest() Until(function() return at.QUEST_COMPLETE end, 3) end
+    got = {}
+    GetQuestReward(0)
+    Until(function() return got[#got] == "STATEEND" end, 4)
+    return true
+end
+local function Claimed()
+    local line = Find("CLAIMED ")
+    return line and line:sub(9) or ""
+end
+local function Unit(kind, name)
+    for i = 1, GetNumCompanions(kind) do
+        local creature, title, spell, icon = GetCompanionInfo(kind, i)
+        if title == name then return i, creature, spell, icon end
+    end
+end
+local function Shots(label, count)
+    for i = 1, count or 2 do
+        L("SHOT|" .. label .. " " .. i) Screenshot() Sleep(0.8)
+        MoveViewRightStart(0.5) Sleep(1.1) MoveViewRightStop() Sleep(0.3)
+    end
+end
+
+local function Rifle()
+    Secure('UseItemByName("Holstered Replica Ironforge Air Rifle")')
+    Until(function() return GetItemCount(96205) == 1 end, 5)
+    Verdict(GetItemCount(96205) == 1, "the holster hands out a rifle", GetItemCount(96205))
+    Secure('EquipItemByName("Replica Ironforge Air Rifle")') Sleep(1.5)
+    Verdict(GetInventoryItemID("player", 18) == 96205, "it can be equipped", GetInventoryItemID("player", 18))
+    Verdict(AuraLeft("Fair Game!"), "and makes its holder fair game", AuraLeft("Fair Game!"))
+
+    Secure('UseInventoryItem(18)') Sleep(3.2)
+    Verdict(not AuraLeft("Air Rifle Score"), "a shot into the air scores nothing", "")
+    local bot = LEGACY_QA_BOT
+    if bot then
+        Cmd(".playerbot pve summon " .. bot) Sleep(8)
+        Cmd(".summon " .. bot) Sleep(2) Cmd(".freeze " .. bot) Sleep(1)
+        Secure('TargetUnit("' .. bot .. '")') Sleep(0.5)
+        L("BOT|" .. tostring(UnitName("target")) .. "|" .. tostring(CheckInteractDistance("target", 3)))
+        Secure('UseInventoryItem(18)') Sleep(3.2)
+        Verdict(not AuraLeft("Air Rifle Score"), "someone without a rifle is not hit", "")
+        Secure('TargetUnit("' .. bot .. '")') Cmd(".aura 96143") Sleep(1)
+        Secure('UseInventoryItem(18)')
+        local stunned
+        Until(function()
+            for i = 1, 16 do
+                local name, _, _, _, _, duration = UnitDebuff("target", i)
+                if name == "BB Shot" then stunned = duration end
+            end
+            return stunned
+        end, 5)
+        Shots("shootout", 1)
+        Verdict(stunned == 2.5, "one with a rifle is stunned", tostring(stunned) .. " s")
+        Verdict(AuraLeft("Air Rifle Score"), "and it counts", "")
+        Cmd(".unfreeze " .. bot) Sleep(0.5)
+        Secure('TargetUnit("' .. bot .. '")') Cmd(".playerbot pve dismiss") Sleep(1)
+    else
+        Secure('TargetUnit("player")') Cmd(".aura 96146") Sleep(1)
+    end
+    Secure('EquipItemByName(96203)') Sleep(0.5)
+    PickupInventoryItem(18) PutItemInBackpack() Sleep(1.5)
+    Verdict(not AuraLeft("Fair Game!") and not AuraLeft("Air Rifle Score"), "putting it away ends the game", "")
+    Verdict(AuraLeft("Quitter") == 40, "and the quitter waits", tostring(AuraLeft("Quitter")) .. " s")
+    Secure('EquipItemByName("Replica Ironforge Air Rifle")') Sleep(1.5)
+    got = {}
+    Secure('UseInventoryItem(18)') Sleep(0.6)
+    Verdict(not UnitCastingInfo("player"), "no shot while waiting", tostring(UnitCastingInfo("player")))
+end
+
+local function PassR()
+    L("PASS-NAME|R")
+    Cmd(".modify speed 1") Go(WILEY)
+    if LEGACY_QA_PARTS:find("off") then
+        Talk()
+        Verdict(at.GOSSIP_SHOW and not Offers(GetGossipAvailableQuests()).n, "system off: Wiley keeps the rewards to himself", tostring(at.GOSSIP_SHOW))
+        return
+    end
+    Verdict(defs.TRWD == 4, "four rewards on the track", defs.TRWD)
+    AddPoints(14)
+    Verdict(not Offered().n, "nothing at 14 points", "")
+    Req("CLAIM 1") Verdict(Find("RESULT CLAIM 9 1"), "the window cannot claim before the level", got[1])
+    for i, r in ipairs(REWARD) do
+        if i > 1 then AddPoints(r[1] - 1) Verdict(not Offered()[r[4]], "not yet at " .. (r[1] - 1), "") end
+        AddPoints(r[1])
+        local list = Offered()
+        Verdict(list[r[4]] and list.n == 1, "one new quest at " .. r[1], r[4])
+        Req("CLAIM " .. r[2]) Verdict(Find("RESULT CLAIM 11 " .. r[2]), "the window sends you to Wiley", got[1])
+        Verdict(Take(r[4]) and GetItemCount(r[3]) == 1, "reward received: " .. (GetItemInfo(r[3]) or r[3]), GetItemCount(r[3]))
+        local want = {} for k = 1, i do want[k] = tostring(REWARD[k][2]) end
+        Verdict(Claimed() == table.concat(want, ","), "the state says so at once", Claimed())
+        Verdict(not Offered()[r[4]], "only once", "")
+    end
+    CloseGossip()
+    Go("-1003.5 -3683 23.5 1 1.6")
+    for _, item in ipairs({ 96201, 96202, 96203, 96204, 96205 }) do
+        local name, _, quality, _, level, class, sub, _, slot, icon = GetItemInfo(item)
+        L("ITEM|" .. table.concat({ item, tostring(name), tostring(quality), tostring(level), tostring(slot), tostring(icon) }, "|"))
+    end
+
+    Cmd(".learn 33391") Sleep(1.5)
+    Secure('UseItemByName("Spectral Bear Cub")') Sleep(2.5)
+    Secure('UseItemByName("Reins of the Spectral Bear")') Sleep(4.5)
+    local cub, mount = Unit("CRITTER", "Spectral Bear Cub"), Unit("MOUNT", "Spectral Bear")
+    Verdict(cub, "the cub is learnt", select(3, Unit("CRITTER", "Spectral Bear Cub")))
+    Verdict(mount, "the mount is learnt", select(3, Unit("MOUNT", "Spectral Bear")))
+    Secure('EquipItemByName("Spectral Bear Tabard")') Sleep(1.5)
+    Verdict(GetInventoryItemID("player", 19) == 96203, "the tabard is worn", GetInventoryItemID("player", 19))
+    SetView(3) Sleep(1)
+    for i = 1, 3 do CameraZoomIn(3) Sleep(0.3) end
+    Shots("tabard", 3)
+    CameraZoomOut(8) Sleep(1)
+    if cub then CallCompanion("CRITTER", cub) Sleep(3) Shots("cub", 2) end
+    Rifle()
+    if mount then
+        CallCompanion("MOUNT", mount) Sleep(4.5)
+        Verdict(IsMounted(), "mounted", "")
+        local speed = GetUnitSpeed and GetUnitSpeed("player")
+        L("AURA|" .. tostring(AuraLeft("Spectral Bear")) .. "|" .. tostring(speed))
+        Shots("mount", 5)
+        MoveForwardStart() Sleep(0.8) L("SPEED|" .. tostring(GetUnitSpeed("player"))) Screenshot() Sleep(0.4)
+        Verdict(math.abs((GetUnitSpeed("player") or 0) - 14) < 0.1, "twice as fast as on foot", GetUnitSpeed("player"))
+        MoveForwardStop() Sleep(0.5) Dismount() Sleep(1)
+    end
+    Go(HOME)
+end
+
 -- ------------------------------------------------------------------ start
 
 local function Main()
@@ -529,7 +712,10 @@ local function Main()
     L("PUSHED|" .. #got .. " Legacy and " .. #hard .. " Hardcore records arrived without asking")
     local mode = Hard("STATE")
     Req("SYNC")
-    if not state.earned then
+    if LEGACY_QA_PARTS:find("rewards") then
+        if UnitIsDeadOrGhost("player") then Cmd(".revive") Sleep(3) end
+        PassR()
+    elseif not state.earned then
         L("FAIL|the system did not answer|" .. tostring(got[1]))
     elseif mode and mode:match("^STATE 1 ") then
         PassH()
