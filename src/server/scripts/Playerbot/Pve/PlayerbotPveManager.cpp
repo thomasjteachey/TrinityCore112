@@ -14833,6 +14833,13 @@ namespace
                     }
                 }
 
+                // The dispatch below levies whoever is outside the TARGET's fair
+                // range, in the zone's band or not: that needs the threshold too.
+                if (!keepsLevel && spot.Bounty < LevyStacks() &&
+                    (uint32(bot->GetLevel()) + g_PveConfig.proactiveMaxLevelsAbove < uint32(human->GetLevel()) ||
+                        uint32(bot->GetLevel()) > uint32(human->GetLevel()) + g_PveConfig.proactiveMaxLevelsBelow))
+                    continue;
+
                 uint32 tier = 2;
                 if (pvpBots && isPvpBot)
                     tier = 0;
