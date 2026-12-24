@@ -1410,13 +1410,13 @@ void LoadConfig()
 {
     // Named for the realm that has the system (the realms share one binary
     // and tell themselves apart by their conf). Off unless a realm asks.
-    s_settings.enable = sConfigMgr->GetBoolDefault("Eternity.Collections.Enable", false);
-    s_settings.backfill = sConfigMgr->GetBoolDefault("Eternity.Collections.Backfill", true);
-    s_settings.logWire = sConfigMgr->GetBoolDefault("Eternity.Collections.LogWire", false);
-    s_settings.pushSyncAtLogin = sConfigMgr->GetBoolDefault("Eternity.Collections.PushSyncAtLogin", false);
-    s_settings.botAccountPattern = sConfigMgr->GetStringDefault("Eternity.Collections.BotAccountPattern", "PLAYERBOT%");
-    s_settings.syncChunksPerTick = uint32(std::max(1, sConfigMgr->GetIntDefault("Eternity.Collections.SyncChunksPerTick", 10)));
-    s_settings.syncTickMs = uint32(std::max(1, sConfigMgr->GetIntDefault("Eternity.Collections.SyncTickMs", 100)));
+    s_settings.enable = sConfigMgr->GetBoolDefault("Eternity.Collections.Enable", false, true);
+    s_settings.backfill = sConfigMgr->GetBoolDefault("Eternity.Collections.Backfill", true, true);
+    s_settings.logWire = sConfigMgr->GetBoolDefault("Eternity.Collections.LogWire", false, true);
+    s_settings.pushSyncAtLogin = sConfigMgr->GetBoolDefault("Eternity.Collections.PushSyncAtLogin", false, true);
+    s_settings.botAccountPattern = sConfigMgr->GetStringDefault("Eternity.Collections.BotAccountPattern", "PLAYERBOT%", true);
+    s_settings.syncChunksPerTick = uint32(std::max(1, sConfigMgr->GetIntDefault("Eternity.Collections.SyncChunksPerTick", 10, true)));
+    s_settings.syncTickMs = uint32(std::max(1, sConfigMgr->GetIntDefault("Eternity.Collections.SyncTickMs", 100, true)));
 }
 
 void LoadData()
