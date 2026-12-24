@@ -15124,7 +15124,7 @@ namespace
         for (auto const& [botRawGuid, request] : drained)
         {
             Player* bot = ObjectAccessor::FindConnectedPlayer(ObjectGuid(botRawGuid));
-            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() ||
+            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight() ||
                 bot->InBattleground() || bot->IsBeingTeleportedFar() || bot->IsBeingTeleportedNear())
                 continue;
 
@@ -21586,7 +21586,7 @@ namespace playerbot
                 // idle prod was off.
                 if (bot->IsAlive() && !bot->IsInCombat() &&
                     !bot->InBattleground() && !bot->InArena() &&
-                    !bot->InBattlegroundQueue() &&
+                    !bot->InBattlegroundQueue() && !bot->IsInFlight() &&
                     !bot->IsBeingTeleportedFar() && !bot->IsBeingTeleportedNear())
                     proddableBots.push_back(bot);
             }
