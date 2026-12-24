@@ -7,9 +7,10 @@
 -- The art comes from a loose folder (build_button_visuals_art.py --qa). "CHECK ok/FAIL" lines in
 -- MadosSelfTestLog are the verdict; look at the pictures too.
 local ART = "Interface\\AddOns\\MadosButtonVisualsArt\\"
--- the action slots of Battle Stance buttons 7-12
-local BUTTONS = { [79] = "Smite", [80] = "Flash Heal", [81] = "Shadow Bolt", [82] = "Wrath", [83] = "Lightning Bolt", [84] = "Holy Nova" }
-local LIGHTS = { [81314] = 79, [81315] = 80, [17941] = 81, [69369] = 82, [89745] = 83, [90383] = 84 }
+-- the action slots of Battle Stance buttons 7, 8 and 10-12. Shadow Bolt has none: the server takes
+-- it off anyone who is not a warlock, so for that one the client is asked whether it is lit.
+local BUTTONS = { [79] = "Smite", [80] = "Flash Heal", [82] = "Wrath", [83] = "Lightning Bolt", [84] = "Holy Nova" }
+local LIGHTS = { [81314] = 79, [81315] = 80, [69369] = 82, [89745] = 83, [90383] = 84 }
 local PARTS = { [9] = 2, [11] = 2 }
 
 local function Log(text)
@@ -50,7 +51,7 @@ local function Pictures(spellID)
 end
 
 function BVAll()
-    for _, action in ipairs({ 79, 80, 81, 82, 83, 84 }) do
+    for _, action in ipairs({ 79, 80, 82, 83, 84 }) do
         local kind, id = GetActionInfo(action)
         Log(("action %d: %s %s, button %s"):format(action, tostring(kind), tostring(id), tostring(Button(action) and Button(action):GetName())))
     end
@@ -76,6 +77,9 @@ function BVCheckOne(spellID, parts)
         local button = Button(action)
         local glows = button ~= nil and ActionButtonSpellAlertManager:HasAlert(button) and button.SpellActivationAlert:IsVisible() == 1
         BVCheck(("B %d: glow on %s"):format(spellID, name), glows, LIGHTS[spellID] == action)
+    end
+    for _, bolt in ipairs({ 686, 25307, 90429 }) do   -- ranks 1 and 10, and a set bonus's own copy
+        BVCheck(("B %d: Shadow Bolt %d is lit"):format(spellID, bolt), C_SpellActivationOverlay.IsSpellOverlayed(bolt), spellID == 17941)
     end
 end
 

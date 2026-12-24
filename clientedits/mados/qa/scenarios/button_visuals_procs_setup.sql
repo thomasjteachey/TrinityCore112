@@ -1,17 +1,17 @@
 -- Before button_visuals_procs.lua: Madosprobe (CenturionDev guid 200098, offline) has every proc
 -- aura Centurion ships a spell alert for (build_spell_alert_data.py, CENTURION) for ten minutes, and
--- knows one spell of each class they light up: Smite, Flash Heal, Shadow Bolt, Wrath, Lightning
--- Bolt and Holy Nova, on Battle Stance buttons 7-12. Undo with button_visuals_procs_teardown.sql.
+-- knows one spell of each class they light up: Smite, Flash Heal, Wrath, Lightning
+-- Bolt and Holy Nova, on Battle Stance buttons 7-8 and 10-12. Undo with button_visuals_procs_teardown.sql.
 -- Pipe to ~/wq.sh world on the game box.
 USE centuriondevcharacters;
 UPDATE characters SET logout_time = UNIX_TIMESTAMP(), health = 9000 WHERE guid = 200098 AND online = 0;
 INSERT IGNORE INTO character_spell (guid, spell, active, disabled)
-SELECT c.guid, s.spell, 1, 0 FROM characters c JOIN (SELECT 585 AS spell UNION SELECT 2061 UNION SELECT 695 UNION SELECT 5176 UNION SELECT 403 UNION SELECT 15237) s
+SELECT c.guid, s.spell, 1, 0 FROM characters c JOIN (SELECT 585 AS spell UNION SELECT 2061 UNION SELECT 5176 UNION SELECT 403 UNION SELECT 15237) s
 WHERE c.guid = 200098 AND c.online = 0;
 REPLACE INTO character_action (guid, spec, button, action, type)
 SELECT c.guid, s.spec, b.button, b.action, 0 FROM characters c
 JOIN (SELECT 0 AS spec UNION SELECT 1 UNION SELECT 2) s
-JOIN (SELECT 78 AS button, 585 AS action UNION SELECT 79, 2061 UNION SELECT 80, 695 UNION SELECT 81, 5176 UNION SELECT 82, 403 UNION SELECT 83, 15237) b
+JOIN (SELECT 78 AS button, 585 AS action UNION SELECT 79, 2061 UNION SELECT 81, 5176 UNION SELECT 82, 403 UNION SELECT 83, 15237) b
 WHERE c.guid = 200098 AND c.online = 0;
 DELETE a FROM character_aura a JOIN characters c ON c.guid = a.guid
 WHERE c.guid = 200098 AND c.online = 0 AND a.spell IN (12536, 22008, 16870, 69369, 16246, 89745, 81314, 81315, 90383, 17941, 21887, 90401, 46916, 853, 23694);
