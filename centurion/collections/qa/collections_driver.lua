@@ -13,9 +13,10 @@
 
 local MOUNT_ITEM, MOUNT_SPELL = 2414, 472           -- Pinto Bridle, riding 75
 local PET_ITEM, PET_SPELL = 8485, 10673             -- Cat Carrier (Bombay): casts on use, the old kind
-local TOY_ITEM = 13379                              -- Piccolo of the Flaming Fire, 60 s cooldown
-local LOOK_SOURCE, LOOK_TARGET = 16866, 16963       -- Helm of Might (look), Helm of Wrath (worn); both bind on pickup
-local TOKEN = 20558
+local TOY_ITEM, TOY_SPELL = 21540, 26265            -- Elune's Lantern: used from the bag, one day cooldown
+local WORN_TOY = 13379                              -- Piccolo of the Flaming Fire: a trinket here, so it is used worn
+local LOOK_SOURCE, LOOK_TARGET = 16866, 16963       -- Helm of Might (look), Helm of Wrath (worn)
+local token                                         -- the realm's transmog token, read from COLX
 local NPC_ENTRY, NPC_NAME = 110228, "Vashti"
 local RIDING_SPELL = 33388
 local SET_ID = 209                                  -- Battlegear of Might
@@ -45,6 +46,9 @@ watch:SetScript("OnEvent", function(self, event, a1, a2)
     end
 end)
 
+-- The client's own name carries the surname ("First Last"); GM commands want the first name.
+local function Me() return (UnitName("player"):match("^%S+")) end
+
 local function Clear() got = {} end
 local function Find(text)
     for _, message in ipairs(got) do
@@ -59,13 +63,65 @@ local function Count(prefix)
     return n
 end
 local function Verdict(ok, label, detail) L((ok and "PASS|" or "FAIL|") .. label .. "|" .. tostring(detail or "")) end
-local function Expect(label, text) Verdict(Find(text) ~= nil, label, text) end
+-- Waits for something instead of sleeping a fixed time; false when it did not come.
+local function Until(test, limit)
+    local stop = GetTime() + (limit or 4)
+    while not test() do
+        if GetTime() > stop then return false end
+        Sleep(0.1)
+    end
+    return true
+end
+local function Expect(label, text, limit)
+    Verdict(Until(function() return Find(text) ~= nil end, limit), label, text)
+end
 local function ExpectNot(label, text) Verdict(Find(text) == nil, label, "no " .. text) end
 
-local function Req(request, wait)
+-- Sends a request and waits for the line that ends its answer.
+local ENDS = { SYNC = "COLE:", SETS = "COLZ:", STATE = "COLX:" }
+local function Req(request, limit)
+    local before = #got
+    local verb = request:match("^%u+")
     L("TX|" .. request)
     SendAddonMessage("CCGAMEREQ", "COLL:" .. request, "WHISPER", UnitName("player"))
-    Sleep(wait or 1.5)
+    local last = ENDS[verb] or "COLR:"
+    local wanted = request == "VALID:all" and 14 or 1
+    Until(function()
+        local lists = 0
+        for i = before + 1, #got do
+            if got[i]:sub(1, #last) == last or got[i]:sub(1, 5) == "COLR:" then return true end
+            if verb == "VALID" and got[i]:sub(1, 5) == "COLW:" then lists = lists + 1 end
+        end
+        return lists >= wanted
+    end, limit or 4)
+    Sleep(0.3)      -- what the server sends right after the answer
+end
+
+local function ReadToken()
+    local state = Find("COLX:")
+    token = state and tonumber(state:match("^COLX:%d+,(%d+),"))
+    L("TOKEN|" .. tostring(token))
+end
+
+local function CompanionOut(kind, spell)
+    for i = 1, GetNumCompanions(kind) do
+        local _, _, spellID, _, active = GetCompanionInfo(kind, i)
+        if spellID == spell then return active and true or false end
+    end
+    return false
+end
+
+-- As the pet window does it.
+local function CallOut(kind, spell)
+    for i = 1, GetNumCompanions(kind) do
+        local _, _, spellID = GetCompanionInfo(kind, i)
+        if spellID == spell then
+            L("CALL|" .. kind .. "|" .. i .. "|usable " .. tostring(IsUsableSpell(spell)))
+            Secure(string.format('CallCompanion("%s", %d)', kind, i))
+            return
+        end
+    end
+    L("CALL|" .. kind .. "|" .. spell .. " is not in the list")
 end
 
 -- An id list as the protocol file describes it.
@@ -103,7 +159,7 @@ end
 local function Sync()
     Sleep(2.2)      -- the server answers one SYNC in two seconds
     Clear()
-    Req("SYNC", 3)
+    Req("SYNC", 10)
     Expect("sync begins", "COLH:1,")
     Expect("sync ends", "COLE:1")
     Expect("sync carries the transmog state", "COLX:")
@@ -133,44 +189,74 @@ end
 local function PassA1()
     L("PASS-NAME|A1")
 
-    -- mount: an item that teaches it
+    -- an earlier run may have left these behind
     Secure('TargetUnit("player")')
+    Cmd(".collection remove " .. Me() .. " mount " .. MOUNT_SPELL)
+    Cmd(".collection remove " .. Me() .. " companion " .. PET_SPELL)
+    Cmd(".collection remove " .. Me() .. " toy " .. WORN_TOY)
+    Cmd(".unlearn " .. MOUNT_SPELL)
+    Cmd(".unlearn " .. PET_SPELL)
+    Cmd(".collection remove " .. Me() .. " look " .. LOOK_SOURCE)
+    Cmd(".collection remove " .. Me() .. " look " .. LOOK_TARGET)
+    Cmd(".additem " .. LOOK_TARGET .. " -1")
+    Cmd(".cooldown " .. TOY_SPELL)
+    Sleep(2)
+
+    -- a toy that is a trinket on this realm: the client uses it only when worn, 30 s after it was
+    -- put on; it goes on now and is used further down
+    if GetItemCount(WORN_TOY) == 0 then Cmd(".additem " .. WORN_TOY) end
+    Until(function() return GetItemCount(WORN_TOY) > 0 end)
+    Secure(string.format('EquipItemByName(GetItemInfo(%d) or "item:%d", 13)', WORN_TOY, WORN_TOY))
+    local wornAt = GetTime()
+
+    -- mount: an item that teaches it
     Cmd(".setskill 762 75 75")
     Cmd(".additem " .. MOUNT_ITEM)
-    Sleep(2.5)
+    Until(function() return GetItemCount(MOUNT_ITEM) > 0 end)
+    Sleep(0.3)
     Clear()
     Use(MOUNT_ITEM)
-    Sleep(5)
-    Expect("mount collected when learned", "COL+:0:" .. MOUNT_SPELL)
+    Expect("mount collected when learned", "COL+:0:" .. MOUNT_SPELL, 6)
+    Sleep(0.5)
     Verdict(Known(MOUNT_SPELL), "mount is in the spellbook", MOUNT_SPELL)
+    CallOut("MOUNT", MOUNT_SPELL)
+    Until(IsMounted, 6)
+    Verdict(IsMounted(), "the mount can be ridden", MOUNT_SPELL)
+    Secure("Dismount()")
+    Sleep(1)
 
     -- companion: an item of the old kind, which casts instead of teaching
     Cmd(".additem " .. PET_ITEM)
-    Sleep(2.5)
+    Until(function() return GetItemCount(PET_ITEM) > 0 end)
+    Sleep(0.3)
     Clear()
     Use(PET_ITEM)
-    Sleep(3)
     Expect("old-style companion item collected on first use", "COL+:1:" .. PET_SPELL)
+    Sleep(0.7)
     Verdict(GetItemCount(PET_ITEM) == 0, "companion item was consumed", GetItemCount(PET_ITEM))
     Verdict(Known(PET_SPELL), "companion is in the spellbook", PET_SPELL)
-    Secure("CastSpellByID(" .. PET_SPELL .. ")")
-    Sleep(2.5)
+    CallOut("CRITTER", PET_SPELL)
+    Until(function() return CompanionOut("CRITTER", PET_SPELL) end)
+    Verdict(CompanionOut("CRITTER", PET_SPELL), "the companion comes out", PET_SPELL)
 
     -- toy: first use puts it in the box
     Cmd(".additem " .. TOY_ITEM)
-    Sleep(2.5)
+    Until(function() return GetItemCount(TOY_ITEM) > 0 end)
+    Sleep(0.3)
     Clear()
     Use(TOY_ITEM)
-    Sleep(3)
     Expect("toy collected on first use", "COL+:2:" .. TOY_ITEM)
+    Sleep(0.7)
     Verdict(GetItemCount(TOY_ITEM) == 0, "toy item was consumed", GetItemCount(TOY_ITEM))
 
     Clear()
-    Req("TOY:" .. TOY_ITEM, 3)
+    Req("TOY:" .. TOY_ITEM)
     Expect("toy cast from the box", "COLR:TOY:ok:" .. TOY_ITEM)
-    Expect("toy went on cooldown", "COLC:" .. TOY_ITEM .. ",")
+    Req("TOY:" .. TOY_ITEM)     -- 5 s cast: still going, and must not be cut short
+    Expect("toy refused during a cast", "COLR:TOY:failed:" .. TOY_ITEM .. ":")
+    Expect("toy went on cooldown", "COLC:" .. TOY_ITEM .. ",", 7)
     Clear()
-    Req("TOY:" .. TOY_ITEM, 2)
+    Req("TOY:" .. TOY_ITEM)
     Expect("toy refused while cooling down", "COLR:TOY:cooldown:" .. TOY_ITEM)
     Expect("cooldown told again", "COLC:" .. TOY_ITEM .. ",")
     Clear()
@@ -179,20 +265,22 @@ local function PassA1()
     Req("TOY:x")
     Expect("malformed toy request", "COLR:TOY:bad")
 
-    -- looks: two bind-on-pickup helms; the source is destroyed, the other is worn
-    Cmd(".additem " .. TOKEN .. " 5")
+    -- looks: two helms, both put on (gear never binds here, so wearing it is what counts);
+    -- the source is destroyed, the other stays on
+    Cmd(".additem " .. token .. " 5")
     Clear()
-    Cmd(".collection give " .. UnitName("player") .. " " .. LOOK_SOURCE)
-    Cmd(".collection give " .. UnitName("player") .. " " .. LOOK_TARGET)
+    Cmd(".collection give " .. Me() .. " " .. LOOK_SOURCE)
+    Cmd(".collection give " .. Me() .. " " .. LOOK_TARGET)
     Sleep(3)
-    Expect("look collected when the item bound", "COL+:3:" .. LOOK_SOURCE)
+    ExpectNot("a look is not collected from the bag", "COL+:3:")
+    Secure(string.format('EquipItemByName(GetItemInfo(%d) or "item:%d")', LOOK_SOURCE, LOOK_SOURCE))
+    Expect("look collected when the item was worn", "COL+:3:" .. LOOK_SOURCE)
+    Secure(string.format('EquipItemByName(GetItemInfo(%d) or "item:%d")', LOOK_TARGET, LOOK_TARGET))
     Expect("second look collected", "COL+:3:" .. LOOK_TARGET)
     Secure('TargetUnit("player")')
     Cmd(".additem " .. LOOK_SOURCE .. " -1")
     Sleep(2)
     Verdict(GetItemCount(LOOK_SOURCE) == 0, "source item is gone", GetItemCount(LOOK_SOURCE))
-    Secure(string.format('EquipItemByName(GetItemInfo(%d) or "item:%d")', LOOK_TARGET, LOOK_TARGET))
-    Sleep(2.5)
     Verdict(GetInventoryItemID("player", 1) == LOOK_TARGET, "target helm is worn", GetInventoryItemID("player", 1))
 
     -- before the NPC: wardrobe requests are refused
@@ -213,7 +301,7 @@ local function PassA1()
     Verdict(GossipFrame:IsShown(), "gossip menu shown to a client without the frame", "")
 
     Clear()
-    Req("VALID:0", 2.5)
+    Req("VALID:0")
     local valid = {}
     for _, message in ipairs(got) do
         if message:sub(1, 7) == "COLV:0|" then DecodeIds(message:sub(8), valid) end
@@ -221,17 +309,17 @@ local function PassA1()
     Verdict(valid[LOOK_SOURCE], "collected look offered without its item", LOOK_SOURCE)
     Expect("valid list closed", "COLW:0|")
     Clear()
-    Req("VALID:all", 3)
+    Req("VALID:all")
     Verdict(Count("COLW:") == 14, "valid lists for every transmog slot", Count("COLW:"))
     Req("VALID:1")
     Expect("valid looks of a slot with no look", "COLR:VALID:bad")
 
-    local tokens = GetItemCount(TOKEN)
+    local tokens = GetItemCount(token)
     Clear()
-    Req("TMOG:0=" .. LOOK_SOURCE, 2.5)
+    Req("TMOG:0=" .. LOOK_SOURCE)
     Expect("look applied without the item", "COLR:TMOG:ok:1:1")
     Expect("state shows the look", "0=" .. LOOK_SOURCE)
-    Verdict(GetItemCount(TOKEN) == tokens - 1, "one token taken", tokens .. " -> " .. GetItemCount(TOKEN))
+    Verdict(GetItemCount(token) == tokens - 1, "one token taken", tokens .. " -> " .. GetItemCount(token))
 
     Clear()
     Req("TMOG:0=" .. LOOK_SOURCE)
@@ -283,7 +371,7 @@ local function PassA1()
 
     -- sets
     Clear()
-    Req("SETS", 5)
+    Req("SETS", 15)
     local sets = Count("COLS:")
     Expect("sets closed with their count", "COLZ:" .. sets)
     Verdict(sets > 100, "sets sent", sets)
@@ -307,6 +395,18 @@ local function PassA1()
 
     Req("NOSUCH")
     Expect("unknown request", "COLR:COLL:unknown")
+
+    -- the trinket toy
+    Verdict(GetInventoryItemID("player", 13) == WORN_TOY, "trinket toy is worn", GetInventoryItemID("player", 13))
+    while GetTime() < wornAt + 31 do Sleep(0.5) end
+    Clear()
+    Secure("UseInventoryItem(13)")
+    Expect("worn toy collected on first use", "COL+:2:" .. WORN_TOY)
+    Verdict(Until(function() return not GetInventoryItemID("player", 13) end), "worn toy was consumed", GetItemCount(WORN_TOY))
+    Clear()
+    Req("TOY:" .. WORN_TOY)
+    Expect("trinket toy cast from the box without the item", "COLR:TOY:ok:" .. WORN_TOY)
+    Expect("its cooldown started", "COLC:" .. WORN_TOY .. ",")
 
     -- what the account holds now
     local mounts, pets, toys, looks = Sync()
@@ -341,7 +441,7 @@ local function PassB(mounts, pets, toys)
     end
 
     Clear()
-    Req("TOY:" .. TOY_ITEM, 3)
+    Req("TOY:" .. TOY_ITEM)
     Expect("the toy works for the second character, on its own cooldown", "COLR:TOY:ok:" .. TOY_ITEM)
     Expect("its cooldown starts", "COLC:" .. TOY_ITEM .. ",")
 end
@@ -361,8 +461,9 @@ local function PassA2(mounts, pets, toys, looks)
     -- tidy: the helm gets its own look back
     OpenTransmogrifier()
     Clear()
-    Req("TMOG:0=0", 2.5)
+    Req("TMOG:0=0")
     Expect("the helm's own look restored for free", "COLR:TMOG:ok:1:0")
+    Req("DISPLAY:0")
     Req("CLOSE")
     RemoveTransmogrifier()
 end
@@ -374,13 +475,14 @@ local function Main()
     Clear()
     Req("UI:0")
     Clear()
-    Req("SYNC", 3.5)
+    Req("SYNC", 10)
     if Find("COLR:COLL:off") then
         L("FAIL|collections are off on this realm|")
         return
     end
     Expect("sync begins", "COLH:1,")
     Expect("sync ends", "COLE:1")
+    ReadToken()
     local mounts, pets, toys, looks = ListOf("COLM"), ListOf("COLP"), ListOf("COLT"), ListOf("COLA")
 
     if not toys[TOY_ITEM] then
