@@ -1788,6 +1788,13 @@ class spell_hun_rough_play : public AuraScript
 {
     PrepareAuraScript(spell_hun_rough_play);
 
+    // 19591 - Tamed Pet Passive: the hunter's modifier is read when its amounts are worked out
+    static void RefreshPetCrit(Pet* pet)
+    {
+        if (Aura* passive = pet->GetAura(19591))
+            passive->RecalculateAmountOfEffects();
+    }
+
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo(
@@ -1811,6 +1818,7 @@ class spell_hun_rough_play : public AuraScript
                     spellId = SPELL_HUNTER_ROUGH_PLAY_BUFF_R1;
                 }
                 GetCaster()->AddAura(spellId, GetCaster());
+                RefreshPetCrit(pet);
             }
         }
     }
@@ -1829,6 +1837,7 @@ class spell_hun_rough_play : public AuraScript
                     spellId = SPELL_HUNTER_ROUGH_PLAY_BUFF_R1;
                 }
                 GetCaster()->RemoveAurasDueToSpell(spellId);
+                RefreshPetCrit(pet);
             }
         }
     }
