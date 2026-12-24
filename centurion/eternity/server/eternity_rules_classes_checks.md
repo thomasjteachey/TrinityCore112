@@ -1,0 +1,56 @@
+# Eternity: Forever's classes in server code, what to check after the build
+
+Code: `src/server/game/Eternity/EternityClassRules.{h,cpp}`, `src/server/scripts/Spells/spell_eternity_*.cpp`.
+Conf: `eternity_rules_classes.conf` (this folder), appended to tc-eternity's `worldserver.conf` only.
+Data: `python build_sql.py --code` (tools) so `eternity_world.sql` also binds the scripts; without `--code` the
+bindings are only in `eternity_world_code.sql`.
+
+Nothing here has run on a server yet. Every file was compiled with the real build's flags; no line was played.
+
+## Centurion must not change
+
+Centurion's conf has none of the keys, so each of these must behave as before the build:
+
+| Check on Centurion | Expect |
+|---|---|
+| Server log at start | no line that starts `>> Eternity:` and no `eternity_spell_` error |
+| A wrapped spell (cast a class spell that Centurion wraps) | still wrapped |
+| Pick-one capstone tier | still one of the two |
+| Starfire | still snares as before |
+| Healing Touch under attack | no pushback |
+| Freezing Trap out of combat | still does not start combat |
+
+## Eternity, with the conf block
+
+| Check | Expect |
+|---|---|
+| Server log at start | `>> Eternity:` lines for spell overrides, exclusive kinds, helper spells; no `eternity_spell_` error |
+| Druid: learn Shifting Power and the capstone beside it | both can be learned (the pick-one rule is off) |
+| Warrior with Improved Slam: press Slam | the Improved Slam spell is cast (cast time and damage of the replacement) |
+| Paladin with Exorcist: Exorcism on a non-undead | castable, as the replacement spell allows |
+| Warlock: Metamorphosis up, press the replaced buttons | the demon-form spells are cast |
+| Paladin: Seal of Righteousness then Seal of Command | the first seal drops |
+| Warlock: Bane of Agony + Curse of Recklessness on one target | both stay; a second Bane replaces the first |
+| Paladin: Blessing of Might on a friend, then Blessing of Protection on them | Might drops (one Blessing per Paladin) |
+| Hunter: Aspect of the Falcon then Aspect of the Hawk | Falcon drops |
+| Priest: Divine Spirit then Prayer of Spirit | they replace each other |
+| Warrior with Lingering Rage 5/5: leave combat with rage | rage holds for the talent's time, then decays |
+| Rogue / cat druid with Poised: full energy out of combat | the Poised buff appears; the next ability costs less; it drops in combat |
+| Warlock with Improved Health Funnel: channel Health Funnel | health lost per second is 15% / 30% lower |
+| Moonkin Form: Omen of Clarity | can trigger again after half its usual cooldown |
+| Hunter with Humanoid Slaying: crit a humanoid | crit damage up by the talent's percent |
+| Cat druid: Feral Charge (Cat) | leaps behind the target |
+| Big heal under attack | pushback (key `Centurion.HealPushbackImmunity = 0`) |
+| Freezing Trap | starts combat (key `Centurion.NoCombatTraps = 0`) |
+
+A cast that is swapped for another spell is still shown by the client under the button that was pressed. If the client
+shows the pressed spell as "not ready" after a swapped cast, that is the first thing to report.
+
+The blessing and bane groups, Humanoid / Monster Slaying and Feral Charge (Cat) are data only: they are installed on
+Eternity already and work on the current binary.
+
+## Per-class spell scripts
+
+Each `spell_ety_*` script is bound in `eternity_spell_scripts_<class>.tsv`; what each one does is in the comment above
+its class in `spell_eternity_<class>.cpp`. Check each by its tooltip: the script exists because the tooltip promises
+something the spell's data alone cannot do.

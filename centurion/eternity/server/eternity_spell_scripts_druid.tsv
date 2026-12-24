@@ -1,0 +1,91 @@
+spell_id	ScriptName	note
+768	spell_ety_dru_form_talents	Cat Form (Heart of the Wild form bonus)
+5487	spell_ety_dru_form_talents	Bear Form (Heart of the Wild form bonus)
+9634	spell_ety_dru_form_talents	Dire Bear Form (Heart of the Wild form bonus)
+17003	spell_ety_dru_heart_of_the_wild	Heart of the Wild rank 1
+17004	spell_ety_dru_heart_of_the_wild	Heart of the Wild rank 2
+17005	spell_ety_dru_heart_of_the_wild	Heart of the Wild rank 3
+17006	spell_ety_dru_heart_of_the_wild	Heart of the Wild rank 4
+24894	spell_ety_dru_heart_of_the_wild	Heart of the Wild rank 5
+16850	spell_ety_dru_improved_starfire	Improved Starfire rank 1
+16923	spell_ety_dru_improved_starfire	Improved Starfire rank 2
+16958	spell_ety_dru_blood_frenzy	Blood Frenzy rank 1
+16961	spell_ety_dru_blood_frenzy	Blood Frenzy rank 2
+417051	spell_ety_dru_natural_reaction	Natural Reaction rank 1
+1400039	spell_ety_dru_natural_reaction	Natural Reaction rank 2
+1400040	spell_ety_dru_natural_reaction	Natural Reaction rank 3
+1400041	spell_ety_dru_natural_reaction	Natural Reaction rank 4
+1400042	spell_ety_dru_natural_reaction	Natural Reaction rank 5
+408248	spell_ety_dru_eclipse	Eclipse rank 1
+1400026	spell_ety_dru_eclipse	Eclipse rank 2
+1400027	spell_ety_dru_eclipse	Eclipse rank 3
+408255	spell_ety_dru_eclipse_buff	Eclipse (the buff)
+2912	spell_ety_dru_starfire_eclipse	Starfire (uses up an Eclipse stack) rank 1
+8949	spell_ety_dru_starfire_eclipse	Starfire (uses up an Eclipse stack) rank 2
+8950	spell_ety_dru_starfire_eclipse	Starfire (uses up an Eclipse stack) rank 3
+8951	spell_ety_dru_starfire_eclipse	Starfire (uses up an Eclipse stack) rank 4
+9875	spell_ety_dru_starfire_eclipse	Starfire (uses up an Eclipse stack) rank 5
+9876	spell_ety_dru_starfire_eclipse	Starfire (uses up an Eclipse stack) rank 6
+25298	spell_ety_dru_starfire_eclipse	Starfire (uses up an Eclipse stack) rank 7
+29166	spell_ety_dru_innervate	Innervate (Dreamstate)
+5217	spell_ety_dru_king_of_the_jungle	Tiger's Fury (King of the Jungle)
+1328618	spell_ety_dru_ferocious_bite	Ferocious Bite rank 1
+22568	spell_ety_dru_ferocious_bite	Ferocious Bite rank 2
+22827	spell_ety_dru_ferocious_bite	Ferocious Bite rank 3
+22828	spell_ety_dru_ferocious_bite	Ferocious Bite rank 4
+22829	spell_ety_dru_ferocious_bite	Ferocious Bite rank 5
+31018	spell_ety_dru_ferocious_bite	Ferocious Bite rank 6
+1328617	spell_ety_dru_lacerate	Lacerate rank 1
+1328616	spell_ety_dru_lacerate	Lacerate rank 2
+414644	spell_ety_dru_lacerate	Lacerate rank 3
+1235826	spell_ety_dru_lacerate	Lacerate rank 4
+1235827	spell_ety_dru_lacerate	Lacerate rank 5
+339	spell_ety_dru_entangling_roots	Entangling Roots (target limit, Overgrowth) rank 1
+1062	spell_ety_dru_entangling_roots	Entangling Roots (target limit, Overgrowth) rank 2
+5195	spell_ety_dru_entangling_roots	Entangling Roots (target limit, Overgrowth) rank 3
+5196	spell_ety_dru_entangling_roots	Entangling Roots (target limit, Overgrowth) rank 4
+9852	spell_ety_dru_entangling_roots	Entangling Roots (target limit, Overgrowth) rank 5
+9853	spell_ety_dru_entangling_roots	Entangling Roots (target limit, Overgrowth) rank 6
+22842	spell_ety_dru_frenzied_regeneration	Frenzied Regeneration
+774	spell_ety_dru_bloom	Rejuvenation (Bloom) rank 1
+1058	spell_ety_dru_bloom	Rejuvenation (Bloom) rank 2
+1430	spell_ety_dru_bloom	Rejuvenation (Bloom) rank 3
+2090	spell_ety_dru_bloom	Rejuvenation (Bloom) rank 4
+2091	spell_ety_dru_bloom	Rejuvenation (Bloom) rank 5
+3627	spell_ety_dru_bloom	Rejuvenation (Bloom) rank 6
+8910	spell_ety_dru_bloom	Rejuvenation (Bloom) rank 7
+9839	spell_ety_dru_bloom	Rejuvenation (Bloom) rank 8
+9840	spell_ety_dru_bloom	Rejuvenation (Bloom) rank 9
+9841	spell_ety_dru_bloom	Rejuvenation (Bloom) rank 10
+25299	spell_ety_dru_bloom	Rejuvenation (Bloom) rank 11
+417057	spell_ety_dru_bloom	Rejuvenation, Enhanced Restoration version (Bloom)
+417058	spell_ety_dru_bloom	Rejuvenation, Enhanced Restoration version (Bloom)
+417059	spell_ety_dru_bloom	Rejuvenation, Enhanced Restoration version (Bloom)
+417060	spell_ety_dru_bloom	Rejuvenation, Enhanced Restoration version (Bloom)
+417061	spell_ety_dru_bloom	Rejuvenation, Enhanced Restoration version (Bloom)
+417062	spell_ety_dru_bloom	Rejuvenation, Enhanced Restoration version (Bloom)
+417063	spell_ety_dru_bloom	Rejuvenation, Enhanced Restoration version (Bloom)
+417064	spell_ety_dru_bloom	Rejuvenation, Enhanced Restoration version (Bloom)
+417065	spell_ety_dru_bloom	Rejuvenation, Enhanced Restoration version (Bloom)
+417066	spell_ety_dru_bloom	Rejuvenation, Enhanced Restoration version (Bloom)
+417068	spell_ety_dru_bloom	Rejuvenation, Enhanced Restoration version (Bloom)
+8936	spell_ety_dru_bloom	Regrowth (Bloom) rank 1
+8938	spell_ety_dru_bloom	Regrowth (Bloom) rank 2
+8939	spell_ety_dru_bloom	Regrowth (Bloom) rank 3
+8940	spell_ety_dru_bloom	Regrowth (Bloom) rank 4
+8941	spell_ety_dru_bloom	Regrowth (Bloom) rank 5
+9750	spell_ety_dru_bloom	Regrowth (Bloom) rank 6
+9856	spell_ety_dru_bloom	Regrowth (Bloom) rank 7
+9857	spell_ety_dru_bloom	Regrowth (Bloom) rank 8
+9858	spell_ety_dru_bloom	Regrowth (Bloom) rank 9
+436937	spell_ety_dru_bloom	Regrowth, Enhanced Restoration version (Bloom)
+436938	spell_ety_dru_bloom	Regrowth, Enhanced Restoration version (Bloom)
+436939	spell_ety_dru_bloom	Regrowth, Enhanced Restoration version (Bloom)
+436940	spell_ety_dru_bloom	Regrowth, Enhanced Restoration version (Bloom)
+436942	spell_ety_dru_bloom	Regrowth, Enhanced Restoration version (Bloom)
+436943	spell_ety_dru_bloom	Regrowth, Enhanced Restoration version (Bloom)
+436944	spell_ety_dru_bloom	Regrowth, Enhanced Restoration version (Bloom)
+436945	spell_ety_dru_bloom	Regrowth, Enhanced Restoration version (Bloom)
+436946	spell_ety_dru_bloom	Regrowth, Enhanced Restoration version (Bloom)
+18562	spell_ety_dru_swiftmend	Swiftmend (heals for every tick of the druid's own Rejuvenation or Regrowth and removes nothing, in place of the core's 4 / 6 ticks and removal)
+17007	spell_ety_dru_leader_of_the_pack	Leader of the Pack (the talent learned or lost while in a form)

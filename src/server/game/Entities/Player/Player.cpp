@@ -2882,7 +2882,7 @@ void Player::Regenerate(Powers power)
     }   break;
     case POWER_RAGE:                                    // Regenerate rage
     {
-        if (!IsInCombat() && !HasAuraType(SPELL_AURA_INTERRUPT_REGEN))
+        if (!IsInCombat() && !HasAuraType(SPELL_AURA_INTERRUPT_REGEN) && !EternityRules::HoldsRage(this))
         {
             float RageDecreaseRate = sWorld->getRate(RATE_POWER_RAGE_LOSS);
             addvalue += -20 * RageDecreaseRate;               // 2 rage by tick (= 2 seconds => 1 rage/sec)
@@ -28569,6 +28569,7 @@ void Player::AtExitCombat()
     m_combatDiagnosticSent = false;
     UpdatePotionCooldown();
     RiftProgression::OnLeaveCombat(this);
+    EternityRules::OnExitCombat(this);
 
     if (GetClass() == CLASS_DEATH_KNIGHT)
         for (uint8 i = 0; i < MAX_RUNES; ++i)
@@ -30138,6 +30139,11 @@ void Player::LearnTalent(uint32 talentId, uint32 talentRank)
 TalentEntry const* Player::GetHeldExclusiveCapstone(TalentEntry const* talentInfo, uint8 spec) const
 {
     if (!talentInfo || talentInfo->TierID != TALENT_CAPSTONE_TIER)
+        return nullptr;
+
+    // Forever's trees have no pick-one capstones: two talents in the last tier
+    // (Feral: Primal Bite and Shifting Power) are simply two talents.
+    if (EternityRules::ForeverClasses())
         return nullptr;
 
     TalentTabEntry const* talentTabInfo = sTalentTabStore.LookupEntry(talentInfo->TabID);

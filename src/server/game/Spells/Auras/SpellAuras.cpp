@@ -16,6 +16,7 @@
  */
 
 #include "Common.h"
+#include "EternityClassRules.h"
 #include "AutoBalance/AutoBalanceCreature.h"
 #include "CellImpl.h"
 #include "Chat.h"
@@ -2458,7 +2459,9 @@ void Aura::PrepareProcToTrigger(AuraApplication* aurApp, ProcEventInfo& eventInf
     ASSERT(procEntry);
 
     // cooldowns should be added to the whole aura (see 51698 area aura)
-    AddProcCooldown(now + procEntry->Cooldown);
+    Milliseconds procCooldown = procEntry->Cooldown;
+    EternityRules::ApplyProcCooldownMods(aurApp->GetTarget(), GetId(), procCooldown);   // Eternity only (EternityClassRules.h)
+    AddProcCooldown(now + procCooldown);
 }
 
 uint8 Aura::GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo, TimePoint now) const

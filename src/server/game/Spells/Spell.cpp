@@ -17,6 +17,7 @@
 
 #include <vector>
 #include "Spell.h"
+#include "EternityClassRules.h"
 #include "Configuration/Config.h"
 #include <algorithm>
 #include <limits>
@@ -184,6 +185,7 @@ namespace
         switch (spellInfo->Id)
         {
             // Freezing/Frost traps and Earthbind Totem do not put the caster in combat.
+            // (Centurion's rule; a realm can switch it off, EternityClassRules.h)
             case 14309:
             case 14308:
             case 3355:
@@ -194,6 +196,7 @@ namespace
             case 19185:
             case 3600:
             case 6474:
+                return EternityRules::CenturionNoCombatTraps();
             // The Violet Hold runes' effects: Glacial Stasis's freeze and the
             // Volatile Core's blast. Taking a rune must never put the taker in
             // combat, and these are what the rune does for them.
@@ -204,7 +207,7 @@ namespace
                 break;
         }
 
-        return IsHuntersMark(spellInfo);
+        return EternityRules::CenturionNoCombatTraps() && IsHuntersMark(spellInfo);
     }
 
     // What a battleground rune's trap GO casts on whoever steps on it. Every one
@@ -8401,6 +8404,9 @@ namespace
     // covered without listing 51 ids.
     bool IsPushbackImmuneHeal(SpellInfo const* spellInfo)
     {
+        if (!EternityRules::CenturionHealPushbackImmunity())
+            return false;
+
         SpellInfo const* first = spellInfo->GetFirstRankSpell();
         switch (first ? first->Id : spellInfo->Id)
         {

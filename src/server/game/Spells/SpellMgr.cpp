@@ -16,6 +16,7 @@
  */
 
 #include "SpellMgr.h"
+#include "EternityClassRules.h"
 #include "BattlefieldMgr.h"
 #include "BattlegroundMgr.h"
 #include "Chat.h"
@@ -3527,6 +3528,7 @@ void SpellMgr::LoadSpellInfoCorrections()
     });
 
     // Polearm Specialization
+    if (!EternityRules::ForeverClasses())    // Centurion's rule; Forever's data stands on a realm with its classes
     ApplySpellFix({
         12165, // (Rank 1)
         12830, // (Rank 2)
@@ -3856,6 +3858,7 @@ void SpellMgr::LoadSpellInfoCorrections()
     });
 
     // Centurion's Sweeping Strikes talent requires Battle Stance only at cast time.
+    if (!EternityRules::ForeverClasses())    // Centurion's rule; Forever's data stands on a realm with its classes
     ApplySpellFix({ 12292 }, [](SpellInfo* spellInfo)
     {
         spellInfo->Stances = UI64LIT(1) << (FORM_BATTLESTANCE - 1);
@@ -5271,6 +5274,7 @@ void SpellMgr::LoadSpellInfoCorrections()
 
     // Intimidating Shout / Demoralizing Shout / Demoralizing Roar / Psychic Scream (Classic ranks)
     // should not miss hit checks (still can be resisted)
+    if (!EternityRules::ForeverClasses())    // Centurion's rule; Forever's data stands on a realm with its classes
     ApplySpellFix({
         5246,                   // Intimidating Shout
         1160, 6190, 11554,      // Demoralizing Shout (Ranks 1-3)

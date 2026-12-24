@@ -1,0 +1,5 @@
+SpellId	SchoolMask	SpellFamilyName	SpellFamilyMask0	SpellFamilyMask1	SpellFamilyMask2	ProcFlags	SpellTypeMask	SpellPhaseMask	HitMask	AttributesMask	DisableEffectsMask	ProcsPerMinute	Chance	Cooldown	Charges	note
+1329328	0	8	536870912	0	0	16	0	2	0	0	0	0	100	0	0	Venom: on Shank (the row has no proc flags)
+13867	0	8	16	0	0	0	0	2	0	0	0	0	0	0	0	Improved Kick (Rank 2): Kick only, as the row of rank 1 (13754)
+1310728	0	8	128	0	0	69648	0	2	0	0	0	0	100	0	0	Quick Getaway (Rank 1): speed after Sap (the row has no proc flags); no script
+1400209	0	8	128	0	0	69648	0	2	0	0	0	0	100	0	0	Quick Getaway (Rank 2): speed after Sap (the row has no proc flags); no script

@@ -22,6 +22,7 @@
 #define TRINITY_WRAPPED_SPELLS_H
 
 #include "Define.h"
+#include "EternityClassRules.h"
 
 namespace WrappedSpells
 {
@@ -98,8 +99,14 @@ namespace WrappedSpells
     // The wrapper a player holds instead of spellId, or 0 when spellId is not
     // wrapped. A linear walk: about a hundred entries, called on learn and at
     // load, never per tick.
+    //
+    // A realm that runs Forever's classes has no wrappers: its players hold the
+    // spells themselves (Eternity.Rules.ForeverClasses).
     inline uint32 GetWrapper(uint32 spellId)
     {
+        if (EternityRules::ForeverClasses())
+            return 0;
+
         for (Entry const& entry : Entries)
             if (entry.Wrapped == spellId)
                 return entry.Wrapper;

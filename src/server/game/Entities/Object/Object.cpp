@@ -16,6 +16,7 @@
  */
 
 #include "Object.h"
+#include "EternityClassRules.h"
 #include "Configuration/Config.h"   // IsPvpLevelPenaltyWaived reads a config key
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
@@ -2548,6 +2549,11 @@ float WorldObject::ApplyEffectModifiers(SpellInfo const* spellInfo, uint8 effInd
     if (Player* modOwner = GetSpellModOwner())
     {
         modOwner->ApplySpellMod(spellInfo->Id, SPELLMOD_ALL_EFFECTS, value);
+        // Eternity: a helper spell holds a Forever spell's fourth and later
+        // effects, which the by-position modifiers below are not about
+        if (EternityRules::ApplyHelperEffectMods(modOwner, spellInfo->Id, effIndex, value))
+            return value;
+
         switch (effIndex)
         {
             case EFFECT_0:

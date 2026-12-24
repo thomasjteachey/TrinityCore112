@@ -16,6 +16,7 @@
  */
 
 #include "Unit.h"
+#include "EternityClassRules.h"
 #include "AutoBalance/AutoBalanceCreature.h"
 #include <algorithm>
 #include <array>
@@ -4641,7 +4642,8 @@ static uint32 const SPELLFAMILYFLAG_DRUID_ENTANGLING_ROOTS = 0x00000200;
 // How many targets one caster may hold a given single-target aura on at once (stock rule: one).
 static uint32 GetSingleTargetAuraLimit(Unit const* caster, SpellInfo const* spellInfo)
 {
-    if (spellInfo->SpellFamilyName == SPELLFAMILY_DRUID && (spellInfo->SpellFamilyFlags[0] & SPELLFAMILYFLAG_DRUID_ENTANGLING_ROOTS))
+    // Not with Forever's classes: its Nature's Reach (same ids) is a range talent.
+    if (!EternityRules::ForeverClasses() && spellInfo->SpellFamilyName == SPELLFAMILY_DRUID && (spellInfo->SpellFamilyFlags[0] & SPELLFAMILYFLAG_DRUID_ENTANGLING_ROOTS))
     {
         if (caster->HasAura(SPELL_DRUID_NATURES_REACH_RANK_2))
             return 3;
@@ -8743,9 +8745,10 @@ float Unit::SpellDamagePctDone(Unit* victim, SpellInfo const* spellProto, Damage
             // Thorns
             if (spellProto->SpellFamilyFlags[0] & 0x100)
             {
-                // Brambles
-                if (AuraEffect* aurEff = GetAuraEffectOfRankedSpell(16918, 0))
-                    AddPct(DoneTotalMod, aurEff->GetAmount());
+                // Brambles (Centurion's talent; with Forever's classes 16918 is Improved Entangling Roots)
+                if (!EternityRules::ForeverClasses())
+                    if (AuraEffect* aurEff = GetAuraEffectOfRankedSpell(16918, 0))
+                        AddPct(DoneTotalMod, aurEff->GetAmount());
             }
             break;
         case SPELLFAMILY_WARLOCK:
@@ -9959,6 +9962,9 @@ uint32 Unit::MeleeDamageBonusDone(Unit* victim, uint32 pdamage, WeaponAttackType
             DoneTotalMod *= maxModDamagePercentSchool;
         }
     }
+
+    if (!spellProto)
+        EternityRules::ApplyAutoAttackMods(this, DoneTotalMod);     // Eternity only: Forever's auto-attack damage aura
 
     DoneTotalMod *= GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_DAMAGE_DONE_VERSUS, creatureTypeMask);
 
