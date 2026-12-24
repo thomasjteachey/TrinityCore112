@@ -9715,8 +9715,7 @@ bool Unit::IsImmunedToSpell(SpellInfo const* spellInfo, WorldObject const* caste
     if (uint32 dispel = spellInfo->Dispel)
     {
         SpellImmuneContainer const& dispelList = m_spellImmune[IMMUNITY_DISPEL];
-        // Eternity (Eternity.Rules.VanishIgnoresFaerieFire): Vanish's stealth passes Faerie Fire
-        if (hasImmunity(dispelList, dispel) && !EternityRules::StealthPassesDispelImmunity(this, spellInfo, dispelList))
+        if (hasImmunity(dispelList, dispel))
             return true;
     }
 

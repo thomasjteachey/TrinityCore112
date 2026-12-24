@@ -24,20 +24,19 @@ unless stated. `.list auras` on a target shows its auras by id.
 | 1.5 | In a sanctuary (a capital city inn area flagged sanctuary, or Dalaran), shaman A casts Purge on a hostile-faction player who is not his duel partner | still refused "Nothing to dispel" (the sanctuary rule is kept) | refused |
 | 1.6 | A creature that dispels (any mob with a dispel in its script) fights A while A has no buffs | the creature does not waste casts: the rule is for player-controlled casters only | same |
 
-## C2. Vanish under Faerie Fire - `Eternity.Rules.VanishIgnoresFaerieFire` (0 / 1 / 2)
+## C2. Vanish under Faerie Fire - no key, no code
 
-The owner has not yet said what Forever shows; value 1 is the plainest reading. Druid D casts Faerie Fire (770)
-on rogue R, who is out of stealth.
+The owner (2026-12-24): on Forever, Vanish with Faerie Fire on the rogue "removes snares and roots but doesn't go
+into stealth". The server does this already (Faerie Fire's stealth immunity blocks Vanish's aura 11327 / 11329;
+Vanish Purge 18461 and the combat drop are separate effects), so nothing was changed and Eternity and Centurion
+behave alike. One check that it stays so. Druid D casts Faerie Fire (770) on rogue R, who is out of stealth and
+in combat.
 
-| # | who does what | value 1 | value 2 | value 0 (off) |
-|---|---|---|---|---|
-| 2.1 | R casts Vanish (1856) | R disappears from D's screen; `.list auras` on R shows Vanish 11327 (or 11329 for rank 2) and Faerie Fire 770 both present; NO Stealth aura (1784-1787), no stealth action bar; combat and target dropped. After 10 sec R is visible again | as value 1, plus the Stealth aura and the stealth bar; Cheap Shot / Ambush usable. When the Vanish aura ends (10 sec) with Faerie Fire still on, Stealth drops within about half a second | R stays visible; neither 11327 nor Stealth on him (combat and roots are still cleared) |
-| 2.2 | R (Faerie Fire on, not vanished) presses Stealth | fails, as today | fails, as today | fails |
-| 2.3 | During the 10 sec of 2.1 R presses Stealth | fails | works while the Vanish aura lasts, then drops with it | n/a |
-| 2.4 | D recasts Faerie Fire on R while R is vanished (needs D to still have R targeted, or use `.cast 770` from a GM with R targeted) | Vanish aura 11327 stays | 11327 and Stealth stay | n/a |
-| 2.5 | Druid R2 in cat form with Faerie Fire on him presses Prowl; night elf with Faerie Fire presses Shadowmeld | both fail | both fail | both fail |
-| 2.6 | Hunter H puts Flare (1543) under R; R casts Vanish inside it (no Faerie Fire) | R stays visible: Flare still blocks | same | same |
-| 2.7 | R with no Faerie Fire casts Vanish | normal Vanish with Stealth, as today | same | same |
+| # | who does what | expected (both realms) |
+|---|---|---|
+| 2.1 | Mage roots R with Frost Nova and a hunter slows him with Wing Clip; R casts Vanish (1856) | the root and the slow are gone, combat drops, the Vanish cooldown starts; R stays visible to D; `.list auras` on R shows Faerie Fire and neither Vanish 11327 nor Stealth |
+| 2.2 | R, Faerie Fire still on, presses Stealth; a druid under Faerie Fire presses Prowl; a night elf presses Shadowmeld | each fails |
+| 2.3 | R with no Faerie Fire casts Vanish | normal Vanish: stealthed |
 
 ## C3. Diminishing returns from the table - `Eternity.Rules.DiminishingFromTable`
 
@@ -107,6 +106,6 @@ cast" does not cover it (each creature's tick still rolls); it does respect "not
 
 ## Centurion must be unchanged
 
-On Centurion (keys absent) spot-check 1.1 (refused), 2.1 (rogue stays visible), 3.3 (5 / 2.5 / 1.25 sec),
+On Centurion (keys absent) spot-check 1.1 (refused), 3.3 (5 / 2.5 / 1.25 sec),
 5.3 and 6.1 OFF columns, and confirm the start-up log has no `Eternity diminishing` line and no error about
 `eternity_spell_diminish`.

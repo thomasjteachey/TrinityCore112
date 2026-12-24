@@ -29,7 +29,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
-#include <cstring>
+#include <unordered_map>
 
 namespace
 {
@@ -41,7 +41,6 @@ namespace
     struct Keys
     {
         bool DispelWithoutTarget;
-        int32 VanishIgnoresFaerieFire;      // 0 off, 1 Vanish's own aura, 2 also Stealth while that aura lasts
         bool DiminishingFromTable;
         float LowRankProcPenaltyPct;        // 0 off
         int32 LowRankProcLevelGap;
@@ -51,7 +50,6 @@ namespace
         Keys()
         {
             DispelWithoutTarget     = sConfigMgr->GetBoolDefault("Eternity.Rules.DispelWithoutTarget", false, true);
-            VanishIgnoresFaerieFire = std::clamp(sConfigMgr->GetIntDefault("Eternity.Rules.VanishIgnoresFaerieFire", 0, true), 0, 2);
             DiminishingFromTable    = sConfigMgr->GetBoolDefault("Eternity.Rules.DiminishingFromTable", false, true);
             LowRankProcPenaltyPct   = std::clamp(sConfigMgr->GetFloatDefault("Eternity.Rules.LowRankProcPenaltyPct", 0.0f, true), 0.0f, 100.0f);
             LowRankProcLevelGap     = std::max(sConfigMgr->GetIntDefault("Eternity.Rules.LowRankProcLevelGap", 12, true), 0);
@@ -76,10 +74,6 @@ namespace
         return std::find(ids.begin(), ids.end(), id) != ids.end();
     }
 
-    // C2: the stealth aura Vanish (1856, 1857, 26889) puts on the rogue
-    constexpr std::array<uint32, 3> VanishStealthAuras = { 11327, 11329, 26888 };
-    constexpr uint32 SpellStealthRank1 = 1784;
-
     // C4: talents whose trigger chance drops for low ranks, every rank
     constexpr std::array<uint32, 13> LowRankPenaltyTalents =
     {
@@ -100,11 +94,6 @@ namespace
     constexpr uint32 SpellMissileBarrageProc  = 400589;
     constexpr uint32 SpellArcaneMissilesRank1 = 5143;
 
-    bool IsVanishStealthAura(SpellInfo const* spellInfo)
-    {
-        return spellInfo && Contains(VanishStealthAuras, spellInfo->Id);
-    }
-
     bool IsRankOf(SpellInfo const* spellInfo, uint32 firstRankId)
     {
         if (!spellInfo)
@@ -113,37 +102,6 @@ namespace
             return true;
         SpellInfo const* first = spellInfo->GetFirstRankSpell();
         return first && first->Id == firstRankId;
-    }
-
-    // Faerie Fire in any shape: the druid's spell (and Faerie Fire (Feral)),
-    // or a creature's copy, which has no class family but the same name.
-    bool IsFaerieFire(SpellInfo const* spellInfo)
-    {
-        if (!spellInfo)
-            return false;
-        if (spellInfo->SpellFamilyName == SPELLFAMILY_HUNTER)   // Flare
-            return false;
-        if (spellInfo->SpellFamilyName == SPELLFAMILY_DRUID)    // the only druid source of this immunity
-            return true;
-        char const* name = spellInfo->SpellName[0];
-        return name && std::strncmp(name, "Faerie Fire", 11) == 0;
-    }
-
-    bool StealthSpellQualifies(int32 mode, Unit const* unit, SpellInfo const* stealthSpell)
-    {
-        if (mode <= 0 || !stealthSpell || stealthSpell->Dispel != DISPEL_STEALTH)
-            return false;
-
-        if (IsVanishStealthAura(stealthSpell))
-            return true;
-
-        // mode 2: the rogue's Stealth, for as long as Vanish's own aura is on him
-        if (mode >= 2 && unit && IsRankOf(stealthSpell, SpellStealthRank1))
-            for (uint32 vanishAura : VanishStealthAuras)
-                if (unit->HasAura(vanishAura))
-                    return true;
-
-        return false;
     }
 
     // ---------------------------------------------------------------------
@@ -217,31 +175,6 @@ namespace
 bool EternityRules::DispelWithoutTarget(Unit const* caster)
 {
     return GetKeys().DispelWithoutTarget && caster && caster->GetCharmerOrOwnerPlayerOrPlayerItself();
-}
-
-// =========================================================================
-// C2
-// =========================================================================
-bool EternityRules::StealthPassesDispelImmunity(Unit const* unit, SpellInfo const* stealthSpell,
-    std::unordered_multimap<uint32, uint32> const& dispelImmunities)
-{
-    int32 const mode = GetKeys().VanishIgnoresFaerieFire;
-    if (!StealthSpellQualifies(mode, unit, stealthSpell))
-        return false;
-
-    // every source of the "cannot stealth" immunity must be a Faerie Fire
-    auto range = dispelImmunities.equal_range(DISPEL_STEALTH);
-    for (auto itr = range.first; itr != range.second; ++itr)
-        if (!IsFaerieFire(sSpellMgr->GetSpellInfo(itr->second)))
-            return false;
-
-    return true;
-}
-
-bool EternityRules::StealthSurvivesDispelImmunity(Unit const* unit, SpellInfo const* stealthSpell, SpellInfo const* immunitySource)
-{
-    int32 const mode = GetKeys().VanishIgnoresFaerieFire;
-    return StealthSpellQualifies(mode, unit, stealthSpell) && IsFaerieFire(immunitySource);
 }
 
 // =========================================================================

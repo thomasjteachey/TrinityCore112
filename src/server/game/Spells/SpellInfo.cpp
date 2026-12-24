@@ -3168,12 +3168,11 @@ void SpellInfo::ApplyAllSpellImmunitiesTo(Unit* target, SpellEffectInfo const& s
 
         if (apply && HasAttribute(SPELL_ATTR1_DISPEL_AURAS_ON_IMMUNITY))
         {
-            target->RemoveAppliedAuras([this, dispelImmunity](AuraApplication const* aurApp) -> bool
+            target->RemoveAppliedAuras([dispelImmunity](AuraApplication const* aurApp) -> bool
             {
                 SpellInfo const* spellInfo = aurApp->GetBase()->GetSpellInfo();
-                // Eternity (Eternity.Rules.VanishIgnoresFaerieFire): Vanish's stealth outlasts a Faerie Fire landing on it
                 if (spellInfo->Dispel == dispelImmunity)
-                    return !EternityRules::StealthSurvivesDispelImmunity(aurApp->GetTarget(), spellInfo, this);
+                    return true;
 
                 return false;
             });

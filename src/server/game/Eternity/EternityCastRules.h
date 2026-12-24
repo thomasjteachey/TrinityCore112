@@ -20,12 +20,9 @@
 
 #include "Define.h"
 #include "SharedDefines.h"
-#include <unordered_map>
 
 class Aura;
 class ProcEventInfo;
-class Spell;
-class SpellInfo;
 class Unit;
 
 // WoW: Forever's casting, stealth and crowd-control rules for the Eternity
@@ -47,19 +44,11 @@ namespace EternityRules
     // creature scripts keep their "nothing to dispel" refusal.
     bool DispelWithoutTarget(Unit const* caster);
 
-    // --- C2: Eternity.Rules.VanishIgnoresFaerieFire (0, 1 or 2) -------------
-    // 1: Vanish's own stealth aura (11327, 11329) passes the "cannot stealth"
-    //    immunity of Faerie Fire; Stealth, Prowl and Shadowmeld stay blocked.
-    // 2: as 1, and the rogue's Stealth also passes while that Vanish aura is
-    //    on him (so openers work); it falls off when the Vanish aura ends.
-    // A hunter's Flare keeps blocking both.
-    //
-    // dispelImmunities is the unit's IMMUNITY_DISPEL list (type -> source spell).
-    bool StealthPassesDispelImmunity(Unit const* unit, SpellInfo const* stealthSpell,
-        std::unordered_multimap<uint32, uint32> const& dispelImmunities);
-    // The same question when the immunity lands on a unit already stealthed
-    // (SPELL_ATTR1_DISPEL_AURAS_ON_IMMUNITY removes auras of that dispel type).
-    bool StealthSurvivesDispelImmunity(Unit const* unit, SpellInfo const* stealthSpell, SpellInfo const* immunitySource);
+    // --- C2: Vanish under Faerie Fire: no rule ------------------------------
+    // Owner, 2026-12-24: on Forever Vanish under Faerie Fire "removes snares
+    // and roots but doesn't go into stealth". That is what the core does with
+    // no help: Faerie Fire's stealth immunity blocks Vanish's aura (11327,
+    // 11329) while Vanish Purge (18461) and the combat drop still happen.
 
     // --- C3: Eternity.Rules.DiminishingFromTable ----------------------------
     // Reads eternity_spell_diminish (world DB). Call before the spell infos
