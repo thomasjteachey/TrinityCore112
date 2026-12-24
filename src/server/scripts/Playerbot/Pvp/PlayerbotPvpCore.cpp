@@ -8909,7 +8909,8 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
         values.objectiveDuty == uint8(playerbot::ObjectiveDuty::CarryCharge) ||
         values.objectiveDuty == uint8(playerbot::ObjectiveDuty::DriveSiege) ||
         values.objectiveDuty == uint8(playerbot::ObjectiveDuty::GuardGate) ||
-        values.objectiveDuty == uint8(playerbot::ObjectiveDuty::AssaultBoss);
+        values.objectiveDuty == uint8(playerbot::ObjectiveDuty::AssaultBoss) ||
+        values.objectiveDuty == uint8(playerbot::ObjectiveDuty::ManTurret);
 
     std::array<TacticalRule, 13> const rules =
     {{
