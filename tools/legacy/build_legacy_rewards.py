@@ -26,7 +26,7 @@ REWARDS = [(1, 15, I_HOLSTER, 96339, 'Replica Ironforge Air Rifle'), (2, 25, I_C
            (3, 40, I_TABARD, 96341, 'Spectral Bear Tabard'), (4, 55, I_REINS, 96342, 'Reins of the Spectral Bear')]
 
 # Spell.dbc fields
-ATTR, ATTR_EX, ATTR_EX2, ATTR_EX3, CAST, DURATION = 4, 5, 6, 7, 28, 40
+ATTR, ATTR_EX, ATTR_EX2, ATTR_EX3, CAST, DURATION, RANGE, SPEED = 4, 5, 6, 7, 28, 40, 46, 47
 EFFECT, DIE, BP, TARGET_A, AURA, ITEM_TYPE, MISC, TRIGGER = 71, 74, 80, 86, 95, 107, 110, 116
 VISUAL, ICON, NAME, DESC, TOOLTIP = 131, 133, 136, 170, 187
 NOT_CANCELABLE, DEBUFF = 0x80000000, 0x04000000
@@ -75,7 +75,8 @@ def spells(path_in, path_out):
         ints={EFFECT: 3, DIE: 1, BP: 0, ITEM_TYPE: 0, TARGET_A: SELF, CAST: TWO_SECONDS, VISUAL: 0, ICON: IC_SHOT})
     add(67532, HIT, 'BB Shot', '', 'Hit by an air rifle!',
         ints={EFFECT: 6, AURA: 12, DIE: 1, BP: 0, TARGET_A: ANY_UNIT, TRIGGER: 0, DURATION: SEC_2_5, ICON: IC_SHOT,
-              ATTR: DEBUFF, ATTR_EX: NO_THREAT, ATTR_EX3: NO_AGGRO | ALWAYS_HIT})
+              ATTR: DEBUFF, ATTR_EX: NO_THREAT, ATTR_EX3: NO_AGGRO | ALWAYS_HIT,
+              RANGE: 6, SPEED: 0})                  # Forever's; the stock row has a 5 yard minimum
     add(65582, SCORE, 'Air Rifle Score', '', 'You are in an air rifle shootout. Your score is told after every hit.',
         ints={**dummy(2), DURATION: FOREVER_LONG, ICON: IC_RIFLE})
     add(65582, QUITTER, 'Quitter', '', 'You just left an air rifle shootout and cannot fire an air rifle.',
