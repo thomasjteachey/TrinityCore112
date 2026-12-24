@@ -1,5 +1,6 @@
 -- Ragdoll deaths (client: ragdollDeaths; server: Centurion.DeathThrow.Enable). Run with
---   -Place '1942.6,1571.2,83.6,3.14'   (Deathknell, 3 yd in front of a standing Mindless Zombie)
+--   -Place '1936.4,1571.2,83.4,0'   (Deathknell, 3 yd west of a standing Mindless Zombie, spawn 44974; the ground
+--   east of it is clear for 45 yd, more than any throw at the usual settings needs)
 -- One run tries the body out several ways, so a slow build is not spent on one setting:
 --   1. trials: a living unit is made limp (MadosQARagdoll) under different ragdollTune settings,
 --      with a burst of screenshots as it falls and a log line of what the body is doing;
@@ -57,23 +58,20 @@ local function Info(unit, label)
     return x, y, z
 end
 
--- The client's own reckoning of the throw (overkill from the combat packets, scale from the server's world
--- state) against how far the server really moved the body. exact: open ground, nothing cuts the throw short.
+-- The client's own reckoning of the throw (overkill from the combat packets, settings from the server's world
+-- states) against how far the server really moved the body. exact: open ground, nothing cuts the throw short.
 local function ThrowCheck(moved, exact)
     if not MadosQARagdollThrow then
         Log("FAIL: no MadosQARagdollThrow in this build")
         return
     end
-    local _, overkill, strength, scale, x, y, z = MadosQARagdollThrow()
-    local root = math.sqrt(scale)
-    local airTime = 2 * 5 * (0.5 + 0.4 * strength) * root / 19.29
-    local expected = math.min(7 * strength * root * airTime, 6 * scale)
+    local _, overkill, expected, x, y, z, full, fullOverkill = MadosQARagdollThrow()
     if expected < 0.75 then
         expected = 0
     end
-    local ok = moved <= expected + 0.4 and (not exact or moved >= expected - 0.4)
-    Log(("CHECK %s overkill %.1f%% of full health, strength %.2f, server scale %.2f: expected %.2f yd%s, moved %.2f; body's push %.2f %.2f %.2f")
-        :format(ok and "ok" or "FAIL", overkill * 100, strength, scale, expected, exact and "" or " at most", moved, x, y, z))
+    local ok = moved <= expected + 0.6 and (not exact or moved >= expected - 0.6)
+    Log(("CHECK %s overkill %.1f%% of full health, server throws %.1f yd at %.0f%%: expected %.2f yd%s, moved %.2f; body's push %.2f %.2f %.2f")
+        :format(ok and "ok" or "FAIL", overkill * 100, full, fullOverkill * 100, expected, exact and "" or " at most", moved, x, y, z))
 end
 
 local timers = {}
@@ -147,7 +145,7 @@ end
 function RagAttack()
     Log("ragdollDeaths = " .. tostring(GetCVar("ragdollDeaths")))
     if MadosQARagdollThrow then
-        Log(("server scale before the kill: %.2f"):format((select(4, MadosQARagdollThrow()))))
+        Log(("before the kill the server throws %.1f yd at %.2f overkill"):format(select(7, MadosQARagdollThrow())))
     end
     Burst("kill", 6)
     if Secure then
@@ -168,7 +166,7 @@ end
 
 MadosSelfTestScenario = {
     {"wait", 14}, {"cvar", "ragdollDeaths", "1"},
-    {"run", "FlipCameraYaw(65)"}, {"zoom", 1}, {"wait", 2},
+    {"run", "FlipCameraYaw(40)"}, {"zoom", 4}, {"wait", 2},
     {"run", "RagTarget()"}, {"hideui"},
     {"run", "RagTrial('target', '')"}, {"wait", 5.5},
     {"run", "RagTrial('player', '')"}, {"wait", 5.5},

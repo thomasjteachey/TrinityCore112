@@ -179,10 +179,10 @@ static bool Rigid(const CM2Ragdoll* rag) {
     return true;
 }
 
-struct Result { float headHeight, away, hipsFromUnit, lowest, worstStick, sleptAt, travel; bool asleep; uint32_t bodies, particles; float size; };
+struct Result { float worstAt, headHeight, away, hipsFromUnit, lowest, worstStick, sleptAt, travel; bool asleep; uint32_t bodies, particles; float size; };
 
-// The push a body starts with (UnitRagdoll::PreAnimate): 1.2 and 0.2 for a blow that only just killed, 4.5 and 1.1 for
-// the largest overkill, 8.6 and 2.2 for that at the largest scale a server can ask for.
+// The push a body starts with (UnitRagdoll::PreAnimate): 1.2 and 0.2 for a blow that only just killed, 5.9 and 1.5 for
+// a throw of 20 yards, 9.3 and 2.5 for 60, the furthest a server can ask for.
 static float pushLevel = 2.0f, pushUp = 0.4f;
 
 // frameTime: seconds a frame; throwYards: how far the server throws the unit (0: it dies where it stands).
@@ -208,8 +208,8 @@ static Result SimulateOne(const char* name, float frameTime, float throwYards, f
     // Before the first step nothing has moved.
     CHECK(Dist(Pivot(fake, rag, 5), C3Vector(kStart.x, kStart.y, kStart.z + 1.8f)) < 0.01f);
 
-    // The server's arc: the flight and its height grow with the distance (6 yd in 0.57 s; scale 5: 30 yd in 1.28 s).
-    const float throwTime = throwYards > 0.0f ? 0.57f * sqrtf(throwYards / 6.0f) : 0.0f;
+    // The server's arc (DeathThrow::OnUnitKilled): 20 yd in 1.07 s, 2.75 yd high.
+    const float throwTime = throwYards > 0.0f ? throwYards / sqrtf(throwYards * 19.29f / 1.1f) : 0.0f;
     const float throwUp = 19.29f * 0.5f * throwTime * throwTime;
     C3Vector anchor = kStart;
     bool rigid = true;
@@ -251,7 +251,8 @@ static Result SimulateOne(const char* name, float frameTime, float throwYards, f
         if (rag->Asleep() && result.sleptAt == 0.0f) result.sleptAt = time;
         for (int i = 0; i < sticks; i++) {
             float now = Dist(Pivot(fake, rag, kSticks[i][0]), Pivot(fake, rag, kSticks[i][1]));
-            result.worstStick = std::fmax(result.worstStick, fabsf(now - rest[i]) / rest[i]);
+            float off = fabsf(now - rest[i]) / rest[i];
+            if (off > result.worstStick) { result.worstStick = off; result.worstAt = time; }
         }
     }
 
@@ -306,12 +307,12 @@ static void Simulate(const char* name, float frameTime, float throwYards, float 
         worst.headHeight = std::fmax(worst.headHeight, r.headHeight);
         worst.hipsFromUnit = std::fmax(worst.hipsFromUnit, r.hipsFromUnit);
         worst.lowest = std::fmin(worst.lowest, r.lowest);
-        worst.worstStick = std::fmax(worst.worstStick, r.worstStick);
+        if (r.worstStick > worst.worstStick) { worst.worstStick = r.worstStick; worst.worstAt = r.worstAt; }
         worst.sleptAt = r.sleptAt == 0.0f || worst.sleptAt == 0.0f ? 0.0f : std::fmax(worst.sleptAt, r.sleptAt);
     }
     std::printf("%-24s %s | %u bodies, %u particles | head at most %.2f up, hips at most %.2f yd from the unit, lowest joint %.2f, "
-        "worst stick %.1f%%, all asleep by %.1f s\n", name, failures == before ? "ok    " : "FAILED", worst.bodies, worst.particles,
-        worst.headHeight, worst.hipsFromUnit, worst.lowest, worst.worstStick * 100.0f, worst.sleptAt);
+        "worst stick %.1f%% (at %.2f s), all asleep by %.1f s\n", name, failures == before ? "ok    " : "FAILED", worst.bodies, worst.particles,
+        worst.headHeight, worst.hipsFromUnit, worst.lowest, worst.worstStick * 100.0f, worst.worstAt, worst.sleptAt);
 }
 
 // test_ragdoll.exe --model <file.m2> <out.txt> [throw yards]: the body a real skeleton gets, dropped (or thrown)
@@ -432,12 +433,15 @@ int main(int argc, char** argv) {
 
     pushLevel = 1.2f; pushUp = 0.2f;
     Simulate("no overkill", 1.0f / 60.0f, 0.0f, 0.0f, normal, false);
-    pushLevel = 4.5f; pushUp = 1.1f;
-    Simulate("full overkill, 6 yd", 1.0f / 60.0f, 6.0f, 0.0f, normal, false);
-    Simulate("full overkill, held", 1.0f / 60.0f, 0.0f, 0.0f, normal, false);
-    pushLevel = 8.6f; pushUp = 2.2f;
-    Simulate("scale 5, thrown 30 yd", 1.0f / 60.0f, 30.0f, 0.0f, normal, false);
-    Simulate("scale 5, held", 1.0f / 30.0f, 0.0f, 0.0f, normal, false);
+    pushLevel = 5.9f; pushUp = 1.5f;
+    Simulate("thrown 20 yd", 1.0f / 60.0f, 20.0f, 0.0f, normal, false);
+    Simulate("thrown 20 yd, 30 fps", 1.0f / 30.0f, 20.0f, 0.0f, normal, false);
+    Simulate("thrown 20 yd, hitches", 1.0f / 60.0f, 20.0f, 0.0f, normal, true);
+    Simulate("thrown 20 yd up a slope", 1.0f / 60.0f, 20.0f, 0.2f, normal, false);
+    Simulate("20 yd push, held", 1.0f / 60.0f, 0.0f, 0.0f, normal, false);
+    pushLevel = 9.3f; pushUp = 2.5f;
+    Simulate("thrown 60 yd", 1.0f / 60.0f, 60.0f, 0.0f, normal, false);
+    Simulate("60 yd push, held", 1.0f / 30.0f, 0.0f, 0.0f, normal, false);
     pushLevel = 2.0f; pushUp = 0.4f;
 
     M2RagdollParams stiff;

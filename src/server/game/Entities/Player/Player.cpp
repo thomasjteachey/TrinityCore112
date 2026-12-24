@@ -11135,7 +11135,8 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
     packet.Worldstates.emplace_back(3901, previousArenaSeason);
 
     // Centurion death throw: how far this server throws, for the Mados client's bodies
-    packet.Worldstates.emplace_back(DeathThrow::WORLD_STATE_SCALE, DeathThrow::GetScaleWorldState());
+    packet.Worldstates.emplace_back(DeathThrow::WORLD_STATE_DISTANCE, DeathThrow::GetDistanceWorldState());
+    packet.Worldstates.emplace_back(DeathThrow::WORLD_STATE_FULL_OVERKILL, DeathThrow::GetFullOverkillWorldState());
 
     if (mapId == 530) // Outland
     {

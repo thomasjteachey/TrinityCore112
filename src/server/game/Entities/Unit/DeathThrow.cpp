@@ -31,15 +31,27 @@ namespace
     // Maps update on several threads; a kill and the blow behind it are always on the same one.
     thread_local Blow t_blow;
 
-    // Overkill worth this much of the victim's full health throws hardest. The Mados client counts with the
-    // same number (UnitRagdoll.cpp, kFullOverkill).
-    constexpr float FULL_OVERKILL = 0.5f;
-    constexpr float MAX_SCALE = 5.0f;
+    // No setting throws a body further than this.
+    constexpr float FARTHEST = 60.0f;
+    // A flight goes up this fast for every yard per second along the ground: 20 yards in 1.1 s, 2.8 yards high.
+    constexpr float STEEPNESS = 0.55f;
+    // A throw shorter than this is none.
+    constexpr float SHORTEST = 0.75f;
+    // How much ground may rise or fall for every yard of a throw, on top of MaxHeightChange.
+    constexpr float SLOPE = 0.35f;
 
-    float GetScale()
+    // How far the hardest throw goes.
+    float GetFullDistance()
     {
-        float const scale = sConfigMgr->GetFloatDefault("Centurion.DeathThrow.Scale", 1.0f);
-        return scale > 0.0f ? std::min(scale, MAX_SCALE) : 0.0f;
+        float const distance = sConfigMgr->GetFloatDefault("Centurion.DeathThrow.MaxDistance", 20.0f) *
+            sConfigMgr->GetFloatDefault("Centurion.DeathThrow.Scale", 1.0f);
+        return distance > 0.0f ? std::min(distance, FARTHEST) : 0.0f;
+    }
+
+    // The overkill, as a part of the victim's full health, that throws that far.
+    float GetFullOverkill()
+    {
+        return std::max(sConfigMgr->GetFloatDefault("Centurion.DeathThrow.FullOverkillPercent", 50.0f), 1.0f) / 100.0f;
     }
 
     // Water deeper than this hides a body; lava and slime do at any depth.
@@ -103,10 +115,15 @@ namespace
     }
 }
 
-uint32 DeathThrow::GetScaleWorldState()
+uint32 DeathThrow::GetDistanceWorldState()
 {
-    float const scale = sConfigMgr->GetBoolDefault("Centurion.DeathThrow.Enable", false) ? GetScale() : 0.0f;
-    return 1 + uint32(std::lround(scale * 1000.0f));
+    float const distance = sConfigMgr->GetBoolDefault("Centurion.DeathThrow.Enable", false) ? GetFullDistance() : 0.0f;
+    return 1 + uint32(std::lround(distance * 100.0f));
+}
+
+uint32 DeathThrow::GetFullOverkillWorldState()
+{
+    return uint32(std::lround(GetFullOverkill() * 1000.0f));
 }
 
 DeathThrow::KillingBlow::KillingBlow(Unit const* victim, uint32 damage, DamageEffectType type)
@@ -143,10 +160,6 @@ void DeathThrow::OnUnitKilled(Unit* attacker, Unit* victim)
     if (!blow || (blow->Type != DIRECT_DAMAGE && blow->Type != SPELL_DIRECT_DAMAGE))
         return;
 
-    float const scale = GetScale();
-    if (scale <= 0.0f)
-        return;
-
     // Not from a seat or a deck, not out of the water, and not a body that is already in the air
     // (a dead flyer falls by itself, a player killed mid-jump keeps the jump).
     if (victim->GetTransport() || victim->GetVehicle() || victim->IsInWater() || victim->IsFalling())
@@ -176,21 +189,10 @@ void DeathThrow::OnUnitKilled(Unit* attacker, Unit* victim)
     else if (!sConfigMgr->GetBoolDefault("Centurion.DeathThrow.Players", true))
         return;
 
-    // The overkill decides: a blow that only just kills drops the body where it stood, one that would have
-    // killed it half again over throws it hardest. The root makes the distance grow evenly with the overkill.
-    float const strength = 1.5f * std::sqrt(std::min(blow->Overkill / FULL_OVERKILL, 1.0f)) * sizeFactor;
-
-    // The scale stretches the whole arc, its length and its height alike, so speeds take its root.
-    float const stretch = std::sqrt(scale);
-    float speedXY = std::max(0.0f, sConfigMgr->GetFloatDefault("Centurion.DeathThrow.SpeedXY", 7.0f)) * strength * stretch;
-    float const speedZ = std::max(0.0f, sConfigMgr->GetFloatDefault("Centurion.DeathThrow.SpeedZ", 5.0f)) * (0.5f + 0.4f * strength) * stretch;
-    float const airTime = 2.0f * speedZ / float(Movement::gravity);
-
-    if (airTime < 0.1f || speedXY < 0.5f)
+    // The overkill decides, evenly: a blow that only just kills drops the body where it stood.
+    float distance = GetFullDistance() * std::min(blow->Overkill / GetFullOverkill(), 1.0f) * sizeFactor;
+    if (distance < SHORTEST)
         return;
-
-    float const maxDistance = std::max(0.0f, sConfigMgr->GetFloatDefault("Centurion.DeathThrow.MaxDistance", 6.0f)) * scale;
-    float distance = std::min(speedXY * airTime, maxDistance);
 
     // Straight away from the killer; from a killer standing on the same spot, any way.
     float const away = victim->GetExactDist2d(attacker) > 0.05f
@@ -198,7 +200,8 @@ void DeathThrow::OnUnitKilled(Unit* attacker, Unit* victim)
         : frand(0.0f, 2.0f * float(M_PI));
 
     // Never onto ground nobody can reach, into deep water, over a ledge or up a stair: the flight ends short
-    // of the first such spot under its whole path, because a body can also come down early.
+    // of the first such spot under its whole path, because a body can also come down early. A long throw may
+    // follow a slope.
     float const maxChange = sConfigMgr->GetFloatDefault("Centurion.DeathThrow.MaxHeightChange", 2.5f);
     Position const from = victim->GetPosition();
     float groundZ = from.GetPositionZ();
@@ -211,14 +214,14 @@ void DeathThrow::OnUnitKilled(Unit* attacker, Unit* victim)
     for (float at = FLIGHT_STEP; at < distance + 2.0f * FLIGHT_STEP; at += FLIGHT_STEP)
     {
         if (!GoodGround(victim, from.GetPositionX() + std::cos(away) * at, from.GetPositionY() + std::sin(away) * at,
-            from.GetPositionZ(), maxChange, groundZ, known))
+            from.GetPositionZ(), maxChange + SLOPE * at, groundZ, known))
         {
             distance = std::min(distance, at - 2.0f * FLIGHT_STEP);
             break;
         }
     }
 
-    if (distance < 0.75f)
+    if (distance < SHORTEST)
         return;
 
     // Walls stop it too.
@@ -226,21 +229,30 @@ void DeathThrow::OnUnitKilled(Unit* attacker, Unit* victim)
     victim->MovePositionToFirstCollision(landing, distance, away - victim->GetOrientation());
 
     distance = victim->GetExactDist2d(&landing);
-    if (distance < 0.75f)
+    if (distance < SHORTEST)
         return;
 
+    float const landingChange = maxChange + SLOPE * distance;
     groundZ = landing.GetPositionZ();
-    if (!GoodGround(victim, landing.GetPositionX(), landing.GetPositionY(), from.GetPositionZ(), maxChange, groundZ, known) ||
-        (!known && !ShortWalk(victim, landing, distance)))
+    if (!GoodGround(victim, landing.GetPositionX(), landing.GetPositionY(), from.GetPositionZ(), landingChange, groundZ, known) ||
+        std::fabs(landing.GetPositionZ() - groundZ) > 1.5f || (!known && !ShortWalk(victim, landing, distance)))
         return;
 
-    speedXY = distance / airTime;
+    float const speedXY = std::sqrt(distance * float(Movement::gravity) / (2.0f * STEEPNESS));
+    float const airTime = distance / speedXY;
+    float speedZ = speedXY * STEEPNESS;
 
     if (Player* player = victim->ToPlayer())
-        player->m_Events.AddEventAtOffset([player, from, mapId = player->GetMapId(), distance, maxChange]()
+    {
+        // The player's client flies freely until it meets the ground: aim at the landing spot's height, or the
+        // body flies on down a slope and stops short up one. (A creature's flight ends at the spot by itself.)
+        speedZ = std::max(speedZ + (landing.GetPositionZ() - from.GetPositionZ()) / airTime, 1.0f);
+
+        player->m_Events.AddEventAtOffset([player, from, mapId = player->GetMapId(), distance, landingChange]()
         {
-            CheckPlayerLanding(player, from, mapId, distance, maxChange);
+            CheckPlayerLanding(player, from, mapId, distance, landingChange);
         }, Milliseconds(uint32(airTime * 1000.0f) + 1500));
+    }
 
     victim->KnockbackFrom(victim->GetPositionX() - std::cos(away), victim->GetPositionY() - std::sin(away), speedXY, speedZ);
 }
