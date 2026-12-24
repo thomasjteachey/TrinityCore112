@@ -305,9 +305,12 @@ enum LegacyAirRifle : uint32
     SPELL_RIFLE_HIT             = 96145,
     SPELL_RIFLE_SCORE           = 96146,    // effect 0 hits, effect 1 times hit
     SPELL_RIFLE_QUITTER         = 96147,
-    SPELL_RIFLE_HOLD_VISUAL     = 65582,    // stock, as the Red Rider Air Rifle uses them
-    SPELL_RIFLE_MISS_VISUAL     = 65577
+    SPELL_RIFLE_HOLD_VISUAL     = 65582     // stock, as the Red Rider Air Rifle uses it
 };
+
+// SpellVisualKit.dbc: the rifle's shot, seen and heard. Not the stock spell 65577,
+// which goes on to stun the shooter.
+constexpr uint32 RIFLE_SHOT_KIT = 12895;
 
 constexpr float RIFLE_RANGE = 25.0f;
 constexpr float RIFLE_HALF_WIDTH = 1.5f;
@@ -321,7 +324,7 @@ class spell_legacy_bb_shot : public SpellScript
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo({ SPELL_RIFLE_FAIR_GAME, SPELL_RIFLE_HIT, SPELL_RIFLE_SCORE, SPELL_RIFLE_QUITTER,
-            SPELL_RIFLE_HOLD_VISUAL, SPELL_RIFLE_MISS_VISUAL });
+            SPELL_RIFLE_HOLD_VISUAL });
     }
 
     bool Load() override
@@ -388,7 +391,7 @@ class spell_legacy_bb_shot : public SpellScript
             Score(victim, EFFECT_1);
         }
         else
-            shooter->CastSpell(shooter, SPELL_RIFLE_MISS_VISUAL, true);
+            shooter->SendPlaySpellVisual(RIFLE_SHOT_KIT);
     }
 
     void Register() override
