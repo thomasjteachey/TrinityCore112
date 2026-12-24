@@ -41,6 +41,7 @@
 #include "CreatureAIImpl.h"
 #include "CreatureGroups.h"
 #include "Errors.h"
+#include "EternityRageRules.h"
 #include "Formulas.h"
 #include "GameClient.h"
 #include "GameObjectAI.h"
@@ -1516,7 +1517,12 @@ static bool IsDuelOpponentsBlow(Unit const* attacker, Player const* opponent)
     }
 
     // Rage from Damage made (only from direct weapon damage)
-    if (attacker && cleanDamage && damagetype == DIRECT_DAMAGE && attacker != victim && attacker->GetPowerType() == POWER_RAGE)
+    if (attacker && attacker != victim && EternityRules::Rage::AppliesTo(attacker))
+    {
+        // Eternity realm only (WoW: Forever rules, Eternity.Rules.Rage.Enable): rage by weapon speed,
+        // given once per swing in Unit::DealMeleeDamage. Nothing here, and never the formula below.
+    }
+    else if (attacker && cleanDamage && damagetype == DIRECT_DAMAGE && attacker != victim && attacker->GetPowerType() == POWER_RAGE)
     {
         uint32 weaponSpeedHitFactor;
 
@@ -1543,7 +1549,13 @@ static bool IsDuelOpponentsBlow(Unit const* attacker, Player const* opponent)
     {
         // Rage from absorbed damage
         if (hasAbsorbedDamage && victim->GetPowerType() == POWER_RAGE)
-            victim->RewardRage(cleanDamage->absorbed_damage, 0, false);
+        {
+            // Eternity realm only (Eternity.Rules.Rage.Enable): see Eternity/EternityRageRules.h
+            if (EternityRules::Rage::AppliesTo(victim))
+                EternityRules::Rage::RewardDamageTaken(victim, attacker, cleanDamage->absorbed_damage, cleanDamage->attackType, damagetype, damageSchoolMask, spellProto, true);
+            else
+                victim->RewardRage(cleanDamage->absorbed_damage, 0, false);
+        }
 
         return 0;
     }
@@ -1705,7 +1717,11 @@ static bool IsDuelOpponentsBlow(Unit const* attacker, Player const* opponent)
         if (attacker != victim && victim->GetPowerType() == POWER_RAGE)
         {
             rage_damage = damage + (cleanDamage ? cleanDamage->absorbed_damage : 0);
-            victim->RewardRage(rage_damage, 0, false);
+            // Eternity realm only (Eternity.Rules.Rage.Enable): see Eternity/EternityRageRules.h
+            if (EternityRules::Rage::AppliesTo(victim))
+                EternityRules::Rage::RewardDamageTaken(victim, attacker, rage_damage, cleanDamage ? cleanDamage->attackType : BASE_ATTACK, damagetype, damageSchoolMask, spellProto, cleanDamage != nullptr);
+            else
+                victim->RewardRage(rage_damage, 0, false);
         }
 
         if (attacker && attacker->GetTypeId() == TYPEID_PLAYER)
@@ -1927,6 +1943,9 @@ void Unit::DealSpellDamage(SpellNonMeleeDamage const* damageInfo, bool durabilit
     // Call default DealDamage
     CleanDamage cleanDamage(damageInfo->cleanDamage, damageInfo->absorb, BASE_ATTACK, MELEE_HIT_NORMAL);
     Unit::DealDamage(this, victim, damageInfo->damage, &cleanDamage, SPELL_DIRECT_DAMAGE, SpellSchoolMask(damageInfo->schoolMask), spellProto, durabilityLoss);
+    // Eternity realm only (Eternity.Rules.Rage.Enable): a blocked hit gives the rage of the whole hit
+    if (damageInfo->blocked && this != victim && victim->IsAlive() && EternityRules::Rage::AppliesTo(victim))
+        EternityRules::Rage::RewardBlockedDamage(victim, this, damageInfo->blocked, spellProto->GetAttackType(), SpellSchoolMask(damageInfo->schoolMask), spellProto);
     // League's life steal on a ranged basic attack (Summoner's Rift)
     RiftProgression::OnBasicAttackDamage(this, victim, damageInfo->damage, spellProto);
 }
@@ -2315,16 +2334,31 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
         }
     }
 
+    bool swingReachedVictim = false;
     for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
     {
         if (!canTakeMeleeDamage() || (!damageInfo->Damages[i].Damage && !damageInfo->Damages[i].Absorb && !damageInfo->Damages[i].Resist))
             continue;
+
+        swingReachedVictim = true;
 
         // Call default DealDamage
         CleanDamage cleanDamage(damageInfo->CleanDamage, damageInfo->Damages[i].Absorb, damageInfo->AttackType, damageInfo->HitOutCome);
         Unit::DealDamage(this, victim, damageInfo->Damages[i].Damage, &cleanDamage, DIRECT_DAMAGE, SpellSchoolMask(damageInfo->Damages[i].DamageSchoolMask), nullptr, durabilityLoss);
         // League's life steal on a swing (Summoner's Rift)
         RiftProgression::OnBasicAttackDamage(this, victim, damageInfo->Damages[i].Damage, nullptr);
+    }
+
+    // Eternity realm only (WoW: Forever rules, Eternity.Rules.Rage.Enable; false for every unit otherwise).
+    // Rage from an auto attack goes by weapon speed, once per swing however many kinds of damage the weapon
+    // deals, and a blocked hit gives its victim the rage of the whole hit (Eternity/EternityRageRules.h).
+    if (this != victim)
+    {
+        if (swingReachedVictim && EternityRules::Rage::AppliesTo(this))
+            EternityRules::Rage::RewardSwing(this, damageInfo->AttackType, damageInfo->HitOutCome == MELEE_HIT_CRIT);
+
+        if (damageInfo->Blocked && victim->IsAlive() && EternityRules::Rage::AppliesTo(victim))
+            EternityRules::Rage::RewardBlockedDamage(victim, this, damageInfo->Blocked, damageInfo->AttackType, SpellSchoolMask(damageInfo->Damages[0].DamageSchoolMask), nullptr);
     }
 
     if (GetTypeId() == TYPEID_PLAYER)

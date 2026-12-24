@@ -1,0 +1,110 @@
+/*
+ * Eternity realm rules: rage from dealing and taking damage as in WoW: Forever.
+ *
+ * Eternity (realm 9) and Centurion run the same worldserver binary. Everything
+ * here is OFF unless the realm's own worldserver.conf sets
+ *     Eternity.Rules.Rage.Enable = 1
+ * With the key absent (Centurion) AppliesTo() is false for every unit and the
+ * core's own Unit::RewardRage and its call sites run exactly as before.
+ *
+ * The rule (sources for every number: centurion/eternity/server/eternity_rules_rage.conf):
+ *
+ *   auto attack that reaches its target, once per swing
+ *     base  = PerSecond * weapon speed in seconds          (* OffHandFactor in the off hand)
+ *     rage  = base * (TwoHandFactor with a two-hander, BearFactor in Bear Form)
+ *           + base * CritBonus on a critical strike
+ *     Weapon damage, attack power and level play no part. Speed is the weapon's
+ *     own (2.5 in Bear Form), so haste means more rage per second.
+ *
+ *   damage taken
+ *     rage  = Factor * damage before armor * (1 - armor share) / c(level)
+ *     The victim's real armor is undone and a level-based share (20% to 40%)
+ *     is used in its place; absorbed and blocked damage count; critical and
+ *     crushing blows count; health and Stamina play no part. c(level) is the
+ *     core's own constant (230.6 at 60), taken at the attacker's level.
+ *
+ * Covered: players whose power is rage (warriors, druids in Bear and Dire Bear
+ * Form). Creatures and pets keep the core's formula.
+ *
+ * Every constant is a conf key (Eternity.Rules.Rage.*), read on first use and
+ * read again at most every few seconds, so ".reload config" on Eternity picks
+ * up a changed number without a restart.
+ */
+
+#ifndef ETERNITY_RAGE_RULES_H
+#define ETERNITY_RAGE_RULES_H
+
+#include "Define.h"
+#include "SharedDefines.h"
+#include <array>
+
+class SpellInfo;
+class Unit;
+enum DamageEffectType : uint8;
+
+namespace EternityRules
+{
+namespace Rage
+{
+    // One point of the armor share line: at this level, this percent.
+    struct ArmorSharePoint
+    {
+        uint8 Level = 0;
+        float Pct   = 0.0f;
+    };
+
+    static constexpr std::size_t MAX_ARMOR_SHARE_POINTS = 12;
+
+    struct Constants
+    {
+        bool  Enabled                   = false;
+
+        float DealtPerSecond            = 0.0f;
+        float DealtTwoHandFactor        = 1.0f;
+        float DealtBearFactor           = 1.0f;
+        float DealtOffHandFactor        = 1.0f;
+        float DealtCritBonusWarrior     = 0.0f;     // share of base added on a critical strike (1 = 100%)
+        float DealtCritBonusBear        = 0.0f;
+        bool  DealtCritBonusWithHandFactor = false; // true: the bonus is also multiplied by TwoHandFactor / BearFactor
+        bool  DealtUseHastedSpeed       = false;    // true: the swing time with haste in place of the weapon's own speed
+
+        float TakenFactor               = 0.0f;
+        bool  TakenUseAttackerLevel     = true;     // false: the victim's level
+        bool  TakenCountBlocked         = true;
+        float TakenBerserkerRageFactor  = 1.0f;     // Berserker Rage (18499)
+        // Share of physical damage counted as stopped by armor, whatever the real armor is. Points in rising
+        // level order: the first point's percent below it, the last point's above it, a straight line between.
+        std::array<ArmorSharePoint, MAX_ARMOR_SHARE_POINTS> TakenArmorShare = { };
+        uint8 TakenArmorSharePoints     = 0;
+    };
+
+    // The realm's numbers as last read from worldserver.conf.
+    TC_GAME_API Constants GetConstants();
+
+    // True when the rule is switched on for this realm and covers this unit. False for every unit on Centurion.
+    TC_GAME_API bool AppliesTo(Unit const* unit);
+
+    // The bare formulas: no unit, no auras, no rates. Rage in points (100 = a full bar).
+    TC_GAME_API float SwingRage(Constants const& k, bool bear, bool twoHand, bool offHand, bool crit, uint32 weaponSpeedMs);
+    TC_GAME_API float ArmorSharePct(Constants const& k, uint8 level);
+    TC_GAME_API float LevelConstant(uint8 level);
+    // damageBeforeArmor: the hit with crit or crush, with its absorbed (and blocked) part, with no armor applied
+    TC_GAME_API float DamageTakenRage(Constants const& k, float damageBeforeArmor, bool reducedByArmor, uint8 level);
+
+    // One auto attack that reached its target (Unit::DealMeleeDamage, once per swing).
+    TC_GAME_API void RewardSwing(Unit* attacker, WeaponAttackType attackType, bool crit);
+
+    // Damage taken (Unit::DealDamage). damage is what the core passes to Unit::RewardRage today: the damage
+    // after armor with the absorbed part added back. mitigated: the damage came through the core's own
+    // mitigation (the caller passed a CleanDamage), so physical damage had the victim's armor applied.
+    TC_GAME_API void RewardDamageTaken(Unit* victim, Unit const* attacker, uint32 damage, WeaponAttackType attackType,
+        DamageEffectType damageType, SpellSchoolMask schoolMask, SpellInfo const* spellProto, bool mitigated);
+
+    // The blocked part of a hit, which never reaches Unit::DealDamage (Unit::DealMeleeDamage,
+    // Unit::DealSpellDamage). Rage is linear in damage, so the parts add up to the whole hit.
+    TC_GAME_API void RewardBlockedDamage(Unit* victim, Unit const* attacker, uint32 blocked, WeaponAttackType attackType,
+        SpellSchoolMask schoolMask, SpellInfo const* spellProto);
+}
+}
+
+#endif // ETERNITY_RAGE_RULES_H
