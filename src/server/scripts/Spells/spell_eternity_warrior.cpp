@@ -334,7 +334,7 @@ class spell_ety_warr_improved_berserker_rage : public AuraScript
     }
 };
 
-// 402911 - Raging Blow
+// 402911 - Raging Blow, 402913 - Enraged Regeneration
 class spell_ety_warr_raging_blow : public SpellScript
 {
     PrepareSpellScript(spell_ety_warr_raging_blow);

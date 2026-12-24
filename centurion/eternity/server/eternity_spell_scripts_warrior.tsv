@@ -16,6 +16,7 @@ spell_id	ScriptName	note
 20500	spell_ety_warr_improved_berserker_rage	Improved Berserker Rage (Rank 1)
 20501	spell_ety_warr_improved_berserker_rage	Improved Berserker Rage (Rank 2)
 402911	spell_ety_warr_raging_blow	Raging Blow
+402913	spell_ety_warr_raging_blow	Enraged Regeneration: the same three buffs allow it
 12880	spell_ety_warr_raging_blow_cooldown	Enrage (the buff): Raging Blow cooldown reduction
 18499	spell_ety_warr_raging_blow_cooldown	Berserker Rage: Raging Blow cooldown reduction
 29131	spell_ety_warr_raging_blow_cooldown	Bloodrage (the buff): Raging Blow cooldown reduction
