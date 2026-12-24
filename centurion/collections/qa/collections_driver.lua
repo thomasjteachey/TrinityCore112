@@ -19,6 +19,8 @@ local LOOK_SOURCE, LOOK_TARGET = 16866, 16963       -- Helm of Might (look), Hel
 local token                                         -- the realm's transmog token, read from COLX
 local NPC_ENTRY, NPC_NAME = 110228, "Vashti"
 local RIDING_SPELL = 33388
+local TOY_MAKES = 21536                             -- Elune Stone, what the lantern makes
+local OWN_HELM = 92798                              -- what the test warrior wore before the test
 local SET_ID = 209                                  -- Battlegear of Might
 
 local function L(s) table.insert(MadosSelfTestLog, "COLQA|" .. s) end
@@ -109,6 +111,18 @@ local function CompanionOut(kind, spell)
         if spellID == spell then return active and true or false end
     end
     return false
+end
+
+-- Leaves the character with its riding skill and without what the test put in its bags.
+local function Tidy(items)
+    Secure('TargetUnit("player")')
+    Cmd(".setskill 762 150 150")
+    Cmd(".cooldown " .. TOY_SPELL)
+    for _, item in ipairs(items) do
+        local held = GetItemCount(item)
+        if held > 0 then Cmd(".additem " .. item .. " -" .. held) end
+    end
+    Sleep(1.5)
 end
 
 -- As the pet window does it.
@@ -443,7 +457,9 @@ local function PassB(mounts, pets, toys)
     Clear()
     Req("TOY:" .. TOY_ITEM)
     Expect("the toy works for the second character, on its own cooldown", "COLR:TOY:ok:" .. TOY_ITEM)
-    Expect("its cooldown starts", "COLC:" .. TOY_ITEM .. ",")
+    Expect("its cooldown starts", "COLC:" .. TOY_ITEM .. ",", 7)
+    Sleep(1)
+    Tidy({ TOY_MAKES })
 end
 
 -- ------------------------------------------------------------------ pass A2
@@ -466,6 +482,13 @@ local function PassA2(mounts, pets, toys, looks)
     Req("DISPLAY:0")
     Req("CLOSE")
     RemoveTransmogrifier()
+
+    Secure('TargetUnit("player")')
+    if GetItemCount(OWN_HELM) == 0 then Cmd(".additem " .. OWN_HELM) end
+    Until(function() return GetItemCount(OWN_HELM) > 0 end)
+    Secure(string.format('EquipItemByName(GetItemInfo(%d) or "item:%d")', OWN_HELM, OWN_HELM))
+    Until(function() return GetInventoryItemID("player", 1) == OWN_HELM end)
+    Tidy({ LOOK_TARGET, TOY_MAKES, token })
 end
 
 local function Main()
