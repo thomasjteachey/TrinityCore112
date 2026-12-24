@@ -2075,6 +2075,9 @@ class spell_int_cd_reduce : public SpellScript
 
     void HandleDummy(SpellEffIndex /*effIndex*/)
     {
+        if (!GetCaster()->HasAura(81387))       // Beastmaster Versatility, the set bonus
+            return;
+
         //uint32 cdreduce = GetEffectValue();
         uint32 cdreduce = -10000;
         GetCaster()->GetSpellHistory()->ModifyCooldown(19577, cdreduce);
