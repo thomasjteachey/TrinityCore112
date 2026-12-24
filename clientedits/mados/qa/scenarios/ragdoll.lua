@@ -2,9 +2,8 @@
 --   -Place '1942.6,1571.2,83.6,3.14'   (Deathknell, 3 yd in front of a standing Mindless Zombie)
 -- One run tries the body out several ways, so a slow build is not spent on one setting:
 --   1. trials: a living unit is made limp (MadosQARagdoll) under different ragdollTune settings,
---      with screenshots as it falls and a log line of what the body is doing;
---   2. the kill: the warrior kills the zombie with one swing; screenshots 0.25, 0.8, 1.6 and 3.5 s
---      after the death, and the log says how far the server moved the corpse (the death throw).
+--      with a burst of screenshots as it falls and a log line of what the body is doing;
+--   2. the kill: the warrior kills the zombie with one swing; a burst of screenshots, and the log says how far the server moved the corpse (the death throw).
 -- Every screenshot is logged as "shot N ...": N is the file number in the run folder.
 -- Set RAGDOLL = "0" to see the stock death animation in the kill for comparison.
 local VICTIM = "Mindless Zombie"
@@ -22,6 +21,24 @@ local function Shot(label)
     Log(("shot %d %s"):format(shotCount, label))
     Screenshot()
 end
+
+-- Screenshots at 12 a second, for a GIF; the log gives the number of the first and the last.
+local burstUntil, burstNext = 0, 0
+local function Burst(label, seconds)
+    Log(("burst %s from shot %d"):format(label, shotCount + 1))
+    burstNext, burstUntil = GetTime(), GetTime() + seconds
+end
+local function BurstUpdate(now)
+    if now < burstUntil and now >= burstNext then
+        burstNext = math.max(burstNext + 1 / 12, now)
+        shotCount = shotCount + 1
+        Screenshot()
+        if now + 1 / 12 >= burstUntil then
+            Log(("burst ends at shot %d"):format(shotCount))
+        end
+    end
+end
+ActionStatus:UnregisterAllEvents()      -- no "Screen Captured" across the picture
 
 -- What the body of `unit` is doing; returns the unit's position when it has a body.
 local function Info(unit, label)
@@ -51,10 +68,9 @@ watcher:SetScript("OnEvent", function(_, _, _, sub, _, _, _, guid, name)
     if not died and (sub == "UNIT_DIED" or sub == "PARTY_KILL") and name == VICTIM then
         died = GetTime()
         corpse = guid       -- the client drops a dead target, so the body is asked for by GUID
-        Log("died: " .. sub)
+        Log(("died: %s, at shot %d"):format(sub, shotCount))
         for _, at in ipairs({ 0.25, 0.8, 1.6, 3.5 }) do
             After(at, function()
-                Shot(("kill +%.2f s"):format(GetTime() - died))
                 local x, y, z = Info(corpse, "kill")
                 if x and last then
                     Log(("the corpse is %.2f yd from where the unit stood (%.2f up)")
@@ -66,6 +82,7 @@ watcher:SetScript("OnEvent", function(_, _, _, sub, _, _, _, guid, name)
 end)
 watcher:SetScript("OnUpdate", function()
     local now = GetTime()
+    BurstUpdate(now)
     for i = #timers, 1, -1 do
         if now >= timers[i].at then
             table.remove(timers, i).fn()
@@ -91,10 +108,10 @@ function RagTrial(unit, tune)
     end
     local label = ("trial %s [%s]"):format(unit, tune)
     SetCVar("ragdollTune", tune)
+    Burst(label, 3.5)
     MadosQARagdoll(unit)
     for _, at in ipairs({ 0.4, 1.2, 3.2 }) do
         After(at, function()
-            Shot(("%s +%.1f s"):format(label, at))
             local x, y, z = Info(unit, label)
             if x and unit == "target" then
                 last = { x, y, z }
@@ -109,6 +126,7 @@ end
 
 function RagAttack()
     Log("ragdollDeaths = " .. tostring(GetCVar("ragdollDeaths")))
+    Burst("kill", 6)
     if Secure then
         Secure("StartAttack()")
     end
@@ -125,11 +143,11 @@ end
 MadosSelfTestScenario = {
     {"wait", 14}, {"cvar", "ragdollDeaths", "1"},
     {"run", "FlipCameraYaw(65)"}, {"zoom", 1}, {"wait", 2},
-    {"run", "RagTarget()"},
+    {"run", "RagTarget()"}, {"hideui"},
     {"run", "RagTrial('target', '')"}, {"wait", 5.5},
     {"run", "RagTrial('player', '')"}, {"wait", 5.5},
     {"cvar", "ragdollDeaths", RAGDOLL},
-    {"hideui"}, {"run", "RagAttack()"}, {"wait", 9},
+    {"run", "RagTarget()"}, {"run", "RagAttack()"}, {"wait", 9},
     {"run", "RagResult()"},
     {"quit"},
 }

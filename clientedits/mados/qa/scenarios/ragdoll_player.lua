@@ -20,6 +20,24 @@ local function Shot(label)
     Screenshot()
 end
 
+-- Screenshots at 12 a second, for a GIF; the log gives the number of the first and the last.
+local burstUntil, burstNext = 0, 0
+local function Burst(label, seconds)
+    Log(("burst %s from shot %d"):format(label, shotCount + 1))
+    burstNext, burstUntil = GetTime(), GetTime() + seconds
+end
+local function BurstUpdate(now)
+    if now < burstUntil and now >= burstNext then
+        burstNext = math.max(burstNext + 1 / 12, now)
+        shotCount = shotCount + 1
+        Screenshot()
+        if now + 1 / 12 >= burstUntil then
+            Log(("burst ends at shot %d"):format(shotCount))
+        end
+    end
+end
+ActionStatus:UnregisterAllEvents()      -- no "Screen Captured" across the picture
+
 local function Info(label)
     if not MadosQARagdollInfo then
         Log(label .. ": no MadosQARagdollInfo in this build")
@@ -39,19 +57,25 @@ local died
 local timers = {}
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("PLAYER_DEAD")
-watcher:SetScript("OnEvent", function()
+watcher:RegisterEvent("PLAYER_REGEN_DISABLED")
+watcher:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_DISABLED" then
+        if not died then Burst("fight", 20) end
+        return
+    end
     if died then return end
     died = GetTime()
-    Log("PLAYER_DEAD")
+    Log("PLAYER_DEAD at shot " .. shotCount)
+    burstUntil = died + 5
     for _, at in ipairs({ 0.25, 0.8, 1.6, 3.5 }) do
         table.insert(timers, { at = died + at, fn = function()
-            Shot(("death +%.2f s"):format(GetTime() - died))
             Info("death")
         end })
     end
 end)
 watcher:SetScript("OnUpdate", function()
     local now = GetTime()
+    BurstUpdate(now)
     for i = #timers, 1, -1 do
         if now >= timers[i].at then
             table.remove(timers, i).fn()
@@ -77,8 +101,8 @@ function RagResult()
 end
 
 MadosSelfTestScenario = {
-    {"wait", 8}, {"cvar", "ragdollDeaths", "1"},
-    {"run", "FlipCameraYaw(65)"}, {"zoom", 6},
+    {"wait", 1}, {"hideui"}, {"zoom", 6}, {"wait", 5}, {"cvar", "ragdollDeaths", "1"},
+    {"run", "FlipCameraYaw(65)"},
     {"run", "RagSit()"}, {"wait", 3},
     {"run", "RagBefore()"},
     {"wait", 35},
