@@ -24,6 +24,7 @@
 #include "Common.h"
 #include "DBCStores.h"
 #include "DoubleJump.h"
+#include "EternityClassRules.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "Log.h"
@@ -5825,6 +5826,22 @@ void AuraEffect::HandlePeriodicManaLeechAuraTick(Unit* target, Unit* caster) con
             CastSpellExtraArgs args(this);
             args.AddSpellMod(SPELLVALUE_BASE_POINT0, feedAmount);
             caster->CastSpell(caster, 32554, args);
+        }
+    }
+
+    // Improved Drain Mana: part of the mana drained damages the target. Last, it can kill.
+    if (drainedAmount > 0 && !EternityRules::ForeverClasses()
+        && m_spellInfo->SpellFamilyName == SPELLFAMILY_WARLOCK && m_spellInfo->SpellFamilyFlags[0] & 0x00000010)
+    {
+        int32 const damagePct = caster->HasAura(18393) ? 30 : (caster->HasAura(17864) ? 15 : 0);
+        if (int32 const damage = CalculatePct(drainedAmount, damagePct))
+        {
+            SpellNonMeleeDamage damageInfo(caster, target, GetId(), GetSpellInfo()->GetSchoolMask());
+            damageInfo.periodicLog = true;
+            caster->CalculateSpellDamageTaken(&damageInfo, damage, GetSpellInfo());
+            Unit::DealDamageMods(damageInfo.target, damageInfo.damage, &damageInfo.absorb);
+            caster->SendSpellNonMeleeDamageLog(&damageInfo);
+            caster->DealSpellDamage(&damageInfo, false);
         }
     }
 }
