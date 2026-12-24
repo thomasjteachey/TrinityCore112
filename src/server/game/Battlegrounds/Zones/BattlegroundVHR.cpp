@@ -3335,7 +3335,9 @@ void BattlegroundVHR::HandleKillPlayer(Player* victim, Player* killer)
     // living party until the wave is over (CompleteWave takes them back).
     if (victim->GetBGTeam() == _humanTeam)
     {
-        _humanDiedThisWave = true;
+        // An ally or a copy is not a party member (IsAlly).
+        if (!IsAlly(victim->GetGUID()))
+            _humanDiedThisWave = true;
         VioletHoldBoons::PassInheritance(this, victim, _inherited);
         // Boon of Vengeance: the fall sends nearby warriors berserk.
         VioletHoldClassBoons::OnAllyDied(victim);
