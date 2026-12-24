@@ -1686,6 +1686,7 @@ class spell_warl_demon_conceal : public SpellScript
         if (pet)
         {
             pet->GetCharmInfo()->SetCommandState(COMMAND_STAY);
+            pet->GetCharmInfo()->SetStayPosition(pet->GetPositionX(), pet->GetPositionY(), pet->GetPositionZ());
             pet->GetCharmInfo()->SetIsAtStay(true);
             pet->GetCharmInfo()->SetIsCommandAttack(false);
             pet->GetCharmInfo()->SetIsCommandFollow(false);
