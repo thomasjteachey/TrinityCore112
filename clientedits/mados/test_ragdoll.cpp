@@ -65,12 +65,23 @@ static const int kSticks[][2] = {{2, 1}, {3, 2}, {4, 3}, {6, 3}, {7, 6}, {8, 7},
 static float groundSlope = 0.0f;
 static const C3Vector kStart(100.0f, 200.0f, 50.0f);
 
+// A rail 1 yard high this far from the unit on both sides (0: none), with a beam on the wall behind it 0.6 above it, and
+// another 0.6 above that. A body part beside them must not be lifted onto one, and from there onto the next.
+static float railAt = 0.0f;
+
 static float GroundAt(float x) {
     return kStart.z + groundSlope * (x - kStart.x);
 }
 
 static bool Ground(const C3Vector& pos, float up, float down, float* height) {
     float z = GroundAt(pos.x);
+    if (railAt > 0.0f) {
+        float off = fabsf(pos.x - kStart.x) - railAt;
+        for (int i = 2; i >= 0; i--) {
+            float top = kStart.z + 1.0f + 0.6f * i;
+            if (off > 0.12f * i && off < 0.12f * i + 0.24f && top <= pos.z + up) { z = top; break; }
+        }
+    }
     if (z > pos.z + up || z < pos.z - down) return false;
     *height = z;
     return true;
@@ -438,7 +449,19 @@ int main(int argc, char** argv) {
     Simulate("thrown 20 yd, 30 fps", 1.0f / 30.0f, 20.0f, 0.0f, normal, false);
     Simulate("thrown 20 yd, hitches", 1.0f / 60.0f, 20.0f, 0.0f, normal, true);
     Simulate("thrown 20 yd up a slope", 1.0f / 60.0f, 20.0f, 0.2f, normal, false);
+    Simulate("steep hillside", 1.0f / 60.0f, 0.0f, 0.9f, normal, false);
     Simulate("20 yd push, held", 1.0f / 60.0f, 0.0f, 0.0f, normal, false);
+    railAt = 0.35f;
+    Simulate("push against a rail", 1.0f / 60.0f, 0.0f, 0.0f, normal, false);
+    Simulate("rail, 20 fps", 1.0f / 20.0f, 0.0f, 0.0f, normal, false);
+    pushLevel = 2.0f; pushUp = 0.4f;
+    Simulate("beside a rail", 1.0f / 60.0f, 0.0f, 0.0f, normal, false);
+    railAt = 0.9f;
+    Simulate("rail a yard off", 1.0f / 60.0f, 0.0f, 0.0f, normal, false);
+    Simulate("rail a yard, 20 fps", 1.0f / 20.0f, 0.0f, 0.0f, normal, false);
+    railAt = 0.05f;
+    Simulate("on a rail", 1.0f / 60.0f, 0.0f, 0.0f, normal, false);
+    railAt = 0.0f;
     pushLevel = 9.3f; pushUp = 2.5f;
     Simulate("thrown 60 yd", 1.0f / 60.0f, 60.0f, 0.0f, normal, false);
     Simulate("60 yd push, held", 1.0f / 30.0f, 0.0f, 0.0f, normal, false);

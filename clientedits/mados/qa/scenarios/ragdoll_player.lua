@@ -120,7 +120,7 @@ function RagResult()
 end
 
 MadosSelfTestScenario = {
-    {"wait", 1}, {"hideui"}, {"zoom", 6}, {"wait", 5}, {"cvar", "ragdollDeaths", "1"},
+    {"wait", 1}, {"hideui"}, {"cvar", "nameplateShowEnemies", "0"}, {"zoom", -50}, {"wait", 1}, {"zoom", 9}, {"wait", 5}, {"cvar", "ragdollDeaths", "1"},
     {"run", "FlipCameraYaw(65)"},
     {"run", "RagSit()"}, {"wait", 3},
     {"run", "RagBefore()"},
