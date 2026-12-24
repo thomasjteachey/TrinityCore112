@@ -137,11 +137,6 @@ public:
     {
         AccountCollections::OnLevelChanged(player);
     }
-
-    void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
-    {
-        AccountCollections::OnSpellCast(player, spell);
-    }
 };
 
 class centurion_account_collections_commands : public CommandScript

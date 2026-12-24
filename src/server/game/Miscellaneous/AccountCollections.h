@@ -95,6 +95,10 @@ namespace AccountCollections
 
     TC_GAME_API void OnSpellLearned(Player* player, uint32 spellId);
     TC_GAME_API void OnLevelChanged(Player* player);
+
+    // From Spell::_cast once the spell has gone off. Not the player script's
+    // OnSpellCast: that comes before the last check of a spell with a cast
+    // time, which would then find the toy on cooldown and call the cast off.
     TC_GAME_API void OnSpellCast(Player* player, Spell* spell);
 
     // After Item::SetBinding(true), from every place an item binds.
