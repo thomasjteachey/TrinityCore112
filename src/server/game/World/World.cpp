@@ -22,6 +22,7 @@
 #include "World.h"
 #include "Miscellaneous/BattlegroundSpoils.h"
 #include "Miscellaneous/BotPvePower.h"
+#include "Miscellaneous/Legacy.h"
 #include "Miscellaneous/RiftProgression.h"
 #include "Miscellaneous/BotUpdatePolicy.h"
 #include "Miscellaneous/AllStar.h"
@@ -1768,6 +1769,9 @@ void World::LoadConfigSettings(bool reload)
     // Family names, picked on the create screen (Miscellaneous/Surnames.h).
     Surnames::LoadConfig();
 
+    // Legacy system: account challenges, perk trees, reward track (Miscellaneous/Legacy.h).
+    Legacy::LoadConfig();
+
     // Vanilla 40-player Naxxramas and Onyxia, riding on raid difficulty 2 of
     // maps 533 and 249 so the level 80 versions keep difficulties 0 and 1
     // (VanillaRaids/VanillaRaids.h).
@@ -2293,6 +2297,9 @@ void World::SetInitialWorldSettings()
     // After the character cache: a surname only decorates a name already in it.
     TC_LOG_INFO("server.loading", "Loading Character Surnames...");
     Surnames::Load();
+
+    TC_LOG_INFO("server.loading", "Loading Legacy System...");
+    Legacy::Load();
 
     TC_LOG_INFO("server.loading", "Loading Exploration BaseXP Data...");
     sObjectMgr->LoadExplorationBaseXP();
