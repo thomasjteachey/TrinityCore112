@@ -436,7 +436,7 @@ class spell_t1_mind_flay : public SpellScript
 {
     PrepareSpellScript(spell_t1_mind_flay);
 
-    void HandleAfterHit()
+    void HandleHit(SpellEffIndex /*effIndex*/)
     {
         Unit* caster = GetCaster();
         Unit* target = GetHitUnit();
@@ -494,7 +494,7 @@ class spell_t1_mind_flay : public SpellScript
     void Register() override
     {
         AfterCast += SpellCastFn(spell_t1_mind_flay::HandleAfterCast);
-        AfterHit += SpellHitFn(spell_t1_mind_flay::HandleAfterHit);
+        OnEffectHitTarget += SpellEffectFn(spell_t1_mind_flay::HandleHit, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
     }
 };
 
@@ -1018,7 +1018,7 @@ class spell_t1_soul_fire : public SpellScript
 {
     PrepareSpellScript(spell_t1_soul_fire);
 
-    void HandleAfterHit()
+    void HandleHit(SpellEffIndex /*effIndex*/)
     {
         Unit* caster = GetCaster();
         Unit* target = GetHitUnit();
@@ -1034,7 +1034,7 @@ class spell_t1_soul_fire : public SpellScript
 
     void Register() override
     {
-        AfterHit += SpellHitFn(spell_t1_soul_fire::HandleAfterHit);
+        OnEffectHitTarget += SpellEffectFn(spell_t1_soul_fire::HandleHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
     }
 };
 
