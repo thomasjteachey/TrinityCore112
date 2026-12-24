@@ -8445,7 +8445,7 @@ void Spell::Delayed() // only called in DealDamage()
         return;
 
     //check pushback reduce
-    int32 delaytime = (1000 - ((m_delayAtDamageCount - 1) * 200));// spellcasting delay is normally 500ms
+    int32 delaytime = 1000 - int32(m_delayAtDamageCount) * 200;     // 1.0, 0.8, 0.6, 0.4, then 0.2 sec
     if (delaytime <= 200)
     {
         delaytime = 200;
