@@ -2365,7 +2365,9 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
             EternityRules::Rage::RewardBlockedDamage(victim, this, damageInfo->Blocked, damageInfo->AttackType, SpellSchoolMask(damageInfo->Damages[0].DamageSchoolMask));
     }
 
-    if (GetTypeId() == TYPEID_PLAYER)
+    bool const swingLanded = damageInfo->HitOutCome != MELEE_HIT_EVADE && damageInfo->HitOutCome != MELEE_HIT_MISS
+        && damageInfo->HitOutCome != MELEE_HIT_DODGE && damageInfo->HitOutCome != MELEE_HIT_PARRY;
+    if (GetTypeId() == TYPEID_PLAYER && swingLanded)
     {
         Unit* attacker = damageInfo->Attacker;
 
