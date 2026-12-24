@@ -621,13 +621,21 @@ class spell_t1_feral_charge : public SpellScript
 {
     PrepareSpellScript(spell_t1_feral_charge);
 
+    void HandleOnCast()
+    {
+        if (Unit* target = GetExplTargetUnit())
+            _wasCasting = target->IsNonMeleeSpellCast(false, false, true);
+    }
+
     void HandleAfterHit()
     {
         Unit* caster = GetCaster();
         Unit* target = GetHitUnit();
         if (!caster || !target || !caster->HasAura(SPELL_T1_FERAL_CHARGE_PASSIVE))
             return;
-        if (target->IsNonMeleeSpellCast(false, false, true))
+        // Bear: the charge has already interrupted by now. Cat: it has no
+        // interrupt, arriving on a target that is mid-cast is enough.
+        if (_wasCasting && (GetSpellInfo()->Id != 16979 || !target->IsNonMeleeSpellCast(false, false, true)))
             caster->CastSpell(caster, SPELL_CLEARCASTING, true);
     }
 
@@ -636,8 +644,12 @@ class spell_t1_feral_charge : public SpellScript
         // AfterHit rather than an effect hook: bear charge is EFFECT_0
         // SPELL_EFFECT_CHARGE but cat charge is a jump+triggers layout, and
         // one effect-matched handler cannot fit both.
+        OnCast += SpellCastFn(spell_t1_feral_charge::HandleOnCast);
         AfterHit += SpellHitFn(spell_t1_feral_charge::HandleAfterHit);
     }
+
+private:
+    bool _wasCasting = false;
 };
 
 // 20185 / 20186 - Judgement of Light / Wisdom debuffs, carrying the ret 3pc
