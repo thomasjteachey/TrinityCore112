@@ -17,6 +17,7 @@
 
 #include "Unit.h"
 #include "Creature.h"
+#include "EternityStatRules.h"
 #include "Item.h"
 #include "Pet.h"
 #include "Player.h"
@@ -299,7 +300,8 @@ float Player::GetHealthBonusFromStamina()
     float baseStam = std::min(20.0f, stamina);
     float moreStam = stamina - baseStam;
 
-    return baseStam + (moreStam*10.0f);
+    // 10 a point; Eternity's conf raises it (EternityStatRules.h)
+    return baseStam + (moreStam * EternityRules::HealthPerStamina());
 }
 
 float Player::GetManaBonusFromIntellect()
@@ -980,6 +982,8 @@ void Player::UpdateManaRegen()
     float Intellect = GetStat(STAT_INTELLECT);
     // Mana regen from spirit and intellect
     float power_regen = std::sqrt(Intellect) * OCTRegenMPPerSpirit();
+    // Eternity: Spirit alone, by class (off unless its conf says so; EternityStatRules.h)
+    EternityRules::SpiritManaRegenPerSecond(this, power_regen);
     // Apply PCT bonus from SPELL_AURA_MOD_POWER_REGEN_PERCENT aura on spirit base regen
     power_regen *= GetTotalAuraMultiplierByMiscValue(SPELL_AURA_MOD_POWER_REGEN_PERCENT, POWER_MANA);
 
@@ -1383,6 +1387,9 @@ void Guardian::UpdateMaxHealth()
     float value = GetFlatModifierValue(unitMod, BASE_VALUE) + GetCreateHealth();
     value *= GetPctModifierValue(unitMod, BASE_PCT);
     value += GetFlatModifierValue(unitMod, TOTAL_VALUE) + stamina * multiplicator;
+    // Eternity: a warlock's pet gains health from its master's Stamina (0 unless its conf says so)
+    if (float const fromOwner = EternityRules::WarlockPetHealthFromOwnerStamina(this); fromOwner > 0.0f)
+        value += fromOwner;
     value *= GetPctModifierValue(unitMod, TOTAL_PCT);
 
     SetMaxHealth((uint32)value);

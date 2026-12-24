@@ -64,6 +64,7 @@
 #include "Duration.h"
 #include "Errors.h"
 #include "Formulas.h"
+#include "EternityStatRules.h"
 #include "GameClient.h"
 #include "GameEventMgr.h"
 #include "GameObjectAI.h"
@@ -2784,6 +2785,14 @@ void Player::RegenerateAll()
     m_regenTimerCount += m_regenTimer;
     m_foodEmoteTimerCount += m_regenTimer;
 
+    // Eternity: energy flows every update as in stock 3.3.5, and the client is told the
+    // rate so its own prediction matches (off unless its conf says so; EternityStatRules.h)
+    bool const smoothEnergy = EternityRules::SmoothEnergy();
+    if (smoothEnergy)
+    {
+        EternityRules::SyncEnergyPrediction(this);
+        Regenerate(POWER_ENERGY);
+    }
 
     Regenerate(POWER_MANA);
 
@@ -2802,7 +2811,8 @@ void Player::RegenerateAll()
         {
             RegenerateHealth();
         }
-        Regenerate(POWER_ENERGY);
+        if (!smoothEnergy)
+            Regenerate(POWER_ENERGY);
         Regenerate(POWER_RAGE);
         if (GetClass() == CLASS_DEATH_KNIGHT)
             Regenerate(POWER_RUNIC_POWER);
@@ -2885,11 +2895,15 @@ void Player::Regenerate(Powers power)
         if (!IsInCombat() && !HasAuraType(SPELL_AURA_INTERRUPT_REGEN) && !EternityRules::HoldsRage(this))
         {
             float RageDecreaseRate = sWorld->getRate(RATE_POWER_RAGE_LOSS);
-            addvalue += -20 * RageDecreaseRate;               // 2 rage by tick (= 2 seconds => 1 rage/sec)
+            // 2 rage by tick (= 2 seconds => 1 rage/sec); Eternity's conf sets its own (EternityStatRules.h)
+            addvalue += -EternityRules::RageDecayPerTick() * RageDecreaseRate;
         }
     }   break;
     case POWER_ENERGY:                                  // Regenerate energy (rogue)
-        addvalue += 20 * sWorld->getRate(RATE_POWER_ENERGY);
+        if (EternityRules::SmoothEnergy())                // 10 a second, by elapsed time
+            addvalue += 0.01f * m_regenTimer * sWorld->getRate(RATE_POWER_ENERGY);
+        else
+            addvalue += 20 * sWorld->getRate(RATE_POWER_ENERGY);
         break;
     case POWER_RUNIC_POWER:
     {
@@ -2914,8 +2928,12 @@ void Player::Regenerate(Powers power)
     {
         addvalue *= GetTotalAuraMultiplierByMiscValue(SPELL_AURA_MOD_POWER_REGEN_PERCENT, power);
 
+        // Eternity's flowing energy: the flat part by elapsed time as a fraction (the line below
+        // works in whole numbers, which is 0 on a short update)
+        if (power == POWER_ENERGY && EternityRules::SmoothEnergy())
+            addvalue += GetTotalAuraModifierByMiscValue(SPELL_AURA_MOD_POWER_REGEN, power) * float(m_regenTimer) / float(5 * IN_MILLISECONDS);
         // Butchery requires combat for this effect
-        if (power != POWER_RUNIC_POWER || IsInCombat())
+        else if (power != POWER_RUNIC_POWER || IsInCombat())
             addvalue += GetTotalAuraModifierByMiscValue(SPELL_AURA_MOD_POWER_REGEN, power) * ((power != POWER_ENERGY) ? m_regenTimerCount : m_regenTimer) / (5 * IN_MILLISECONDS);
     }
 
@@ -2960,7 +2978,7 @@ void Player::Regenerate(Powers power)
         else
             m_powerFraction[power] = addvalue - integerValue;
     }
-    if (power == POWER_ENERGY)
+    if (power == POWER_ENERGY && !EternityRules::SmoothEnergy())
     {
         // Energy regeneration must always notify the client immediately to avoid stale button states
         SetPower(power, curValue, false);
@@ -3902,7 +3920,8 @@ void Player::InitStatsForLevel(bool reapplyMods)
         pet->SynchronizeLevelWithOwner();
 
 
-    if (GetClass() == CLASS_ROGUE || GetClass() == CLASS_DRUID)
+    // (Eternity's flowing energy keeps these two fields itself: EternityRules::SyncEnergyPrediction)
+    if (!EternityRules::SmoothEnergy() && (GetClass() == CLASS_ROGUE || GetClass() == CLASS_DRUID))
     {
         SetFloatValue(UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER + uint16(POWER_ENERGY), -10.f);
         SetFloatValue(UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER + uint16(POWER_ENERGY), -10.f);
@@ -6809,6 +6828,9 @@ float Player::GetMeleeCritFromAgility() const
     {
         crit = GetStat(STAT_AGILITY) / 53.f;
     }
+    // Eternity: per class and level from gtChanceToMeleeCrit.dbc (off unless its conf says so)
+    if (float pctPerPoint = 0.0f; EternityRules::MeleeCritPerAgility(uint8(pclass), level, pctPerPoint))
+        crit = GetStat(STAT_AGILITY) * pctPerPoint;
     return crit;
 }
 
@@ -6888,6 +6910,9 @@ float Player::GetSpellCritFromIntellect() const
     const uint32 pclass = GetClass();
     if (pclass >= MAX_CLASSES)
         return 0.0f;
+    // Eternity: per class and level from gtChanceToSpellCrit.dbc, on the same base (off unless its conf says so)
+    if (float pctPerPoint = 0.0f; EternityRules::SpellCritPerIntellect(uint8(pclass), GetLevel(), pctPerPoint))
+        return crit_data[pclass].base + GetStat(STAT_INTELLECT) * pctPerPoint;
     const float crit_ratio = crit_data[pclass].rate0 + crit_data[pclass].rate1 * GetLevel();
     return (crit_data[pclass].base + (GetStat(STAT_INTELLECT) / crit_ratio));
 }
