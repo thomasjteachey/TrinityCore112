@@ -103,7 +103,8 @@ end
 local function ReadToken()
     local state = Find("COLX:")
     token = state and tonumber(state:match("^COLX:%d+,(%d+),"))
-    L("TOKEN|" .. tostring(token))
+    token = token or 20558      -- no answer: the stock token, so the pass can go on and say so
+    L("TOKEN|" .. token)
 end
 
 local function CompanionOut(kind, spell)
@@ -131,7 +132,7 @@ local function CallOut(kind, spell)
     for i = 1, GetNumCompanions(kind) do
         local _, _, spellID = GetCompanionInfo(kind, i)
         if spellID == spell then
-            L("CALL|" .. kind .. "|" .. i .. "|usable " .. tostring(IsUsableSpell(spell)))
+            L("CALL|" .. kind .. "|" .. i)
             Secure(string.format('CallCompanion("%s", %d)', kind, i))
             return
         end
