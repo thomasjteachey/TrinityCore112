@@ -9406,6 +9406,8 @@ uint32 Unit::SpellHealingBonusDone(Unit* victim, SpellInfo const* spellProto, ui
 
     //blessing of light fix
     Aura* blessingOfLight = victim->GetAuraOfRankedSpell(19977);
+    if (!blessingOfLight)
+        blessingOfLight = victim->GetAuraOfRankedSpell(25890);  // Greater Blessing of Light, a chain of its own
     if (blessingOfLight)
     {
         //flash of light
