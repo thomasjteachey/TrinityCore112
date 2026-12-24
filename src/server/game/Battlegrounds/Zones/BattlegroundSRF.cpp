@@ -2444,7 +2444,7 @@ void BattlegroundSRF::OnMinionDied(Minion const& minion, Creature const* corpse)
         return;
     TeamId const enemy = OtherTeam(minion.Team);
     // A denied minion is worth nothing to anybody.
-    if (minion.Denied && minion.Paid)
+    if (minion.Denied && minion.Paid && GetTeamIndexByTeamId(GetPlayerTeam(minion.Killer)) == minion.Team)
         return;
     // Where it stood at the last tick: a minion's corpse can be gone before the
     // tick that notices it died, and the experience was lost with it.
