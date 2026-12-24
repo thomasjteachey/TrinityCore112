@@ -41,6 +41,7 @@
 #include "CreatureAIImpl.h"
 #include "CreatureGroups.h"
 #include "Errors.h"
+#include "EternityCastRules.h"
 #include "Formulas.h"
 #include "GameClient.h"
 #include "GameObjectAI.h"
@@ -9714,7 +9715,8 @@ bool Unit::IsImmunedToSpell(SpellInfo const* spellInfo, WorldObject const* caste
     if (uint32 dispel = spellInfo->Dispel)
     {
         SpellImmuneContainer const& dispelList = m_spellImmune[IMMUNITY_DISPEL];
-        if (hasImmunity(dispelList, dispel))
+        // Eternity (Eternity.Rules.VanishIgnoresFaerieFire): Vanish's stealth passes Faerie Fire
+        if (hasImmunity(dispelList, dispel) && !EternityRules::StealthPassesDispelImmunity(this, spellInfo, dispelList))
             return true;
     }
 
@@ -11029,7 +11031,8 @@ DiminishingLevels Unit::GetDiminishing(DiminishingGroup group) const
         return DIMINISHING_LEVEL_0;
 
     // If last spell was cast more than 15 seconds ago - reset level
-    if (!diminish.stack && GetMSTimeDiffToNow(diminish.hitTime) > 15000)
+    // (Eternity.Rules.DiminishingFromTable: the group's own reset time; 15000 otherwise)
+    if (!diminish.stack && GetMSTimeDiffToNow(diminish.hitTime) > EternityRules::DiminishingResetMs(group))
         return DIMINISHING_LEVEL_0;
 
     return DiminishingLevels(diminish.hitCount);
@@ -11083,6 +11086,9 @@ bool Unit::ApplyDiminishingToDuration(SpellInfo const* auraSpellInfo, bool trigg
             case DIMINISHING_LEVEL_IMMUNE: mod = 0.0f; break;
             default: break;
         }
+
+        // Eternity (Eternity.Rules.DiminishingFromTable): the group's own multiplier and immunity step
+        mod = EternityRules::DiminishingDurationMod(group, diminish, mod);
     }
 
     duration = int32(duration * mod);

@@ -35,6 +35,7 @@
 #include "DBCStores.h"
 #include "DisableMgr.h"
 #include "DoubleJump.h"
+#include "EternityCastRules.h"
 #include "DynamicObject.h"
 #include "G3DPosition.hpp"
 #include "GameObjectAI.h"
@@ -840,6 +841,7 @@ m_caster((info->HasAttribute(SPELL_ATTR6_CAST_BY_CHARMER) && caster->GetCharmerO
     m_procAttacker = 0;
     m_procVictim = 0;
     m_hitMask = 0;
+    m_eternityCastStartedInCombat = !m_caster->ToUnit() || m_caster->ToUnit()->IsInCombat();
     focusObject = nullptr;
     m_cast_count = 0;
     m_glyphIndex = 0;
@@ -3357,7 +3359,8 @@ SpellMissInfo Spell::PreprocessSpellHit(Unit* unit, bool scaleAura, TargetInfo& 
 
         // unit is immune to aura if it was diminished to 0 duration
         if (!hitInfo.Positive && !ignoreDiminishing && !unit->ApplyDiminishingToDuration(hitInfo.AuraSpellInfo, triggered, hitInfo.AuraDuration, origCaster, diminishLevel))
-            if (std::all_of(std::begin(hitInfo.AuraSpellInfo->GetEffects()), std::end(hitInfo.AuraSpellInfo->GetEffects()), [](SpellEffectInfo const& effInfo) { return !effInfo.IsEffect() || effInfo.Effect == SPELL_EFFECT_APPLY_AURA; }))
+            if (EternityRules::DiminishedSpellIsImmune(hitInfo.DRGroup) ||
+                std::all_of(std::begin(hitInfo.AuraSpellInfo->GetEffects()), std::end(hitInfo.AuraSpellInfo->GetEffects()), [](SpellEffectInfo const& effInfo) { return !effInfo.IsEffect() || effInfo.Effect == SPELL_EFFECT_APPLY_AURA; }))
                 return SPELL_MISS_IMMUNE;
     }
 
@@ -3665,6 +3668,12 @@ SpellCastResult Spell::prepare(SpellCastTargets const& targets, AuraEffect const
         finish(false);
         return result;
     }
+
+    // Eternity (Eternity.Rules.StunPetWhileSummoning): a warlock's current pet is stunned
+    // (Summoning Disorientation) as he starts to summon another one
+    if (result == SPELL_CAST_OK && m_spellInfo->HasEffect(SPELL_EFFECT_SUMMON_PET) && EternityRules::StunPetWhileSummoning(m_caster->ToUnit()))
+        if (Pet* pet = m_caster->ToPlayer()->GetPet())
+            pet->CastSpell(pet, 32752, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetOriginalCaster(pet->GetGUID()));
 
     // Prepare data for triggers
     prepareDataForTriggerSystem();
@@ -6476,7 +6485,8 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1 /*= nullptr*/, uint
 
                 DispelChargesList dispelList;
                 target->GetDispellableAuraList(unitCaster, dispelMask, dispelList);
-                if (dispelList.empty())
+                // Eternity (Eternity.Rules.DispelWithoutTarget): the cast goes off with nothing to remove
+                if (dispelList.empty() && !EternityRules::DispelWithoutTarget(unitCaster))
                     return SPELL_FAILED_NOTHING_TO_DISPEL;
             }
         }

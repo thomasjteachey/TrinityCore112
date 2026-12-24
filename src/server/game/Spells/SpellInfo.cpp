@@ -20,6 +20,7 @@
 #include "Corpse.h"
 #include "Creature.h"
 #include "DBCStores.h"
+#include "EternityCastRules.h"
 #include "FlatSet.h"
 #include "GameObject.h"
 #include "Item.h"
@@ -2678,6 +2679,7 @@ void SpellInfo::_LoadSpellDiminishInfo()
             case DIMINISHING_OPENING_STUN:
             case DIMINISHING_CYCLONE:
             case DIMINISHING_CHARGE:
+            case DIMINISHING_DISTRACT:
                 return DRTYPE_ALL;
             case DIMINISHING_LIMITONLY:
             case DIMINISHING_NONE:
@@ -2713,6 +2715,20 @@ void SpellInfo::_LoadSpellDiminishInfo()
     normalInfo.DiminishReturnType = diminishingTypeCompute(normalInfo.DiminishGroup);
     normalInfo.DiminishMaxLevel = diminishingMaxLevelCompute(normalInfo.DiminishGroup);
     normalInfo.DiminishDurationLimit = diminishingLimitDurationCompute(normalInfo.DiminishGroup);
+
+    // Eternity (Eternity.Rules.DiminishingFromTable): Forever names the group per spell in data
+    // (eternity_spell_diminish); a listed spell takes that group however it was cast.
+    DiminishingGroup eternityGroup = DIMINISHING_NONE;
+    if (EternityRules::GetDiminishingGroupOverride(Id, eternityGroup))
+    {
+        for (SpellDiminishInfo* info : { &triggeredInfo, &normalInfo })
+        {
+            info->DiminishGroup = eternityGroup;
+            info->DiminishReturnType = diminishingTypeCompute(eternityGroup);
+            info->DiminishMaxLevel = diminishingMaxLevelCompute(eternityGroup);
+            info->DiminishDurationLimit = diminishingLimitDurationCompute(eternityGroup);
+        }
+    }
 
     _diminishInfoTriggered = triggeredInfo;
     _diminishInfoNonTriggered = normalInfo;
@@ -3152,11 +3168,12 @@ void SpellInfo::ApplyAllSpellImmunitiesTo(Unit* target, SpellEffectInfo const& s
 
         if (apply && HasAttribute(SPELL_ATTR1_DISPEL_AURAS_ON_IMMUNITY))
         {
-            target->RemoveAppliedAuras([dispelImmunity](AuraApplication const* aurApp) -> bool
+            target->RemoveAppliedAuras([this, dispelImmunity](AuraApplication const* aurApp) -> bool
             {
                 SpellInfo const* spellInfo = aurApp->GetBase()->GetSpellInfo();
+                // Eternity (Eternity.Rules.VanishIgnoresFaerieFire): Vanish's stealth outlasts a Faerie Fire landing on it
                 if (spellInfo->Dispel == dispelImmunity)
-                    return true;
+                    return !EternityRules::StealthSurvivesDispelImmunity(aurApp->GetTarget(), spellInfo, this);
 
                 return false;
             });
