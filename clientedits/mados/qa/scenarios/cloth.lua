@@ -2,7 +2,8 @@
 --   -Place '-1777.2,-198.8,-9.0,0.8' -Map 1 -Sql cloth_setup.sql -TimeoutSeconds 420
 -- and apply cloth_cleanup.sql afterwards. Open ground in Mulgore. Three outfits (a cape, a tabard, a robe with the hair
 -- showing), each with the setting off, medium and full through the same run, turn, jump, turn back and stop; make_cloth_gifs.py
--- makes a GIF of each from the screenshots. The log says how far the cloth got from the animation's place.
+-- makes a GIF of each from the screenshots. The log says how far the cloth got from the animation's place. A close look at the
+-- hair and a ride on a wolf come last.
 local Secure = MadosQARagdollSecure or MadosQASecure
 
 local function Log(text)
@@ -90,6 +91,21 @@ local function Course(label, value)
     Told(label .. " at " .. value, value ~= "0")
 end
 
+-- The shield and the weapon hang on the back, over the cape. (The dev realm hands out a new set of them at every login.)
+local function Bare()
+    for slot = 16, 17 do
+        if GetInventoryItemLink("player", slot) then
+            Secure(("PickupInventoryItem(%d) PutItemInBackpack()"):format(slot))
+            wait(1)
+        end
+    end
+    Log(("bare back: %s, %s"):format(tostring(GetInventoryItemLink("player", 16)), tostring(GetInventoryItemLink("player", 17))))
+end
+
+local errors = CreateFrame("Frame")
+errors:RegisterEvent("UI_ERROR_MESSAGE")
+errors:SetScript("OnEvent", function(_, _, text) Log("message: " .. tostring(text)) end)
+
 local function Three(label)
     for _, value in ipairs({ "0", "0.5", "1" }) do Course(label, value) end
 end
@@ -97,8 +113,10 @@ end
 function ClothStart()
     Log(("clothPhysics starts at %s"):format(tostring(GetCVar("clothPhysics"))))
     script = coroutine.create(function()
+        Bare()
+        Secure("EquipItemByName(3475)")
         ShowCloak(true)
-        wait(1)
+        wait(2)
         Three("cape")
         Secure("EquipItemByName(23192)")
         ShowCloak(false)
@@ -107,14 +125,18 @@ function ClothStart()
         Three("tabard")
         Secure("EquipItemByName(14136)")
         FlipCameraYaw(-100)         -- from the side
-        CameraZoomIn(1.5)
         wait(2)
         Three("robe")
+        FlipCameraYaw(-30)          -- the hair, close
+        CameraZoomIn(1.8)
+        wait(1)
+        Three("hair")
         -- Riding: the cape is on again.
         ShowCloak(true)
-        CameraZoomOut(3)
+        CameraZoomOut(4.5)
         FlipCameraYaw(-20)
-        Secure("CastSpellByID(6653)")
+        Log(("the wolf: %s, known: %s"):format(tostring(GetSpellInfo(6653)), tostring(IsSpellKnown(6653))))
+        Secure("CastSpellByName(GetSpellInfo(6653))")
         wait(5)
         Log("mounted: " .. tostring(IsMounted()))
         Course("ride", "1")
@@ -133,6 +155,6 @@ MadosSelfTestScenario = {
     {"wait", 1}, {"cvar", "screenshotFormat", "jpeg"}, {"cvar", "screenshotQuality", "9"}, {"cvar", "cameraSmoothStyle", "0"},
     {"cvar", "cameraSmoothTrackingStyle", "0"}, {"hideui"}, {"zoom", -3}, {"wait", 6},
     {"run", "ClothStart()"},
-    {"wait", 112},
+    {"wait", 146},
     {"quit"},
 }
