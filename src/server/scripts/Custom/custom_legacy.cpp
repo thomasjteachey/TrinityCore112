@@ -4,18 +4,22 @@
  *  - the player hooks that tell the core about a login, a map change, a death,
  *    a resurrection and a kill;
  *  - the spell behind the "Dedicated Study" perk;
+ *  - the reward track: the gate of the reward quests and the toy air rifle;
  *  - the HARDCORE addon route: what the client's Hardcore UI needs to know about
  *    Centurion's challenge modes (ChallengeModes.h), and the guild hand-off that
  *    lets a dead guild master pass leadership to a named member.
  *
- * All of it only with Eternity.Legacy.Enable = 1.
+ * All of it only with Eternity.Legacy.Enable = 1, but for the gate of the reward
+ * quests: where a world has those quests it must keep them shut with the key off.
  */
 
 #include "AddonRequestRoutes.h"
 #include "ChallengeModes.h"
 #include "CharacterCache.h"
 #include "Chat.h"
+#include "ConditionMgr.h"
 #include "Creature.h"
+#include "DatabaseEnv.h"
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "Legacy.h"
@@ -23,11 +27,15 @@
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "SpellAuraEffects.h"
+#include "SpellAuras.h"
 #include "SpellScript.h"
 #include "StringFormat.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "custom_barracks_hardcore.h"
+#include <cmath>
+#include <list>
 
 using namespace Trinity::ChatCommands;
 
@@ -222,6 +230,11 @@ public:
         Legacy::OnKill(killer, killed);
     }
 
+    void OnQuestStatusChange(Player* player, uint32 questId) override
+    {
+        Legacy::OnQuestStatusChange(player, questId);       // a track reward was handed out
+    }
+
     void OnPVPKill(Player* killer, Player* killed) override
     {
         Legacy::OnKill(killer, killed);
@@ -269,6 +282,144 @@ class spell_legacy_dedicated_study : public SpellScript
     }
 };
 
+// The reward quests are offered from the track level of their reward
+// (`legacy_track_reward`), and never while the system is off.
+class condition_legacy_reward : public ConditionScript
+{
+public:
+    condition_legacy_reward() : ConditionScript("condition_legacy_reward") { }
+
+    bool OnConditionCheck(Condition const* condition, ConditionSourceInfo& sourceInfo) override
+    {
+        WorldObject* target = sourceInfo.mConditionTargets[condition->ConditionTarget];
+        Player* player = target ? target->ToPlayer() : nullptr;
+        return player && Legacy::IsRewardQuestOpen(player, uint32(condition->SourceEntry));
+    }
+};
+
+// The toy air rifle (track reward at 15 points). Whoever holds one is "fair game";
+// a shot flies straight ahead and stuns the first other player who holds one too.
+enum LegacyAirRifle : uint32
+{
+    SPELL_RIFLE_FAIR_GAME       = 96143,
+    SPELL_RIFLE_HIT             = 96145,
+    SPELL_RIFLE_SCORE           = 96146,    // effect 0 hits, effect 1 times hit
+    SPELL_RIFLE_QUITTER         = 96147,
+    SPELL_RIFLE_HOLD_VISUAL     = 65582,    // stock, as the Red Rider Air Rifle uses them
+    SPELL_RIFLE_MISS_VISUAL     = 65577
+};
+
+constexpr float RIFLE_RANGE = 25.0f;
+constexpr float RIFLE_HALF_WIDTH = 1.5f;
+constexpr float RIFLE_HALF_HEIGHT = 5.0f;
+
+// 96144 BB Shot
+class spell_legacy_bb_shot : public SpellScript
+{
+    PrepareSpellScript(spell_legacy_bb_shot);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_RIFLE_FAIR_GAME, SPELL_RIFLE_HIT, SPELL_RIFLE_SCORE, SPELL_RIFLE_QUITTER,
+            SPELL_RIFLE_HOLD_VISUAL, SPELL_RIFLE_MISS_VISUAL });
+    }
+
+    bool Load() override
+    {
+        return GetCaster()->GetTypeId() == TYPEID_PLAYER;
+    }
+
+    SpellCastResult CheckRifle()
+    {
+        if (GetCaster()->HasAura(SPELL_RIFLE_QUITTER))
+            return SPELL_FAILED_NOT_READY;
+        return GetCaster()->HasAura(SPELL_RIFLE_FAIR_GAME) ? SPELL_CAST_OK : SPELL_FAILED_EQUIPPED_ITEM;
+    }
+
+    static Player* FindVictim(Player* shooter)
+    {
+        std::list<Player*> players;
+        shooter->GetPlayerListInGrid(players, RIFLE_RANGE);
+
+        Player* victim = nullptr;
+        float nearest = RIFLE_RANGE;
+        for (Player* player : players)
+        {
+            if (player == shooter || !player->HasAura(SPELL_RIFLE_FAIR_GAME) || !shooter->CanSeeOrDetect(player) ||
+                std::fabs(player->GetPositionZ() - shooter->GetPositionZ()) > RIFLE_HALF_HEIGHT)
+                continue;
+
+            float const dx = player->GetPositionX() - shooter->GetPositionX();
+            float const dy = player->GetPositionY() - shooter->GetPositionY();
+            float const ahead = dx * std::cos(shooter->GetOrientation()) + dy * std::sin(shooter->GetOrientation());
+            float const aside = dy * std::cos(shooter->GetOrientation()) - dx * std::sin(shooter->GetOrientation());
+            if (ahead <= 0.0f || ahead > nearest || std::fabs(aside) > RIFLE_HALF_WIDTH || !shooter->IsWithinLOSInMap(player))
+                continue;
+
+            nearest = ahead;
+            victim = player;
+        }
+        return victim;
+    }
+
+    static void Score(Player* player, SpellEffIndex effect)
+    {
+        Aura* score = player->GetAura(SPELL_RIFLE_SCORE);
+        if (!score)
+            score = player->AddAura(SPELL_RIFLE_SCORE, player);
+        if (!score || !score->GetEffect(EFFECT_0) || !score->GetEffect(EFFECT_1))
+            return;
+
+        score->GetEffect(effect)->ChangeAmount(score->GetEffect(effect)->GetAmount() + 1);
+        int32 const hits = score->GetEffect(EFFECT_0)->GetAmount();
+        int32 const taken = score->GetEffect(EFFECT_1)->GetAmount();
+        ChatHandler(player->GetSession()).PSendSysMessage("Air rifle: %d hits, %d times hit, score %d.", hits, taken, hits - taken);
+    }
+
+    void Shoot(SpellEffIndex /*effIndex*/)
+    {
+        Player* shooter = GetCaster()->ToPlayer();
+        shooter->CastSpell(shooter, SPELL_RIFLE_HOLD_VISUAL, true);
+
+        if (Player* victim = FindVictim(shooter))
+        {
+            shooter->CastSpell(victim, SPELL_RIFLE_HIT, true);
+            Score(shooter, EFFECT_0);
+            Score(victim, EFFECT_1);
+        }
+        else
+            shooter->CastSpell(shooter, SPELL_RIFLE_MISS_VISUAL, true);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_legacy_bb_shot::CheckRifle);
+        OnEffectHit += SpellEffectFn(spell_legacy_bb_shot::Shoot, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 96143 Fair Game!: putting the rifle away ends the game, and one who had a score
+// waits before shooting again.
+class spell_legacy_fair_game : public AuraScript
+{
+    PrepareAuraScript(spell_legacy_fair_game);
+
+    void PutAway(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Player* player = GetTarget()->ToPlayer();
+        if (!player || !player->IsInWorld() || player->GetSession()->PlayerLogout() || !player->HasAura(SPELL_RIFLE_SCORE))
+            return;
+
+        player->RemoveAurasDueToSpell(SPELL_RIFLE_SCORE);
+        player->CastSpell(player, SPELL_RIFLE_QUITTER, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_legacy_fair_game::PutAway, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 // .legacy measure [gameobject loot id]: what every perk hook answers for the
 // selected player where it stands, for checking the perks and their limits.
 class legacy_commandscript : public CommandScript
@@ -305,13 +456,17 @@ void AddSC_custom_legacy()
 {
     // World::SetInitialWorldSettings runs Legacy::Load before the scripts are
     // set up. With Eternity.Legacy.Enable = 0 nothing here exists: no hooks, no
-    // routes, no messages.
+    // routes, no messages. Only a world that has the reward quests gets their gate.
+    if (Legacy::IsEnabled() || WorldDatabase.Query("SELECT 1 FROM `conditions` WHERE `ScriptName` = 'condition_legacy_reward' LIMIT 1"))
+        new condition_legacy_reward();
     if (!Legacy::IsEnabled())
         return;
 
     new legacy_player();
     new legacy_commandscript();
     RegisterSpellScript(spell_legacy_dedicated_study);
+    RegisterSpellScript(spell_legacy_bb_shot);
+    RegisterSpellScript(spell_legacy_fair_game);
     AddonRequestRoutes::Register("HARDCORE", HandleRequest);
     Legacy::SetBotProbe(&BarracksHardcore::IsPlayerbot);
 }

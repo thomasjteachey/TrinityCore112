@@ -86,7 +86,8 @@ namespace
 
     enum RewardKind : uint8
     {
-        REWARD_ITEM = 1, REWARD_TITLE = 2, REWARD_SPELL = 3, REWARD_GOLD = 4, REWARD_HONOR = 5
+        REWARD_ITEM = 1, REWARD_TITLE = 2, REWARD_SPELL = 3, REWARD_GOLD = 4, REWARD_HONOR = 5,
+        REWARD_QUEST = 6                // param1 the item shown, param2 the quest that hands it out
     };
 
     struct Challenge
@@ -329,6 +330,9 @@ namespace
         items.clear();
         for (auto const& [guid, reward] : state.Claims)
             items.push_back(std::to_string(reward));
+        for (Reward const& reward : Data.Rewards)
+            if (reward.Kind == REWARD_QUEST && player->GetQuestRewardStatus(reward.Param2))
+                items.push_back(std::to_string(reward.Id));
         AppendList(lines, "CLAIMED", items);
 
         // Reagent Economy: the spells the server waives, for a client whose own
@@ -575,6 +579,8 @@ namespace
         Rules::Result result = Rules::RESULT_OK;
         if (!reward || reward->Level > level || state.Claims.count(key))
             result = Rules::RESULT_NO_REWARD;
+        else if (reward->Kind == REWARD_QUEST)
+            result = player->GetQuestRewardStatus(reward->Param2) ? Rules::RESULT_NO_REWARD : Rules::RESULT_AT_NPC;
         else if (!GrantReward(player, *reward))
             result = Rules::RESULT_NO_ROOM;
         else
@@ -881,7 +887,7 @@ void Load()
         } while (result->NextRow());
     }
 
-    // reward track (shipped empty)
+    // reward track
     if (QueryResult result = WorldDatabase.Query("SELECT `threshold` FROM `legacy_track_level` ORDER BY `level`"))
     {
         do
@@ -1121,6 +1127,31 @@ bool CanProgressCriteria(Player const* player, AchievementEntry const* achieveme
         return false;
 
     return true;
+}
+
+bool IsRewardQuestOpen(Player const* player, uint32 questId)
+{
+    PlayerState const* state = Active(player);
+    if (!state)
+        return false;
+
+    uint32 const level = Rules::TrackLevel(TrackProgress(player, *state), Data.TrackThresholds);
+    for (Reward const& reward : Data.Rewards)
+        if (reward.Kind == REWARD_QUEST && reward.Param2 == questId)
+            return level >= reward.Level;
+
+    return false;
+}
+
+void OnQuestStatusChange(Player* player, uint32 questId)
+{
+    PlayerState const* state = Active(player);
+    if (!state)
+        return;
+
+    for (Reward const& reward : Data.Rewards)
+        if (reward.Kind == REWARD_QUEST && reward.Param2 == questId && player->GetQuestRewardStatus(questId))
+            return SendState(player, *state);
 }
 
 void OnAchievementCompleted(Player* player, AchievementEntry const* achievement)

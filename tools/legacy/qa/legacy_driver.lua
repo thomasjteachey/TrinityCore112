@@ -305,30 +305,34 @@ local function Cooking()
     Verdict(made > 46 and made < 76, "40 cooked meals at 50%", made)
 end
 
+-- Reagent Economy, by the client's own cast: spell, reagent. Runs for any class listed here.
+local REAGENT_SPELLS = {
+    PRIEST = { { 27681, 17029 }, { 21564, 17029 } },
+    DRUID = { { 21850, 17026 } },
+}
 local function Candle()
-    SetBuild("candle", { FOOD, 3, QUICK, 2, REINF, 5, PERM, 2, REAG, 1 })
-    -- no candles in the bags
-    Cmd(".additem 17028 -40") Cmd(".additem 17029 -40") Sleep(2)
-    Cmd(".unaura 21564") Sleep(1) Cmd(".modify mana 20000") Sleep(1)
-    Req("STATE")
-    Verdict(state.reagent[21564], "the prayer is in the no-reagent list", "")
-    local function Try(label)
-        local start, length = GetSpellCooldown(21564)
-        L("CAST|" .. label .. "|cooldown " .. tostring(start) .. " " .. tostring(length) .. "|usable " .. tostring(IsUsableSpell(21564))
-            .. "|known " .. tostring(IsSpellKnown(21564)) .. "|candles " .. GetItemCount(17029))
-        Secure('TargetUnit("player")') Secure('CastSpellByID(21564)') Sleep(3)
-        L("CAST|" .. label .. "|" .. tostring(AuraLeft("Prayer of Fortitude")))
+    local spells = REAGENT_SPELLS[select(2, UnitClass("player"))] or {}
+    local function Try(label, spell, reagent)
+        local name = GetSpellInfo(spell)
+        Cmd(".unaura " .. spell) Cmd(".modify mana 20000") Sleep(1.5)
+        local start, length = GetSpellCooldown(name)
+        L(string.format("COOLDOWN|%s|%s|%s %s|now %.3f", name, label, tostring(start), tostring(length), GetTime()))
+        Secure('TargetUnit("player")') Secure("CastSpellByID(" .. spell .. ")") Sleep(2.5)
+        local left = AuraLeft(name)
+        L("CAST|" .. name .. "|" .. label .. "|reagents " .. GetItemCount(reagent) .. "|" .. tostring(left))
+        return left
     end
-    Try("owned")
-    Verdict(AuraLeft("Prayer of Fortitude"), "Prayer of Fortitude cast without a candle", AuraLeft("Prayer of Fortitude"))
-    Try("owned, second try")
-    Cmd(".unaura 21564") Sleep(1)
-    Req("RESET 0")
-    Try("not owned, no candle")
-    Verdict(AuraLeft("Prayer of Fortitude") == nil, "without the perk the candle is needed", AuraLeft("Prayer of Fortitude"))
-    Cmd(".additem 17029 5") Sleep(1.5)
-    Try("not owned, with candles")
-    Cmd(".unaura 21564") Cmd(".additem 17029 -5") Sleep(1)
+    for _, item in ipairs(spells) do
+        local spell, reagent = item[1], item[2]
+        local name = GetSpellInfo(spell)
+        Req("RESET 0")
+        Cmd(".additem " .. reagent .. " -40") Sleep(1.5)
+        Verdict(Try("not owned, no reagent", spell, reagent) == nil, name .. ": without the perk the reagent is needed", "")
+        SetBuild("candle", { FOOD, 3, QUICK, 2, REINF, 5, PERM, 2, REAG, 1 })
+        Verdict(state.reagent[spell], name .. " is in the no-reagent list", "") Sleep(1.5)
+        local left = Try("owned, no reagent", spell, reagent)
+        Verdict(left, name .. ": cast without the reagent", left)
+    end
 end
 
 local function Adventure()
@@ -531,7 +535,8 @@ local function Main()
         PassH()
     else
         if UnitIsDeadOrGhost("player") then Cmd(".revive") Sleep(3) end
-        if select(2, UnitClass("player")) == "PRIEST" then PassA() else PassB() end
+        if LEGACY_QA_PARTS == "candle" then Candle() Req("RESET 0")
+        elseif select(2, UnitClass("player")) == "PRIEST" then PassA() else PassB() end
     end
     L("DONE")
 end
