@@ -58,6 +58,7 @@
 #include "CreatureTextMgr.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
+#include "DeathThrow.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
 #include "GameObjectModel.h"
@@ -112,6 +113,7 @@
 #include "WeatherMgr.h"
 #include "WhoListStorage.h"
 #include "WorldSession.h"
+#include "WorldStatePackets.h"
 
 #include <array>
 #include <memory>
@@ -1876,7 +1878,20 @@ void World::LoadConfigSettings(bool reload)
 
     // call ScriptMgr if we're reloading the configuration
     if (reload)
+    {
         sScriptMgr->OnConfigLoad(reload);
+
+        // Centurion death throw: whoever is online hears of new settings now, everybody else on entering a zone
+        WorldPackets::WorldState::UpdateWorldState throwDistance;
+        throwDistance.VariableID = DeathThrow::WORLD_STATE_DISTANCE;
+        throwDistance.Value = DeathThrow::GetDistanceWorldState();
+        SendGlobalMessage(throwDistance.Write());
+
+        WorldPackets::WorldState::UpdateWorldState throwOverkill;
+        throwOverkill.VariableID = DeathThrow::WORLD_STATE_FULL_OVERKILL;
+        throwOverkill.Value = DeathThrow::GetFullOverkillWorldState();
+        SendGlobalMessage(throwOverkill.Write());
+    }
 }
 
 // Out of line so World.h does not need <algorithm>. The list is a handful of

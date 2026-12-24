@@ -159,19 +159,29 @@ class spell_dru_barkskin : public AuraScript
 {
     PrepareAuraScript(spell_dru_barkskin);
 
+    // 20% less physical damage taken, melee 25% slower
+    static constexpr uint32 SPELL_BARKSKIN_EFFECT = 22839;
+
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DRUID_BARKSKIN_01 });
+        return ValidateSpellInfo({ SPELL_DRUID_BARKSKIN_01, SPELL_BARKSKIN_EFFECT });
+    }
+
+    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->CastSpell(GetTarget(), SPELL_BARKSKIN_EFFECT, true);
     }
 
     void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         GetTarget()->RemoveAurasDueToSpell(SPELL_DRUID_BARKSKIN_01);
+        GetTarget()->RemoveAurasDueToSpell(SPELL_BARKSKIN_EFFECT);
     }
 
     void Register() override
     {
-        AfterEffectRemove += AuraEffectRemoveFn(spell_dru_barkskin::OnRemove, EFFECT_1, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectApply += AuraEffectApplyFn(spell_dru_barkskin::OnApply, EFFECT_0, SPELL_AURA_REDUCE_PUSHBACK, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dru_barkskin::OnRemove, EFFECT_0, SPELL_AURA_REDUCE_PUSHBACK, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -216,15 +226,24 @@ class spell_dru_feral_swiftness : public AuraScript
 {
     PrepareAuraScript(spell_dru_feral_swiftness);
 
-    void AfterApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    // The dodge half is put on as soon as the talent is up in Cat Form; Cat Form itself
+    // (spell_dru_cat_form_ghostwalk) covers the shift and takes it off again.
+    void AfterApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         if (Player* player = GetTarget()->ToPlayer())
-            if (uint8 rank = player->HasTalent(SPELL_DRUID_FERAL_SWIFTNESS_R1, player->GetActiveSpec()) ? 1 : (player->HasTalent(SPELL_DRUID_FERAL_SWIFTNESS_R2, player->GetActiveSpec()) ? 2 : 0))
-                player->CastSpell(player, rank == 1 ? SPELL_DRUID_FERAL_SWIFTNESS_PASSIVE_1 : SPELL_DRUID_FERAL_SWIFTNESS_PASSIVE_2);
+            if (player->GetShapeshiftForm() == FORM_CAT)
+                if (uint8 rank = player->HasTalent(SPELL_DRUID_FERAL_SWIFTNESS_R1, player->GetActiveSpec()) ? 1 : (player->HasTalent(SPELL_DRUID_FERAL_SWIFTNESS_R2, player->GetActiveSpec()) ? 2 : 0))
+                    player->CastSpell(player, rank == 1 ? SPELL_DRUID_FERAL_SWIFTNESS_PASSIVE_1 : SPELL_DRUID_FERAL_SWIFTNESS_PASSIVE_2, true);
     }
 
     void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
+        // Lost to a roof: the dodge stays. Lost with the talent or the form: it goes.
+        Player* player = GetTarget()->ToPlayer();
+        if (player && player->GetShapeshiftForm() == FORM_CAT &&
+            (player->HasTalent(SPELL_DRUID_FERAL_SWIFTNESS_R1, player->GetActiveSpec()) || player->HasTalent(SPELL_DRUID_FERAL_SWIFTNESS_R2, player->GetActiveSpec())))
+            return;
+
         GetTarget()->RemoveAurasDueToSpell(SPELL_DRUID_FERAL_SWIFTNESS_PASSIVE_1);
         GetTarget()->RemoveAurasDueToSpell(SPELL_DRUID_FERAL_SWIFTNESS_PASSIVE_2);
     }
@@ -274,11 +293,19 @@ class spell_dru_cat_form_ghostwalk : public AuraScript
         if (player->HasTalent(SPELL_DRUID_FERAL_SWIFTNESS_R1, player->GetActiveSpec()) ||
             player->HasTalent(SPELL_DRUID_FERAL_SWIFTNESS_R2, player->GetActiveSpec()))
             player->CastSpell(player, SPELL_GHOSTWALK, true);
+
+        // and the talent's dodge, which is not limited to outdoors either
+        if (player->HasTalent(SPELL_DRUID_FERAL_SWIFTNESS_R1, player->GetActiveSpec()))
+            player->CastSpell(player, SPELL_DRUID_FERAL_SWIFTNESS_PASSIVE_1, true);
+        else if (player->HasTalent(SPELL_DRUID_FERAL_SWIFTNESS_R2, player->GetActiveSpec()))
+            player->CastSpell(player, SPELL_DRUID_FERAL_SWIFTNESS_PASSIVE_2, true);
     }
 
     void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         GetTarget()->RemoveAurasDueToSpell(SPELL_GHOSTWALK);
+        GetTarget()->RemoveAurasDueToSpell(SPELL_DRUID_FERAL_SWIFTNESS_PASSIVE_1);
+        GetTarget()->RemoveAurasDueToSpell(SPELL_DRUID_FERAL_SWIFTNESS_PASSIVE_2);
     }
 
     void Register() override
@@ -575,6 +602,8 @@ class spell_dru_frenzied_regeneration : public AuraScript
 
     void PeriodicTick(AuraEffect const* aurEff)
     {
+        PreventDefaultAction();     // ranks 2 and 3 are trigger auras without a spell to trigger
+
         // Converts up to 10 rage per second into health for $d.  Each point of rage is converted into ${$m2/10}.1% of max health.
         if (GetTarget()->GetPowerType() != POWER_RAGE)
             return;
@@ -597,7 +626,7 @@ class spell_dru_frenzied_regeneration : public AuraScript
 
     void Register() override
     {
-        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_frenzied_regeneration::PeriodicTick, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_frenzied_regeneration::PeriodicTick, EFFECT_0, SPELL_AURA_ANY);
     }
 };
 

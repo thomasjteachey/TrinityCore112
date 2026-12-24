@@ -120,7 +120,10 @@ public:
                     if (GetBossState(DATA_FIREMAW) == DONE)
                         go->SetPhaseMask(2, true);
                     else
+                    {
+                        go->SetRespawnCompatibilityMode(true);  // the same object comes back
                         EggList.push_back(go->GetGUID());
+                    }
                     break;
                 default:
                     break;
@@ -178,6 +181,16 @@ public:
                         for (GuidList::const_iterator itr = EggList.begin(); itr != EggList.end(); ++itr)
                             if (GameObject* egg = instance->GetGameObject(*itr))
                                 egg->SetPhaseMask(2, true);
+                    }
+                    else if (state == NOT_STARTED)
+                    {
+                        // A wipe puts back the eggs that were broken.
+                        for (ObjectGuid const& guid : EggList)
+                            if (GameObject* egg = instance->GetGameObject(guid))
+                            {
+                                egg->Respawn();
+                                egg->UpdateObjectVisibility(true);
+                            }
                     }
                     SetData(DATA_EGG_EVENT, NOT_STARTED);
                     break;

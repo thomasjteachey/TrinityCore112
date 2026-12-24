@@ -307,8 +307,7 @@ struct boss_gothik_40 : public VanillaRaidsBossAI
 
     void OpenInnerGate()
     {
-        if (GameObject* gate = instance->GetGameObject(DATA_GOTHIK_GATE))
-            gate->SetGoState(GO_STATE_ACTIVE);
+        instance->SetData(DATA_GOTHIK_GATE, GO_STATE_ACTIVE);
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo*/) override
@@ -652,14 +651,14 @@ struct npc_gothik_trigger_40 : public ScriptedAI
     void JustSummoned(Creature* summon) override
     {
         if (InstanceScript* instance = me->GetInstanceScript())
-            if (Creature* gothik = instance->GetCreature(DATA_GOTHIK))
+            if (Creature* gothik = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_GOTHIK)))
                 gothik->AI()->JustSummoned(summon);
     }
 
     void SummonedCreatureDespawn(Creature* summon) override
     {
         if (InstanceScript* instance = me->GetInstanceScript())
-            if (Creature* gothik = instance->GetCreature(DATA_GOTHIK))
+            if (Creature* gothik = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_GOTHIK)))
                 gothik->AI()->SummonedCreatureDespawn(summon);
     }
 };

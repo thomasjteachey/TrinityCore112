@@ -1271,6 +1271,9 @@ class spell_rog_vanish : public AuraScript
 
         unitTarget->CombatStop(true, false);
 
+        if (unitTarget->HasAura(23582))                     // Nightslayer 8 pieces: Clean Escape
+            unitTarget->CastSpell(unitTarget, 23583, true);
+
         // See if we already are stealthed. If so, we're done.
         if (unitTarget->GetAuraOfRankedSpell(SPELL_ROGUE_STEALTH))
             return;

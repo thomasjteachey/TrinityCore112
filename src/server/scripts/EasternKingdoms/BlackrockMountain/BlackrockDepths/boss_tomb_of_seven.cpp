@@ -152,6 +152,7 @@ class boss_doomrel : public CreatureScript
             void Reset() override
             {
                 Initialize();
+                _events.Reset();
 
                 me->SetFaction(FACTION_FRIENDLY);
 

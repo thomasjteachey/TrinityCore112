@@ -71,7 +71,7 @@ namespace EternityRules
     // player field); HoldsRage is true while it runs. Both do nothing on a
     // realm that does not run Forever's classes.
     TC_GAME_API void OnExitCombat(Player* player);
-    TC_GAME_API bool HoldsRage(Player const* player);
+    TC_GAME_API bool HoldsRage(Player* player);
 
     // A Forever spell can have more than three effects; the realm's data keeps
     // the first three in the spell and the rest in a hidden helper spell

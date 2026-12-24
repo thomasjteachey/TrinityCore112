@@ -114,17 +114,17 @@ if not WITH_EDIT_MODE then
 		check(saved.damageMeterType == T.DamageDone and saved.sessionType == S.Overall and saved.shown == true,
 			"and is saved")
 	end
-	check(DM.pages[1] == DamageMeterOptionsPanel and DamageMeterOptionsPanel.parent == "Centurion"
-		and DamageMeterOptionsPanel.name == "Damage Meter", "an options page under Centurion")
+	check(DM.section.page == CenturionCombatOptionsPanel and DM.section.slot == "damageMeter" and #DM.section.checks == 2
+		and #DM.pages == 0, "its two options sit in their slot on Centurion's Combat page, no page of its own")
+	check(DM.section.checks[1].label == "Enable Damage Meter" and DM.section.checks[2].label == "Auto Reset Damage Meter",
+		"Enable Damage Meter and Auto Reset Damage Meter")
 
 	-- the options page switches it on at once
-	DamageMeterOptionsPanel.scripts.OnShow(DamageMeterOptionsPanel)
-	check(not DamageMeterEnableCheck:GetChecked() and not DamageMeterAutoResetCheck:GetChecked(), "both boxes start clear")
-	DamageMeterEnableCheck:SetChecked(true)
-	click(DamageMeterEnableCheck)
+	CenturionDamageMeterCheck:SetChecked(true)
+	click(CenturionDamageMeterCheck)
 	check(DM.cvars.damageMeterEnabled == "1" and meter:IsShown(), "Enable Damage Meter shows the meter at once")
-	DamageMeterAutoResetCheck:SetChecked(true)
-	click(DamageMeterAutoResetCheck)
+	CenturionDamageMeterResetCheck:SetChecked(true)
+	click(CenturionDamageMeterResetCheck)
 	check(DM.cvars.damageMeterResetOnNewInstance == "1", "Auto Reset Damage Meter sets its CVar")
 	setCVar("0")
 	check(not meter:IsShown(), "switching it off hides it")
@@ -318,7 +318,7 @@ if not WITH_EDIT_MODE then
 	check(byText(DamageMeterMenu.menu, "Delete Window").disabled and not byText(DamageMeterMenu.menu, "Create New Window").disabled,
 		"the first window cannot be deleted")
 	byText(DamageMeterMenu.menu, "Settings").func()
-	check(InterfaceOptionsFramePanelContainer.displayedPanel == DamageMeterOptionsPanel, "Settings opens the options page")
+	check(DM.opened == CenturionCombatOptionsPanel, "Settings opens the options page")
 	byText(DamageMeterMenu.menu, "Reset Data").func()
 	check(DM.resets == 1, "Reset Data clears every session")
 	calls = DM.sessionCalls

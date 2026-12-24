@@ -2444,7 +2444,7 @@ void BattlegroundSRF::OnMinionDied(Minion const& minion, Creature const* corpse)
         return;
     TeamId const enemy = OtherTeam(minion.Team);
     // A denied minion is worth nothing to anybody.
-    if (minion.Denied && minion.Paid)
+    if (minion.Denied && minion.Paid && GetTeamIndexByTeamId(GetPlayerTeam(minion.Killer)) == minion.Team)
         return;
     // Where it stood at the last tick: a minion's corpse can be gone before the
     // tick that notices it died, and the experience was lost with it.
@@ -2517,6 +2517,8 @@ void BattlegroundSRF::HandleKillUnit(Creature* creature, Player* killer)
         it->Denied = true;
         return;
     }
+    // Gold shared by the players nearby is paid by OnMinionDied.
+    it->Paid = GetCustomRules().RiftLastHitGold;
     ++_stats[killer->GetGUID()].Minions;
     RiftProgression::OnUnitKill(killer);
     if (GetCustomRules().RiftLastHitGold)

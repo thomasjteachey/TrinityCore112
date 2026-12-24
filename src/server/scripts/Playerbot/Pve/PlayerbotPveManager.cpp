@@ -652,7 +652,7 @@ namespace
     void EnsureSmeltingRecipes(Player* bot);
     void SmeltGatheredOre(Player* bot, std::unordered_map<uint32, uint32> const& gathered);
     uint32 RequiredAmmoSubclass(Player const* bot);
-    void MoveTowardThrottled(Player* bot, Position const& destination);
+    WalkPathResult MoveTowardThrottled(Player* bot, Position const& destination);
     void TrimOverstockedConsumables(Player* bot);
     WalkPathResult CheckWalkPath(Player* bot, Position const& destination);
     void ProcessPendingLootExecutions();
@@ -2781,7 +2781,8 @@ namespace
         // Tame Beast cannot be cast in combat and wants a peaceful beast, so this
         // only ever gets to run in the gaps between kills. Those gaps are exactly
         // what the old idle-only gate kept losing to the next pull.
-        if (!bot->IsAlive() || bot->IsInCombat() || bot->HasUnitState(UNIT_STATE_CASTING))
+        if (!bot->IsAlive() || bot->IsInCombat() || bot->HasUnitState(UNIT_STATE_CASTING) ||
+            IsRestingNow(bot, state) || NeedsRecovery(bot, g_PveConfig))
             return false;
 
         PveTimePoint const now = PveClock::now();
@@ -2791,6 +2792,7 @@ namespace
         Creature* beast = FindTameableBeast(bot, state, 80.0f);
         if (!beast)
         {
+            state.tameBackoffUntil = now + std::chrono::seconds(2);
             state.tameDriveSince = PveTimePoint{};
             return false;
         }
@@ -4280,17 +4282,19 @@ namespace
         return nullptr;
     }
 
-    void MoveTowardThrottled(Player* bot, Position const& destination)
+    // Unreachable when there is no route there; anything else is under way or
+    // worth asking again.
+    WalkPathResult MoveTowardThrottled(Player* bot, Position const& destination)
     {
         if (bot->isMoving())
-            return;
+            return WalkPathResult::Reachable;
 
         // MovePoint falls back to a straight spline when mmap cannot produce a
         // route. Refuse that fallback here as well as in grind target selection;
         // a deferred fleet budget simply leaves the bot in place until the next
         // tick instead of turning an unverified route into a cliff crossing.
-        if (CheckWalkPath(bot, destination) != WalkPathResult::Reachable)
-            return;
+        if (WalkPathResult const result = CheckWalkPath(bot, destination); result != WalkPathResult::Reachable)
+            return result;
 
         playerbot::PvpClassActions::PrepareForExplicitMovement(bot);
         // A stale SWIMMING flag from a just-left pond would run the whole
@@ -4298,6 +4302,7 @@ namespace
         if (bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) && !(bot->GetLiquidStatus() & MAP_LIQUID_STATUS_IN_CONTACT))
             bot->SetSwim(false);
         bot->GetMotionMaster()->MovePoint(0, destination, true);
+        return WalkPathResult::Reachable;
     }
 
     template<typename Fn>
@@ -4854,14 +4859,15 @@ namespace
             uint32 const perLot = std::max<uint32>(1, proto->BuyCount);
             uint32 const lots = std::max<uint32>(1, (desiredUnits + perLot - 1) / perLot);
             uint64 const moneyBefore = bot->GetMoney();
-            bool const bought = bot->BuyItemFromVendorSlot(vendor->GetGUID(), uint32(slot), proto->ItemId,
+            // (Its return value says the item is in limited stock, not that it was bought.)
+            bot->BuyItemFromVendorSlot(vendor->GetGUID(), uint32(slot), proto->ItemId,
                 uint8(std::min<uint32>(lots, 250)), NULL_BAG, NULL_SLOT);
 
             // Food and water cost a bot the same here as in BuyTravelRations. The
             // counter charges full price, so the difference is handed back after;
             // a bot holding the discounted price but not the full one still waits
             // for the next pass, which only ever delays it to the free fallback.
-            if (bought && ration && bot->GetMoney() < moneyBefore)
+            if (ration && bot->GetMoney() < moneyBefore)
             {
                 uint64 const paid = moneyBefore - bot->GetMoney();
                 if (uint64 const refund = paid - BotRationPrice(paid))
@@ -5888,8 +5894,32 @@ namespace
         if (!go->isSpawned() || go->getLootState() == GO_JUST_DEACTIVATED)
             return false;
 
-        if (!bot->IsWithinDistInMap(go, RemoteChestRadius()))
+        // Player::SendLoot refuses this kind of loot past 20 yards.
+        if (!bot->IsWithinDistInMap(go, std::min(RemoteChestRadius(), 20.0f)))
             return false;
+
+        // Unwatched is not unlocked: a vein or a herb still takes the trade and the
+        // skill, a locked chest its key, and a quest's crate its quest.
+        if (!CustomLootChests::IsPlayerBuiltChest(go->GetGUID()) && !go->ActivateToQuest(bot))
+        {
+            if (sObjectMgr->IsGameObjectForQuests(go->GetEntry()))
+                return false;
+
+            if (LockEntry const* lock = sLockStore.LookupEntry(go->GetGOInfo()->GetLockId()))
+                for (uint8 caseIndex = 0; caseIndex < MAX_LOCK_CASE; ++caseIndex)
+                {
+                    if (lock->Type[caseIndex] == LOCK_KEY_ITEM)
+                        return false;
+                    if (lock->Type[caseIndex] != LOCK_KEY_SKILL)
+                        continue;
+
+                    LockType const lockType = LockType(lock->Index[caseIndex]);
+                    if (lockType == LOCKTYPE_PICKLOCK)
+                        return false;
+                    if ((lockType == LOCKTYPE_HERBALISM || lockType == LOCKTYPE_MINING) && !IsGatherableNodeFor(bot, go, nullptr))
+                        return false;
+                }
+        }
 
         // A GM standing over the chest is a witness HERE, even though a GM is
         // deliberately not one for the gear-drop rule that shares the helper
@@ -6985,6 +7015,9 @@ namespace
         // drops its errand and follows.
         if (!state.masterGuid.IsEmpty() || PveClock::now() > state.errandUntil)
         {
+            // Never got there: do not pick the same one straight back up.
+            if (state.masterGuid.IsEmpty())
+                MarkRecentErrandTarget(state, state.errandGuid);
             clearErrand();
             return false;
         }
@@ -7008,7 +7041,12 @@ namespace
 
             if (!atInteractDistance)
             {
-                MoveTowardThrottled(bot, questGo->GetPosition());
+                if (MoveTowardThrottled(bot, questGo->GetPosition()) == WalkPathResult::Unreachable)
+                {
+                    MarkRecentErrandTarget(state, questGo->GetGUID());
+                    clearErrand();
+                    return false;
+                }
                 return true;
             }
 
@@ -7035,7 +7073,12 @@ namespace
 
         if (!bot->IsWithinDistInMap(npc, INTERACTION_DISTANCE))
         {
-            MoveTowardThrottled(bot, npc->GetPosition());
+            if (MoveTowardThrottled(bot, npc->GetPosition()) == WalkPathResult::Unreachable)
+            {
+                MarkRecentErrandTarget(state, npc->GetGUID());
+                clearErrand();
+                return false;
+            }
             return true;
         }
 
@@ -14814,6 +14857,13 @@ namespace
                     }
                 }
 
+                // The dispatch below levies whoever is outside the TARGET's fair
+                // range, in the zone's band or not: that needs the threshold too.
+                if (!keepsLevel && spot.Bounty < LevyStacks() &&
+                    (uint32(bot->GetLevel()) + g_PveConfig.proactiveMaxLevelsAbove < uint32(human->GetLevel()) ||
+                        uint32(bot->GetLevel()) > uint32(human->GetLevel()) + g_PveConfig.proactiveMaxLevelsBelow))
+                    continue;
+
                 uint32 tier = 2;
                 if (pvpBots && isPvpBot)
                     tier = 0;
@@ -15098,7 +15148,7 @@ namespace
         for (auto const& [botRawGuid, request] : drained)
         {
             Player* bot = ObjectAccessor::FindConnectedPlayer(ObjectGuid(botRawGuid));
-            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() ||
+            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight() ||
                 bot->InBattleground() || bot->IsBeingTeleportedFar() || bot->IsBeingTeleportedNear())
                 continue;
 
@@ -16603,7 +16653,12 @@ namespace
         // "The same position" is under 2 yards a second, scaled to the tick so a
         // faster tick does not read a slow walk as standing still.
         float const victimDistance = bot->GetDistance(victim);
-        if (victimDistance > 35.0f && !bot->HasUnitState(UNIT_STATE_CASTING))
+        // Up close too, for a mob the bot picked on its own and has not managed to
+        // touch: PickGrindTarget skips its path check inside 25 yards and counts on
+        // this to let go.
+        bool const neverJoined = state.masterGuid.IsEmpty() && victim->GetTypeId() == TYPEID_UNIT &&
+            !bot->IsInCombat() && !engineCastThisTick && !bot->IsWithinMeleeRange(victim);
+        if ((victimDistance > 35.0f || neverJoined) && !bot->HasUnitState(UNIT_STATE_CASTING))
         {
             float const deltaX = bot->GetPositionX() - state.lastEngagedX;
             float const deltaY = bot->GetPositionY() - state.lastEngagedY;
@@ -21132,13 +21187,24 @@ namespace playerbot
 
         if (!target || humans.empty())
         {
-            std::lock_guard<std::mutex> guard(g_DrifterLock);
-            if (!g_DrifterZoneByBot.empty())
+            // As keepBandOnRelease below: a released drifter keeps the band it has
+            // been living in.
+            std::unordered_map<uint64, uint32> released;
             {
-                TC_LOG_INFO("playerbots.pve", "Releasing {} drifters: nobody left to follow.",
-                    uint32(g_DrifterZoneByBot.size()));
+                std::lock_guard<std::mutex> guard(g_DrifterLock);
+                if (!g_DrifterZoneByBot.empty())
+                    TC_LOG_INFO("playerbots.pve", "Releasing {} drifters: nobody left to follow.",
+                        uint32(g_DrifterZoneByBot.size()));
+                released.insert(g_DrifterZoneByBot.begin(), g_DrifterZoneByBot.end());
                 g_DrifterZoneByBot.clear();
                 g_DrifterHumanByBot.clear();
+            }
+            if (!released.empty())
+            {
+                std::lock_guard<std::mutex> homeGuard(g_LocalZoneLock);
+                for (auto const& [botRawGuid, zoneId] : released)
+                    if (zoneId)
+                        g_LocalZoneByGuid[botRawGuid] = zoneId;
             }
             return;
         }
@@ -21163,6 +21229,9 @@ namespace playerbot
         {
             Player* bot = pair.second;
             if (!bot || !bot->IsInWorld() || !playerbot::IsManagedRandomBot(bot))
+                continue;
+            // Named on a notice: it stays who and where it is.
+            if (playerbot::PveManager::IsNoticeHeld(bot->GetGUID()))
                 continue;
             // A band home of zero already means guardian, veteran or PvP-only,
             // which are exactly the roles that must never be drafted.
@@ -21411,7 +21480,16 @@ namespace playerbot
             if (zoneItr->second != zoneId)
                 misplaced.push_back(botGuid);
             else if (s_awaitingArrival.erase(botGuid))
-                arrived.emplace_back(botGuid, zoneId);
+            {
+                // Over the zone's border and back is not a new landing.
+                static std::unordered_map<uint64, uint32> s_lastLandedZone;
+                uint32& lastZone = s_lastLandedZone[botGuid];
+                if (lastZone != zoneId)
+                {
+                    lastZone = zoneId;
+                    arrived.emplace_back(botGuid, zoneId);
+                }
+            }
         }
         guard.unlock();
 
@@ -21544,7 +21622,8 @@ namespace playerbot
                 // idle prod was off.
                 if (bot->IsAlive() && !bot->IsInCombat() &&
                     !bot->InBattleground() && !bot->InArena() &&
-                    !bot->InBattlegroundQueue() &&
+                    !bot->InBattlegroundQueue() && !bot->IsInFlight() &&
+                    !playerbot::PveManager::IsNoticeHeld(bot->GetGUID()) &&
                     !bot->IsBeingTeleportedFar() && !bot->IsBeingTeleportedNear())
                     proddableBots.push_back(bot);
             }
@@ -21854,6 +21933,11 @@ namespace playerbot
                         // one does slip through, it is skipped rather than wiped
                         // back to a level 1 with no gear, no bags and no bank.
                         if (KeepsItsOwnLevel(bot))
+                            continue;
+
+                        // On levy: its level and zone are borrowed, and
+                        // ReturnLeviedBots owns the trip home.
+                        if (g_LeviedBots.count(botRawGuid))
                             continue;
 
                         // Not in the middle of a fight with somebody - see

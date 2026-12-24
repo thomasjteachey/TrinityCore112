@@ -47,6 +47,9 @@ public:
         {
             events.Reset();
             Summons.DespawnAll();
+            // She may have been reset while vanished.
+            me->RemoveUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
+            me->SetDisplayId(11073);
         }
 
         void JustSummoned(Creature* summoned) override

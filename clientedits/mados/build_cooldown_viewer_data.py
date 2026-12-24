@@ -11,6 +11,11 @@ Spell.dbc under the same name) and writes them as a C++ table:
 
     <Mados source>/WoW/Source/Ui/CooldownViewerData.inc
 
+Centurion's own talents and abilities come after them, from the hand-written lists in
+cooldown_viewer_centurion.py, which also name the ids a Centurion player holds in place of
+Forever's. Rows added there have the id 1000000 * (category + 1) + spell, so a saved layout
+keeps pointing at the same ability when the table is built again.
+
 It also writes a report of what was left out and of the Centurion class
 abilities with a cooldown that Forever's lists do not mention.
 
@@ -18,6 +23,7 @@ usage: build_cooldown_viewer_data.py <Mados source root> [report.txt]
 """
 import collections
 import os
+import re
 import struct
 import sys
 
@@ -25,8 +31,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TC = os.path.normpath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, os.path.join(TC, 'centurion', 'eternity', 'tools'))
 import fdb  # noqa: E402
+import cooldown_viewer_centurion as centurion  # noqa: E402
 
 DBC = os.path.join(TC, 'centurion', 'dbc')
+WRAPPED = os.path.join(TC, 'src', 'server', 'game', 'Spells', 'WrappedSpells.h')
 
 CLASS_NAMES = {1: 'Warrior', 2: 'Paladin', 3: 'Hunter', 4: 'Rogue', 5: 'Priest', 6: 'Death Knight',
                7: 'Shaman', 8: 'Mage', 9: 'Warlock', 11: 'Druid'}
@@ -58,6 +66,16 @@ def dbc(name):
 
     rows = [struct.unpack_from('<%dI' % (record_size // 4), records, i * record_size) for i in range(count)]
     return rows, text
+
+
+def wrappers():
+    """Spell -> the spell a player holds instead of it (the server's WrappedSpells table)."""
+    text = open(WRAPPED, encoding='utf-8').read()
+    text = text[text.index('Entries[]'):]
+    text = re.sub(r'//.*', '', text[:text.index('};')])
+    pairs = re.findall(r'\{\s*(\d+)\s*,\s*(\d+)\s*\}', text)
+    assert len(pairs) > 50, 'WrappedSpells.h no longer looks the way this reads it'
+    return {int(wrapped): int(wrapper) for wrapped, wrapper in pairs}
 
 
 def main():
@@ -107,6 +125,31 @@ def main():
         for spell in ranks:
             talent_ranks[spell] = ranks
 
+    held_as = wrappers()
+
+    def held_instead(spell_ids):
+        """The ids a Centurion player can hold in place of these, beyond the ids themselves."""
+        found = []
+        for spell_id in spell_ids:
+            for other in centurion.OTHER_IDS.get(spell_id, ()):
+                if other not in found and other not in spell_ids:
+                    found.append(other)
+        for spell_id in list(spell_ids) + list(found):
+            other = held_as.get(spell_id)
+            if other and other not in found and other not in spell_ids:
+                found.append(other)
+        for spell_id in found:
+            assert spell_id in spells, 'spell %d is not in Spell.dbc' % spell_id
+        return found
+
+    def with_talent_ranks(known):
+        known = list(known)
+        for spell_id in list(known):
+            for rank in talent_ranks.get(spell_id, ()):
+                if rank not in known:
+                    known.append(rank)
+        return known
+
     links_by_row = collections.defaultdict(list)
     link_flag_field = [key for key in next(iter(set_links.values())) if key.startswith('Field_')][0]
     for link in sorted(set_links.values(), key=lambda link: link['ID']):
@@ -125,20 +168,17 @@ def main():
         if row['PlayerConditionID']:
             if not condition:
                 continue
-            mask = condition.get('RaceMask')
-            if isinstance(mask, list):
-                if len(mask) > 1 and mask[1]:
-                    continue  # a race only Forever has
-                mask = mask[0]
-            race_mask = mask or 0
-            if not race_mask:
-                continue
+            masks = condition['RaceMasks']
+            if masks[1]:
+                continue  # a race only Forever has
+            race_mask = masks[0]
+            assert race_mask, 'set %d has a condition that is not a race' % set_id
         set_index[set_id] = len(out_sets)
         out_sets.append((set_id, class_id, race_mask))
 
     # ---- rows -------------------------------------------------------------
     out_rows, out_links, out_known, out_labels = [], [], [], []
-    dropped, renamed, promoted, lost_links = [], [], [], []
+    dropped, renamed, promoted, lost_links, reheld, moved = [], [], [], [], [], []
     covered_names = collections.defaultdict(set)   # class id -> names Forever lists
     for row in sorted(set_spells.values(), key=lambda row: (row['CooldownSetID'], row['OrderIndex'], row['ID'])):
         set_id = row['CooldownSetID']
@@ -160,6 +200,9 @@ def main():
                                  links=(len(out_links), 0), known=(len(out_known), 0), label=-1, name=name))
             continue
 
+        if main in centurion.GIVEN_ELSEWHERE:
+            moved.append((class_id, row, name))
+            continue
         good_links = [(link, flags) for link, flags in links if usable(link)]
         missing_links = [link for link, _ in links if not usable(link)]
         spell = main
@@ -178,6 +221,15 @@ def main():
         elif missing_links:
             lost_links.append((class_id, row, name, missing_links))
 
+        if row['Category'] in (0, 1) and spell in centurion.STANDS_FOR:
+            reheld.append((class_id, row, name, [centurion.STANDS_FOR[spell]]))
+            spell = centurion.STANDS_FOR[spell]
+        flags_out = row['Flags']
+        others = held_instead([spell] + [link for link, _ in good_links if link != spell])
+        if others:
+            good_links += [(other, 0) for other in others]
+            flags_out |= centurion.HIGHEST
+            reheld.append((class_id, row, name, others))
         link_ids = [link for link, _ in good_links if link != spell]
         link_start = len(out_links)
         for link, flags in good_links:
@@ -192,17 +244,46 @@ def main():
             known = [spell_id for spell_id in condition.get('SpellID', []) if spell_id and usable(spell_id)]
         if not known:
             known = [spell] + link_ids
-        for spell_id in list(known):
-            for rank in talent_ranks.get(spell_id, ()):
-                if rank not in known:
-                    known.append(rank)
+        known += [other for other in held_instead(known) if other not in known]
+        if spell in centurion.BROUGHT_BY:
+            known = list(centurion.BROUGHT_BY[spell])
+        known = with_talent_ranks(known)
         known_start = len(out_known)
         out_known.extend(known)
 
         out_rows.append(dict(id=row['ID'], set=set_index[set_id], spell=spell, category=row['Category'],
-                             flags=row['Flags'], order=row['OrderIndex'], slot=0,
+                             flags=flags_out, order=row['OrderIndex'], slot=0,
                              links=(link_start, len(link_ids)), known=(known_start, len(known)),
                              label=label, name=name))
+
+    # ---- Centurion's own rows, by hand -------------------------------------
+    forever_rows = len(out_rows)
+    set_of = {(class_id, race_mask): index for index, (_, class_id, race_mask) in enumerate(out_sets)}
+    taken = {row['id'] for row in out_rows}
+    listed = {(out_sets[row['set']][1], row['category'], row['spell']) for row in out_rows}
+    for order, extra in enumerate(centurion.ROWS):
+        for spell_id in [extra['spell']] + extra['links'] + extra['known']:
+            assert spell_id in spells or spell_id in centurion.CLIENT_ONLY, '%s: no spell %d' % (extra['name'], spell_id)
+        name = cent_name(extra['spell']) or centurion.CLIENT_ONLY[extra['spell']]
+        assert name == extra['name'], '%d is %s, not %s' % (extra['spell'], name, extra['name'])
+        who = (extra['class_id'], extra['race_mask'])
+        assert (who[0], extra['category'], extra['spell']) not in listed, '%s is listed twice' % name
+        listed.add((who[0], extra['category'], extra['spell']))
+        if who not in set_of:
+            set_of[who] = len(out_sets)
+            out_sets.append((100000 + who[0] * 1000 + who[1], who[0], who[1]))
+        row_id = 1000000 * (extra['category'] + 1) + extra['spell']
+        while row_id in taken:
+            row_id += 500000    # one spell, two classes
+        taken.add(row_id)
+        known = with_talent_ranks(extra['known'])
+        out_rows.append(dict(id=row_id, set=set_of[who], spell=extra['spell'], category=extra['category'],
+                             flags=extra['flags'], order=1000 + order, slot=0,
+                             links=(len(out_links), len(extra['links'])), known=(len(out_known), len(known)),
+                             label=-1, name=name + ' (Centurion)'))
+        out_links.extend((link, 0) for link in extra['links'])
+        out_known.extend(known)
+        covered_names[who[0]].update([name] + [cent_name(link) for link in extra['links']])
 
     # ---- write the table --------------------------------------------------
     lines = [
@@ -248,7 +329,8 @@ def main():
     say('Cooldown Viewer data: Forever has %d rows in %d sets.' % (len(set_spells), len(sets)))
     say('%d sets (%d rows) are for races only Forever has, or have no rows; of the other %d rows,'
         % (len(sets) - len(out_sets), len(set_spells) - total, total))
-    say('%d are kept and %d are left out.' % (len(out_rows), len(dropped)))
+    say('%d are kept, %d are left out and %d are replaced by hand-written ones.' % (forever_rows, len(dropped), len(moved)))
+    say('%d rows are Centurion\'s own, chosen by hand (cooldown_viewer_centurion.py).' % (len(out_rows) - forever_rows))
     say('')
     say('Kept rows per class and category:')
     per = collections.Counter((out_sets[row['set']][1], row['category']) for row in out_rows)
@@ -270,6 +352,21 @@ def main():
         say('  %s: %s -> %d %s [%s]' % (CLASS_NAMES.get(class_id, 'Any'), name, spell, spell_name,
                                        CATEGORY_NAMES[row['Category']]))
     say('')
+    say('A Centurion player holds these under other ids, or through a talent (%d rows)' % len(reheld))
+    for class_id, row, name, others in reheld:
+        say('  %s: %s [%s] also %s' % (CLASS_NAMES.get(class_id, 'Any'), name, CATEGORY_NAMES[row['Category']],
+                                      ', '.join('%d' % other for other in others)))
+    say('')
+    say('Racial priest rows replaced by the hand-written ones: %s' % ', '.join(
+        '%s [%s]' % (name, CATEGORY_NAMES[row['Category']]) for _, row, name in moved))
+    say('')
+    say('Added by hand for Centurion:')
+    for row in out_rows[forever_rows:]:
+        _, class_id, race_mask = out_sets[row['set']]
+        say('  %s%s: %s [%s]%s' % (CLASS_NAMES.get(class_id, 'Any class'), ', race mask 0x%X' % race_mask if race_mask else '',
+                                   row['name'][:-len(' (Centurion)')], CATEGORY_NAMES[row['category']],
+                                   ' starts hidden' if row['flags'] & centurion.HIDDEN else ''))
+    say('')
     say('Same id under another name on Centurion: %d rows' % len(renamed))
     seen = set()
     for class_id, row, name, other, kept in renamed:
@@ -287,7 +384,7 @@ def main():
                                        ', '.join('%d %s' % (link, forever_name(link)) for link in missing[:4])
                                        + (' ...' if len(missing) > 4 else '')))
 
-    # Centurion class abilities with a cooldown that no Forever list names
+    # Centurion class abilities with a cooldown that neither Forever nor the hand-written list names
     skill_lines, skill_text = dbc('SkillLine.dbc')
     class_lines = {row[0]: skill_text(row[3]) for row in skill_lines if row[1] == 7}
     abilities, _ = dbc('SkillLineAbility.dbc')
@@ -313,7 +410,7 @@ def main():
             entry[2] = min(entry[2], spell[S_SPELL_LEVEL])
             entry[3] = entry[3] or spell_id in talent_ranks or spell_id >= 80000
     say('')
-    say('Centurion class abilities with a cooldown of 2 s or more that Forever\'s lists do not name')
+    say('Centurion class abilities with a cooldown of 2 s or more that neither list names')
     say('(class skill lines of SkillLineAbility.dbc, by name; highest id, longest cooldown and the level')
     say('of the first rank shown; "custom" = a Centurion talent or a Centurion spell id. Spells above')
     say('level 60 are in the client data whether or not the realm teaches them.)')
@@ -322,7 +419,8 @@ def main():
         for name, (spell_id, cooldown, level, custom) in sorted(uncovered[class_id].items(),
                                                               key=lambda item: (item[1][2] > 60, item[0])):
             say('    %-34s %6d  %5gs  level %-3d %s' % (name, spell_id, cooldown / 1000.0, level,
-                                                      'custom' if custom else ''))
+                                                      next((why for start, why in centurion.LEFT_OUT.items() if name.startswith(start)),
+                                                           'custom' if custom else '')))
 
     text = '\n'.join(report) + '\n'
     if report_path:

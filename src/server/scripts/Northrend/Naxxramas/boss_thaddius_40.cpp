@@ -404,7 +404,7 @@ struct boss_thaddius_summon_40 : public ScriptedAI
 
         if (InstanceScript* instance = me->GetInstanceScript())
         {
-            if (Creature* thaddius = instance->GetCreature(DATA_THADDIUS))
+            if (Creature* thaddius = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_THADDIUS)))
             {
                 thaddius->AI()->AttackStart(who);
                 thaddius->GetThreatManager().AddThreat(who, 10.0f);
@@ -438,7 +438,7 @@ struct boss_thaddius_summon_40 : public ScriptedAI
         Talk(IsStalagg() ? EMOTE_STAL_DEATH : EMOTE_FEUG_DEATH);
 
         if (InstanceScript* instance = me->GetInstanceScript())
-            if (Creature* thaddius = instance->GetCreature(DATA_THADDIUS))
+            if (Creature* thaddius = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_THADDIUS)))
                 thaddius->AI()->DoAction(ACTION_SUMMON_DIED);
     }
 
@@ -457,7 +457,7 @@ struct boss_thaddius_summon_40 : public ScriptedAI
         if (!instance)
             return;
 
-        Creature* feugen = instance->GetCreature(DATA_FEUGEN);
+        Creature* feugen = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_FEUGEN));
         if (!feugen || !feugen->IsAlive() || !feugen->GetVictim() || !me->GetVictim())
             return;
 

@@ -159,7 +159,7 @@ void BattlegroundBFG::PostUpdateImpl(uint32 diff)
                     if (_honorTics && honorRewards < uint8(m_TeamScores[teamId] / _honorTics))
                         RewardHonorToTeam(sWorld->getIntConfig(CONFIG_CENTURION_BG_REWARD_HONOR_FLAG_CAP) / 2, teamId == TEAM_ALLIANCE ? ALLIANCE : HORDE);
                     if (_reputationTics && reputationRewards < uint8(m_TeamScores[teamId] / _reputationTics))
-                        RewardReputationToTeam(teamId == TEAM_ALLIANCE ? 509 : 510, 10, teamId);
+                        RewardReputationToTeam(teamId == TEAM_ALLIANCE ? 509 : 510, 10, teamId == TEAM_ALLIANCE ? ALLIANCE : HORDE);
 
                     if (!wasNearVictory && m_TeamScores[teamId] >= warningScore)
                     {

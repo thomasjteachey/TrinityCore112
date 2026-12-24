@@ -583,7 +583,7 @@ class spell_warr_deep_wounds : public SpellScript
         Unit* caster = GetCaster();
         if (Unit* target = GetHitUnit())
         {
-            ApplyPct(damage, 16 * GetSpellInfo()->GetRank());
+            ApplyPct(damage, 20 * GetSpellInfo()->GetRank());
 
             SpellInfo const* spellInfo = sSpellMgr->AssertSpellInfo(SPELL_WARRIOR_DEEP_WOUNDS_PERIODIC);
 

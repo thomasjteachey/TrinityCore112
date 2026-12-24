@@ -190,6 +190,20 @@ namespace
     // The hidden aura Lingering Rage triggers on Forever. Never cast here: its
     // id only names the talent's effect and the timer.
     uint32 const SPELL_LINGERING_RAGE_HIDDEN = 1323966;
+
+    // The client counts rage down by itself out of combat, 12.5 tenths a
+    // second, and adds the player's rage regeneration field to that. While the
+    // rage is held the field cancels the countdown, or the bar would fall and
+    // jump back.
+    float const CLIENT_RAGE_DECAY = 12.5f;
+
+    void SetClientRageHeld(Player* player, bool held)
+    {
+        uint16 const field = UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER + AsUnderlyingType(POWER_RAGE);
+        float const value = held ? CLIENT_RAGE_DECAY : 0.0f;
+        if (player->GetFloatValue(field) != value)
+            player->SetFloatValue(field, value);
+    }
 }
 
 void EternityRules::OnExitCombat(Player* player)
@@ -203,12 +217,20 @@ void EternityRules::OnExitCombat(Player* player)
             hold = std::max(hold, aurEff->GetAmount());
 
     if (hold > 0)
+    {
         player->GetSpellHistory()->AddCooldown(SPELL_LINGERING_RAGE_HIDDEN, 0, Milliseconds(hold));
+        SetClientRageHeld(player, true);
+    }
 }
 
-bool EternityRules::HoldsRage(Player const* player)
+bool EternityRules::HoldsRage(Player* player)
 {
-    return ForeverClasses() && player->GetSpellHistory()->HasCooldown(SPELL_LINGERING_RAGE_HIDDEN);
+    if (!ForeverClasses() || player->GetClass() != CLASS_WARRIOR)
+        return false;
+
+    bool const held = player->GetSpellHistory()->HasCooldown(SPELL_LINGERING_RAGE_HIDDEN);
+    SetClientRageHeld(player, held);
+    return held;
 }
 
 namespace

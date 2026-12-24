@@ -56,6 +56,12 @@ struct boss_baron_geddon : public BossAI
     {
     }
 
+    void Reset() override
+    {
+        BossAI::Reset();
+        _armageddon = false;
+    }
+
     void JustEngagedWith(Unit* victim) override
     {
         BossAI::JustEngagedWith(victim);
@@ -74,9 +80,14 @@ struct boss_baron_geddon : public BossAI
         // If we are <2% hp cast Armageddon
         if (!HealthAbovePct(2))
         {
-            me->InterruptNonMeleeSpells(true);
-            DoCast(me, SPELL_ARMAGEDDON);
-            Talk(EMOTE_SERVICE);
+            // Once: cast again every update, it never gets to go off.
+            if (!_armageddon)
+            {
+                _armageddon = true;
+                me->InterruptNonMeleeSpells(true);
+                DoCast(me, SPELL_ARMAGEDDON);
+                Talk(EMOTE_SERVICE);
+            }
             return;
         }
 
@@ -111,6 +122,9 @@ struct boss_baron_geddon : public BossAI
 
         DoMeleeAttackIfReady();
     }
+
+private:
+    bool _armageddon = false;
 };
 
 // 19695 - Inferno

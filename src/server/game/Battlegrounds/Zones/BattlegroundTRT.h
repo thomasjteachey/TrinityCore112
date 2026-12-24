@@ -3,7 +3,8 @@
  * Custom TrinityCore 3.3.5 battleground type 104 (map 1620, cloned from map 1)
  *
  * Straight deathmatch: one point per kill, first side to the kill limit wins.
- * This is the baseline the RTS layer will be built on top of.
+ * With Centurion.TanarisWar.Enable the RTS layer (BattlegroundTRTWar.h) takes
+ * over: kills count for nothing and the first side to lose its Core loses.
  *
  * What makes this one different from the other custom battlegrounds here is
  * that it is fought OUTDOORS across the whole Tanaris zone rather than inside a
@@ -22,6 +23,7 @@
 
 #include "Battleground.h"
 #include "BattlegroundScore.h"
+#include "BattlegroundTRTWar.h"
 
 // Server-side only until matching client WorldStateUI rows exist.
 // Blocks of 100 per custom battleground: SCM 9000, BRT 9100, OBC 9200.
@@ -99,7 +101,7 @@ protected:
     void BuildObjectivesBlock(WorldPacket& data) final override;
 };
 
-class BattlegroundTRT : public Battleground
+class TC_GAME_API BattlegroundTRT : public Battleground
 {
 public:
     BattlegroundTRT();
@@ -120,8 +122,16 @@ public:
     bool HandlePlayerUnderMap(Player* player) override;
     void EndBattleground(uint32 winner) override;
 
+    // The RTS layer; IsActive() is false in a plain deathmatch.
+    TanarisWar& War() { return _war; }
+    void UpdateWarWorldStates() { UpdateTeamScoreWorldStates(); }
+
 private:
     void UpdateTeamScoreWorldStates();
+    // What the score at the top of the screen counts: kills, or each Core's
+    // health in the RTS.
+    uint32 ScoreOf(TeamId team) const;
+    uint32 ScoreLimit() const;
     void AwardPointToTeam(uint32 team);
     void AwardLeavePointIfNeeded(Player const* player, uint32 team);
     void ConfinePlayers();
@@ -138,6 +148,7 @@ private:
     uint32 _hordeHumanParticipants;
     bool _humanFaceoffEverHappened;
     uint32 _boundsCheckTimer;
+    TanarisWar _war;
 };
 
 #endif

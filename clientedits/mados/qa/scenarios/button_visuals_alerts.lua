@@ -5,7 +5,7 @@
 -- and puts the Slam! proc aura (46916) on the warrior for 48 seconds.
 -- A  cooldown numbers: off by default, "Show Numbers for Cooldowns" draws minutes and seconds on
 --    the action buttons, never in the spellbook
--- B  spell alert: the client ships no alert rows (Forever's own table is empty), so the scenario
+-- B  spell alert: Centurion has no Slam! proc, so the client ships no row for it and the scenario
 --    registers one for Slam!: the picture left and right of the character, the glow on Slam's
 --    button, the opacity setting, the on/off cvar, and both going away with the aura
 -- C  the options pages

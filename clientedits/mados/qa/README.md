@@ -93,3 +93,15 @@ closes the options and opens Edit Mode. Pass: `OPT RESULT ... 0 failed` in `Mado
 
 The headless half is `..\test_centurion_options.py <centurion-mados checkout> C:/Projects/Gamedev/wow`:
 the real `Options.lua` against the stock `InterfaceOptionsFrame.lua`.
+
+## Click Cast Bindings (2026-12-24)
+
+Two runs on the hunter, one after the other: `click_cast.lua`, then `click_cast_relog.lua`, both with
+`-Character Madoshunt -Place '1770.4,346.6,-62.2,6.09' -Sql scenarios\click_cast_setup.sql`; then run
+`scenarios\click_cast_teardown.sql` through `~/wq.sh` so Madoshunt has no pet in the other scenarios.
+The first fills the window from the spellbook, the macro window, the pet book and the cursor, and saves.
+The second checks that the bindings came back with the login, clicks each kind of unit frame, and resets
+them. The harness has no mouse: clicks are the frames' own click handlers run as secure code
+(`MadosQASecure`), with `MakeModifiers` standing in for Shift, Ctrl and Alt. No second character is
+online, so the party frame is pointed at the player. The art must be in the profile's
+`Interface\Centurion\ClickCast\` until a published patch carries it.

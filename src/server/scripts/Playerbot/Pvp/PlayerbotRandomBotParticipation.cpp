@@ -682,7 +682,8 @@ bool TryUsePlayerbotInsigniaBreaker(Player* player)
     if (!config.moduleEnabled || !config.pvpCoreEnabled || !config.pvpClassSpellsEnabled)
         return false;
 
-    if (!playerbot::IsManagedRandomBot(player) || !player->IsInWorld() || !player->IsAlive())
+    if ((!playerbot::IsManagedRandomBot(player) && !playerbot::PlayerbotObcCloneManager::IsActiveClone(player)) ||
+        !player->IsInWorld() || !player->IsAlive())
         return false;
 
     bool const inActiveBattleground = player->InBattleground() &&
@@ -726,7 +727,8 @@ bool TryUsePlayerbotStoneformBreaker(Player* player)
     if (!config.moduleEnabled || !config.pvpCoreEnabled || !config.pvpClassSpellsEnabled)
         return false;
 
-    if (!playerbot::IsManagedRandomBot(player) || !player->IsInWorld() || !player->IsAlive())
+    if ((!playerbot::IsManagedRandomBot(player) && !playerbot::PlayerbotObcCloneManager::IsActiveClone(player)) ||
+        !player->IsInWorld() || !player->IsAlive())
         return false;
 
     if (player->GetRace() != RACE_DWARF)

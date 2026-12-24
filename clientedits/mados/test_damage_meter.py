@@ -125,7 +125,23 @@ CLIENT = """
     RAID_CLASS_COLORS = { MAGE = { r = 0.41, g = 0.8, b = 0.94 }, ROGUE = { r = 1, g = 0.96, b = 0.41 },
         WARRIOR = { r = 0.78, g = 0.61, b = 0.43 }, PRIEST = { r = 1, g = 1, b = 1 },
         DEATHKNIGHT = { r = 0.77, g = 0.12, b = 0.23 }, HUNTER = { r = 0.67, g = 0.83, b = 0.45 } }
-    CenturionOptionsPanel = { name = "Centurion" }
+    -- Centurion/Options.lua: the Combat page and the section calls the meter makes on it
+    CenturionCombatOptionsPanel = CreateFrame("Frame", "CenturionCombatOptionsPanel", UIParent)
+    CenturionOptions = { Open = function(page) DM.opened = page end }
+    function CenturionOptions.Section(page, slot, heading)
+        DM.section = { page = page, slot = slot, heading = heading, checks = {} }
+        function DM.section:CVarCheck(name, cvar, label, tooltip, onChange)
+            local check = CreateFrame("CheckButton", name, page, "InterfaceOptionsCheckButtonTemplate")
+            check.label, check.tooltipText = label, tooltip
+            check:SetScript("OnClick", function(box)
+                SetCVar(cvar, box:GetChecked() and "1" or "0")
+                if onChange then onChange() end
+            end)
+            tinsert(self.checks, check)
+            return check
+        end
+        return DM.section
+    end
 """
 
 

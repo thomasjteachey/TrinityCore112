@@ -1121,6 +1121,141 @@ class spell_ety_pri_litany_of_light : public AuraScript
     uint32 _previousHeal = 0;
 };
 
+// 17, 592, 600, 3747, 6065, 6066, 10898, 10899, 10900, 10901 - Power Word: Shield
+// "Once shielded, the target cannot be shielded again for $6788d."
+// Forever's row does not name Weakened Soul, so the core's script, which reads
+// it from the row, does not attach.
+class spell_ety_pri_power_word_shield : public SpellScript
+{
+    PrepareSpellScript(spell_ety_pri_power_word_shield);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_PRI_WEAKENED_SOUL });
+    }
+
+    SpellCastResult CheckCast()
+    {
+        Unit* target = GetExplTargetUnit();
+        if (!target)
+            target = GetCaster();
+
+        return target->HasAura(SPELL_ETY_PRI_WEAKENED_SOUL) ? SPELL_FAILED_TARGET_AURASTATE : SPELL_CAST_OK;
+    }
+
+    void WeakenSoul()
+    {
+        if (Unit* target = GetHitUnit())
+            GetCaster()->CastSpell(target, SPELL_ETY_PRI_WEAKENED_SOUL, true);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_ety_pri_power_word_shield::CheckCast);
+        AfterHit += SpellHitFn(spell_ety_pri_power_word_shield::WeakenSoul);
+    }
+};
+
+class spell_ety_pri_power_word_shield_aura : public AuraScript
+{
+    PrepareAuraScript(spell_ety_pri_power_word_shield_aura);
+
+    // The core gives absorbs no healing power by itself; the share is the row's.
+    void CalculateAmount(AuraEffect const* aurEff, int32& amount, bool& canBeRecalculated)
+    {
+        canBeRecalculated = false;
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        float bonus = GetSpellInfo()->GetEffect(EFFECT_0).BonusMultiplier * caster->SpellBaseHealingBonusDone(GetSpellInfo()->GetSchoolMask());
+        bonus = caster->ApplyEffectModifiers(GetSpellInfo(), aurEff->GetEffIndex(), bonus);
+        bonus *= caster->CalculateSpellpowerCoefficientLevelPenalty(GetSpellInfo());
+        amount += int32(bonus);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_pri_power_word_shield_aura::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+    }
+};
+
+// 402174, 1240720, 1240721, 1316995 - Penance
+// "Launches a volley of holy light at the target, causing $402284s1 Holy damage
+// to an enemy, or $402289s1 healing to an ally, instantly and every $402261t2
+// sec for $402261d."
+class spell_ety_pri_penance : public SpellScript
+{
+    PrepareSpellScript(spell_ety_pri_penance);
+
+    struct Volley
+    {
+        uint32 Penance;
+        uint32 Damage;
+        uint32 Heal;
+    };
+
+    static Volley const* GetVolley(uint32 spellId)
+    {
+        static constexpr Volley Volleys[] =
+        {
+            {  402174,  402261,  402277 },
+            { 1240720, 1240734, 1240732 },
+            { 1240721, 1240736, 1240733 },
+            { 1316995, 1316994, 1316992 }
+        };
+
+        for (Volley const& volley : Volleys)
+            if (volley.Penance == spellId)
+                return &volley;
+
+        return nullptr;
+    }
+
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        Volley const* volley = GetVolley(spellInfo->Id);
+        return volley && ValidateSpellInfo({ volley->Damage, volley->Heal });
+    }
+
+    bool Load() override
+    {
+        return GetCaster()->GetTypeId() == TYPEID_PLAYER;
+    }
+
+    SpellCastResult CheckCast()
+    {
+        Unit* caster = GetCaster();
+        if (Unit* target = GetExplTargetUnit())
+            if (!caster->IsFriendlyTo(target))
+            {
+                if (!caster->IsValidAttackTarget(target))
+                    return SPELL_FAILED_BAD_TARGETS;
+                if (!caster->isInFront(target))
+                    return SPELL_FAILED_UNIT_NOT_INFRONT;
+            }
+
+        return SPELL_CAST_OK;
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        Volley const* volley = GetVolley(GetSpellInfo()->Id);
+        if (!target || !volley || !target->IsAlive())
+            return;
+
+        caster->CastSpell(target, caster->IsFriendlyTo(target) ? volley->Heal : volley->Damage, TRIGGERED_DISALLOW_PROC_EVENTS);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_ety_pri_penance::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_ety_pri_penance::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 void AddSC_eternity_priest_spell_scripts()
 {
     RegisterSpellScript(spell_ety_pri_inspiration);
@@ -1144,4 +1279,6 @@ void AddSC_eternity_priest_spell_scripts()
     RegisterSpellScript(spell_ety_pri_divine_grace);
     RegisterSpellScript(spell_ety_pri_contingency_plan);
     RegisterSpellScript(spell_ety_pri_litany_of_light);
+    RegisterSpellAndAuraScriptPair(spell_ety_pri_power_word_shield, spell_ety_pri_power_word_shield_aura);
+    RegisterSpellScript(spell_ety_pri_penance);
 }

@@ -21,6 +21,8 @@
 #include "GameObjectAI.h"
 #include "InstanceScript.h"
 #include "Log.h"
+#include "Map.h"
+#include "MapReference.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedEscortAI.h"
@@ -71,6 +73,10 @@ enum Grimstone
     //4 or 6 in total? 1+2+1 / 2+2+2 / 3+3. Depending on this, code should be changed.
     MAX_NPC_AMOUNT                                         = 4
 };
+
+Position const RingOfLawCenter = { 597.0f, -189.0f, -53.0f, 0.0f };
+// Up to the gates: nobody waiting outside a shut one counts as inside.
+constexpr float RING_OF_LAW_RADIUS = 42.0f;
 
 uint32 RingMob[]=
 {
@@ -157,6 +163,9 @@ public:
 
             RingBossGUID.Clear();
 
+            WipeCheck_Timer = 5000;
+            EmptyChecks = 0;
+
             CanWalk = false;
         }
 
@@ -171,6 +180,9 @@ public:
 
         ObjectGuid RingMobGUID[4];
         ObjectGuid RingBossGUID;
+
+        uint32 WipeCheck_Timer;
+        uint8 EmptyChecks;
 
         bool CanWalk;
 
@@ -238,8 +250,73 @@ public:
             instance->HandleGameObject(instance->GetGuidData(id), open);
         }
 
+        bool IsRingEmpty() const
+        {
+            for (MapReference const& ref : me->GetMap()->GetPlayers())
+                if (Player* player = ref.GetSource())
+                    if (player->IsAlive() && !player->IsGameMaster() && player->IsWithinDist3d(&RingOfLawCenter, RING_OF_LAW_RADIUS))
+                        return false;
+
+            for (ObjectGuid const& guid : RingMobGUID)
+                if (Creature* mob = ObjectAccessor::GetCreature(*me, guid))
+                    if (mob->IsAlive() && mob->IsEngaged())
+                        return false;
+
+            if (Creature* boss = ObjectAccessor::GetCreature(*me, RingBossGUID))
+                if (boss->IsAlive() && boss->IsEngaged())
+                    return false;
+
+            return true;
+        }
+
+        // The last fight is won: the event finishes whoever is left to see it.
+        bool IsRingBossDefeated() const
+        {
+            if (EventPhase < 10)
+                return false;
+            if (!RingBossGUID)
+                return true;
+            Creature* boss = ObjectAccessor::GetCreature(*me, RingBossGUID);
+            return boss && !boss->IsAlive();
+        }
+
+        // Everyone died or left: back to how it was before the trial was called.
+        void FailEvent()
+        {
+            for (ObjectGuid const& guid : RingMobGUID)
+                if (Creature* mob = ObjectAccessor::GetCreature(*me, guid))
+                    if (mob->IsAlive())
+                        mob->DespawnOrUnsummon();
+
+            if (Creature* boss = ObjectAccessor::GetCreature(*me, RingBossGUID))
+                boss->DespawnOrUnsummon();
+
+            HandleGameObject(DATA_ARENA1, false);
+            HandleGameObject(DATA_ARENA2, false);
+            HandleGameObject(DATA_ARENA4, true);
+            instance->SetData(TYPE_RING_OF_LAW, NOT_STARTED);
+            me->DespawnOrUnsummon();
+        }
+
         void UpdateAI(uint32 diff) override
         {
+            if (instance->GetData(TYPE_RING_OF_LAW) == IN_PROGRESS)
+            {
+                if (WipeCheck_Timer <= diff)
+                {
+                    WipeCheck_Timer = 5000;
+                    if (IsRingBossDefeated() || !IsRingEmpty())
+                        EmptyChecks = 0;
+                    else if (++EmptyChecks >= 2)
+                    {
+                        FailEvent();
+                        return;
+                    }
+                }
+                else
+                    WipeCheck_Timer -= diff;
+            }
+
             if (MobDeath_Timer)
             {
                 if (MobDeath_Timer <= diff)
@@ -286,6 +363,8 @@ public:
                     {
                     case 0:
                         Talk(SAY_TEXT5);
+                        // keeps watching for a wipe with nobody left nearby
+                        me->setActive(true);
                         HandleGameObject(DATA_ARENA4, false);
                         Start(false, false);
                         CanWalk = true;

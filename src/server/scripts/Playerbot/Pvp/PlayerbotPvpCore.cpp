@@ -811,7 +811,10 @@ bool HasCastTimeSpellTargetingPlayer(Unit const* caster, Player const* target)
         for (Map::PlayerList::const_iterator itr = mapPlayers.begin(); itr != mapPlayers.end(); ++itr)
         {
             Player* candidate = itr->GetSource();
-            if (!HasHostileTarget(player, candidate) || !candidate->IsAlive() || !player->IsWithinDistInMap(candidate, maxDistance))
+            // Not HasHostileTarget: it wants the enemy visible, and the ones that
+            // matter here have just stopped being that.
+            if (!candidate || candidate == player || !candidate->IsAlive() || candidate->IsSpectator() ||
+                !player->IsHostileTo(candidate) || !player->IsWithinDistInMap(candidate, maxDistance))
                 continue;
 
             bool const currentlyStealthed = candidate->HasStealthAura();
@@ -1851,7 +1854,7 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
             {
                 case SPELL_EFFECT_CHARGE:
                 case SPELL_EFFECT_CHARGE_DEST:
-                case SPELL_EFFECT_LEAP:
+                // Not SPELL_EFFECT_LEAP: Blink is what gets a mage out of a root.
                 case SPELL_EFFECT_JUMP:
                 case SPELL_EFFECT_JUMP_DEST:
                 case SPELL_EFFECT_LEAP_BACK:
@@ -6433,7 +6436,7 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
             { "priest silence", "silence a nearby enemy caster", 15487, playerbot::PvpClassSpellContext::TargetMode::Enemy, shadowSilenceTarget ? shadowSilenceTarget->GetGUID() : ObjectGuid::Empty });
         AddDecisionCandidate(candidates, shadowUnderMeleePressure && IsSpellReady(player, 89784), 37.0f,
             { "priest fade", "drop threat and disengage under melee pressure", 89784, playerbot::PvpClassSpellContext::TargetMode::Self });
-        AddDecisionCandidate(candidates, !HasAuraFromSpellChain(player, 15286) && IsSpellReady(player, 15286), 24.0f,
+        AddDecisionCandidate(candidates, hasHostileTarget && target && !HasAuraFromSpellChain(target, 15286) && IsSpellReady(player, 15286), 24.0f,
             { "priest vampiric embrace", "maintain vampiric embrace on the kill target", 15286, playerbot::PvpClassSpellContext::TargetMode::Enemy });
         AddDecisionCandidate(candidates, hasHostileTarget && target && IsSpellReady(player, 10947), 22.5f,
             { "priest mind blast", "burst damage on cooldown", 10947, playerbot::PvpClassSpellContext::TargetMode::Enemy });
@@ -7664,7 +7667,8 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
             [stealthOpenerSpellId, sprintSpellId](PrioritizedSpellDecision const& candidate)
             {
                 return candidate.decision.spellId != stealthOpenerSpellId && candidate.decision.spellId != sprintSpellId &&
-                    candidate.decision.spellId != kRogueShadowstepSpellId;
+                    candidate.decision.spellId != kRogueShadowstepSpellId &&
+                    candidate.decision.spellId != 14183; // Premeditation keeps stealth and feeds the opener
             }), candidates.end());
 
         return SelectHighestPriorityCastableDecision(candidates, player, target, nullptr);
@@ -7828,9 +7832,9 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
             (target && target->GetTypeId() != TYPEID_PLAYER && player->IsWithinDistInMap(target, 20.0f))), 55.0f,
         { "shaman frost shock", isEnhancementShaman && enhNeedsGapClose ? "snare the kill target while chasing" : "snare medium-range melee threats",
             10473, playerbot::PvpClassSpellContext::TargetMode::Enemy });
-    Unit const* poisonedAllyInTotemRange = inCombat && IsSpellReady(player, 8170) ? SelectFriendlyDispelTarget(player, DISPEL_POISON, 20.0f) : nullptr;
+    Unit const* poisonedAllyInTotemRange = inCombat && IsSpellReady(player, 81477) ? SelectFriendlyDispelTarget(player, DISPEL_POISON, 20.0f) : nullptr;
     AddDecisionCandidate(candidates, inCombat && poisonedAllyInTotemRange && poisonEnemyNearby && !HasActiveWaterTotem(player), 54.0f,
-        { "shaman poison cleansing totem", "answer rogue/hunter poison pressure with a nearby water totem", 8170, playerbot::PvpClassSpellContext::TargetMode::Self });
+        { "shaman poison cleansing totem", "answer rogue/hunter poison pressure with a nearby water totem", 81477, playerbot::PvpClassSpellContext::TargetMode::Self });
     AddDecisionCandidate(candidates, inCombat && fearCasterEnemyNearby && !HasActiveEarthTotem(player) && IsSpellReady(player, 81476), 53.0f,
         { "shaman tremor totem", "mitigate fear pressure from a warrior/warlock/priest within 50 yards", 81476, playerbot::PvpClassSpellContext::TargetMode::Self });
     AddDecisionCandidate(candidates, inCombat && isRestoShaman && player->GetPowerPct(POWER_MANA) < 50.0f && !HasActiveWaterTotem(player) && IsSpellReady(player, 16190), 52.8f,
@@ -7843,8 +7847,6 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
         { "shaman grounding totem", "maintain a nearby grounding totem while a mana user is within 50 yards", 81478, playerbot::PvpClassSpellContext::TargetMode::Self });
     AddDecisionCandidate(candidates, inCombat && partyBenefitsFromWindfury && !HasActiveAirTotem(player) && IsSpellReady(player, 10614), 52.5f,
         { "shaman windfury totem", "support an arms/fury warrior or retribution paladin", 10614, playerbot::PvpClassSpellContext::TargetMode::Self });
-    AddDecisionCandidate(candidates, isRestoShaman && SelectNearbyMeleeTarget(player, target, 8.0f) && player->HealthBelowPct(50) && IsSpellReady(player, 2645), 52.4f,
-        { "shaman ghost wolf", "escape melee pressure while endangered", 2645, playerbot::PvpClassSpellContext::TargetMode::Self });
     AddDecisionCandidate(candidates, enhNeedsGapClose && !enhInGhostWolf && canUseRehgarsFury && IsSpellReady(player, 2645), 59.6f,
         { "shaman ghost wolf", "shift to close the gap with rehgar's fury", 2645, playerbot::PvpClassSpellContext::TargetMode::Self });
     AddDecisionCandidate(candidates, enhNeedsGapClose && enhInGhostWolf && canUseRehgarsFury, 59.5f,
@@ -8909,7 +8911,8 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
         values.objectiveDuty == uint8(playerbot::ObjectiveDuty::CarryCharge) ||
         values.objectiveDuty == uint8(playerbot::ObjectiveDuty::DriveSiege) ||
         values.objectiveDuty == uint8(playerbot::ObjectiveDuty::GuardGate) ||
-        values.objectiveDuty == uint8(playerbot::ObjectiveDuty::AssaultBoss);
+        values.objectiveDuty == uint8(playerbot::ObjectiveDuty::AssaultBoss) ||
+        values.objectiveDuty == uint8(playerbot::ObjectiveDuty::ManTurret);
 
     std::array<TacticalRule, 13> const rules =
     {{

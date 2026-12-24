@@ -336,8 +336,9 @@ void BattlegroundTOK::EventPlayerClickedOnFlag(Player* player, GameObject* targe
     player->CastSpell(player, OrbStackSpell(uint8(orb)), true);
     player->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_ENTER_PVP_COMBAT);
 
+    std::string const carrierName = GetPlayerDisplayName(player);
     PSendMessageToAll(BG_TOK_STRING_ORB_TAKEN, team == ALLIANCE ? CHAT_MSG_BG_SYSTEM_ALLIANCE : CHAT_MSG_BG_SYSTEM_HORDE,
-        player, player->GetName().c_str(), TOK_ORBS[orb].name);
+        player, carrierName.c_str(), TOK_ORBS[orb].name);
     PlaySoundToAll(team == ALLIANCE ? BG_TOK_SOUND_ORB_PICKED_UP_ALLIANCE : BG_TOK_SOUND_ORB_PICKED_UP_HORDE);
 
     UpdateScoreWorldStates();

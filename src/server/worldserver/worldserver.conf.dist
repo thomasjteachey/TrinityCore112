@@ -7236,7 +7236,7 @@ Centurion.Rift.Scale.PerLevel = 0.0352
 
 #
 #    Centurion.DeathThrow.Enable
-#        A unit killed by a blow is thrown a few yards away from its killer and its body
+#        A unit killed by a blow is thrown away from its killer and its body
 #        comes to rest where it lands, for every client alike (the Mados client draws the
 #        flight as a limp body). Not thrown: deaths with no killer, deaths from damage over
 #        time, bosses, totems, rooted or knockback-immune creatures, very large creatures,
@@ -7248,31 +7248,36 @@ Centurion.Rift.Scale.PerLevel = 0.0352
 #        Players are thrown too (0: creatures only).
 #        Default:     1
 #
-#    Centurion.DeathThrow.SpeedXY
-#    Centurion.DeathThrow.SpeedZ
-#        Sideways and upward speed in yards per second of an average throw. A killing blow
-#        worth half the victim's health or more throws up to 1.5 times as hard, a last
-#        scratch 0.6 times; larger creatures are thrown less.
-#        Default:     7 and 5 - (about 3.5 yards)
-#
 #    Centurion.DeathThrow.MaxDistance
-#        No body is thrown further than this many yards.
-#        Default:     6
+#    Centurion.DeathThrow.FullOverkillPercent
+#        The killing blow's overkill (damage past the victim's last health) as a percentage
+#        of the victim's full health decides how far the body flies, evenly from none (it
+#        drops where it stood) to MaxDistance yards at FullOverkillPercent. More overkill
+#        throws no further. Larger creatures are thrown less.
+#        Default:     20 and 50 - (5% overkill: 2 yards, 25%: 10 yards, 50% and up: 20)
+#
+#    Centurion.DeathThrow.Scale
+#        Multiplies every throw, MaxDistance too: 2 is twice as far, 0.5 half, 0 not at
+#        all. No body is thrown further than 60 yards whatever the settings.
+#        Default:     1
 #
 #    Centurion.DeathThrow.MaxHeightChange
 #        A throw ends before ground that is this many yards higher or lower than the body
-#        (ledges, stairs). It also ends before deep water, lava and any ground a player
-#        cannot walk to: the double jump's data (<DataDir>/doublejump) says which, and on
-#        maps without it a short walk must lead from the landing spot to where it died.
+#        (ledges, stairs), and 0.35 more for every yard flown (slopes). It also ends before
+#        deep water, lava and any ground a player cannot walk to: the double jump's data
+#        (<DataDir>/doublejump) says which, and on maps without it a short walk must lead
+#        from the landing spot to where it died.
 #        Default:     2.5
-#        Changes to these keys apply to the next death after .reload config.
+#        Changes to these keys apply to the next death after .reload config. The Mados
+#        client is told the distance and the overkill, so that its bodies tumble to match:
+#        everyone online at once, others on entering a zone.
 #
 
 Centurion.DeathThrow.Enable = 0
 Centurion.DeathThrow.Players = 1
-Centurion.DeathThrow.SpeedXY = 7
-Centurion.DeathThrow.SpeedZ = 5
-Centurion.DeathThrow.MaxDistance = 6
+Centurion.DeathThrow.MaxDistance = 20
+Centurion.DeathThrow.FullOverkillPercent = 50
+Centurion.DeathThrow.Scale = 1
 Centurion.DeathThrow.MaxHeightChange = 2.5
 
 #
@@ -7288,3 +7293,12 @@ Centurion.DeathThrow.MaxHeightChange = 2.5
 Centurion.VoidPull.KnockbackDistance = 2
 Centurion.TidalWave.Width = 16
 Centurion.TidalWave.Speed = 6
+
+#
+#    Centurion.TanarisWar.Enable
+#        Description: The Tanaris battleground (type 104) is an RTS, the War for Tanaris, instead
+#                     of a deathmatch, and private games offer it.
+#        Default:     0 - (Deathmatch)
+#                     1 - (War for Tanaris)
+#
+Centurion.TanarisWar.Enable = 0
