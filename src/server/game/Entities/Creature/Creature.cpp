@@ -39,6 +39,7 @@
 #include <unordered_map>
 #include <vector>
 #include "Formulas.h"
+#include "EternityStatRules.h"
 #include "GameEventMgr.h"
 #include "Configuration/Config.h"   // GetAttackDistance reads the bounty pursuit rate
 #include "GameTime.h"
@@ -1014,7 +1015,8 @@ void Creature::Regenerate(Powers power)
         case POWER_FOCUS:
         {
             // For hunter pets.
-            addvalue = 24 * sWorld->getRate(RATE_POWER_FOCUS);
+            // 24 a tick; Eternity's conf sets its own (EternityStatRules.h)
+            addvalue = EternityRules::PetFocusPerTick() * sWorld->getRate(RATE_POWER_FOCUS);
             break;
         }
         case POWER_ENERGY:

@@ -42,6 +42,7 @@
 #include "CreatureGroups.h"
 #include "Errors.h"
 #include "Formulas.h"
+#include "EternityStatRules.h"
 #include "GameClient.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
@@ -2551,7 +2552,8 @@ void Unit::HandleEmoteCommand(Emote emoteId)
             else
             {
                 float maxArmorPen = 0.f;
-                if (victim->GetLevel() < 60)
+                // Eternity: no extra term above level 59 (off unless its conf says so; EternityStatRules.h)
+                if (victim->GetLevel() < 60 || EternityRules::FlatArmorConstant())
                     maxArmorPen = float(400 + 85 * victim->GetLevel());
                 else
                     maxArmorPen = 400 + 85 * victim->GetLevel() + 4.5f * 85 * (victim->GetLevel() - 59);
@@ -2570,7 +2572,7 @@ void Unit::HandleEmoteCommand(Emote emoteId)
     // League's combat reads every attacker at the match's level, the one its
     // armor was converted at (RiftLeague::ToWowArmor).
     float levelModifier = league ? float(league->GetLeagueCombatLevel()) : attacker ? attacker->GetLevel() : attackerLevel;
-    if (levelModifier > 59.f)
+    if (levelModifier > 59.f && !EternityRules::FlatArmorConstant())
         levelModifier = levelModifier + 4.5f * (levelModifier - 59.f);
 
     float damageReduction = 0.1f * armor / (8.5f * levelModifier + 40.f);
@@ -2738,7 +2740,8 @@ void Unit::HandleEmoteCommand(Emote emoteId)
         return m / (100.0f + m);
     }
 
-    return std::min(victimResistance / RESIST_SCALE, RESIST_CAP);
+    // Eternity: the scale follows the caster's level (the fixed scale unless its conf says so)
+    return std::min(victimResistance / EternityRules::ResistScale(RESIST_SCALE, casterUnit), RESIST_CAP);
 }
 
 /*static*/ void Unit::CalcAbsorbResist(DamageInfo& damageInfo, Spell* spell /*= nullptr*/)
@@ -3720,7 +3723,7 @@ float Unit::GetUnitDodgeChance(WeaponAttackType attType, Unit const* victim) con
     if (GetTypeId() == TYPEID_PLAYER)
         chance -= ToPlayer()->GetExpertiseDodgeOrParryReduction(attType);
     else
-        chance -= GetTotalAuraModifier(SPELL_AURA_MOD_EXPERTISE) / 4.0f;
+        chance -= GetTotalAuraModifier(SPELL_AURA_MOD_EXPERTISE) / 4.0f + EternityRules::HunterPetExpertiseReduction(this); // Eternity: 0 unless its conf says so
     return std::max(chance, 0.0f);
 }
 
@@ -3775,7 +3778,7 @@ float Unit::GetUnitParryChance(WeaponAttackType attType, Unit const* victim) con
     if (GetTypeId() == TYPEID_PLAYER)
         chance -= ToPlayer()->GetExpertiseDodgeOrParryReduction(attType);
     else
-        chance -= GetTotalAuraModifier(SPELL_AURA_MOD_EXPERTISE) / 4.0f;
+        chance -= GetTotalAuraModifier(SPELL_AURA_MOD_EXPERTISE) / 4.0f + EternityRules::HunterPetExpertiseReduction(this); // Eternity: 0 unless its conf says so
     return std::max(chance, 0.0f);
 }
 
@@ -3862,6 +3865,8 @@ float Unit::GetUnitCriticalChanceDone(WeaponAttackType attackType) const
         if (!(ToCreature()->GetCreatureTemplate()->flags_extra & CREATURE_FLAG_EXTRA_NO_CRIT))
         {
             chance = 5.0f;
+            // Eternity: a hunter's pet starts from its master's chance (off unless its conf says so)
+            EternityRules::HunterPetInheritedCrit(this, chance);
             chance += GetTotalAuraModifier(SPELL_AURA_MOD_WEAPON_CRIT_PERCENT);
             chance += GetTotalAuraModifier(SPELL_AURA_MOD_CRIT_PCT);
         }

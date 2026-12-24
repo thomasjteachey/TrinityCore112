@@ -64,6 +64,7 @@
 #include "Duration.h"
 #include "Errors.h"
 #include "Formulas.h"
+#include "EternityStatRules.h"
 #include "GameClient.h"
 #include "GameEventMgr.h"
 #include "GameObjectAI.h"
@@ -2885,7 +2886,8 @@ void Player::Regenerate(Powers power)
         if (!IsInCombat() && !HasAuraType(SPELL_AURA_INTERRUPT_REGEN))
         {
             float RageDecreaseRate = sWorld->getRate(RATE_POWER_RAGE_LOSS);
-            addvalue += -20 * RageDecreaseRate;               // 2 rage by tick (= 2 seconds => 1 rage/sec)
+            // 2 rage by tick (= 2 seconds => 1 rage/sec); Eternity's conf sets its own (EternityStatRules.h)
+            addvalue += -EternityRules::RageDecayPerTick() * RageDecreaseRate;
         }
     }   break;
     case POWER_ENERGY:                                  // Regenerate energy (rogue)
@@ -6809,6 +6811,9 @@ float Player::GetMeleeCritFromAgility() const
     {
         crit = GetStat(STAT_AGILITY) / 53.f;
     }
+    // Eternity: per class and level from gtChanceToMeleeCrit.dbc (off unless its conf says so)
+    if (float pctPerPoint = 0.0f; EternityRules::MeleeCritPerAgility(uint8(pclass), level, pctPerPoint))
+        crit = GetStat(STAT_AGILITY) * pctPerPoint;
     return crit;
 }
 
@@ -6888,6 +6893,9 @@ float Player::GetSpellCritFromIntellect() const
     const uint32 pclass = GetClass();
     if (pclass >= MAX_CLASSES)
         return 0.0f;
+    // Eternity: per class and level from gtChanceToSpellCrit.dbc, on the same base (off unless its conf says so)
+    if (float pctPerPoint = 0.0f; EternityRules::SpellCritPerIntellect(uint8(pclass), GetLevel(), pctPerPoint))
+        return crit_data[pclass].base + GetStat(STAT_INTELLECT) * pctPerPoint;
     const float crit_ratio = crit_data[pclass].rate0 + crit_data[pclass].rate1 * GetLevel();
     return (crit_data[pclass].base + (GetStat(STAT_INTELLECT) / crit_ratio));
 }
