@@ -582,7 +582,8 @@ class spell_ety_mage_arcane_missiles : public AuraScript
             return;
 
         if (Unit* caster = GetCaster())
-            caster->RemoveAurasDueToSpell(SPELL_ETY_MAGE_MISSILE_BARRAGE);
+            // after this cast's own cast-phase procs, which still have to see the buff (EternityRules::ModProcChance)
+            caster->m_Events.AddEventAtOffset([caster]() { caster->RemoveAurasDueToSpell(SPELL_ETY_MAGE_MISSILE_BARRAGE); }, 1ms);
     }
 
     void Register() override
