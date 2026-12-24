@@ -89,3 +89,6 @@ spell_id	ScriptName	note
 436946	spell_ety_dru_bloom	Regrowth, Enhanced Restoration version (Bloom)
 18562	spell_ety_dru_swiftmend	Swiftmend (heals for every tick of the druid's own Rejuvenation or Regrowth and removes nothing, in place of the core's 4 / 6 ticks and removal)
 17007	spell_ety_dru_leader_of_the_pack	Leader of the Pack (the talent learned or lost while in a form)
+408120	spell_ety_dru_wild_growth	Wild Growth (Rank 1)
+1238214	spell_ety_dru_wild_growth	Wild Growth (Rank 2)
+1238215	spell_ety_dru_wild_growth	Wild Growth (Rank 3)
