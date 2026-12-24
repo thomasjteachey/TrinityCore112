@@ -1,6 +1,7 @@
 -- The damage meter, end to end. Run with
 --   -Place '1781.2,344.5,-62.2,6.09'   (Undercity War Quarter, 3 yd in front of the Expert's Training Dummy)
--- on Madosprobe (warrior) or with -Character Madoshunt (hunter: the pet's hits must be credited to it).
+-- on Madosprobe (warrior), or for the pet's damage and shots with
+--   -Character Madoshunt -Place '1770.4,346.6,-62.2,6.09' -Sql scenarios\\damage_meter_setup.sql   (14 yd)
 --
 -- The scenario adds up the character's (and pet's) damage from COMBAT_LOG_EVENT_UNFILTERED itself
 -- and compares it with what C_DamageMeter reports, per fight and per spell. It fights three short
@@ -201,6 +202,31 @@ function MeterEditDiscard()
     if popup then _G[popup:GetName() .. "Button2"]:Click() end
 end
 
+-- Holds the scenario until combat has been over for 4 seconds: the meter counts a pull within 2
+-- seconds of leaving combat as the same fight. Gives up after 40 seconds.
+local calmSince, calmStart = nil, nil
+function MeterAwaitCalm(n)
+    local now = GetTime()
+    calmStart = calmStart or now
+    if UnitAffectingCombat("player") or UnitAffectingCombat("pet") then
+        calmSince = nil
+    else
+        calmSince = calmSince or now
+    end
+    if (calmSince and now - calmSince >= 4) or now - calmStart > 40 then
+        Log(("calm after %.1f s"):format(now - calmStart))
+        calmSince, calmStart = nil, nil
+        return
+    end
+    for i, step in ipairs(MadosSelfTestScenario) do
+        if step.mark == "calm " .. n then
+            table.insert(MadosSelfTestScenario, i, { "run", "MeterAwaitCalm(" .. n .. ")" })
+            table.insert(MadosSelfTestScenario, i, { "wait", 0.5 })
+            return
+        end
+    end
+end
+
 -- The hunter is here for the pet's damage; the warrior's run covers Edit Mode and the options.
 function MeterSkipForHunter()
     if select(2, UnitClass("player")) ~= "HUNTER" then return end
@@ -213,9 +239,10 @@ function MeterSkipForHunter()
 end
 
 local FIGHT = "MadosQASecure([[TargetUnit(\"" .. DUMMY .. "\") AttackTarget() PetAttack()]])"
--- whatever of these the character knows
-local STRIKES = "MadosQASecure([[CastSpellByName('Rend') CastSpellByName('Serpent Sting')]])"
-local STRIKES2 = "MadosQASecure([[CastSpellByName('Heroic Strike') CastSpellByName('Raptor Strike') CastSpellByName('Thunder Clap')]])"
+-- whatever of these the character knows (the warrior needs Bloodrage's rage before anything else)
+local STRIKES = "MadosQASecure([[CastSpellByName('Bloodrage') CastSpellByName('Arcane Shot')]])"
+local STRIKES2 = "MadosQASecure([[CastSpellByName('Rend') CastSpellByName('Multi-Shot')]])"
+local STRIKES3 = "MadosQASecure([[CastSpellByName('Heroic Strike') CastSpellByName('Arcane Shot')]])"
 local STOP = "MadosQASecure('StopAttack() PetFollow() ClearTarget()')"
 
 MadosSelfTestScenario = {
@@ -235,7 +262,7 @@ MadosSelfTestScenario = {
 
     -- first fight
     {"run", "MeterNote('pet: ' .. tostring(UnitName('pet')) .. ', class ' .. tostring(select(2, UnitClass('player'))))"},
-    {"run", FIGHT}, {"wait", 1}, {"run", STRIKES}, {"wait", 3}, {"run", STRIKES2}, {"wait", 4},
+    {"run", FIGHT}, {"wait", 1}, {"run", STRIKES}, {"wait", 1.5}, {"run", STRIKES2}, {"wait", 1.5}, {"run", STRIKES3}, {"wait", 4},
     {"run", "MeterCheck('target', UnitName('target'), \"" .. DUMMY .. "\")"},
     {"run", "MeterCompare('first fight, fighting', 1) MeterDump('fighting')"},
     {"run", "MeterCheck('the timer runs in combat', (MeterWindow(1).timer:GetText() or '') ~= '' and 1 or 0, 1)"},
@@ -243,7 +270,7 @@ MadosSelfTestScenario = {
     {"run", "MeterWindow(1).list.rows[1]:Click()"}, {"wait", 1},
     {"run", "MeterCheck('a click on a row opens its breakdown', MeterBreakdown('first fight') > 0 and 1 or 0, 1)"},
     {"shot", "the breakdown by spell beside the window"},
-    {"run", STOP}, {"wait", 9},
+    {"run", STOP}, {"wait", 1}, {"run", "MeterAwaitCalm(1)"}, {"wait", 0, mark = "calm 1"},
     {"run", "MeterCheck('out of combat', UnitAffectingCombat('player') and 1 or 0, 0)"},
     {"run", "MeterCheck('one fight recorded', MeterSessions('after the first fight'), 1)"},
     {"run", "MeterCompare('first fight, over', 0) MeterDump('after the first fight') MeterFirst = MeterSeen()"},
@@ -251,7 +278,7 @@ MadosSelfTestScenario = {
     {"run", "MeterWindow(1).breakdown:Hide()"},
 
     -- second fight
-    {"run", FIGHT}, {"wait", 5}, {"run", STOP}, {"wait", 9},
+    {"run", FIGHT}, {"wait", 5}, {"run", STOP}, {"wait", 1}, {"run", "MeterAwaitCalm(2)"}, {"wait", 0, mark = "calm 2"},
     {"run", "MeterCheck('two fights recorded', MeterSessions('after the second fight'), 2)"},
     {"run", "MeterCompare('both fights, Overall', 0)"},
     {"run", "local me = C_DamageMeter.GetCombatSessionFromType(1, 0).combatSources[1] MeterCheck('Current is the second fight alone', me and me.totalAmount or -1, MeterSeen() - MeterFirst)"},
@@ -301,7 +328,7 @@ MadosSelfTestScenario = {
     {"run", "MeterSeenReset()"},
     {"run", FIGHT}, {"wait", 4},
     {"run", "MeterCompare('third fight, after the reset', 0)"},
-    {"run", STOP}, {"wait", 9},
+    {"run", STOP}, {"wait", 1}, {"run", "MeterAwaitCalm(3)"}, {"wait", 0, mark = "calm 3"},
     {"run", "MeterCheck('fights are numbered from 1 again', C_DamageMeter.GetAvailableCombatSessions()[1].sessionID, 1)"},
 
     -- Edit Mode: placement and the settings
