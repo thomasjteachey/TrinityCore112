@@ -934,8 +934,8 @@ void BattlegroundVHR::NotifyWaveSpawnFulfilled(uint32 waveNumber, uint32 /*spawn
         // stand through a second thirty-second wait on top of it kills the
         // opening. The cells open the moment the clones exist, unbuffed -
         // wave one is the easiest fight of the run anyway.
-        OpenWaveCell();
         _waveState = WaveState::Fighting;
+        OpenWaveCell();
     }
     else
     {
@@ -3172,8 +3172,8 @@ void BattlegroundVHR::PostUpdateImpl(uint32 diff)
             if (_prepTimerMs <= diff)
             {
                 _prepTimerMs = 0;
-                OpenWaveCell();
                 _waveState = WaveState::Fighting;
+                OpenWaveCell();
             }
             else
             {
