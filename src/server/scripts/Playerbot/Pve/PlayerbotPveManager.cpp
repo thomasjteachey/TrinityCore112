@@ -21163,13 +21163,24 @@ namespace playerbot
 
         if (!target || humans.empty())
         {
-            std::lock_guard<std::mutex> guard(g_DrifterLock);
-            if (!g_DrifterZoneByBot.empty())
+            // As keepBandOnRelease below: a released drifter keeps the band it has
+            // been living in.
+            std::unordered_map<uint64, uint32> released;
             {
-                TC_LOG_INFO("playerbots.pve", "Releasing {} drifters: nobody left to follow.",
-                    uint32(g_DrifterZoneByBot.size()));
+                std::lock_guard<std::mutex> guard(g_DrifterLock);
+                if (!g_DrifterZoneByBot.empty())
+                    TC_LOG_INFO("playerbots.pve", "Releasing {} drifters: nobody left to follow.",
+                        uint32(g_DrifterZoneByBot.size()));
+                released.insert(g_DrifterZoneByBot.begin(), g_DrifterZoneByBot.end());
                 g_DrifterZoneByBot.clear();
                 g_DrifterHumanByBot.clear();
+            }
+            if (!released.empty())
+            {
+                std::lock_guard<std::mutex> homeGuard(g_LocalZoneLock);
+                for (auto const& [botRawGuid, zoneId] : released)
+                    if (zoneId)
+                        g_LocalZoneByGuid[botRawGuid] = zoneId;
             }
             return;
         }
