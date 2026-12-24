@@ -1851,7 +1851,7 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
             {
                 case SPELL_EFFECT_CHARGE:
                 case SPELL_EFFECT_CHARGE_DEST:
-                case SPELL_EFFECT_LEAP:
+                // Not SPELL_EFFECT_LEAP: Blink is what gets a mage out of a root.
                 case SPELL_EFFECT_JUMP:
                 case SPELL_EFFECT_JUMP_DEST:
                 case SPELL_EFFECT_LEAP_BACK:
