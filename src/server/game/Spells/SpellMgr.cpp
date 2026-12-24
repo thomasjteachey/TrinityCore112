@@ -5303,6 +5303,20 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->_GetEffect(EFFECT_1).SpellClassMask[0] |= 0x01000000;        // Frostbrand Attack
     });
 
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Enhanced Totems
+    ApplySpellFix({ 82421, 82422 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_2).SpellClassMask = flag96(0x00020000);    // Grace of Air, was Strength of Earth again
+    });
+
+    if (!EternityRules::ForeverClasses())
+    ApplySpellFix({ 29192, 29193, 82421, 82422 }, [](SpellInfo* spellInfo)
+    {
+        // Windfury Totem's bonus is read in Spell::EffectEnchantHeldItem; the mask is Windfury Weapon's
+        spellInfo->_GetEffect(EFFECT_0).ApplyAuraName = SPELL_AURA_DUMMY;
+    });
+
     for (SpellInfo* spellInfo : _SpellInfosToLoad())
     {
         if (!spellInfo)
