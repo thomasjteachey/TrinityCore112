@@ -20,6 +20,7 @@ def main():
     crop = [float(v) for v in sys.argv[3].split(",")] if len(sys.argv) > 3 else [0.28, 0.12, 0.72, 0.95]
     out.mkdir(parents=True, exist_ok=True)
     log = (run / "MadosSelfTestLog.lua").read_text(encoding="utf-8", errors="replace")
+    log = log[log.rindex("CLOTH clothPhysics starts"):]      # the saved log holds earlier runs too
     shots = sorted((p for p in run.iterdir() if re.fullmatch(r"\d+\.(jpe?g|tga)", p.name, re.I)), key=lambda p: int(p.stem))
     bursts, at = {}, None
     for line in re.findall(r"CLOTH (burst .*?)\"", log):

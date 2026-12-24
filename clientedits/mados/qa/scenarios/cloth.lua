@@ -99,7 +99,7 @@ local function Bare()
             wait(1)
         end
     end
-    Log(("bare back: %s, %s"):format(tostring(GetInventoryItemLink("player", 16)), tostring(GetInventoryItemLink("player", 17))))
+    Log(("bare back: %s, %s"):format(GetInventoryItemLink("player", 16) or "nothing", GetInventoryItemLink("player", 17) or "nothing"))
 end
 
 local errors = CreateFrame("Frame")
@@ -111,7 +111,7 @@ local function Three(label)
 end
 
 function ClothStart()
-    Log(("clothPhysics starts at %s"):format(tostring(GetCVar("clothPhysics"))))
+    Log(("clothPhysics starts at %s"):format(GetCVar("clothPhysics") or "?"))
     script = coroutine.create(function()
         Bare()
         Secure("EquipItemByName(3475)")
@@ -135,10 +135,10 @@ function ClothStart()
         ShowCloak(true)
         CameraZoomOut(4.5)
         FlipCameraYaw(-20)
-        Log(("the wolf: %s, known: %s"):format(tostring(GetSpellInfo(6653)), tostring(IsSpellKnown(6653))))
+        Log(("the wolf: %s, known: %s"):format(GetSpellInfo(6653) or "?", IsSpellKnown(6653) and "yes" or "no"))
         Secure("CastSpellByName(GetSpellInfo(6653))")
         wait(5)
-        Log("mounted: " .. tostring(IsMounted()))
+        Log("mounted: " .. (IsMounted() and "yes" or "no"))
         Course("ride", "1")
         -- At once, without a restart: off in the middle of a run is off.
         Secure("MoveForwardStart()")
