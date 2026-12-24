@@ -52,6 +52,25 @@ local function Info(unit, label)
     return x, y, z
 end
 
+-- The client's own reckoning of the throw (overkill from the combat packets, scale from the server's world
+-- state) against how far the server really moved the body. exact: open ground, nothing cuts the throw short.
+local function ThrowCheck(moved, exact)
+    if not MadosQARagdollThrow then
+        Log("FAIL: no MadosQARagdollThrow in this build")
+        return
+    end
+    local _, overkill, strength, scale, x, y, z = MadosQARagdollThrow()
+    local root = math.sqrt(scale)
+    local airTime = 2 * 5 * (0.5 + 0.4 * strength) * root / 19.29
+    local expected = math.min(7 * strength * root * airTime, 6 * scale)
+    if expected < 0.75 then
+        expected = 0
+    end
+    local ok = moved <= expected + 0.4 and (not exact or moved >= expected - 0.4)
+    Log(("CHECK %s overkill %.1f%% of full health, strength %.2f, server scale %.2f: expected %.2f yd%s, moved %.2f; body's push %.2f %.2f %.2f")
+        :format(ok and "ok" or "FAIL", overkill * 100, strength, scale, expected, exact and "" or " at most", moved, x, y, z))
+end
+
 local timers = {}
 local function After(seconds, fn)
     table.insert(timers, { at = GetTime() + seconds, fn = fn })
@@ -137,6 +156,7 @@ function RagResult()
     if x then
         local went = math.sqrt((x - STOOD[1]) ^ 2 + (y - STOOD[2]) ^ 2)
         Log(("CHECK %s it lies %.2f yd from its spawn, unreachable ground starts at 3.5"):format(went < 3.4 and "ok" or "FAIL", went))
+        ThrowCheck(went, false)
     end
 end
 

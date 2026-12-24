@@ -3,7 +3,8 @@
 -- One run tries the body out several ways, so a slow build is not spent on one setting:
 --   1. trials: a living unit is made limp (MadosQARagdoll) under different ragdollTune settings,
 --      with a burst of screenshots as it falls and a log line of what the body is doing;
---   2. the kill: the warrior kills the zombie with one swing; a burst of screenshots, and the log says how far the server moved the corpse (the death throw).
+--   2. the kill: the warrior kills the zombie with one swing; a burst of screenshots, and the log says how far the server
+--      moved the corpse (the death throw), and whether that is what the client makes of the overkill and the server's scale.
 -- Every screenshot is logged as "shot N ...": N is the file number in the run folder.
 -- Set RAGDOLL = "0" to see the stock death animation in the kill for comparison.
 local VICTIM = "Mindless Zombie"
@@ -54,6 +55,25 @@ local function Info(unit, label)
     Log(("%s: %s, %d bodies, %d particles, size %.2f, age %.2f, hips %.2f yd from their place, unit at %.2f %.2f %.2f")
         :format(label, asleep and "asleep" or "moving", bodies, particles, size, age, away, x, y, z))
     return x, y, z
+end
+
+-- The client's own reckoning of the throw (overkill from the combat packets, scale from the server's world
+-- state) against how far the server really moved the body. exact: open ground, nothing cuts the throw short.
+local function ThrowCheck(moved, exact)
+    if not MadosQARagdollThrow then
+        Log("FAIL: no MadosQARagdollThrow in this build")
+        return
+    end
+    local _, overkill, strength, scale, x, y, z = MadosQARagdollThrow()
+    local root = math.sqrt(scale)
+    local airTime = 2 * 5 * (0.5 + 0.4 * strength) * root / 19.29
+    local expected = math.min(7 * strength * root * airTime, 6 * scale)
+    if expected < 0.75 then
+        expected = 0
+    end
+    local ok = moved <= expected + 0.4 and (not exact or moved >= expected - 0.4)
+    Log(("CHECK %s overkill %.1f%% of full health, strength %.2f, server scale %.2f: expected %.2f yd%s, moved %.2f; body's push %.2f %.2f %.2f")
+        :format(ok and "ok" or "FAIL", overkill * 100, strength, scale, expected, exact and "" or " at most", moved, x, y, z))
 end
 
 local timers = {}
@@ -126,6 +146,9 @@ end
 
 function RagAttack()
     Log("ragdollDeaths = " .. tostring(GetCVar("ragdollDeaths")))
+    if MadosQARagdollThrow then
+        Log(("server scale before the kill: %.2f"):format((select(4, MadosQARagdollThrow()))))
+    end
     Burst("kill", 6)
     if Secure then
         Secure("StartAttack()")
@@ -136,7 +159,10 @@ function RagResult()
     Log(("CHECK %s the victim died"):format(died and "ok" or "FAIL"))
     Log(("target dead %s, %d screenshots"):format(tostring(UnitIsDead("target")), shotCount))
     if corpse then
-        Info(corpse, "end")
+        local x, y = Info(corpse, "end")
+        if x and last then
+            ThrowCheck(math.sqrt((x - last[1]) ^ 2 + (y - last[2]) ^ 2), true)
+        end
     end
 end
 

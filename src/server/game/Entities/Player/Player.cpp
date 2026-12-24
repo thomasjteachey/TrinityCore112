@@ -60,6 +60,7 @@
 #include "Containers.h"
 #include "CreatureAI.h"
 #include "DatabaseEnv.h"
+#include "DeathThrow.h"
 #include "DisableMgr.h"
 #include "Duration.h"
 #include "Errors.h"
@@ -11132,6 +11133,9 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
     if (sWorld->getBoolConfig(CONFIG_ARENA_SEASON_IN_PROGRESS) && sWorld->getIntConfig(CONFIG_ARENA_SEASON_ID) > 0)
         previousArenaSeason = sWorld->getIntConfig(CONFIG_ARENA_SEASON_ID) - 1;
     packet.Worldstates.emplace_back(3901, previousArenaSeason);
+
+    // Centurion death throw: how far this server throws, for the Mados client's bodies
+    packet.Worldstates.emplace_back(DeathThrow::WORLD_STATE_SCALE, DeathThrow::GetScaleWorldState());
 
     if (mapId == 530) // Outland
     {

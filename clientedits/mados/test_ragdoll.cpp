@@ -181,6 +181,10 @@ static bool Rigid(const CM2Ragdoll* rag) {
 
 struct Result { float headHeight, away, hipsFromUnit, lowest, worstStick, sleptAt, travel; bool asleep; uint32_t bodies, particles; float size; };
 
+// The push a body starts with (UnitRagdoll::PreAnimate): 1.2 and 0.2 for a blow that only just killed, 4.5 and 1.1 for
+// the largest overkill, 8.6 and 2.2 for that at the largest scale a server can ask for.
+static float pushLevel = 2.0f, pushUp = 0.4f;
+
 // frameTime: seconds a frame; throwYards: how far the server throws the unit (0: it dies where it stands).
 static Result SimulateOne(const char* name, float frameTime, float throwYards, float slope, const M2RagdollParams& tune, bool hitch, uint32_t seed) {
     run = name;
@@ -189,7 +193,8 @@ static Result SimulateOne(const char* name, float frameTime, float throwYards, f
     M2RagdollParams params = tune;
     params.ground = &Ground;
     params.seed = seed;
-    params.push = C3Vector(-cosf(0.4f) * 2.0f, -sinf(0.4f) * 2.0f, 0.4f);
+    // Backwards, or the way it is thrown: both are away from the killer.
+    params.push = throwYards > 0.0f ? C3Vector(pushLevel, 0.0f, pushUp) : C3Vector(-cosf(0.4f) * pushLevel, -sinf(0.4f) * pushLevel, pushUp);
     CM2Ragdoll* rag = CM2Ragdoll::Create(fake.model, params);
     Result result{};
     CHECK(rag != nullptr);
@@ -203,7 +208,9 @@ static Result SimulateOne(const char* name, float frameTime, float throwYards, f
     // Before the first step nothing has moved.
     CHECK(Dist(Pivot(fake, rag, 5), C3Vector(kStart.x, kStart.y, kStart.z + 1.8f)) < 0.01f);
 
-    const float throwTime = 0.86f;
+    // The server's arc: the flight and its height grow with the distance (6 yd in 0.57 s; scale 5: 30 yd in 1.28 s).
+    const float throwTime = throwYards > 0.0f ? 0.57f * sqrtf(throwYards / 6.0f) : 0.0f;
+    const float throwUp = 19.29f * 0.5f * throwTime * throwTime;
     C3Vector anchor = kStart;
     bool rigid = true;
     float time = 0.0f;
@@ -216,7 +223,7 @@ static Result SimulateOne(const char* name, float frameTime, float throwYards, f
         if (throwYards > 0.0f) {
             float t = std::fmin(time / throwTime, 1.0f);
             anchor.x = kStart.x + throwYards * t;
-            anchor.z = GroundAt(anchor.x) + 2.6f * t * (1.0f - t);
+            anchor.z = GroundAt(anchor.x) + throwUp * t * (1.0f - t);
         }
         C3Vector was[32];
         for (int b = 0; b < kBoneCount; b++) was[b] = Pivot(fake, rag, b);
@@ -422,6 +429,16 @@ int main(int argc, char** argv) {
     Simulate("thrown 6 yd", 1.0f / 60.0f, 6.0f, 0.0f, normal, false);
     Simulate("thrown 6 yd, 30 fps", 1.0f / 30.0f, 6.0f, 0.0f, normal, false);
     Simulate("thrown 3 yd up a slope", 1.0f / 60.0f, 3.0f, 0.2f, normal, false);
+
+    pushLevel = 1.2f; pushUp = 0.2f;
+    Simulate("no overkill", 1.0f / 60.0f, 0.0f, 0.0f, normal, false);
+    pushLevel = 4.5f; pushUp = 1.1f;
+    Simulate("full overkill, 6 yd", 1.0f / 60.0f, 6.0f, 0.0f, normal, false);
+    Simulate("full overkill, held", 1.0f / 60.0f, 0.0f, 0.0f, normal, false);
+    pushLevel = 8.6f; pushUp = 2.2f;
+    Simulate("scale 5, thrown 30 yd", 1.0f / 60.0f, 30.0f, 0.0f, normal, false);
+    Simulate("scale 5, held", 1.0f / 30.0f, 0.0f, 0.0f, normal, false);
+    pushLevel = 2.0f; pushUp = 0.4f;
 
     M2RagdollParams stiff;
     stiff.bendStiffness = 40.0f;

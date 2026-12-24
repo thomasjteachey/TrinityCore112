@@ -23,13 +23,24 @@ namespace
     struct Blow
     {
         ObjectGuid Victim;
-        float Share = 0.0f;                 // the blow's damage as a part of the victim's full health
+        float Overkill = 0.0f;              // damage past the victim's last health, as a part of its full health
         DamageEffectType Type = DIRECT_DAMAGE;
         bool Set = false;
     };
 
     // Maps update on several threads; a kill and the blow behind it are always on the same one.
     thread_local Blow t_blow;
+
+    // Overkill worth this much of the victim's full health throws hardest. The Mados client counts with the
+    // same number (UnitRagdoll.cpp, kFullOverkill).
+    constexpr float FULL_OVERKILL = 0.5f;
+    constexpr float MAX_SCALE = 5.0f;
+
+    float GetScale()
+    {
+        float const scale = sConfigMgr->GetFloatDefault("Centurion.DeathThrow.Scale", 1.0f);
+        return scale > 0.0f ? std::min(scale, MAX_SCALE) : 0.0f;
+    }
 
     // Water deeper than this hides a body; lava and slime do at any depth.
     constexpr float MAX_WATER_DEPTH = 0.75f;
@@ -92,12 +103,19 @@ namespace
     }
 }
 
-DeathThrow::KillingBlow::KillingBlow(Unit const* victim, uint32 damage, DamageEffectType type)
-    : _previousVictim(t_blow.Victim), _previousShare(t_blow.Share), _previousType(t_blow.Type), _previousSet(t_blow.Set)
+uint32 DeathThrow::GetScaleWorldState()
 {
+    float const scale = sConfigMgr->GetBoolDefault("Centurion.DeathThrow.Enable", false) ? GetScale() : 0.0f;
+    return 1 + uint32(std::lround(scale * 1000.0f));
+}
+
+DeathThrow::KillingBlow::KillingBlow(Unit const* victim, uint32 damage, DamageEffectType type)
+    : _previousVictim(t_blow.Victim), _previousOverkill(t_blow.Overkill), _previousType(t_blow.Type), _previousSet(t_blow.Set)
+{
+    uint32 const health = victim->GetHealth();
     uint32 const maxHealth = victim->GetMaxHealth();
     t_blow.Victim = victim->GetGUID();
-    t_blow.Share = maxHealth ? float(damage) / float(maxHealth) : 1.0f;
+    t_blow.Overkill = maxHealth && damage > health ? float(damage - health) / float(maxHealth) : 0.0f;
     t_blow.Type = type;
     t_blow.Set = true;
 }
@@ -105,7 +123,7 @@ DeathThrow::KillingBlow::KillingBlow(Unit const* victim, uint32 damage, DamageEf
 DeathThrow::KillingBlow::~KillingBlow()
 {
     t_blow.Victim = _previousVictim;
-    t_blow.Share = _previousShare;
+    t_blow.Overkill = _previousOverkill;
     t_blow.Type = _previousType;
     t_blow.Set = _previousSet;
 }
@@ -121,8 +139,12 @@ void DeathThrow::OnUnitKilled(Unit* attacker, Unit* victim)
 
     Blow const* blow = t_blow.Set && t_blow.Victim == victim->GetGUID() ? &t_blow : nullptr;
 
-    // Bled out or burnt down: nothing hit the body, so nothing throws it.
-    if (blow && blow->Type != DIRECT_DAMAGE && blow->Type != SPELL_DIRECT_DAMAGE)
+    // Killed by a script, bled out or burnt down: nothing hit the body, so nothing throws it.
+    if (!blow || (blow->Type != DIRECT_DAMAGE && blow->Type != SPELL_DIRECT_DAMAGE))
+        return;
+
+    float const scale = GetScale();
+    if (scale <= 0.0f)
         return;
 
     // Not from a seat or a deck, not out of the water, and not a body that is already in the air
@@ -154,21 +176,20 @@ void DeathThrow::OnUnitKilled(Unit* attacker, Unit* victim)
     else if (!sConfigMgr->GetBoolDefault("Centurion.DeathThrow.Players", true))
         return;
 
-    // A blow worth half the victim's health or more throws hardest; a last scratch barely moves it.
-    float strength = 1.0f;
-    if (blow)
-        strength = 0.6f + 0.9f * std::min(blow->Share / 0.5f, 1.0f);
+    // The overkill decides: a blow that only just kills drops the body where it stood, one that would have
+    // killed it half again over throws it hardest. The root makes the distance grow evenly with the overkill.
+    float const strength = 1.5f * std::sqrt(std::min(blow->Overkill / FULL_OVERKILL, 1.0f)) * sizeFactor;
 
-    strength *= frand(0.85f, 1.15f) * sizeFactor;
-
-    float speedXY = std::max(0.0f, sConfigMgr->GetFloatDefault("Centurion.DeathThrow.SpeedXY", 7.0f)) * strength;
-    float const speedZ = std::max(0.0f, sConfigMgr->GetFloatDefault("Centurion.DeathThrow.SpeedZ", 5.0f)) * (0.75f + 0.25f * std::min(strength, 1.5f));
+    // The scale stretches the whole arc, its length and its height alike, so speeds take its root.
+    float const stretch = std::sqrt(scale);
+    float speedXY = std::max(0.0f, sConfigMgr->GetFloatDefault("Centurion.DeathThrow.SpeedXY", 7.0f)) * strength * stretch;
+    float const speedZ = std::max(0.0f, sConfigMgr->GetFloatDefault("Centurion.DeathThrow.SpeedZ", 5.0f)) * (0.5f + 0.4f * strength) * stretch;
     float const airTime = 2.0f * speedZ / float(Movement::gravity);
 
     if (airTime < 0.1f || speedXY < 0.5f)
         return;
 
-    float const maxDistance = std::max(0.0f, sConfigMgr->GetFloatDefault("Centurion.DeathThrow.MaxDistance", 6.0f));
+    float const maxDistance = std::max(0.0f, sConfigMgr->GetFloatDefault("Centurion.DeathThrow.MaxDistance", 6.0f)) * scale;
     float distance = std::min(speedXY * airTime, maxDistance);
 
     // Straight away from the killer; from a killer standing on the same spot, any way.

@@ -7205,15 +7205,23 @@ Centurion.Rift.Scale.PerLevel = 0.0352
 #        Players are thrown too (0: creatures only).
 #        Default:     1
 #
+#    Centurion.DeathThrow.Scale
+#        How far bodies are thrown: 2 is twice as far and as high, 0.5 half, 0 not at all
+#        (at most 5). The Mados client is told this number and scales the body's own
+#        tumble with it. MaxDistance is stretched too.
+#        Default:     1
+#
 #    Centurion.DeathThrow.SpeedXY
 #    Centurion.DeathThrow.SpeedZ
-#        Sideways and upward speed in yards per second of an average throw. A killing blow
-#        worth half the victim's health or more throws up to 1.5 times as hard, a last
-#        scratch 0.6 times; larger creatures are thrown less.
-#        Default:     7 and 5 - (about 3.5 yards)
+#        Sideways and upward speed in yards per second of a throw of average strength.
+#        The strength is the killing blow's overkill (damage past the victim's last health)
+#        as a part of the victim's full health: none drops the body where it stood, 5%
+#        throws it about a yard, 10% about 2 yards, 50% or more hardest (6 yards).
+#        Larger creatures are thrown less.
+#        Default:     7 and 5
 #
 #    Centurion.DeathThrow.MaxDistance
-#        No body is thrown further than this many yards.
+#        No body is thrown further than this many yards (times Scale).
 #        Default:     6
 #
 #    Centurion.DeathThrow.MaxHeightChange
@@ -7222,11 +7230,13 @@ Centurion.Rift.Scale.PerLevel = 0.0352
 #        cannot walk to: the double jump's data (<DataDir>/doublejump) says which, and on
 #        maps without it a short walk must lead from the landing spot to where it died.
 #        Default:     2.5
-#        Changes to these keys apply to the next death after .reload config.
+#        Changes to these keys apply to the next death after .reload config, for the
+#        clients of players online too.
 #
 
 Centurion.DeathThrow.Enable = 0
 Centurion.DeathThrow.Players = 1
+Centurion.DeathThrow.Scale = 1
 Centurion.DeathThrow.SpeedXY = 7
 Centurion.DeathThrow.SpeedZ = 5
 Centurion.DeathThrow.MaxDistance = 6
