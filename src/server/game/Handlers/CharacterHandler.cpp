@@ -16,6 +16,7 @@
  */
 
 #include "WorldSession.h"
+#include "AccountCollections.h"
 #include "ArenaTeamMgr.h"
 #include "CalendarMgr.h"
 #include "Channel.h"
@@ -1027,6 +1028,10 @@ void WorldSession::HandlePlayerLogin(LoginQueryHolder const& holder)
         m_playerLoading = false;
         return;
     }
+
+    // Mounts and companions the account owns, before the client is told
+    // which spells the character knows.
+    AccountCollections::OnCharacterLoaded(pCurrChar);
 
     pCurrChar->GetMotionMaster()->Initialize();
     pCurrChar->SendDungeonDifficulty(false);

@@ -23,6 +23,7 @@
 #include <limits>
 #include <sstream>
 #include <utility>
+#include "AccountCollections.h"
 #include "AccountMgr.h"
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
@@ -4164,6 +4165,8 @@ void Spell::_cast(bool skipCheck)
         shockCaster->GetSpellHistory()->SyncReducedCooldownToClient(m_spellInfo);
         // Violet Hold Warlord / Trapper: the same, for their un-shared categories.
         shockCaster->GetSpellHistory()->SyncUnboundCategoryToClient(m_spellInfo);
+        // A toy used from the account's toy box starts its item's cooldown.
+        AccountCollections::OnSpellCast(shockCaster, this);
     }
 
     if (!m_spellInfo->IsChanneled())

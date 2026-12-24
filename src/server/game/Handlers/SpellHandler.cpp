@@ -16,6 +16,7 @@
  */
 
 #include "WorldSession.h"
+#include "AccountCollections.h"
 #include "EternityClassRules.h"
 #include "Common.h"
 #include "Config.h"
@@ -211,6 +212,12 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
             pItem->SetBinding(true);
         }
     }
+
+    // A toy (or an old-style mount or companion item) the account does not
+    // have yet goes into its collection instead of being used: the item is
+    // consumed and nothing is cast.
+    if (AccountCollections::HandleCollectibleItemUse(pUser, pItem, castCount))
+        return;
 
     SpellCastTargets targets;
     targets.Read(recvPacket, pUser);

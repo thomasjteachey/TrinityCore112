@@ -17,6 +17,7 @@
 
 #include "Spell.h"
 #include "AccountMgr.h"
+#include "Legacy.h"
 #include "Battleground.h"
 #include "BattlegroundWS.h"
 #include "CellImpl.h"
@@ -1880,6 +1881,9 @@ void Spell::DoCreateItem(uint32 itemId)
 
     // really will be created more items
     num_to_add *= items_count;
+
+    // Legacy perk "Master Chef": a cooking recipe may give one more of its result
+    num_to_add += Legacy::ExtraCookingResults(player, m_spellInfo) * uint32(std::max(1, damage));
 
     /* == profession specialization handling over == */
 
