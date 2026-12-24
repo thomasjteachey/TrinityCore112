@@ -91,6 +91,18 @@ local function Course(label, value)
     Told(label .. " at " .. value, value ~= "0")
 end
 
+-- Nothing on the back over the cape, and no robe yet. In the game, not in the database: the realm fills empty slots with a
+-- new field kit at the login.
+local function Bare()
+    for _, slot in ipairs({ 5, 16, 17 }) do
+        if GetInventoryItemLink("player", slot) then
+            Secure(("PickupInventoryItem(%d) PutItemInBackpack()"):format(slot))
+            wait(1)
+        end
+        Log(("CHECK %s slot %d is empty"):format(GetInventoryItemLink("player", slot) and "FAIL" or "ok", slot))
+    end
+end
+
 local errors = CreateFrame("Frame")
 errors:RegisterEvent("UI_ERROR_MESSAGE")
 errors:SetScript("OnEvent", function(_, _, text) Log("message: " .. tostring(text)) end)
@@ -105,7 +117,7 @@ function ClothStart()
         CameraZoomIn(50)            -- the game remembers the last distance: from the eyes, then out
         wait(1.5)
         CameraZoomOut(5)
-        wait(1)
+        Bare()
         Secure("EquipItemByName(3475)")
         ShowCloak(true)
         wait(2)

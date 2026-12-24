@@ -1,5 +1,6 @@
 -- After cloth.lua, once Madosprobe is offline: the orc man again, without the robe, the tabard, the cape and the wolf, and
--- with the cloak, the weapon and the shield of the field kit (93756, 93803, 92377) again.
+-- with the cloak, the weapon and the shield of the field kit (93756, 93803, 92377) again: it is the
+-- realm's loan, and the realm destroys any piece that is taken off.
 USE centuriondevcharacters;
 UPDATE characters SET gender = 0, hairStyle = 0, hairColor = 0 WHERE name = 'Madosprobe' AND online = 0;
 DELETE i FROM character_inventory i JOIN characters c ON c.guid = i.guid
