@@ -1852,7 +1852,8 @@ void Battleground::EndBattleground(uint32 winner)
 
                     AwardSpoilsChest(player, true);
                 }
-                player->ModifyMoney(winner_money);
+                if (!RiftProgression::BankMoney(player, winner_money))
+                    player->ModifyMoney(winner_money);
                 if (winner_money)
                 {
                     // ModifyMoney updates the purse but does not produce the
@@ -1873,7 +1874,8 @@ void Battleground::EndBattleground(uint32 winner)
                         player->RewardHonor(nullptr, 1, loser_honor);
                     AwardSpoilsChest(player, false);
                 }
-                player->ModifyMoney(loser_money);
+                if (!RiftProgression::BankMoney(player, loser_money))
+                    player->ModifyMoney(loser_money);
                 if (loser_money)
                 {
                     WorldPacket moneyNotify(SMSG_LOOT_MONEY_NOTIFY, 4 + 1);
