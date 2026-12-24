@@ -7217,8 +7217,10 @@ Centurion.Rift.Scale.PerLevel = 0.0352
 #        Default:     6
 #
 #    Centurion.DeathThrow.MaxHeightChange
-#        A throw whose landing spot is this many yards higher or lower than the body is not
-#        made at all (ledges, stairs).
+#        A throw ends before ground that is this many yards higher or lower than the body
+#        (ledges, stairs). It also ends before deep water, lava and any ground a player
+#        cannot walk to: the double jump's data (<DataDir>/doublejump) says which, and on
+#        maps without it a short walk must lead from the landing spot to where it died.
 #        Default:     2.5
 #        Changes to these keys apply to the next death after .reload config.
 #
