@@ -3,7 +3,10 @@
 # The client logs in to CenturionDev as the MADOSQA account (password piped from its DPAPI file by
 # Start-MadosDevBenchmark.ps1, never printed), enters the world as Madosprobe, runs the scenario
 # through the MadosSelfTest addon and quits. Output: <Profile>\qa-runs\<timestamp>-<scenario>\.
-# -Place 'x,y,z,o' (map 0) moves Madosprobe first, through ~/wq.sh on the game box (Pageant key).
+# -Place 'x,y,z,o' moves the character first (-Map, default 0), through ~/wq.sh on the game box
+# (Pageant key). -Character Madoshunt logs in the orc hunter instead of Madosprobe (orc warrior);
+# the client makes the character on its first run. -Sql <file> runs a setup script on the dev
+# databases once the character is offline.
 # The dev server keeps a quit character online for about a minute, so the script waits for that.
 # Scenes: Gurubashi tunnel facing the Tunnel Watcher (a model the baseMip bug blackens) =
 # '-13235,201.5,31,0.23'.
@@ -16,6 +19,9 @@ param(
     [int]$TimeoutSeconds = 300,
     [switch]$KeepConfig,
     [string]$Place,
+    [int]$Map = 0,
+    [ValidateSet('Madosprobe','Madoshunt')][string]$Character = 'Madosprobe',
+    [string]$Sql,
     [string]$GameHost = 'brokilodeluxe@192.168.1.226'
 )
 $ErrorActionPreference = 'Stop'
@@ -31,14 +37,16 @@ Copy-Item $Exe (Join-Path $Profile 'WowClient64.exe') -Force
 $plink = 'C:\Program Files\PuTTY\plink.exe'
 function Invoke-DevSql([string]$Sql) { $Sql | & $plink -agent -batch $GameHost '~/wq.sh world' }
 for ($i = 0; $i -lt 12; $i++) {
-    $online = Invoke-DevSql "SELECT online FROM centuriondevcharacters.characters WHERE name='Madosprobe';" | Select-String '\|\s*([01])\s*\|'
+    $online = Invoke-DevSql "SELECT online FROM centuriondevcharacters.characters WHERE name='$Character';" | Select-String '\|\s*([01])\s*\|'
     if ($online -and $online.Matches[0].Groups[1].Value -eq '0') { break }
     Start-Sleep -Seconds 10
 }
 if ($Place) {
     $x, $y, $z, $o = $Place.Split(',')
-    Invoke-DevSql "UPDATE centuriondevcharacters.characters SET map=0, position_x=$x, position_y=$y, position_z=$z, orientation=$o WHERE name='Madosprobe' AND online=0;" | Out-Null
+    Invoke-DevSql "UPDATE centuriondevcharacters.characters SET map=$Map, position_x=$x, position_y=$y, position_z=$z, orientation=$o WHERE name='$Character' AND online=0;" | Out-Null
 }
+if ($Sql) { Get-Content $Sql -Raw | & $plink -agent -batch $GameHost '~/wq.sh world' }
+$env:MADOS_DEV_BENCHMARK_CHARACTER = $Character
 
 $shots = Join-Path $Profile 'Screenshots'
 Get-ChildItem $shots -File -ErrorAction SilentlyContinue | Remove-Item -Force

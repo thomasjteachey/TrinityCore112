@@ -43,3 +43,28 @@ without anyone playing.
 | `basemip_live.lua` | `hdBaseMipLive 1`, the old live drop | DARKENED, 13 tiles |
 | `basemip_fixed.lua` | the fix: kept for the next start | OK |
 | `basemip_restart.lua` with `-KeepConfig` | saved baseMip 1 applied at startup, compared with a baseMip 0 baseline | OK |
+
+## Swing timer and Auto Shot (2026-12-24)
+
+`-Character Madoshunt` logs in an orc hunter (the client makes it on its first run:
+`make_character.lua`); `-Map` goes with `-Place`; `-Sql <file>` runs a setup script on the dev
+databases first. `MadosQASecure("lua")` (automation builds only) runs protected calls such as
+`TargetUnit`, `InteractUnit` (a right-click) and the movement starts and stops.
+
+The scene is the Expert's Training Dummy in the Undercity War Quarter (map 0, 1784.1 343.9 -62.3):
+`-Place '1781.2,344.5,-62.2,6.09'` stands 3 yd in front of it, `'1770.4,346.6,-62.2,6.09'` 14 yd.
+The platform ends in a canal some 20 yd to either side. The art comes from the Mados patch-R, so
+the profile needs a `Data\patch-R.MPQ` that has `Interface\Centurion\SwingTimer\SwingTimer.tga`.
+
+| Scenario | Character | What it checks |
+| --- | --- | --- |
+| `swing_timer.lua` | Madosprobe, 3 yd | swing events and the Main Hand bar, Edit Mode, the option boxes |
+| `auto_shot.lua` | Madoshunt, 14 yd | right-click Auto Shot, the switch to Auto Attack in melee range and back, each option off |
+| `auto_shot_clip.lua` with `-Sql scenarios\auto_shot_clip_setup.sql` | Madoshunt, 14 yd | measures how late a Multi-Shot, an Arcane Shot or a step makes the next Auto Shot |
+| `shot_lines.lua` | Madoshunt, 14 yd | the Auto Shot and Multi-Shot lines on the Ranged bar |
+| `shot_hold.lua` | Madoshunt, 14 yd | the Ranged bar waits at the Auto Shot line while moving and with Auto Shot off |
+
+Measured on CenturionDev (weapon speed 2.5, swing 2.27): the next Auto Shot comes about 0.45 to
+0.55 s after a step ends (the aim, 0.5 s scaled by ranged haste, plus the server's tick);
+Multi-Shot's hidden cast takes 0.50 s; and a shot also holds Auto Shot back until its arrow lands
+(Multi-Shot started less than 1.42 s before the shot at 14 yd made it late, Arcane Shot 0.8 s).
