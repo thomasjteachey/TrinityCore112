@@ -55,6 +55,7 @@
 #include "SpellAuras.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
+#include "EternityClassRules.h"
 #include "T2SpellHooks.h"
 #include "T2UnitHooks.h"
 #include "TemporarySummon.h"
@@ -448,7 +449,8 @@ void Spell::EffectSchoolDMG()
                     }
                 }
                 // Conflagrate - consumes Immolate or Shadowflame
-                else if (m_spellInfo->TargetAuraState == AURA_STATE_CONFLAGRATE)
+                // (Forever's classes: spell_ety_warl_conflagrate, with the talent's chance to keep it)
+                else if (m_spellInfo->TargetAuraState == AURA_STATE_CONFLAGRATE && !EternityRules::ForeverClasses())
                 {
                     AuraEffect const* aura = nullptr;                // found req. aura for damage calculation
 
