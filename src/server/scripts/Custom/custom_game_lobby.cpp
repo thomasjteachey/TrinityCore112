@@ -5,6 +5,7 @@
 
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
+#include "Battlegrounds/Zones/BattlegroundTRTWar.h"
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "Creature.h"
@@ -249,7 +250,7 @@ std::string BattlegroundNameByType(BattlegroundTypeId type)
         case BATTLEGROUND_SCM: return "Scarlet Chapel Deathmatch";
         case BATTLEGROUND_BRT: return "Blackrock Throne Deathmatch";
         case BATTLEGROUND_OBC: return "Obsidian Colosseum";
-        case BATTLEGROUND_TRT: return "Tanaris Deathmatch";
+        case BATTLEGROUND_TRT: return TanarisWar::IsEnabled() ? "War for Tanaris" : "Tanaris Deathmatch";
         case BATTLEGROUND_TOK: return "Temple of Kotmogu";
         case BATTLEGROUND_SRF: return "Summoner's Rift";
         case BATTLEGROUND_BFG: return "Battle for Gilneas";
@@ -2743,7 +2744,10 @@ public:
             offer("Scarlet Chapel Deathmatch", BATTLEGROUND_SCM, ACTION_SELECT_SCM);
             offer("Blackrock Throne Deathmatch", BATTLEGROUND_BRT, ACTION_SELECT_BRT);
             offer("Obsidian Colosseum", BATTLEGROUND_OBC, ACTION_SELECT_OBC);
-            // Tanaris Deathmatch is no longer offered here (owner, 2026-10-27).
+            // Tanaris Deathmatch is no longer offered here (owner, 2026-10-27);
+            // the RTS on the same field is, where the realm runs it.
+            if (TanarisWar::IsEnabled())
+                offer("War for Tanaris", BATTLEGROUND_TRT, ACTION_SELECT_TRT);
             offer("Temple of Kotmogu", BATTLEGROUND_TOK, ACTION_SELECT_TOK);
             offer("Summoner's Rift", BATTLEGROUND_SRF, ACTION_SELECT_SRF);
             offer("The Violet Hold Gauntlet", BATTLEGROUND_VHR, ACTION_SELECT_VHR);
@@ -2955,6 +2959,11 @@ public:
                 case ACTION_SELECT_OBC: manager.SelectBattleground(player, BATTLEGROUND_OBC, 0); ShowChromieMenu(player); return true;
                 case ACTION_SELECT_VHR: manager.SelectBattleground(player, BATTLEGROUND_VHR, 0); ShowChromieMenu(player); return true;
                 case ACTION_SELECT_BLT: manager.SelectBattleground(player, BATTLEGROUND_BLT, 0); ShowChromieMenu(player); return true;
+                case ACTION_SELECT_TRT:
+                    if (TanarisWar::IsEnabled())
+                        manager.SelectBattleground(player, BATTLEGROUND_TRT, 0);
+                    ShowChromieMenu(player);
+                    return true;
                 case ACTION_SELECT_TOK: manager.SelectBattleground(player, BATTLEGROUND_TOK, 0); ShowChromieMenu(player); return true;
                 case ACTION_SELECT_SRF: manager.SelectBattleground(player, BATTLEGROUND_SRF, 0); ShowChromieMenu(player); return true;
                 case ACTION_SELECT_BFG: manager.SelectBattleground(player, BATTLEGROUND_BFG, 0); ShowChromieMenu(player); return true;

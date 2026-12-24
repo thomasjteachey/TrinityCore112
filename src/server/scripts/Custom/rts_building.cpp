@@ -33,15 +33,22 @@
  * kept as server-side belts.
  */
 
+#include "AddonRequestRoutes.h"
+#include "Battlegrounds/Zones/BattlegroundTRT.h"
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "GameObject.h"
 #include "Log.h"
+#include "Map.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "RiftProgression.h"
+#include "Player.h"
 #include "ScriptMgr.h"
 #include "SpellInfo.h"
+#include "SpellScript.h"
 #include "ThreatManager.h"
+#include "WorldSession.h"
 
 namespace
 {
@@ -79,6 +86,24 @@ namespace
                 return pair.shellEntry;
         return 0;
     }
+
+    // The War for Tanaris (BattlegroundTRTWar) the player is fighting in, or null.
+    BattlegroundTRT* WarOf(Player* player)
+    {
+        Battleground* bg = player ? player->GetBattleground() : nullptr;
+        if (!bg || bg->GetTypeID(true) != BATTLEGROUND_TRT || player->FindMap() != bg->FindBgMap())
+            return nullptr;
+        BattlegroundTRT* tanaris = static_cast<BattlegroundTRT*>(bg);
+        return tanaris->War().IsActive() ? tanaris : nullptr;
+    }
+
+    bool IsWarStructure(uint32 entry)
+    {
+        return entry == TRT_WAR_ENTRY_WORKSHOP || entry == TRT_WAR_ENTRY_CANNON || entry == TRT_WAR_ENTRY_CORE_ALLIANCE || entry == TRT_WAR_ENTRY_CORE_HORDE;
+    }
+
+    // Structures are what armies are for: a commander's own blows count for less.
+    constexpr float WAR_PLAYER_VS_STRUCTURE = 0.4f;
 }
 
 struct RtsBuildingAI : public CreatureAI
@@ -141,6 +166,9 @@ struct RtsBuildingAI : public CreatureAI
         if (entry >= RIFT_STRUCTURE_FIRST && entry <= RIFT_STRUCTURE_LAST && attacker && attacker->GetTypeId() == TYPEID_PLAYER)
             if (damageType == DOT || (spellInfo && !RiftProgression::IsRangedBasicAttack(spellInfo)))
                 damage = 0;
+
+        if (attacker && IsWarStructure(entry) && me->GetMap()->IsBattleground() && attacker->GetCharmerOrOwnerPlayerOrPlayerItself())
+            damage = uint32(float(damage) * WAR_PLAYER_VS_STRUCTURE);
     }
 
     // Summoner's Rift: League's structures can never be healed. Chain Heal and
@@ -156,6 +184,10 @@ struct RtsBuildingAI : public CreatureAI
                 me->GetGUID().ToString(), me->GetHealth(), me->GetMaxHealth(), heal, healer ? healer->GetName() : "nobody");
             heal = 0;
         }
+
+        // A Core that can be healed is a match that does not end.
+        if (entry == TRT_WAR_ENTRY_CORE_ALLIANCE || entry == TRT_WAR_ENTRY_CORE_HORDE)
+            heal = 0;
     }
 
     void UpdateAI(uint32 diff) override
@@ -196,7 +228,122 @@ public:
     }
 };
 
+// A bruiser, shredder or demolisher of the War for Tanaris. The battleground
+// picks its target and moves it (TanarisWar::UpdateUnits); this only swings at
+// what SetGUID names, and chases it. An empty guid ends the fight.
+struct npc_rts_unit : public CreatureAI
+{
+    explicit npc_rts_unit(Creature* creature) : CreatureAI(creature) { }
+
+    void AttackStart(Unit* /*who*/) override { }
+    void MoveInLineOfSight(Unit* /*who*/) override { }
+
+    void SetGUID(ObjectGuid const& guid, int32 /*id*/) override
+    {
+        _target = guid;
+        Unit* victim = guid.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(*me, guid);
+        if (!victim)
+        {
+            _target.Clear();
+            me->AttackStop();
+            return;
+        }
+        me->Attack(victim, true);
+        me->GetMotionMaster()->Clear();
+        me->GetMotionMaster()->MoveChase(victim);
+    }
+
+    void UpdateAI(uint32 /*diff*/) override
+    {
+        if (_target.IsEmpty())
+            return;
+        Unit* victim = ObjectAccessor::GetUnit(*me, _target);
+        if (!victim || !victim->IsAlive() || !me->IsValidAttackTarget(victim))
+        {
+            _target.Clear();
+            me->AttackStop();
+            return;
+        }
+        if (me->GetVictim() != victim)
+            me->Attack(victim, true);
+        DoMeleeAttackIfReady();
+    }
+
+    // What each is for: bruisers fight, shredders cut buildings down as well
+    // as they fight, demolishers are for buildings.
+    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType /*damageType*/) override
+    {
+        bool const structure = victim->GetTypeId() == TYPEID_UNIT && IsWarStructure(victim->GetEntry());
+        float share = 1.0f;
+        switch (me->GetEntry())
+        {
+            case TRT_WAR_ENTRY_BRUISER:    share = structure ? 0.5f : 1.0f; break;
+            case TRT_WAR_ENTRY_DEMOLISHER: share = structure ? 2.5f : 1.0f; break;
+            default: break;
+        }
+        damage = uint32(float(damage) * share);
+    }
+
+    void EnterEvadeMode(EvadeReason /*why*/) override
+    {
+        _target.Clear();
+        me->CombatStop(true);
+    }
+
+private:
+    ObjectGuid _target;
+};
+
+// 90216 Summon Goblin Workshop. In the War for Tanaris it is bought with
+// supplies and put up by the battleground; anywhere else it is a plain summon.
+class spell_rts_workshop : public SpellScript
+{
+    PrepareSpellScript(spell_rts_workshop);
+
+    SpellCastResult CheckPlacement()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        BattlegroundTRT* bg = WarOf(player);
+        WorldLocation const* dest = GetExplTargetDest();
+        if (!bg || !dest)
+            return SPELL_CAST_OK;
+        if (char const* why = bg->War().CannotBuildWorkshop(*bg, player, *dest))
+        {
+            player->GetSession()->SendNotification("%s", why);
+            return SPELL_FAILED_DONT_REPORT;
+        }
+        return SPELL_CAST_OK;
+    }
+
+    void HandleSummon(SpellEffIndex effIndex)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        BattlegroundTRT* bg = WarOf(player);
+        if (!bg)
+            return;
+        PreventHitDefaultEffect(effIndex);
+        if (WorldLocation const* dest = GetExplTargetDest())
+            bg->War().BuildWorkshop(*bg, player, *dest);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_rts_workshop::CheckPlacement);
+        OnEffectHit += SpellEffectFn(spell_rts_workshop::HandleSummon, EFFECT_0, SPELL_EFFECT_SUMMON);
+    }
+};
+
+// CCGAMEREQ "RTS:<request>": the war panel.
+void HandleWarRequest(Player* sender, std::string_view argument)
+{
+    if (BattlegroundTRT* bg = WarOf(sender))
+        bg->War().HandleRequest(*bg, sender, argument);
+}
+
 void AddSC_rts_building()
 {
     new npc_rts_building();
+    RegisterCreatureAI(npc_rts_unit);
+    RegisterSpellScript(spell_rts_workshop);
+    AddonRequestRoutes::Register("RTS", &HandleWarRequest);
 }

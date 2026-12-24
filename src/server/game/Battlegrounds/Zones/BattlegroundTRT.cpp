@@ -18,8 +18,8 @@ void BattlegroundTRTScore::BuildObjectivesBlock(WorldPacket& data)
 BattlegroundTRT::BattlegroundTRT()
 {
     // No BgObjects: the zone carries no start gates and no buff nodes. The RTS
-    // structures will be spawned and owned by their own system rather than
-    // living in this fixed-size array.
+    // structures are spawned and owned by TanarisWar rather than living in
+    // this fixed-size array.
     BgCreatures.resize(BG_TRT_CREATURE_MAX);
     _allianceKills = 0;
     _hordeKills = 0;
@@ -43,8 +43,9 @@ void BattlegroundTRT::AddPlayer(Player* player)
     }
 }
 
-void BattlegroundTRT::RemovePlayer(Player* player, ObjectGuid /*guid*/, uint32 team)
+void BattlegroundTRT::RemovePlayer(Player* player, ObjectGuid guid, uint32 team)
 {
+    _war.PlayerLeft(*this, player, guid);
     AwardLeavePointIfNeeded(player, team);
     TrackHumanParticipantRemoved(player, team);
 }
@@ -58,6 +59,7 @@ void BattlegroundTRT::Reset()
     _hordeHumanParticipants = 0;
     _humanFaceoffEverHappened = false;
     _boundsCheckTimer = 0;
+    _war.Reset();
 }
 
 void BattlegroundTRT::PostUpdateImpl(uint32 diff)
@@ -71,6 +73,8 @@ void BattlegroundTRT::PostUpdateImpl(uint32 diff)
         _boundsCheckTimer = 0;
         ConfinePlayers();
     }
+
+    _war.Update(*this, diff);
 }
 
 void BattlegroundTRT::ConfinePlayers()
@@ -222,8 +226,12 @@ void BattlegroundTRT::ModifyEndOfMatchHonorRewards(uint32 winner, uint32 team, u
 
 bool BattlegroundTRT::SetupBattleground()
 {
-    WorldSafeLocsEntry const* alliance = sWorldSafeLocsStore.LookupEntry(BG_TRT_GY_ALLIANCE);
-    WorldSafeLocsEntry const* horde = sWorldSafeLocsStore.LookupEntry(BG_TRT_GY_HORDE);
+    if (TanarisWar::IsEnabled())
+        _war.Setup(*this);
+
+    // The spirit guides stand where GetClosestGraveyard sends the fallen.
+    WorldSafeLocsEntry const* alliance = sWorldSafeLocsStore.LookupEntry(_war.IsActive() ? BG_TRT_GY_ALLIANCE_START : BG_TRT_GY_ALLIANCE);
+    WorldSafeLocsEntry const* horde = sWorldSafeLocsStore.LookupEntry(_war.IsActive() ? BG_TRT_GY_HORDE_START : BG_TRT_GY_HORDE);
 
     if (!alliance || !horde)
     {
@@ -255,32 +263,47 @@ WorldSafeLocsEntry const* BattlegroundTRT::GetClosestGraveyard(Player* player)
     if (!player)
         return nullptr;
 
+    // In the RTS the fallen come back beside their own Core.
+    bool const spread = GetStatus() == STATUS_IN_PROGRESS && !_war.IsActive();
     if (player->GetTeam() == ALLIANCE)
     {
-        if (GetStatus() == STATUS_IN_PROGRESS)
+        if (spread)
             return sWorldSafeLocsStore.LookupEntry(BG_TRT_GY_ALLIANCE);
 
         return sWorldSafeLocsStore.LookupEntry(BG_TRT_GY_ALLIANCE_START);
     }
 
-    if (GetStatus() == STATUS_IN_PROGRESS)
+    if (spread)
         return sWorldSafeLocsStore.LookupEntry(BG_TRT_GY_HORDE);
 
     return sWorldSafeLocsStore.LookupEntry(BG_TRT_GY_HORDE_START);
 }
 
+uint32 BattlegroundTRT::ScoreOf(TeamId team) const
+{
+    if (_war.IsActive())
+        return _war.CoreHealthPct(team);
+    return team == TEAM_ALLIANCE ? _allianceKills : _hordeKills;
+}
+
+uint32 BattlegroundTRT::ScoreLimit() const
+{
+    return _war.IsActive() ? 100 : GetDeathmatchKillLimit(BG_TRT_KILL_LIMIT);
+}
+
 void BattlegroundTRT::UpdateTeamScoreWorldStates()
 {
     UpdateWorldState(BG_TRT_WORLDSTATE_SHOW, 1);
-    UpdateWorldState(BG_TRT_WORLDSTATE_ALLIANCE_SCORE, _allianceKills);
-    UpdateWorldState(BG_TRT_WORLDSTATE_HORDE_SCORE, _hordeKills);
-    UpdateWorldState(BG_TRT_WORLDSTATE_MAX_SCORE, GetDeathmatchKillLimit(BG_TRT_KILL_LIMIT));
-    UpdateWorldState(BG_TRT_WORLDSTATE_MAX_KILLS_UI, GetDeathmatchKillLimit(BG_TRT_KILL_LIMIT));
+    UpdateWorldState(BG_TRT_WORLDSTATE_ALLIANCE_SCORE, ScoreOf(TEAM_ALLIANCE));
+    UpdateWorldState(BG_TRT_WORLDSTATE_HORDE_SCORE, ScoreOf(TEAM_HORDE));
+    UpdateWorldState(BG_TRT_WORLDSTATE_MAX_SCORE, ScoreLimit());
+    UpdateWorldState(BG_TRT_WORLDSTATE_MAX_KILLS_UI, ScoreLimit());
 }
 
 void BattlegroundTRT::AwardPointToTeam(uint32 team)
 {
-    if (GetStatus() != STATUS_IN_PROGRESS)
+    // Only the Cores decide the RTS.
+    if (GetStatus() != STATUS_IN_PROGRESS || _war.IsActive())
         return;
 
     if (team == ALLIANCE)
@@ -346,10 +369,10 @@ void BattlegroundTRT::HandleKillPlayer(Player* victim, Player* killer)
 void BattlegroundTRT::FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet)
 {
     packet.Worldstates.emplace_back(BG_TRT_WORLDSTATE_SHOW, 1);
-    packet.Worldstates.emplace_back(BG_TRT_WORLDSTATE_ALLIANCE_SCORE, _allianceKills);
-    packet.Worldstates.emplace_back(BG_TRT_WORLDSTATE_HORDE_SCORE, _hordeKills);
-    packet.Worldstates.emplace_back(BG_TRT_WORLDSTATE_MAX_SCORE, GetDeathmatchKillLimit(BG_TRT_KILL_LIMIT));
-    packet.Worldstates.emplace_back(BG_TRT_WORLDSTATE_MAX_KILLS_UI, GetDeathmatchKillLimit(BG_TRT_KILL_LIMIT));
+    packet.Worldstates.emplace_back(BG_TRT_WORLDSTATE_ALLIANCE_SCORE, ScoreOf(TEAM_ALLIANCE));
+    packet.Worldstates.emplace_back(BG_TRT_WORLDSTATE_HORDE_SCORE, ScoreOf(TEAM_HORDE));
+    packet.Worldstates.emplace_back(BG_TRT_WORLDSTATE_MAX_SCORE, ScoreLimit());
+    packet.Worldstates.emplace_back(BG_TRT_WORLDSTATE_MAX_KILLS_UI, ScoreLimit());
     packet.Worldstates.emplace_back(BG_TRT_WORLDSTATE_TIMER_ACTIVE, 0);
     packet.Worldstates.emplace_back(BG_TRT_WORLDSTATE_TIMER, 0);
 }
