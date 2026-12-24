@@ -32,6 +32,7 @@ void AddSC_custom_diremaul_beads();
 void AddSC_custom_barracks_hardcore();
 void AddSC_custom_bounty();
 void AddSC_custom_weekly_deaths();
+void AddSC_custom_account_collections();
 void AddSC_custom_bounty_board();
 void AddSC_custom_bounty_notices();
 void AddSC_custom_nemesis();
@@ -111,6 +112,7 @@ void AddCustomScripts()
     AddSC_custom_barracks_hardcore();
     AddSC_custom_bounty();
     AddSC_custom_weekly_deaths();
+    AddSC_custom_account_collections();
     AddSC_custom_bounty_board();
     AddSC_custom_bounty_notices();
     AddSC_custom_nemesis();
