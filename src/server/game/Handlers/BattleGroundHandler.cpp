@@ -1132,6 +1132,10 @@ void WorldSession::JoinArenaQueue(ObjectGuid guid, uint8 arenaslot, uint8 asGrou
         return;
     }
 
+    // The window's rows run 2v2, 3v3, 4v4, 5v5; arena team slots keep 5v5 before
+    // 4v4 (ArenaTeam::GetSlotByType).
+    uint8 const teamSlot = isRated ? ArenaTeam::GetSlotByType(arenatype) : arenaslot;
+
     GroupJoinBattlegroundResult err = ERR_GROUP_JOIN_BATTLEGROUND_FAIL;
 
     if (!asGroup)
@@ -1170,14 +1174,14 @@ void WorldSession::JoinArenaQueue(ObjectGuid guid, uint8 arenaslot, uint8 asGrou
         if (grp->GetLeaderGUID() != _player->GetGUID())
             return;
         uint32 const partySize = shuffle ? uint32(arenatype) * 2 : uint32(arenatype);
-        err = grp->CanJoinBattlegroundQueue(bg, bgQueueTypeId, partySize, partySize, isRated != 0, arenaslot);
+        err = grp->CanJoinBattlegroundQueue(bg, bgQueueTypeId, partySize, partySize, isRated != 0, teamSlot);
     }
 
     uint32 ateamId = 0;
 
     if (isRated)
     {
-        ateamId = _player->GetArenaTeamId(arenaslot);
+        ateamId = _player->GetArenaTeamId(teamSlot);
         // check real arenateam existence only here (if it was moved to group->CanJoin .. () then we would ahve to get it twice)
         ArenaTeam* at = sArenaTeamMgr->GetArenaTeamById(ateamId);
         if (!at)
@@ -1207,7 +1211,7 @@ void WorldSession::JoinArenaQueue(ObjectGuid guid, uint8 arenaslot, uint8 asGrou
             TC_LOG_DEBUG("bg.battleground", "Battleground: arena join as group start");
             if (isRated)
             {
-                TC_LOG_DEBUG("bg.battleground", "Battleground: arena team id {}, leader {} queued with matchmaker rating {} for type {}", _player->GetArenaTeamId(arenaslot), _player->GetName(), matchmakerRating, arenatype);
+                TC_LOG_DEBUG("bg.battleground", "Battleground: arena team id {}, leader {} queued with matchmaker rating {} for type {}", _player->GetArenaTeamId(teamSlot), _player->GetName(), matchmakerRating, arenatype);
                 bg->SetRated(true);
             }
             else
