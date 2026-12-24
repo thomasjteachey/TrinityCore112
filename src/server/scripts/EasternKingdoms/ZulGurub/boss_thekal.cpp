@@ -315,14 +315,14 @@ struct boss_thekal : public BossAI
                     DoCastVictim(SPELL_FORCEPUNCH, true);
                     events.ScheduleEvent(EVENT_FORCEPUNCH, 16s, 21s, 0, PHASE_TWO);
                     break;
-                case EVENT_CHARGE:
+                case EVENT_SPELL_CHARGE:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.f, true))
                     {
                         ResetThreatList();
                         AttackStart(target);
                         DoCast(target, SPELL_CHARGE);
                     }
-                    events.ScheduleEvent(EVENT_CHARGE, 15s, 22s, 0, PHASE_TWO);
+                    events.ScheduleEvent(EVENT_SPELL_CHARGE, 15s, 22s, 0, PHASE_TWO);
                     break;
                 case EVENT_SUMMONTIGERS:
                     DoCastVictim(SPELL_SUMMONTIGERS, true);
