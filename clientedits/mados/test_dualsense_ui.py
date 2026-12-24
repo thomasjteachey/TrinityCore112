@@ -15,6 +15,7 @@ def exercise(root):
         function wipe(t) for k in pairs(t) do t[k]=nil end end
         function noop() end
         SetPortraitToTexture, SetPortraitTexture, PlaySound, InterfaceOptions_AddCategory = noop, noop, noop, noop
+        CenturionOptions = { Register = noop } -- Options.lua: puts the two pages in the list
         PanelTemplates_SetTab, PanelTemplates_TabResize, CloseDropDownMenus = noop, noop, noop
         NUM_ACTIONBAR_BUTTONS=12
         function GetActionBarPage() return 1 end
