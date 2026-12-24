@@ -33,7 +33,7 @@ function GetBindingText(command) return command end
 
 CVARS = {
     centurionNameTags = "1", centurionOutline = "1", centurionSolidZoom = "0", centurionHDPortraits = "1",
-    centurionHDFonts = "1", centurionIconSnap = "0", showSwingTimer = "0", rightClickAutoShot = "1",
+    centurionHDFonts = "1", centurionIconSnap = "0", clothPhysics = "0.5", showSwingTimer = "0", rightClickAutoShot = "1",
     autoRangedCombat = "1", gamepadEnabled = "1", gamepadFaceMovement = "1", gamepadFollowCamera = "0",
     gamepadInvertY = "0", gamepadHUD = "1", gamepadCameraSpeed = "1.00", gamepadCursorSpeed = "1.20",
     gamepadLeftDeadzone = "0.20", gamepadRightDeadzone = "0.20", gamepadDualSense = "0", gamepadState = "-1",
@@ -371,6 +371,17 @@ InterfaceOptionsFrame.shown = true
 CenturionOptionsEditMode:Click()
 check("Edit Mode button opens Edit Mode", EDIT_MODE_OPENED, true)
 check("and puts the options window away", InterfaceOptionsFrame:IsShown(), false)
+
+-- cloth and hair: 0 is off, and it says so
+Open("CenturionGraphicsPacksPanel")
+check("cloth slider shows the setting", CenturionClothPhysicsSlider:GetValue(), 50)
+check("cloth slider caption", CenturionClothPhysicsSliderText:GetText(), "Swing: |cffffffff50%|r")
+check("cloth slider low end", CenturionClothPhysicsSliderLow:GetText(), "Off")
+CenturionClothPhysicsSlider:SetValue(0)
+check("cloth slider turns it off", CVARS.clothPhysics, "0.00")
+check("cloth slider says off", CenturionClothPhysicsSliderText:GetText(), "Swing: |cffffffffOff|r")
+CenturionClothPhysicsSlider:SetValue(100)
+check("cloth slider goes to full", CVARS.clothPhysics, "1.00")
 
 -- graphics packs
 Open("CenturionGraphicsPacksPanel")
