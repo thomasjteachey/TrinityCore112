@@ -79,6 +79,10 @@ public:
         {
             Initialize();
             _Reset();
+            me->RemoveUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
+            me->SetFaction(FACTION_MONSTER);
+            me->SetStandState(UNIT_STAND_STATE_STAND);
+            me->RemoveAurasDueToSpell(SPELL_DIRTMOUND_PASSIVE);
         }
 
         void JustEngagedWith(Unit* who) override
@@ -113,7 +117,8 @@ public:
                 //Cast
                 me->HandleEmoteCommand(EMOTE_ONESHOT_SUBMERGE);
                 me->SetUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
-                me->SetFaction(FACTION_FRIENDLY);
+                me->SetStandState(UNIT_STAND_STATE_SUBMERGED);
+                // Not friendly: that ends the fight, and with it he never came back up.
                 DoCast(me, SPELL_DIRTMOUND_PASSIVE);
 
                 Submerged = true;
@@ -124,7 +129,7 @@ public:
             if (Submerged && ChangeTarget_Timer <= diff)
             {
                 if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
-                    DoTeleportTo(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
+                    me->NearTeleportTo(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), me->GetOrientation());
 
                 ChangeTarget_Timer = urand(10000, 20000);
             } else ChangeTarget_Timer -= diff;
@@ -133,7 +138,8 @@ public:
             if (Submerged && Back_Timer <= diff)
             {
                 me->RemoveUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
-                me->SetFaction(FACTION_MONSTER);
+                me->SetStandState(UNIT_STAND_STATE_STAND);
+                me->RemoveAurasDueToSpell(SPELL_DIRTMOUND_PASSIVE);
 
                 DoCastVictim(SPELL_GROUND_RUPTURE);
 
@@ -141,7 +147,8 @@ public:
                 Submerge_Timer = urand(60000, 120000);
             } else Back_Timer -= diff;
 
-            DoMeleeAttackIfReady();
+            if (!Submerged)
+                DoMeleeAttackIfReady();
         }
     };
 
