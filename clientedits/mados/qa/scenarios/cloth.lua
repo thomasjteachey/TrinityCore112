@@ -113,6 +113,9 @@ end
 function ClothStart()
     Log(("clothPhysics starts at %s"):format(GetCVar("clothPhysics") or "?"))
     script = coroutine.create(function()
+        CameraZoomIn(50)            -- the game remembers the last distance: from the eyes, then out
+        wait(1.5)
+        CameraZoomOut(5)
         Bare()
         Secure("EquipItemByName(3475)")
         ShowCloak(true)
@@ -128,12 +131,12 @@ function ClothStart()
         wait(2)
         Three("robe")
         FlipCameraYaw(-30)          -- the hair, close
-        CameraZoomIn(1.8)
+        CameraZoomIn(1.7)
         wait(1)
         Three("hair")
         -- Riding: the cape is on again.
         ShowCloak(true)
-        CameraZoomOut(4.5)
+        CameraZoomOut(4)
         FlipCameraYaw(-20)
         Log(("the wolf: %s, known: %s"):format(GetSpellInfo(6653) or "?", IsSpellKnown(6653) and "yes" or "no"))
         Secure("CastSpellByName(GetSpellInfo(6653))")
@@ -153,8 +156,8 @@ end
 
 MadosSelfTestScenario = {
     {"wait", 1}, {"cvar", "screenshotFormat", "jpeg"}, {"cvar", "screenshotQuality", "9"}, {"cvar", "cameraSmoothStyle", "0"},
-    {"cvar", "cameraSmoothTrackingStyle", "0"}, {"hideui"}, {"zoom", -3}, {"wait", 6},
+    {"cvar", "cameraSmoothTrackingStyle", "0"}, {"hideui"}, {"wait", 6},
     {"run", "ClothStart()"},
-    {"wait", 146},
+    {"wait", 151},
     {"quit"},
 }

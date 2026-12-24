@@ -372,7 +372,29 @@ static void Wear(Puppet& puppet, bool robe) {
     }
 }
 
-struct Outcome { float most[4], average[4], worstStretch, deepest, trail[4]; };
+struct Outcome { float most[4], average[4], worstStretch, deepest, trail[4], fold; };
+
+// How much sharper than the animated one the strands bend (degrees), wherever two more spots lie on the way to the root.
+static void Folds(const CM2Cloth& cloth, uint32_t kind, std::vector<float>& folds) {
+    const CM2Cloth::Moving& moving = cloth.m_moving[kind];
+    if (!moving.piece) return;
+    for (size_t n = 0; n < moving.shown.size(); n++) {
+        const uint32_t up = moving.piece->nodes[n].up, root = moving.piece->nodes[up].up;
+        if (up == n || root == up) continue;
+        auto angle = [&](const std::vector<C3Vector>& at) {
+            const C3Vector a = Sub(at[n], at[up]), b = Sub(at[up], at[root]);
+            return acosf(std::min(1.0f, std::max(-1.0f, Dot(a, b) / std::max(1e-9f, Length(a) * Length(b))))) * 57.29578f;
+        };
+        folds.push_back(std::max(0.0f, angle(moving.shown) - angle(moving.target)));
+    }
+}
+
+static float Percentile(std::vector<float>& values, float part) {
+    if (values.empty()) return 0.0f;
+    const size_t at = std::min(values.size() - 1, size_t(part * values.size()));
+    std::nth_element(values.begin(), values.begin() + at, values.end());
+    return values[at];
+}
 
 struct Ride {
     const char* name;
@@ -394,6 +416,7 @@ static Outcome Go(Body& body, const Ride& ride) {
     uint32_t frames = 0;
     std::vector<C3Vector> shown, animated;
     std::vector<std::vector<C3Vector>> last(4);
+    std::vector<float> folds;
     while (time < ride.seconds) {
         float dt = ride.frame;
         if (ride.hitchAt > 0.0f && time < ride.hitchAt && time + dt >= ride.hitchAt) dt = 0.2f;
@@ -436,11 +459,13 @@ static Outcome Go(Body& body, const Ride& ride) {
                 out.trail[kind] += -(cosf(facing) * (cloth.shown[n].x - cloth.target[n].x) + sinf(facing) * (cloth.shown[n].y - cloth.target[n].y)) / cloth.shown.size();
             }
         }
+        Folds(*puppet.cloth, M2ClothRig::Hair, folds);
         for (const C44Matrix& m : puppet.matrices) if (!Fine(m.a0) || !Fine(m.b1) || !Fine(m.c2) || !Fine(m.d0) || !Fine(m.d1) || !Fine(m.d2)) { CHECK(!"a broken matrix"); break; }
     }
     for (uint32_t kind = 0; kind < 4; kind++) { out.average[kind] /= frames; out.trail[kind] /= frames; }
-    std::printf("%-34s cape %.3f/%.3f skirt %.3f/%.3f tabard %.3f/%.3f hair %.3f/%.3f  stretch %.2f  into the body %.3f\n", ride.name, out.average[0], out.most[0],
-        out.average[1], out.most[1], out.average[2], out.most[2], out.average[3], out.most[3], out.worstStretch, out.deepest);
+    out.fold = Percentile(folds, 0.99f);
+    std::printf("%-34s cape %.3f/%.3f skirt %.3f/%.3f tabard %.3f/%.3f hair %.3f/%.3f  stretch %.2f  into the body %.3f  hair folds %.0f\n", ride.name, out.average[0], out.most[0],
+        out.average[1], out.most[1], out.average[2], out.most[2], out.average[3], out.most[3], out.worstStretch, out.deepest, out.fold);
     return out;
 }
 
@@ -516,6 +541,7 @@ static void SelfTest() {
     for (const Outcome& outcome : hard) {
         CHECK(outcome.worstStretch < 1.5f);
         CHECK(outcome.deepest < 0.06f);
+        CHECK(outcome.fold < 25.0f);          // hair curves, it has no creases
         for (float most : outcome.most) CHECK(most < 1.6f);
     }
 
@@ -676,6 +702,7 @@ static int Preview(int count, char** arg) {
     const Leg legs[] = {{0, 0.7f, 0, 0, false}, {5, 1.4f, 7, 0, false}, {5, 1.0f, 7, pi, false}, {5, 0.6f, 7, 0, false}, {38, 0.825f, 7, 0, true},
         {5, 0.6f, 7, 0, false}, {5, 0.5f, 7, -2 * pi, false}, {0, 1.3f, 0, 0, false}};
 
+    std::vector<std::vector<float>> folds(strengths.size() * 4);
     std::vector<Puppet*> puppets;
     for (float strength : strengths) {
         Puppet* puppet = new Puppet(body);
@@ -717,8 +744,10 @@ static int Preview(int count, char** arg) {
                 M2ClothParams params;
                 params.strength = strengths[p];
                 params.dt = 1 / 60.0f;
+                params.wind = C3Vector(1.2f, 1.2f, 0.0f);
                 params.grounded = up == 0.0f;
                 puppet.Frame(pose, C3Vector(place.x, place.y, place.z + up), facing, params);
+                for (uint32_t k = 0; puppet.cloth && k < 4; k++) Folds(*puppet.cloth, k, folds[p * 4 + k]);
                 if (!draw) continue;
                 std::fill(depth.begin(), depth.end(), -1.0e9f);
                 const size_t stride = width * strengths.size() * 3;
@@ -780,6 +809,9 @@ static int Preview(int count, char** arg) {
         }
     }
     std::fclose(out);
+    for (size_t p = 0; p < strengths.size(); p++) for (int k = 0; k < 4; k++) if (!folds[p * 4 + k].empty())
+        std::printf("strength %.2f: %s bends sharper than animated by at most %.0f degrees half the time, %.0f in 95 of 100, %.0f in 99\n", strengths[p], kKinds[k],
+            Percentile(folds[p * 4 + k], 0.5f), Percentile(folds[p * 4 + k], 0.95f), Percentile(folds[p * 4 + k], 0.99f));
     return 0;
 }
 
