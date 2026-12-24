@@ -229,8 +229,11 @@ Players run the Mados client (`WowClient64.exe`). The launcher updates it from
   `C:\Projects\Gamedev\wow\clientedits`) refuse to run unless asked for the old
   client by name.
 - Release no old-client launcher (1.1.x). The Windows 7/8 channel
-  (`centurionlauncher-legacy`) is moving to the Mados launcher, which
-  `scripts/build-legacy.ps1` in the launcher repository builds.
+  (`centurionlauncher-legacy`) carries the Mados launcher since 1.2.41
+  (2026-12-24), never run on Windows 7 or 8 before release. Every launcher
+  release needs that channel's build too: `scripts/build-legacy.ps1` in the
+  launcher repository, published as `centurionlauncher-legacy.zip` with
+  `centurionlauncher-legacy.version` written last.
 - Send client-visible changes to Mados only: DBCs and art with
   `publish-mados-patch.py`, UI and client code through the `centurion-mados`
   source and a runtime publish.
