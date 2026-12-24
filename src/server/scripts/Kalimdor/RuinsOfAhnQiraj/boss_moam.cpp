@@ -67,6 +67,7 @@ class boss_moam : public CreatureScript
             void Initialize()
             {
                 _isStonePhase = false;
+                _lowHealthPhaseDone = false;
             }
 
             void Reset() override
@@ -80,9 +81,11 @@ class boss_moam : public CreatureScript
 
             void DamageTaken(Unit* /*attacker*/, uint32& /*damage*/, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo = nullptr*/) override
             {
-                if (!_isStonePhase && HealthBelowPct(45))
+                // Once a fight: asked on every hit, it would turn him back to stone
+                // the moment each phase ends.
+                if (!_isStonePhase && !_lowHealthPhaseDone && HealthBelowPct(45))
                 {
-                    _isStonePhase = true;
+                    _lowHealthPhaseDone = true;
                     DoAction(ACTION_STONE_PHASE_START);
                 }
             }
@@ -94,12 +97,15 @@ class boss_moam : public CreatureScript
                     case ACTION_STONE_PHASE_END:
                     {
                         me->RemoveAurasDueToSpell(SPELL_ENERGIZE);
+                        events.CancelEvent(EVENT_STONE_PHASE_END);
                         events.ScheduleEvent(EVENT_STONE_PHASE, 90s);
                         _isStonePhase = false;
                         break;
                     }
                     case ACTION_STONE_PHASE_START:
                     {
+                        _isStonePhase = true;
+                        events.CancelEvent(EVENT_STONE_PHASE);
                         DoCast(me, SPELL_SUMMON_MANA_FIEND_1);
                         DoCast(me, SPELL_SUMMON_MANA_FIEND_2);
                         DoCast(me, SPELL_SUMMON_MANA_FIEND_3);
@@ -179,6 +185,7 @@ class boss_moam : public CreatureScript
             }
         private:
             bool _isStonePhase;
+            bool _lowHealthPhaseDone;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

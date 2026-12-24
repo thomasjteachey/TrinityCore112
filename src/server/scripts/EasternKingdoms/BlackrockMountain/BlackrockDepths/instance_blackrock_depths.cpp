@@ -31,6 +31,9 @@
 #define MAX_ENCOUNTER           6
 constexpr uint8 TOMB_OF_SEVEN_BOSS_NUM = 7;
 
+Position const TombOfSevenCenter = { 1250.0f, -241.0f, -82.0f, 0.0f };
+constexpr float TOMB_OF_SEVEN_RADIUS = 90.0f;
+
 enum Creatures
 {
     NPC_EMPEROR              = 9019,
@@ -100,6 +103,7 @@ public:
             GhostKillCount = 0;
             TombTimer = TIMER_TOMBOFTHESEVEN;
             TombEventCounter = 0;
+            TombBossReturnedHome = false;
         }
 
         uint32 encounter[MAX_ENCOUNTER];
@@ -139,6 +143,7 @@ public:
         ObjectGuid TombEventStarterGUID;
         uint32 TombTimer;
         uint32 TombEventCounter;
+        bool TombBossReturnedHome;
 
         void UpdateMoira(Creature* moira)
         {
@@ -155,6 +160,23 @@ public:
 
         void OnCreatureCreate(Creature* creature) override
         {
+            // A lost event brings the dead ones back on the spot (TombOfSevenReset),
+            // which needs the same creature to outlive its corpse.
+            switch (creature->GetEntry())
+            {
+                case NPC_DOOMREL:
+                case NPC_DOPEREL:
+                case NPC_HATEREL:
+                case NPC_VILEREL:
+                case NPC_SEETHREL:
+                case NPC_GLOOMREL:
+                case NPC_ANGERREL:
+                    creature->SetRespawnCompatibilityMode(true);
+                    break;
+                default:
+                    break;
+            }
+
             switch (creature->GetEntry())
             {
                 case NPC_EMPEROR: EmperorGUID = creature->GetGUID(); break;
@@ -250,7 +272,12 @@ public:
                         encounter[2] = data;
                     break;
                 case TYPE_TOMB_OF_SEVEN:
-                    encounter[3] = data;
+                    // Sent by the dwarves as they get back home without a fight.
+                    // Update decides whether the event is lost.
+                    if (data == FAIL)
+                        TombBossReturnedHome = true;
+                    else
+                        encounter[3] = data;
                     break;
                 case TYPE_LYCEUM:
                     encounter[4] = data;
@@ -400,22 +427,48 @@ public:
                 if (Creature* boss = instance->GetCreature(TombBossGUIDs[i]))
                 {
                     if (!boss->IsAlive())
+                    {
                         boss->Respawn();
-                    else
-                        boss->SetFaction(FACTION_FRIENDLY);
+                        instance->RemoveRespawnTime(SPAWN_TYPE_CREATURE, boss->GetSpawnId(), nullptr, true);
+                    }
+                    else if (boss->IsEngaged())
+                        boss->AI()->EnterEvadeMode();
+
+                    boss->SetFaction(FACTION_FRIENDLY);
+                    boss->SetImmuneToPC(true);
                 }
             }
             GhostKillCount = 0;
             TombEventStarterGUID.Clear();
             TombEventCounter = 0;
             TombTimer = TIMER_TOMBOFTHESEVEN;
+            TombBossReturnedHome = false;
             SetData(TYPE_TOMB_OF_SEVEN, NOT_STARTED);
+        }
+
+        bool IsAnyTombBossEngaged() const
+        {
+            for (ObjectGuid const& guid : TombBossGUIDs)
+                if (Creature* boss = instance->GetCreature(guid))
+                    if (boss->IsAlive() && boss->IsEngaged())
+                        return true;
+            return false;
+        }
+
+        bool IsAnyoneAliveInTomb() const
+        {
+            for (MapReference const& ref : instance->GetPlayers())
+                if (Player* player = ref.GetSource())
+                    if (player->IsAlive() && !player->IsGameMaster() && player->IsWithinDist3d(&TombOfSevenCenter, TOMB_OF_SEVEN_RADIUS))
+                        return true;
+            return false;
         }
 
         void TombOfSevenStart()
         {
             HandleGameObject(GoTombExitGUID, false);//event started, close exit door
             HandleGameObject(GoTombEnterGUID, false);//event started, close entrance door
+            TombBossReturnedHome = false;
             SetData(TYPE_TOMB_OF_SEVEN, IN_PROGRESS);
         }
 
@@ -430,11 +483,25 @@ public:
 
         void Update(uint32 diff) override
         {
+            // A dwarf gave up the fight and no other is in one: the party is gone.
+            if (TombBossReturnedHome)
+            {
+                TombBossReturnedHome = false;
+                if (TombEventStarterGUID && GhostKillCount < TOMB_OF_SEVEN_BOSS_NUM && !IsAnyTombBossEngaged())
+                    TombOfSevenReset();
+            }
+
             if (TombEventStarterGUID && GhostKillCount < TOMB_OF_SEVEN_BOSS_NUM)
             {
                 if (TombTimer <= diff)
                 {
                     TombTimer = TIMER_TOMBOFTHESEVEN;
+                    if (!IsAnyoneAliveInTomb())
+                    {
+                        TombOfSevenReset();
+                        return;
+                    }
+
                     if (TombEventCounter < TOMB_OF_SEVEN_BOSS_NUM)
                     {
                         TombOfSevenEvent();

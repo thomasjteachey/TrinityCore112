@@ -2506,6 +2506,30 @@ bool BankExperience(Player* player, uint32 xp)
     return true;
 }
 
+bool BankMoney(Player* player, uint32 money)
+{
+    if (!player)
+        return false;
+
+    uint32 total = 0;
+    bool write = false;
+    {
+        std::lock_guard<std::recursive_mutex> lock(StateMutex);
+        State* state = Find(player);
+        if (!state)
+            return false;
+        state->RealMoney = uint32(std::min<uint64>(uint64(state->RealMoney) + money, MAX_MONEY_AMOUNT));
+        total = state->RealMoney;
+        write = state->Persistent && money;
+    }
+
+    // Written down too, as BankExperience's is.
+    if (write)
+        CharacterDatabase.PExecute("UPDATE custom_rift_stash SET money = {} WHERE guid = {}",
+            total, player->GetGUID().GetCounter());
+    return true;
+}
+
 bool UsesMatchSkills(Player const* player)
 {
     if (!player)

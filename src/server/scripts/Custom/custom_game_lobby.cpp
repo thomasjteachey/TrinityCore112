@@ -1416,8 +1416,9 @@ public:
         if (lobby->ActiveBattlegroundId)
             return;
 
+        // Anyone still on a loading screen is sent home by Update() once landed.
         for (auto const& [guid, member] : lobby->Members)
-            if (Player* player = ObjectAccessor::FindConnectedPlayer(guid))
+            if (Player* player = ObjectAccessor::FindConnectedPlayer(guid); player && !player->IsBeingTeleportedFar())
             {
                 ClearTeamVisual(player);
                 player->SetVisible(true);
@@ -1692,10 +1693,20 @@ public:
             {
                 playerbot::PlayerbotObcCloneManager::DestroyCustomGameLobbyClones(instanceId);
                 DisbandLobbyRaids(lobby);
+                // A member on a loading screen cannot be sent anywhere until it
+                // lands. Forgotten now, it would land in a box that is gone: the
+                // lobby waits and sends it home on a later pass.
+                bool stillLoading = false;
                 for (auto const& [guid, member] : lobby.Members)
                     if (Player* player = ObjectAccessor::FindConnectedPlayer(guid))
                         if (player->HasWorldSubMap())
                         {
+                            if (player->IsBeingTeleportedFar())
+                            {
+                                stillLoading = true;
+                                continue;
+                            }
+
                             ClearTeamVisual(player);
                             player->SetVisible(true);
                             player->RemoveUnitFlag(UNIT_FLAG_PACIFIED | UNIT_FLAG_UNINTERACTIBLE |
@@ -1708,7 +1719,7 @@ public:
                         }
 
                 Map* map = sMapMgr->FindMap(CUSTOM_GAME_MAP_ID, instanceId);
-                if (!map || !map->HavePlayers())
+                if (!stillLoading && (!map || !map->HavePlayers()))
                 {
                     if (map)
                         sMapMgr->DestroyWorldSubMap(CUSTOM_GAME_MAP_ID, instanceId);

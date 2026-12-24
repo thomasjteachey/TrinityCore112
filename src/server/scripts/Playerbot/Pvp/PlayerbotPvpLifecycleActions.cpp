@@ -6170,7 +6170,10 @@ namespace playerbot
             if (!TryAcquireHealthstoneFromSoulwell(player))
                 ForceHoldPlayerAtStartDuringWaitJoin(player);
 
-            if (!HasAnyRealHumanInterestInBattleground(battleground->GetTypeID()))
+            // A match bot leaves it to the grace period below: its only person may
+            // be reconnecting.
+            if (!playerbot::PlayerbotObcCloneManager::IsActiveClone(player) &&
+                !HasAnyRealHumanInterestInBattleground(battleground->GetTypeID()))
             {
                 battleground->EndBattleground(PVP_TEAM_NEUTRAL);
                 playerbot::LockedErase(g_BattlegroundNoHumanSinceMsByInstance, BuildBattlegroundInstanceKey(battleground));
@@ -6238,7 +6241,10 @@ namespace playerbot
         // shutdown treats any non-virtual session as human, so these matches can
         // persist indefinitely after real humans leave.
         uint64 const battlegroundInstanceKey = BuildBattlegroundInstanceKey(battleground);
-        if (!HasAnyRealHumanInterestInBattleground(battleground->GetTypeID()))
+        // Not for match bots: Battleground::Update ends their match itself, once its
+        // last person has had the time to reconnect.
+        if (!playerbot::PlayerbotObcCloneManager::IsActiveClone(player) &&
+            !HasAnyRealHumanInterestInBattleground(battleground->GetTypeID()))
         {
             battleground->EndBattleground(PVP_TEAM_NEUTRAL);
             playerbot::LockedErase(g_BattlegroundNoHumanSinceMsByInstance, battlegroundInstanceKey);
