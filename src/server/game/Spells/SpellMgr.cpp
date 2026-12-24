@@ -5317,6 +5317,13 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->_GetEffect(EFFECT_0).ApplyAuraName = SPELL_AURA_DUMMY;
     });
 
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Focused Insight (Rank 2)
+    ApplySpellFix({ 77795 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_1).ApplyAuraName = SPELL_AURA_DUMMY;       // the amount for 77800, which the script reads
+    });
+
     for (SpellInfo* spellInfo : _SpellInfosToLoad())
     {
         if (!spellInfo)
