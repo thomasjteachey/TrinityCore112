@@ -7664,7 +7664,8 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
             [stealthOpenerSpellId, sprintSpellId](PrioritizedSpellDecision const& candidate)
             {
                 return candidate.decision.spellId != stealthOpenerSpellId && candidate.decision.spellId != sprintSpellId &&
-                    candidate.decision.spellId != kRogueShadowstepSpellId;
+                    candidate.decision.spellId != kRogueShadowstepSpellId &&
+                    candidate.decision.spellId != 14183; // Premeditation keeps stealth and feeds the opener
             }), candidates.end());
 
         return SelectHighestPriorityCastableDecision(candidates, player, target, nullptr);
