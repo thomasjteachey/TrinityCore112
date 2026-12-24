@@ -90,7 +90,8 @@ namespace Legacy
 
     // ---- challenges ------------------------------------------------------------------------
     // False for a challenge this character may not work on (wrong class, wrong
-    // ruleset, a bot, a tournament character). True for every other achievement.
+    // ruleset, a bot, a tournament character), and for every
+    // challenge while the system is off. True for every other achievement.
     bool CanProgressCriteria(Player const* player, AchievementEntry const* achievement);
     void OnAchievementCompleted(Player* player, AchievementEntry const* achievement);
 

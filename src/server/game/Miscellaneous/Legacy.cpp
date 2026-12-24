@@ -144,6 +144,7 @@ namespace
         bool Loaded = false;
         bool HasChallengeModes = false;                     // `character_challenge_modes` exists
         std::map<uint32, Challenge> Challenges;
+        std::unordered_set<uint32> HeldChallenges;          // in `legacy_challenge`, but not run with these settings
         std::map<uint32, NodeDef> Nodes;
         std::vector<uint32> Trees;
         Rules::NodeMap RuleNodes;
@@ -721,6 +722,18 @@ void Load()
     uint32 const start = getMSTime();
     Data = LegacyData();
 
+    // The challenges are rows of Achievement.dbc. While they are not run (the system
+    // is off, or the Hardcore set is), nobody may earn them as ordinary achievements:
+    // a login would complete most of them, and they would count as points later.
+    if (WorldDatabase.Query("SELECT 1 FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'legacy_challenge'"))
+        if (QueryResult result = WorldDatabase.Query("SELECT `achievement` FROM `legacy_challenge`"))
+        {
+            do
+            {
+                Data.HeldChallenges.insert((*result)[0].GetUInt32());
+            } while (result->NextRow());
+        }
+
     if (!Config.Enable)
     {
         TC_LOG_INFO("server.loading", ">> Legacy system is disabled (Eternity.Legacy.Enable = 0).");
@@ -762,6 +775,7 @@ void Load()
                 continue;
 
             Data.Challenges[achievement] = challenge;
+            Data.HeldChallenges.erase(achievement);
             Data.TotalPoints += challenge.Points;
         } while (result->NextRow());
     }
@@ -1105,7 +1119,13 @@ void OnEnterCombat(Player* player)
 // ---- challenges ----------------------------------------------------------------------------
 bool CanProgressCriteria(Player const* player, AchievementEntry const* achievement)
 {
-    if (!Data.Loaded || !achievement)
+    if (!achievement)
+        return true;
+
+    if (!Data.HeldChallenges.empty() && Data.HeldChallenges.count(achievement->ID))
+        return false;
+
+    if (!Data.Loaded)
         return true;
 
     auto itr = Data.Challenges.find(achievement->ID);
@@ -1121,8 +1141,8 @@ bool CanProgressCriteria(Player const* player, AchievementEntry const* achieveme
         return false;
 
     // With the Hardcore set on, each kind of character works on its own twin.
-    // With it off, the Hardcore twins are not loaded at all and everyone works
-    // on the normal ones.
+    // With it off, the Hardcore twins are held (above) and everyone works on the
+    // normal ones.
     if (Config.HardcoreChallenges && (challenge.Ruleset != 0) != state->Hardcore)
         return false;
 
