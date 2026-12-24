@@ -97,6 +97,25 @@ Reduction = armor / (armor + 400 + 85 * attacker level), cap 75%. Attackers belo
 
 Out of combat a full bar (100 rage) empties in 100 s before, 80 s after. The tick stays 2 seconds: 2.0 rage a tick before, 2.5 after (the bar shows 2, 3, 2, 3). `Rate.Rage.Loss` in the conf multiplies this and must stay 1.
 
+## B7 Energy (`Eternity.Rules.SmoothEnergy`, 0 -> 1)
+
+Added 2026-12-24 on the owner's word ("make sure energy regeneration isn't 20 per tick but more gradual similar to forever"). The switch undoes, for a realm that sets it, the three things this fork's commit 7b966ff0fe9 did in `Player.cpp`: energy is granted on every server update by elapsed time (10 a second), not as 20 in the 2 second block; the two unit fields that held -10 for rogues and druids (which cancelled the client's own 10-a-second prediction) now carry "server rate minus 10"; and the exact value goes to the client every 2 seconds as in stock, with the client predicting in between.
+
+Test: rogue or cat-form druid at 100 energy, spend 60 (bar at 40), stand still.
+
+| | key off (and Centurion) | key on |
+|---|---|---|
+| what the bar does | sits at 40, then jumps to 60, 80, 100, one jump every 2 seconds | climbs one point at a time, about 10 a second |
+| time from 40 back to 100 | 4 to 6 seconds, depending on where in the 2 second cycle the energy was spent | 6.0 seconds, whenever it was spent |
+| a 40-energy ability at 35 energy | usable only after the next jump | usable 0.5 seconds later |
+| Adrenaline Rush (+100%) | +40 per jump | climbs 20 a second |
+
+Same total per second either way for the base rate and for percent auras (10 * Rate.Energy * percent). One difference on purpose: flat energy auras (`SPELL_AURA_MOD_POWER_REGEN` on energy, an amount per 5 seconds) are worth almost nothing in the tick code today, because it multiplies by the last update's milliseconds in whole numbers; with the key on they give their full amount. If a Forever talent uses that aura, compare its real gain with its tooltip.
+
+Client: no change needed as far as the source shows. The Mados client (`WoW/Source/Object/Unit.cpp` `GetPowerRegenBase`, `Unit_C.cpp` `DoPowerRegen`) predicts energy every 100 ms as 10 a second plus the unit field, the same as the 3.3.5 client, with CVar `predictedPower` on by default. Read in source only, not seen in a running client: if the bar still moves in steps with the key on, check `/console predictedPower` is 1 first.
+
+Not changed: the death knight ghoul's energy (`Creature::Regenerate`, 20 every 2 seconds; its client-side prediction was never switched off, and Eternity has no death knights). Druids regenerate energy in every form, as before.
+
 ## B8 Pet focus (`Eternity.Rules.PetFocusPerSecond`, 6 -> 10)
 
 Focus still arrives every 4 seconds: 24 a tick before, 40 after. An empty bar is full after 5 ticks (20 s) before, 3 ticks (12 s) after. Talents that add focus regeneration add on top, as before.
@@ -128,6 +147,7 @@ This is more than the level scaling the audit notes asked for: the guide's "315 
 
 ## What was verified without a build (2026-12-24)
 
+- (`EternityStatRules.cpp` and `Player.cpp` compiled again after the energy rule was added, with the same result and the two new symbols matching.)
 - `EternityStatRules.cpp`, `StatSystem.cpp`, `Player.cpp`, `Creature.cpp` and `Unit.cpp` each compiled to a real object file with the project's recorded MSVC command line (C++20, precompiled header bypassed, base `origin/CENTURION` 230af89c13): 0 errors. One warning, not from this change (`Player.cpp(9353)` C4700, an older function).
 - `dumpbin /symbols`: all 11 `EternityRules::` functions are defined as external symbols in `EternityStatRules.obj`, and the 11 references in the other four objects carry exactly the same decorated names, so the calls will link.
 - Not verified: the Linux clang build Jenkins runs, a link of the whole server, and anything in a running realm. `src/server/game/CMakeLists.txt` collects sources by folder scan (`CollectSourceFiles`), so the new `Eternity` folder needs no CMake edit, only the CMake re-run a Jenkins build does anyway.
@@ -137,5 +157,6 @@ This is more than the level scaling the audit notes asked for: the guide's "315 
 
 - B5 rage generation (another branch), everything in section C.
 - Forever's pet scaling auras 344, 418, 563, 593 (the audit's code list, "no handler").
-- B7 energy and B12 downranking: the notes say leave.
+- B12 downranking: the notes say leave.
+- Hunter pet focus has the same step look (the client predicts 5 a second, the server grants a lump every 4 seconds); B8 changes the amount only.
 - The client's own tooltips for Stamina and armor (above).

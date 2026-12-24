@@ -61,6 +61,16 @@ namespace EternityRules
     // (10 = 1 rage). Default 20.
     TC_GAME_API float RageDecayPerTick();
 
+    // True: a player's energy regenerates every update (10 a second, as stock
+    // 3.3.5 does) and not as 20 every 2 seconds. Default false.
+    TC_GAME_API bool SmoothEnergy();
+
+    // With SmoothEnergy: writes the player's energy per second, less the 10 the
+    // client adds itself, into the two power regeneration unit fields its own
+    // prediction reads, so the bar it draws between server updates follows
+    // percent and flat regeneration auras too. Does nothing otherwise.
+    TC_GAME_API void SyncEnergyPrediction(Player* player);
+
     // Focus a hunter pet gains per focus tick (PET_FOCUS_REGEN_INTERVAL). Default 24.
     TC_GAME_API float PetFocusPerTick();
 

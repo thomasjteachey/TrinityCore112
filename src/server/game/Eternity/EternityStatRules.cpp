@@ -22,8 +22,10 @@
 #include "Log.h"
 #include "Player.h"
 #include "SharedDefines.h"
+#include "SpellAuraDefines.h"
 #include "TemporarySummon.h"
 #include "Unit.h"
+#include "World.h"
 #include <algorithm>
 #include <string>
 
@@ -49,6 +51,7 @@ namespace
         SpiritRegen manaRegen[MAX_CLASSES];
         bool  flatArmorConstant = false;
         float rageDecayPerSecond = 1.0f;
+        bool  smoothEnergy = false;
         float petFocusPerSecond = 6.0f;
         float warlockPetHealthPerOwnerStamina = 0.0f;
         bool  hunterPetCrit = false;
@@ -78,6 +81,7 @@ namespace
 
             flatArmorConstant  = sConfigMgr->GetBoolDefault("Eternity.Rules.Armor.NoHighLevelTerm", false, true);
             rageDecayPerSecond = NonNegative("Eternity.Rules.RageDecayPerSecond", 1.0f);
+            smoothEnergy       = sConfigMgr->GetBoolDefault("Eternity.Rules.SmoothEnergy", false, true);
             petFocusPerSecond  = NonNegative("Eternity.Rules.PetFocusPerSecond", 6.0f);
             warlockPetHealthPerOwnerStamina = NonNegative("Eternity.Rules.WarlockPet.HealthPerOwnerStamina", 0.0f);
             hunterPetCrit      = sConfigMgr->GetBoolDefault("Eternity.Rules.HunterPet.InheritOwnerCrit", false, true);
@@ -86,15 +90,15 @@ namespace
 
             // Only a realm that sets a key says so: Centurion's log stays as it was.
             if (healthPerStamina != 10.0f || meleeCritFromTable || spellCritFromTable || spiritManaRegen || flatArmorConstant ||
-                rageDecayPerSecond != 1.0f || petFocusPerSecond != 6.0f || warlockPetHealthPerOwnerStamina != 0.0f ||
+                rageDecayPerSecond != 1.0f || smoothEnergy || petFocusPerSecond != 6.0f || warlockPetHealthPerOwnerStamina != 0.0f ||
                 hunterPetCrit || hunterPetExpertise || resistCapPointsPerLevel != 0.0f)
             {
                 TC_LOG_INFO("server.loading", "Eternity stat rules: health per Stamina {}, crit from game tables (Agility {}, Intellect {}), "
-                    "Spirit-only mana regeneration {}, flat armor constant {}, rage decay {}/s, pet focus {}/s, "
+                    "Spirit-only mana regeneration {}, flat armor constant {}, rage decay {}/s, smooth energy {}, pet focus {}/s, "
                     "warlock pet health per owner Stamina {}, hunter pet inherits crit {} and Expertise {}, "
                     "resistance for the 75% cap per attacker level {} (0 = fixed scale)",
                     healthPerStamina, meleeCritFromTable, spellCritFromTable, spiritManaRegen, flatArmorConstant,
-                    rageDecayPerSecond, petFocusPerSecond, warlockPetHealthPerOwnerStamina, hunterPetCrit, hunterPetExpertise,
+                    rageDecayPerSecond, smoothEnergy, petFocusPerSecond, warlockPetHealthPerOwnerStamina, hunterPetCrit, hunterPetExpertise,
                     resistCapPointsPerLevel);
             }
         }
@@ -202,6 +206,31 @@ float EternityRules::RageDecayPerTick()
 {
     // Player::RegenerateAll ticks rage every 2 seconds; 10 power units are 1 rage.
     return Rules().rageDecayPerSecond * 20.0f;
+}
+
+bool EternityRules::SmoothEnergy()
+{
+    return Rules().smoothEnergy;
+}
+
+void EternityRules::SyncEnergyPrediction(Player* player)
+{
+    if (!Rules().smoothEnergy || !player || !player->GetMaxPower(POWER_ENERGY))
+        return;
+
+    // What Player::Regenerate grants a second: 10 * Rate.Energy, the percent
+    // auras on that, then the flat auras (amount per 5 seconds).
+    float perSecond = 0.0f;
+    if (!player->HasAuraTypeWithValue(SPELL_AURA_PREVENT_REGENERATE_POWER, POWER_ENERGY))
+        perSecond = 10.0f * sWorld->getRate(RATE_POWER_ENERGY) * player->GetTotalAuraMultiplierByMiscValue(SPELL_AURA_MOD_POWER_REGEN_PERCENT, POWER_ENERGY)
+            + float(player->GetTotalAuraModifierByMiscValue(SPELL_AURA_MOD_POWER_REGEN, POWER_ENERGY)) / 5.0f;
+
+    // The client predicts energy as its own 10 a second plus these fields (the
+    // first out of combat, the second in combat). SetFloatValue sends a value
+    // only when it changes.
+    float const modifier = perSecond - 10.0f;
+    player->SetFloatValue(UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER + uint16(POWER_ENERGY), modifier);
+    player->SetFloatValue(UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER + uint16(POWER_ENERGY), modifier);
 }
 
 float EternityRules::PetFocusPerTick()
