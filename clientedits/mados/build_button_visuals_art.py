@@ -11,13 +11,15 @@ game's files. It writes
   <out>/LoCEdge.tga        the leading edge of the red cooldown sweep
   <out>/SpellAlert.wav     the chime of a spell alert
   <out>/LossOfControl.wav  the thud of a loss-of-control alert
+  <out>/Overlays/*.tga     the spell alert pictures (OVERLAYS below; build_spell_alert_data.py says
+                           which proc shows which)
   <lua>                    CenturionButtonVisualsArt = { name = { file, columns, rows, frames,
                            cell width, cell height, texture width, texture height } }
 
 usage: build_button_visuals_art.py <out dir> <lua file> [--qa <dir>]
 
 --qa also writes the same files into <dir>, plus Overlays/TestOverlay.tga: a plain gold arc the
-self-test harness uses as a spell alert picture (the client ships no spell alert rows of its own).
+self-test harness uses as the picture of a made-up spell alert.
 
 <out dir> mirrors the MPQ path: ...\\Interface\\Centurion\\ButtonVisuals. The TGAs go into the Mados
 patch-R there.
@@ -168,6 +170,187 @@ def test_overlay(width=256, height=512):
     return to_image(np.clip(rgb, 0, 1), alpha)
 
 
+# ---- the spell alert pictures ----
+# "Side" pictures are 256x512 and stand left of the character (the client mirrors them on the
+# right), so their inner side is the right edge. "Top" pictures are 512x256 and stand above. The
+# pale ones (Clearcasting, SurgeOfLight) take their colour from the row.
+
+def canvas(width, height):
+    """x 0..1 left to right, y -1..1 top to bottom (side) for a width x height picture."""
+    y, x = np.mgrid[0:height, 0:width].astype(np.float64)
+    return (x + 0.5) / width, (y + 0.5) / height * 2 - 1
+
+
+def smooth(low, high, value):
+    t = np.clip((value - low) / (high - low), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def paint(glow, core, tint, hot, edge):
+    """glow: soft light in tint; core: the bright middle in hot; edge: fades to nothing at the border."""
+    glow, core = np.clip(glow, 0, 1), np.clip(core, 0, 1)
+    rgb = np.array(tint) * (1 - core[..., None]) + np.array(hot) * core[..., None]
+    return to_image(rgb, np.maximum(glow, core) * edge)
+
+
+def border(u, v, reach=0.10):
+    """1 inside, 0 at the picture's border, so no edge of the square ever shows."""
+    return smooth(0, reach, np.minimum(np.minimum(u, 1 - u), (1 - np.abs(v)) / 2))
+
+
+def stroke(u, v, points, width, aspect):
+    """Distance field of a tapering polyline: 1 on the line, 0 beyond its width."""
+    best = np.zeros_like(u)
+    px, py = u * aspect, (v + 1) / 2
+    count = len(points) - 1
+    for i in range(count):
+        ax, ay = points[i][0] * aspect, points[i][1]
+        bx, by = points[i + 1][0] * aspect, points[i + 1][1]
+        dx, dy = bx - ax, by - ay
+        t = np.clip(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy + 1e-9), 0, 1)
+        dist = np.hypot(px - ax - t * dx, py - ay - t * dy)
+        along = (i + t) / count
+        w = width * np.sin(math.pi * np.clip(along, 0.02, 0.98)) ** 0.7
+        best = np.maximum(best, np.exp(-(dist / np.maximum(w, 1e-4)) ** 2))
+    return best
+
+
+def clearcasting():
+    """A thin crescent with a second one inside it and motes rising between them."""
+    u, v = canvas(256, 512)
+    outer = np.abs(u - (0.24 + 0.52 * v * v))
+    inner = np.abs(u - (0.46 + 0.40 * v * v))
+    ends = np.clip(1 - np.abs(v) ** 2.4, 0, 1)
+    core = 0.95 * np.exp(-(outer / 0.020) ** 2) * ends + 0.55 * np.exp(-(inner / 0.010) ** 2) * ends ** 2
+    glow = (0.55 * np.exp(-(outer / 0.10) ** 2) + 0.22 * np.exp(-(inner / 0.09) ** 2)) * ends
+    rng = np.random.default_rng(11)
+    for _ in range(26):
+        my = rng.uniform(-0.75, 0.75)
+        mx = 0.35 + 0.46 * my * my + rng.normal(0, 0.07)
+        size = rng.uniform(0.010, 0.024)
+        d = np.hypot(u - mx, (v - my))
+        core = np.maximum(core, 0.9 * np.exp(-(d / size) ** 2))
+        glow = np.maximum(glow, 0.5 * np.exp(-(d / (size * 2.6)) ** 2))
+    return paint(glow, core, (0.80, 0.80, 0.80), (1, 1, 1), border(u, v))
+
+
+def surge_of_light():
+    """A wing of light: feathers fanning up and out from the character's side."""
+    u, v = canvas(256, 512)
+    core, glow = np.zeros_like(u), np.zeros_like(u)
+    for i in range(9):
+        t = i / 8
+        root = (0.88 - 0.05 * t, 0.80 - 0.42 * t)
+        tip = (0.10 + 0.52 * t ** 1.6, 0.74 - 0.66 * t ** 0.75)
+        bend = ((root[0] + tip[0]) / 2 - 0.10 * (1 - t), (root[1] + tip[1]) / 2 + 0.06)
+        points = [((1 - s) ** 2 * root[0] + 2 * s * (1 - s) * bend[0] + s * s * tip[0],
+                   (1 - s) ** 2 * root[1] + 2 * s * (1 - s) * bend[1] + s * s * tip[1]) for s in np.linspace(0, 1, 9)]
+        core = np.maximum(core, 0.9 * stroke(u, v, points, 0.0085, 0.5))
+        glow = np.maximum(glow, 0.55 * stroke(u, v, points, 0.030, 0.5))
+    return paint(glow, core, (0.86, 0.86, 0.86), (1, 1, 1), border(u, v, 0.06))
+
+
+def shadow_trance():
+    """Violet fire licking up a dark crescent."""
+    u, v = canvas(256, 512)
+    wave = 0.05 * np.sin(7 * v + 1.0) + 0.025 * np.sin(17 * v + 2.2)
+    d = u - (0.34 + 0.44 * v * v + wave)
+    ends = np.clip(1 - np.abs(v) ** 2.6, 0, 1)
+    body = np.exp(-(d / 0.075) ** 2) * ends
+    tongues = np.zeros_like(u)
+    for start, lean, height in ((0.72, -0.05, 0.42), (0.42, -0.20, 0.44), (0.10, -0.24, 0.46), (-0.22, -0.20, 0.44), (-0.50, -0.08, 0.36)):
+        root = 0.32 + 0.44 * start * start
+        points = [(root + lean * s ** 1.3 + 0.035 * math.sin(5 * s), (start + 1) / 2 - height / 2 * s) for s in np.linspace(0, 1, 10)]
+        tongues = np.maximum(tongues, stroke(u, v, points, 0.020, 0.5))
+    core = np.maximum(0.85 * np.exp(-(d / 0.020) ** 2) * ends, 0.45 * tongues ** 3)
+    glow = np.maximum(0.80 * body, 0.85 * tongues)
+    return paint(glow, core, (0.46, 0.12, 0.80), (0.93, 0.72, 1.0), border(u, v))
+
+
+def predators_swiftness():
+    """Three claw slashes with green light in them."""
+    u, v = canvas(512, 256)
+    core, glow = np.zeros_like(u), np.zeros_like(u)
+    for i in range(3):
+        x = 0.30 + 0.17 * i
+        points = [(x + 0.13 * s + 0.03 * math.sin(math.pi * s), 0.90 - 0.78 * s + 0.05 * abs(i - 1)) for s in np.linspace(0, 1, 9)]
+        core = np.maximum(core, 0.95 * stroke(u, v, points, 0.022, 2.0))
+        glow = np.maximum(glow, 0.65 * stroke(u, v, points, 0.075, 2.0))
+    return paint(glow, core, (0.20, 0.78, 0.22), (0.90, 1.0, 0.72), border(u, v, 0.05))
+
+
+def blurry():
+    """Wind drawn out in streaks, with a fork of lightning through it."""
+    u, v = canvas(512, 256)
+    core, glow = np.zeros_like(u), np.zeros_like(u)
+    for y, left, right, width in ((0.30, 0.26, 0.80, 0.016), (0.44, 0.12, 0.70, 0.020), (0.60, 0.22, 0.88, 0.020), (0.74, 0.34, 0.76, 0.014)):
+        points = [(left + (right - left) * s, y + 0.07 * math.sin(math.pi * s) * (1 if y < 0.5 else -1)) for s in np.linspace(0, 1, 12)]
+        core = np.maximum(core, 0.40 * stroke(u, v, points, width * 0.6, 2.0))
+        glow = np.maximum(glow, 0.60 * stroke(u, v, points, width * 2.4, 2.0))
+    bolt = [(0.36, 0.08), (0.44, 0.34), (0.40, 0.42), (0.52, 0.56), (0.48, 0.64), (0.62, 0.94)]
+    core = np.maximum(core, stroke(u, v, bolt, 0.020, 2.0))
+    glow = np.maximum(glow, 0.7 * stroke(u, v, bolt, 0.075, 2.0))
+    return paint(glow, core, (0.22, 0.50, 1.0), (0.90, 0.97, 1.0), border(u, v, 0.05))
+
+
+def kindled_zeal():
+    """A row of golden flames on an arch."""
+    u, v = canvas(512, 256)
+    y = (v + 1) / 2
+    core, glow = np.zeros_like(u), np.zeros_like(u)
+    arch = lambda x: 0.74 + 0.75 * (x - 0.5) ** 2
+    for x, height in ((0.18, 0.26), (0.31, 0.40), (0.42, 0.50), (0.50, 0.62), (0.58, 0.50), (0.69, 0.40), (0.82, 0.26)):
+        rise = np.clip((arch(x) - y) / height, 0, 1)
+        below = smooth(arch(x) + 0.05, arch(x) - 0.02, y)
+        sway = 0.012 * np.sin(6 * rise + 20 * x)
+        width = 0.044 * (0.25 + np.sin(math.pi * np.clip(rise * 0.85 + 0.15, 0, 1))) * (1 - rise) ** 0.45
+        flame = np.exp(-((u - x - sway) / np.maximum(width, 1e-3)) ** 2) * below * smooth(1.0, 0.85, rise)
+        inner = np.exp(-((u - x - sway) / np.maximum(width * 0.42, 1e-3)) ** 2) * below * smooth(0.75, 0.3, rise)
+        glow, core = np.maximum(glow, 0.85 * flame), np.maximum(core, 0.95 * inner)
+    line = np.exp(-((y - arch(u) - 0.05) / 0.018) ** 2) * smooth(0.06, 0.25, u) * smooth(0.94, 0.75, u)
+    return paint(np.maximum(glow, 0.6 * line), np.maximum(core, 0.8 * line), (1.0, 0.52, 0.10), (1.0, 0.96, 0.70), border(u, v, 0.05))
+
+
+def netherwind_focus():
+    """The upper half of a turning violet ring with an arcane star at its height."""
+    u, v = canvas(512, 256)
+    x, y = (u - 0.5) * 2, 1 - (v + 1) / 2            # x -1..1, y 0 at the bottom
+    radius, angle = np.hypot(x, y * 0.98 / 0.86 * 0.86), np.arctan2(y, x)
+    fade = smooth(0.03, 0.35, y)
+    ring = np.exp(-((radius - 0.74) / 0.016) ** 2) + 0.7 * np.exp(-((radius - 0.60) / 0.010) ** 2)
+    ticks = np.exp(-((radius - 0.67) / 0.045) ** 4) * (np.cos(angle * 28) > 0.72)
+    halo = 0.55 * np.exp(-((radius - 0.68) / 0.13) ** 2)
+    sx, sy = np.abs(x), np.abs(y - 0.70)
+    star = np.exp(-(sx / 0.016 + sy / 0.20) ** 1.2) + np.exp(-(sy / 0.016 + sx / 0.20) ** 1.2)
+    shine = 0.6 * np.exp(-(np.hypot(sx, sy) / 0.13) ** 2)
+    return paint(np.maximum(halo * fade, shine), np.maximum((0.8 * ring + 0.55 * ticks) * fade, star), (0.50, 0.28, 1.0), (0.94, 0.86, 1.0), border(u, v, 0.05))
+
+
+def warriors_wrath():
+    """The red arc of a wide swing, thick in the middle, with sparks thrown off its edge."""
+    u, v = canvas(512, 256)
+    x, y = (u - 0.5) * 2, (v + 1) / 2
+    d = y - (0.30 + 0.62 * x * x)
+    ends = np.clip(1 - np.abs(x / 0.86) ** 2.2, 0, 1)
+    thick = 0.075 * ends + 1e-3
+    blade = np.where(d < 0, np.exp(-(d / 0.016) ** 2), np.exp(-(d / thick) ** 2)) * ends
+    core = 0.95 * np.exp(-((d - 0.012) / 0.022) ** 2) * ends ** 1.5
+    glow = np.maximum(0.9 * blade, 0.45 * np.exp(-(d / 0.17) ** 2) * ends)
+    for at, length in ((-0.52, 0.12), (-0.30, 0.17), (-0.09, 0.20), (0.13, 0.20), (0.34, 0.17), (0.55, 0.12)):
+        top = 0.30 + 0.62 * at * at
+        points = [((at * (1 + 0.16 * s) + 1) / 2, top - 0.03 - length * s) for s in np.linspace(0, 1, 5)]
+        core = np.maximum(core, 0.75 * stroke(u, v, points, 0.011, 2.0))
+        glow = np.maximum(glow, 0.6 * stroke(u, v, points, 0.035, 2.0))
+    return paint(glow, core, (0.92, 0.10, 0.06), (1.0, 0.86, 0.70), border(u, v, 0.05))
+
+
+OVERLAYS = {
+    'Clearcasting': clearcasting, 'SurgeOfLight': surge_of_light, 'ShadowTrance': shadow_trance,
+    'PredatorsSwiftness': predators_swiftness, 'Blurry': blurry, 'KindledZeal': kindled_zeal,
+    'NetherwindFocus': netherwind_focus, 'WarriorsWrath': warriors_wrath,
+}
+
+
 def write_wav(path, samples, rate=44100):
     data = np.clip(samples, -1, 1)
     with wave.open(path, 'wb') as out:
@@ -205,7 +388,6 @@ def main():
     if len(sys.argv) > 4 and sys.argv[3] == '--qa':
         qa = sys.argv[4]
         build(qa, None)
-        os.makedirs(os.path.join(qa, 'Overlays'), exist_ok=True)
         write_tga(test_overlay(), os.path.join(qa, 'Overlays', 'TestOverlay.tga'))
         print('wrote', qa)
 
@@ -229,6 +411,10 @@ def build(out, lua):
     lines.append('};')
     if lua:
         open(lua, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines) + '\n')
+
+    os.makedirs(os.path.join(out, 'Overlays'), exist_ok=True)
+    for name in sorted(OVERLAYS):
+        write_tga(OVERLAYS[name](), os.path.join(out, 'Overlays', name + '.tga'))
 
     write_tga(red_line(), os.path.join(out, 'LoCRedLine.tga'))
     write_tga(shadow(), os.path.join(out, 'LoCShadow.tga'))
