@@ -94,10 +94,17 @@ struct boss_sapphiron_40 : public VanillaRaidsBossAI
     {
         if (instance->GetBossState(BOSS_SAPPHIRON) != DONE)
         {
-            me->SummonGameObject(GO_BIRTH, me->GetPosition(), QuaternionData(), 0s);
-            me->SetVisible(false);
-            me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-            me->SetReactState(REACT_PASSIVE);
+            // Once he has formed he stays formed. If his grid unloads and comes
+            // back, the instance deletes the birth object at once, and nothing
+            // else would ever make him visible again.
+            if (!instance->GetData(DATA_HAD_SAPPHIRON_BIRTH))
+            {
+                me->SummonGameObject(GO_BIRTH, me->GetPosition(), QuaternionData(), 0s);
+                me->SetVisible(false);
+                me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+                me->SetReactState(REACT_PASSIVE);
+            }
+
             ScriptedAI::InitializeAI();
         }
     }
