@@ -17577,6 +17577,11 @@ namespace
         if (NeedsRecovery(bot, cfg) || IsRestingNow(bot, state))
             return;
 
+        // Nor on the way somewhere: the stop below runs on every slow tick of the
+        // session, and the fast tick starts the walk again after each one.
+        if (state.journeyActive || state.errandKind != PveErrandKind::None || !state.pendingLootGuid.IsEmpty())
+            return;
+
         PveTimePoint const now = PveClock::now();
 
         // First sight of this bot: put the first round somewhere in the future
