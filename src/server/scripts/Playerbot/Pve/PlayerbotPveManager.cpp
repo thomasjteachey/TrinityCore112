@@ -2815,7 +2815,13 @@ namespace
             // run too would leave the two fighting over the motion master.
             // Throttled: re-issuing MovePoint every 250ms tick restarts the spline
             // from scratch each time, which reads as a bot standing still.
-            MoveTowardThrottled(bot, beast->GetPosition());
+            if (MoveTowardThrottled(bot, beast->GetPosition()) == WalkPathResult::Unreachable)
+            {
+                // No way to this one: the next nearest is tried on the next tick.
+                MarkRecentBadTarget(state, beast->GetGUID());
+                state.tameDriveSince = PveTimePoint{};
+                return false;
+            }
             return true;
         }
 
@@ -5833,7 +5839,15 @@ namespace
         {
             if (state.journeyActive)
                 state.journeyProgressAt = PveClock::now();
-            MoveTowardThrottled(bot, corpse->GetPosition());
+            if (MoveTowardThrottled(bot, corpse->GetPosition()) == WalkPathResult::Unreachable)
+            {
+                // No way there. The corpse is let go of as well, or
+                // DetectFreshKillForLoot would find it selected and start over.
+                if (bot->GetTarget() == corpse->GetGUID())
+                    bot->SetSelection(ObjectGuid::Empty);
+                clearPending();
+                return false;
+            }
             return true;
         }
 
