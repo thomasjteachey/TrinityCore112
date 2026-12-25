@@ -370,6 +370,8 @@ struct boss_kelthuzad_40 : public VanillaRaidsBossAI
                 Talk(EMOTE_PHASE_TWO);
                 Talk(SAY_AGGRO);
                 events.Reset();
+                // Reset drops the enrage set at the pull: what is left of its 15 minutes.
+                events.ScheduleEvent(EVENT_ENRAGE, 15min - 228s);
                 MinionAction(ACTION_SECOND_PHASE);
                 me->RemoveUnitFlag(UnitFlags(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_REMOVE_CLIENT_CONTROL));
                 me->GetMotionMaster()->MoveChase(me->GetVictim());
