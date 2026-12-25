@@ -5340,6 +5340,13 @@ void SpellMgr::LoadSpellInfoCorrections()
     });
 
     if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Heaven's Fury (Rank 1)
+    ApplySpellFix({ 16850, 81346 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->DurationEntry = sSpellDurationStore.LookupEntry(21);         // passive, was 1.5 sec
+    });
+
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
     // Focused Insight (Rank 2)
     ApplySpellFix({ 77795 }, [](SpellInfo* spellInfo)
     {
