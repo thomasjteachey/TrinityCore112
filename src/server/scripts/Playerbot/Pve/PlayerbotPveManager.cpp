@@ -17221,6 +17221,12 @@ namespace
             IsRecentErrandTarget(state, chest->GetGUID()))
             return false;
 
+        // The same rule as TryStartDeathChestErrand: ProcessErrand drops a chest
+        // outside a guardian's zone, and the next scan claimed it straight back.
+        if (uint32 const guardianZoneId = GetGuardianZoneId(bot->GetGUID().GetRawValue()))
+            if (chest->GetZoneId() != guardianZoneId)
+                return false;
+
         state.errandGuid = chest->GetGUID();
         state.errandKind = PveErrandKind::QuestObject;
         state.errandUntil = now + std::chrono::seconds(180);
