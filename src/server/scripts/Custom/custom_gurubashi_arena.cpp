@@ -441,6 +441,7 @@ void TeleportStranglethornPlayersToBattleRing()
 {
     std::vector<ObjectGuid> playersToTeleport;
     std::vector<ObjectGuid> teleportedPlayers;
+    std::vector<ObjectGuid> alreadyInRing;
 
     {
         std::shared_lock<std::shared_mutex> guard(*HashMapHolder<Player>::GetLock());
@@ -460,6 +461,12 @@ void TeleportStranglethornPlayersToBattleRing()
             if (!player || !player->IsInWorld() || player->IsBeingTeleported() ||
                 !player->IsAlive() || player->IsInFlight())
                 continue;
+
+            // Whoever stands on the sand as the chest appears is in this fight,
+            // pulled in or not (the chest off, a bot). The rule against coming in
+            // late would otherwise execute them where they stood.
+            if (GetGurubashiAreaState(player, player->GetZoneId(), player->GetAreaId()) == GurubashiAreaState::BattleRing)
+                alreadyInRing.push_back(player->GetGUID());
 
             // And the fleet is not dragged into the ring. Bots live in
             // Stranglethorn permanently, so this emptied the whole band into the
@@ -505,6 +512,7 @@ void TeleportStranglethornPlayersToBattleRing()
         teleportedPlayers.push_back(guid);
     }
 
+    teleportedPlayers.insert(teleportedPlayers.end(), alreadyInRing.begin(), alreadyInRing.end());
     MarkChestParticipants(teleportedPlayers);
 }
 bool IsChestGuidActiveInWorld(ObjectGuid chestGuid)
