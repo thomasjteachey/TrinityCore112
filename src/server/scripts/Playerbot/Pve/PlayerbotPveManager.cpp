@@ -14488,6 +14488,17 @@ namespace
                 continue;
             }
 
+            // Held, not dropped, for the same states ReturnDeployedHunters below
+            // holds for. The reset re-levels first and teleports last, so with
+            // the teleport refused the hunter changed level in front of whoever
+            // was watching and stayed there. The next pass is a second away.
+            if (!bot->IsAlive() || bot->IsInFlight() || bot->InBattleground() ||
+                bot->InArena() || bot->InBattlegroundQueue() || !BotCanTeleportNow(bot))
+            {
+                ++itr;
+                continue;
+            }
+
             LeviedBot const record = itr->second;
             itr = g_LeviedBots.erase(itr);
 
