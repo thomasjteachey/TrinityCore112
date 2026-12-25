@@ -30,6 +30,7 @@
 #include "Totem.h"
 #include "TotemPackets.h"
 #include "TemporarySummon.h"
+#include "VioletHoldBoons.h"
 #include "WorldSession.h"
 #include "WorldPacket.h"
 
@@ -1454,8 +1455,11 @@ void PullOnePlague(Player* lock)
 void EvenOutHealth(Player* shaman)
 {
     std::vector<Player*> linked;
+    // Not somebody in the Undying state: they take no healing, and the health
+    // the others gave would go down with them.
     for (Player* ally : AlliesOf(shaman))
-        if (ally->IsAlive() && (ally == shaman || ally->IsWithinDistInMap(shaman, SPIRIT_LINK_RADIUS)))
+        if (ally->IsAlive() && !VioletHoldBoons::BlocksHealing(ally)
+            && (ally == shaman || ally->IsWithinDistInMap(shaman, SPIRIT_LINK_RADIUS)))
             linked.push_back(ally);
     if (linked.size() < 2)
         return;
