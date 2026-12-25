@@ -3830,6 +3830,10 @@ namespace
             candidates = g_HumanSpots;
         }
 
+        // A guardian starts on people in its own zone only, or the chase it just
+        // broke off at the border would be picked up again from here.
+        uint32 const guardianZoneId = GetGuardianZoneId(bot->GetGUID().GetRawValue());
+
         Player* nearest = nullptr;
         float nearestDistance = 0.0f;
         for (HumanSpot const& spot : candidates)
@@ -3842,6 +3846,12 @@ namespace
             // say - a refused Mok'gora, or somebody come for their own gear.
             bool const feud = PairStance::Any() &&
                 PairStance::Get(bot->GetGUID(), spot.Guid) == PairStance::Stance::Feud;
+
+            // A relentless bounty is the exception: the dispatch may have sent
+            // the guardian over the border for exactly this person.
+            if (guardianZoneId && spot.ZoneId != guardianZoneId && !feud &&
+                !Bounty::IsHuntedRelentlessly(spot.Bounty))
+                continue;
 
             // War Mode off and no bounty: not somebody to start on. This is the
             // proactive path by its own definition (see the comment below), so
@@ -9761,7 +9771,9 @@ namespace
         // meet, and quietly undoing the whole feature.
         bool const withinPlayerReach = haveHuman && humanDistance <= kGuardianTeleportTriggerYards;
 
-        if (bot->GetZoneId() != zone.zoneId && eligible && !withinPlayerReach)
+        // One the bounty dispatch sent out of its zone is left alone:
+        // ReturnDeployedHunters brings it back.
+        if (bot->GetZoneId() != zone.zoneId && eligible && !withinPlayerReach && !state.bountyDeployed)
         {
             // Break off the chase AT THE BORDER, rather than only walking home
             // once it is over.
@@ -9779,12 +9791,11 @@ namespace
             // defensive paths deliberately never consult the engagement registry,
             // so a guardian dragged over the line and beaten on still fights
             // back. It simply stops doing the chasing.
+            //
+            // The selection has to go with it, which DisengagePveCombat sees to:
+            // the fast tick takes a target it finds selected straight back up.
             if (state.engaged || bot->GetVictim())
-            {
-                state.engaged = false;
-                playerbot::PvpCore::SetPveCombatEngagement(bot->GetGUID(), false);
-                bot->AttackStop();
-            }
+                DisengagePveCombat(bot, state);
 
             PveTimePoint const now = PveClock::now();
             if (state.guardianOutOfZoneSince == PveTimePoint())
