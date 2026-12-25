@@ -138,14 +138,14 @@ private:
     bool ConfineToRegion(Player* player) const;
     uint32 GetHonorRewardForTeam() const;
     void ModifyEndOfMatchHonorRewards(uint32 winner, uint32 team, uint32& winnerHonor, uint32& loserHonor) const override;
-    void TrackHumanParticipantAdded(Player const* player, bool isInBattleground);
-    void TrackHumanParticipantRemoved(Player const* player, uint32 team);
+    void TrackHumanParticipantAdded(Player const* player);
+    void TrackHumanParticipantRemoved(ObjectGuid guid);
     void UpdateHumanFaceoffState();
 
     uint32 _allianceKills;
     uint32 _hordeKills;
-    uint32 _allianceHumanParticipants;
-    uint32 _hordeHumanParticipants;
+    GuidSet _allianceHumanParticipants;
+    GuidSet _hordeHumanParticipants;
     bool _humanFaceoffEverHappened;
     uint32 _boundsCheckTimer;
     TanarisWar _war;
