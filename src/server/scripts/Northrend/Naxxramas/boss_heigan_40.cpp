@@ -74,6 +74,7 @@ struct boss_heigan_40 : public VanillaRaidsBossAI
     void Reset() override
     {
         BossAI::Reset();
+        me->SetReactState(REACT_AGGRESSIVE); // the fast dance makes him passive
         _currentPhase = PHASE_SLOW_DANCE;
         _safeSection = 3;
         _moveRight = true;
