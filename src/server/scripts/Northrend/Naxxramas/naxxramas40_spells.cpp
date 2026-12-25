@@ -296,7 +296,7 @@ class spell_noth_curse_of_the_plaguebringer_aura_40 : public AuraScript
             return;
 
         PreventDefaultAction();
-        GetTarget()->CastSpell(GetTarget(), SPELL_REVENGE_OF_THE_PLAGUEBRINGER, CastSpellExtraArgs(TRIGGERED_NONE)
+        GetTarget()->CastSpell(GetTarget(), SPELL_REVENGE_OF_THE_PLAGUEBRINGER, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
             .SetOriginalCaster(GetCasterGUID())
             .AddSpellBP0(1757)  // instant
             .AddSpellBP1(874)   // periodic
