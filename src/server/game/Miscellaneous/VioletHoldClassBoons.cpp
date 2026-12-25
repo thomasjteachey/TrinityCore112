@@ -1455,7 +1455,9 @@ void EvenOutHealth(Player* shaman)
 {
     std::vector<Player*> linked;
     for (Player* ally : AlliesOf(shaman))
-        if (ally->IsAlive() && (ally == shaman || ally->IsWithinDistInMap(shaman, SPIRIT_LINK_RADIUS)))
+        // Undying: held at 1 health and out of reach of every effect.
+        if (ally->IsAlive() && !VioletHoldBoons::BlocksHealing(ally)
+            && (ally == shaman || ally->IsWithinDistInMap(shaman, SPIRIT_LINK_RADIUS)))
             linked.push_back(ally);
     if (linked.size() < 2)
         return;
