@@ -16,6 +16,7 @@
  */
 
 #include "Transmogrification.h"
+#include "AccountCollections.h"
 #include "Bag.h"
 #include "Item.h"
 #include "ItemTemplate.h"
@@ -30,22 +31,11 @@
 namespace
 {
     // Inventory types that never take part in transmogrification, on either side.
+    // One list for the transmogrifier and the wardrobe: an item that has no
+    // look to collect has none to hand out either.
     bool IsForbiddenInvType(uint32 invType)
     {
-        switch (invType)
-        {
-            case INVTYPE_NON_EQUIP:
-            case INVTYPE_NECK:
-            case INVTYPE_FINGER:
-            case INVTYPE_TRINKET:
-            case INVTYPE_BAG:
-            case INVTYPE_AMMO:
-            case INVTYPE_QUIVER:
-            case INVTYPE_RELIC:
-                return true;
-            default:
-                return false;
-        }
+        return !AccountCollections::Rules::IsAppearanceInventoryType(invType);
     }
 
     // Collapse inventory types that are visually interchangeable, so that a robe
@@ -257,6 +247,14 @@ void CollectSourcesForSlot(Player const* player, uint8 slot, std::vector<ItemTem
         if (CanTransmogrify(player, target, proto) == Result::Ok)
             out.push_back(proto);
     });
+
+    // The looks the account has collected, whether or not the item that
+    // gave them is still around.
+    std::vector<ItemTemplate const*> collected;
+    AccountCollections::CollectAppearancesForSlot(player, slot, collected);
+    for (ItemTemplate const* proto : collected)
+        if (seen.insert(proto->ItemId).second)
+            out.push_back(proto);
 
     std::sort(out.begin(), out.end(), [](ItemTemplate const* left, ItemTemplate const* right)
     {

@@ -15,7 +15,7 @@ def between(path, start, end):
 def main(root):
     ui = root / "WoW/Source/Ui"
     set_cooldown = between(ui / "CGCooldown_Scripts.cpp",
-                           "static int32_t Script_SetCooldown(", "// VERIFY:")
+                           "static int32_t Script_SetCooldown(", "\n}\n") + "\n}\n"
     push_aura_times = between(ui / "ScriptEvents.cpp", "if (aura->m_duration > 0)",
                               "lua_pushstring(L, Script_GetAuraToken")
 

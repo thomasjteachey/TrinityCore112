@@ -20,6 +20,7 @@
 #include "AutoBalance/AutoBalanceCreature.h"
 #include "CellImpl.h"
 #include "Chat.h"
+#include "Legacy.h"
 #include "Config.h"
 #include "DynamicObject.h"
 #include "Errors.h"
@@ -1084,6 +1085,10 @@ int32 Aura::CalcMaxDuration(Unit* caster) const
     // IsPermanent() checks max duration (which we are supposed to calculate here)
     if (maxDuration != -1 && modOwner)
         modOwner->ApplySpellMod(spellInfo->Id, SPELLMOD_DURATION, maxDuration);
+
+    // Legacy perks: Gourmand, Permanence, Field Medicine
+    if (maxDuration > 0 && caster)
+        Legacy::ModAuraDuration(spellInfo, caster, maxDuration);
 
     if (maxDuration > 0 && caster && SpellHasCrowdControlAura(spellInfo))
     {
