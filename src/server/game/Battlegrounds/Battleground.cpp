@@ -364,7 +364,9 @@ void Battleground::Update(uint32 diff)
                 // brings its dead back from there.
                 if (IsSoloShuffle() || IsAllStar())
                     UpdateRounds(diff);
-                else if (GetStartTime() >= 20 * MINUTE*IN_MILLISECONDS)
+                // A replay is as long as what was recorded, which for either of
+                // those two can be more.
+                else if (!IsReplay() && GetStartTime() >= 20 * MINUTE*IN_MILLISECONDS)
                 {
                     EndAtTimeLimit();
                     return;
