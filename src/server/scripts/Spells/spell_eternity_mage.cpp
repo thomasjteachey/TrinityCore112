@@ -259,10 +259,17 @@ class spell_ety_mage_winters_chill : public AuraScript
         PreventDefaultAction();
     }
 
+    // The row names its trigger spell on this dummy effect too, and the core would cast it from there as well: two stacks a hit.
+    void Quiet(AuraEffect const* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+    }
+
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_ety_mage_winters_chill::CheckProc);
         DoPrepareProc += AuraProcFn(spell_ety_mage_winters_chill::KeepCharge);
+        OnEffectProc += AuraEffectProcFn(spell_ety_mage_winters_chill::Quiet, EFFECT_1, SPELL_AURA_DUMMY);
     }
 };
 
@@ -541,9 +548,16 @@ class spell_ety_mage_missile_barrage : public AuraScript
         return false;
     }
 
+    // The row names its trigger spell on this dummy effect too, and the core would cast it from there as well.
+    void Quiet(AuraEffect const* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+    }
+
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_ety_mage_missile_barrage::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_ety_mage_missile_barrage::Quiet, EFFECT_1, SPELL_AURA_DUMMY);
     }
 };
 

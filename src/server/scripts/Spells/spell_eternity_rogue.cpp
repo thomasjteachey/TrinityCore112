@@ -799,9 +799,17 @@ class spell_ety_rog_boot_knife : public AuraScript
         return RollTooltipChance(aurEff, float(aurEff->GetAmount()));
     }
 
+    // The row names its trigger spell on this dummy effect too, and the core would cast it from there as well: any attack, without the chance.
+    void Quiet(AuraEffect const* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+    }
+
     void Register() override
     {
         DoCheckEffectProc += AuraCheckEffectProcFn(spell_ety_rog_boot_knife::CheckProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+        OnEffectProc += AuraEffectProcFn(spell_ety_rog_boot_knife::Quiet, EFFECT_1, SPELL_AURA_DUMMY);
+        OnEffectProc += AuraEffectProcFn(spell_ety_rog_boot_knife::Quiet, EFFECT_2, SPELL_AURA_DUMMY);
     }
 };
 

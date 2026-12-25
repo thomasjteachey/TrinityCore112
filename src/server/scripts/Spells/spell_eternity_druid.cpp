@@ -266,10 +266,17 @@ class spell_ety_dru_blood_frenzy : public AuraScript
             druid->CastSpell(druid, SPELL_ETY_DRU_BLOOD_FRENZY_RAGE, aurEff);
     }
 
+    // The row names its trigger spell on this dummy effect too, and the core would cast it from there as well: rage twice.
+    void Quiet(AuraEffect const* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+    }
+
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_ety_dru_blood_frenzy::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_ety_dru_blood_frenzy::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+        OnEffectProc += AuraEffectProcFn(spell_ety_dru_blood_frenzy::Quiet, EFFECT_1, SPELL_AURA_DUMMY);
     }
 };
 
