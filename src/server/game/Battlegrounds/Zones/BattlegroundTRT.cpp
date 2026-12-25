@@ -108,8 +108,9 @@ bool BattlegroundTRT::ConfineToRegion(Player* player) const
     // Before the gates would have opened, hold each team near its own spawn.
     // The zone is open ground with the two starts over two thousand yards
     // apart, so a radius around the spawn is the only thing separating the
-    // sides during the warmup.
-    if (GetStatus() != STATUS_IN_PROGRESS)
+    // sides during the warmup. Not once the match is over: everybody stays
+    // where the last blow found them.
+    if (GetStatus() == STATUS_WAIT_JOIN)
     {
         uint32 const startLoc = (player->GetBGTeam() == HORDE)
             ? BG_TRT_GY_HORDE_START : BG_TRT_GY_ALLIANCE_START;
