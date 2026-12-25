@@ -57,6 +57,8 @@
 #include <cmath>
 #include <cstdarg>
 #include <limits>
+#include <mutex>
+#include <shared_mutex>
 #include <vector>
 #include "Miscellaneous/TournamentMode.h"
 #include "RiftProgression.h"
@@ -95,6 +97,25 @@ bool HasAnyNonVirtualHumanParticipant(Battleground const* battleground)
             if (session && !session->IsVirtualSession())
                 return true;
         }
+
+    return false;
+}
+
+// Whether anybody holds an invite to this match and has not arrived in it yet:
+// their accept window is still up, or they are on the loading screen.
+bool HasPlayerOnTheWay(Battleground const* battleground, bool humansOnly)
+{
+    std::shared_lock<std::shared_mutex> lock(*HashMapHolder<Player>::GetLock());
+    for (auto const& [guid, player] : ObjectAccessor::GetPlayers())
+    {
+        if (!player || !player->IsInvitedForBattlegroundInstance(battleground->GetInstanceID()) ||
+            battleground->IsPlayerInBattleground(guid))
+            continue;
+
+        WorldSession const* session = player->GetSession();
+        if (!humansOnly || (session && !battleground->IsBotParticipantSession(session)))
+            return true;
+    }
 
     return false;
 }
@@ -2135,9 +2156,12 @@ void Battleground::RemovePlayerAtLeave(ObjectGuid guid, bool Transport, bool Sen
         sBattlegroundMgr->BuildPlayerLeftBattlegroundPacket(&data, guid);
         SendPacketToTeam(team, &data, player, false);
 
+        // Not while somebody else is still on the way in: the first of a party to
+        // arrive could walk out again and end the match its friends were loading
+        // into. If they never come, Update closes it once the match is running.
         if (isBattleground() && removedNonVirtualHuman && m_HasEverHadNonVirtualHumanParticipant &&
             (GetStatus() == STATUS_IN_PROGRESS || GetStatus() == STATUS_WAIT_JOIN) &&
-            !HasAnyNonVirtualHumanParticipant(this))
+            !HasAnyNonVirtualHumanParticipant(this) && !HasPlayerOnTheWay(this, true))
         {
             TC_LOG_DEBUG("bg.battleground",
                 "Battleground::RemovePlayerAtLeave forced end: map={} instance={} no non-virtual participants or custom-game spectators remain.",
@@ -2154,7 +2178,7 @@ void Battleground::RemovePlayerAtLeave(ObjectGuid guid, bool Transport, bool Sen
             !HasAnyNonVirtualHumanParticipant(this))
         {
             PrunePreparationSeatTakers();
-            if (m_PreparationSeatTakers.empty())
+            if (m_PreparationSeatTakers.empty() && !HasPlayerOnTheWay(this, true))
             {
                 TC_LOG_DEBUG("bg.battleground",
                     "Battleground::RemovePlayerAtLeave closing arena: map={} instance={} has only bots left.",
