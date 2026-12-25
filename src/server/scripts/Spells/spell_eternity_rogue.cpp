@@ -78,6 +78,14 @@ namespace
         return roll_chance_f(chance * 100.0f / rowChance);
     }
 
+    // A finishing move carries a dummy effect on the rogue besides the one on
+    // the victim, so it hits, and procs, twice. Only the victim's hit counts.
+    bool IsFinisherOnVictim(ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && spellInfo->NeedsComboPoints() && eventInfo.GetActionTarget() && eventInfo.GetActionTarget() != eventInfo.GetActor();
+    }
+
     // A finishing move clears the combo points when it finishes, after its
     // hit-phase procs. A combo point awarded for the finisher is cast once
     // the finisher is done, or it would be cleared with the rest.
@@ -345,7 +353,7 @@ class spell_ety_rog_ruthlessness : public AuraScript
     bool CheckProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
         SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
-        if (!spellInfo || !spellInfo->NeedsComboPoints() || !eventInfo.GetActionTarget())
+        if (!IsFinisherOnVictim(eventInfo))
             return false;
 
         // A finishing move that did not land adds nothing (as in ForeverCore's
@@ -445,7 +453,7 @@ class spell_ety_rog_improved_expose_armor : public AuraScript
     bool CheckProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
     {
         AuraEffect const* required = GetEffect(EFFECT_2);
-        if (!required || !eventInfo.GetActionTarget())
+        if (!required || !eventInfo.GetActionTarget() || eventInfo.GetActionTarget() == eventInfo.GetActor())
             return false;
 
         return int32(GetTarget()->GetComboPoints()) >= required->GetAmount();
@@ -478,8 +486,7 @@ class spell_ety_rog_relentless_strikes : public AuraScript
 
     bool CheckProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
-        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
-        if (!spellInfo || !spellInfo->NeedsComboPoints())
+        if (!IsFinisherOnVictim(eventInfo))
             return false;
 
         // The row scales its value per combo point, so the aura's own amount
