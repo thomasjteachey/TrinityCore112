@@ -67,18 +67,19 @@ struct boss_grobbulus_40 : public VanillaRaidsBossAI
         _dropSludgeTimer = 0;
     }
 
-    void PullChamberAdds()
+    // Takes whoever pulled him: at that point he has no victim of his own yet.
+    void PullChamberAdds(Unit* who)
     {
         std::list<Creature*> stichedGiants;
         me->GetCreatureListWithEntryInGrid(stichedGiants, NPC_STICHED_GIANT_40, 300.0f);
         for (Creature* giant : stichedGiants)
-            giant->AI()->AttackStart(me->GetVictim());
+            giant->AI()->AttackStart(who);
     }
 
     void JustEngagedWith(Unit* who) override
     {
         BossAI::JustEngagedWith(who);
-        PullChamberAdds();
+        PullChamberAdds(who);
         DoZoneInCombat();
         events.ScheduleEvent(EVENT_POISON_CLOUD, 15s);
         events.ScheduleEvent(EVENT_MUTATING_INJECTION, 20s);
