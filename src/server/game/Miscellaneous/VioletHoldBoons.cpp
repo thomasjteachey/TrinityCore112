@@ -1307,6 +1307,11 @@ PickResult CanTake(Player const* player, Offer offer)
     if (KnowsAny(player, info))
         return PickResult::AlreadyKnown;
 
+    // TeachClassSpell refuses a talent spell: do not offer one.
+    if (GetTalentSpellCost(ResolveRank(info.spellId, player->GetLevel())) > 0
+        || (info.companion && GetTalentSpellCost(info.companion) > 0))
+        return PickResult::Failed;
+
     return PickResult::Ok;
 }
 
