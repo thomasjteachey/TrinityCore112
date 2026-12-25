@@ -250,9 +250,13 @@ MadosSelfTestScenario = {
     {"run", ("CCCheck('K squad frame, button 4 targets', CCTarget(), \"%s\")"):format(DUMMY)},
     {"run", "S([[ClearTarget() CenturionSquadFrames_OnLine('SQ:-')]])"}, {"wait", 1},
 
-    -- K: the pet's own ability, on the target frame. The pet runs to the dummy first.
+    -- K: the pet's own ability, on the target frame. The pet has to stand at the dummy, and must
+    -- not use the ability by itself (autocast off).
     {"run", ("S([[TargetUnit(\"%s\")]])"):format(DUMMY)}, {"wait", 1},
-    {"run", "CCPetCast = 'nothing' CCClick('TargetFrame', 'LeftButton', 4)"}, {"wait", 6},
+    {"run", "S(('DisableSpellAutocast(%q) PetAttack()'):format(CCPetSpell))"}, {"wait", 5},
+    {"run", "CCPetCast = 'nothing'"}, {"wait", 4},
+    {"run", "CCCheck('K the pet does not use it by itself', CCPetCast, 'nothing')"},
+    {"run", "CCClick('TargetFrame', 'LeftButton', 4)"}, {"wait", 3},
     {"run", "CCCheck('K target frame, Alt-left orders the pet', CCPetCast, CCPetSpell)"},
     {"shot", "K the pet bites the dummy"},
     {"run", "S([[PetFollow() ClearTarget()]])"}, {"wait", 1},

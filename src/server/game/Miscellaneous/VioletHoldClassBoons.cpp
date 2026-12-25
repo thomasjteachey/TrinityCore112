@@ -41,6 +41,7 @@
 #include <limits>
 #include <list>
 #include <map>
+#include <mutex>
 #include <set>
 #include <unordered_map>
 
@@ -53,6 +54,7 @@ constexpr float WINDLORD_PROC_CHANCE = 50.0f;
 // World objects and per-summon clocks owned by the new artifacts. They are
 // keyed by full GUIDs, so simultaneous Violet Hold instances never cross.
 std::unordered_map<ObjectGuid, ObjectGuid> WarBanners;
+std::mutex WarBannersLock;
 struct TotemPulse
 {
     ObjectGuid Owner;
@@ -346,13 +348,18 @@ void RemoveWarBanner(Player* warrior)
 {
     if (!warrior)
         return;
-    auto itr = WarBanners.find(warrior->GetGUID());
-    if (itr == WarBanners.end())
-        return;
+    ObjectGuid bannerGuid;
+    {
+        std::lock_guard<std::mutex> guard(WarBannersLock);
+        auto itr = WarBanners.find(warrior->GetGUID());
+        if (itr == WarBanners.end())
+            return;
+        bannerGuid = itr->second;
+        WarBanners.erase(itr);
+    }
     if (warrior->IsInWorld())
-        if (GameObject* banner = warrior->GetMap()->GetGameObject(itr->second))
+        if (GameObject* banner = warrior->GetMap()->GetGameObject(bannerGuid))
             banner->Delete();
-    WarBanners.erase(itr);
 }
 
 void PlantWarBanner(Player* warrior)
@@ -365,28 +372,32 @@ void PlantWarBanner(Player* warrior)
     QuaternionData const rotation = QuaternionData::fromEulerAnglesZYX(warrior->GetOrientation(), 0.0f, 0.0f);
     if (GameObject* banner = warrior->SummonGameObject(entry, warrior->GetPosition(), rotation,
         Seconds(24 * 60 * 60), GO_SUMMON_TIMED_DESPAWN))
+    {
+        std::lock_guard<std::mutex> guard(WarBannersLock);
         WarBanners[warrior->GetGUID()] = banner->GetGUID();
+    }
 }
 
 // Whether `unit` stands within WAR_BANNER_RADIUS of a banner planted by its
 // own side (the warrior included).
 bool InFriendlyWarBanner(Unit const* unit)
 {
-    if (!unit || !unit->IsInWorld())
+    if (!unit || !unit->IsInWorld() || !unit->GetMap()->IsBattlegroundOrArena())
         return false;
-    for (auto itr = WarBanners.begin(); itr != WarBanners.end();)
+    std::vector<std::pair<ObjectGuid, ObjectGuid>> banners;
     {
-        Player* owner = ObjectAccessor::FindPlayer(itr->first);
-        GameObject* banner = owner && owner->IsInWorld() && owner->GetMap() == unit->GetMap()
-            ? owner->GetMap()->GetGameObject(itr->second) : nullptr;
-        if (!owner || !banner)
-        {
-            itr = WarBanners.erase(itr);
+        std::lock_guard<std::mutex> guard(WarBannersLock);
+        banners.assign(WarBanners.begin(), WarBanners.end());
+    }
+    for (auto const& [ownerGuid, bannerGuid] : banners)
+    {
+        // a banner on another map is another run's: not ours, and not to be dropped from here
+        Player* owner = ObjectAccessor::GetPlayer(*unit, ownerGuid);
+        GameObject* banner = owner ? unit->GetMap()->GetGameObject(bannerGuid) : nullptr;
+        if (!banner)
             continue;
-        }
         if ((unit == owner || owner->IsValidAssistTarget(unit)) && banner->IsWithinDistInMap(unit, WAR_BANNER_RADIUS))
             return true;
-        ++itr;
     }
     return false;
 }

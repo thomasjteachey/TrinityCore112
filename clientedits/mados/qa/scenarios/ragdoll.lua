@@ -79,7 +79,7 @@ local function After(seconds, fn)
     table.insert(timers, { at = GetTime() + seconds, fn = fn })
 end
 
-local died, last, corpse
+local died, last, lastGuid, corpse     -- last: where lastGuid, the unit of the trial, stood
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
 watcher:SetScript("OnEvent", function(_, _, _, sub, _, _, _, guid, name)
@@ -90,7 +90,7 @@ watcher:SetScript("OnEvent", function(_, _, _, sub, _, _, _, guid, name)
         for _, at in ipairs({ 0.25, 0.8, 1.6, 3.5 }) do
             After(at, function()
                 local x, y, z = Info(corpse, "kill")
-                if x and last then
+                if x and last and lastGuid == corpse then
                     Log(("the corpse is %.2f yd from where the unit stood (%.2f up)")
                         :format(math.sqrt((x - last[1]) ^ 2 + (y - last[2]) ^ 2), z - last[3]))
                 end
@@ -132,7 +132,7 @@ function RagTrial(unit, tune)
         After(at, function()
             local x, y, z = Info(unit, label)
             if x and unit == "target" then
-                last = { x, y, z }
+                last, lastGuid = { x, y, z }, UnitGUID(unit)
             end
         end)
     end
@@ -158,7 +158,9 @@ function RagResult()
     Log(("target dead %s, %d screenshots"):format(tostring(UnitIsDead("target")), shotCount))
     if corpse then
         local x, y = Info(corpse, "end")
-        if x and last then
+        if x and last and lastGuid ~= corpse then
+            Log("CHECK SKIPPED: the trial was on another unit, so where the victim stood is not known")
+        elseif x and last then
             ThrowCheck(math.sqrt((x - last[1]) ^ 2 + (y - last[2]) ^ 2), true)
         end
     end
@@ -166,7 +168,7 @@ end
 
 MadosSelfTestScenario = {
     {"wait", 14}, {"cvar", "ragdollDeaths", "1"},
-    {"run", "FlipCameraYaw(40)"}, {"zoom", 4}, {"wait", 2},
+    {"run", "FlipCameraYaw(40)"}, {"cvar", "nameplateShowEnemies", "0"}, {"zoom", -50}, {"wait", 1}, {"zoom", 9}, {"wait", 2},
     {"run", "RagTarget()"}, {"hideui"},
     {"run", "RagTrial('target', '')"}, {"wait", 5.5},
     {"run", "RagTrial('player', '')"}, {"wait", 5.5},

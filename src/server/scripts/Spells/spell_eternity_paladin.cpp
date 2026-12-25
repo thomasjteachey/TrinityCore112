@@ -226,10 +226,17 @@ class spell_ety_pal_seal_of_fury : public AuraScript
             GetTarget()->CastSpell(victim, GetDamageSpell(GetSpellInfo()), aurEff);
     }
 
+    // The row names its trigger spell on this dummy effect too, and the core would cast it from there as well: the judgement, or the damage twice.
+    void Quiet(AuraEffect const* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+    }
+
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_ety_pal_seal_of_fury::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_ety_pal_seal_of_fury::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+        OnEffectProc += AuraEffectProcFn(spell_ety_pal_seal_of_fury::Quiet, EFFECT_2, SPELL_AURA_DUMMY);
     }
 };
 

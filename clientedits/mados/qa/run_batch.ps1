@@ -1,0 +1,54 @@
+# Runs a list of self-test scenarios one after another in one turn of the shared queue (mf-qa.ps1's lock) and prints each verdict.
+#   pwsh -NoProfile -File clientedits\mados\qa\run_batch.ps1 -Exe <exe> [-Only name,name]
+# The regression set for a client release: about 40 minutes for all of it.
+param([Parameter(Mandatory)][string]$Exe, [string[]]$Only, [string]$Scen = "$PSScriptRoot\scenarios")
+$dummy = '1781.2,344.5,-62.2,6.09'; $far = '1770.4,346.6,-62.2,6.09'
+$runs = @(
+ @{n='centurion_options'; s='centurion_options'; a=@()}
+ @{n='combat_input'; s='combat_input'; a=@('-Character','Madoshunt','-Place',$far); sql='combat_input_setup'}
+ @{n='button_visuals_loc'; s='button_visuals_loc'; a=@('-Place',$dummy); sql='button_visuals_loc_setup'}
+ @{n='button_visuals_alerts'; s='button_visuals_alerts'; a=@('-Place',$dummy); sql='button_visuals_alerts_setup'}
+ @{n='button_visuals_procs'; s='button_visuals_procs'; a=@('-Place',$dummy); sql='button_visuals_procs_setup'; down='button_visuals_procs_teardown'}
+ @{n='cooldown_viewer'; s='cooldown_viewer'; a=@('-Place',$dummy,'-TimeoutSeconds','420'); sql='cooldown_viewer_setup'}
+ @{n='cooldown_viewer_warrior'; s='cooldown_viewer_centurion'; a=@('-Place',$dummy); sql='cooldown_viewer_centurion_setup'}
+ @{n='cooldown_viewer_hunter'; s='cooldown_viewer_centurion'; a=@('-Character','Madoshunt','-Place',$far); sql='cooldown_viewer_centurion_setup'; down='cooldown_viewer_centurion_teardown'}
+ @{n='damage_meter'; s='damage_meter'; a=@('-Place',$dummy)}
+ @{n='damage_meter_pet'; s='damage_meter'; a=@('-Character','Madoshunt','-Place',$far); sql='damage_meter_setup'}
+ @{n='graphics_profile'; s='graphics_profile'; a=@('-Place',$dummy)}
+ @{n='graphics_profile_raid'; s='graphics_profile_raid'; a=@('-KeepConfig','-Map','249','-Place','29.16,-71.34,-8.18,4.58')}
+ @{n='target_fps'; s='target_fps'; a=@('-Place',$dummy)}
+ @{n='click_cast'; s='click_cast'; a=@('-Character','Madoshunt','-Place',$far); sql='click_cast_setup'}
+ @{n='click_cast_relog'; s='click_cast_relog'; a=@('-KeepConfig','-Character','Madoshunt','-Place',$far); sql='click_cast_setup'; down='click_cast_teardown'}
+ @{n='soft_interact_npc'; s='soft_interact'; a=@('-Place','1773.6,337.3,-62.2,4.64'); sql='soft_interact_setup'}
+ @{n='soft_interact_object'; s='soft_interact'; a=@('-Map','1','-Place','-7153.0,-3826.9,9.2,4.22'); sql='soft_interact_setup'}
+ @{n='auto_shot'; s='auto_shot'; a=@('-Character','Madoshunt','-Place',$far)}
+ @{n='swing_timer'; s='swing_timer'; a=@('-Place',$dummy)}
+ @{n='ragdoll'; s='ragdoll'; a=@('-Place','1936.4,1571.2,83.4,0')}
+)
+if ($Only) { $Only = $Only -split ','; $runs = $runs | Where-Object { $Only -contains $_.n } }
+$plink = 'C:\Program Files\PuTTY\plink.exe'
+# The addon's log keeps growing across runs: only what this run added counts.
+function Get-SavedLog { $f = Get-ChildItem 'C:\Projects\Gamedev\wow\clients\centurion-qa\WTF\Account' -Recurse -Filter MadosSelfTest.lua -ErrorAction SilentlyContinue | Select-Object -First 1; if ($f) { @(Get-Content $f.FullName).Count } else { 0 } }
+$lock = New-Object System.Threading.Mutex($false, 'Global\MadosForeverBuild')
+"waiting for the queue..."
+try { [void]$lock.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
+"got the queue $(Get-Date -Format HH:mm:ss)"
+try {
+foreach ($r in $runs) {
+    $before = Get-SavedLog
+    $args2 = @('-Exe', $Exe, '-Scenario', "$Scen\$($r.s).lua") + $r.a
+    if ($r.sql) { $args2 += @('-Sql', "$Scen\$($r.sql).sql") }
+    $out = & pwsh -NoProfile -File "$PSScriptRoot\run_qa.ps1" @args2 2>&1 | Out-String
+    if ($r.down) { Get-Content "$Scen\$($r.down).sql" -Raw | & $plink -agent -batch brokilodeluxe@192.168.1.226 '~/wq.sh world' | Out-Null }
+    $dir = if ($out -match 'run: (.+?) \(') { $Matches[1] }
+    $log = if ($dir) { Join-Path $dir 'MadosSelfTestLog.lua' }
+    if ($log -and (Test-Path $log)) {
+        $all = @(Get-Content $log); $t = if ($all.Count -gt $before) { $all[([math]::Max(0, $before - 2))..($all.Count - 1)] } else { $all }
+        $t | Set-Content (Join-Path $dir 'new-lines.txt')
+        $ok = @($t | Select-String 'CHECK ok|OPT PASS').Count; $bad = @($t | Select-String 'CHECK FAIL|OPT FAIL|LUA ERROR|script error|stopped: ' )
+        "== $($r.n): $ok ok, $(@($bad | Where-Object { $_ -notmatch ' 0 failed' }).Count) bad  [$dir]" + $(if ($out -match 'TIMEOUT') { ' TIMEOUT' })
+        $bad | Select-Object -First 12 | ForEach-Object { '     ' + $_.Line.Trim().Substring(0, [math]::Min(230, $_.Line.Trim().Length)) }
+    } else { "== $($r.n): NO LOG"; $out.Trim() -split "`n" | Select-Object -Last 6 }
+}
+} finally { $lock.ReleaseMutex() }
+"BATCH DONE"

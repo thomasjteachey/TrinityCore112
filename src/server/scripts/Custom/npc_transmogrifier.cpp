@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "AccountCollections.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Miscellaneous/Transmogrification.h"
@@ -166,7 +167,9 @@ void SendSlotMenu(Player* player, Creature* creature, uint8 slot, uint32 page)
     }
 
     if (sources.empty())
-        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "|cff808080No suitable appearances in your bags or bank.|r",
+        AddGossipItemFor(player, GOSSIP_ICON_CHAT, AccountCollections::IsEnabled() ?
+            "|cff808080No suitable appearances in your collection, bags or bank.|r" :
+            "|cff808080No suitable appearances in your bags or bank.|r",
             GOSSIP_SENDER_MAIN, ACTION_SLOT_BASE + slot * PAGES_PER_SLOT + page);
 
     if (page > 0)
@@ -198,7 +201,7 @@ void HandlePick(Player* player, Creature* creature, uint8 slot, uint32 sourceEnt
     // Everything is re-checked against the player as they are right now: the menu
     // was built some time ago and the client can send any option back.
     ItemTemplate const* source = sObjectMgr->GetItemTemplate(sourceEntry);
-    if (!source || !player->GetItemCount(sourceEntry, true))
+    if (!source || (!player->GetItemCount(sourceEntry, true) && !AccountCollections::HasAppearance(player, sourceEntry)))
     {
         Notify(player, GetResultText(Result::NoSourceItem));
         SendSlotMenu(player, creature, slot, 0);
@@ -246,6 +249,11 @@ public:
                 CloseGossipMenuFor(player);
                 return true;
             }
+
+            // A client with the wardrobe frame opens it on this and needs
+            // no menu; any other client gets the menu.
+            if (AccountCollections::OnTransmogrifierOpened(player, me))
+                return true;
 
             SendMainMenu(player, me);
             return true;

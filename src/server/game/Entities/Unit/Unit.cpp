@@ -2365,7 +2365,9 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
             EternityRules::Rage::RewardBlockedDamage(victim, this, damageInfo->Blocked, damageInfo->AttackType, SpellSchoolMask(damageInfo->Damages[0].DamageSchoolMask));
     }
 
-    if (GetTypeId() == TYPEID_PLAYER)
+    bool const swingLanded = damageInfo->HitOutCome != MELEE_HIT_EVADE && damageInfo->HitOutCome != MELEE_HIT_MISS
+        && damageInfo->HitOutCome != MELEE_HIT_DODGE && damageInfo->HitOutCome != MELEE_HIT_PARRY;
+    if (GetTypeId() == TYPEID_PLAYER && swingLanded)
     {
         Unit* attacker = damageInfo->Attacker;
 
@@ -8793,14 +8795,7 @@ float Unit::SpellDamagePctDone(Unit* victim, SpellInfo const* spellProto, Damage
             }
             break;
         case SPELLFAMILY_DRUID:
-            // Thorns
-            if (spellProto->SpellFamilyFlags[0] & 0x100)
-            {
-                // Brambles (Centurion's talent; with Forever's classes 16918 is Improved Entangling Roots)
-                if (!EternityRules::ForeverClasses())
-                    if (AuraEffect* aurEff = GetAuraEffectOfRankedSpell(16918, 0))
-                        AddPct(DoneTotalMod, aurEff->GetAmount());
-            }
+            // Thorns: Brambles raises it through its own spell modifier (effect 1)
             break;
         case SPELLFAMILY_WARLOCK:
             // Fire and Brimstone
@@ -8822,7 +8817,8 @@ float Unit::SpellDamagePctDone(Unit* victim, SpellInfo const* spellProto, Damage
                 DoneTotalMod *= 4;
 
             // Don't let Conflagrate double dip from damage done bonuses (from Immolate/Shadowflame and then for itself)
-            if (spellProto->SpellFamilyFlags[1] & 0x800000)
+            // (Forever's Conflagrate deals its own amount, nothing of Immolate's, so the bonuses count)
+            if (spellProto->SpellFamilyFlags[1] & 0x800000 && !EternityRules::ForeverClasses())
                 DoneTotalMod = 1.0f;
             break;
         case SPELLFAMILY_HUNTER:
@@ -9411,6 +9407,8 @@ uint32 Unit::SpellHealingBonusDone(Unit* victim, SpellInfo const* spellProto, ui
 
     //blessing of light fix
     Aura* blessingOfLight = victim->GetAuraOfRankedSpell(19977);
+    if (!blessingOfLight)
+        blessingOfLight = victim->GetAuraOfRankedSpell(25890);  // Greater Blessing of Light, a chain of its own
     if (blessingOfLight)
     {
         //flash of light
@@ -11102,6 +11100,18 @@ void Unit::IncrDiminishing(SpellInfo const* auraSpellInfo, bool triggered)
     DiminishingReturn& diminish = m_Diminishing[group];
     if (currentLevel < maxLevel)
         diminish.hitCount = currentLevel + 1;
+}
+
+void Unit::UndoIncrDiminishing(SpellInfo const* auraSpellInfo, bool triggered)
+{
+    // the same condition as in Spell::PreprocessSpellHit
+    DiminishingReturnsType const type = auraSpellInfo->GetDiminishingReturnsGroupType(triggered);
+    if (type != DRTYPE_ALL && !(type == DRTYPE_PLAYER && IsAffectedByDiminishingReturns()))
+        return;
+
+    DiminishingReturn& diminish = m_Diminishing[auraSpellInfo->GetDiminishingReturnsGroupForSpell(triggered)];
+    if (diminish.hitCount)
+        --diminish.hitCount;
 }
 
 bool Unit::ApplyDiminishingToDuration(SpellInfo const* auraSpellInfo, bool triggered, int32& duration, WorldObject* caster, DiminishingLevels previousLevel) const
@@ -13019,6 +13029,9 @@ void Unit::UpdateReactives(uint32 p_time)
             switch (reactive)
             {
                 case REACTIVE_DEFENSE:
+                    // Forever's Expose Prey holds the state for as long as it lasts
+                    if (EternityRules::ForeverClasses() && HasAura(1310726))
+                        break;
                     if (HasAuraState(AURA_STATE_DEFENSE))
                         ModifyAuraState(AURA_STATE_DEFENSE, false);
                     break;

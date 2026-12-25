@@ -259,10 +259,17 @@ class spell_ety_mage_winters_chill : public AuraScript
         PreventDefaultAction();
     }
 
+    // The row names its trigger spell on this dummy effect too, and the core would cast it from there as well: two stacks a hit.
+    void Quiet(AuraEffect const* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+    }
+
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_ety_mage_winters_chill::CheckProc);
         DoPrepareProc += AuraProcFn(spell_ety_mage_winters_chill::KeepCharge);
+        OnEffectProc += AuraEffectProcFn(spell_ety_mage_winters_chill::Quiet, EFFECT_1, SPELL_AURA_DUMMY);
     }
 };
 
@@ -541,9 +548,16 @@ class spell_ety_mage_missile_barrage : public AuraScript
         return false;
     }
 
+    // The row names its trigger spell on this dummy effect too, and the core would cast it from there as well.
+    void Quiet(AuraEffect const* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+    }
+
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_ety_mage_missile_barrage::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_ety_mage_missile_barrage::Quiet, EFFECT_1, SPELL_AURA_DUMMY);
     }
 };
 
@@ -582,7 +596,8 @@ class spell_ety_mage_arcane_missiles : public AuraScript
             return;
 
         if (Unit* caster = GetCaster())
-            caster->RemoveAurasDueToSpell(SPELL_ETY_MAGE_MISSILE_BARRAGE);
+            // after this cast's own cast-phase procs, which still have to see the buff (EternityRules::ModProcChance)
+            caster->m_Events.AddEventAtOffset([caster]() { caster->RemoveAurasDueToSpell(SPELL_ETY_MAGE_MISSILE_BARRAGE); }, 1ms);
     }
 
     void Register() override
@@ -1109,7 +1124,7 @@ class spell_ety_mage_ice_barrier : public AuraScript
 
     void Register() override
     {
-        AfterEffectApply += AuraEffectApplyFn(spell_ety_mage_ice_barrier::HandleApply, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectApply += AuraEffectApplyFn(spell_ety_mage_ice_barrier::HandleApply, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
     }
 };
 

@@ -62,7 +62,6 @@ function BVAll()
         BVCheck(("A %d %s: pictures"):format(row[1], tostring((GetSpellInfo(row[1])))), Pictures(row[1]), has and (PARTS[row[3]] or 1) or 0)
     end
     BVCheck("A auras on the player", on, 12)
-    BVCheck("A no art in this client: the pictures draw nothing", CenturionButtonVisuals.SpellAlerts.overlays[1].texture:GetTexture(), nil)
 end
 
 function BVOne(spellID)
@@ -88,7 +87,7 @@ MadosSelfTestScenario = {
     {"cvar", "displaySpellActivationOverlays", "1"}, {"cvar", "spellActivationOverlayOpacity", "0.65"},
     {"cvar", "countdownForCooldowns", "0"}, {"zoom", 6}, {"wait", 1},
     {"run", "BVAll()"},
-    {"shot", "A twelve alerts up, art missing"},
+    {"shot", "A twelve alerts up"},
     {"run", "CenturionButtonVisuals.SetMedia('" .. ART:gsub("\\", "\\\\") .. "')"},
 }
 for _, one in ipairs({ { 12536, 2 }, { 22008, 1 }, { 16870, 2 }, { 69369, 1 }, { 16246, 2 }, { 89745, 1 }, { 81314, 1 }, { 81315, 1 },

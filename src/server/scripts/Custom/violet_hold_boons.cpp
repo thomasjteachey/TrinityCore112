@@ -2273,9 +2273,6 @@ public:
     void ModifyMeleeDamage(Unit* target, Unit* attacker, uint32& damage) override
     {
         damage = Boosted(attacker, target, damage);
-        // Boon of the Ice Fortress: a melee hit on a holder in Ice Armor.
-        if (damage)
-            VioletHoldClassBoons::OnMeleeStruck(attacker, target);
     }
 
     void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage) override
@@ -2297,6 +2294,16 @@ public:
     {
         if (attacker && target && attacker->IsValidAttackTarget(target))
             damage = Boosted(attacker, target, damage);
+    }
+
+    void OnDamage(Unit* attacker, Unit* victim, uint32& damage, DamageEffectType damagetype, CleanDamage const* cleanDamage) override
+    {
+        // Boon of the Ice Fortress: a melee hit that landed on a holder in Ice
+        // Armor. ModifyMeleeDamage runs before the swing's outcome is rolled.
+        if (damagetype == DIRECT_DAMAGE && (damage || (cleanDamage && cleanDamage->absorbed_damage)))
+            VioletHoldClassBoons::OnMeleeStruck(attacker, victim);
+
+        OnDamage(attacker, victim, damage);
     }
 
     void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override

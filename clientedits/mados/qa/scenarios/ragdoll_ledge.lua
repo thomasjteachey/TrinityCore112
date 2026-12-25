@@ -159,7 +159,7 @@ end
 
 MadosSelfTestScenario = {
     {"wait", 14}, {"cvar", "ragdollDeaths", "1"},
-    {"run", "FlipCameraYaw(65)"}, {"zoom", 1}, {"wait", 2},
+    {"run", "FlipCameraYaw(65)"}, {"cvar", "nameplateShowEnemies", "0"}, {"zoom", -50}, {"wait", 1}, {"zoom", 7}, {"wait", 2},
     {"run", "RagTarget()"}, {"hideui"},
     {"cvar", "ragdollDeaths", RAGDOLL},
     {"run", "RagTarget()"}, {"run", "RagAttack()"}, {"wait", 14},

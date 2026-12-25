@@ -1,0 +1,2357 @@
+{
+ "_about": "Ids, layout, names and criteria of the Legacy trees and challenges, read from Forever client data (DB2). No descriptions: build_legacy_data.py writes its own. Icons are Forever's names; the script maps the ones 3.3.5 lacks.",
+ "currency": {
+  "id": 4225,
+  "cap": 16
+ },
+ "categories": [
+  {
+   "id": 15568,
+   "name": "Classes",
+   "parent": -1,
+   "order": 3
+  },
+  {
+   "id": 15577,
+   "name": "Druid",
+   "parent": 15568,
+   "order": 1
+  },
+  {
+   "id": 15578,
+   "name": "Hunter",
+   "parent": 15568,
+   "order": 2
+  },
+  {
+   "id": 15579,
+   "name": "Mage",
+   "parent": 15568,
+   "order": 3
+  },
+  {
+   "id": 15580,
+   "name": "Paladin",
+   "parent": 15568,
+   "order": 4
+  },
+  {
+   "id": 15581,
+   "name": "Priest",
+   "parent": 15568,
+   "order": 5
+  },
+  {
+   "id": 15582,
+   "name": "Rogue",
+   "parent": 15568,
+   "order": 6
+  },
+  {
+   "id": 15583,
+   "name": "Shaman",
+   "parent": 15568,
+   "order": 7
+  },
+  {
+   "id": 15584,
+   "name": "Warlock",
+   "parent": 15568,
+   "order": 8
+  },
+  {
+   "id": 15585,
+   "name": "Warrior",
+   "parent": 15568,
+   "order": 9
+  },
+  {
+   "id": 15586,
+   "name": "Tradeskills",
+   "parent": -1,
+   "order": 4
+  },
+  {
+   "id": 15587,
+   "name": "Alchemy",
+   "parent": 15586,
+   "order": 1
+  },
+  {
+   "id": 15588,
+   "name": "Blacksmithing",
+   "parent": 15586,
+   "order": 2
+  },
+  {
+   "id": 15589,
+   "name": "Enchanting",
+   "parent": 15586,
+   "order": 3
+  },
+  {
+   "id": 15590,
+   "name": "Engineering",
+   "parent": 15586,
+   "order": 4
+  },
+  {
+   "id": 15591,
+   "name": "Leatherworking",
+   "parent": 15586,
+   "order": 5
+  },
+  {
+   "id": 15592,
+   "name": "Tailoring",
+   "parent": 15586,
+   "order": 6
+  },
+  {
+   "id": 15593,
+   "name": "Dungeons",
+   "parent": -1,
+   "order": 5
+  },
+  {
+   "id": 15594,
+   "name": "Raids",
+   "parent": -1,
+   "order": 6
+  },
+  {
+   "id": 15595,
+   "name": "Player vs. Player",
+   "parent": -1,
+   "order": 7
+  },
+  {
+   "id": 15596,
+   "name": "Adventure",
+   "parent": -1,
+   "order": 8
+  },
+  {
+   "id": 15597,
+   "name": "Ranks",
+   "parent": 15595,
+   "order": 1
+  },
+  {
+   "id": 15598,
+   "name": "Reputations",
+   "parent": 15595,
+   "order": 2
+  },
+  {
+   "id": 15607,
+   "name": "Explorer",
+   "parent": 15596,
+   "order": 1
+  },
+  {
+   "id": 15620,
+   "name": "Season Journey",
+   "parent": 15595,
+   "order": 3
+  },
+  {
+   "id": 15626,
+   "name": "Tier 1 Gear",
+   "parent": 15594,
+   "order": 1
+  }
+ ],
+ "challenges": [
+  {
+   "id": 61502,
+   "name": "Novice Druid",
+   "category": 15577,
+   "order": 1,
+   "icon": "classicon_druid",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 11,
+   "level": 25
+  },
+  {
+   "id": 63972,
+   "name": "Novice Druid",
+   "category": 15577,
+   "order": 2,
+   "icon": "classicon_druid",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 11,
+   "level": 25
+  },
+  {
+   "id": 63973,
+   "name": "Experienced Druid",
+   "category": 15577,
+   "order": 3,
+   "icon": "classicon_druid",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 11,
+   "level": 45
+  },
+  {
+   "id": 61503,
+   "name": "Experienced Druid",
+   "category": 15577,
+   "order": 4,
+   "icon": "classicon_druid",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 11,
+   "level": 45
+  },
+  {
+   "id": 63974,
+   "name": "Master Druid",
+   "category": 15577,
+   "order": 5,
+   "icon": "classicon_druid",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 11,
+   "level": 60
+  },
+  {
+   "id": 61504,
+   "name": "Master Druid",
+   "category": 15577,
+   "order": 6,
+   "icon": "classicon_druid",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 11,
+   "level": 60
+  },
+  {
+   "id": 61989,
+   "name": "Novice Hunter",
+   "category": 15578,
+   "order": 1,
+   "icon": "classicon_hunter",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 3,
+   "level": 25
+  },
+  {
+   "id": 63975,
+   "name": "Novice Hunter",
+   "category": 15578,
+   "order": 2,
+   "icon": "classicon_hunter",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 3,
+   "level": 25
+  },
+  {
+   "id": 63976,
+   "name": "Experienced Hunter",
+   "category": 15578,
+   "order": 3,
+   "icon": "classicon_hunter",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 3,
+   "level": 45
+  },
+  {
+   "id": 61992,
+   "name": "Experienced Hunter",
+   "category": 15578,
+   "order": 4,
+   "icon": "classicon_hunter",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 3,
+   "level": 45
+  },
+  {
+   "id": 63977,
+   "name": "Master Hunter",
+   "category": 15578,
+   "order": 5,
+   "icon": "classicon_hunter",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 3,
+   "level": 60
+  },
+  {
+   "id": 61993,
+   "name": "Master Hunter",
+   "category": 15578,
+   "order": 6,
+   "icon": "classicon_hunter",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 3,
+   "level": 60
+  },
+  {
+   "id": 61994,
+   "name": "Novice Mage",
+   "category": 15579,
+   "order": 1,
+   "icon": "classicon_mage",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 8,
+   "level": 25
+  },
+  {
+   "id": 63978,
+   "name": "Novice Mage",
+   "category": 15579,
+   "order": 2,
+   "icon": "classicon_mage",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 8,
+   "level": 25
+  },
+  {
+   "id": 63979,
+   "name": "Experienced Mage",
+   "category": 15579,
+   "order": 3,
+   "icon": "classicon_mage",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 8,
+   "level": 45
+  },
+  {
+   "id": 61995,
+   "name": "Experienced Mage",
+   "category": 15579,
+   "order": 4,
+   "icon": "classicon_mage",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 8,
+   "level": 45
+  },
+  {
+   "id": 63980,
+   "name": "Master Mage",
+   "category": 15579,
+   "order": 5,
+   "icon": "classicon_mage",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 8,
+   "level": 60
+  },
+  {
+   "id": 61996,
+   "name": "Master Mage",
+   "category": 15579,
+   "order": 6,
+   "icon": "classicon_mage",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 8,
+   "level": 60
+  },
+  {
+   "id": 61997,
+   "name": "Novice Paladin",
+   "category": 15580,
+   "order": 1,
+   "icon": "classicon_paladin",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 2,
+   "level": 25
+  },
+  {
+   "id": 63981,
+   "name": "Novice Paladin",
+   "category": 15580,
+   "order": 2,
+   "icon": "classicon_paladin",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 2,
+   "level": 25
+  },
+  {
+   "id": 63982,
+   "name": "Experienced Paladin",
+   "category": 15580,
+   "order": 3,
+   "icon": "classicon_paladin",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 2,
+   "level": 45
+  },
+  {
+   "id": 61998,
+   "name": "Experienced Paladin",
+   "category": 15580,
+   "order": 4,
+   "icon": "classicon_paladin",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 2,
+   "level": 45
+  },
+  {
+   "id": 63983,
+   "name": "Master Paladin",
+   "category": 15580,
+   "order": 5,
+   "icon": "classicon_paladin",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 2,
+   "level": 60
+  },
+  {
+   "id": 61999,
+   "name": "Master Paladin",
+   "category": 15580,
+   "order": 6,
+   "icon": "classicon_paladin",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 2,
+   "level": 60
+  },
+  {
+   "id": 62000,
+   "name": "Novice Priest",
+   "category": 15581,
+   "order": 1,
+   "icon": "classicon_priest",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 5,
+   "level": 25
+  },
+  {
+   "id": 63984,
+   "name": "Novice Priest",
+   "category": 15581,
+   "order": 2,
+   "icon": "classicon_priest",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 5,
+   "level": 25
+  },
+  {
+   "id": 63985,
+   "name": "Experienced Priest",
+   "category": 15581,
+   "order": 3,
+   "icon": "classicon_priest",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 5,
+   "level": 45
+  },
+  {
+   "id": 62001,
+   "name": "Experienced Priest",
+   "category": 15581,
+   "order": 4,
+   "icon": "classicon_priest",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 5,
+   "level": 45
+  },
+  {
+   "id": 63986,
+   "name": "Master Priest",
+   "category": 15581,
+   "order": 5,
+   "icon": "classicon_priest",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 5,
+   "level": 60
+  },
+  {
+   "id": 62002,
+   "name": "Master Priest",
+   "category": 15581,
+   "order": 6,
+   "icon": "classicon_priest",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 5,
+   "level": 60
+  },
+  {
+   "id": 63987,
+   "name": "Novice Rogue",
+   "category": 15582,
+   "order": 1,
+   "icon": "classicon_rogue",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 4,
+   "level": 25
+  },
+  {
+   "id": 62003,
+   "name": "Novice Rogue",
+   "category": 15582,
+   "order": 2,
+   "icon": "classicon_rogue",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 4,
+   "level": 25
+  },
+  {
+   "id": 62004,
+   "name": "Experienced Rogue",
+   "category": 15582,
+   "order": 3,
+   "icon": "classicon_rogue",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 4,
+   "level": 45
+  },
+  {
+   "id": 63988,
+   "name": "Experienced Rogue",
+   "category": 15582,
+   "order": 4,
+   "icon": "classicon_rogue",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 4,
+   "level": 45
+  },
+  {
+   "id": 63989,
+   "name": "Master Rogue",
+   "category": 15582,
+   "order": 5,
+   "icon": "classicon_rogue",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 4,
+   "level": 60
+  },
+  {
+   "id": 62005,
+   "name": "Master Rogue",
+   "category": 15582,
+   "order": 6,
+   "icon": "classicon_rogue",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 4,
+   "level": 60
+  },
+  {
+   "id": 62006,
+   "name": "Novice Shaman",
+   "category": 15583,
+   "order": 1,
+   "icon": "classicon_shaman",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 7,
+   "level": 25
+  },
+  {
+   "id": 63990,
+   "name": "Novice Shaman",
+   "category": 15583,
+   "order": 2,
+   "icon": "classicon_shaman",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 7,
+   "level": 25
+  },
+  {
+   "id": 63991,
+   "name": "Experienced Shaman",
+   "category": 15583,
+   "order": 3,
+   "icon": "classicon_shaman",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 7,
+   "level": 45
+  },
+  {
+   "id": 62007,
+   "name": "Experienced Shaman",
+   "category": 15583,
+   "order": 4,
+   "icon": "classicon_shaman",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 7,
+   "level": 45
+  },
+  {
+   "id": 63992,
+   "name": "Master Shaman",
+   "category": 15583,
+   "order": 5,
+   "icon": "classicon_shaman",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 7,
+   "level": 60
+  },
+  {
+   "id": 62008,
+   "name": "Master Shaman",
+   "category": 15583,
+   "order": 6,
+   "icon": "classicon_shaman",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 7,
+   "level": 60
+  },
+  {
+   "id": 62009,
+   "name": "Novice Warlock",
+   "category": 15584,
+   "order": 1,
+   "icon": "classicon_warlock",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 9,
+   "level": 25
+  },
+  {
+   "id": 63993,
+   "name": "Novice Warlock",
+   "category": 15584,
+   "order": 2,
+   "icon": "classicon_warlock",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 9,
+   "level": 25
+  },
+  {
+   "id": 63994,
+   "name": "Experienced Warlock",
+   "category": 15584,
+   "order": 3,
+   "icon": "classicon_warlock",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 9,
+   "level": 45
+  },
+  {
+   "id": 62010,
+   "name": "Experienced Warlock",
+   "category": 15584,
+   "order": 4,
+   "icon": "classicon_warlock",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 9,
+   "level": 45
+  },
+  {
+   "id": 63995,
+   "name": "Master Warlock",
+   "category": 15584,
+   "order": 5,
+   "icon": "classicon_warlock",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 9,
+   "level": 60
+  },
+  {
+   "id": 62011,
+   "name": "Master Warlock",
+   "category": 15584,
+   "order": 6,
+   "icon": "classicon_warlock",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 9,
+   "level": 60
+  },
+  {
+   "id": 61499,
+   "name": "Novice Warrior",
+   "category": 15585,
+   "order": 1,
+   "icon": "classicon_warrior",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 1,
+   "level": 25
+  },
+  {
+   "id": 63969,
+   "name": "Novice Warrior",
+   "category": 15585,
+   "order": 2,
+   "icon": "classicon_warrior",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 1,
+   "level": 25
+  },
+  {
+   "id": 63970,
+   "name": "Experienced Warrior",
+   "category": 15585,
+   "order": 3,
+   "icon": "classicon_warrior",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 1,
+   "level": 45
+  },
+  {
+   "id": 61500,
+   "name": "Experienced Warrior",
+   "category": 15585,
+   "order": 4,
+   "icon": "classicon_warrior",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 1,
+   "level": 45
+  },
+  {
+   "id": 63971,
+   "name": "Master Warrior",
+   "category": 15585,
+   "order": 5,
+   "icon": "classicon_warrior",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 1,
+   "level": 60
+  },
+  {
+   "id": 61501,
+   "name": "Master Warrior",
+   "category": 15585,
+   "order": 6,
+   "icon": "classicon_warrior",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "class_level",
+   "cls": 1,
+   "level": 60
+  },
+  {
+   "id": 62012,
+   "name": "Journeyman Alchemist",
+   "category": 15587,
+   "order": 1,
+   "icon": "trade_alchemy",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 171,
+   "value": 150
+  },
+  {
+   "id": 63996,
+   "name": "Journeyman Alchemist",
+   "category": 15587,
+   "order": 2,
+   "icon": "trade_alchemy",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 171,
+   "value": 150
+  },
+  {
+   "id": 63997,
+   "name": "Expert Alchemist",
+   "category": 15587,
+   "order": 3,
+   "icon": "trade_alchemy",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 171,
+   "value": 225
+  },
+  {
+   "id": 62013,
+   "name": "Expert Alchemist",
+   "category": 15587,
+   "order": 4,
+   "icon": "trade_alchemy",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 171,
+   "value": 225
+  },
+  {
+   "id": 63998,
+   "name": "Artisan Alchemist",
+   "category": 15587,
+   "order": 5,
+   "icon": "trade_alchemy",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 171,
+   "value": 300
+  },
+  {
+   "id": 62014,
+   "name": "Artisan Alchemist",
+   "category": 15587,
+   "order": 6,
+   "icon": "trade_alchemy",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 171,
+   "value": 300
+  },
+  {
+   "id": 63999,
+   "name": "Journeyman Blacksmith",
+   "category": 15588,
+   "order": 1,
+   "icon": "trade_blacksmithing",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 164,
+   "value": 150
+  },
+  {
+   "id": 62015,
+   "name": "Journeyman Blacksmith",
+   "category": 15588,
+   "order": 2,
+   "icon": "trade_blacksmithing",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 164,
+   "value": 150
+  },
+  {
+   "id": 62016,
+   "name": "Expert Blacksmith",
+   "category": 15588,
+   "order": 3,
+   "icon": "trade_blacksmithing",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 164,
+   "value": 225
+  },
+  {
+   "id": 64000,
+   "name": "Expert Blacksmith",
+   "category": 15588,
+   "order": 4,
+   "icon": "trade_blacksmithing",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 164,
+   "value": 225
+  },
+  {
+   "id": 64001,
+   "name": "Artisan Blacksmith",
+   "category": 15588,
+   "order": 5,
+   "icon": "trade_blacksmithing",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 164,
+   "value": 300
+  },
+  {
+   "id": 62017,
+   "name": "Artisan Blacksmith",
+   "category": 15588,
+   "order": 6,
+   "icon": "trade_blacksmithing",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 164,
+   "value": 300
+  },
+  {
+   "id": 62018,
+   "name": "Journeyman Enchanter",
+   "category": 15589,
+   "order": 1,
+   "icon": "trade_engraving",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 333,
+   "value": 150
+  },
+  {
+   "id": 64002,
+   "name": "Journeyman Enchanter",
+   "category": 15589,
+   "order": 2,
+   "icon": "trade_engraving",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 333,
+   "value": 150
+  },
+  {
+   "id": 64003,
+   "name": "Expert Enchanter",
+   "category": 15589,
+   "order": 3,
+   "icon": "trade_engraving",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 333,
+   "value": 225
+  },
+  {
+   "id": 62019,
+   "name": "Expert Enchanter",
+   "category": 15589,
+   "order": 4,
+   "icon": "trade_engraving",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 333,
+   "value": 225
+  },
+  {
+   "id": 64004,
+   "name": "Artisan Enchanter",
+   "category": 15589,
+   "order": 5,
+   "icon": "trade_engraving",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 333,
+   "value": 300
+  },
+  {
+   "id": 62020,
+   "name": "Artisan Enchanter",
+   "category": 15589,
+   "order": 6,
+   "icon": "trade_engraving",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 333,
+   "value": 300
+  },
+  {
+   "id": 64005,
+   "name": "Journeyman Engineer",
+   "category": 15590,
+   "order": 1,
+   "icon": "trade_engineering",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 202,
+   "value": 150
+  },
+  {
+   "id": 62021,
+   "name": "Journeyman Engineer",
+   "category": 15590,
+   "order": 2,
+   "icon": "trade_engineering",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 202,
+   "value": 150
+  },
+  {
+   "id": 62022,
+   "name": "Expert Engineer",
+   "category": 15590,
+   "order": 3,
+   "icon": "trade_engineering",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 202,
+   "value": 225
+  },
+  {
+   "id": 64006,
+   "name": "Expert Engineer",
+   "category": 15590,
+   "order": 4,
+   "icon": "trade_engineering",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 202,
+   "value": 225
+  },
+  {
+   "id": 64007,
+   "name": "Artisan Engineer",
+   "category": 15590,
+   "order": 5,
+   "icon": "trade_engineering",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 202,
+   "value": 300
+  },
+  {
+   "id": 62023,
+   "name": "Artisan Engineer",
+   "category": 15590,
+   "order": 6,
+   "icon": "trade_engineering",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 202,
+   "value": 300
+  },
+  {
+   "id": 62024,
+   "name": "Journeyman Leatherworker",
+   "category": 15591,
+   "order": 1,
+   "icon": "trade_leatherworking",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 165,
+   "value": 150
+  },
+  {
+   "id": 64008,
+   "name": "Journeyman Leatherworker",
+   "category": 15591,
+   "order": 2,
+   "icon": "trade_leatherworking",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 165,
+   "value": 150
+  },
+  {
+   "id": 64009,
+   "name": "Expert Leatherworker",
+   "category": 15591,
+   "order": 3,
+   "icon": "trade_leatherworking",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 165,
+   "value": 225
+  },
+  {
+   "id": 62025,
+   "name": "Expert Leatherworker",
+   "category": 15591,
+   "order": 4,
+   "icon": "trade_leatherworking",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 165,
+   "value": 225
+  },
+  {
+   "id": 64010,
+   "name": "Artisan Leatherworker",
+   "category": 15591,
+   "order": 5,
+   "icon": "trade_leatherworking",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 165,
+   "value": 300
+  },
+  {
+   "id": 62026,
+   "name": "Artisan Leatherworker",
+   "category": 15591,
+   "order": 6,
+   "icon": "trade_leatherworking",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 165,
+   "value": 300
+  },
+  {
+   "id": 62028,
+   "name": "Journeyman Tailor",
+   "category": 15592,
+   "order": 1,
+   "icon": "trade_tailoring",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 197,
+   "value": 150
+  },
+  {
+   "id": 64011,
+   "name": "Journeyman Tailor",
+   "category": 15592,
+   "order": 2,
+   "icon": "trade_tailoring",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 197,
+   "value": 150
+  },
+  {
+   "id": 64012,
+   "name": "Expert Tailor",
+   "category": 15592,
+   "order": 3,
+   "icon": "trade_tailoring",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 197,
+   "value": 225
+  },
+  {
+   "id": 62029,
+   "name": "Expert Tailor",
+   "category": 15592,
+   "order": 4,
+   "icon": "trade_tailoring",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 197,
+   "value": 225
+  },
+  {
+   "id": 64013,
+   "name": "Artisan Tailor",
+   "category": 15592,
+   "order": 5,
+   "icon": "trade_tailoring",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "skill",
+   "skill": 197,
+   "value": 300
+  },
+  {
+   "id": 62030,
+   "name": "Artisan Tailor",
+   "category": 15592,
+   "order": 6,
+   "icon": "trade_tailoring",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "skill",
+   "skill": 197,
+   "value": 300
+  },
+  {
+   "id": 62031,
+   "name": "Novice Spelunker",
+   "category": 15593,
+   "order": 1,
+   "icon": "inv_shield_1h_lordaeron_d_01",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    0,
+    78
+   ]
+  },
+  {
+   "id": 64016,
+   "name": "Novice Spelunker",
+   "category": 15593,
+   "order": 2,
+   "icon": "inv_shield_1h_lordaeron_d_01",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    0,
+    78
+   ]
+  },
+  {
+   "id": 64017,
+   "name": "Experienced Spelunker",
+   "category": 15593,
+   "order": 3,
+   "icon": "achievement_reputation_ogre",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    0
+   ]
+  },
+  {
+   "id": 62032,
+   "name": "Experienced Spelunker",
+   "category": 15593,
+   "order": 4,
+   "icon": "achievement_reputation_ogre",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    0
+   ]
+  },
+  {
+   "id": 64018,
+   "name": "Master Spelunker",
+   "category": 15593,
+   "order": 5,
+   "icon": "achievement_reputation_timbermaw",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    0
+   ]
+  },
+  {
+   "id": 62033,
+   "name": "Master Spelunker",
+   "category": 15593,
+   "order": 6,
+   "icon": "achievement_reputation_timbermaw",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    0,
+    165
+   ]
+  },
+  {
+   "id": 62034,
+   "name": "Conqueror of the Wilds",
+   "category": 15594,
+   "order": 1,
+   "icon": "achievement_zone_mount hyjal",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    0,
+    165
+   ]
+  },
+  {
+   "id": 64019,
+   "name": "Conqueror of the Wilds",
+   "category": 15594,
+   "order": 2,
+   "icon": "achievement_zone_mount hyjal",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    0,
+    165
+   ]
+  },
+  {
+   "id": 64020,
+   "name": "Conqueror of the Deeps",
+   "category": 15594,
+   "order": 3,
+   "icon": "achievement_dungeon_vaultofthewardens",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    165
+   ]
+  },
+  {
+   "id": 62035,
+   "name": "Conqueror of the Deeps",
+   "category": 15594,
+   "order": 4,
+   "icon": "achievement_dungeon_vaultofthewardens",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    0,
+    165
+   ]
+  },
+  {
+   "id": 64030,
+   "name": "Conqueror of the Lair",
+   "category": 15594,
+   "order": 5,
+   "icon": "achievement_boss_onyxia",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    0
+   ]
+  },
+  {
+   "id": 684,
+   "name": "Conqueror of the Lair",
+   "category": 15594,
+   "order": 6,
+   "icon": "achievement_boss_onyxia",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    0
+   ]
+  },
+  {
+   "id": 64014,
+   "name": "Lord Valthalak Laid to Rest",
+   "category": 15596,
+   "order": 1,
+   "icon": "achievement_dungeon_upperblackrockspire",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    27
+   ]
+  },
+  {
+   "id": 62054,
+   "name": "Lord Valthalak Laid to Rest",
+   "category": 15596,
+   "order": 3,
+   "icon": "achievement_dungeon_upperblackrockspire",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    27
+   ]
+  },
+  {
+   "id": 64015,
+   "name": "Explorer",
+   "category": 15596,
+   "order": 4,
+   "icon": "inv_misc_map08",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    8
+   ]
+  },
+  {
+   "id": 62382,
+   "name": "Explorer",
+   "category": 15596,
+   "order": 5,
+   "icon": "inv_misc_map08",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    8
+   ]
+  },
+  {
+   "id": 62041,
+   "name": "Rank 3",
+   "category": 15597,
+   "order": 1,
+   "icon": "achievement_pvp_g_03",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    261
+   ]
+  },
+  {
+   "id": 64021,
+   "name": "Rank 3",
+   "category": 15597,
+   "order": 2,
+   "icon": "achievement_pvp_g_03",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    261
+   ]
+  },
+  {
+   "id": 62042,
+   "name": "Rank 7",
+   "category": 15597,
+   "order": 3,
+   "icon": "achievement_pvp_g_07",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    261
+   ]
+  },
+  {
+   "id": 64022,
+   "name": "Rank 7",
+   "category": 15597,
+   "order": 4,
+   "icon": "achievement_pvp_g_07",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    261
+   ]
+  },
+  {
+   "id": 62043,
+   "name": "Rank 10",
+   "category": 15597,
+   "order": 5,
+   "icon": "achievement_pvp_g_10",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    261
+   ]
+  },
+  {
+   "id": 64023,
+   "name": "Rank 10",
+   "category": 15597,
+   "order": 6,
+   "icon": "achievement_pvp_g_10",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    261
+   ]
+  },
+  {
+   "id": 64024,
+   "name": "Rank 13",
+   "category": 15597,
+   "order": 7,
+   "icon": "achievement_pvp_g_13",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    261
+   ]
+  },
+  {
+   "id": 62044,
+   "name": "Rank 13",
+   "category": 15597,
+   "order": 8,
+   "icon": "achievement_pvp_g_13",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    261
+   ]
+  },
+  {
+   "id": 64025,
+   "name": "Rank 14",
+   "category": 15597,
+   "order": 9,
+   "icon": "achievement_pvp_g_14",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    261
+   ]
+  },
+  {
+   "id": 62045,
+   "name": "Rank 14",
+   "category": 15597,
+   "order": 10,
+   "icon": "achievement_pvp_g_14",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    261
+   ]
+  },
+  {
+   "id": 62046,
+   "name": "Master of Alterac Valley",
+   "category": 15598,
+   "order": 1,
+   "icon": "achievement_zone_alteracmountains_01",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "reputation",
+   "factions": [
+    729,
+    730
+   ],
+   "standing": 42000
+  },
+  {
+   "id": 64026,
+   "name": "Master of Alterac Valley",
+   "category": 15598,
+   "order": 2,
+   "icon": "achievement_zone_alteracmountains_01",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "reputation",
+   "factions": [
+    729,
+    730
+   ],
+   "standing": 42000
+  },
+  {
+   "id": 62047,
+   "name": "Master of Arathi Basin",
+   "category": 15598,
+   "order": 3,
+   "icon": "achievement_zone_arathihighlands_01",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "reputation",
+   "factions": [
+    510,
+    509
+   ],
+   "standing": 42000
+  },
+  {
+   "id": 64027,
+   "name": "Master of Arathi Basin",
+   "category": 15598,
+   "order": 4,
+   "icon": "achievement_zone_arathihighlands_01",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "reputation",
+   "factions": [
+    510,
+    509
+   ],
+   "standing": 42000
+  },
+  {
+   "id": 64028,
+   "name": "Master of Warsong Gulch",
+   "category": 15598,
+   "order": 5,
+   "icon": "achievement_bg_winwsg",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "reputation",
+   "factions": [
+    889,
+    890
+   ],
+   "standing": 42000
+  },
+  {
+   "id": 62048,
+   "name": "Master of Warsong Gulch",
+   "category": 15598,
+   "order": 6,
+   "icon": "achievement_bg_winwsg",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "reputation",
+   "factions": [
+    889,
+    890
+   ],
+   "standing": 42000
+  },
+  {
+   "id": 64029,
+   "name": "Master of Darkspear Islands",
+   "category": 15598,
+   "order": 7,
+   "icon": "trade_archaeology_troll_tablet",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "reputation",
+   "factions": [
+    2798,
+    2799
+   ],
+   "standing": 42000
+  },
+  {
+   "id": 62049,
+   "name": "Master of Darkspear Islands",
+   "category": 15598,
+   "order": 8,
+   "icon": "trade_archaeology_troll_tablet",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "reputation",
+   "factions": [
+    2798,
+    2799
+   ],
+   "standing": 42000
+  },
+  {
+   "id": 63340,
+   "name": "Field of Honor: Week 4",
+   "category": 15620,
+   "order": 1,
+   "icon": "achievement_rankedpvp_01",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    27
+   ]
+  },
+  {
+   "id": 64031,
+   "name": "Field of Honor: Week 4",
+   "category": 15620,
+   "order": 2,
+   "icon": "achievement_rankedpvp_01",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    27
+   ]
+  },
+  {
+   "id": 64032,
+   "name": "Field of Honor: Week 7",
+   "category": 15620,
+   "order": 3,
+   "icon": "achievement_rankedpvp_01",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    27
+   ]
+  },
+  {
+   "id": 63341,
+   "name": "Field of Honor: Week 7",
+   "category": 15620,
+   "order": 4,
+   "icon": "achievement_rankedpvp_01",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    27
+   ]
+  },
+  {
+   "id": 64033,
+   "name": "Field of Honor: Week 10",
+   "category": 15620,
+   "order": 5,
+   "icon": "achievement_rankedpvp_01",
+   "ruleset": 1,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    27
+   ]
+  },
+  {
+   "id": 63342,
+   "name": "Field of Honor: Week 10",
+   "category": 15620,
+   "order": 6,
+   "icon": "achievement_rankedpvp_01",
+   "ruleset": 0,
+   "points": 1,
+   "kind": "forever_only",
+   "criteria_types": [
+    27
+   ]
+  }
+ ],
+ "trees": [
+  {
+   "id": 1187,
+   "nodes": [
+    {
+     "id": 110290,
+     "x": 2400,
+     "y": 1750,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136841,
+       "definition": 141604,
+       "maxRanks": 5,
+       "foreverSpell": 1225451,
+       "name": "Working Overtime",
+       "icon": "inv_misc_pocketwatch_03"
+      }
+     ]
+    },
+    {
+     "id": 110291,
+     "x": 2400,
+     "y": 2650,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136848,
+       "definition": 141611,
+       "maxRanks": 5,
+       "foreverSpell": 1225435,
+       "name": "Bountiful Harvest",
+       "icon": "inv_misc_bag_18"
+      }
+     ]
+    },
+    {
+     "id": 110289,
+     "x": 3300,
+     "y": 850,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136850,
+       "definition": 141613,
+       "maxRanks": 5,
+       "foreverSpell": 1225457,
+       "name": "Master Chef",
+       "icon": "achievement_profession_chefhat"
+      }
+     ]
+    },
+    {
+     "id": 110286,
+     "x": 3300,
+     "y": 1750,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136843,
+       "definition": 141606,
+       "maxRanks": 2,
+       "foreverSpell": 1225459,
+       "name": "Bartering",
+       "icon": "inv_misc_coin_06"
+      }
+     ]
+    },
+    {
+     "id": 110292,
+     "x": 3300,
+     "y": 2650,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136842,
+       "definition": 141605,
+       "maxRanks": 3,
+       "foreverSpell": 1225456,
+       "name": "Performance Bonus",
+       "icon": "racial_dwarf_findtreasure"
+      }
+     ]
+    },
+    {
+     "id": 110293,
+     "x": 3300,
+     "y": 3550,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136849,
+       "definition": 141612,
+       "maxRanks": 2,
+       "foreverSpell": 1225455,
+       "name": "Luremaster",
+       "icon": "inv_misc_basket_04"
+      }
+     ]
+    },
+    {
+     "id": 110284,
+     "x": 4200,
+     "y": 1750,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136844,
+       "definition": 141607,
+       "maxRanks": 1,
+       "foreverSpell": 1225469,
+       "name": "Dedicated Study",
+       "icon": "inv_misc_book_08"
+      }
+     ]
+    },
+    {
+     "id": 113508,
+     "x": 4200,
+     "y": 2650,
+     "type": 0,
+     "flags": 10,
+     "entries": [
+      {
+       "id": 140814,
+       "definition": 145487,
+       "maxRanks": 1,
+       "foreverSpell": 1317256,
+       "name": "Unknown",
+       "icon": "inv_misc_questionmark"
+      }
+     ]
+    },
+    {
+     "id": 113506,
+     "x": 5100,
+     "y": 2650,
+     "type": 0,
+     "flags": 10,
+     "entries": [
+      {
+       "id": 140812,
+       "definition": 145485,
+       "maxRanks": 1,
+       "foreverSpell": 1317256,
+       "name": "Unknown",
+       "icon": "inv_misc_questionmark"
+      }
+     ]
+    }
+   ],
+   "edges": [
+    [
+     110291,
+     110292,
+     2,
+     1
+    ],
+    [
+     110286,
+     110284,
+     2,
+     1
+    ],
+    [
+     113508,
+     113506,
+     2,
+     1
+    ]
+   ]
+  },
+  {
+   "id": 1188,
+   "nodes": [
+    {
+     "id": 110301,
+     "x": 2400,
+     "y": 1750,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136855,
+       "definition": 141618,
+       "maxRanks": 5,
+       "foreverSpell": 1225478,
+       "name": "Well Rested",
+       "icon": "spell_nature_sleep"
+      }
+     ]
+    },
+    {
+     "id": 110296,
+     "x": 2400,
+     "y": 2650,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136864,
+       "definition": 141627,
+       "maxRanks": 5,
+       "foreverSpell": 1225472,
+       "name": "Thrill of Adventure",
+       "icon": "ability_hunter_huntervswild"
+      }
+     ]
+    },
+    {
+     "id": 110305,
+     "x": 3300,
+     "y": 850,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136861,
+       "definition": 141624,
+       "maxRanks": 2,
+       "foreverSpell": 1225477,
+       "name": "High Alert",
+       "icon": "spell_shadow_detectlesserinvisibility"
+      }
+     ]
+    },
+    {
+     "id": 110298,
+     "x": 3300,
+     "y": 1750,
+     "type": 1,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136852,
+       "definition": 141615,
+       "maxRanks": 1,
+       "foreverSpell": 1225474,
+       "name": "Talented",
+       "icon": "ability_marksmanship"
+      },
+      {
+       "id": 137374,
+       "definition": 142134,
+       "maxRanks": 1,
+       "foreverSpell": 1225474,
+       "name": "Talented",
+       "icon": "ability_marksmanship"
+      },
+      {
+       "id": 137373,
+       "definition": 142133,
+       "maxRanks": 1,
+       "foreverSpell": 1225474,
+       "name": "Talented",
+       "icon": "ability_marksmanship"
+      },
+      {
+       "id": 137372,
+       "definition": 142132,
+       "maxRanks": 1,
+       "foreverSpell": 1225474,
+       "name": "Talented",
+       "icon": "ability_marksmanship"
+      },
+      {
+       "id": 137371,
+       "definition": 142131,
+       "maxRanks": 1,
+       "foreverSpell": 1225474,
+       "name": "Talented",
+       "icon": "ability_marksmanship"
+      }
+     ]
+    },
+    {
+     "id": 110304,
+     "x": 3300,
+     "y": 2650,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136856,
+       "definition": 141619,
+       "maxRanks": 3,
+       "foreverSpell": 1225479,
+       "name": "Field Guide",
+       "icon": "inv_fishingchair"
+      }
+     ]
+    },
+    {
+     "id": 110303,
+     "x": 3300,
+     "y": 3550,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136858,
+       "definition": 141621,
+       "maxRanks": 2,
+       "foreverSpell": 1225475,
+       "name": "Field Medicine",
+       "icon": "inv_misc_bandage_05"
+      }
+     ]
+    },
+    {
+     "id": 113511,
+     "x": 4200,
+     "y": 1750,
+     "type": 0,
+     "flags": 10,
+     "entries": [
+      {
+       "id": 140817,
+       "definition": 145490,
+       "maxRanks": 1,
+       "foreverSpell": 1317256,
+       "name": "Unknown",
+       "icon": "inv_misc_questionmark"
+      }
+     ]
+    },
+    {
+     "id": 110300,
+     "x": 4200,
+     "y": 2650,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136853,
+       "definition": 141616,
+       "maxRanks": 1,
+       "foreverSpell": 1225490,
+       "name": "Frequent Flier",
+       "icon": "achievement_guild_ridelikethewind"
+      }
+     ]
+    },
+    {
+     "id": 113510,
+     "x": 5100,
+     "y": 1750,
+     "type": 0,
+     "flags": 10,
+     "entries": [
+      {
+       "id": 140816,
+       "definition": 145489,
+       "maxRanks": 1,
+       "foreverSpell": 1317256,
+       "name": "Unknown",
+       "icon": "inv_misc_questionmark"
+      }
+     ]
+    }
+   ],
+   "edges": [
+    [
+     110304,
+     110300,
+     2,
+     1
+    ],
+    [
+     110301,
+     110298,
+     2,
+     1
+    ],
+    [
+     113511,
+     113510,
+     2,
+     1
+    ]
+   ]
+  },
+  {
+   "id": 1189,
+   "nodes": [
+    {
+     "id": 110313,
+     "x": 2400,
+     "y": 1750,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136867,
+       "definition": 141630,
+       "maxRanks": 3,
+       "foreverSpell": 1225499,
+       "name": "Gourmand",
+       "icon": "inv_misc_food_64"
+      }
+     ]
+    },
+    {
+     "id": 110315,
+     "x": 2400,
+     "y": 2650,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136866,
+       "definition": 141629,
+       "maxRanks": 2,
+       "foreverSpell": 1225500,
+       "name": "The Quick and the Dead",
+       "icon": "spell_shadow_deadofnight"
+      }
+     ]
+    },
+    {
+     "id": 110318,
+     "x": 2400,
+     "y": 3550,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136865,
+       "definition": 141628,
+       "maxRanks": 5,
+       "foreverSpell": 1225497,
+       "name": "Reinforce",
+       "icon": "inv_misc_armorkit_17"
+      }
+     ]
+    },
+    {
+     "id": 110319,
+     "x": 3300,
+     "y": 850,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136869,
+       "definition": 141632,
+       "maxRanks": 5,
+       "foreverSpell": 1225501,
+       "name": "For Great Honor",
+       "icon": "achievement_bg_winwsg"
+      }
+     ]
+    },
+    {
+     "id": 110316,
+     "x": 3300,
+     "y": 1750,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136870,
+       "definition": 141633,
+       "maxRanks": 2,
+       "foreverSpell": 1225502,
+       "name": "Permanence",
+       "icon": "spell_misc_emotionhappy"
+      }
+     ]
+    },
+    {
+     "id": 110314,
+     "x": 3300,
+     "y": 3550,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136868,
+       "definition": 141631,
+       "maxRanks": 5,
+       "foreverSpell": 1225485,
+       "name": "Diplomat",
+       "icon": "inv_scroll_03"
+      }
+     ]
+    },
+    {
+     "id": 113513,
+     "x": 4200,
+     "y": 1750,
+     "type": 0,
+     "flags": 10,
+     "entries": [
+      {
+       "id": 140819,
+       "definition": 145492,
+       "maxRanks": 1,
+       "foreverSpell": 1317256,
+       "name": "Unknown",
+       "icon": "inv_misc_questionmark"
+      }
+     ]
+    },
+    {
+     "id": 110309,
+     "x": 4200,
+     "y": 2650,
+     "type": 0,
+     "flags": 8,
+     "entries": [
+      {
+       "id": 136871,
+       "definition": 141634,
+       "maxRanks": 1,
+       "foreverSpell": 1225503,
+       "name": "Reagent Economy",
+       "icon": "inv_misc_candle_02"
+      }
+     ]
+    },
+    {
+     "id": 113512,
+     "x": 5100,
+     "y": 1750,
+     "type": 0,
+     "flags": 10,
+     "entries": [
+      {
+       "id": 140818,
+       "definition": 145491,
+       "maxRanks": 1,
+       "foreverSpell": 1317256,
+       "name": "Unknown",
+       "icon": "inv_misc_questionmark"
+      }
+     ]
+    }
+   ],
+   "edges": [
+    [
+     110313,
+     110316,
+     2,
+     1
+    ],
+    [
+     110315,
+     110309,
+     2,
+     1
+    ],
+    [
+     113513,
+     113512,
+     2,
+     1
+    ]
+   ]
+  }
+ ]
+}

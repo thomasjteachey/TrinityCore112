@@ -1686,6 +1686,7 @@ class spell_warl_demon_conceal : public SpellScript
         if (pet)
         {
             pet->GetCharmInfo()->SetCommandState(COMMAND_STAY);
+            pet->GetCharmInfo()->SetStayPosition(pet->GetPositionX(), pet->GetPositionY(), pet->GetPositionZ());
             pet->GetCharmInfo()->SetIsAtStay(true);
             pet->GetCharmInfo()->SetIsCommandAttack(false);
             pet->GetCharmInfo()->SetIsCommandFollow(false);
@@ -1704,7 +1705,7 @@ class spell_pet_firebolt : public SpellScript
 {
     PrepareSpellScript(spell_pet_firebolt);
 
-    void HandleAfterHit()
+    void HandleHit(SpellEffIndex /*effIndex*/)
     {
         if (GetCaster()->IsPet())
         {
@@ -1723,7 +1724,7 @@ class spell_pet_firebolt : public SpellScript
 
     void Register() override
     {
-        AfterHit += SpellHitFn(spell_pet_firebolt::HandleAfterHit);
+        OnEffectHitTarget += SpellEffectFn(spell_pet_firebolt::HandleHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
     }
 };
 
@@ -1732,7 +1733,7 @@ class spell_warl_pyroclasm : public SpellScript
 {
     PrepareSpellScript(spell_warl_pyroclasm);
 
-    void HandleAfterHit()
+    void HandleHit(SpellEffIndex /*effIndex*/)
     {
         const SpellInfo* originalSpell = GetSpellInfo();
         AuraApplication* pyroclasm = GetCaster()->GetAuraApplicationOfRankedSpell(18096); //pyroclasm talent
@@ -1755,7 +1756,7 @@ class spell_warl_pyroclasm : public SpellScript
 
     void Register() override
     {
-        AfterHit += SpellHitFn(spell_warl_pyroclasm::HandleAfterHit);
+        OnEffectHitTarget += SpellEffectFn(spell_warl_pyroclasm::HandleHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
     }
 };
 

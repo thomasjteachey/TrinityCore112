@@ -24,6 +24,7 @@
 #include <unordered_set>
 #include "AccountMgr.h"
 #include "AccountBankMgr.h"
+#include "AccountCollections.h"
 #include "Miscellaneous/BattlegroundSpoils.h"
 #include "Miscellaneous/CharacterScreen.h"
 #include "Miscellaneous/AllStar.h"
@@ -32,6 +33,7 @@
 #include "Miscellaneous/VioletHoldBars.h"
 #include "Miscellaneous/Surnames.h"
 #include "Miscellaneous/TournamentMode.h"
+#include "Miscellaneous/Legacy.h"
 #include "VanillaRaids/VanillaRaids.h"
 #include "AchievementMgr.h"
 #include "ArenaTeam.h"
@@ -1737,7 +1739,7 @@ void Player::Update(uint32 p_time)
             {
                 _restTime = currTime;
 
-                float bubble = 0.125f * sWorld->getRate(RATE_REST_INGAME);
+                float bubble = 0.125f * sWorld->getRate(RATE_REST_INGAME) * Legacy::RestGainMultiplier(this);
                 float extraPerSec = ((float)GetUInt32Value(PLAYER_NEXT_LEVEL_XP) / 72000.0f) * bubble;
 
                 // speed collect rest bonus (section/in hour)
@@ -3716,7 +3718,8 @@ void Player::InitTalentForLevel()
     // wipe - as would folding the specs together below the dual-spec level.
     bool const riftKeepsTalents = RiftProgression::SuppressTalentReset(this);
     // talents base at level diff (talents = level - 9 but some can be used already)
-    if (level < 10)
+    // (the Legacy perk "Talented" can give points below level 10)
+    if (level < 10 && CalculateTalentsPoints() == 0)
     {
         // Remove all talent points
         if (m_usedTalentCount > 0 && riftKeepsTalents)
@@ -5991,6 +5994,11 @@ void Player::SendDurabilityLoss()
 
 void Player::DurabilityLossAll(double percent, bool inventory)
 {
+    // Legacy perk "Reinforce": less durability lost by dying. Both death paths
+    // (Unit::Kill, a fall) call this with the player already dead and no bags.
+    if (!inventory && !IsAlive())
+        percent = Legacy::ModDeathDurabilityLoss(this, percent);
+
     for (uint8 i = EQUIPMENT_SLOT_START; i < EQUIPMENT_SLOT_END; i++)
         if (Item* pItem = GetItemByPos(INVENTORY_SLOT_BAG_0, i))
             DurabilityLoss(pItem, percent);
@@ -7297,6 +7305,8 @@ bool Player::UpdateSkillPro(uint16 SkillId, int32 Chance, uint32 step)
         GetName(), GetGUID().ToString(), SkillId, Chance / 10.0f);
     if (!SkillId)
         return false;
+
+    Chance = Legacy::ModSkillUpChance(this, Chance);        // Legacy perk: Working Overtime
 
     if (Chance <= 0)                                         // speedup in 0 chance case
     {
@@ -9368,10 +9378,9 @@ void Player::DuelComplete(DuelCompleteType type)
 
         // Honor points after duel (the winner) - ImpConfig
         // transfer honor points
-        if (uint32 amount = sWorld->getIntConfig(CONFIG_HONOR_AFTER_DUEL) &&
-            this->GetHonorPoints() >= amount)
+        if (uint32 amount = sWorld->getIntConfig(CONFIG_HONOR_AFTER_DUEL); amount && GetHonorPoints() >= amount)
         {
-            this->ModifyHonorPoints(-1 * amount);
+            ModifyHonorPoints(-int32(amount));
             opponent->ModifyHonorPoints(amount);
         }
 
@@ -10741,7 +10750,10 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                 if (groupRules)
                     group->UpdateLooterGuid(go, true);
 
-                loot->FillLoot(lootid, LootTemplates_Gameobject, this, !groupRules, false, go->GetLootMode());
+                {
+                    Legacy::ScarceLootScope const scarce(this, Legacy::IsGatheringNode(go));   // Bountiful Harvest
+                    loot->FillLoot(lootid, LootTemplates_Gameobject, this, !groupRules, false, go->GetLootMode());
+                }
                 go->SetLootGenerationTime();
 
                 // get next RR player (for next loot)
@@ -10754,7 +10766,10 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                     loot->generateMoneyLoot(addon->Mingold, addon->Maxgold);
 
             if (loot_type == LOOT_FISHING)
+            {
                 go->getFishLoot(loot, this);
+                Legacy::OnFishLoot(this, loot);             // Legacy perk: Luremaster
+            }
             else if (loot_type == LOOT_FISHING_JUNK)
                 go->getFishLootJunk(loot, this);
 
@@ -10994,7 +11009,10 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
             else if (loot_type == LOOT_SKINNING)
             {
                 loot->clear();
-                loot->FillLoot(creature->GetCreatureTemplate()->SkinLootId, LootTemplates_Skinning, this, true);
+                {
+                    Legacy::ScarceLootScope const scarce(this, true);                           // Bountiful Harvest
+                    loot->FillLoot(creature->GetCreatureTemplate()->SkinLootId, LootTemplates_Skinning, this, true);
+                }
                 permission = OWNER_PERMISSION;
 
                 // Set new loot recipient
@@ -14536,7 +14554,10 @@ Item* Player::_StoreItem(uint16 pos, Item* pItem, uint32 count, bool clone, bool
         if (pItem->GetTemplate()->Bonding == BIND_WHEN_PICKED_UP ||
             pItem->GetTemplate()->Bonding == BIND_QUEST_ITEM ||
             (pItem->GetTemplate()->Bonding == BIND_WHEN_EQUIPED && IsBagPos(pos)))
+        {
             pItem->SetBinding(true);
+            AccountCollections::OnItemBound(this, pItem);
+        }
 
         Bag* pBag = (bag == INVENTORY_SLOT_BAG_0) ? nullptr : GetBagByPos(bag);
         if (!pBag)
@@ -14579,7 +14600,10 @@ Item* Player::_StoreItem(uint16 pos, Item* pItem, uint32 count, bool clone, bool
         if (pItem2->GetTemplate()->Bonding == BIND_WHEN_PICKED_UP ||
             pItem2->GetTemplate()->Bonding == BIND_QUEST_ITEM ||
             (pItem2->GetTemplate()->Bonding == BIND_WHEN_EQUIPED && IsBagPos(pos)))
+        {
             pItem2->SetBinding(true);
+            AccountCollections::OnItemBound(this, pItem2);
+        }
 
         pItem2->SetCount(pItem2->GetCount() + count);
         if (IsInWorld() && update)
@@ -15106,6 +15130,8 @@ void Player::VisualizeItem(uint8 slot, Item* pItem)
     // check also  BIND_WHEN_PICKED_UP and BIND_QUEST_ITEM for .additem or .additemset case by GM (not binded at adding to inventory)
     if (pItem->GetTemplate()->Bonding == BIND_WHEN_EQUIPED || pItem->GetTemplate()->Bonding == BIND_WHEN_PICKED_UP || pItem->GetTemplate()->Bonding == BIND_QUEST_ITEM)
         pItem->SetBinding(true);
+
+    AccountCollections::OnItemWorn(this, pItem);
 
     TC_LOG_DEBUG("entities.player.items", "Player::SetVisibleItemSlot: Player '{}' ({}), Slot: {}, Item: {}",
         GetName(), GetGUID().ToString(), slot, pItem->GetEntry());
@@ -20250,6 +20276,10 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     // load achievements before anything else to prevent multiple gains for the same achievement/criteria on every loading (as loading does call UpdateAchievementCriteria)
     m_achievementMgr->LoadFromDB(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_ACHIEVEMENTS), holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_CRITERIA_PROGRESS));
 
+    // Legacy system: the account's challenges and this character's trees. Needed
+    // before the offline rest, the talent points and the criteria check below.
+    Legacy::LoadPlayer(this);
+
     uint32 money = fields[8].GetUInt32();
     if (money > MAX_MONEY_AMOUNT)
         money = MAX_MONEY_AMOUNT;
@@ -20736,6 +20766,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
         float bubble = fields[28].GetUInt8() > 0
             ? bubble1 * sWorld->getRate(RATE_REST_OFFLINE_IN_TAVERN_OR_CITY)
             : bubble0 * sWorld->getRate(RATE_REST_OFFLINE_IN_WILDERNESS);
+        bubble *= Legacy::RestGainMultiplier(this);         // Legacy perk: Well Rested
 
         SetRestBonus(GetRestBonus() + time_diff * ((float)GetUInt32Value(PLAYER_NEXT_LEVEL_XP) / 72000) * bubble);
     }
@@ -24597,7 +24628,7 @@ void Player::SetRestBonus(float rest_bonus_new)
     if (rest_bonus_new < 0)
         rest_bonus_new = 0;
 
-    float rest_bonus_max = (float)GetUInt32Value(PLAYER_NEXT_LEVEL_XP) * 1.5f / 2;
+    float rest_bonus_max = (float)GetUInt32Value(PLAYER_NEXT_LEVEL_XP) * 1.5f / 2 * Legacy::RestCapMultiplier(this);
 
     if (rest_bonus_new > rest_bonus_max)
         m_rest_bonus = rest_bonus_max;
@@ -24772,6 +24803,8 @@ bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc 
         float discount = GetReputationPriceDiscount(npc);
         totalcost = uint32(ceil(totalcost * discount));
         firstcost = uint32(ceil(firstcost * discount));
+        totalcost = Legacy::ModTaxiCost(this, totalcost);   // Legacy perk: Frequent Flier
+        firstcost = Legacy::ModTaxiCost(this, firstcost);
         m_taxi.SetFlightMasterFactionTemplateId(npc->GetFaction());
     }
     else
@@ -25166,6 +25199,7 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
 
         // reputation discount
         price = uint32(floor(price * GetReputationPriceDiscount(creature)));
+        price = Legacy::ModVendorPrice(this, price);        // Legacy perk: Bartering
 
         // Summoner's Rift: League's build paths - the components held pay for
         // their share and go into the item.
@@ -27864,6 +27898,10 @@ bool Player::CanNoReagentCast(SpellInfo const* spellInfo) const
     if (Tournament::IsReagentWaived(this, spellInfo))
         return true;
 
+    // Legacy perk "Reagent Economy": class spells whose reagents a vendor sells.
+    if (Legacy::IsReagentWaived(this, spellInfo))
+        return true;
+
     // don't take reagents for spells with SPELL_ATTR5_NO_REAGENT_WHILE_PREP
     if (spellInfo->HasAttribute(SPELL_ATTR5_NO_REAGENT_WHILE_PREP) &&
         HasUnitFlag(UNIT_FLAG_PREPARATION))
@@ -28657,6 +28695,7 @@ float Player::GetPvpDamageShare() const
 void Player::AtEnterCombat()
 {
     Unit::AtEnterCombat();
+    Legacy::OnEnterCombat(this);                            // "The Quick and the Dead" ends with the first fight
     // A new fight, so the damage apportioning starts over. Reset on ENTERING
     // rather than leaving: a player who dies never leaves combat cleanly, and
     // the counters have to still describe the fight that killed them.
@@ -29708,6 +29747,7 @@ uint32 Player::CalculateTalentsPoints() const
 uint32 Player::CalculateTalentsPointsForLevel(uint8 level) const
 {
     uint32 base_talent = level < 10 ? 0 : level - 9;
+    Legacy::TalentPointsForLevel(this, level, base_talent); // Legacy perk "Talented": they start sooner, never past 51
 
     if (GetClass() != CLASS_DEATH_KNIGHT || GetMapId() != 609)
         return uint32(base_talent * sWorld->getRate(RATE_TALENT));

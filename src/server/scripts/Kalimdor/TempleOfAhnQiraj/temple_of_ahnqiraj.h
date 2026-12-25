@@ -73,7 +73,10 @@ enum AQTCreatures
     NPC_KRI                 = 15511,
     NPC_VEKLOR              = 15276,
     NPC_VEKNILASH           = 15275,
-    NPC_SARTURA             = 15516
+    NPC_SARTURA             = 15516,
+
+    NPC_OURO                = 15517,
+    NPC_OURO_SPAWNER        = 15957
 };
 
 enum ObjectsAQ40

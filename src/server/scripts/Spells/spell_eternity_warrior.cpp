@@ -292,10 +292,17 @@ class spell_ety_warr_blood_craze : public AuraScript
         target->CastSpell(target, triggerSpell, args);
     }
 
+    // The row names its trigger spell on this dummy effect too, and the core would cast it from there as well, over the scaled amount.
+    void Quiet(AuraEffect const* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+    }
+
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_ety_warr_blood_craze::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_ety_warr_blood_craze::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+        OnEffectProc += AuraEffectProcFn(spell_ety_warr_blood_craze::Quiet, EFFECT_1, SPELL_AURA_DUMMY);
     }
 };
 
@@ -334,7 +341,7 @@ class spell_ety_warr_improved_berserker_rage : public AuraScript
     }
 };
 
-// 402911 - Raging Blow
+// 402911 - Raging Blow, 402913 - Enraged Regeneration
 class spell_ety_warr_raging_blow : public SpellScript
 {
     PrepareSpellScript(spell_ety_warr_raging_blow);

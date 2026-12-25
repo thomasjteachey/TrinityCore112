@@ -72,11 +72,6 @@ void Unit::UpdateDamagePhysical(WeaponAttackType attType)
         CalculateMinMaxDamage(attType, false, true, tmpMin, tmpMax, i);
         totalMin += tmpMin;
         totalMax += tmpMax;
-        if (IsPlayer())
-        {
-            totalMin += ToPlayer()->GetEnchantmentModifier(attType);
-            totalMax += ToPlayer()->GetEnchantmentModifier(attType);
-        }
     }
 
     switch (attType)

@@ -35,6 +35,7 @@
 #include "SpellScript.h"
 #include "Unit.h"
 #include <algorithm>
+#include <list>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -265,10 +266,17 @@ class spell_ety_dru_blood_frenzy : public AuraScript
             druid->CastSpell(druid, SPELL_ETY_DRU_BLOOD_FRENZY_RAGE, aurEff);
     }
 
+    // The row names its trigger spell on this dummy effect too, and the core would cast it from there as well: rage twice.
+    void Quiet(AuraEffect const* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+    }
+
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_ety_dru_blood_frenzy::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_ety_dru_blood_frenzy::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+        OnEffectProc += AuraEffectProcFn(spell_ety_dru_blood_frenzy::Quiet, EFFECT_1, SPELL_AURA_DUMMY);
     }
 };
 
@@ -924,6 +932,77 @@ class spell_ety_dru_leader_of_the_pack : public AuraScript
     }
 };
 
+// 408120, 1238214, 1238215 - Wild Growth
+// "Heals the target and their party for $o1 over $d. Party members must be
+// within $a1 yards of target. The amount healed is applied quickly at first,
+// and slows down as Wild Growth reaches its full duration."
+class spell_ety_dru_wild_growth : public SpellScript
+{
+    PrepareSpellScript(spell_ety_dru_wild_growth);
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Unit* center = GetExplTargetUnit();
+        if (!center)
+            center = GetCaster();
+
+        targets.remove_if([center](WorldObject* object)
+        {
+            Unit* unit = object->ToUnit();
+            return !unit || (unit != center && !unit->IsInPartyWith(center));
+        });
+
+        // effect 1 holds the number of targets
+        std::size_t const maxTargets = std::size_t(std::max(1, GetSpellInfo()->GetEffect(EFFECT_1).CalcValue(GetCaster())));
+        if (targets.size() > maxTargets)
+        {
+            targets.sort(Trinity::HealthPctOrderPred());
+            targets.resize(maxTargets);
+        }
+
+        _targets = targets;
+    }
+
+    void SetTargets(std::list<WorldObject*>& targets)
+    {
+        targets = _targets;
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_ety_dru_wild_growth::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ALLY);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_ety_dru_wild_growth::SetTargets, EFFECT_1, TARGET_UNIT_DEST_AREA_ALLY);
+    }
+
+    std::list<WorldObject*> _targets;
+};
+
+class spell_ety_dru_wild_growth_aura : public AuraScript
+{
+    PrepareAuraScript(spell_ety_dru_wild_growth_aura);
+
+    void SetTickHeal(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        // includes the caster's bonuses already
+        _baseTick = float(amount);
+    }
+
+    void HandleTickUpdate(AuraEffect* aurEff)
+    {
+        // the first tick is 6% above the average, each next one 2% less
+        float const bonus = 6.0f - 2.0f * (float(aurEff->GetTickNumber()) - 1.0f);
+        aurEff->SetAmount(int32(_baseTick + CalculatePct(_baseTick, bonus)));
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_dru_wild_growth_aura::SetTickHeal, EFFECT_0, SPELL_AURA_PERIODIC_HEAL);
+        OnEffectUpdatePeriodic += AuraEffectUpdatePeriodicFn(spell_ety_dru_wild_growth_aura::HandleTickUpdate, EFFECT_0, SPELL_AURA_PERIODIC_HEAL);
+    }
+
+    float _baseTick = 0.0f;
+};
+
 void AddSC_eternity_druid_spell_scripts()
 {
     RegisterSpellScript(spell_ety_dru_form_talents);
@@ -943,5 +1022,6 @@ void AddSC_eternity_druid_spell_scripts()
     RegisterSpellScript(spell_ety_dru_bloom);
     RegisterSpellScript(spell_ety_dru_swiftmend);
     RegisterSpellScript(spell_ety_dru_leader_of_the_pack);
+    RegisterSpellAndAuraScriptPair(spell_ety_dru_wild_growth, spell_ety_dru_wild_growth_aura);
     new unit_ety_druid();
 }

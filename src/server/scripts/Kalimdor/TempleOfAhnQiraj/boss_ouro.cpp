@@ -79,6 +79,10 @@ public:
         {
             Initialize();
             _Reset();
+            me->RemoveUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
+            me->SetFaction(FACTION_MONSTER);
+            me->SetStandState(UNIT_STAND_STATE_STAND);
+            me->RemoveAurasDueToSpell(SPELL_DIRTMOUND_PASSIVE);
         }
 
         void JustEngagedWith(Unit* who) override
@@ -98,14 +102,14 @@ public:
             {
                 DoCastVictim(SPELL_SWEEP);
                 Sweep_Timer = urand(15000, 30000);
-            } else Sweep_Timer -= diff;
+            } else if (!Submerged) Sweep_Timer -= diff;
 
             //SandBlast_Timer
             if (!Submerged && SandBlast_Timer <= diff)
             {
                 DoCastVictim(SPELL_SANDBLAST);
                 SandBlast_Timer = urand(20000, 35000);
-            } else SandBlast_Timer -= diff;
+            } else if (!Submerged) SandBlast_Timer -= diff;
 
             //Submerge_Timer
             if (!Submerged && Submerge_Timer <= diff)
@@ -113,7 +117,8 @@ public:
                 //Cast
                 me->HandleEmoteCommand(EMOTE_ONESHOT_SUBMERGE);
                 me->SetUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
-                me->SetFaction(FACTION_FRIENDLY);
+                me->SetStandState(UNIT_STAND_STATE_SUBMERGED);
+                // Not friendly: that ends the fight, and with it he never came back up.
                 DoCast(me, SPELL_DIRTMOUND_PASSIVE);
 
                 Submerged = true;
@@ -124,16 +129,17 @@ public:
             if (Submerged && ChangeTarget_Timer <= diff)
             {
                 if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
-                    DoTeleportTo(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
+                    me->NearTeleportTo(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), me->GetOrientation());
 
                 ChangeTarget_Timer = urand(10000, 20000);
-            } else ChangeTarget_Timer -= diff;
+            } else if (Submerged) ChangeTarget_Timer -= diff;
 
             //Back_Timer
             if (Submerged && Back_Timer <= diff)
             {
                 me->RemoveUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
-                me->SetFaction(FACTION_MONSTER);
+                me->SetStandState(UNIT_STAND_STATE_STAND);
+                me->RemoveAurasDueToSpell(SPELL_DIRTMOUND_PASSIVE);
 
                 DoCastVictim(SPELL_GROUND_RUPTURE);
 
@@ -141,7 +147,8 @@ public:
                 Submerge_Timer = urand(60000, 120000);
             } else Back_Timer -= diff;
 
-            DoMeleeAttackIfReady();
+            if (!Submerged)
+                DoMeleeAttackIfReady();
         }
     };
 

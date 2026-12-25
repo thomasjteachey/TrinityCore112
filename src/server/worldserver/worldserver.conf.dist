@@ -3688,6 +3688,49 @@ CharDelete.KeepDays = 30
 #        Default:     300
 
 ###################################################################################################
+# ETERNITY LEGACY SYSTEM (account challenges, perk trees, reward track; Miscellaneous/Legacy.h)
+#
+#    Eternity.Legacy.Enable
+#        Description: The Legacy system: challenges give the ACCOUNT Legacy Points, each character
+#                     spends them in three perk trees. Needs the legacy_* world tables, the
+#                     account_legacy_* / character_legacy_* characters tables and the Legacy rows
+#                     of Spell.dbc and Achievement*.dbc; without its tables it stays off.
+#                     Also turns on the HARDCORE addon messages (the challenge mode facts the
+#                     client's death dialog shows, and the dead guild master's hand-over).
+#                     0: nothing of either is loaded, answered or sent. Read at startup.
+#        Default:     0
+#
+#    Eternity.Legacy.PointCap
+#        Description: The most Legacy Points one character may have spent (Forever: 16).
+#        Default:     16
+#
+#    Eternity.Legacy.HardcoreChallenges
+#        Description: 1: every challenge exists twice. A Hardcore challenge mode character earns
+#                     only the Hardcore twin, every other character only the normal one, so an
+#                     account can earn a challenge once in each ruleset (Forever's design).
+#                     0: the Hardcore twins are not loaded; everyone earns the normal ones.
+#                     Read at startup.
+#        Default:     1
+#
+#    Eternity.Legacy.TournamentCharacters
+#        Description: 0: a tournament character (created at level 60) earns no challenges and
+#                     holds no perks. 1: it is treated like any other character.
+#        Default:     0
+#
+#    Eternity.Legacy.Track.Source
+#        Description: What the reward track's level follows.
+#                     0: the Legacy Points the account has earned (Forever's rule).
+#                     1: the character's lifetime honorable kills, against the thresholds in
+#                        legacy_track_level.
+#        Default:     0
+
+Eternity.Legacy.Enable = 0
+Eternity.Legacy.PointCap = 16
+Eternity.Legacy.HardcoreChallenges = 1
+Eternity.Legacy.TournamentCharacters = 0
+Eternity.Legacy.Track.Source = 0
+
+###################################################################################################
 # CENTURION MOK'GORA (Duel to the Death; every key inert unless Centurion.Mokgora.Enable = 1)
 #
 #    A port of Blizzard's "Duel to the Death", the feature Classic Hardcore
@@ -7250,3 +7293,12 @@ Centurion.DeathThrow.MaxHeightChange = 2.5
 Centurion.VoidPull.KnockbackDistance = 2
 Centurion.TidalWave.Width = 16
 Centurion.TidalWave.Speed = 6
+
+#
+#    Centurion.TanarisWar.Enable
+#        Description: The Tanaris battleground (type 104) is an RTS, the War for Tanaris, instead
+#                     of a deathmatch, and private games offer it.
+#        Default:     0 - (Deathmatch)
+#                     1 - (War for Tanaris)
+#
+Centurion.TanarisWar.Enable = 0

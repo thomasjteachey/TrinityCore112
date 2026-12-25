@@ -95,6 +95,9 @@ namespace RiftProgression
     TC_GAME_API uint8 RealLevel(Player const* player);
     TC_GAME_API uint32 RealXp(Player const* player);
     TC_GAME_API bool BankExperience(Player* player, uint32 xp);
+    // The same for what a match pays in money (copper): Leave puts the real purse back,
+    // so it is added to that one. False outside a match: the caller pays it as usual.
+    TC_GAME_API bool BankMoney(Player* player, uint32 money);
     // A world character in a match: its skills follow the tournament's rules there
     // (Tournament::AlwaysMaxWeaponSkill, AlwaysMaxSkillForLevel), its real ones come back
     // on the way out. Safe to ask from anywhere: it takes no lock but its own.

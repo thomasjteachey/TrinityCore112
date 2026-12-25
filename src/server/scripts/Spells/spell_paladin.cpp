@@ -1290,7 +1290,7 @@ class spell_pal_illumination : public AuraScript
             SpellInfo const* originalSpell = nullptr;
 
             // if proc comes from the Holy Shock heal, need to get mana cost of original spell - else it's the original heal itself
-            if (eventInfo.GetHealInfo()->GetSpellInfo()->SpellFamilyFlags[1] & 0x00010000)
+            if (eventInfo.GetHealInfo()->GetSpellInfo()->SpellFamilyFlags[0] & 0x00200000 || eventInfo.GetHealInfo()->GetSpellInfo()->SpellFamilyFlags[1] & 0x00010000)
                 originalSpell = sSpellMgr->GetSpellInfo(sSpellMgr->GetSpellWithRank(SPELL_PALADIN_HOLY_SHOCK_R1, eventInfo.GetHealInfo()->GetSpellInfo()->GetRank()));
             else
                 originalSpell = eventInfo.GetHealInfo()->GetSpellInfo();
@@ -1638,7 +1638,18 @@ private:
             // A Sealkeeper's seals cost nothing, so there is nothing to refund.
             if (Aura const* sanctifiedSeals = caster->GetAuraOfRankedSpell(SPELL_PALADIN_SANCTIFIED_SEALS))
                 if (!VioletHoldClassBoons::JudgesEverySeal(caster) && roll_chance_i(sanctifiedSeals->GetSpellInfo()->ProcChance))
-                    sealManaRefund = judgedSeal->GetSpellInfo()->ManaCost * 8 / 10;
+                {
+                    SpellInfo const* sealInfo = judgedSeal->GetSpellInfo();
+                    sealManaRefund = sealInfo->ManaCost * 8 / 10;
+
+                    // Seal of Justice costs a share of base mana
+                    if (!sealInfo->ManaCost)
+                    {
+                        sealManaRefund = std::max(0, sealInfo->CalcPowerCost(caster, sealInfo->GetSchoolMask())) * 8 / 10;
+                        if (caster->HasAura(SPELL_PALADIN_ENDURING_SEALS) || VioletHoldClassBoons::KeepsJudgementSeals(caster))
+                            sealManaRefund = std::min(sealManaRefund, uint32(std::max(0, GetSpell()->GetPowerCost())));
+                    }
+                }
         }
 
         if (sealManaRefund)
