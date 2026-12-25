@@ -109,6 +109,11 @@ enum Creatures
     NPC_GYTH                   = 10339
 };
 
+enum NefarianActions
+{
+    ACTION_NEFARIAN_GONE       = 1
+};
+
 enum Spells
 {
     // Victor Nefarius
@@ -236,6 +241,14 @@ struct boss_victor_nefarius : public BossAI
             // summon without this. A corpse that decays first still goes for good.
             summon->SetRespawnCompatibilityMode();
         }
+    }
+
+    // Nefarian has left after a wipe: what lives of the drakonids goes with him.
+    // Reset leaves them alone while he is still about.
+    void DoAction(int32 action) override
+    {
+        if (action == ACTION_NEFARIAN_GONE)
+            summons.DespawnAll();
     }
 
     void SetData(uint32 type, uint32 data) override
@@ -468,6 +481,9 @@ struct boss_nefarian : public BossAI
             for (std::list<Creature*>::const_iterator itr = constructList.begin(); itr != constructList.end(); ++itr)
                 (*itr)->DespawnOrUnsummon();
 
+            if (Creature* victor = instance->GetCreature(DATA_LORD_VICTOR_NEFARIUS))
+                if (victor->IsAIEnabled())
+                    victor->AI()->DoAction(ACTION_NEFARIAN_GONE);
         } else DespawnTimer -= diff;
 
         if (!UpdateVictim())
