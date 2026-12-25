@@ -4221,7 +4221,13 @@ namespace
             {
                 ItemTemplate const* pp = sObjectMgr->GetItemTemplate(part);
                 std::vector<uint32> c;
-                if (pp && pp->BuyPrice > bestPrice && player->HasEnoughMoney(ShopPrice(player, part, uint32(pp->BuyPrice), c)))
+                // A piece only while a slot is free for it. BotBuy makes room by
+                // selling the cheapest thing held, which with the slots full is
+                // the piece bought just before: sold at 70% and bought again on
+                // the next visit, until the gold was gone. With no room the gold
+                // is kept for the finished item.
+                if (pp && pp->BuyPrice > bestPrice && player->HasEnoughMoney(ShopPrice(player, part, uint32(pp->BuyPrice), c))
+                    && HasRoomFor(player, part, c))
                 {
                     best = part;
                     bestPrice = pp->BuyPrice;
