@@ -3460,6 +3460,22 @@ ObjectGuid SelectRaidBuffRecipientWithoutAnyAuraFromSpellChain(Player const* pla
     if (player->IsAlive() && !HasAnyAuraFromSpellChain(player, baseSpellIds))
         return player->GetGUID();
 
+    // Only as far as the cast itself reaches. An effect without a radius of its
+    // own (Mass Thorns) uses the spell's range, centre to centre
+    // (Spell::SelectImplicitAreaTargets): a teammate past it never got the buff,
+    // and the druid cast it again every global for the whole preparation.
+    float reach = maxDistance;
+    for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+    {
+        if (effect.TargetA.GetTarget() != TARGET_UNIT_CASTER_AREA_RAID)
+            continue;
+        float radius = effect.CalcRadius(const_cast<Player*>(player));
+        if (radius <= 0.0f)
+            radius = spellInfo->GetMaxRange(true, const_cast<Player*>(player));
+        if (radius > 0.0f)
+            reach = std::min(reach, radius);
+    }
+
     Player* bestTarget = nullptr;
     float bestDistance = std::numeric_limits<float>::max();
     Map::PlayerList const& mapPlayers = player->FindMap()->GetPlayers();
@@ -3470,7 +3486,7 @@ ObjectGuid SelectRaidBuffRecipientWithoutAnyAuraFromSpellChain(Player const* pla
             continue;
         if (!player->IsInRaidWith(candidate) || !player->IsValidAssistTarget(candidate, spellInfo))
             continue;
-        if (!player->IsWithinDistInMap(candidate, maxDistance) || !player->IsWithinLOSInMap(candidate))
+        if (!player->IsInMap(candidate) || player->GetExactDist(candidate) > reach || !player->IsWithinLOSInMap(candidate))
             continue;
         if (HasAnyAuraFromSpellChain(candidate, baseSpellIds))
             continue;
