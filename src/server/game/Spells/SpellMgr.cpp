@@ -5308,6 +5308,7 @@ void SpellMgr::LoadSpellInfoCorrections()
     ApplySpellFix({ 82421, 82422 }, [](SpellInfo* spellInfo)
     {
         spellInfo->_GetEffect(EFFECT_2).SpellClassMask = flag96(0x00020000);    // Grace of Air, was Strength of Earth again
+        spellInfo->_GetEffect(EFFECT_2).DieSides = 1;                           // base points are one below the value, as in effect 1
     });
 
     if (!EternityRules::ForeverClasses())
