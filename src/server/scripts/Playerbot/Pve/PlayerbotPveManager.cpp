@@ -21944,7 +21944,12 @@ namespace playerbot
                         // IsFightingAPerson. Put back rather than dropped, and
                         // before the once-a-minute stamp below, so the rebirth
                         // lands the moment the fight is over.
-                        if (IsFightingAPerson(bot))
+                        //
+                        // Nor while the trip home would be refused because
+                        // somebody is watching: the reset re-levels first and
+                        // teleports last, so the bot dropped ten levels in front
+                        // of them and stayed where it stood.
+                        if (IsFightingAPerson(bot) || !BotCanTeleportNow(bot))
                         {
                             std::lock_guard<std::mutex> pendingGuard(g_PvePendingLock);
                             g_PendingRebirths.insert(botRawGuid);
