@@ -3167,6 +3167,13 @@ void SpellMgr::LoadSpellInfoCorrections()
             spellInfo->AttributesEx3 |= SPELL_ATTR3_NO_INITIAL_AGGRO;
     }
 
+    // Violet Hold, Boon of the Weaponmaster: shorter disarms. Its row names
+    // the charm mechanic (1) instead of disarm (3).
+    ApplySpellFix({ 90417 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_0).MiscValue = MECHANIC_DISARM;
+    });
+
     // Recharge (90200), the custom battleground rune: the trap GO must deliver
     // it to absolutely anyone who steps on the rune. Vanish's immunity window
     // was eating the whole hit - the player grabbed the rune, the reset script
