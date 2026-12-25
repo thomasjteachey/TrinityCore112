@@ -554,10 +554,14 @@ struct npc_bba_varjun : public ScriptedAI
                 }
                 break;
             case EVENT_CALL_ZALVAXA:
-                if (Creature* zalvaxa = _instance->GetCreature(DATA_ZALVAXA_NPC))
-                    if (zalvaxa->IsAIEnabled())
-                        zalvaxa->AI()->DoAction(ACTION_ZALVAXA_CALLED);
+            {
+                Creature* zalvaxa = _instance->GetCreature(DATA_ZALVAXA_NPC);
+                if (zalvaxa && zalvaxa->IsAIEnabled())
+                    zalvaxa->AI()->DoAction(ACTION_ZALVAXA_CALLED);
+                else // still away after a wipe
+                    _events.ScheduleEvent(EVENT_CALL_ZALVAXA, 1s);
                 break;
+            }
             case EVENT_GO_TO_EXIT:
                 StopChannel();
                 me->NearTeleportTo(BBAExitPos);
