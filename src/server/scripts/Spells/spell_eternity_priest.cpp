@@ -768,16 +768,14 @@ class spell_ety_pri_mind_flay : public AuraScript
         return ValidateSpellInfo({ SPELL_ETY_PRI_DARK_INSPIRATION_BUFF });
     }
 
-    // A tick is the effect's amount plus the caster's bonuses, worked out by
-    // the core at each tick. The amount is raised by what makes the whole
-    // tick, bonuses included, the wanted share larger than the one before.
+    // The amount already holds the caster's bonuses (AuraEffect::CalculateAmount),
+    // so the whole tick grows with it.
     void HandleUpdatePeriodic(AuraEffect* aurEff)
     {
         if (aurEff->GetTickNumber() <= 1)
             return;
 
         Unit* caster = GetCaster();
-        Unit* target = GetTarget();
         if (!caster)
             return;
 
@@ -786,15 +784,7 @@ class spell_ety_pri_mind_flay : public AuraScript
         if (!talent || amount <= 0)
             return;
 
-        uint8 const stacks = GetStackAmount();
-        float const tick = float(caster->SpellDamageBonusDone(target, GetSpellInfo(), uint32(amount), DOT, aurEff->GetSpellEffectInfo(), { }, stacks));
-        float const bonusOnly = float(caster->SpellDamageBonusDone(target, GetSpellInfo(), 0, DOT, aurEff->GetSpellEffectInfo(), { }, stacks));
-        float const perPoint = (tick - bonusOnly) / float(amount);
-        if (perPoint <= 0.0f)
-            return;
-
-        float const wanted = tick * (100.0f + float(talent->GetAmount())) / 100.0f;
-        aurEff->SetAmount(int32((wanted - bonusOnly) / perPoint + 0.5f));
+        aurEff->SetAmount(int32(float(amount) * (100.0f + float(talent->GetAmount())) / 100.0f + 0.5f));
     }
 
     void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
