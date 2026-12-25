@@ -5333,6 +5333,13 @@ void SpellMgr::LoadSpellInfoCorrections()
     });
 
     if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Totemic Focus (Rank 4)
+    ApplySpellFix({ 16224 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_0).SpellClassMask = flag96(0x60081010);    // as in the other ranks, was missing Magma Totem
+    });
+
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
     // Focused Insight (Rank 2)
     ApplySpellFix({ 77795 }, [](SpellInfo* spellInfo)
     {
