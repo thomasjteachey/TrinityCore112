@@ -230,7 +230,12 @@ struct boss_victor_nefarius : public BossAI
     void JustSummoned(Creature* summon) override
     {
         if (summon->GetEntry() != NPC_NEFARIAN)
+        {
             summons.Summon(summon);
+            // Nefarian raises the dead ones at 20%: Respawn does nothing for a
+            // summon without this. A corpse that decays first still goes for good.
+            summon->SetRespawnCompatibilityMode();
+        }
     }
 
     void SetData(uint32 type, uint32 data) override
@@ -564,7 +569,11 @@ struct boss_nefarian : public BossAI
             for (std::list<Creature*>::const_iterator itr = constructList.begin(); itr != constructList.end(); ++itr)
                 if ((*itr) && !(*itr)->IsAlive())
                 {
+                    // up where it fell, not at the door it came in by
+                    (*itr)->SetHomePosition((*itr)->GetPosition());
                     (*itr)->Respawn();
+                    // Respawn gives it back as the drakonid it was
+                    (*itr)->UpdateEntry(NPC_BONE_CONSTRUCT);
                     DoZoneInCombat((*itr));
                     (*itr)->RemoveUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
                     (*itr)->SetReactState(REACT_AGGRESSIVE);
