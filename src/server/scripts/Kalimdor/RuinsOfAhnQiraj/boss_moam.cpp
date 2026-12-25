@@ -76,6 +76,7 @@ class boss_moam : public CreatureScript
                 me->SetPower(POWER_MANA, 0);
                 Initialize();
                 events.ScheduleEvent(EVENT_STONE_PHASE, 90s);
+                events.ScheduleEvent(EVENT_DRAIN_MANA, 5s, 15s);
                 //events.ScheduleEvent(EVENT_WIDE_SLASH, 11s);
             }
 
@@ -99,6 +100,8 @@ class boss_moam : public CreatureScript
                         me->RemoveAurasDueToSpell(SPELL_ENERGIZE);
                         events.CancelEvent(EVENT_STONE_PHASE_END);
                         events.ScheduleEvent(EVENT_STONE_PHASE, 90s);
+                        // One that came up during the stone phase was thrown away.
+                        events.RescheduleEvent(EVENT_DRAIN_MANA, 5s, 15s);
                         _isStonePhase = false;
                         break;
                     }
