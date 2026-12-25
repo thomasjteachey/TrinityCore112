@@ -432,6 +432,8 @@ struct boss_gothik_40 : public VanillaRaidsBossAI
 
                     Talk(EMOTE_GATE_OPENED);
                 }
+                else
+                    events.Repeat(5s);
                 break;
             default:
                 break;
