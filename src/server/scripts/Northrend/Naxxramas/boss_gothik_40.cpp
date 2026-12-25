@@ -353,7 +353,9 @@ struct boss_gothik_40 : public VanillaRaidsBossAI
                 me->AttackStop();
                 DoCastSelf(InLiveSide40(me) ? SPELL_TELEPORT_DEAD : SPELL_TELEPORT_LIVE);
 
-                // Anyone left on the far side of the gate drops off his threat list.
+                // Anyone left on the far side of the gate loses their threat but
+                // stays on the list: with nobody on it he evades, and the whole
+                // encounter starts over.
                 bool const nowLiveSide = InLiveSide40(me);
                 std::vector<Unit*> wrongSide;
                 for (ThreatReference const* ref : me->GetThreatManager().GetUnsortedThreatList())
@@ -362,9 +364,10 @@ struct boss_gothik_40 : public VanillaRaidsBossAI
                             wrongSide.push_back(victim);
 
                 for (Unit* victim : wrongSide)
-                    me->GetThreatManager().ClearThreat(victim);
+                    me->GetThreatManager().ResetThreat(victim);
 
-                if (Unit* target = SelectTarget(SelectTargetMethod::MaxDistance, 0))
+                if (Unit* target = SelectTarget(SelectTargetMethod::MaxDistance, 0,
+                    [nowLiveSide](Unit* unit) { return InLiveSide40(unit) == nowLiveSide; }))
                 {
                     me->GetThreatManager().AddThreat(target, 100.0f);
                     AttackStart(target);
