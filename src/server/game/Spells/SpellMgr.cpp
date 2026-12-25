@@ -1232,7 +1232,14 @@ void SpellMgr::LoadSpellLearnSpells()
                 // talent or passive spells or skill-step spells auto-cast and not need dependent learning,
                 // pet teaching spells must not be dependent learning (cast)
                 // other required explicit dependent learning
-                dbc_node.autoLearned = spellEffectInfo.TargetA.GetTarget() == TARGET_UNIT_PET || GetTalentSpellCost(spell) > 0 || entry->IsPassive() || entry->HasEffect(SPELL_EFFECT_SKILL_STEP);
+                // a passive with an item requirement is not cast either, HandlePassiveSpellLearn only adds its aura:
+                // what Fist Weapon Specialization teaches (Dagger Specialization) has to be learned as a dependent spell
+                bool passiveIsCast = entry->IsPassive();
+                if (entry->EquippedItemClass >= 0)
+                    for (SpellEffectInfo const& effect : entry->GetEffects())
+                        if (effect.IsAura())
+                            passiveIsCast = false;
+                dbc_node.autoLearned = spellEffectInfo.TargetA.GetTarget() == TARGET_UNIT_PET || GetTalentSpellCost(spell) > 0 || passiveIsCast || entry->HasEffect(SPELL_EFFECT_SKILL_STEP);
 
                 SpellLearnSpellMapBounds db_node_bounds = GetSpellLearnSpellMapBounds(spell);
 
