@@ -2143,7 +2143,12 @@ void Battleground::RemovePlayerAtLeave(ObjectGuid guid, bool Transport, bool Sen
             if (!group->RemoveMember(guid))                // group was disbanded
                 SetBgRaidBySlot(raidSlot, nullptr);
         }
-        DecreaseInvitedCount(team);
+        // The leaver's own invite was spent when it arrived (AddPlayer), so a
+        // pending one belongs to somebody still on the way: taking it offered
+        // their seat out twice. With nobody on the way, one left over from an
+        // arrival that never happened is cleared here as before.
+        if (!HasPlayerOnTheWay(this, false))
+            DecreaseInvitedCount(team);
         //we should update battleground queue, but only if bg isn't ending
         if (isBattleground() && GetStatus() < STATUS_WAIT_LEAVE)
         {
