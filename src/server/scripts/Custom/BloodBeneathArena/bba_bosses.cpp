@@ -310,7 +310,8 @@ struct boss_bba_zalvaxa : public BossAI
             }
         }
 
-        if (me->HasUnitState(UNIT_STATE_CASTING))
+        // her ritual is an endless channel; the skeletons keep rising during it
+        if (_awake && me->HasUnitState(UNIT_STATE_CASTING))
             return;
 
         while (uint32 eventId = events.ExecuteEvent())
