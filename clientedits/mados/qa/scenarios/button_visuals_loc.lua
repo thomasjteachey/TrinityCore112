@@ -84,7 +84,7 @@ MadosSelfTestScenario = {
     {"run", "BVSetup()"}, {"wait", 1},
     -- Without the art (the harness client has no patch with it) the sweeps keep the stock edge.
     -- A missing texture is solid green: no button and no icon may be green in either picture.
-    {"shot", "A stunned, art missing"},
+    {"shot", "A stunned"},
     {"run", "CenturionButtonVisuals.SetMedia([[" .. ART .. "]])"}, {"wait", 1},
 
     -- A: stunned
