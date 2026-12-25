@@ -80,6 +80,13 @@ namespace
 
     void SendIntoNaxx40(Player* player)
     {
+        // A new instance is created on the group's difficulty, not on the
+        // player's own. Walking in through the Stratholme gate set only the
+        // latter and opened the level 80 wing.
+        if (Group* group = player->GetGroup())
+            if (group->GetRaidDifficulty() != VanillaRaids::VanillaRaidDifficulty)
+                group->SetRaidDifficulty(VanillaRaids::VanillaRaidDifficulty);
+
         player->SetRaidDifficulty(VanillaRaids::VanillaRaidDifficulty);
         player->TeleportTo(VanillaRaids::MAP_NAXXRAMAS, Naxx40EntrancePos.GetPositionX(), Naxx40EntrancePos.GetPositionY(),
             Naxx40EntrancePos.GetPositionZ(), Naxx40EntrancePos.GetOrientation());
