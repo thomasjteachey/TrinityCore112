@@ -5326,6 +5326,13 @@ void SpellMgr::LoadSpellInfoCorrections()
     });
 
     if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Concussion (Rank 3)
+    ApplySpellFix({ 16106 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_1).SpellClassMask = flag96(0x10000000);    // Flame Shock's ticks as in the other ranks; an empty mask is every spell
+    });
+
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
     // Focused Insight (Rank 2)
     ApplySpellFix({ 77795 }, [](SpellInfo* spellInfo)
     {
