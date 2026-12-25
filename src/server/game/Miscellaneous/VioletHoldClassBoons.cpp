@@ -1952,6 +1952,12 @@ void CompleteAncestors(Unit* victim)
 
 // ---- the fourth block (2026-11-18) -------------------------------------------
 
+bool LayOnHandsIsFree(Unit const* caster, SpellInfo const* spellInfo)
+{
+    return caster && caster->GetClass() == CLASS_PALADIN && Is(spellInfo, SPELLFAMILY_PALADIN, "Lay on Hands")
+        && Holds(caster, SPELL_UNBURDENED);
+}
+
 bool IgnoresForbearance(Unit const* caster, Unit const* target)
 {
     return (caster && caster->GetClass() == CLASS_PALADIN && Holds(caster, SPELL_UNBURDENED))

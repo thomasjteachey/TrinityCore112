@@ -3619,6 +3619,9 @@ int32 SpellInfo::CalcPowerCost(WorldObject const* caster, SpellSchoolMask school
         // If power type - health drain all
         if (PowerType == POWER_HEALTH)
             return unitCaster->GetHealth();
+        // Violet Hold Unburdened: Lay on Hands takes nothing.
+        if (VioletHoldClassBoons::LayOnHandsIsFree(unitCaster, this))
+            return 0;
         // Else drain all power
         if (PowerType < MAX_POWERS)
             return unitCaster->GetPower(PowerType);

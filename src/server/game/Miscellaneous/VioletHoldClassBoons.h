@@ -511,6 +511,9 @@ namespace VioletHoldClassBoons
     // Protection / Lay on Hands never leave Forbearance or its two markers,
     // and no paladin's leave them on a holder (spell_paladin.cpp).
     TC_GAME_API bool IgnoresForbearance(Unit const* caster, Unit const* target);
+    // Unburdened: Lay on Hands drains nothing (OnSpellCast fills the mana bar
+    // BEFORE Spell::TakePower, so a cost would be taken back out of it).
+    TC_GAME_API bool LayOnHandsIsFree(Unit const* caster, SpellInfo const* spellInfo);
     // Swift Light: the GCD category a spell starts and is held by - Flash of
     // Light gets its own (SPELL_SWIFT_LIGHT) for a holder, everything else its
     // DBC StartRecoveryCategory (SpellHistory, Spell::TriggerGlobalCooldown).
