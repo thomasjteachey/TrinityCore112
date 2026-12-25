@@ -68,6 +68,7 @@
 #include "VioletHoldBoons.h"
 #include "VioletHoldShop.h"
 
+#include <array>
 #include <bitset>
 #include <map>
 #include <string>
@@ -1025,6 +1026,10 @@ private:
     // set is steadier than asking the object accessor mid-death-transition,
     // which is the same problem Arena solves for its custom-game clones.
     GuidSet _eliminated;
+
+    // The weapons each player walked in with, kept here for a relog
+    // (VioletHoldBoons::RememberHandsOnEntry).
+    std::unordered_map<ObjectGuid, std::array<uint32, 3>> _handsOnEntry;
 
     VhrWaveSpawnRequest _pendingRequest;
     bool _hasPendingRequest;
