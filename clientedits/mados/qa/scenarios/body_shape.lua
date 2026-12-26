@@ -67,7 +67,7 @@ local function Run(label)
 end
 
 function ShapeStart()
-    Check(tonumber(GetCVar("bodyJiggle")) == 0.5, "bodyJiggle starts at a half: " .. tostring(GetCVar("bodyJiggle")))
+    Check(tonumber(GetCVarDefault("bodyJiggle")) == 0.5, "bodyJiggle starts at a half: " .. tostring(GetCVarDefault("bodyJiggle")))
     script = coroutine.create(function()
         CameraZoomIn(50)
         wait(1.5)
