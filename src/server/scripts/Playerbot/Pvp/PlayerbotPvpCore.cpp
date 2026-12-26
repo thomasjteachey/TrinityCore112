@@ -10700,6 +10700,10 @@ PvpValues PvpCore::CollectValues(Player const* player)
                 float const distance = player->GetDistance(spacingTarget);
                 float const maxRange = playerbot::PvpCore::SpellMaxRange(player, spellInfo);
                 float const minRange = spellInfo->GetMinRange(false);
+                // A Forever hunter stops right outside its eight-yard minimum:
+                // the extra yard would hold back every shot from there.
+                float const tooCloseBuffer = player->GetClass() == CLASS_HUNTER && playerbot::Forever::Active() ?
+                    0.0f : kRangedSpacingEnterTooCloseBuffer;
                 if (maxRange > 0.0f && distance > maxRange)
                 {
                     if (!(player->GetClass() == CLASS_HUNTER && context.targetMode == PvpClassSpellContext::TargetMode::Enemy &&
@@ -10729,7 +10733,7 @@ PvpValues PvpCore::CollectValues(Player const* player)
                     context.targetGuid = ObjectGuid::Empty;
                     context.selfCast = false;
                 }
-                else if (minRange > 0.0f && distance < std::max(0.0f, minRange + kRangedSpacingEnterTooCloseBuffer))
+                else if (minRange > 0.0f && distance < std::max(0.0f, minRange + tooCloseBuffer))
                 {
                     if (player->GetClass() != CLASS_HUNTER && !inPveEngagement)
                     {
