@@ -29,6 +29,7 @@
 #include "PlayerbotObcClone.h"
 #include "PlayerbotPvpCore.h"
 #include "PlayerbotRandomBotParticipation.h"
+#include "PlayerbotResourceGovernor.h"
 #include "PlayerbotVhrWaveDriver.h"
 #include "Random.h"
 #include "WorldSession.h"
@@ -208,7 +209,14 @@ void OnLoaded(uint32 instanceId, uint32 recruitId, ObjectGuid sourceGuid, Player
         TC_LOG_WARN("playerbots", "TanarisWar {}: {} could not be seated.", instanceId, source->GetName());
 }
 
-void FillRecruits(BattlegroundTRT* bg)
+uint32 CountSoldiers(uint32 instanceId)
+{
+    return uint32(CloneManager::GetCustomGameClones(instanceId).size() + std::count_if(g_Loads.begin(), g_Loads.end(),
+        [instanceId](auto const& entry) { return entry.first.first == instanceId; }));
+}
+
+// elsewhere: the soldiers of the other wars, which share the realm's allowance.
+void FillRecruits(BattlegroundTRT* bg, uint32 elsewhere)
 {
     uint32 const instanceId = bg->GetInstanceID();
     uint32 const nowMs = GameTime::GetGameTimeMS();
@@ -223,6 +231,11 @@ void FillRecruits(BattlegroundTRT* bg)
                 continue;
             g_Loads.erase(load);
         }
+
+        // The realm has no time for another bot: the recruit waits, and the war
+        // pays it back if that lasts.
+        if (!playerbot::ResourceGovernor::CanAddCustomMatchBot(CountSoldiers(instanceId), elsewhere))
+            return;
 
         ObjectGuid const source = PickBot(bg, recruit.Kind, recruit.WaitedMs >= kAnyTalentsAfterMs);
         if (!source)
@@ -267,7 +280,11 @@ void PlayerbotTanarisWarDriver::OnWorldUpdate()
         for (ObjectGuid const& fallen : bg->War().TakeFallen())
             CloneManager::DestroyCustomGameClone(fallen);
         EnlistRosterBots(bg);
-        FillRecruits(bg);
+        uint32 elsewhere = 0;
+        for (uint32 other : live)
+            if (other != instanceId)
+                elsewhere += CountSoldiers(other);
+        FillRecruits(bg, elsewhere);
     }
 
     for (auto itr = g_Loads.begin(); itr != g_Loads.end();)
