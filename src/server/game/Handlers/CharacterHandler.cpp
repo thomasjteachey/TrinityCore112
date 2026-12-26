@@ -1818,8 +1818,10 @@ void WorldSession::HandleCharCustomizeCallback(std::shared_ptr<CharacterCustomiz
     uint16 atLoginFlags = fields[4].GetUInt16();
 
     // By the sex asked for: the screen lets a player change that too.
-    if (!Player::ValidateAppearance(plrRace, plrClass, customizeInfo->Gender, customizeInfo->HairStyle, customizeInfo->HairColor, customizeInfo->Face, customizeInfo->FacialHair, customizeInfo->Skin, true))
+    if (!Player::ValidateAppearance(plrRace, plrClass, customizeInfo->Gender, customizeInfo->HairStyle, customizeInfo->HairColor, customizeInfo->Face, customizeInfo->FacialHair, customizeInfo->Skin, true, true))
     {
+        TC_LOG_INFO("entities.player.character", "Account: {}, Character[{}] ({}) customize refused, look not allowed: race {} sex {} skin {} face {} hair {}/{} facial {}",
+            GetAccountId(), oldName, customizeInfo->Guid.ToString(), plrRace, customizeInfo->Gender, customizeInfo->Skin, customizeInfo->Face, customizeInfo->HairStyle, customizeInfo->HairColor, customizeInfo->FacialHair);
         SendCharCustomize(CHAR_CREATE_ERROR, customizeInfo.get());
         return;
     }

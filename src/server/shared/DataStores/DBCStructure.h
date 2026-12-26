@@ -317,6 +317,7 @@ struct CharacterFacialHairStylesEntry
 enum CharSectionFlags
 {
     SECTION_FLAG_PLAYER       = 0x01,
+    SECTION_FLAG_BARBERSHOP   = 0x02,
     SECTION_FLAG_DEATH_KNIGHT = 0x04
 };
 

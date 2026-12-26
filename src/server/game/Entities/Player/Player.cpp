@@ -32324,9 +32324,9 @@ void Player::SendSupercededSpell(uint32 oldSpell, uint32 newSpell) const
     SendDirectMessage(&data);
 }
 
-bool Player::ValidateAppearance(uint8 race, uint8 class_, uint8 gender, uint8 hairID, uint8 hairColor, uint8 faceID, uint8 facialHair, uint8 skinColor, bool create /*=false*/)
+bool Player::ValidateAppearance(uint8 race, uint8 class_, uint8 gender, uint8 hairID, uint8 hairColor, uint8 faceID, uint8 facialHair, uint8 skinColor, bool create /*=false*/, bool barber /*=false*/)
 {
-    auto validateCharSection = [class_, create](CharSectionsEntry const* entry) -> bool
+    auto validateCharSection = [class_, create, barber](CharSectionsEntry const* entry) -> bool
     {
         if (!entry)
             return false;
@@ -32336,7 +32336,8 @@ bool Player::ValidateAppearance(uint8 race, uint8 class_, uint8 gender, uint8 ha
             return false;
 
         // Character creation/customize has some limited sections (as opposed to barbershop)
-        if (create && !entry->HasFlag(SECTION_FLAG_PLAYER))
+        // A customize starts from the look the character has, which may be the barber's work
+        if (create && !entry->HasFlag(SECTION_FLAG_PLAYER) && !(barber && entry->HasFlag(SECTION_FLAG_BARBERSHOP)))
             return false;
 
         return true;
