@@ -16,6 +16,7 @@
  */
 
 #include "PlayerbotPvpClassActions.h"
+#include "PlayerbotForever.h"
 #include "PlayerbotPvpLifecycleActions.h"
 #include "PlayerbotNodeCoordinator.h"
 #include "PlayerbotSharedStateGuard.h"
@@ -83,6 +84,9 @@ bool IsLifeTapSpell(SpellInfo const* spellInfo)
     if (!spellInfo)
         return false;
 
+    if (playerbot::Forever::Active())
+        return playerbot::Forever::IsRankOf(spellInfo->Id, 1454);
+
     SpellInfo const* firstRank = spellInfo->GetFirstRankSpell();
     return firstRank && firstRank->Id == 1454; // Life Tap (rank 1)
 }
@@ -91,6 +95,9 @@ bool IsPriestFlashHealSpell(SpellInfo const* spellInfo)
 {
     if (!spellInfo)
         return false;
+
+    if (playerbot::Forever::Active())
+        return playerbot::Forever::IsRankOf(spellInfo->Id, 2061);
 
     SpellInfo const* firstRank = spellInfo->GetFirstRankSpell();
     return firstRank && firstRank->Id == 2061; // Flash Heal (rank 1)
@@ -132,6 +139,9 @@ bool HasAuraInSpellChain(Unit const* unit, uint32 baseSpellId)
 {
     if (!unit || !baseSpellId)
         return false;
+
+    if (playerbot::Forever::Active())
+        return playerbot::Forever::FindRank(baseSpellId, [unit](uint32 rank) { return unit->HasAura(rank); }) != 0;
 
     SpellInfo const* baseSpellInfo = sSpellMgr->GetSpellInfo(baseSpellId);
     if (!baseSpellInfo)
@@ -252,7 +262,7 @@ uint32 GetHunterStationaryCastTimeMs(SpellInfo const* spellInfo)
     // a true stationary hard-cast so the selector/lifecycle cannot re-cast it
     // or restart Auto Shot while it is still preparing.
     if (IsHunterAimedShotSpell(spellInfo))
-        return std::max<uint32>(castTimeMs, 3000);
+        return std::max<uint32>(castTimeMs, playerbot::Forever::Active() ? 2000 : 3000);
 
     // Revive Pet is a real hunter cast and must not be clipped by the stutter
     // movement loop either. Use the DBC cast time, but keep a non-zero fallback
@@ -309,6 +319,10 @@ bool IsHunterTrapSpell(SpellInfo const* spellInfo)
 {
     if (!spellInfo)
         return false;
+
+    if (playerbot::Forever::Active())
+        return playerbot::Forever::IsRankOf(spellInfo->Id, 1499) || playerbot::Forever::IsRankOf(spellInfo->Id, 13795) ||
+            playerbot::Forever::IsRankOf(spellInfo->Id, 13809) || playerbot::Forever::IsRankOf(spellInfo->Id, 13813);
 
     SpellInfo const* firstRank = spellInfo->GetFirstRankSpell();
     uint32 const firstRankSpellId = firstRank ? firstRank->Id : spellInfo->Id;
@@ -394,6 +408,9 @@ bool IsPlayerbotDispelSpell(uint32 spellId)
         return false;
 
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+    if (playerbot::Forever::Active())
+        return playerbot::Forever::IsPureDispel(spellInfo);
+
     uint32 const firstRankSpellId = spellInfo && spellInfo->GetFirstRankSpell() ? spellInfo->GetFirstRankSpell()->Id : spellId;
 
     switch (firstRankSpellId)
@@ -1935,6 +1952,10 @@ bool IsGapCloserSpell(uint32 spellId)
         case 83111: // Feral Charge - Moonkin
         case 49376: // Feral Charge - Cat
         case 16979: // Feral Charge - Bear
+        case 1238122: // Feral Charge (Forever)
+        case 1240287: // Charge from Defensive Stance too (Forever's Vanguard)
+        case 1240288:
+        case 1240289:
             return true;
         default:
             return false;
@@ -3269,6 +3290,9 @@ uint32 ResolveKnownSpellInChain(Player const* player, uint32 baseSpellId)
     if (!player || !baseSpellId)
         return 0;
 
+    if (playerbot::Forever::Active())
+        return playerbot::Forever::KnownRank(player, baseSpellId);
+
     SpellInfo const* baseSpellInfo = sSpellMgr->GetSpellInfo(baseSpellId);
     if (!baseSpellInfo)
         return 0;
@@ -3290,6 +3314,9 @@ uint32 ResolveKnownPetSpellInChain(Player const* player, uint32 baseSpellId)
     if (!pet || !pet->IsAlive())
         return 0;
 
+    if (playerbot::Forever::Active())
+        return playerbot::Forever::KnownPetRank(player, baseSpellId);
+
     SpellInfo const* baseSpellInfo = sSpellMgr->GetSpellInfo(baseSpellId);
     if (!baseSpellInfo)
         return 0;
@@ -3307,6 +3334,9 @@ bool IsSpellInFirstRankChain(SpellInfo const* spellInfo, uint32 firstRankSpellId
 {
     if (!spellInfo || !firstRankSpellId)
         return false;
+
+    if (playerbot::Forever::Active())
+        return playerbot::Forever::IsRankOf(spellInfo->Id, firstRankSpellId);
 
     SpellInfo const* firstRank = spellInfo->GetFirstRankSpell();
     return firstRank && firstRank->Id == firstRankSpellId;
@@ -3781,6 +3811,9 @@ bool IsForcedStationaryChannelSpell(SpellInfo const* spellInfo)
 {
     if (!spellInfo)
         return false;
+
+    if (playerbot::Forever::Active())
+        return playerbot::Forever::IsStationaryChannel(spellInfo->Id);
 
     SpellInfo const* firstRank = spellInfo->GetFirstRankSpell();
     if (!firstRank)
@@ -4661,6 +4694,14 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
         return false;
     }
 
+    // A client's cast swaps in what a talent makes of the spell
+    // (WorldSession::HandleCastSpellOpcode); a bot's cast has to do it itself.
+    if (playerbot::Forever::Active() && !castFromPet)
+    {
+        spellInfo = playerbot::Forever::EffectiveSpell(player, spellInfo);
+        resolvedSpellId = spellInfo->Id;
+    }
+
     Unit* target = ResolveTarget(player, context);
     if ((!target || !target->IsAlive()))
     {
@@ -4772,7 +4813,8 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
     // (for example Lightning Shield reports SPELL_FAILED_NOT_SHAPESHIFT), so
     // cancel the form immediately and suppress this cast attempt instead of
     // spamming spell-fail logs until the next decision tick.
-    if (player->GetClass() == CLASS_SHAMAN && HasAuraInSpellChain(player, 2645) && resolvedSpellId != 82419)
+    if (player->GetClass() == CLASS_SHAMAN && resolvedSpellId != 82419 &&
+        (HasAuraInSpellChain(player, 2645) || (playerbot::Forever::Active() && player->GetShapeshiftForm() == FORM_GHOSTWOLF)))
     {
         player->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
         failureReason = "shaman_ghost_wolf_cancelled_for_non_rehgar_action";

@@ -22,6 +22,7 @@
 #include "Playerbot/Pve/PlayerbotPveManager.h"
 #include "Miscellaneous/TournamentMode.h"
 
+#include "Playerbot/Pvp/PlayerbotForever.h"
 #include "Playerbot/Pvp/PlayerbotObcClone.h"
 #include "Playerbot/Pvp/PlayerbotPvpClassActions.h"
 #include "Playerbot/Pvp/PlayerbotPvpCore.h"
@@ -731,6 +732,9 @@ namespace
 
     uint32 HighestKnownRankInChain(Player* bot, uint32 firstRankSpellId)
     {
+        if (playerbot::Forever::Active())
+            return playerbot::Forever::KnownRank(bot, firstRankSpellId);
+
         uint32 best = 0;
         for (uint32 spellId = firstRankSpellId; spellId; spellId = sSpellMgr->GetNextSpellInChain(spellId))
             if (bot->HasSpell(spellId))
@@ -747,7 +751,8 @@ namespace
         {
         case CLASS_PRIEST:  firstRank = 585;  break; // Smite
         case CLASS_MAGE:    firstRank = 133;  break; // Fireball
-        case CLASS_WARLOCK: firstRank = 90420; break; // Shadow Bolt (the wrapper chain; 686 is never held)
+        // Shadow Bolt: the wrapper chain on Centurion, where 686 is never held.
+        case CLASS_WARLOCK: firstRank = playerbot::Forever::Active() ? 686 : 90420; break;
         case CLASS_SHAMAN:  firstRank = 403;  break; // Lightning Bolt
         case CLASS_DRUID:   firstRank = 5176; break; // Wrath
         default:
@@ -766,8 +771,21 @@ namespace
     //
     // Ids verified against this realm's own spell_ranks: each is the rank-1 head
     // of a real chain (Heroic Strike 13 ranks, Fireball 16, Shadow Bolt 13...).
+    void LearnForeverStartingSpells(Player* bot)
+    {
+        for (uint32 const spellId : playerbot::Forever::StartingSpells(bot->GetClass()))
+            if (!playerbot::Forever::KnownRank(bot, spellId))
+                bot->LearnSpell(spellId, false);
+    }
+
     void EnsureBaselineAttackSpell(Player* bot)
     {
+        if (playerbot::Forever::Active())
+        {
+            LearnForeverStartingSpells(bot);
+            return;
+        }
+
         uint32 opener = 0;
         switch (bot->GetClass())
         {
@@ -1509,6 +1527,10 @@ namespace
         // Booty Key the most of them. A key an accepted quest asks for stays.
         if (proto->Class == ITEM_CLASS_KEY)
             return !bot->HasQuestForItem(proto->ItemId);
+
+        // Soul shards, totems and reagents the bot casts with.
+        if (playerbot::Forever::IsSupply(bot, proto->ItemId))
+            return false;
 
         // Only the bottom of the range. Anything green or better is somebody's
         // business even if this bot cannot use it.
@@ -2390,7 +2412,8 @@ namespace
 
     void EnsureRoguePoisons(Player* bot)
     {
-        if (bot->GetClass() != CLASS_ROGUE || !bot->IsAlive())
+        // On Forever playerbot::Forever::Upkeep coats the weapons.
+        if (bot->GetClass() != CLASS_ROGUE || !bot->IsAlive() || playerbot::Forever::Active())
             return;
 
         auto stock = [bot](uint32 itemId)
@@ -2452,7 +2475,7 @@ namespace
     void ApplyRoguePoisons(Player* bot)
     {
         if (bot->GetClass() != CLASS_ROGUE || !bot->IsAlive() || bot->IsInCombat() ||
-            bot->HasUnitState(UNIT_STATE_CASTING) || bot->isMoving())
+            bot->HasUnitState(UNIT_STATE_CASTING) || bot->isMoving() || playerbot::Forever::Active())
             return;
 
         struct PoisonAssignment
@@ -3023,9 +3046,15 @@ namespace
 
         // Already ticking? Asked by CHAIN - the rank that landed is whichever one
         // the hunter actually knew, never the base id.
-        for (uint32 spellId = SPELL_HUNTER_MEND_PET; spellId; spellId = sSpellMgr->GetNextSpellInChain(spellId))
-            if (pet->HasAura(spellId))
+        if (playerbot::Forever::Active())
+        {
+            if (playerbot::Forever::FindRank(SPELL_HUNTER_MEND_PET, [pet](uint32 rank) { return pet->HasAura(rank); }))
                 return;
+        }
+        else
+            for (uint32 spellId = SPELL_HUNTER_MEND_PET; spellId; spellId = sSpellMgr->GetNextSpellInChain(spellId))
+                if (pet->HasAura(spellId))
+                    return;
 
         // A channel does not survive walking, so plant first - the same thing the
         // eat/drink path does before its own out-of-combat cast.
@@ -7542,7 +7571,9 @@ namespace
         {
             // Beast mastery. The pet carries the damage, so the hunter's own two
             // hands are stat sticks and two of them beat one.
-            case CLASS_HUNTER:  return SpecTreeIndex(bot) == 0;
+            // On Forever a survival hunter fights in melee as well as at range,
+            // with a weapon in each hand.
+            case CLASS_HUNTER:  return SpecTreeIndex(bot) == 0 || (playerbot::Forever::Active() && SpecTreeIndex(bot) == 2);
 
             // FURY. The warrior tree built entirely around holding two weapons:
             // Bloodthirst and Whirlwind swing whatever is in each hand, and Dual
@@ -8398,6 +8429,10 @@ namespace
     // sync with DetectClassicClassProfile in PlayerbotPvpCore.cpp.
     std::array<uint32, 3> GetProfileSignatureSpells(uint8 classId)
     {
+        if (playerbot::Forever::Active())
+            return { playerbot::Forever::TreeSignatureSpell(classId, 0), playerbot::Forever::TreeSignatureSpell(classId, 1),
+                playerbot::Forever::TreeSignatureSpell(classId, 2) };
+
         switch (classId)
         {
         case CLASS_WARRIOR: return { 12294, 81273, 23922 };
@@ -8669,6 +8704,8 @@ namespace
         return spent;
     }
 
+    uint32 RunTrainerSpellCatchup(Player* player);
+
     void SpendPendingTalentPoints(Player* bot)
     {
         if (bot->GetLevel() < 10 || !bot->GetFreeTalentPoints())
@@ -8679,9 +8716,24 @@ namespace
         // EquipProfileIndex, which picks the weapons for this same build.
         uint32 const profileIndex = BotSpreadIndex(bot, 3);
 
+        // Forever's trees are other trees, so the donors' builds do not fit
+        // them: a build of their own, and the greedy fill for what is left.
+        // Several talents teach the first rank of a spell whose later ranks the
+        // trainer sells, so ask the trainer again.
+        bool const foreverClasses = playerbot::Forever::Active();
+        if (foreverClasses)
+        {
+            if (uint32 const buildSpent = playerbot::Forever::SpendTalents(bot, uint8(profileIndex)))
+            {
+                TC_LOG_INFO("playerbots.pve", "Bot {} spent {} talent points from Forever build {}.", bot->GetName(), buildSpent, profileIndex);
+                if (g_PveConfig.autoLearnSpellsOnLevelUp)
+                    RunTrainerSpellCatchup(bot);
+            }
+        }
+
         // The owner's hand-built donor spec first; greedy filling only mops up
         // what the recipe can't place (no donor, or points beyond its build).
-        uint32 const recipeSpent = SpendTalentsFromRecipe(bot, GetTalentRecipe(bot, profileIndex));
+        uint32 const recipeSpent = foreverClasses ? 0 : SpendTalentsFromRecipe(bot, GetTalentRecipe(bot, profileIndex));
         if (!bot->GetFreeTalentPoints())
         {
             if (recipeSpent)
@@ -8728,6 +8780,10 @@ namespace
         catch (std::out_of_range const&)
         {
         }
+
+        // A trainer sells rank 2 only to somebody who has rank 1.
+        if (playerbot::Forever::Active())
+            LearnForeverStartingSpells(player);
 
         uint32 learned = 0;
         uint32 passes = 0;
@@ -12405,7 +12461,7 @@ namespace
 
         // Kit the bot was handed for its own use. Checked before the class switch
         // because the class of some of these is rewritten from the client DBC.
-        if (IsStockedPoisonItem(proto->ItemId))
+        if (IsStockedPoisonItem(proto->ItemId) || playerbot::Forever::IsSupply(bot, proto->ItemId))
             return false;
 
         // Common materials go up in respectable lots, not one at a time. A single
@@ -16635,7 +16691,9 @@ namespace
         // Paladins at any level: keep a seal up and judge it. Leveling
         // paladins match no spec branch, and the idle-tick floor never fights
         // a talented rotation - that one casts on its own ticks.
-        if (!engineCastThisTick && !bot->HasUnitState(UNIT_STATE_CASTING) && bot->GetClass() == CLASS_PALADIN)
+        // On Forever the rotation keeps the seal, and not always this one.
+        if (!engineCastThisTick && !bot->HasUnitState(UNIT_STATE_CASTING) && bot->GetClass() == CLASS_PALADIN &&
+            !playerbot::Forever::Active())
         {
             if (uint32 const sealId = HighestKnownRankInChain(bot, 21084)) // Seal of Righteousness
             {

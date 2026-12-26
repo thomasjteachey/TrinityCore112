@@ -17,6 +17,7 @@
 
 #include "PlayerbotPvpLifecycleActions.h"
 #include "PlayerbotCtfCoordinator.h"
+#include "PlayerbotForever.h"
 #include "PlayerbotNodeCoordinator.h"
 #include "PlayerbotObcClone.h"
 #include "PlayerbotObjectiveCoordinator.h"
@@ -2293,6 +2294,9 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         if (!spellInfo)
             return false;
 
+        if (playerbot::Forever::Active())
+            return playerbot::Forever::IsStationaryChannel(spellInfo->Id);
+
         SpellInfo const* firstRank = spellInfo->GetFirstRankSpell();
         if (!firstRank)
             return false;
@@ -3283,7 +3287,7 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
 
         uint32 castTimeMs = uint32(std::max<int32>(0, spellInfo->CalcCastTime()));
         if (IsHunterAimedShotSpell(spellInfo))
-            return std::max<uint32>(castTimeMs, 3000);
+            return std::max<uint32>(castTimeMs, playerbot::Forever::Active() ? 2000 : 3000);
 
         if (spellInfo->Id == 982)
             return std::max<uint32>(castTimeMs, 1000);
@@ -3551,6 +3555,9 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
     {
         if (!unit || !baseSpellId || casterGuid.IsEmpty())
             return false;
+
+        if (playerbot::Forever::Active())
+            return playerbot::Forever::FindRank(baseSpellId, [unit, casterGuid](uint32 rank) { return unit->HasAura(rank, casterGuid); }) != 0;
 
         SpellInfo const* baseSpellInfo = sSpellMgr->GetSpellInfo(baseSpellId);
         if (!baseSpellInfo)

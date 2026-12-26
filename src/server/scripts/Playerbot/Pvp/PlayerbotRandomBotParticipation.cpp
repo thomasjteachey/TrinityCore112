@@ -17,6 +17,7 @@
 
 #include "PlayerbotRandomBotParticipation.h"
 
+#include "PlayerbotForever.h"
 #include "PlayerbotObcClone.h"
 #include "PlayerbotPvpCore.h"
 #include "PlayerbotPvpClassActions.h"
@@ -504,6 +505,9 @@ uint32 ResolveKnownPlayerSpellInChain(Player const* player, uint32 spellId)
 {
     if (!player || !spellId)
         return 0;
+
+    if (playerbot::Forever::Active())
+        return playerbot::Forever::KnownRank(player, spellId);
 
     SpellInfo const* baseSpellInfo = sSpellMgr->GetSpellInfo(spellId);
     if (!baseSpellInfo || !baseSpellInfo->GetFirstRankSpell())
@@ -2892,6 +2896,7 @@ void RandomBotParticipationLifecycle::ProcessLifecycleEntryPoint(Player* player)
          classSpellContext.spellId == 18288 ||
          classSpellContext.spellId == 12042 ||
          classSpellContext.spellId == 12043 ||
+         Forever::IsOffGlobalCooldown(classSpellContext.spellId) ||
          PvpClassActions::IsPetSpellAction(player, classSpellContext)))
     {
         std::lock_guard<std::mutex> cadenceLock(g_RandomBotLifecycleCadenceLock);

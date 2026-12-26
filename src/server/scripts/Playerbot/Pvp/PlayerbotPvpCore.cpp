@@ -18,6 +18,7 @@
 #include "GameTime.h"
 #include "PlayerbotPvpCore.h"
 #include "PlayerbotCtfCoordinator.h"
+#include "PlayerbotForever.h"
 #include "PlayerbotNodeCoordinator.h"
 #include "PlayerbotObjectiveCoordinator.h"
 #include "PlayerbotPvpClassActions.h"
@@ -247,6 +248,9 @@ thread_local std::vector<uint32> const* g_SuppressedDecisionSpellIds = nullptr;
         if (!spellId)
             return false;
 
+        if (playerbot::Forever::Active())
+            return playerbot::Forever::IsRankOf(spellId, 2061);
+
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
         uint32 const firstRankSpellId = spellInfo && spellInfo->GetFirstRankSpell() ? spellInfo->GetFirstRankSpell()->Id : spellId;
         return firstRankSpellId == 2061; // Flash Heal (rank 1)
@@ -268,6 +272,9 @@ bool IsPriestInSpiritOfRedemption(Player const* player)
     // restricts a behaviour to whoever has trained that exact rank.
     uint32 HighestKnownRankInChain(Player const* player, uint32 firstRankSpellId)
     {
+        if (playerbot::Forever::Active())
+            return playerbot::Forever::KnownRank(player, firstRankSpellId);
+
         uint32 best = 0;
         for (uint32 spellId = firstRankSpellId; spellId; spellId = sSpellMgr->GetNextSpellInChain(spellId))
             if (player->HasSpell(spellId))
@@ -279,6 +286,10 @@ bool IsPriestInSpiritOfRedemption(Player const* player)
     {
         if (!spellId)
             return false;
+
+        if (playerbot::Forever::Active())
+            return playerbot::Forever::IsRankOf(spellId, 1499) || playerbot::Forever::IsRankOf(spellId, 13795) ||
+                playerbot::Forever::IsRankOf(spellId, 13809) || playerbot::Forever::IsRankOf(spellId, 13813);
 
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
         uint32 const firstRankSpellId = spellInfo && spellInfo->GetFirstRankSpell() ? spellInfo->GetFirstRankSpell()->Id : spellId;
@@ -367,7 +378,7 @@ bool IsPriestInSpiritOfRedemption(Player const* player)
         // custom DBC/rank data reports it inconsistently, so recognize known ranks
         // explicitly and give them a real stationary guard.
         if (IsHunterAimedShotSpell(spellInfo))
-            return std::max<uint32>(castTimeMs, 3000);
+            return std::max<uint32>(castTimeMs, playerbot::Forever::Active() ? 2000 : 3000);
 
         // Revive Pet is also a real cast-time action and should not be clipped by
         // the stutter/flee loop.
@@ -852,6 +863,9 @@ bool HasCastTimeSpellTargetingPlayer(Unit const* caster, Player const* target)
             return false;
 
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+        if (playerbot::Forever::Active())
+            return playerbot::Forever::IsPureDispel(spellInfo);
+
         uint32 const firstRankSpellId = spellInfo && spellInfo->GetFirstRankSpell() ? spellInfo->GetFirstRankSpell()->Id : spellId;
 
         switch (firstRankSpellId)
@@ -913,6 +927,9 @@ bool HasCastTimeSpellTargetingPlayer(Unit const* caster, Player const* target)
     {
         if (!spellId)
             return false;
+
+        if (playerbot::Forever::Active())
+            return playerbot::Forever::IsRankOf(spellId, 370);
 
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
         uint32 const firstRankSpellId = spellInfo && spellInfo->GetFirstRankSpell() ? spellInfo->GetFirstRankSpell()->Id : spellId;
@@ -1733,6 +1750,8 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
         if (knownByPlayer && player->GetSpellHistory()->HasCooldown(knownPlayerSpellId))
             return false;
 
+        bool const foreverClasses = playerbot::Forever::Active();
+
         // Treat the shared playerbot dispel cooldown as an immediate castability
         // failure so the same decision pass suppresses this dispel and selects the
         // next available action instead of returning an idle cooldown attempt.
@@ -1748,6 +1767,29 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(knownByPlayer ? knownPlayerSpellId : decision.spellId);
         if (!spellInfo)
             return false;
+
+        if (foreverClasses)
+        {
+            // Judged by the spell that goes out: a talent may replace it, with
+            // its own cooldown, cost and stances. A pet's rank has its own range.
+            if (!knownByPlayer)
+            {
+                if (SpellInfo const* petRankInfo = sSpellMgr->GetSpellInfo(playerbot::Forever::KnownPetRank(player, decision.spellId)))
+                    spellInfo = petRankInfo;
+            }
+            else if (SpellInfo const* effectiveInfo = playerbot::Forever::EffectiveSpell(player, spellInfo); effectiveInfo != spellInfo)
+            {
+                spellInfo = effectiveInfo;
+                if (player->GetSpellHistory()->HasCooldown(spellInfo->Id))
+                    return false;
+            }
+
+            // Shaman totems: SPELL_FAILED_TOTEM_CATEGORY.
+            if (knownByPlayer)
+                for (uint32 const totemCategory : spellInfo->TotemCategory)
+                    if (totemCategory && !player->HasItemTotemCategory(totemCategory))
+                        return false;
+        }
 
     if (knownByPlayer && player->HasUnitState(UNIT_STATE_JUMPING) && player->HasAura(DoubleJump::SPELL_TALENT) &&
         (spellInfo->CalcCastTime() > 0 || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell()))
@@ -1805,6 +1847,10 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
         for (SpellEffectInfo const& effect : dispelSourceInfo->GetEffects())
             if (effect.Effect == SPELL_EFFECT_DISPEL)
                 dispelMask |= SpellInfo::GetDispelMask(DispelType(effect.MiscValue));
+
+        // Forever's Shield Slam strips a buff on top of its damage.
+        if (foreverClasses && !playerbot::Forever::IsPureDispel(dispelSourceInfo))
+            dispelMask = 0;
 
         if (dispelMask)
         {
@@ -1875,7 +1921,8 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
     // Life Tap's script refuses the conversion when health is too low;
     // approximate the same floor so a dying warlock falls through to its
     // wand instead of fizzling the tap forever.
-    if (knownByPlayer && spellInfo->GetFirstRankSpell()->Id == 1454 && player->GetHealthPct() < 20.0f)
+    if (knownByPlayer && (foreverClasses ? playerbot::Forever::IsRankOf(spellInfo->Id, 1454) : spellInfo->GetFirstRankSpell()->Id == 1454) &&
+        player->GetHealthPct() < 20.0f)
         return false;
 
     // Pet-target spells (Soul Link) with no living pet: SPELL_FAILED_NO_PET.
@@ -1942,7 +1989,8 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
     // Feign Death may clear combat and make the next trap valid, but the selector
     // must not return an in-combat trap attempt that would spam
     // SPELL_FAILED_AFFECTING_COMBAT.
-    if (player->GetClass() == CLASS_HUNTER && IsHunterTrapSpell(knownByPlayer ? knownPlayerSpellId : decision.spellId) && player->IsInCombat())
+    if (player->GetClass() == CLASS_HUNTER && player->IsInCombat() && (foreverClasses ? spellInfo->HasAttribute(SPELL_ATTR0_CANT_USED_IN_COMBAT) :
+        IsHunterTrapSpell(knownByPlayer ? knownPlayerSpellId : decision.spellId)))
         return false;
 
         // Reactive spells like Revenge can be known and off cooldown while still
@@ -2225,6 +2273,27 @@ struct TacticalDecision
         if (!player)
             return selection;
 
+        // Forever's trees have other talents in them, so the markers below say
+        // nothing there: the tree with the most points is the spec.
+        if (playerbot::Forever::Active() && player->GetClass() != CLASS_DEATH_KNIGHT)
+        {
+            ClassicProfileMarkers const* markers = FindClassicProfileMarkers(player->GetClass());
+            uint8 tree = playerbot::Forever::TalentTree(player);
+            if (!markers || tree == playerbot::Forever::NO_TREE)
+                return selection;
+
+            // A druid's profiles are Balance, Restoration, Feral; its trees are
+            // Balance, Feral, Restoration.
+            if (player->GetClass() == CLASS_DRUID && tree)
+                tree = tree == 1 ? 2 : 1;
+
+            if (tree == 0)
+                return { ClassicClassProfile::PrimaryClassic, markers->primaryLabel, false, false };
+            if (tree == 1)
+                return { ClassicClassProfile::SecondaryClassic, markers->secondaryLabel, false, false };
+            return { ClassicClassProfile::TertiaryClassic, markers->tertiaryLabel, false, false };
+        }
+
         uint8 const activeSpec = player->GetActiveSpec();
 
         if (ClassicProfileMarkers const* markers = FindClassicProfileMarkers(player->GetClass()))
@@ -2381,6 +2450,9 @@ uint32 ResolveKnownPlayerSpellInChain(Player const* player, uint32 spellId)
     if (!player || !spellId)
         return 0;
 
+    if (playerbot::Forever::Active())
+        return playerbot::Forever::KnownRank(player, spellId);
+
         SpellInfo const* baseSpellInfo = sSpellMgr->GetSpellInfo(spellId);
         if (!baseSpellInfo)
             return 0;
@@ -2415,13 +2487,24 @@ uint32 ResolveKnownPlayerSpellInChain(Player const* player, uint32 spellId)
         if (!resolvedSpellId)
             return false;
 
+        if (playerbot::Forever::Active())
+            if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(resolvedSpellId))
+                if (player->GetSpellHistory()->HasCooldown(playerbot::Forever::EffectiveSpell(player, spellInfo)->Id))
+                    return false;
+
         return !player->GetSpellHistory()->HasCooldown(resolvedSpellId);
     }
+
+    // PlayerbotForeverSelectors.inl
+    uint32 ForeverWarlockDemon(Player const* player);
 
     // The demon a warlock can summon before its spec's own is trained:
     // Voidwalker (10), else the Imp (1).
     uint32 SelectWarlockFallbackSummonSpell(Player const* player)
     {
+        if (playerbot::Forever::Active())
+            return ForeverWarlockDemon(player);
+
         if (ResolveKnownPlayerSpellInChain(player, 697))
             return 697;
         return ResolveKnownPlayerSpellInChain(player, 688) ? 688 : 0;
@@ -2431,6 +2514,9 @@ uint32 ResolveKnownPlayerSpellInChain(Player const* player, uint32 spellId)
     // far - the same pick SelectWarlockSpell makes.
     uint32 SelectWarlockSpecSummonSpell(Player const* player)
     {
+        if (playerbot::Forever::Active())
+            return ForeverWarlockDemon(player);
+
         ClassicProfileSelection const profileSelection = DetectClassicClassProfile(player);
         uint32 const specPetSpell = profileSelection.profile == ClassicClassProfile::PrimaryClassic ? 691 :
             (profileSelection.profile == ClassicClassProfile::TertiaryClassic ? 712 : 697);
@@ -2443,6 +2529,9 @@ uint32 ResolveKnownPlayerSpellInChain(Player const* player, uint32 spellId)
     // character the startup move missed keeps its Shadow Bolt.
     uint32 SelectWarlockShadowBoltSpell(Player const* player)
     {
+        if (playerbot::Forever::Active())
+            return 686;
+
         auto knownRank = [player](uint32 chainSpellId) -> uint8
         {
             uint32 const known = ResolveKnownPlayerSpellInChain(player, chainSpellId);
@@ -2525,6 +2614,12 @@ bool MeetsCasterAuraStateRequirements(Player const* player, uint32 spellId)
         Pet const* pet = player->GetPet();
         if (!pet || !pet->IsAlive())
             return false;
+
+        if (playerbot::Forever::Active())
+        {
+            uint32 const petRank = playerbot::Forever::KnownPetRank(player, spellId);
+            return petRank && !pet->GetSpellHistory()->HasCooldown(petRank);
+        }
 
         SpellInfo const* baseSpellInfo = sSpellMgr->GetSpellInfo(spellId);
         if (!baseSpellInfo)
@@ -3241,6 +3336,9 @@ bool MeetsCasterAuraStateRequirements(Player const* player, uint32 spellId)
         if (!unit || !baseSpellId)
             return false;
 
+        if (playerbot::Forever::Active())
+            return playerbot::Forever::FindRank(baseSpellId, [unit](uint32 rank) { return unit->HasAura(rank); }) != 0;
+
         SpellInfo const* baseSpellInfo = sSpellMgr->GetSpellInfo(baseSpellId);
         if (!baseSpellInfo)
             return false;
@@ -3284,6 +3382,12 @@ bool MeetsCasterAuraStateRequirements(Player const* player, uint32 spellId)
         if (!unit || !baseSpellId)
             return nullptr;
 
+        if (playerbot::Forever::Active())
+        {
+            uint32 const rankOnUnit = playerbot::Forever::FindRank(baseSpellId, [unit](uint32 rank) { return unit->HasAura(rank); });
+            return rankOnUnit ? unit->GetAura(rankOnUnit) : nullptr;
+        }
+
         SpellInfo const* baseSpellInfo = sSpellMgr->GetSpellInfo(baseSpellId);
         if (!baseSpellInfo)
             return nullptr;
@@ -3299,6 +3403,9 @@ bool MeetsCasterAuraStateRequirements(Player const* player, uint32 spellId)
     {
         if (!unit || !baseSpellId || casterGuid.IsEmpty())
             return false;
+
+        if (playerbot::Forever::Active())
+            return playerbot::Forever::FindRank(baseSpellId, [unit, casterGuid](uint32 rank) { return unit->HasAura(rank, casterGuid); }) != 0;
 
         SpellInfo const* baseSpellInfo = sSpellMgr->GetSpellInfo(baseSpellId);
         if (!baseSpellInfo)
@@ -3353,6 +3460,10 @@ bool HasHunterStingFromCaster(Unit const* unit, ObjectGuid casterGuid)
     {
         if (!player)
             return false;
+
+        // Forever's Seal of Righteousness and Seal of Fury.
+        if (playerbot::Forever::Active() && (HasAuraFromSpellChain(player, 20154) || HasAuraFromSpellChain(player, 1311649)))
+            return true;
 
         return HasAuraFromSpellChain(player, 21084) || // Seal of Righteousness
             HasAuraFromSpellChain(player, 20164) ||    // Seal of Justice
@@ -3602,6 +3713,9 @@ SpellDecision SelectMissingBattlegroundRaidBuff(Player const* player)
     return {};
 }
 
+// PlayerbotForeverSelectors.inl
+SpellDecision SelectForeverPreparationSpell(Player const* player);
+
 SpellDecision SelectPreparationBuffSpell(Player const* player)
 {
     SpellDecision decision;
@@ -3635,6 +3749,15 @@ SpellDecision SelectPreparationBuffSpell(Player const* player)
 
             return false;
         };
+
+        if (playerbot::Forever::Active())
+        {
+            // Supplies, poisons and weapon imbues; the spells below that name
+            // Centurion's poisons find nothing known and pass.
+            playerbot::Forever::Upkeep(const_cast<Player*>(player));
+            if (SpellDecision const foreverPreparation = SelectForeverPreparationSpell(player); foreverPreparation.spellId)
+                return foreverPreparation;
+        }
 
         switch (player->GetClass())
         {
@@ -3700,6 +3823,9 @@ SpellDecision SelectPreparationBuffSpell(Player const* player)
             break;
         case CLASS_MAGE:
         {
+            if (playerbot::Forever::Active()) // SelectForeverPreparationSpell
+                break;
+
             if (uint32 const manaGemItemId = ResolveConjuredItemForKnownRank(player, 10054);
                 manaGemItemId && IsSpellReady(player, 10054) && !player->HasItemCount(manaGemItemId))
                 return { "create mana gem prep", "conjure a mana gem before gates open", 10054, playerbot::PvpClassSpellContext::TargetMode::Self, player->GetGUID() };
@@ -3742,6 +3868,13 @@ SpellDecision SelectPreparationBuffSpell(Player const* player)
                 ClassicProfileSelection const profileSelection = DetectClassicClassProfile(player);
                 bool const isAfflictionWarlock = profileSelection.profile == ClassicClassProfile::PrimaryClassic;
                 bool const isDestructionWarlock = profileSelection.profile == ClassicClassProfile::TertiaryClassic;
+                if (playerbot::Forever::Active())
+                {
+                    if (uint32 const demonSpell = ForeverWarlockDemon(player))
+                        return { "warlock summon demon prep", "summon the build's demon before gates open", demonSpell, playerbot::PvpClassSpellContext::TargetMode::Self, player->GetGUID() };
+                    break;
+                }
+
                 uint32 const summonPetSpell = isAfflictionWarlock ? 691 : (isDestructionWarlock ? 712 : 697);
                 char const* summonPetName = isAfflictionWarlock ? "warlock summon felhunter prep" : (isDestructionWarlock ? "warlock summon succubus prep" : "warlock summon voidwalker prep");
                 char const* summonPetReason = isAfflictionWarlock ? "summon felhunter before gates open" : (isDestructionWarlock ? "summon succubus before gates open" : "summon voidwalker before gates open");
@@ -5554,7 +5687,8 @@ Unit const* SelectFriendlyCasterTarget(Player const* player, float maxDistance, 
 
 bool IsHunterBestialWrathBreakableControl(Player const* player)
 {
-    if (!player || player->GetClass() != CLASS_HUNTER ||
+    // Forever's Bestial Wrath enrages the pet and frees nobody.
+    if (!player || player->GetClass() != CLASS_HUNTER || playerbot::Forever::Active() ||
         !player->HasTalent(81300, player->GetActiveSpec()))
         return false;
 
@@ -7511,6 +7645,21 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
         constexpr uint32 kRogueStartleTalentSpellId = 81510;
         constexpr uint32 kRogueAmbushSpellId = 8676;
 
+        if (playerbot::Forever::Active())
+        {
+            // A stun against players, damage against creatures. Ambush wants a
+            // dagger in the main hand.
+            bool const cheapShot = playerbot::Forever::KnownRank(player, kRogueCheapShotSpellId) != 0;
+            if (cheapShot && player->InBattleground())
+                return kRogueCheapShotSpellId;
+            if (uint32 const ambush = playerbot::Forever::KnownRank(player, kRogueAmbushSpellId))
+                if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(ambush); spellInfo && player->HasItemFitToSpellRequirements(spellInfo))
+                    return kRogueAmbushSpellId;
+            if (playerbot::Forever::KnownRank(player, kRogueGarroteSpellId))
+                return kRogueGarroteSpellId;
+            return cheapShot ? kRogueCheapShotSpellId : 0;
+        }
+
         bool const knowsGarrote = ResolveKnownPlayerSpellInChain(player, kRogueGarroteSpellId) != 0;
         bool const knowsCheapShot = ResolveKnownPlayerSpellInChain(player, kRogueCheapShotSpellId) != 0;
 
@@ -7898,6 +8047,8 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
         return SelectHighestPriorityCastableDecision(candidates, player, target, allyTarget);
     }
 
+#include "PlayerbotForeverSelectors.inl"
+
 SpellDecision SelectClassicClassSpell(Player const* player, Unit const* target, Unit const* allyTarget, ClassicProfileSelection const& profileSelection)
 {
     SpellDecision decision;
@@ -7912,6 +8063,9 @@ SpellDecision SelectClassicClassSpell(Player const* player, Unit const* target, 
         decision.reason = "unsupported-class";
         return decision;
     }
+
+        if (playerbot::Forever::Active())
+            return SelectForeverClassSpell(player, target, allyTarget);
 
         bool const inMelee = target && player->IsWithinMeleeRange(target);
         switch (player->GetClass())
@@ -7951,6 +8105,9 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
     // disappears from normal targeting or the burrowed druid is waiting to surface.
     if (player && (player->HasAura(81520) || player->HasAura(81804)))
         return SelectClassicClassSpell(player, target, allyTarget, profileSelection);
+
+    if (player && !player->IsInCombat() && playerbot::Forever::Active())
+        playerbot::Forever::Upkeep(const_cast<Player*>(player));
 
     if (playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotShadowmeldGraceToken))
     {
@@ -8718,8 +8875,8 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
             case CLASS_ROGUE:
             {
                 // Cast through the wrapper chain; the aura is the stock Sprint it casts.
-                constexpr uint32 kSprint = 90516;
                 constexpr uint32 kSprintAura = 2983;
+                uint32 const kSprint = playerbot::Forever::Active() ? kSprintAura : 90516;
                 constexpr uint32 kEvasion = 5277;
                 if (pursued && !HasAuraFromSpellChain(player, kSprintAura) && IsFlagRunSpellCastable(player, kSprint, nullptr, false))
                     return { "rogue sprint", "flag carrier sprints away from pursuit", kSprint, TargetMode::Self, player->GetGUID() };
@@ -9181,6 +9338,8 @@ bool PvpCore::TryCastOpenWorldBuff(Player* player)
     if (player->HasUnitState(UNIT_STATE_CASTING))
         return false;
 
+    playerbot::Forever::Upkeep(player);
+
     // Pet upkeep before buffs: a petless warlock or hunter in the open world
     // is missing half its class (battleground preparation used to be the only
     // place pets were summoned).
@@ -9272,6 +9431,15 @@ bool PvpCore::TryCastOpenWorldBuff(Player* player)
             break;
         default:
             break;
+    }
+
+    if (playerbot::Forever::Active())
+    {
+        candidates.clear();
+        for (uint32 const spellId : ForeverStandingBuffs(player))
+            candidates.push_back({ spellId, 0 });
+        if (player->GetClass() == CLASS_WARRIOR && player->GetPower(POWER_RAGE) >= 100)
+            candidates.push_back({ 6673, 0 });
     }
 
     if (candidates.empty())
@@ -10363,7 +10531,12 @@ PvpValues PvpCore::CollectValues(Player const* player)
         context.spellId = decision.spellId;
         if (context.spellId)
         {
-            if (SpellInfo const* baseSpellInfo = sSpellMgr->GetSpellInfo(context.spellId))
+            if (playerbot::Forever::Active())
+            {
+                if (uint32 const knownRank = playerbot::Forever::KnownRank(player, context.spellId))
+                    context.spellId = knownRank;
+            }
+            else if (SpellInfo const* baseSpellInfo = sSpellMgr->GetSpellInfo(context.spellId))
             {
                 uint32 resolvedSpellId = 0;
                 for (uint32 chainSpellId = baseSpellInfo->GetFirstRankSpell()->Id; chainSpellId != 0; chainSpellId = sSpellMgr->GetNextSpellInChain(chainSpellId))
