@@ -137,3 +137,4 @@ is the viewer's own: how much the parts move.
   (`run_qa.ps1 -GlueScript`).
 - Changing it later, at Mirri Twiceborn (100 gold): `-Only appearance_npc,appearance_change`, in that order, after
   `body_shape_create`. The first buys, calls off and buys again; the second makes the change on the character screen.
+  `appearance_barber` (after `body_shape_create`): the same with hair the creation screen does not have.

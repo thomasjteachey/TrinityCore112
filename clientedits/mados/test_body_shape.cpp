@@ -193,6 +193,26 @@ static void SoftModels(int count, char** arg) {
                 }
             }
         }
+        // A bulge leaves the thighs where they are.
+        if (kind == M2SoftRig::Bulge) {
+            float thighs = 0.0f;
+            int left = 0, right = 0;
+            Doll grown(body, 1.0f), same(body, 0.0f);
+            const std::vector<C44Matrix> straight(body.data->m_bones.m_count, Yaw(0.0f));
+            for (Doll* one : {&grown, &same}) { one->Look(C3Vector(), 0.0f, 0.0f); one->Step(straight, C3Vector(), 0.0f, 1000); }
+            for (uint32_t s = 0; s < body.sections; s++) {
+                const M2SkinSection& section = body.skin->m_skinSections[s];
+                for (uint32_t j = section.m_vertexStart; j < uint32_t(section.m_vertexStart) + section.m_vertexCount; j++) {
+                    const M2Vertex& v = soft.before.vertices[body.skin->m_vertices[j]];
+                    float legs = 0.0f;
+                    for (int k = 0; k < 4; k++) if (v.m_weights.b[k]) legs += rig.m_legs[v.m_indices.b[k]] * (v.m_weights.b[k] / 255.0f);
+                    if (fabsf(legs) < 0.6f) continue;
+                    (legs > 0.0f ? left : right)++;
+                    thighs = std::max(thighs, Length(Sub(Place(body, grown.matrices, s, j, false), Place(body, same.matrices, s, j, false))));
+                }
+            }
+            CHECK(left > 20 && right > 20 && thighs < 0.002f);
+        }
         CHECK(others < 1.0e-5f);            // exactly the model as it is
         CHECK(squeezed < 0.012f);
         CHECK(clicks < 1.0e-4f);            // what is clicked is what is drawn
