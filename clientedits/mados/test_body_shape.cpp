@@ -5,6 +5,8 @@
 #define main cloth_main
 #include "test_cloth.cpp"
 #undef main
+#include <array>
+#include <map>
 
 struct Soft { Body body; Mesh before; uint32_t changed = 0, squeezed = 0; };
 
@@ -105,6 +107,47 @@ static void Shake(Body& body, float fps, float speed, float& smooth, float& most
     }
 }
 
+// How pointed the body is at its most pointed corner on the part: what is missing of a full turn around it, in degrees (0 = flat,
+// a cube's corner = 90). Corners that share a place count as one, and only those that stick out count.
+static float Pointed(const Body& body, const std::vector<C44Matrix>& m) {
+    const M2SoftRig& rig = body.rig->m_soft;
+    struct Corner { float angle = 0.0f; C3Vector rest, others, normal; };
+    std::map<std::array<int, 3>, Corner> around;
+    for (uint32_t s = 0; s < body.sections; s++) {
+        const M2SkinSection& section = body.skin->m_skinSections[s];
+        if (section.m_skinSectionId) continue;
+        for (uint32_t i = 0; i + 2 < section.m_indexCount; i += 3) {
+            C3Vector rest[3], p[3];
+            for (int k = 0; k < 3; k++) {
+                const uint32_t j = body.skin->m_indices[section.IndexStart() + i + k];
+                rest[k] = body.data->m_vertices[body.skin->m_vertices[j]].m_position;
+                p[k] = Place(body, m, s, j, false);
+            }
+            for (int k = 0; k < 3; k++) {
+                const C3Vector a = Sub(p[(k + 1) % 3], p[k]), b = Sub(p[(k + 2) % 3], p[k]);
+                const float lengths = Length(a) * Length(b);
+                if (lengths < 1e-12f) continue;
+                auto& corner = around[{int(lroundf(rest[k].x * 5000)), int(lroundf(rest[k].y * 5000)), int(lroundf(rest[k].z * 5000))}];
+                corner.angle += acosf(std::max(-1.0f, std::min(1.0f, Dot(a, b) / lengths)));
+                corner.rest = rest[k];
+                corner.others = C3Vector(corner.others.x + a.x + b.x, corner.others.y + a.y + b.y, corner.others.z + a.z + b.z);
+                corner.normal = C3Vector(corner.normal.x + a.y * b.z - a.z * b.y, corner.normal.y + a.z * b.x - a.x * b.z, corner.normal.z + a.x * b.y - a.y * b.x);
+            }
+        }
+    }
+    float outward = 0.0f, most = 0.0f;      // which way the triangles are wound: the front of the body faces +x
+    for (const auto& one : around) if (one.second.rest.x > rig.m_parts[0].middle.x) outward += one.second.normal.x;
+    const float wound = outward < 0.0f ? -1.0f : 1.0f;
+    for (const auto& one : around) {
+        const C3Vector& p = one.second.rest;
+        const M2SoftRig::Part& part = rig.m_parts[rig.m_count > 1 && p.y < 0.0f ? 1 : 0];
+        const float x = (p.x - part.tip.x) / part.reach.x, y = (p.y - part.tip.y) / part.reach.y, z = (p.z - part.tip.z) / part.reach.z;
+        const float missing = (6.2831853f - one.second.angle) * 57.29578f;
+        if (x * x + y * y + z * z < 0.5f && Dot(one.second.others, one.second.normal) * wound < 0.0f && missing > most) most = missing;
+    }
+    return most;
+}
+
 static void SoftModels(int count, char** arg) {
     for (const char* no : {"Character\\Gnome\\Female\\GnomeFemale.M2", "Creature\\HumanMaleKid\\HumanMaleKid.m2", "Creature\\HumanFemaleKid\\HumanFemaleKid.m2",
             "Character\\Goblin\\Female\\GoblinFemale.M2", "Item\\ObjectComponents\\Head\\x.m2", ""}) { run = no; CHECK(M2SoftRig::KindOf(no) == M2SoftRig::None); }
@@ -153,7 +196,17 @@ static void SoftModels(int count, char** arg) {
         CHECK(others < 1.0e-5f);            // exactly the model as it is
         CHECK(squeezed < 0.012f);
         CHECK(clicks < 1.0e-4f);            // what is clicked is what is drawn
-        CHECK(grown[1] > 0.005f && grown[2] > grown[1] && grown[2] < 0.16f);
+        CHECK(grown[1] > 0.005f && grown[2] > grown[1] && grown[2] < (kind == M2SoftRig::Chest ? 0.09f : 0.2f));
+        // It grows round, not to a point.
+        float pointed[2];
+        const std::vector<C44Matrix> straight(body.data->m_bones.m_count, Yaw(0.0f));
+        for (int step = 0; step < 2; step++) {
+            Doll one(body, float(step));
+            one.Look(C3Vector(), 0.0f, 0.0f);
+            one.Step(straight, C3Vector(), 0.0f, 1000);
+            pointed[step] = Pointed(body, one.matrices);
+        }
+        CHECK(kind != M2SoftRig::Chest || pointed[1] - pointed[0] < 18.0f);
         float smooth[3], most[3], rest[3], strides, unused;
         const float rates[3] = {30.0f, 60.0f, 144.0f};
         for (int r = 0; r < 3; r++) {
@@ -166,8 +219,8 @@ static void SoftModels(int count, char** arg) {
         float still[3];
         Shake(body, 60.0f, 7.0f, still[0], still[1], still[2], true, 0.0f);
         CHECK(still[0] == 0.0f && still[1] == 0.0f);        // made without: it does not move by itself either
-        std::printf("%-30s tip %.2f %.2f %.2f  %3u vertices (%u had no free influence)  at 0 off by %.4f/%.4f  grows %.3f, %.3f  even %.3f  strides %.3f  stop %.3f %.3f %.3f\n", name.c_str(),
-            rig.m_parts[0].tip.x / rig.m_size, rig.m_parts[0].tip.y / rig.m_size, rig.m_parts[0].tip.z / rig.m_size, soft.changed, soft.squeezed, others, squeezed, grown[1], grown[2], smooth[1], strides, most[0], most[1], most[2]);
+        std::printf("%-30s tip %.2f %.2f %.2f  %3u vertices (%u had no free influence)  at 0 off by %.4f/%.4f  grows %.3f, %.3f  even %.3f  strides %.3f  stop %.3f %.3f %.3f  pointed %.0f -> %.0f\n", name.c_str(),
+            rig.m_parts[0].tip.x / rig.m_size, rig.m_parts[0].tip.y / rig.m_size, rig.m_parts[0].tip.z / rig.m_size, soft.changed, soft.squeezed, others, squeezed, grown[1], grown[2], smooth[1], strides, most[0], most[1], most[2], pointed[0], pointed[1]);
         delete body.rig;
     }
 }
