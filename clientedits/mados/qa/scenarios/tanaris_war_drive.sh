@@ -5,7 +5,8 @@ gm() { "/c/Program Files/PuTTY/plink.exe" -agent -batch brokilodeluxe@192.168.1.
 say() { echo "[$(date +%T)] > $1" >> "$LOG"; gm "$1" >> "$LOG"; }
 # Until the character is in the world and the match has it.
 for i in $(seq 1 ${WAIT:-600}); do
-    out=$(gm "rts start $WHO"); case "$out" in *"started for"*) echo "[$(date +%T)] $out" >> "$LOG"; break;; esac; sleep 3
+    out=$(gm "rts start $WHO"); [ "$out" = "$last" ] || echo "[$(date +%T)] $out" >> "$LOG"; last=$out
+    case "$out" in *"started for"*) break;; esac; sleep 3
 done
 for i in $(seq 1 60); do gm "rts state $WHO" | grep -q "status 3" && break; sleep 2; done
 say "rts state $WHO"; say "rts supplies $WHO 3000"; say "rts workshop $WHO 45"
@@ -15,4 +16,10 @@ for i in 1 2 3 4; do sleep 18; say "rts state $WHO"; done
 say "rts do $WHO ORDER:7:A:2"
 for i in 1 2 3 4; do sleep 15; say "rts state $WHO"; done
 say "rts watch $WHO"
-for i in $(seq 1 ${SOAK:-20}); do sleep 15; say "rts state $WHO"; done
+# To the end of the match. A tap of Shift every other minute: five idle minutes make the
+# client Away, and the server takes an Away player out of a battleground.
+for i in $(seq 1 ${SOAK:-100}); do
+    [ $((i % 6)) = 1 ] && powershell -NoProfile -ExecutionPolicy Bypass -File "$(dirname "$0")/keep_awake.ps1"
+    sleep 15; say "rts state $WHO"
+    tail -2 "$LOG" | grep -q "not in a War" && break
+done
