@@ -2354,6 +2354,10 @@ std::string BattlegroundVHR::CallNextWaveEarly(Player* caller)
     // This wave pays now: shards, runes, the per-wave boon charges. Raising
     // the dead and topping everyone up wait for a clear floor (CompleteWave).
     ResetPerWaveCharges();
+    for (ObjectGuid guid : GetHumanRoster(false))
+        if (Player* player = ObjectAccessor::FindPlayer(guid))
+            if (player->IsInWorld() && player->IsAlive())
+                VioletHoldClassBoons::OnWaveRestored(player);
     PayOutWave(true);
     // Seated, it opens at once: no preparation window in the middle of a fight.
     _skipNextPrep = true;

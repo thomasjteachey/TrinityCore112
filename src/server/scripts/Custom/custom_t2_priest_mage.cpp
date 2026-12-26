@@ -902,7 +902,8 @@ class spell_t2_fp_scorching_momentum : public AuraScript
 
     void Register() override
     {
-        AfterEffectApply += AuraEffectApplyFn(spell_t2_fp_scorching_momentum::HandleApply, EFFECT_FIRST_FOUND, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
+        // reapply too: Blazing Speed can trigger again while it is still up
+        AfterEffectApply += AuraEffectApplyFn(spell_t2_fp_scorching_momentum::HandleApply, EFFECT_FIRST_FOUND, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
     }
 };
 

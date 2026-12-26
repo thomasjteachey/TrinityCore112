@@ -1232,7 +1232,14 @@ void SpellMgr::LoadSpellLearnSpells()
                 // talent or passive spells or skill-step spells auto-cast and not need dependent learning,
                 // pet teaching spells must not be dependent learning (cast)
                 // other required explicit dependent learning
-                dbc_node.autoLearned = spellEffectInfo.TargetA.GetTarget() == TARGET_UNIT_PET || GetTalentSpellCost(spell) > 0 || entry->IsPassive() || entry->HasEffect(SPELL_EFFECT_SKILL_STEP);
+                // a passive with an item requirement is not cast either, HandlePassiveSpellLearn only adds its aura:
+                // what Fist Weapon Specialization teaches (Dagger Specialization) has to be learned as a dependent spell
+                bool passiveIsCast = entry->IsPassive();
+                if (entry->EquippedItemClass >= 0)
+                    for (SpellEffectInfo const& effect : entry->GetEffects())
+                        if (effect.IsAura())
+                            passiveIsCast = false;
+                dbc_node.autoLearned = spellEffectInfo.TargetA.GetTarget() == TARGET_UNIT_PET || GetTalentSpellCost(spell) > 0 || passiveIsCast || entry->HasEffect(SPELL_EFFECT_SKILL_STEP);
 
                 SpellLearnSpellMapBounds db_node_bounds = GetSpellLearnSpellMapBounds(spell);
 
@@ -5315,6 +5322,7 @@ void SpellMgr::LoadSpellInfoCorrections()
     ApplySpellFix({ 82421, 82422 }, [](SpellInfo* spellInfo)
     {
         spellInfo->_GetEffect(EFFECT_2).SpellClassMask = flag96(0x00020000);    // Grace of Air, was Strength of Earth again
+        spellInfo->_GetEffect(EFFECT_2).DieSides = 1;                           // base points are one below the value, as in effect 1
     });
 
     if (!EternityRules::ForeverClasses())
@@ -5325,10 +5333,45 @@ void SpellMgr::LoadSpellInfoCorrections()
     });
 
     if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Concussion (Rank 3)
+    ApplySpellFix({ 16106 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_1).SpellClassMask = flag96(0x10000000);    // Flame Shock's ticks as in the other ranks; an empty mask is every spell
+    });
+
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Totemic Focus (Rank 4)
+    ApplySpellFix({ 16224 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_0).SpellClassMask = flag96(0x60081010);    // as in the other ranks, was missing Magma Totem
+    });
+
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Heaven's Fury (Rank 1)
+    ApplySpellFix({ 16850, 81346 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->DurationEntry = sSpellDurationStore.LookupEntry(21);         // passive, was 1.5 sec
+    });
+
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
     // Focused Insight (Rank 2)
     ApplySpellFix({ 77795 }, [](SpellInfo* spellInfo)
     {
         spellInfo->_GetEffect(EFFECT_1).ApplyAuraName = SPELL_AURA_DUMMY;       // the amount for 77800, which the script reads
+    });
+
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Unwavering Focus (Evocation's ward)
+    ApplySpellFix({ 90150 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_0).ApplyAuraName = SPELL_AURA_REDUCE_PUSHBACK;     // was 46, an aura without an effect
+    });
+
+    if (!EternityRules::ForeverClasses())    // Centurion's talents and sets; Forever's data stands on a realm with its classes
+    // Shadowburn (Rank 3)
+    ApplySpellFix({ 18868 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->_GetEffect(EFFECT_0).ApplyAuraName = SPELL_AURA_DUMMY;       // as in the other ranks, spell_warl_shadowburn hangs on it
     });
 
     for (SpellInfo* spellInfo : _SpellInfosToLoad())
