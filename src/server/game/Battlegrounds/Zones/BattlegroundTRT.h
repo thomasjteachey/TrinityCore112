@@ -121,6 +121,7 @@ public:
     void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override;
     bool HandlePlayerUnderMap(Player* player) override;
     void EndBattleground(uint32 winner) override;
+    bool GetBotOrders(Player* bot, BattlegroundBotOrders& orders) override;
 
     // The RTS layer; IsActive() is false in a plain deathmatch.
     TanarisWar& War() { return _war; }

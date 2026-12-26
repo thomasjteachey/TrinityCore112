@@ -44,6 +44,7 @@
 #include "Playerbot/Pvp/PlayerbotNodeCoordinator.h"
 #include "Playerbot/Pvp/PlayerbotObjectiveCoordinator.h"
 #include "Playerbot/Pvp/PlayerbotObcClone.h"
+#include "Playerbot/Pvp/PlayerbotTanarisWarDriver.h"
 #include "Playerbot/Pvp/PlayerbotVhrWaveDriver.h"
 #include "Playerbot/Pvp/PlayerbotPvpClassActions.h"
 #include "Playerbot/Pvp/PlayerbotPvpCore.h"
@@ -1117,6 +1118,7 @@ public:
         playerbot::RandomBotParticipationManager::OnWorldUpdate(diff);
         playerbot::PlayerbotObcCloneManager::OnWorldUpdate(diff);
         playerbot::PlayerbotVhrWaveDriver::OnWorldUpdate(diff);
+        playerbot::PlayerbotTanarisWarDriver::OnWorldUpdate();
         playerbot::PlayerbotBgFillDriver::OnWorldUpdate(diff);
         playerbot::PveManager::OnWorldUpdate(diff);
     }

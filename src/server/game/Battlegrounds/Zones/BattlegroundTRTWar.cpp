@@ -4,11 +4,9 @@
 #include "Chat.h"
 #include "Config.h"
 #include "Creature.h"
-#include "CreatureAI.h"
 #include "GameObject.h"
 #include "Log.h"
 #include "Map.h"
-#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -51,28 +49,22 @@ namespace
 
     struct UnitType
     {
-        uint32 Entry;
         char const* Name;
         uint32 Cost;
         uint32 TrainMs;
-        float Range;            // 0: melee
-        uint32 ShotMs;
-        float ShotPerLevel;     // damage a shot, times its level
-        float Sight;
-        bool StructuresFirst;
+        float Sight;            // how far off it picks a fight
     };
 
     constexpr UnitType UNITS[TRT_WAR_KINDS] =
     {
-        { TRT_WAR_ENTRY_BRUISER,    "Bruiser",     50,  8000,  0.0f,    0, 0.0f, 28.0f, false },
-        { TRT_WAR_ENTRY_SHREDDER,   "Shredder",   120, 15000,  0.0f,    0, 0.0f, 28.0f, false },
-        { TRT_WAR_ENTRY_DEMOLISHER, "Demolisher", 200, 25000, 38.0f, 4000, 6.0f, 50.0f, true  }
+        { "Melee",  60, 10000, 30.0f },
+        { "Ranged", 60, 10000, 40.0f },
+        { "Healer", 60, 10000, 40.0f }
     };
 
-    constexpr float START_SUPPLIES = 300.0f;
+    constexpr float START_SUPPLIES = 500.0f;     // a workshop and a first squad
     constexpr uint32 WORKSHOP_COST = 200;
     constexpr uint32 CANNON_COST = 150;
-    constexpr uint8 TEAM_UNIT_CAP = 40;
     constexpr uint8 TEAM_WORKSHOP_CAP = 4;
     constexpr uint8 TEAM_CANNON_CAP = 8;
     constexpr uint8 QUEUE_CAP = 5;
@@ -86,7 +78,7 @@ namespace
 
     constexpr float CANNON_RANGE = 45.0f;
     constexpr uint32 CANNON_SHOT_MS = 2000;
-    constexpr float CANNON_SHOT_PER_LEVEL = 4.0f;
+    constexpr float CANNON_SHOT_PER_LEVEL = 8.0f;
 
     constexpr float WELL_RADIUS = 25.0f;
     constexpr uint32 WELL_TAKE_MS = 10000;
@@ -96,6 +88,8 @@ namespace
     constexpr uint32 AWAY_MS = 60000;           // then the units change hands
     constexpr float CHASE_LEASH = 45.0f;
     constexpr float FOLLOW_LEASH = 45.0f;
+    constexpr uint32 BODY_MS = 5000;            // a dead soldier lies this long
+    constexpr uint32 RECRUIT_MS = 45000;        // no bot by then: the money back
 
     TeamId Enemy(TeamId team) { return team == TEAM_ALLIANCE ? TEAM_HORDE : TEAM_ALLIANCE; }
     uint32 TeamValueOf(TeamId team) { return team == TEAM_ALLIANCE ? ALLIANCE : HORDE; }
@@ -250,6 +244,9 @@ bool TanarisWar::Setup(BattlegroundTRT& bg)
 {
     BattlegroundMap* map = bg.GetBgMap();
     _fields = FlowFields::Get(map);
+    _armySize = uint8(std::clamp(sConfigMgr->GetIntDefault("Centurion.TanarisWar.ArmySize", 20), 1, 40));
+    // Its bots are hired, not dealt in to fill empty seats.
+    bg.SetBotFillRefused(true);
 
     _commanders.clear();
     for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
@@ -288,6 +285,8 @@ void TanarisWar::PlayerLeft(BattlegroundTRT& bg, Player* player, ObjectGuid guid
         return;
     if (player)
         Dismiss(player);
+    if (!bg.IsPlayerInBattleground(guid))
+        _units.erase(std::remove_if(_units.begin(), _units.end(), [guid](WarUnit const& unit) { return unit.Guid == guid; }), _units.end());
     if (int32 const index = CommanderOf(guid); index >= 0)
     {
         _commanders[index].Present = false;
@@ -591,12 +590,10 @@ void TanarisWar::GiveOrder(uint8 commander, uint8 kindMask, TanarisWarOrder orde
             continue;
         unit.Orders = standing;
         unit.Anchor = unit.LastPos;     // Hold: right where it stands
+        unit.Post = unit.LastPos;
         unit.OnLeg = false;
-        unit.Following = false;
-        unit.Reordered = true;
-        // Called away from a fight, a unit goes; PickTarget finds it a new one.
+        // Called away from a fight, a soldier goes; PickTarget finds it a new one.
         unit.Target.Clear();
-        unit.StuckMs = 0;
     }
 }
 
@@ -707,6 +704,11 @@ uint8 TanarisWar::CountUnits(uint8 commander, uint8 kind, bool queued) const
             {
                 return job.Commander == commander && job.Kind == kind;
             });
+    if (queued)
+        count += std::count_if(_recruits.begin(), _recruits.end(), [commander, kind](TanarisWarRecruit const& recruit)
+        {
+            return recruit.Commander == commander && recruit.Kind == kind;
+        });
     return uint8(count);
 }
 
@@ -728,10 +730,10 @@ uint8 TanarisWar::PresentCommanders(TeamId team) const
 
 uint8 TanarisWar::UnitCap(uint8 commander) const
 {
-    return uint8(TEAM_UNIT_CAP / std::max<uint8>(1, PresentCommanders(_commanders[commander].Team)));
+    return uint8(_armySize / std::max<uint8>(1, PresentCommanders(_commanders[commander].Team)));
 }
 
-// A side draws one supply a second and one more for each well it holds. More
+// A side draws two supplies a second and one more for each well it holds. More
 // commanders in the match raise that for both sides alike, by the larger
 // side's head count, and a side's commanders split its own draw - so a side a
 // player short is not outspent.
@@ -740,7 +742,7 @@ float TanarisWar::SuppliesPerSecond(uint8 commander) const
     TeamId const team = _commanders[commander].Team;
     uint32 const wells = uint32(std::count_if(_wells.begin(), _wells.end(), [team](Well const& w) { return w.Owner == team; }));
     float const heads = float(std::max<uint8>(1, std::max(PresentCommanders(TEAM_ALLIANCE), PresentCommanders(TEAM_HORDE))));
-    float const pool = float(1 + wells) * (1.0f + 0.5f * (heads - 1.0f));
+    float const pool = float(2 + wells) * (1.0f + 0.5f * (heads - 1.0f));
     return pool / float(std::max<uint8>(1, PresentCommanders(team)));
 }
 
@@ -759,7 +761,7 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
         if (!_over)
         {
             _over = true;
-            StandDown(map);
+            StandDown();
         }
         return;
     }
@@ -884,10 +886,13 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
                 unit.Commander = heir;
                 unit.Orders = _commanders[heir].Orders[unit.Kind];
                 unit.Anchor = unit.LastPos;
+                unit.Post = unit.LastPos;
                 unit.OnLeg = false;
-                unit.Following = false;
-                unit.Reordered = true;
+                unit.Target.Clear();
             }
+        for (TanarisWarRecruit& recruit : _recruits)
+            if (recruit.Commander == i)
+                recruit.Commander = heir;
         for (Building& building : _buildings)
         {
             if (building.Commander == i)
@@ -917,9 +922,6 @@ void TanarisWar::UpdateWells(BattlegroundTRT& bg, uint32 diff)
             {
                 return Dist2d(player->GetPosition(), site.X, site.Y) <= WELL_RADIUS;
             });
-        for (WarUnit const& unit : _units)
-            if (Dist2d(unit.LastPos, site.X, site.Y) <= WELL_RADIUS)
-                here[unit.Team] = true;
 
         if (here[TEAM_ALLIANCE] == here[TEAM_HORDE])
         {
@@ -972,7 +974,7 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
             {
                 _corePct[lost.Team] = 0;
                 _over = true;
-                StandDown(map);
+                StandDown();
                 bg.EndBattleground(TeamValueOf(Enemy(lost.Team)));
                 return;
             }
@@ -998,7 +1000,7 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
         {
             building.ShotMs += diff;
             if (building.ShotMs >= CANNON_SHOT_MS)
-                if (Unit* target = PickTarget(bg, creature, building.Team, CANNON_RANGE, false, enemiesOf[building.Team]))
+                if (Unit* target = PickTarget(bg, creature, building.Team, CANNON_RANGE, enemiesOf[building.Team]))
                 {
                     building.ShotMs = 0;
                     creature->SetFacingToObject(target);
@@ -1012,70 +1014,64 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
             TrainJob const job = building.Queue.front();
             if (building.TrainMs >= UNITS[job.Kind].TrainMs)
             {
+                // A few yards apart, so they do not stand in one another.
                 float const o = building.Pos.GetOrientation();
-                float const side = frand(-6.0f, 6.0f);
-                float const x = building.Pos.GetPositionX() + std::cos(o) * WORKSHOP_GATE - std::sin(o) * side;
-                float const y = building.Pos.GetPositionY() + std::sin(o) * WORKSHOP_GATE + std::cos(o) * side;
-                Position const gate(x, y, map->GetGridHeight(x, y) + 0.5f, o);
-                Creature* core = Core(map, building.Team);
-                Creature* made = core ? core->SummonCreature(UNITS[job.Kind].Entry, gate, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 8s) : nullptr;
+                float const ahead = WORKSHOP_GATE + frand(0.0f, 8.0f);
+                float const side = frand(-8.0f, 8.0f);
+                float const x = building.Pos.GetPositionX() + std::cos(o) * ahead - std::sin(o) * side;
+                float const y = building.Pos.GetPositionY() + std::sin(o) * ahead + std::cos(o) * side;
+                TanarisWarRecruit recruit;
+                recruit.Id = _nextRecruit++;
+                recruit.Kind = job.Kind;
+                recruit.Team = building.Team;
+                recruit.Commander = job.Commander;
+                recruit.Where = Position(x, y, map->GetGridHeight(x, y) + 0.5f, o);
+                _recruits.push_back(recruit);
                 building.TrainMs = 0;
                 building.Queue.erase(building.Queue.begin());
-                if (made)
-                {
-                    Outfit(made, building.Team);
-                    made->SetReactState(REACT_DEFENSIVE);
-                    WarUnit unit;
-                    unit.Guid = made->GetGUID();
-                    unit.Kind = job.Kind;
-                    unit.Team = building.Team;
-                    unit.Commander = job.Commander;
-                    unit.Slot = _nextSlot++;
-                    unit.Orders = _commanders[job.Commander].Orders[job.Kind];
-                    unit.Anchor = gate;
-                    unit.LastPos = gate;
-                    _units.push_back(unit);
-                }
-                else
-                {
-                    _commanders[job.Commander].Supplies += float(UNITS[job.Kind].Cost);
-                    TC_LOG_ERROR("bg.battleground", "TanarisWar: creature {} could not be spawned.", UNITS[job.Kind].Entry);
-                }
             }
         }
         ++i;
     }
+
+    for (size_t i = 0; i < _recruits.size();)
+    {
+        _recruits[i].WaitedMs += diff;
+        if (_recruits[i].WaitedMs < RECRUIT_MS)
+        {
+            ++i;
+            continue;
+        }
+        TC_LOG_ERROR("bg.battleground", "TanarisWar: no bot came for a {} soldier; its price is paid back.", UNITS[_recruits[i].Kind].Name);
+        _commanders[_recruits[i].Commander].Supplies += float(UNITS[_recruits[i].Kind].Cost);
+        _recruits.erase(_recruits.begin() + i);
+    }
 }
 
-// The nearest enemy in reach, those the source prefers first: fighters for
-// most, structures for a demolisher.
-Unit* TanarisWar::PickTarget(BattlegroundTRT& bg, Creature* source, TeamId team, float range, bool structuresFirst,
-    std::vector<Player*> const& enemies) const
+// The nearest enemy fighter in reach; with none, the nearest enemy structure.
+Unit* TanarisWar::PickTarget(BattlegroundTRT& bg, Unit* source, TeamId team, float range, std::vector<Player*> const& enemies) const
 {
-    BattlegroundMap* map = bg.GetBgMap();
     Unit* best = nullptr;
-    float bestScore = std::numeric_limits<float>::max();
-    auto consider = [&](Unit* unit, bool preferred)
+    float bestDistance = range;
+    auto consider = [&](Unit* unit)
     {
         float const distance = source->GetDistance(unit);
-        float const score = distance + (preferred ? 0.0f : 1000.0f);
-        if (distance > range || score >= bestScore || !source->IsValidAttackTarget(unit))
+        if (distance > bestDistance || !source->IsValidAttackTarget(unit))
             return;
         best = unit;
-        bestScore = score;
+        bestDistance = distance;
     };
 
-    for (WarUnit const& other : _units)
-        if (other.Team != team && source->GetExactDist2d(&other.LastPos) <= range + 15.0f)
-            if (Creature* creature = map->GetCreature(other.Guid); creature && creature->IsAlive())
-                consider(creature, !structuresFirst);
     for (Player* player : enemies)
-        if (player->IsAlive() && source->GetExactDist2d(player) <= range + 15.0f && source->CanSeeOrDetect(player))
-            consider(player, !structuresFirst);
+        if (source->GetExactDist2d(player) <= range + 15.0f && source->CanSeeOrDetect(player))
+            consider(player);
+    if (best)
+        return best;
+    BattlegroundMap* map = bg.GetBgMap();
     for (Building const& building : _buildings)
         if (building.Team != team && source->GetExactDist2d(&building.Pos) <= range + 50.0f)
             if (Creature* creature = map->GetCreature(building.Guid); creature && creature->IsAlive())
-                consider(creature, structuresFirst);
+                consider(creature);
     return best;
 }
 
@@ -1085,221 +1081,201 @@ void TanarisWar::Shoot(Creature* source, Unit* target, float damagePerLevel) con
     source->CastSpell(target, TRT_WAR_SPELL_SHOT, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(damage - 1));
 }
 
-void TanarisWar::MoveTo(WarUnit& unit, Creature* creature, Position const& pos)
+// ------------------------------------------------------------------- soldiers
+
+void TanarisWar::Muster(Player* bot, uint8 kind, uint8 commander, bool hired)
 {
-    unit.Leg = pos;
-    unit.OnLeg = true;
-    unit.Following = false;
-    creature->GetMotionMaster()->MovePoint(1, pos);
+    WarUnit unit;
+    unit.Guid = bot->GetGUID();
+    unit.Kind = kind;
+    unit.Team = _commanders[commander].Team;
+    unit.Commander = commander;
+    unit.Slot = _nextSlot++;
+    unit.Hired = hired;
+    unit.Orders = _commanders[commander].Orders[kind];
+    unit.Anchor = unit.Post = unit.LastPos = bot->GetPosition();
+    _units.push_back(unit);
 }
 
-void TanarisWar::Halt(WarUnit& unit, Creature* creature) const
+void TanarisWar::RecruitArrived(uint32 id, Player* bot)
 {
-    if (!unit.OnLeg && !unit.Following)
+    auto const itr = std::find_if(_recruits.begin(), _recruits.end(), [id](TanarisWarRecruit const& recruit) { return recruit.Id == id; });
+    if (itr == _recruits.end())
         return;
-    unit.OnLeg = false;
-    unit.Following = false;
-    creature->GetMotionMaster()->Clear();
-    creature->StopMoving();
+    TanarisWarRecruit const recruit = *itr;
+    _recruits.erase(itr);
+    Muster(bot, recruit.Kind, recruit.Commander, true);
 }
 
-// A leg of up to three cells (60 yards) at a time, the next one given before
-// the last is finished so the column never stops between them. Every unit
-// keeps its own few yards off the line.
-void TanarisWar::March(WarUnit& unit, Creature* creature, uint8 objective)
+void TanarisWar::Enlist(Player* bot, uint8 kind)
+{
+    TeamId const team = bot->GetBGTeam() == HORDE ? TEAM_HORDE : TEAM_ALLIANCE;
+    uint8 commander = uint8(team);
+    for (size_t i = 2; i < _commanders.size(); ++i)
+        if (_commanders[i].Present && _commanders[i].Team == team)
+        {
+            commander = uint8(i);
+            break;
+        }
+    Muster(bot, kind, commander, false);
+}
+
+bool TanarisWar::IsSoldier(ObjectGuid guid) const
+{
+    return std::any_of(_units.begin(), _units.end(), [guid](WarUnit const& unit) { return unit.Guid == guid; });
+}
+
+std::vector<ObjectGuid> TanarisWar::TakeFallen()
+{
+    std::vector<ObjectGuid> fallen;
+    fallen.swap(_fallen);
+    return fallen;
+}
+
+bool TanarisWar::GetOrders(Player* bot, BattlegroundBotOrders& orders) const
+{
+    if (!_active || _over)
+        return false;
+    auto const itr = std::find_if(_units.begin(), _units.end(), [bot](WarUnit const& unit) { return unit.Guid == bot->GetGUID(); });
+    if (itr == _units.end())
+        return false;
+    orders = BattlegroundBotOrders();
+    orders.Post = itr->Post;
+    orders.Target = itr->Target;
+    return true;
+}
+
+// A leg of up to four cells (80 yards) at a time, the next one given well before
+// the last is finished so the column never stops between them, mounted or not.
+// Every soldier keeps its own few yards off the line.
+void TanarisWar::March(WarUnit& unit, Player* bot, uint8 objective) const
 {
     Site const& site = SITES[objective];
     float const spread = 6.0f + float(unit.Slot % 4) * 3.0f;
     float const angle = float(unit.Slot) * 2.4f;
     float const goalX = site.X + std::cos(angle) * spread;
     float const goalY = site.Y + std::sin(angle) * spread;
-    float const distance = Dist2d(creature->GetPosition(), goalX, goalY);
+    Map* map = bot->GetMap();
 
-    if (distance <= 5.0f)
+    if (Dist2d(bot->GetPosition(), goalX, goalY) <= 45.0f)
     {
-        Halt(unit, creature);
+        unit.Post = Position(goalX, goalY, map->GetGridHeight(goalX, goalY));
+        unit.OnLeg = false;
         return;
     }
-    if (unit.OnLeg && Dist2d(creature->GetPosition(), unit.Leg.GetPositionX(), unit.Leg.GetPositionY()) > 15.0f && creature->isMoving())
+    if (unit.OnLeg && bot->GetExactDist2d(&unit.Post) > 30.0f)
         return;
 
-    BattlegroundMap* map = static_cast<BattlegroundMap*>(creature->GetMap());
-    if (distance <= 45.0f)
-    {
-        if (!unit.OnLeg || Dist2d(unit.Leg, goalX, goalY) > 1.0f || !creature->isMoving())
-            MoveTo(unit, creature, Position(goalX, goalY, map->GetGridHeight(goalX, goalY)));
-        return;
-    }
-
-    uint16 cell = _fields->Entry(objective, creature->GetPositionX(), creature->GetPositionY());
+    uint16 cell = _fields->Entry(objective, bot->GetPositionX(), bot->GetPositionY());
     if (cell == FlowFields::NONE)
         return;
-    for (uint8 step = 0; step < 3 && _fields->Next[objective][cell] != FlowFields::NONE; ++step)
+    for (uint8 step = 0; step < 4 && _fields->Next[objective][cell] != FlowFields::NONE; ++step)
         cell = _fields->Next[objective][cell];
     float const x = FlowFields::CellX(cell) + std::cos(angle) * spread * 0.5f;
     float const y = FlowFields::CellY(cell) + std::sin(angle) * spread * 0.5f;
-    MoveTo(unit, creature, Position(x, y, map->GetGridHeight(x, y)));
+    unit.Post = Position(x, y, map->GetGridHeight(x, y));
+    unit.OnLeg = true;
 }
 
+// Where every soldier goes and what it fights, for GetOrders to hand out until
+// the next pass.
 void TanarisWar::UpdateUnits(BattlegroundTRT& bg, uint32 diff)
 {
     BattlegroundMap* map = bg.GetBgMap();
-    _units.erase(std::remove_if(_units.begin(), _units.end(), [map](WarUnit const& unit)
-    {
-        Creature* creature = map->GetCreature(unit.Guid);
-        return !creature || !creature->IsAlive();
-    }), _units.end());
-
     std::vector<Player*> const enemiesOf[2] = { Fighters(bg, TEAM_HORDE), Fighters(bg, TEAM_ALLIANCE) };
 
-    for (WarUnit& unit : _units)
+    for (size_t i = 0; i < _units.size();)
     {
-        Creature* creature = map->GetCreature(unit.Guid);
-        UnitType const& type = UNITS[unit.Kind];
-        float const moved = creature->GetExactDist2d(&unit.LastPos);
-        unit.LastPos = creature->GetPosition();
-        unit.ShotMs += diff;
-
-        if (unit.Reordered)
+        WarUnit& unit = _units[i];
+        Player* bot = ObjectAccessor::GetPlayer(map, unit.Guid);
+        if (!bot || (unit.Hired && unit.DeadMs >= BODY_MS))
         {
-            unit.Reordered = false;
-            creature->AI()->SetGUID(ObjectGuid::Empty, 0);
-            creature->GetMotionMaster()->Clear();
-            if (unit.Orders.Order == TRT_WAR_ORDER_HOLD)
-                creature->StopMoving();
+            if (bot)
+                _fallen.push_back(unit.Guid);
+            _units.erase(_units.begin() + i);
+            continue;
         }
+        ++i;
+        // A hired soldier that has fallen is done, though a spirit healer should
+        // raise it before it is taken off the field.
+        if (!bot->IsAlive() || (unit.Hired && unit.DeadMs))
+        {
+            unit.DeadMs += diff;
+            unit.Target.Clear();
+            unit.OnLeg = false;
+            continue;
+        }
+        if (unit.DeadMs)
+        {
+            // Back on its feet beside the Core: its post is wherever it is now.
+            unit.DeadMs = 0;
+            unit.Post = bot->GetPosition();
+        }
+        unit.LastPos = bot->GetPosition();
 
         Commander const& commander = _commanders[unit.Commander];
         Player* leader = commander.Guid.IsEmpty() ? nullptr : ObjectAccessor::GetPlayer(map, commander.Guid);
         if (leader && !leader->IsAlive())
             leader = nullptr;
         bool const follows = unit.Orders.Order == TRT_WAR_ORDER_FOLLOW;
-        float const leaderDistance = leader ? creature->GetExactDist2d(leader) : 0.0f;
 
         // Who to fight. A fight is broken off when it leads too far away.
-        Unit* target = unit.Target.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(*creature, unit.Target);
-        if (target && (!target->IsAlive() || !creature->IsValidAttackTarget(target) ||
-            creature->GetDistance(target) > std::max(CHASE_LEASH, type.Sight) ||
-            (unit.Orders.Order == TRT_WAR_ORDER_HOLD && unit.Anchor.GetExactDist2d(target) > CHASE_LEASH)))
+        Unit* target = unit.Target.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(*bot, unit.Target);
+        if (target && (!target->IsAlive() || !bot->IsValidAttackTarget(target) || !bot->CanSeeOrDetect(target) ||
+            bot->GetDistance(target) > CHASE_LEASH ||
+            (unit.Orders.Order == TRT_WAR_ORDER_HOLD && unit.Anchor.GetExactDist2d(target) > CHASE_LEASH + 15.0f)))
             target = nullptr;
-        if (follows && leader && leaderDistance > FOLLOW_LEASH)
+        if (follows && leader && bot->GetExactDist2d(leader) > FOLLOW_LEASH)
             target = nullptr;
         else
         {
             // What its commander is fighting comes first.
-            if (follows && leader)
-                if (Unit* called = leader->GetVictim(); called && called->IsAlive() && creature->IsValidAttackTarget(called) &&
-                    creature->GetDistance(called) <= CHASE_LEASH)
-                    target = called;
-            // A structure lets a unit look up: fighters turn on whoever comes at them.
-            bool const atStructure = target && target->GetTypeId() == TYPEID_UNIT && std::any_of(_buildings.begin(), _buildings.end(),
-                [target](Building const& building) { return building.Guid == target->GetGUID(); });
-            if (!target || (atStructure && !type.StructuresFirst))
-                if (Unit* found = PickTarget(bg, creature, unit.Team, type.Sight, type.StructuresFirst, enemiesOf[unit.Team]))
+            Unit* called = follows && leader ? leader->GetVictim() : nullptr;
+            if (called && called->IsAlive() && bot->IsValidAttackTarget(called) && bot->GetDistance(called) <= CHASE_LEASH)
+                target = called;
+            // A structure lets a soldier look up: it turns on whoever comes at it.
+            else if (!target || target->GetTypeId() != TYPEID_PLAYER)
+                if (Unit* found = PickTarget(bg, bot, unit.Team, UNITS[unit.Kind].Sight, enemiesOf[unit.Team]))
                     target = found;
         }
-
+        unit.Target = target ? target->GetGUID() : ObjectGuid::Empty;
         if (target)
         {
-            bool const changed = unit.Target != target->GetGUID();
-            unit.Target = target->GetGUID();
-            unit.StuckMs = 0;
-            if (type.Range <= 0.0f)
-            {
-                if (changed || creature->GetVictim() != target)
-                {
-                    unit.OnLeg = false;
-                    unit.Following = false;
-                    creature->AI()->SetGUID(unit.Target, 0);
-                }
-                continue;
-            }
-            if (creature->GetDistance(target) > type.Range)
-            {
-                // Closing in: a leg to the target itself, cut short once in range.
-                if (!unit.OnLeg || unit.Leg.GetExactDist2d(target) > 8.0f || !creature->isMoving())
-                    MoveTo(unit, creature, target->GetPosition());
-                continue;
-            }
-            Halt(unit, creature);
-            if (unit.ShotMs >= type.ShotMs)
-            {
-                unit.ShotMs = 0;
-                creature->SetFacingToObject(target);
-                Shoot(creature, target, type.ShotPerLevel);
-            }
+            unit.OnLeg = false;     // the march starts afresh from where the fight ends
             continue;
         }
 
-        if (!unit.Target.IsEmpty() || creature->GetVictim())
-        {
-            unit.Target.Clear();
-            creature->AI()->SetGUID(ObjectGuid::Empty, 0);
-            creature->GetMotionMaster()->Clear();
-            unit.OnLeg = false;
-            unit.Following = false;
-        }
-
-        // Nobody to fight: its orders.
         switch (unit.Orders.Order)
         {
             case TRT_WAR_ORDER_FOLLOW:
-                if (!leader)
+                // Ranks of five behind the commander; without one, where it last was.
+                if (leader)
                 {
-                    Halt(unit, creature);
-                    break;
-                }
-                if (!unit.Following)
-                {
-                    unit.Following = true;
-                    unit.OnLeg = false;
-                    // ranks of five behind the commander
-                    float const file = (float(unit.Slot % 5) - 2.0f) * 0.35f;
-                    creature->GetMotionMaster()->MoveFollow(leader, 4.0f + float((unit.Slot / 5) % 4) * 3.0f, ChaseAngle(float(M_PI) + file, 0.2f));
+                    float const back = 4.0f + float((unit.Slot / 5) % 4) * 3.0f;
+                    float const angle = leader->GetOrientation() + float(M_PI) + (float(unit.Slot % 5) - 2.0f) * 0.35f;
+                    float const x = leader->GetPositionX() + std::cos(angle) * back;
+                    float const y = leader->GetPositionY() + std::sin(angle) * back;
+                    unit.Post = Position(x, y, map->GetHeight(leader->GetPhaseMask(), x, y, leader->GetPositionZ() + 5.0f));
+                    if (unit.Post.GetPositionZ() <= INVALID_HEIGHT)
+                        unit.Post = leader->GetPosition();
                 }
                 break;
             case TRT_WAR_ORDER_ATTACK:
-                March(unit, creature, unit.Orders.Objective);
+                March(unit, bot, unit.Orders.Objective);
                 break;
             case TRT_WAR_ORDER_HOLD:
             default:
-                if (creature->GetExactDist2d(&unit.Anchor) > 6.0f)
-                {
-                    if (!unit.OnLeg || !creature->isMoving())
-                        MoveTo(unit, creature, unit.Anchor);
-                }
-                else
-                    Halt(unit, creature);
+                unit.Post = unit.Anchor;
                 break;
         }
-
-        // A leg the navmesh cannot finish is given again in a straight line.
-        if (unit.OnLeg && moved < 0.5f)
-        {
-            unit.StuckMs += diff;
-            if (unit.StuckMs >= 4000)
-            {
-                TC_LOG_DEBUG("bg.battleground", "TanarisWar: {} stuck at {} on its way to {}.", creature->GetName(),
-                    creature->GetPosition().ToString(), unit.Leg.ToString());
-                unit.StuckMs = 0;
-                creature->GetMotionMaster()->MovePoint(1, unit.Leg, false);
-            }
-        }
-        else
-            unit.StuckMs = 0;
     }
 }
 
-void TanarisWar::StandDown(BattlegroundMap* map)
+// The match is over: nobody is sent anywhere, and nobody else is coming.
+void TanarisWar::StandDown()
 {
-    for (WarUnit& unit : _units)
-        if (Creature* creature = map->GetCreature(unit.Guid))
-        {
-            creature->AI()->SetGUID(ObjectGuid::Empty, 0);
-            creature->CombatStop(true);
-            creature->GetMotionMaster()->Clear();
-            creature->StopMoving();
-        }
+    _units.clear();
+    _recruits.clear();
 }
 
 // ---------------------------------------------------------- the computer's side
@@ -1343,9 +1319,8 @@ void TanarisWar::UpdateComputer(BattlegroundTRT& bg, uint8 commander)
         army += CountUnits(commander, kind, false);
     }
 
-    // Four bruisers to two shredders to a demolisher; it saves up for whichever
-    // it is shortest of.
-    constexpr float SHARE[TRT_WAR_KINDS] = { 4.0f, 2.0f, 1.0f };
+    // Two melee and two ranged to a healer; it hires whichever it is shortest of.
+    constexpr float SHARE[TRT_WAR_KINDS] = { 2.0f, 2.0f, 1.0f };
     uint8 wanted = 0;
     for (uint8 kind = 1; kind < TRT_WAR_KINDS; ++kind)
         if (float(have[kind] + 1) / SHARE[kind] < float(have[wanted] + 1) / SHARE[wanted])
@@ -1358,7 +1333,7 @@ void TanarisWar::UpdateComputer(BattlegroundTRT& bg, uint8 commander)
         Train(commander, wanted);
 
     // A pair of cannons at the Core once there is an army to spare the money.
-    if (army >= 6 && c.Supplies >= float(CANNON_COST) && CountBuildings(team, BUILDING_CANNON) < 2)
+    if (army >= uint32(_armySize) * 3 / 10 && c.Supplies >= float(CANNON_COST) && CountBuildings(team, BUILDING_CANNON) < 2)
         for (uint8 i = 0; i < 12; ++i)
         {
             float const angle = toField + float((i + 1) / 2) * (i % 2 ? 1.0f : -1.0f) * float(M_PI) / 6.0f;
@@ -1378,8 +1353,8 @@ void TanarisWar::UpdateComputer(BattlegroundTRT& bg, uint8 commander)
 
     // An assault is kept up until the army is spent, not called off by the
     // first loss.
-    bool const assaulting = c.Orders[TRT_WAR_BRUISER].Order == TRT_WAR_ORDER_ATTACK && c.Orders[TRT_WAR_BRUISER].Objective == uint8(Enemy(team));
-    if (army >= 14 || (assaulting && army >= 6))
+    bool const assaulting = c.Orders[TRT_WAR_MELEE].Order == TRT_WAR_ORDER_ATTACK && c.Orders[TRT_WAR_MELEE].Objective == uint8(Enemy(team));
+    if (army >= uint32(_armySize) * 6 / 10 || (assaulting && army >= uint32(_armySize) * 3 / 10))
     {
         GiveOrder(commander, EVERYONE, TRT_WAR_ORDER_ATTACK, uint8(Enemy(team)));
         return;
@@ -1425,7 +1400,7 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
     for (size_t i = 0; i < _commanders.size(); ++i)
     {
         Commander const& c = _commanders[i];
-        lines.push_back(Trinity::StringFormat("commander {} {} {}{}: {:.0f} supplies, +{:.1f}/s, units {}/{}/{}, bruisers' order {} {}", i,
+        lines.push_back(Trinity::StringFormat("commander {} {} {}{}: {:.0f} supplies, +{:.1f}/s, {}/{}/{} melee/ranged/healers, melee's order {} {}", i,
             c.Team == TEAM_ALLIANCE ? "Alliance" : "Horde", c.Guid.IsEmpty() ? "computer" : c.Guid.ToString(), c.Present ? "" : " (absent)",
             c.Supplies, SuppliesPerSecond(uint8(i)), uint32(CountUnits(uint8(i), 0, false)), uint32(CountUnits(uint8(i), 1, false)),
             uint32(CountUnits(uint8(i), 2, false)), uint32(c.Orders[0].Order), uint32(c.Orders[0].Objective)));
@@ -1435,13 +1410,17 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
             lines.push_back(Trinity::StringFormat("{} {} {:.0f}% at {:.0f} {:.0f} {:.0f}, training {}", building.Team == TEAM_ALLIANCE ? "A" : "H",
                 creature->GetName(), creature->GetHealthPct(), building.Pos.GetPositionX(), building.Pos.GetPositionY(), building.Pos.GetPositionZ(),
                 building.Queue.size()));
+    for (TanarisWarRecruit const& recruit : _recruits)
+        lines.push_back(Trinity::StringFormat("{} {} recruit, waiting {} s for a bot", recruit.Team == TEAM_ALLIANCE ? "A" : "H",
+            UNITS[recruit.Kind].Name, recruit.WaitedMs / 1000));
     for (WarUnit const& unit : _units)
-        if (Creature* creature = map->GetCreature(unit.Guid))
+        if (Player* bot = ObjectAccessor::GetPlayer(map, unit.Guid))
         {
-            Unit* target = unit.Target.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(*creature, unit.Target);
-            lines.push_back(Trinity::StringFormat("{} {} {:.0f}% at {:.0f} {:.0f} {:.1f} (ground {:.1f}){}{}", unit.Team == TEAM_ALLIANCE ? "A" : "H",
-                UNITS[unit.Kind].Name, creature->GetHealthPct(), creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(),
-                map->GetGridHeight(creature->GetPositionX(), creature->GetPositionY()), creature->isMoving() ? " moving" : "",
+            Unit* target = unit.Target.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(*bot, unit.Target);
+            lines.push_back(Trinity::StringFormat("{} {} {} (class {} level {}) {:.0f}% at {:.0f} {:.0f} {:.1f}, post {:.0f} yd off{}{}{}{}",
+                unit.Team == TEAM_ALLIANCE ? "A" : "H", UNITS[unit.Kind].Name, bot->GetName(), uint32(bot->GetClass()), uint32(bot->GetLevel()),
+                bot->GetHealthPct(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetExactDist2d(&unit.Post),
+                bot->isMoving() ? " moving" : "", bot->IsMounted() ? " mounted" : "", bot->IsAlive() ? "" : " dead",
                 target ? " fighting " + std::string(target->GetName()) : std::string()));
         }
     return lines;
@@ -1449,7 +1428,7 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
 
 // ------------------------------------------------------------- the war panel
 
-// S:<supplies>:<a minute>:<bruisers>:<shredders>:<demolishers>:<in training>:
+// S:<supplies>:<a minute>:<melee>:<ranged>:<healers>:<in training>:
 //   <workshops>:<army cap>:<own Core %>:<enemy Core %>:<wells>:<being taken>
 //   a letter a well: O own, E enemy, N nobody
 // D:<bearing>,<yards>;... own Core, enemy Core, the wells; the bearing in

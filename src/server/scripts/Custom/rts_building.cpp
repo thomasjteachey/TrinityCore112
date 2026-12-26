@@ -44,7 +44,6 @@
 #include "GameObject.h"
 #include "Log.h"
 #include "Map.h"
-#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "RiftProgression.h"
 #include "Player.h"
@@ -104,14 +103,6 @@ namespace
         BattlegroundTRT* tanaris = static_cast<BattlegroundTRT*>(bg);
         return tanaris->War().IsActive() ? tanaris : nullptr;
     }
-
-    bool IsWarStructure(uint32 entry)
-    {
-        return entry == TRT_WAR_ENTRY_WORKSHOP || entry == TRT_WAR_ENTRY_CANNON || entry == TRT_WAR_ENTRY_CORE_ALLIANCE || entry == TRT_WAR_ENTRY_CORE_HORDE;
-    }
-
-    // Structures are what armies are for: a commander's own blows count for less.
-    constexpr float WAR_PLAYER_VS_STRUCTURE = 0.4f;
 }
 
 struct RtsBuildingAI : public CreatureAI
@@ -174,9 +165,6 @@ struct RtsBuildingAI : public CreatureAI
         if (entry >= RIFT_STRUCTURE_FIRST && entry <= RIFT_STRUCTURE_LAST && attacker && attacker->GetTypeId() == TYPEID_PLAYER)
             if (damageType == DOT || (spellInfo && !RiftProgression::IsRangedBasicAttack(spellInfo)))
                 damage = 0;
-
-        if (attacker && IsWarStructure(entry) && me->GetMap()->IsBattleground() && attacker->GetCharmerOrOwnerPlayerOrPlayerItself())
-            damage = uint32(float(damage) * WAR_PLAYER_VS_STRUCTURE);
     }
 
     // Summoner's Rift: League's structures can never be healed. Chain Heal and
@@ -234,72 +222,6 @@ public:
     {
         return new RtsBuildingAI(creature);
     }
-};
-
-// A bruiser, shredder or demolisher of the War for Tanaris. The battleground
-// picks its target and moves it (TanarisWar::UpdateUnits); this only swings at
-// what SetGUID names, and chases it. An empty guid ends the fight.
-struct npc_rts_unit : public CreatureAI
-{
-    explicit npc_rts_unit(Creature* creature) : CreatureAI(creature) { }
-
-    void AttackStart(Unit* /*who*/) override { }
-    void MoveInLineOfSight(Unit* /*who*/) override { }
-
-    void SetGUID(ObjectGuid const& guid, int32 /*id*/) override
-    {
-        _target = guid;
-        Unit* victim = guid.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(*me, guid);
-        if (!victim)
-        {
-            _target.Clear();
-            me->AttackStop();
-            return;
-        }
-        me->Attack(victim, true);
-        me->GetMotionMaster()->Clear();
-        me->GetMotionMaster()->MoveChase(victim);
-    }
-
-    void UpdateAI(uint32 /*diff*/) override
-    {
-        if (_target.IsEmpty())
-            return;
-        Unit* victim = ObjectAccessor::GetUnit(*me, _target);
-        if (!victim || !victim->IsAlive() || !me->IsValidAttackTarget(victim))
-        {
-            _target.Clear();
-            me->AttackStop();
-            return;
-        }
-        if (me->GetVictim() != victim)
-            me->Attack(victim, true);
-        DoMeleeAttackIfReady();
-    }
-
-    // What each is for: bruisers fight, shredders cut buildings down as well
-    // as they fight, demolishers are for buildings.
-    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType /*damageType*/) override
-    {
-        bool const structure = victim->GetTypeId() == TYPEID_UNIT && IsWarStructure(victim->GetEntry());
-        float share = 1.0f;
-        switch (me->GetEntry())
-        {
-            case TRT_WAR_ENTRY_BRUISER:    share = structure ? 0.5f : 1.0f; break;
-            case TRT_WAR_ENTRY_DEMOLISHER: share = structure ? 2.5f : 1.0f; break;
-            default: break;
-        }
-        damage = uint32(float(damage) * share);
-    }
-
-    void EnterEvadeMode(EvadeReason /*why*/) override
-    {
-        _target.Clear();
-        me->CombatStop(true);
-    }
-
-private:
-    ObjectGuid _target;
 };
 
 // 90216 Summon Goblin Workshop. In the War for Tanaris it is bought with
@@ -491,7 +413,6 @@ void AddSC_rts_building()
 {
     new rts_commandscript();
     new npc_rts_building();
-    RegisterCreatureAI(npc_rts_unit);
     RegisterSpellScript(spell_rts_workshop);
     AddonRequestRoutes::Register("RTS", &HandleWarRequest);
 }

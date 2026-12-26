@@ -7303,4 +7303,10 @@ Centurion.TidalWave.Speed = 6
 #        Default:     0 - (Deathmatch)
 #                     1 - (War for Tanaris)
 #
+#    Centurion.TanarisWar.ArmySize
+#        Description: The most playerbots each side may have under arms at once (1-40), shared
+#                     between its commanders.
+#        Default:     20
+#
 Centurion.TanarisWar.Enable = 0
+Centurion.TanarisWar.ArmySize = 20

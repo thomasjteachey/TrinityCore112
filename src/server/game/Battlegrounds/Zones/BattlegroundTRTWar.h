@@ -3,16 +3,19 @@
  *
  * Each side has a Core; destroying the enemy's wins the match. Five oil wells
  * across the zone pay their owner supplies. Every player is a commander with
- * their own supplies: they summon a Goblin Workshop (spell 90216), train
- * bruisers, shredders and demolishers at it, and order them to follow, hold or
- * attack an objective. A side with no human on it is run by the computer,
- * through the same build, train and order calls.
+ * their own supplies: they summon a Goblin Workshop (spell 90216), hire
+ * playerbots at it - melee, ranged or healers - and order them to follow, hold
+ * or attack an objective. A side with no human on it is run by the computer,
+ * through the same build, hire and order calls.
  *
  * On when Centurion.TanarisWar.Enable is 1; otherwise the battleground is the
  * plain deathmatch it was.
  *
- * The battleground, not the creatures, does the thinking: units run the puppet
- * AI npc_rts_unit (rts_building.cpp), which attacks what SetGUID names.
+ * A soldier is a playerbot: a copy of one of the realm's bot characters, seated
+ * at the workshop's gate, playing its own class. The bots live in the scripts
+ * library, so a finished hire waits in Recruits() until PlayerbotTanarisWarDriver
+ * seats one. The war says only where a soldier goes and what it fights
+ * (Battleground::GetBotOrders); how it fights is the bot's own business.
  * Long marches follow a flow field over the terrain, a leg at a time, because
  * the two Cores are far beyond what one navmesh path can span.
  */
@@ -20,6 +23,7 @@
 #ifndef __BATTLEGROUNDTRTWAR_H
 #define __BATTLEGROUNDTRTWAR_H
 
+#include "Battleground.h"
 #include "Define.h"
 #include "ObjectGuid.h"
 #include "Position.h"
@@ -42,10 +46,7 @@ enum TanarisWarCreatures
     TRT_WAR_ENTRY_WORKSHOP      = 900116,
     TRT_WAR_ENTRY_CORE_ALLIANCE = 900120,
     TRT_WAR_ENTRY_CORE_HORDE    = 900121,
-    TRT_WAR_ENTRY_CANNON        = 900122,
-    TRT_WAR_ENTRY_BRUISER       = 900123,
-    TRT_WAR_ENTRY_SHREDDER      = 900124,
-    TRT_WAR_ENTRY_DEMOLISHER    = 900125
+    TRT_WAR_ENTRY_CANNON        = 900122
 };
 
 enum TanarisWarSpells
@@ -54,11 +55,12 @@ enum TanarisWarSpells
     TRT_WAR_SPELL_SHOT     = 94144  // "Turret Shot", Fireball's missile
 };
 
+// What a soldier is hired as. The bot that comes has talents to match.
 enum TanarisWarKind : uint8
 {
-    TRT_WAR_BRUISER = 0,
-    TRT_WAR_SHREDDER,
-    TRT_WAR_DEMOLISHER,
+    TRT_WAR_MELEE = 0,
+    TRT_WAR_RANGED,
+    TRT_WAR_HEALER,
     TRT_WAR_KINDS
 };
 
@@ -72,6 +74,17 @@ enum TanarisWarOrder : uint8
 // What an attack order names: the two Cores, then the wells.
 constexpr uint8 TRT_WAR_WELLS = 5;
 constexpr uint8 TRT_WAR_OBJECTIVES = 2 + TRT_WAR_WELLS;
+
+// A soldier paid for and trained, waiting for its bot.
+struct TanarisWarRecruit
+{
+    uint32 Id = 0;
+    uint8 Kind = 0;
+    TeamId Team = TEAM_ALLIANCE;
+    uint8 Commander = 0;
+    Position Where;
+    uint32 WaitedMs = 0;
+};
 
 class TC_GAME_API TanarisWar
 {
@@ -89,6 +102,20 @@ public:
     // Why the player cannot build a workshop there, or nullptr when they can.
     char const* CannotBuildWorkshop(BattlegroundTRT& bg, Player* player, Position const& pos) const;
     void BuildWorkshop(BattlegroundTRT& bg, Player* player, Position const& pos);
+
+    // The bots' side of it (PlayerbotTanarisWarDriver), all on the world thread.
+    std::vector<TanarisWarRecruit> const& Recruits() const { return _recruits; }
+    void RecruitArrived(uint32 id, Player* bot);
+    // A bot that came some other way, seated from a private game's roster: it
+    // joins its side's army, and comes back when it falls, as a player does.
+    void Enlist(Player* bot, uint8 kind);
+    bool IsSoldier(ObjectGuid guid) const;
+    // Hired soldiers that have lain dead long enough to be taken off the field.
+    std::vector<ObjectGuid> TakeFallen();
+    uint8 Level() const { return _level; }
+
+    // What a soldier does this moment; false for a bot that is not one.
+    bool GetOrders(Player* bot, BattlegroundBotOrders& orders) const;
 
     // "TRAIN:<kind>", "ORDER:<kind mask>:<H|F|A>:<objective>", "CANNON", "SYNC"
     void HandleRequest(BattlegroundTRT& bg, Player* player, std::string_view request);
@@ -149,16 +176,14 @@ private:
         TeamId Team = TEAM_ALLIANCE;
         uint8 Commander = 0;
         uint8 Slot = 0;             // its place in the formation
+        bool Hired = true;          // gone for good when it falls
         StandingOrder Orders;
         Position Anchor;            // where Hold keeps it
-        Position Leg;
-        bool OnLeg = false;
-        bool Following = false;
-        bool Reordered = false;     // whatever it was doing ends first
+        Position Post;              // where it is sent this moment
+        bool OnLeg = false;         // Post is a leg of a march
         ObjectGuid Target;
-        uint32 ShotMs = 0;
         Position LastPos;
-        uint32 StuckMs = 0;
+        uint32 DeadMs = 0;
     };
 
     struct Well
@@ -196,13 +221,11 @@ private:
     void UpdateUnits(BattlegroundTRT& bg, uint32 diff);
     void UpdateComputer(BattlegroundTRT& bg, uint8 commander);
     void SendStates(BattlegroundTRT& bg);
-    void StandDown(BattlegroundMap* map);
+    void StandDown();
 
-    Unit* PickTarget(BattlegroundTRT& bg, Creature* source, TeamId team, float range, bool structuresFirst,
-        std::vector<Player*> const& enemies) const;
-    void March(WarUnit& unit, Creature* creature, uint8 objective);
-    void MoveTo(WarUnit& unit, Creature* creature, Position const& pos);
-    void Halt(WarUnit& unit, Creature* creature) const;
+    Unit* PickTarget(BattlegroundTRT& bg, Unit* source, TeamId team, float range, std::vector<Player*> const& enemies) const;
+    void March(WarUnit& unit, Player* bot, uint8 objective) const;
+    void Muster(Player* bot, uint8 kind, uint8 commander, bool hired);
     void Shoot(Creature* source, Unit* target, float damagePerLevel) const;
 
     static void Greet(Player* player, TeamId team);
@@ -215,6 +238,8 @@ private:
     bool _watched = false;
     uint8 _level = 60;
     uint8 _nextSlot = 0;
+    uint8 _armySize = 20;
+    uint32 _nextRecruit = 1;
     uint32 _secondTimer = 0;
     uint32 _thinkTimer = 0;
     uint32 _computerTimer = 0;
@@ -223,6 +248,8 @@ private:
     std::vector<Commander> _commanders;
     std::vector<Building> _buildings;
     std::vector<WarUnit> _units;
+    std::vector<TanarisWarRecruit> _recruits;
+    std::vector<ObjectGuid> _fallen;
     std::array<Well, TRT_WAR_WELLS> _wells;
     std::shared_ptr<FlowFields const> _fields;
 };

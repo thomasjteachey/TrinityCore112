@@ -851,6 +851,16 @@ void FulfilWaveRequest(BattlegroundVHR* bg)
 
 namespace playerbot
 {
+std::vector<ObjectGuid> PlayerbotVhrWaveDriver::GetOfflineBots(uint32 minLevel, uint32 maxLevel, bool pvpOnly)
+{
+    RefreshOfflineWaveBotsIfStale();
+    std::vector<ObjectGuid> bots;
+    for (OfflineWaveBot const& bot : g_OfflineWaveBots)
+        if (bot.pvpOnly == pvpOnly && bot.level >= minLevel && bot.level <= maxLevel)
+            bots.push_back(ObjectGuid::Create<HighGuid::Player>(bot.lowGuid));
+    return bots;
+}
+
 void PlayerbotVhrWaveDriver::OnWorldUpdate(uint32 /*diffMs*/)
 {
     BattlegroundContainer const* instances = sBattlegroundMgr->GetBattlegroundsByType(BATTLEGROUND_VHR);

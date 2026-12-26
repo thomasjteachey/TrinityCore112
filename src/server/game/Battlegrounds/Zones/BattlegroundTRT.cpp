@@ -393,3 +393,10 @@ void BattlegroundTRT::EndBattleground(uint32 winner)
     UpdateTeamScoreWorldStates();
     Battleground::EndBattleground(winner);
 }
+
+// The war's soldiers do what their commander says. The plain deathmatch leaves
+// its bots to the generic strategy.
+bool BattlegroundTRT::GetBotOrders(Player* bot, BattlegroundBotOrders& orders)
+{
+    return bot && bot->IsAlive() && GetStatus() == STATUS_IN_PROGRESS && _war.GetOrders(bot, orders);
+}

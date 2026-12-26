@@ -19,6 +19,9 @@
 #define TRINITY_PLAYERBOT_VHR_WAVE_DRIVER_H
 
 #include "Define.h"
+#include "ObjectGuid.h"
+
+#include <vector>
 
 namespace playerbot
 {
@@ -44,6 +47,11 @@ class PlayerbotVhrWaveDriver
 {
 public:
     static void OnWorldUpdate(uint32 diffMs);
+
+    // Every bot character of these levels that is not logged in, from the
+    // PvP-only accounts or the random population: what this driver and the
+    // Tanaris war's copy their bots from. World thread only.
+    static std::vector<ObjectGuid> GetOfflineBots(uint32 minLevel, uint32 maxLevel, bool pvpOnly);
 };
 }
 
