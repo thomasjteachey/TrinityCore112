@@ -22,6 +22,7 @@
 #include "Group.h"
 #include "GroupMgr.h"
 #include "Log.h"
+#include "Map.h"
 #include "MiscPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -41,7 +42,14 @@ namespace
 {
 bool IsPlayerInsideStockades(Player const* player)
 {
-    return player && player->GetMapId() == 34;
+    // Only the PvPvE run keeps its teams as they are; the ordinary dungeon uses
+    // the same map.
+    if (!player || player->GetMapId() != 34)
+        return false;
+
+    Map const* map = player->FindMap();
+    InstanceMap const* instance = map ? map->ToInstanceMap() : nullptr;
+    return instance && instance->GetScriptName() == "instance_the_stockade_pvpve";
 }
 
 bool IsPlayerInsideCustomGameLobby(Player const* player)

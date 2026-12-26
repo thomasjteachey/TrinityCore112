@@ -282,17 +282,19 @@ bool TanarisWar::Setup(BattlegroundTRT& bg)
 }
 
 // `player` is null when they are already gone from the world.
-void TanarisWar::PlayerLeft(BattlegroundTRT& /*bg*/, Player* player, ObjectGuid guid)
+void TanarisWar::PlayerLeft(BattlegroundTRT& bg, Player* player, ObjectGuid guid)
 {
     if (!_active)
         return;
     if (player)
         Dismiss(player);
-    // A seat that is given up, not a disconnect: hand its army over at once.
     if (int32 const index = CommanderOf(guid); index >= 0)
     {
         _commanders[index].Present = false;
-        _commanders[index].AwayMs = AWAY_MS;
+        // A seat that is given up hands its army over at once. A disconnect comes
+        // through here too, still on the battleground's list: it has its minute.
+        if (!bg.IsPlayerInBattleground(guid))
+            _commanders[index].AwayMs = AWAY_MS;
     }
 }
 

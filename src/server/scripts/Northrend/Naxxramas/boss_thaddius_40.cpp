@@ -211,6 +211,12 @@ struct boss_thaddius_40 : public VanillaRaidsBossAI
     void JustSummoned(Creature* summon) override
     {
         summons.Summon(summon);
+
+        // Creature::Respawn revives something without a spawn row only in
+        // compatibility mode. Without it the first of the two to die stayed
+        // dead, and ACTION_RESTORE did nothing but announce the revival.
+        if (summon->GetEntry() == NPC_STALAGG_40 || summon->GetEntry() == NPC_FEUGEN_40)
+            summon->SetRespawnCompatibilityMode();
     }
 
     void JustEngagedWith(Unit* who) override

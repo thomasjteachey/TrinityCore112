@@ -292,6 +292,8 @@ std::string BattlegroundNameByType(BattlegroundTypeId type)
 // always Alliance), no playerbots or clones added in the lobby, and at most the
 // ten players a queued run takes.
 constexpr uint32 CUSTOM_GAME_VHR_MAX_PLAYERS = 10;
+// Balin's Tomb: one player for each hero of the Fellowship that can be played.
+constexpr uint32 CUSTOM_GAME_BLT_MAX_PLAYERS = 9;
 
 bool IsSingleTeamGame(CustomGameLobby const& lobby)
 {
@@ -301,7 +303,9 @@ bool IsSingleTeamGame(CustomGameLobby const& lobby)
 
 uint32 MaxTeamSize(CustomGameLobby const& lobby)
 {
-    return IsSingleTeamGame(lobby) ? CUSTOM_GAME_VHR_MAX_PLAYERS : CUSTOM_GAME_MAX_PLAYERS_PER_TEAM;
+    if (!IsSingleTeamGame(lobby))
+        return CUSTOM_GAME_MAX_PLAYERS_PER_TEAM;
+    return lobby.SelectedType == BATTLEGROUND_BLT ? CUSTOM_GAME_BLT_MAX_PLAYERS : CUSTOM_GAME_VHR_MAX_PLAYERS;
 }
 
 std::string VhrBotLevelsText(BattlegroundCustomRules const& rules)
@@ -1012,8 +1016,8 @@ public:
             if (moved)
                 SyncLobbyRaids(*lobby);
 
-            if (lobby->Teams.size() > CUSTOM_GAME_VHR_MAX_PLAYERS)
-                Notify(player, "The Violet Hold takes up to " + std::to_string(CUSTOM_GAME_VHR_MAX_PLAYERS) +
+            if (lobby->Teams.size() > MaxTeamSize(*lobby))
+                Notify(player, std::string(BattlegroundNameByType(type)) + " takes up to " + std::to_string(MaxTeamSize(*lobby)) +
                     " players. The rest must leave team Blue and spectate before it can start.");
         }
     }
@@ -1233,9 +1237,9 @@ public:
                 Notify(owner, "At least one player has to join team Blue.");
                 return false;
             }
-            if (blueCount > CUSTOM_GAME_VHR_MAX_PLAYERS)
+            if (blueCount > MaxTeamSize(*lobby))
             {
-                Notify(owner, "The Violet Hold takes up to " + std::to_string(CUSTOM_GAME_VHR_MAX_PLAYERS) +
+                Notify(owner, std::string(BattlegroundNameByType(lobby->SelectedType)) + " takes up to " + std::to_string(MaxTeamSize(*lobby)) +
                     " players. The rest must leave team Blue and spectate.");
                 return false;
             }
@@ -2460,7 +2464,7 @@ public:
                     if (assignedTeam == ALLIANCE)
                         ++players;
                 AddGossipItemFor(player, GOSSIP_ICON_CHAT,
-                    "Blue roster: " + std::to_string(players) + "/" + std::to_string(CUSTOM_GAME_VHR_MAX_PLAYERS) +
+                    "Blue roster: " + std::to_string(players) + "/" + std::to_string(MaxTeamSize(*lobby)) +
                     " players. The Violet Hold summons the enemies.", team, ACTION_STATUS);
 
                 auto itr = lobby->Teams.find(player->GetGUID());

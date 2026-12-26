@@ -225,7 +225,12 @@ void BattlegroundVHR::AddPlayer(Player* player)
         // And the weapons, so leaving puts them back in hand. Before the base
         // AddPlayer, which may stash them for the tournament loadout.
         VioletHoldBoons::RememberHandsOnEntry(player);
+        if (player->GetSession() && !player->GetSession()->IsVirtualSession())
+            _handsOnEntry[player->GetGUID()] = player->GetVioletHoldDisplacedWeapons();
     }
+    // A relog is a new Player object, which has forgotten them.
+    else if (auto itr = _handsOnEntry.find(player->GetGUID()); itr != _handsOnEntry.end())
+        player->GetVioletHoldDisplacedWeapons() = itr->second;
 
     Battleground::AddPlayer(player);
 
@@ -330,6 +335,7 @@ void BattlegroundVHR::Reset()
     _heldClones.clear();
     _waveEnemies.clear();
     _eliminated.clear();
+    _handsOnEntry.clear();
     _pendingRequest = VhrWaveSpawnRequest();
     _hasPendingRequest = false;
     _brokerBonusOffers = 0;

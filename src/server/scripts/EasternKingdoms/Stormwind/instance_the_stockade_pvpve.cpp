@@ -529,6 +529,10 @@ namespace
         if (killed->GetMapId() != StockadesPvPvE::StockadesMapId)
             return;
 
+        // The ordinary dungeon uses the same map and gives no tokens.
+        if (!sPvpveDungeonMgr->IsPlayerInPvpveRun(killer))
+            return;
+
         uint32 const tokens = GetHonorTokensForCreatureEntry(killed->GetEntry());
         if (!tokens)
             return; // this mob doesn't award tokens

@@ -2573,6 +2573,15 @@ namespace
     QueryCallbacks.AddCallback(CharacterDatabase.AsyncQuery(sql.c_str()).WithCallback(
         [key, playingClass](QueryResult result)
     {
+        // Left the match before the answer came (ForgetLineup): a lineup put
+        // back now would be the next match's, with whatever the characters
+        // were wearing today.
+        {
+            std::lock_guard<std::mutex> lock(LineupMutex);
+            if (!Lineups.count(key))
+                return;
+        }
+
         std::vector<ListedCharacter> characters;
         if (result)
         {

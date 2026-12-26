@@ -823,7 +823,10 @@ void SynchronizeHunterPetMirror(Player* human, Player* clone)
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_PET_SPELL);
     stmt->setUInt32(0, sourcePetNumber);
-    if (WorldSession* session = human->GetSession())
+    // On the copy's own session, which its map updates for as long as it lives.
+    // A source loaded from the database has a session that is destroyed before
+    // the answer comes.
+    if (WorldSession* session = clone->GetSession())
     {
         session->GetQueryProcessor().AddCallback(CharacterDatabase.AsyncQuery(stmt).WithPreparedCallback(
             [cloneGuid, clonePetNumber](PreparedQueryResult result)

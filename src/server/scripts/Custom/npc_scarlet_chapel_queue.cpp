@@ -77,7 +77,13 @@ bool QueueSinglePlayer(Player* player, BattlegroundTypeId bgTypeId, uint32 force
     if (!ginfo)
         return false;
 
-    player->AddBattlegroundQueueId(queueTypeId);
+    // The client only shows a queue it was told about, as the stock join does.
+    uint32 const queueSlot = player->AddBattlegroundQueueId(queueTypeId);
+
+    WorldPacket data;
+    sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, bgTemplate, queueSlot, STATUS_WAIT_QUEUE,
+        bgQueue.GetAverageQueueWaitTime(ginfo, bracketEntry->GetBracketId()), 0, ginfo->ArenaType, 0);
+    player->SendDirectMessage(&data);
     sBattlegroundMgr->ScheduleQueueUpdate(ginfo->ArenaMatchmakerRating, ginfo->ArenaType, queueTypeId, bgTypeId, bracketEntry->GetBracketId());
     return true;
 }

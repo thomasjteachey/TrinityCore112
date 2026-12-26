@@ -2815,7 +2815,13 @@ namespace
             // run too would leave the two fighting over the motion master.
             // Throttled: re-issuing MovePoint every 250ms tick restarts the spline
             // from scratch each time, which reads as a bot standing still.
-            MoveTowardThrottled(bot, beast->GetPosition());
+            if (MoveTowardThrottled(bot, beast->GetPosition()) == WalkPathResult::Unreachable)
+            {
+                // No way to this one: the next nearest is tried on the next tick.
+                MarkRecentBadTarget(state, beast->GetGUID());
+                state.tameDriveSince = PveTimePoint{};
+                return false;
+            }
             return true;
         }
 
@@ -3830,6 +3836,10 @@ namespace
             candidates = g_HumanSpots;
         }
 
+        // A guardian starts on people in its own zone only, or the chase it just
+        // broke off at the border would be picked up again from here.
+        uint32 const guardianZoneId = GetGuardianZoneId(bot->GetGUID().GetRawValue());
+
         Player* nearest = nullptr;
         float nearestDistance = 0.0f;
         for (HumanSpot const& spot : candidates)
@@ -3842,6 +3852,12 @@ namespace
             // say - a refused Mok'gora, or somebody come for their own gear.
             bool const feud = PairStance::Any() &&
                 PairStance::Get(bot->GetGUID(), spot.Guid) == PairStance::Stance::Feud;
+
+            // A relentless bounty is the exception: the dispatch may have sent
+            // the guardian over the border for exactly this person.
+            if (guardianZoneId && spot.ZoneId != guardianZoneId && !feud &&
+                !Bounty::IsHuntedRelentlessly(spot.Bounty))
+                continue;
 
             // War Mode off and no bounty: not somebody to start on. This is the
             // proactive path by its own definition (see the comment below), so
@@ -5823,7 +5839,15 @@ namespace
         {
             if (state.journeyActive)
                 state.journeyProgressAt = PveClock::now();
-            MoveTowardThrottled(bot, corpse->GetPosition());
+            if (MoveTowardThrottled(bot, corpse->GetPosition()) == WalkPathResult::Unreachable)
+            {
+                // No way there. The corpse is let go of as well, or
+                // DetectFreshKillForLoot would find it selected and start over.
+                if (bot->GetTarget() == corpse->GetGUID())
+                    bot->SetSelection(ObjectGuid::Empty);
+                clearPending();
+                return false;
+            }
             return true;
         }
 
@@ -9761,7 +9785,9 @@ namespace
         // meet, and quietly undoing the whole feature.
         bool const withinPlayerReach = haveHuman && humanDistance <= kGuardianTeleportTriggerYards;
 
-        if (bot->GetZoneId() != zone.zoneId && eligible && !withinPlayerReach)
+        // One the bounty dispatch sent out of its zone is left alone:
+        // ReturnDeployedHunters brings it back.
+        if (bot->GetZoneId() != zone.zoneId && eligible && !withinPlayerReach && !state.bountyDeployed)
         {
             // Break off the chase AT THE BORDER, rather than only walking home
             // once it is over.
@@ -9779,12 +9805,11 @@ namespace
             // defensive paths deliberately never consult the engagement registry,
             // so a guardian dragged over the line and beaten on still fights
             // back. It simply stops doing the chasing.
+            //
+            // The selection has to go with it, which DisengagePveCombat sees to:
+            // the fast tick takes a target it finds selected straight back up.
             if (state.engaged || bot->GetVictim())
-            {
-                state.engaged = false;
-                playerbot::PvpCore::SetPveCombatEngagement(bot->GetGUID(), false);
-                bot->AttackStop();
-            }
+                DisengagePveCombat(bot, state);
 
             PveTimePoint const now = PveClock::now();
             if (state.guardianOutOfZoneSince == PveTimePoint())
@@ -14488,6 +14513,17 @@ namespace
                 continue;
             }
 
+            // Held, not dropped, for the same states ReturnDeployedHunters below
+            // holds for. The reset re-levels first and teleports last, so with
+            // the teleport refused the hunter changed level in front of whoever
+            // was watching and stayed there. The next pass is a second away.
+            if (!bot->IsAlive() || bot->IsInFlight() || bot->InBattleground() ||
+                bot->InArena() || bot->InBattlegroundQueue() || !BotCanTeleportNow(bot))
+            {
+                ++itr;
+                continue;
+            }
+
             LeviedBot const record = itr->second;
             itr = g_LeviedBots.erase(itr);
 
@@ -17199,6 +17235,12 @@ namespace
             IsRecentErrandTarget(state, chest->GetGUID()))
             return false;
 
+        // The same rule as TryStartDeathChestErrand: ProcessErrand drops a chest
+        // outside a guardian's zone, and the next scan claimed it straight back.
+        if (uint32 const guardianZoneId = GetGuardianZoneId(bot->GetGUID().GetRawValue()))
+            if (chest->GetZoneId() != guardianZoneId)
+                return false;
+
         state.errandGuid = chest->GetGUID();
         state.errandKind = PveErrandKind::QuestObject;
         state.errandUntil = now + std::chrono::seconds(180);
@@ -17547,6 +17589,11 @@ namespace
 
         // Never as a substitute for recovery, and never mid-meal.
         if (NeedsRecovery(bot, cfg) || IsRestingNow(bot, state))
+            return;
+
+        // Nor on the way somewhere: the stop below runs on every slow tick of the
+        // session, and the fast tick starts the walk again after each one.
+        if (state.journeyActive || state.errandKind != PveErrandKind::None || !state.pendingLootGuid.IsEmpty())
             return;
 
         PveTimePoint const now = PveClock::now();
@@ -21944,7 +21991,12 @@ namespace playerbot
                         // IsFightingAPerson. Put back rather than dropped, and
                         // before the once-a-minute stamp below, so the rebirth
                         // lands the moment the fight is over.
-                        if (IsFightingAPerson(bot))
+                        //
+                        // Nor while the trip home would be refused because
+                        // somebody is watching: the reset re-levels first and
+                        // teleports last, so the bot dropped ten levels in front
+                        // of them and stayed where it stood.
+                        if (IsFightingAPerson(bot) || !BotCanTeleportNow(bot))
                         {
                             std::lock_guard<std::mutex> pendingGuard(g_PvePendingLock);
                             g_PendingRebirths.insert(botRawGuid);

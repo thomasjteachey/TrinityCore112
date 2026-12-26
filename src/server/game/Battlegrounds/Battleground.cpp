@@ -57,6 +57,8 @@
 #include <cmath>
 #include <cstdarg>
 #include <limits>
+#include <mutex>
+#include <shared_mutex>
 #include <vector>
 #include "Miscellaneous/TournamentMode.h"
 #include "RiftProgression.h"
@@ -95,6 +97,25 @@ bool HasAnyNonVirtualHumanParticipant(Battleground const* battleground)
             if (session && !session->IsVirtualSession())
                 return true;
         }
+
+    return false;
+}
+
+// Whether anybody holds an invite to this match and has not arrived in it yet:
+// their accept window is still up, or they are on the loading screen.
+bool HasPlayerOnTheWay(Battleground const* battleground, bool humansOnly)
+{
+    std::shared_lock<std::shared_mutex> lock(*HashMapHolder<Player>::GetLock());
+    for (auto const& [guid, player] : ObjectAccessor::GetPlayers())
+    {
+        if (!player || !player->IsInvitedForBattlegroundInstance(battleground->GetInstanceID()) ||
+            battleground->IsPlayerInBattleground(guid))
+            continue;
+
+        WorldSession const* session = player->GetSession();
+        if (!humansOnly || (session && !battleground->IsBotParticipantSession(session)))
+            return true;
+    }
 
     return false;
 }
@@ -343,7 +364,9 @@ void Battleground::Update(uint32 diff)
                 // brings its dead back from there.
                 if (IsSoloShuffle() || IsAllStar())
                     UpdateRounds(diff);
-                else if (GetStartTime() >= 20 * MINUTE*IN_MILLISECONDS)
+                // A replay is as long as what was recorded, which for either of
+                // those two can be more.
+                else if (!IsReplay() && GetStartTime() >= 20 * MINUTE*IN_MILLISECONDS)
                 {
                     EndAtTimeLimit();
                     return;
@@ -2122,7 +2145,12 @@ void Battleground::RemovePlayerAtLeave(ObjectGuid guid, bool Transport, bool Sen
             if (!group->RemoveMember(guid))                // group was disbanded
                 SetBgRaidBySlot(raidSlot, nullptr);
         }
-        DecreaseInvitedCount(team);
+        // The leaver's own invite was spent when it arrived (AddPlayer), so a
+        // pending one belongs to somebody still on the way: taking it offered
+        // their seat out twice. With nobody on the way, one left over from an
+        // arrival that never happened is cleared here as before.
+        if (!HasPlayerOnTheWay(this, false))
+            DecreaseInvitedCount(team);
         //we should update battleground queue, but only if bg isn't ending
         if (isBattleground() && GetStatus() < STATUS_WAIT_LEAVE)
         {
@@ -2135,9 +2163,12 @@ void Battleground::RemovePlayerAtLeave(ObjectGuid guid, bool Transport, bool Sen
         sBattlegroundMgr->BuildPlayerLeftBattlegroundPacket(&data, guid);
         SendPacketToTeam(team, &data, player, false);
 
+        // Not while somebody else is still on the way in: the first of a party to
+        // arrive could walk out again and end the match its friends were loading
+        // into. If they never come, Update closes it once the match is running.
         if (isBattleground() && removedNonVirtualHuman && m_HasEverHadNonVirtualHumanParticipant &&
             (GetStatus() == STATUS_IN_PROGRESS || GetStatus() == STATUS_WAIT_JOIN) &&
-            !HasAnyNonVirtualHumanParticipant(this))
+            !HasAnyNonVirtualHumanParticipant(this) && !HasPlayerOnTheWay(this, true))
         {
             TC_LOG_DEBUG("bg.battleground",
                 "Battleground::RemovePlayerAtLeave forced end: map={} instance={} no non-virtual participants or custom-game spectators remain.",
@@ -2154,7 +2185,7 @@ void Battleground::RemovePlayerAtLeave(ObjectGuid guid, bool Transport, bool Sen
             !HasAnyNonVirtualHumanParticipant(this))
         {
             PrunePreparationSeatTakers();
-            if (m_PreparationSeatTakers.empty())
+            if (m_PreparationSeatTakers.empty() && !HasPlayerOnTheWay(this, true))
             {
                 TC_LOG_DEBUG("bg.battleground",
                     "Battleground::RemovePlayerAtLeave closing arena: map={} instance={} has only bots left.",

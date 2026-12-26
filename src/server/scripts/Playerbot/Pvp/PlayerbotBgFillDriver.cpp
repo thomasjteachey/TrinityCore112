@@ -945,16 +945,22 @@ void ShedForGovernor(std::vector<LiveMatch> const& matches)
     if (!playerbot::ResourceGovernor::ShouldShedBotNow())
         return;
 
-    LiveMatch const* target = nullptr;
+    std::vector<LiveMatch const*> candidates;
     for (LiveMatch const& match : matches)
-        if (match.tally.Humans() && match.tally.Clones() && (!target || match.tally.Clones() > target->tally.Clones()))
-            target = &match;
+        if (match.tally.Humans() && match.tally.Clones())
+            candidates.push_back(&match);
 
-    if (!target)
-        return;
+    std::sort(candidates.begin(), candidates.end(), [](LiveMatch const* left, LiveMatch const* right)
+        { return left->tally.Clones() > right->tally.Clones(); });
 
-    if (playerbot::PlayerbotObcCloneManager::ShedOneCustomGameClone(target->instanceId))
-        playerbot::ResourceGovernor::NoteBotShedExecuted();
+    // A running arena gives none up; the next fullest match answers then, or
+    // nothing would be shed until that arena ends.
+    for (LiveMatch const* match : candidates)
+        if (playerbot::PlayerbotObcCloneManager::ShedOneCustomGameClone(match->instanceId))
+        {
+            playerbot::ResourceGovernor::NoteBotShedExecuted();
+            return;
+        }
 }
 
 // The queue only re-examines a bracket when something happens in it or on its

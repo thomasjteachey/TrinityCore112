@@ -835,6 +835,18 @@ void Arena::EndAtTimeLimit()
 
 uint32 Arena::GetArenaAlivePlayersCountByTeam(uint32 team) const
 {
+    if (IsSoloShuffle())
+    {
+        // Asked while somebody who just disconnected is still in the world: they
+        // are out of the round, or a side whose last one standing drops would
+        // hold it open until time runs out.
+        uint32 standing = 0;
+        for (auto const& [guid, participant] : m_Players)
+            if (participant.Team == team && !participant.OfflineRemoveTime && IsArenaAlive(guid))
+                ++standing;
+        return standing;
+    }
+
     if (!IsCustomGame())
         return GetAlivePlayersCountByTeam(team);
 

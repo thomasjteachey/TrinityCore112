@@ -65,8 +65,8 @@ BattlegroundOBC::BattlegroundOBC()
     BgCreatures.resize(BG_OBC_CREATURE_MAX);
     _allianceScore = 0;
     _hordeScore = 0;
-    _allianceHumanParticipants = 0;
-    _hordeHumanParticipants = 0;
+    _allianceHumanParticipants.clear();
+    _hordeHumanParticipants.clear();
     _humanFaceoffEverHappened = false;
     _flagState = BG_OBC_FLAG_STATE_ON_BASE;
     _flagResetTimer = 0;
@@ -77,7 +77,7 @@ BattlegroundOBC::BattlegroundOBC()
 void BattlegroundOBC::AddPlayer(Player* player)
 {
     bool const isInBattleground = IsPlayerInBattleground(player->GetGUID());
-    TrackHumanParticipantAdded(player, isInBattleground);
+    TrackHumanParticipantAdded(player);
 
     Battleground::AddPlayer(player);
 
@@ -106,7 +106,7 @@ void BattlegroundOBC::RemovePlayer(Player* player, ObjectGuid guid, uint32 team)
     }
 
     AwardLeavePointIfNeeded(player, team);
-    TrackHumanParticipantRemoved(player, team);
+    TrackHumanParticipantRemoved(guid);
 }
 
 void BattlegroundOBC::Reset()
@@ -114,8 +114,8 @@ void BattlegroundOBC::Reset()
     Battleground::Reset();
     _allianceScore = 0;
     _hordeScore = 0;
-    _allianceHumanParticipants = 0;
-    _hordeHumanParticipants = 0;
+    _allianceHumanParticipants.clear();
+    _hordeHumanParticipants.clear();
     _humanFaceoffEverHappened = false;
     _flagState = BG_OBC_FLAG_STATE_ON_BASE;
     _flagResetTimer = 0;
@@ -160,24 +160,7 @@ void BattlegroundOBC::PostUpdateImpl(uint32 diff)
     }
 }
 
-void BattlegroundOBC::TrackHumanParticipantAdded(Player const* player, bool isInBattleground)
-{
-    if (!player || isInBattleground)
-        return;
-
-    WorldSession const* session = player->GetSession();
-    if (!session || session->IsVirtualSession())
-        return;
-
-    if (player->GetBGTeam() == ALLIANCE)
-        ++_allianceHumanParticipants;
-    else if (player->GetBGTeam() == HORDE)
-        ++_hordeHumanParticipants;
-
-    UpdateHumanFaceoffState();
-}
-
-void BattlegroundOBC::TrackHumanParticipantRemoved(Player const* player, uint32 team)
+void BattlegroundOBC::TrackHumanParticipantAdded(Player const* player)
 {
     if (!player)
         return;
@@ -186,15 +169,24 @@ void BattlegroundOBC::TrackHumanParticipantRemoved(Player const* player, uint32 
     if (!session || session->IsVirtualSession())
         return;
 
-    if (team == ALLIANCE && _allianceHumanParticipants > 0)
-        --_allianceHumanParticipants;
-    else if (team == HORDE && _hordeHumanParticipants > 0)
-        --_hordeHumanParticipants;
+    if (player->GetBGTeam() == ALLIANCE)
+        _allianceHumanParticipants.insert(player->GetGUID());
+    else if (player->GetBGTeam() == HORDE)
+        _hordeHumanParticipants.insert(player->GetGUID());
+
+    UpdateHumanFaceoffState();
+}
+
+void BattlegroundOBC::TrackHumanParticipantRemoved(ObjectGuid guid)
+{
+    // A logout comes through here as well; AddPlayer puts them back in on a relog.
+    _allianceHumanParticipants.erase(guid);
+    _hordeHumanParticipants.erase(guid);
 }
 
 void BattlegroundOBC::UpdateHumanFaceoffState()
 {
-    if (_allianceHumanParticipants > 0 && _hordeHumanParticipants > 0)
+    if (!_allianceHumanParticipants.empty() && !_hordeHumanParticipants.empty())
         _humanFaceoffEverHappened = true;
 }
 
