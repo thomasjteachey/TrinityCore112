@@ -184,22 +184,26 @@ static int Picture(int count, char** arg) {
     std::vector<uint8_t> image(size_t(width) * 6 * height * 3, 50);
     const float size = body.rig->m_soft.m_size, middle = body.rig->m_soft.m_parts[0].tip.z;
     const float zoom = height / (0.95f * size);
+    Doll plain(body, 0.0f);
+    plain.Look(C3Vector(), 0.0f, 0.0f);
+    plain.Step(pose, C3Vector(), 0.0f, 1000);
     for (int cell = 0; cell < 6; cell++) {
         Doll doll(body, 0.5f * (cell % 3));
         doll.Look(C3Vector(), 0.0f, 0.0f);
         doll.Step(pose, C3Vector(), 0.0f, 1000);
-        const float camera = cell < 3 ? 0.6f : 1.5f;
+        const float camera = cell < 3 ? 0.25f : 1.5f;
         const C3Vector right(-sinf(camera), cosf(camera), 0.0f), to(cosf(camera), sinf(camera), 0.0f);
         std::vector<float> depth(size_t(width) * height, -1e9f);
         for (uint32_t s = 0; s < body.sections; s++) {
             const M2SkinSection& section = body.skin->m_skinSections[s];
             if (!look.count(section.m_skinSectionId)) continue;
             for (uint32_t i = 0; i + 2 < section.m_indexCount; i += 3) {
-                float sx[3], sy[3], sz[3], light[3];
+                float sx[3], sy[3], sz[3], light[3], moved[3];
                 for (int k = 0; k < 3; k++) {
                     C3Vector n;
                     const C3Vector p = Place(body, doll.matrices, s, body.skin->m_indices[section.IndexStart() + i + k], false, &n);
                     sx[k] = width * 0.5f + Dot(p, right) * zoom; sy[k] = height * 0.5f - (p.z - middle) * zoom; sz[k] = Dot(p, to);
+                    moved[k] = std::min(1.0f, Length(Sub(p, Place(body, plain.matrices, s, body.skin->m_indices[section.IndexStart() + i + k], false))) / (0.08f * size));
                     light[k] = 0.25f + 0.75f * std::max(0.0f, (Dot(n, to) * 0.6f + Dot(n, right) * 0.3f + n.z * 0.7f) / std::max(1e-6f, Length(n)));
                 }
                 const float area = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (sy[1] - sy[0]);
@@ -214,7 +218,8 @@ static int Picture(int count, char** arg) {
                     depth[size_t(y) * width + x] = z;
                     const float l = a * light[0] + b * light[1] + c * light[2];
                     uint8_t* pixel = &image[(size_t(y) * width * 6 + cell * width + x) * 3];
-                    pixel[0] = uint8_t(120 * l); pixel[1] = uint8_t(150 * l); pixel[2] = uint8_t(190 * l);     // a plain grey-blue dummy
+                    const float m = a * moved[0] + b * moved[1] + c * moved[2];
+                    pixel[0] = uint8_t((120 + 120 * m) * l); pixel[1] = uint8_t(150 * l); pixel[2] = uint8_t((190 - 130 * m) * l);     // a plain grey-blue dummy, orange where it grew
                 }
             }
         }
