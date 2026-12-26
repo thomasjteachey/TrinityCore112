@@ -9560,6 +9560,14 @@ bool PvpCore::GetHunterAutoShotRange(Player const* player, Unit const* target, H
         rangeInfo.meleeRange = player->GetMeleeRange(target);
     rangeInfo.minRange = rangeInfo.dbcMinRange + rangeInfo.meleeRange;
 
+    // Forever's Auto Shot has a plain eight-yard minimum: the core adds both
+    // combat reaches to it instead of the melee range.
+    if (playerbot::Forever::Active() && !(autoShotInfo->RangeEntry->Flags & SPELL_RANGE_RANGED) && rangeInfo.dbcMinRange > 0.0f)
+    {
+        rangeInfo.meleeRange = player->GetMeleeRange(target);
+        rangeInfo.minRange = rangeInfo.dbcMinRange + player->GetCombatReach() + target->GetCombatReach();
+    }
+
     // Keep this in the same order as Spell::GetMinMaxRange(): target-sensitive
     // base range, ranged-weapon range modifier, caster spell-range modifiers,
     // then combat reach (plus the moving-target tolerance used by the core).

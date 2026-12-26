@@ -30,13 +30,13 @@
         {
             if (!target)
                 target = _enemy;
-            if (condition && target && Ready(spellId))
+            if (condition && target && Ready(spellId) && Possible(spellId, target))
                 Add(priority, { name, reason, spellId, ForeverTargetMode::Enemy, target->GetGUID() });
         }
 
         void Self(bool condition, float priority, char const* name, char const* reason, uint32 spellId)
         {
-            if (condition && Ready(spellId))
+            if (condition && Ready(spellId) && Possible(spellId, nullptr))
                 Add(priority, { name, reason, spellId, ForeverTargetMode::Self, _player->GetGUID() });
         }
 
@@ -86,6 +86,21 @@
         }
 
     private:
+        // Not now, however close the bot gets: the strike after a dodge, parry or
+        // kill that has not happened, a spell for undead only, the wrong weapon.
+        // With nothing castable the best option is tried anyway, because it leads
+        // the bot into reach, and none of these would.
+        bool Possible(uint32 spellId, Unit const* target) const
+        {
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(playerbot::Forever::KnownRank(_player, spellId));
+            if (!spellInfo)
+                return true;
+            spellInfo = playerbot::Forever::EffectiveSpell(_player, spellInfo);
+            return (!spellInfo->CasterAuraState || _player->HasAuraState(AuraStateType(spellInfo->CasterAuraState), spellInfo, _player)) &&
+                (!target || spellInfo->CheckTargetCreatureType(target)) &&
+                (spellInfo->EquippedItemClass < 0 || _player->HasItemFitToSpellRequirements(spellInfo));
+        }
+
         void Add(float priority, SpellDecision const& decision)
         {
             AddDecisionCandidate(_candidates, true, priority, decision);
@@ -95,6 +110,10 @@
         Unit const* _enemy;
         std::vector<PrioritizedSpellDecision> _candidates;
     };
+
+    // Concentration Aura's effects past the third (spell_linked_spell). It counts
+    // as a paladin aura itself, and only one may be on, so it is the one that stays.
+    constexpr uint32 kForeverConcentrationAuraHelper = 1410038;
 
     template <class Visitor>
     void ForeverVisitGroup(Player const* player, float distance, Visitor&& visit)
@@ -515,7 +534,7 @@
         uint32 aura = holy ? 19746 : (protection || tree == playerbot::Forever::NO_TREE ? 465 : 7294); // Concentration, Devotion, Retribution
         if (!pick.Knows(aura))
             aura = 465;
-        pick.Self(!HasAuraFromSpellChain(player, aura), 20.0f,
+        pick.Self(!HasAuraFromSpellChain(player, aura) && !(aura == 19746 && player->HasAura(kForeverConcentrationAuraHelper)), 20.0f,
             aura == 19746 ? "paladin concentration aura" : (aura == 465 ? "paladin devotion aura" : "paladin retribution aura"), "maintain an aura", aura);
 
         return pick.Pick();
@@ -683,13 +702,17 @@
 
         bool const behind = !target->HasInArc(static_cast<float>(M_PI), player);
         bool const betterBuilder = pick.Knows(399956) || pick.Knows(16511);
+        // Sinister Strike is cheaper and would take the energy the two-dagger
+        // builders are waiting for.
+        bool const bothDaggers = dagger && ForeverHoldsDagger(player, OFF_ATTACK) && pick.Knows(399956);
+        bool const savesForBackstab = dagger && !betterBuilder && behind && pick.Knows(53);
         // From the front, walk for the back (ShouldHoldFrontalBuilderForFlank).
         bool const flank = dagger && !betterBuilder && !holdForOpener && ShouldHoldFrontalBuilderForFlank(player, target, pick.Ready(53));
         pick.Enemy(true, 20.6f, "rogue hemorrhage", "subtlety builder", 16511);
         pick.Enemy(dagger && ((behind && inMelee) || flank), 20.5f, "rogue backstab", flank ? "walk behind the target" : "strike from behind", 53);
         pick.Enemy(true, 20.0f, "rogue sinister strike", "builder every rogue has", 1752);
 
-        if (flank)
+        if (inMelee && (flank || bothDaggers || savesForBackstab))
             pick.Drop([](uint32 spellId) { return spellId == 1752; });
         // Every other strike breaks stealth, so while the opener is on offer
         // nothing else is.
@@ -1175,7 +1198,8 @@
             pick.ByPet(seduced && seduced != target && !HasDotAura(seduced) ? seduced : nullptr, 52.5f, "warlock seduce", "take a second enemy out", 6358, ForeverTargetMode::Enemy);
         }
         if (pick.Ready(5782))
-            pick.Enemy(true, 53.0f, "warlock fear", "fear an enemy", 5782, SelectWarlockFearTarget(player, 20.0f));
+            if (Unit const* feared = SelectWarlockFearTarget(player, 20.0f)) // players only
+                pick.Enemy(true, 53.0f, "warlock fear", "fear an enemy", 5782, feared);
         pick.Self(CountNearbyEnemies(player, 9.0f) >= 2, 52.8f, "warlock howl of terror", "fear the enemies around", 5484);
         pick.Self(needsPet && demon && !domination, 52.2f, "warlock fel domination", "summon the next demon at once", 18708);
         pick.Pet(!player->HasAura(25228), 45.0f, "warlock soul link", "share damage with the demon", 19028);
@@ -1451,7 +1475,7 @@
                     want({ 19740, 19742 }, { 25782, 25894, 20217, 25898 });
 
                 if (holy)
-                    want({ 19746, 465 }, { 7294 });
+                    want({ 19746, 465 }, { 7294, kForeverConcentrationAuraHelper });
                 else if (tree == 2)
                     want({ 7294, 465 }, { 19746 });
                 else

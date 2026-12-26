@@ -776,6 +776,12 @@ namespace
         for (uint32 const spellId : playerbot::Forever::StartingSpells(bot->GetClass()))
             if (!playerbot::Forever::KnownRank(bot, spellId))
                 bot->LearnSpell(spellId, false);
+
+        // Warriors and hunters may hold a weapon in each hand from level 20
+        // (SkillRaceClassInfo), but no trainer on Eternity sells it.
+        constexpr uint32 SPELL_DUAL_WIELD = 674;
+        if (bot->GetLevel() >= 20 && (bot->GetClass() == CLASS_WARRIOR || bot->GetClass() == CLASS_HUNTER) && !bot->HasSpell(SPELL_DUAL_WIELD))
+            bot->LearnSpell(SPELL_DUAL_WIELD, false);
     }
 
     void EnsureBaselineAttackSpell(Player* bot)
