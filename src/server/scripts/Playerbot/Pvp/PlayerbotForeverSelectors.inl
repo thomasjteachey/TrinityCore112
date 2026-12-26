@@ -98,6 +98,7 @@
             spellInfo = playerbot::Forever::EffectiveSpell(_player, spellInfo);
             return (!spellInfo->CasterAuraState || _player->HasAuraState(AuraStateType(spellInfo->CasterAuraState), spellInfo, _player)) &&
                 (!target || spellInfo->CheckTargetCreatureType(target)) &&
+                (!spellInfo->NeedsComboPoints() || _player->GetComboPoints(spellInfo->NeedsExplicitUnitTarget() ? target : nullptr)) &&
                 (spellInfo->EquippedItemClass < 0 || _player->HasItemFitToSpellRequirements(spellInfo));
         }
 
