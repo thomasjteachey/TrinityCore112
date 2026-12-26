@@ -412,7 +412,7 @@ enum PlayerBytesOffsets
 enum PlayerBytes2Offsets
 {
     PLAYER_BYTES_2_OFFSET_FACIAL_STYLE      = 0,
-    PLAYER_BYTES_2_OFFSET_PARTY_TYPE        = 1,
+    PLAYER_BYTES_2_OFFSET_BODY_SHAPE        = 1,    // party type in 3.3.5a, where nothing uses it (Miscellaneous/BodyShape.h)
     PLAYER_BYTES_2_OFFSET_BANK_BAG_SLOTS    = 2,
     PLAYER_BYTES_2_OFFSET_REST_STATE        = 3
 };
@@ -1201,6 +1201,8 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void SetHairColorId(uint8 hairColor) { SetByteValue(PLAYER_BYTES, PLAYER_BYTES_OFFSET_HAIR_COLOR_ID, hairColor); }
         uint8 GetFacialStyle() const { return GetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_FACIAL_STYLE); }
         void SetFacialStyle(uint8 facialStyle) { SetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_FACIAL_STYLE, facialStyle); }
+        uint8 GetBodyShape() const { return GetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_BODY_SHAPE); }
+        void SetBodyShape(uint8 step) { SetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_BODY_SHAPE, step); }
 
         void setDeathState(DeathState s) override;                   // overwrite Unit::setDeathState
 

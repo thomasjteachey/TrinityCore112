@@ -124,11 +124,14 @@ on extracted character models, and `--preview` draws one as a GIF.
 
 ## Body shape (2026-12-25)
 
-`chestSize`, `chestJiggle` and `bulgeSize` (0..1, Interface > Centurion > Body Shape) shape the adult characters of
-the playable races, gnomes aside. Client code: `Engine/Source/Model2/M2Soft.h`. Each part is a matrix behind the model's bones
-that holds what is ADDED to a vertex's place, all zeros while the settings are 0. A robe or a tabard hides the bulge.
+A character's own, picked on the creation screen in steps of 0 to 4: a woman's chest, a man's bulge, nothing for gnomes.
+The server keeps it in `character_body_shape` (`Miscellaneous/BodyShape.h` says how it travels). In the client each part is a
+matrix behind the model's bones that holds what is ADDED to a vertex's place, all zeros at size 0
+(`Engine/Source/Model2/M2Soft.h`). A robe or a tabard hides the bulge. `bodyJiggle` (0..1, Interface > Centurion > Graphics)
+is the viewer's own: how much the parts move.
 
 - Offline: `python test_body_shape.py <Mados source> --models <folder of extracted models>`; `--picture` draws one as a
   plain dummy. A stock model whose first skin profile holds 256 bones is loaded by the game from its second (`01.skin`).
-- In game: `run_batch.ps1 -Exe <exe> -Only body_shape_female,body_shape_male`, in that order: the second run makes
-  Madosprobe an orc man again.
+- In game: `run_batch.ps1 -Exe <exe> -Only body_shape_create,body_shape_female,body_shape_male`, in that order: the first
+  makes the character of the second on the creation screen. The batch's `glue` runs drive those screens
+  (`run_qa.ps1 -GlueScript`).

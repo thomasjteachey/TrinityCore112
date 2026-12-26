@@ -7,6 +7,8 @@
 # (Pageant key). -Character Madoshunt logs in the orc hunter instead of Madosprobe (orc warrior);
 # the client makes the character on its first run. -Sql <file> runs a setup script on the dev
 # databases once the character is offline.
+# -GlueScript <file> runs that Lua file on the character list instead of entering the world: it logs with
+# DevGlueReport(text) to DevClientAutomation.log and has to call QuitGame() itself.
 # The dev server keeps a quit character online for about a minute, so the script waits for that.
 # Scenes: Gurubashi tunnel facing the Tunnel Watcher (a model the baseMip bug blackens) =
 # '-13235,201.5,31,0.23'.
@@ -20,8 +22,9 @@ param(
     [switch]$KeepConfig,
     [string]$Place,
     [int]$Map = 0,
-    [ValidateSet('Madosprobe','Madoshunt')][string]$Character = 'Madosprobe',
+    [ValidateSet('Madosprobe','Madoshunt','Madosshape')][string]$Character = 'Madosprobe',
     [string]$Sql,
+    [string]$GlueScript,
     [string]$GameHost = 'brokilodeluxe@192.168.1.226'
 )
 $ErrorActionPreference = 'Stop'
@@ -47,6 +50,7 @@ if ($Place) {
 }
 if ($Sql) { Get-Content $Sql -Raw | & $plink -agent -batch $GameHost '~/wq.sh world' }
 $env:MADOS_DEV_BENCHMARK_CHARACTER = $Character
+$env:MADOS_DEV_GLUE_SCRIPT = if ($GlueScript) { (Resolve-Path $GlueScript).Path } else { $null }
 
 $shots = Join-Path $Profile 'Screenshots'
 Get-ChildItem $shots -File -ErrorAction SilentlyContinue | Remove-Item -Force

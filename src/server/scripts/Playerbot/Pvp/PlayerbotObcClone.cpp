@@ -878,7 +878,7 @@ bool ProvisionCloneForHuman(Player* human, Battleground* bg)
         .SetHairStyle(human->GetHairStyleId())
         .SetHairColor(human->GetHairColorId())
         .SetFacialHair(human->GetFacialStyle())
-        .SetOutfitId(0);
+        .SetOutfitId(human->GetBodyShape());
 
     ObjectGuid::LowType const cloneLowGuid = sObjectMgr->GetGenerator<HighGuid::Player>().Generate();
     // This mirrors an existing character's live appearance as it is. Even the
@@ -1168,7 +1168,7 @@ Player* CreateCustomGameLobbyClone(Player* source, uint32 mapId, uint32 lobbyIns
     createInfo.SetName(internalName)
         .SetRace(source->GetRace()).SetClass(source->GetClass()).SetGender(source->GetNativeGender())
         .SetSkin(source->GetSkinId()).SetFace(source->GetFaceId()).SetHairStyle(source->GetHairStyleId())
-        .SetHairColor(source->GetHairColorId()).SetFacialHair(source->GetFacialStyle()).SetOutfitId(0);
+        .SetHairColor(source->GetHairColorId()).SetFacialHair(source->GetFacialStyle()).SetOutfitId(source->GetBodyShape());
 
     ObjectGuid::LowType const cloneLowGuid = sObjectMgr->GetGenerator<HighGuid::Player>().Generate();
     if (!clone->Create(cloneLowGuid, &createInfo, false, Player::AppearanceCheck::None))
@@ -1738,7 +1738,7 @@ Player* PlayerbotObcCloneManager::CreateCustomGameClone(Player* source, Battlegr
     createInfo.SetName(internalName)
         .SetRace(source->GetRace()).SetClass(source->GetClass()).SetGender(source->GetNativeGender())
         .SetSkin(source->GetSkinId()).SetFace(source->GetFaceId()).SetHairStyle(source->GetHairStyleId())
-        .SetHairColor(source->GetHairColorId()).SetFacialHair(source->GetFacialStyle()).SetOutfitId(0);
+        .SetHairColor(source->GetHairColorId()).SetFacialHair(source->GetFacialStyle()).SetOutfitId(source->GetBodyShape());
 
     ObjectGuid::LowType const cloneLowGuid = sObjectMgr->GetGenerator<HighGuid::Player>().Generate();
     if (!clone->Create(cloneLowGuid, &createInfo, false, Player::AppearanceCheck::None))
@@ -2042,7 +2042,7 @@ Player* PlayerbotObcCloneManager::CreateWorldClone(Player* source, Map* map, Pos
     createInfo.SetName(internalName)
         .SetRace(source->GetRace()).SetClass(source->GetClass()).SetGender(source->GetNativeGender())
         .SetSkin(source->GetSkinId()).SetFace(source->GetFaceId()).SetHairStyle(source->GetHairStyleId())
-        .SetHairColor(source->GetHairColorId()).SetFacialHair(source->GetFacialStyle()).SetOutfitId(0);
+        .SetHairColor(source->GetHairColorId()).SetFacialHair(source->GetFacialStyle()).SetOutfitId(source->GetBodyShape());
 
     ObjectGuid::LowType const cloneLowGuid = sObjectMgr->GetGenerator<HighGuid::Player>().Generate();
     if (!clone->Create(cloneLowGuid, &createInfo, false, Player::AppearanceCheck::None))

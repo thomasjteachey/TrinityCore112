@@ -24,8 +24,9 @@ $runs = @(
  @{n='auto_shot'; s='auto_shot'; a=@('-Character','Madoshunt','-Place',$far)}
  @{n='swing_timer'; s='swing_timer'; a=@('-Place',$dummy)}
  @{n='ragdoll'; s='ragdoll'; a=@('-Place','1936.4,1571.2,83.4,0')}
- @{n='body_shape_female'; s='body_shape'; a=@('-Map','1','-Place','-1777.2,-198.8,-9.0,0.8'); sql='body_shape_female'}
- @{n='body_shape_male'; s='body_shape'; a=@('-Map','1','-Place','-1777.2,-198.8,-9.0,0.8'); sql='body_shape_male'}
+ @{n='body_shape_create'; s='body_shape'; a=@(); glue='body_shape_create'}
+ @{n='body_shape_female'; s='body_shape'; a=@('-Character','Madosshape','-Map','1','-Place','-1777.2,-198.8,-9.0,0.8')}
+ @{n='body_shape_male'; s='body_shape'; a=@('-Map','1','-Place','-1777.2,-198.8,-9.0,0.8')}
 )
 if ($Only) { $Only = $Only -split ','; $runs = $runs | Where-Object { $Only -contains $_.n } }
 $plink = 'C:\Program Files\PuTTY\plink.exe'
@@ -40,12 +41,14 @@ foreach ($r in $runs) {
     $before = Get-SavedLog
     $args2 = @('-Exe', $Exe, '-Scenario', "$Scen\$($r.s).lua") + $r.a
     if ($r.sql) { $args2 += @('-Sql', "$Scen\$($r.sql).sql") }
+    if ($r.glue) { $args2 += @('-GlueScript', "$Scen\$($r.glue).lua") }
     $out = & pwsh -NoProfile -File "$PSScriptRoot\run_qa.ps1" @args2 2>&1 | Out-String
     if ($r.down) { Get-Content "$Scen\$($r.down).sql" -Raw | & $plink -agent -batch brokilodeluxe@192.168.1.226 '~/wq.sh world' | Out-Null }
     $dir = if ($out -match 'run: (.+?) \(') { $Matches[1] }
     $log = if ($dir) { Join-Path $dir 'MadosSelfTestLog.lua' }
+    if ($r.glue -and $dir) { $log = Join-Path $dir 'DevClientAutomation.log'; $before = 0 }
     if ($log -and (Test-Path $log)) {
-        $all = @(Get-Content $log); $t = if ($all.Count -gt $before) { $all[([math]::Max(0, $before - 2))..($all.Count - 1)] } else { $all }
+        $all = @(Get-Content $log); $t = if ($r.glue) { $all } elseif ($all.Count -gt $before) { $all[([math]::Max(0, $before - 2))..($all.Count - 1)] } else { $all }
         $t | Set-Content (Join-Path $dir 'new-lines.txt')
         $ok = @($t | Select-String 'CHECK ok|OPT PASS').Count; $bad = @($t | Select-String 'CHECK FAIL|OPT FAIL|LUA ERROR|script error|stopped: ' )
         "== $($r.n): $ok ok, $(@($bad | Where-Object { $_ -notmatch ' 0 failed' }).Count) bad  [$dir]" + $(if ($out -match 'TIMEOUT') { ' TIMEOUT' })

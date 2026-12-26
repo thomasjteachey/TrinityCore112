@@ -372,7 +372,7 @@ Step("OptResult", function()
 end)
 
 -- ------------------------------------------------------------------ the run
-local LIST = "Centurion|Combat|Unit Frames|Graphics|Body Shape|Gamepad|Gamepad Bindings|Auction House|Presets|Cooldown Manager|Accessibility"
+local LIST = "Centurion|Combat|Unit Frames|Graphics|Gamepad|Gamepad Bindings|Auction House|Presets|Cooldown Manager|Accessibility"
 local NAMEPLATES = "CENTURION_FOREVER_NAMEPLATES"
 local AUCTION = "CenturionAutoAuction_Options.Get('%s')"
 local DIMINISH = "(DiminishStandaloneDB and DiminishStandaloneDB.%s)"
@@ -437,6 +437,7 @@ Slider("CenturionPvPDiminishSpacing", DIMINISH:format("spacing") .. " or 2")
 -- Graphics
 Page("CenturionGraphicsPacksPanel", "Graphics")
 Run("OptPacks()")
+Slider("CenturionBodyJiggleSlider", "GetCVar('bodyJiggle') * 100")
 CVarBox("CenturionHDFontsCheck", "centurionHDFonts")
 CVarBox("CenturionIconSnapCheck", "centurionIconSnap")
 CVarBox("CenturionHDPortraitsCheck", "centurionHDPortraits")
@@ -447,12 +448,6 @@ Shot("Graphics, one pack changed")
 Run("OptPackFlip(3)")
 Wait(12)
 Run("OptPackBack(3) OptPacks()")
-
--- Body Shape
-Page("CenturionBodyShapeOptionsPanel", "Body Shape")
-Slider("CenturionChestSizeSlider", "GetCVar('chestSize') * 100")
-Slider("CenturionChestJiggleSlider", "GetCVar('chestJiggle') * 100")
-Slider("CenturionBulgeSizeSlider", "GetCVar('bulgeSize') * 100")
 
 -- Gamepad. "Turn with the camera" stays greyed out while "Turn and run toward the stick" is on.
 Page("CenturionGamePadPanel", "Gamepad")

@@ -67,9 +67,14 @@ static C3Vector Place(const Body& body, const std::vector<C44Matrix>& m, uint32_
 
 struct Doll : Puppet {
     CM2Soft soft;
-    explicit Doll(Body& of) : Puppet(of) {
+    explicit Doll(Body& of, float size = 0.0f, float jiggle = 0.0f) : Puppet(of) {
+        Set(size, jiggle);
         for (uint32_t i = 0; i < of.sections; i++) visible[i] = 0;
         for (C44Matrix& m : matrices) m = Yaw(0.0f);
+    }
+    void Set(float size, float jiggle) {
+        model->m_bodyShape = size;
+        M2SoftSettings::s_jiggle = jiggle;
     }
     void Step(const std::vector<C44Matrix>& pose, const C3Vector& at, float facing, uint32_t ms) {
         scene->m_time = ms;
@@ -80,16 +85,11 @@ struct Doll : Puppet {
     }
 };
 
-static void Set(float chest, float jiggle, float bulge) {
-    M2SoftSettings::s_chest = chest;
-    M2SoftSettings::s_chestJiggle = jiggle;
-    M2SoftSettings::s_bulge = bulge;
-}
 
 // Runs for 3 s and stops, at a frame rate: the farthest the part gets from its place while running on, when stopping, and
 // what is left 3 s later. The place follows the clock, which counts whole milliseconds, as the game's does.
-static void Shake(Body& body, float fps, float speed, float& smooth, float& most, float& rest, bool strides) {
-    Doll doll(body);
+static void Shake(Body& body, float fps, float speed, float& smooth, float& most, float& rest, bool strides, float size = 1.0f) {
+    Doll doll(body, size, 1.0f);
     doll.Look(C3Vector(-8919.0f, 614.0f, 99.0f), 0.4f, 0.2f);
     std::vector<C44Matrix> pose(body.data->m_bones.m_count);
     most = smooth = 0.0f;
@@ -135,7 +135,7 @@ static void SoftModels(int count, char** arg) {
         Lay(plain, soft.before);
         float squeezed = 0.0f, others = 0.0f, grown[3] = {}, clicks = 0.0f;
         for (int step = 0; step < 3; step++) {
-            Set(0.5f * step, 0.0f, 0.5f * step);
+            doll.Set(0.5f * step, 0.0f);
             doll.Step(pose, C3Vector(), 0.0f, 1000 + 16 * step);
             for (uint32_t s = 0; s < body.sections; s++) {
                 const M2SkinSection& section = body.skin->m_skinSections[s];
@@ -155,7 +155,6 @@ static void SoftModels(int count, char** arg) {
         CHECK(clicks < 1.0e-4f);            // what is clicked is what is drawn
         CHECK(grown[1] > 0.005f && grown[2] > grown[1] && grown[2] < 0.16f);
         float smooth[3], most[3], rest[3], strides, unused;
-        Set(1.0f, 1.0f, 1.0f);
         const float rates[3] = {30.0f, 60.0f, 144.0f};
         for (int r = 0; r < 3; r++) {
             Shake(body, rates[r], 7.0f, smooth[r], most[r], rest[r], false);
@@ -164,6 +163,9 @@ static void SoftModels(int count, char** arg) {
         }
         Shake(body, 60.0f, 7.0f, strides, unused, unused, true);
         CHECK(strides > 0.004f);
+        float still[3];
+        Shake(body, 60.0f, 7.0f, still[0], still[1], still[2], true, 0.0f);
+        CHECK(still[0] == 0.0f && still[1] == 0.0f);        // made without: it does not move by itself either
         std::printf("%-30s tip %.2f %.2f %.2f  %3u vertices (%u had no free influence)  at 0 off by %.4f/%.4f  grows %.3f, %.3f  even %.3f  strides %.3f  stop %.3f %.3f %.3f\n", name.c_str(),
             rig.m_parts[0].tip.x / rig.m_size, rig.m_parts[0].tip.y / rig.m_size, rig.m_parts[0].tip.z / rig.m_size, soft.changed, soft.squeezed, others, squeezed, grown[1], grown[2], smooth[1], strides, most[0], most[1], most[2]);
         delete body.rig;
@@ -183,8 +185,7 @@ static int Picture(int count, char** arg) {
     const float size = body.rig->m_soft.m_size, middle = body.rig->m_soft.m_parts[0].tip.z;
     const float zoom = height / (0.95f * size);
     for (int cell = 0; cell < 6; cell++) {
-        Doll doll(body);
-        Set(0.5f * (cell % 3), 0.0f, 0.5f * (cell % 3));
+        Doll doll(body, 0.5f * (cell % 3));
         doll.Look(C3Vector(), 0.0f, 0.0f);
         doll.Step(pose, C3Vector(), 0.0f, 1000);
         const float camera = cell < 3 ? 0.6f : 1.5f;

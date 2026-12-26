@@ -1,6 +1,6 @@
--- Body shape settings (client: chestSize, chestJiggle, bulgeSize; Engine/Source/Model2/M2Soft.h). Run twice with
---   -Place '-1777.2,-198.8,-9.0,0.8' -Map 1
--- once with -Sql body_shape_female.sql and once with -Sql body_shape_male.sql, which also puts Madosprobe back as he was.
+-- Body shapes (Engine/Source/Model2/M2Soft.h) in the world, with -Place '-1777.2,-198.8,-9.0,0.8' -Map 1. Once with
+-- -Character Madosshape, the orc woman that body_shape_create.lua makes at size 3 of 4 (run that first), and once as
+-- Madosprobe, an orc man from before there were body shapes.
 -- Standing at 0, half and full from the front and the side, then a run and a stop. The log says how far the parts swayed.
 local Secure = MadosQARagdollSecure or MadosQASecure
 
@@ -48,9 +48,8 @@ end)
 
 local female = UnitSex("player") == 3
 local function Set(size, jiggle)
-    SetCVar("chestSize", female and size or 0)
-    SetCVar("chestJiggle", female and jiggle or 0)
-    SetCVar("bulgeSize", female and 0 or size)
+    SetCVar("bodyJiggle", jiggle)
+    MadosQABodyShape("player", size)
 end
 
 local function Run(label)
@@ -68,9 +67,7 @@ local function Run(label)
 end
 
 function ShapeStart()
-    for _, name in ipairs({ "chestSize", "chestJiggle", "bulgeSize" }) do
-        Check(tonumber(GetCVar(name)) == 0, name .. " starts at 0: " .. tostring(GetCVar(name)))
-    end
+    Check(tonumber(GetCVar("bodyJiggle")) == 0.5, "bodyJiggle starts at a half: " .. tostring(GetCVar("bodyJiggle")))
     script = coroutine.create(function()
         CameraZoomIn(50)
         wait(1.5)
@@ -78,7 +75,8 @@ function ShapeStart()
         ShowCloak(false)
         FlipCameraYaw(150)
         wait(2)
-        local parts, _, _, sections = MadosQABodyShape("player")
+        local parts, _, _, sections, size = MadosQABodyShape("player")
+        Check(size == (female and 0.75 or 0), "the size the server sent: " .. tostring(size))
         Check(parts == (female and 2 or 1), ("%s: %s parts, named by %s sections of the mesh"):format(female and "woman" or "man", tostring(parts), tostring(sections)))
         Check((sections or 0) > 0, "the mesh names the parts")
         for _, view in ipairs({ "front", "side" }) do
@@ -90,9 +88,9 @@ function ShapeStart()
             wait(1)
         end
         CameraZoomOut(1.5)
-        Set(0, 0)
+        Set(0, 1)
         local swayed = Run("off")
-        Check(swayed == 0, ("off: it does not move by itself (%.3f)"):format(swayed))
+        Check(swayed == 0, ("size 0: it does not move by itself (%.3f)"):format(swayed))
         Set(0.6, 1)
         local rest
         swayed, rest = Run("on")

@@ -26,6 +26,7 @@
 #include "AccountBankMgr.h"
 #include "AccountCollections.h"
 #include "Miscellaneous/BattlegroundSpoils.h"
+#include "Miscellaneous/BodyShape.h"
 #include "Miscellaneous/CharacterScreen.h"
 #include "Miscellaneous/AllStar.h"
 #include "Miscellaneous/CooldownStash.h"
@@ -912,7 +913,6 @@ void Player::CleanupsBeforeDelete(bool finalCleanup)
 bool Player::Create(ObjectGuid::LowType guidlow, CharacterCreateInfo* createInfo, bool createStarterItems,
     AppearanceCheck appearanceCheck)
 {
-    //FIXME: outfitId not used in player creating
     /// @todo need more checks against packet modifications
 
     Object::_Create(guidlow, 0, HighGuid::Player);
@@ -997,6 +997,7 @@ bool Player::Create(ObjectGuid::LowType guidlow, CharacterCreateInfo* createInfo
     SetHairStyleId(createInfo->HairStyle);
     SetHairColorId(createInfo->HairColor);
     SetFacialStyle(createInfo->FacialHair);
+    SetBodyShape(BodyShape::Allowed(createInfo->OutfitId, createInfo->Race));
     SetRestState((GetSession()->IsARecruiter() || GetSession()->GetRecruiterId() != 0) ? REST_STATE_RAF_LINKED : REST_STATE_NOT_RAF_LINKED);
     SetNativeGender(Gender(createInfo->Gender));
     SetArenaFaction(0);
@@ -2146,14 +2147,16 @@ bool Player::BuildEnumData(PreparedQueryResult result, WorldPacket* data)
     *data << uint32(charFlags);                             // character flags
 
     // character customize flags
+    uint32 customizeFlags = CHAR_CUSTOMIZE_FLAG_NONE;
     if (atLoginFlags & AT_LOGIN_CUSTOMIZE)
-        *data << uint32(CHAR_CUSTOMIZE_FLAG_CUSTOMIZE);
+        customizeFlags = CHAR_CUSTOMIZE_FLAG_CUSTOMIZE;
     else if (atLoginFlags & AT_LOGIN_CHANGE_FACTION)
-        *data << uint32(CHAR_CUSTOMIZE_FLAG_FACTION);
+        customizeFlags = CHAR_CUSTOMIZE_FLAG_FACTION;
     else if (atLoginFlags & AT_LOGIN_CHANGE_RACE)
-        *data << uint32(CHAR_CUSTOMIZE_FLAG_RACE);
-    else
-        *data << uint32(CHAR_CUSTOMIZE_FLAG_NONE);
+        customizeFlags = CHAR_CUSTOMIZE_FLAG_RACE;
+
+    // The body shape rides in bits the client gives no meaning (Miscellaneous/BodyShape.h).
+    *data << uint32(customizeFlags | uint32(BodyShape::Get(guid)) << 24);
 
     // First login
     *data << uint8(atLoginFlags & AT_LOGIN_FIRST ? 1 : 0);
@@ -5450,6 +5453,8 @@ void Player::DeleteFromDB(ObjectGuid playerguid, uint32 accountId, bool updateRe
         stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHARACTER);
         stmt->setUInt32(0, guid);
         trans->Append(stmt);
+
+        BodyShape::Set(guid, 0, trans);
 
         stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_PLAYER_ACCOUNT_DATA);
         stmt->setUInt32(0, guid);
@@ -20290,6 +20295,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     SetHairStyleId(fields[11].GetUInt8());
     SetHairColorId(fields[12].GetUInt8());
     SetFacialStyle(fields[13].GetUInt8());
+    SetBodyShape(BodyShape::Get(guid.GetCounter()));
     SetBankBagSlotCount(fields[14].GetUInt8());
     SetRestState(fields[15].GetUInt8());
     SetNativeGender(Gender(fields[5].GetUInt8()));

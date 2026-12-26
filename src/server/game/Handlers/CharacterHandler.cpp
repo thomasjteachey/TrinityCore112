@@ -40,6 +40,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "Metric.h"
+#include "Miscellaneous/BodyShape.h"
 #include "Miscellaneous/CharacterScreen.h"
 #include "Miscellaneous/RaceChange.h"
 #include "Miscellaneous/Surnames.h"
@@ -782,6 +783,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
                                                                   // Player created, save it now
 
             newChar->SaveToDB(characterTransaction, true);
+            BodyShape::Set(newChar->GetGUID().GetCounter(), newChar->GetBodyShape(), characterTransaction);
             createInfo->CharCount += 1;
 
             LoginDatabasePreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_REP_REALM_CHARACTERS);
@@ -1791,6 +1793,9 @@ void WorldSession::HandleCharCustomize(WorldPacket& recvData)
              >> customizeInfo->FacialHair
              >> customizeInfo->Face;
 
+    if (recvData.rpos() < recvData.size())
+        customizeInfo->BodyShape = recvData.read<uint8>();
+
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_CUSTOMIZE_INFO);
     stmt->setUInt32(0, customizeInfo->Guid.GetCounter());
 
@@ -1880,6 +1885,8 @@ void WorldSession::HandleCharCustomizeCallback(std::shared_ptr<CharacterCustomiz
 
     /// Customize
     Player::Customize(customizeInfo.get(), trans);
+    if (customizeInfo->BodyShape)
+        BodyShape::Set(lowGuid, BodyShape::Allowed(*customizeInfo->BodyShape, plrRace), trans);
 
     /// Name Change and update atLogin flags
     {
@@ -2054,6 +2061,9 @@ void WorldSession::HandleCharFactionOrRaceChange(WorldPacket& recvData)
              >> factionChangeInfo->Face
              >> factionChangeInfo->Race;
 
+    if (recvData.rpos() < recvData.size())
+        factionChangeInfo->BodyShape = recvData.read<uint8>();
+
     factionChangeInfo->FactionChange = (recvData.GetOpcode() == CMSG_CHAR_FACTION_CHANGE);
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_RACE_OR_FACTION_CHANGE_INFOS);
@@ -2207,6 +2217,8 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
 
     // Customize
     Player::Customize(factionChangeInfo.get(), trans);
+    if (factionChangeInfo->BodyShape)
+        BodyShape::Set(factionChangeInfo->Guid.GetCounter(), BodyShape::Allowed(*factionChangeInfo->BodyShape, factionChangeInfo->Race), trans);
 
     // Race Change
     {
