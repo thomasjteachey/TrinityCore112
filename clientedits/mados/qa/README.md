@@ -130,6 +130,7 @@ matrix behind the model's bones that holds what is ADDED to a vertex's place, al
 (`Engine/Source/Model2/M2Soft.h`). A robe or a tabard hides the bulge. `bodyJiggle` (0..1, Interface > Centurion > Graphics)
 is the viewer's own: how much the parts move.
 
+- Look at a shape with `--stand` too: some races stand with the chest tipped up, which the modelled pose does not show.
 - Offline: `python test_body_shape.py <Mados source> --models <folder of extracted models>`; `--picture` draws one as a
   plain dummy. A stock model whose first skin profile holds 256 bones is loaded by the game from its second (`01.skin`).
 - In game: `run_batch.ps1 -Exe <exe> -Only body_shape_create,body_shape_female,body_shape_male`, in that order: the first

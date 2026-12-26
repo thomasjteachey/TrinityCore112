@@ -3,6 +3,7 @@
 Claude SOFT: builds test_body_shape.cpp against the client's own M2SoftRig and CM2Soft (Engine/Source/Model2) with MSVC and
 checks every playable race's model in the folder (the ones test_cloth.py uses). No client needed.
 --picture  <model.M2> <out.png> <geosets, comma separated>: that model as a plain dummy at 0, half and full, two views.
+--stand    the pictures in the pose of its Stand animation, which can tip the body a good deal, not as it was modelled.
 """
 
 import argparse
@@ -43,6 +44,7 @@ def main():
     parser.add_argument("--models")
     parser.add_argument("--scratch")
     parser.add_argument("--picture", nargs=3, action="append", default=[])
+    parser.add_argument("--stand", action="store_true")
     args = parser.parse_args()
     scratch = Path(args.scratch or tempfile.mkdtemp(prefix="body-shape-")).resolve()
     scratch.mkdir(parents=True, exist_ok=True)
@@ -59,16 +61,16 @@ def main():
         for done in pool.map(lambda part: subprocess.run([str(exe), "models"] + part, capture_output=True, text=True), parts):
             print(done.stdout, end="")
             failed |= done.returncode != 0
-        list(pool.map(lambda one: picture(exe, scratch, *one), args.picture))
+        list(pool.map(lambda one: picture(exe, scratch, *one, stand=args.stand), args.picture))
     return failed
 
 
-def picture(exe, scratch, model, out, geosets, width=260, height=300):
+def picture(exe, scratch, model, out, geosets, width=260, height=300, stand=False):
     from PIL import Image
     model = Path(model).resolve()
     raw = scratch / (Path(out).stem + ".rgb")
     subprocess.run([str(exe), "picture", str(model), str(model.with_name(model.stem + "00.skin")), game_name(model),
-                    str(raw), str(width), str(height), geosets], check=True)
+                    str(raw), str(width), str(height), geosets] + ([str(cloth.poses(model, scratch))] if stand else []), check=True)
     Image.frombytes("RGB", (width * 6, height), raw.read_bytes()).save(out)
 
 

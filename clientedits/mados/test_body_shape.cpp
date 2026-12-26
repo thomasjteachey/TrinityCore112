@@ -250,7 +250,15 @@ static int Picture(int count, char** arg) {
     if (count < 7 || !ReadModel(arg[0], arg[1], mesh)) return 2;
     Soft soft = MakeSoft(mesh, arg[2]);
     Body& body = soft.body;
-    const std::vector<C44Matrix> pose(body.data->m_bones.m_count, Yaw(0.0f));      // as it was modelled
+    std::vector<C44Matrix> pose(body.data->m_bones.m_count, Yaw(0.0f));      // as it was modelled
+    if (count > 7) {                                // or as it stands: the first frame of a file of test_cloth.poses
+        FILE* in = std::fopen(arg[7], "rb");
+        uint32_t head[2] = {};
+        if (!in || std::fread(head, 4, 2, in) != 2 || head[1] != pose.size()) return 3;
+        std::fseek(in, long(8 + 8 * head[0]), SEEK_SET);
+        if (std::fread(static_cast<void*>(pose.data()), sizeof(C44Matrix), pose.size(), in) != pose.size()) return 3;
+        std::fclose(in);
+    }
     const int width = std::atoi(arg[4]), height = std::atoi(arg[5]);
     std::set<uint32_t> look;
     for (char* part = std::strtok(arg[6], ","); part; part = std::strtok(nullptr, ",")) look.insert(std::atoi(part));
