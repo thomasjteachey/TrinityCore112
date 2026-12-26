@@ -68,6 +68,7 @@
 #include "Duration.h"
 #include "Errors.h"
 #include "Formulas.h"
+#include "EternityItemRules.h"
 #include "EternityStatRules.h"
 #include "GameClient.h"
 #include "GameEventMgr.h"
@@ -10354,6 +10355,10 @@ void Player::CastItemCombatSpell(DamageInfo const& damageInfo, Item* item, ItemT
                             args.AddSpellMod(static_cast<SpellValueMod>(SPELLVALUE_BASE_POINT0 + AsUnderlyingType(spellEffectInfo.EffectIndex)), CalculatePct(spellEffectInfo.CalcValue(this), effectPct));
                 }
                 CastSpell(target, spellInfo->Id, args);
+
+                // Eternity: a poison loses a charge each time it takes hold, and is gone with the last one
+                if (EternityRules::UseTemporaryEnchantCharge(this, item, e_slot))
+                    break;
             }
         }
     }

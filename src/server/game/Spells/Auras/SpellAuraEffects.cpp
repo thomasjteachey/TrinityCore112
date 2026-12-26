@@ -1884,7 +1884,8 @@ void AuraEffect::HandleAuraModShapeshift(AuraApplication const* aurApp, uint8 mo
                         {
                             CastSpellExtraArgs args(this);
                             float energy = std::min<int32>(40, FurorChance);
-                            if (target->GetAura(17768))
+                            // Wolfshead Helm; on Eternity it gives its energy with Shifting Power instead
+                            if (target->GetAura(17768) && !EternityRules::ForeverClasses())
                             {
                                 energy += 20;
                             }
