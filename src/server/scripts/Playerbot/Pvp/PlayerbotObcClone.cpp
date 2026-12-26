@@ -9,6 +9,7 @@
 
 #include "PlayerbotObcClone.h"
 
+#include "PlayerbotForever.h"
 #include "PlayerbotRandomBotParticipation.h"
 #include "AsyncCallbackProcessor.h"
 #include "Custom/custom_barracks_hardcore.h"
@@ -498,6 +499,14 @@ void CopySpellsTalentsAndGlyphs(Player* clone, Player* human)
     }
 
     clone->SetFreeTalentPoints(human->GetFreeTalentPoints());
+
+    // Eternity's characters came over without talents, and one that is only
+    // ever copied never gets to spend its points. A person who is online keeps
+    // the build they chose, unspent points included.
+    if (playerbot::Forever::Active() && human->GetSession()->IsTransientPlayerSession() &&
+        playerbot::Forever::TalentTree(human) == playerbot::Forever::NO_TREE)
+        playerbot::PveManager::PrepareForeverCopy(clone, human->GetGUID());
+
     for (uint8 slot = 0; slot < MAX_GLYPH_SLOT_INDEX; ++slot)
     {
         clone->SetGlyphSlot(slot, human->GetGlyphSlot(slot));

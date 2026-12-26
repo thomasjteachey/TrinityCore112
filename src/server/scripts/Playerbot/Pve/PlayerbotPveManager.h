@@ -503,6 +503,11 @@ public:
     // bot happens to be posted.
     static uint32 RespecBotsToDonorBuilds();
 
+    // On a realm with Forever's classes: gives a transient copy the talents and
+    // trainer spells its never logged in source character is missing. In memory
+    // only; the source keeps what it has.
+    static void PrepareForeverCopy(Player* copy, ObjectGuid const& source);
+
     // True for bots on Playerbot.Pve.PvpOnlyAccountIds: they skip every
     // PvE system and only answer the battleground orchestration.
     static bool IsPvpOnlyBot(Player const* player);

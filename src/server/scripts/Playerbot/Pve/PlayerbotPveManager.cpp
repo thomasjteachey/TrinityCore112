@@ -7386,18 +7386,48 @@ namespace
     // Mixing the bits first (the lowbias32 finalizer) breaks the aliasing for any
     // stride, while staying a pure function of the guid - so a bot still keeps the
     // same build and the same weapon policy for its whole life.
-    uint32 BotSpreadIndex(Player const* bot, uint32 buckets)
+    uint32 GuidSpreadIndex(ObjectGuid::LowType lowGuid, uint32 buckets)
     {
-        if (!bot || !buckets)
+        if (!buckets)
             return 0;
 
-        uint32 hash = uint32(bot->GetGUID().GetCounter());
+        uint32 hash = uint32(lowGuid);
         hash ^= hash >> 16;
         hash *= 0x7feb352du;
         hash ^= hash >> 15;
         hash *= 0x846ca68bu;
         hash ^= hash >> 16;
         return hash % buckets;
+    }
+
+    uint32 BotSpreadIndex(Player const* bot, uint32 buckets)
+    {
+        return bot ? GuidSpreadIndex(bot->GetGUID().GetCounter(), buckets) : 0;
+    }
+
+    // The tree a character's Forever build goes into. Eternity's characters came
+    // over without talents but were geared for the spec they had, which is what
+    // playerbot_forever_spec says; the rest are spread like any other bot.
+    // information_schema first: asking a missing table aborts the server
+    // (TalentRecipeTableExists).
+    uint8 ForeverBuildTree(ObjectGuid::LowType lowGuid)
+    {
+        static std::unordered_map<uint32, uint8> const treeByGuid = []
+        {
+            std::unordered_map<uint32, uint8> trees;
+            if (CharacterDatabase.Query("SELECT 1 FROM information_schema.TABLES "
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'playerbot_forever_spec' LIMIT 1"))
+                if (QueryResult result = CharacterDatabase.Query("SELECT guid, tree FROM playerbot_forever_spec WHERE tree < 3"))
+                    do
+                    {
+                        trees[(*result)[0].GetUInt32()] = (*result)[1].GetUInt8();
+                    } while (result->NextRow());
+            TC_LOG_INFO("playerbots.pve", "Forever builds: {} characters have a tree of their own.", trees.size());
+            return trees;
+        }();
+
+        auto const itr = treeByGuid.find(uint32(lowGuid));
+        return itr != treeByGuid.end() ? itr->second : uint8(GuidSpreadIndex(lowGuid, 3));
     }
 
     // The deterministic roll that drives the talent donors: where a bot's NEXT
@@ -8712,7 +8742,9 @@ namespace
 
     uint32 RunTrainerSpellCatchup(Player* player);
 
-    void SpendPendingTalentPoints(Player* bot)
+    // buildGuid: whose build to follow, where that is not the bot itself - a
+    // copy spends its points as the character it was made from would.
+    void SpendPendingTalentPoints(Player* bot, ObjectGuid::LowType buildGuid = 0)
     {
         if (bot->GetLevel() < 10 || !bot->GetFreeTalentPoints())
             return;
@@ -8720,13 +8752,14 @@ namespace
         // Deterministic per-character profile so a class's bots spread across
         // specs but each keeps the same build for life. Must stay identical to
         // EquipProfileIndex, which picks the weapons for this same build.
-        uint32 const profileIndex = BotSpreadIndex(bot, 3);
+        bool const foreverClasses = playerbot::Forever::Active();
+        uint32 const profileIndex = foreverClasses ? ForeverBuildTree(buildGuid ? buildGuid : bot->GetGUID().GetCounter()) :
+            BotSpreadIndex(bot, 3);
 
         // Forever's trees are other trees, so the donors' builds do not fit
         // them: a build of their own, and the greedy fill for what is left.
         // Several talents teach the first rank of a spell whose later ranks the
         // trainer sells, so ask the trainer again.
-        bool const foreverClasses = playerbot::Forever::Active();
         if (foreverClasses)
         {
             if (uint32 const buildSpent = playerbot::Forever::SpendTalents(bot, uint8(profileIndex)))
@@ -8812,7 +8845,16 @@ namespace
                     if (!trainer->CanTeachSpell(player, &trainerSpell))
                         continue;
 
-                    if (trainerSpell.IsCastable())
+                    // A copy learns before it is on a map (PrepareForeverCopy)
+                    // and cannot cast there: take what the cast would teach.
+                    if (trainerSpell.IsCastable() && !player->IsInWorld())
+                    {
+                        if (SpellInfo const* teacher = sSpellMgr->GetSpellInfo(trainerSpell.SpellId))
+                            for (SpellEffectInfo const& effect : teacher->GetEffects())
+                                if (effect.IsEffect(SPELL_EFFECT_LEARN_SPELL) && effect.TriggerSpell && !player->HasSpell(effect.TriggerSpell))
+                                    player->LearnSpell(effect.TriggerSpell, false);
+                    }
+                    else if (trainerSpell.IsCastable())
                         player->CastSpell(player, trainerSpell.SpellId, true);
                     else
                         player->LearnSpell(trainerSpell.SpellId, false);
@@ -20551,6 +20593,15 @@ namespace playerbot
         g_PveConfig.transientBountyHunters = sConfigMgr->GetBoolDefault("Playerbot.Pve.TransientBountyHunters.Enable", false);
         g_PveConfig.transientBountyHunterMax = uint32(std::clamp(
             sConfigMgr->GetIntDefault("Playerbot.Pve.TransientBountyHunters.MaxTotal", 12), 0, 100));
+    }
+
+    void PveManager::PrepareForeverCopy(Player* copy, ObjectGuid const& source)
+    {
+        if (!copy || !playerbot::Forever::Active())
+            return;
+
+        SpendPendingTalentPoints(copy, source.GetCounter());
+        RunTrainerSpellCatchup(copy);
     }
 
     bool PveManager::IsPvpOnlyBot(Player const* player)
