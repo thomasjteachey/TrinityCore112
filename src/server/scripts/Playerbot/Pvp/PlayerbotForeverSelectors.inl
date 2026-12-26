@@ -1286,7 +1286,6 @@
                 pick.Enemy(prowling && !isPlayer, 58.4f, "druid pounce", "opener", 9005);
                 pick.Self((isPlayer || prowling) && !inMelee && player->IsWithinDistInMap(target, 40.0f) && !player->IsWithinDistInMap(target, 10.0f), 58.0f, "druid dash", "catch the target", 1850);
                 pick.Enemy(!prowling && !HasAuraFromSpellChain(target, 770), 57.0f, "druid faerie fire", "lower the target's armor", 770);
-                pick.Self(!prowling && inMelee && energy < 60 && lasts, 56.6f, "druid tiger's fury", "more damage", 5217);
                 pick.Self(!prowling && inMelee && energy < 25 && mana > 60.0f && lasts, 56.4f, "druid shifting power", "turn mana into energy", 1322605);
                 pick.Enemy(combo >= 5 && (isPlayer || !lasts || !ForeverNeedsAura(target, 1079, self)), 55.5f, "druid ferocious bite", "combo finisher", 1328618);
                 pick.Enemy(combo >= 3 && target->HealthBelowPct(25), 55.4f, "druid ferocious bite", "finish a wounded target", 1328618);
@@ -1304,7 +1303,7 @@
                 pick.Enemy(casting, 66.0f, "druid bash", "stun a caster", 5211, casting);
                 pick.Self(player->HealthBelowPct(45) && rage >= 200, 65.0f, "druid frenzied regeneration", "turn rage into health", 22842);
                 pick.Self(rage < 150 && (inMelee || combat), 64.0f, "druid enrage", "generate rage", 5229);
-                pick.Enemy(loose, 63.8f, "druid growl", "pull an attacker off an ally", 6795, loose);
+                pick.Self(loose && enemies >= 2, 63.8f, "druid challenging roar", "pull the attackers off the group", 5209); // Forever has no Growl
                 pick.Enemy(!HasAuraFromSpellChain(target, 770), 63.6f, "druid faerie fire", "lower the target's armor", 770);
                 pick.Enemy(inMelee, 63.4f, "druid primal bite", "bear strike on cooldown", 407995);
                 pick.Self(inMelee && !isPlayer && lasts && !HasAuraFromSpellChain(target, 99), 63.0f, "druid demoralizing roar", "weaken the attackers", 99);
@@ -1367,12 +1366,11 @@
         {
             if (pick.Ready(2782))
                 pick.Ally(SelectFriendlyDispelTarget(player, DISPEL_CURSE, 30.0f), 48.2f, "druid remove curse", "take a curse off an ally", 2782);
-            uint32 const cure = pick.Knows(2893) ? 2893 : 8946; // Abolish Poison 26, Cure Poison 14
-            if (pick.Ready(cure))
+            if (pick.Ready(2893))
             {
                 Unit const* poisoned = SelectFriendlyDispelTarget(player, DISPEL_POISON, 30.0f);
                 pick.Ally(poisoned && !HasAuraFromSpellChain(poisoned, 2893) ? poisoned : nullptr, 48.1f,
-                    cure == 2893 ? "druid abolish poison" : "druid cure poison", "cure an ally", cure);
+                    "druid abolish poison", "cure an ally", 2893);
             }
         }
 
