@@ -33,7 +33,7 @@ function GetBindingText(command) return command end
 
 CVARS = {
     centurionNameTags = "1", centurionOutline = "1", centurionSolidZoom = "0", centurionHDPortraits = "1",
-    centurionHDFonts = "1", centurionIconSnap = "0", clothPhysics = "0.5", showSwingTimer = "0", rightClickAutoShot = "1",
+    centurionHDFonts = "1", centurionIconSnap = "0", clothPhysics = "0.5", chestSize = "0", chestJiggle = "0", bulgeSize = "0", showSwingTimer = "0", rightClickAutoShot = "1",
     autoRangedCombat = "1", gamepadEnabled = "1", gamepadFaceMovement = "1", gamepadFollowCamera = "0",
     gamepadInvertY = "0", gamepadHUD = "1", gamepadCameraSpeed = "1.00", gamepadCursorSpeed = "1.20",
     gamepadLeftDeadzone = "0.20", gamepadRightDeadzone = "0.20", gamepadDualSense = "0", gamepadState = "-1",
@@ -278,11 +278,11 @@ check("Centurion row", SelectRow("Centurion"), true)
 RunUpdates()
 local rows = ListRows()
 local tail = {}
-for i = #rows - 7, #rows do tail[#tail + 1] = rows[i] end
+for i = #rows - 8, #rows do tail[#tail + 1] = rows[i] end
 check("list under Centurion", table.concat(tail, "|"),
-    "Centurion|  Combat|  Unit Frames|  Graphics|  Gamepad|  Gamepad Bindings|  Auction House|  Presets")
+    "Centurion|  Combat|  Unit Frames|  Graphics|  Body Shape|  Gamepad|  Gamepad Bindings|  Auction House|  Presets")
 check("home page shown", InterfaceOptionsFramePanelContainer.displayedPanel, CenturionOptionsPanel)
-check("list scrolled to its end", InterfaceOptionsFrameCategoriesList.offset, 23 - 21)
+check("list scrolled to its end", InterfaceOptionsFrameCategoriesList.offset, 24 - 21)
 
 -- a page a later module adds to the list by itself lands under the designed ones
 local extra = CreateFrame("Frame", "ExtraPage", UIParent)
@@ -299,7 +299,7 @@ end
 -- 3. every page fits the panel ----------------------------------------------------------
 local PANEL_HEIGHT, MARGIN = 428, 16
 for _, name in ipairs({ "CenturionOptionsPanel", "CenturionCombatOptionsPanel", "CenturionUnitFrameOptionsPanel",
-    "CenturionGraphicsPacksPanel" }) do
+    "CenturionGraphicsPacksPanel", "CenturionBodyShapeOptionsPanel" }) do
     local panel = _G[name]
     local bottoms = {}
     for _, slot in ipairs(panel.slots) do
@@ -382,6 +382,15 @@ check("cloth slider turns it off", CVARS.clothPhysics, "0.00")
 check("cloth slider says off", CenturionClothPhysicsSliderText:GetText(), "Swing: |cffffffffOff|r")
 CenturionClothPhysicsSlider:SetValue(100)
 check("cloth slider goes to full", CVARS.clothPhysics, "1.00")
+Open("CenturionBodyShapeOptionsPanel")
+-- body shape: off until the player asks for it
+for name, cvar in pairs({ CenturionChestSizeSlider = "chestSize", CenturionChestJiggleSlider = "chestJiggle", CenturionBulgeSizeSlider = "bulgeSize" }) do
+    check(name .. " starts off", _G[name]:GetValue(), 0)
+    _G[name]:SetValue(40)
+    check(name .. " writes its setting", CVARS[cvar], "0.40")
+    _G[name]:SetValue(0)
+    check(name .. " goes back to off", CVARS[cvar], "0.00")
+end
 
 -- graphics packs
 Open("CenturionGraphicsPacksPanel")

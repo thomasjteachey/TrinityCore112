@@ -24,6 +24,8 @@ $runs = @(
  @{n='auto_shot'; s='auto_shot'; a=@('-Character','Madoshunt','-Place',$far)}
  @{n='swing_timer'; s='swing_timer'; a=@('-Place',$dummy)}
  @{n='ragdoll'; s='ragdoll'; a=@('-Place','1936.4,1571.2,83.4,0')}
+ @{n='body_shape_female'; s='body_shape'; a=@('-Map','1','-Place','-1777.2,-198.8,-9.0,0.8'); sql='body_shape_female'}
+ @{n='body_shape_male'; s='body_shape'; a=@('-Map','1','-Place','-1777.2,-198.8,-9.0,0.8'); sql='body_shape_male'}
 )
 if ($Only) { $Only = $Only -split ','; $runs = $runs | Where-Object { $Only -contains $_.n } }
 $plink = 'C:\Program Files\PuTTY\plink.exe'

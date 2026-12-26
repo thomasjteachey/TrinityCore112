@@ -121,3 +121,14 @@ full in turn, four rounds, logging the microseconds per character and the frame 
 The offline half is `..\test_cloth.py <centurion-mados checkout>`: the client's own simulation built on its
 own, at 10 to 300 frames a second and through hitches, teleports and a storm. `--models <folder>` runs it
 on extracted character models, and `--preview` draws one as a GIF.
+
+## Body shape (2026-12-25)
+
+`chestSize`, `chestJiggle` and `bulgeSize` (0..1, Interface > Centurion > Body Shape) shape the adult characters of
+the playable races, gnomes aside. Client code: `Engine/Source/Model2/M2Soft.h`. Each part is a matrix behind the model's bones
+that holds what is ADDED to a vertex's place, all zeros while the settings are 0. A robe or a tabard hides the bulge.
+
+- Offline: `python test_body_shape.py <Mados source> --models <folder of extracted models>`; `--picture` draws one as a
+  plain dummy. A stock model whose first skin profile holds 256 bones is loaded by the game from its second (`01.skin`).
+- In game: `run_batch.ps1 -Exe <exe> -Only body_shape_female,body_shape_male`, in that order: the second run makes
+  Madosprobe an orc man again.
