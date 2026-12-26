@@ -27,6 +27,8 @@ $runs = @(
  @{n='body_shape_create'; s='body_shape'; a=@(); glue='body_shape_create'}
  @{n='body_shape_female'; s='body_shape'; a=@('-Character','Madosshape','-Map','1','-Place','-1777.2,-198.8,-9.0,0.8')}
  @{n='body_shape_male'; s='body_shape'; a=@('-Map','1','-Place','-1777.2,-198.8,-9.0,0.8')}
+ @{n='appearance_npc'; s='appearance_npc'; a=@('-Character','Madosshape','-Place','-13212.3,218.9,33.5,3.14'); sql='appearance_setup'}
+ @{n='appearance_change'; s='body_shape'; a=@(); glue='appearance_change'}
 )
 if ($Only) { $Only = $Only -split ','; $runs = $runs | Where-Object { $Only -contains $_.n } }
 $plink = 'C:\Program Files\PuTTY\plink.exe'

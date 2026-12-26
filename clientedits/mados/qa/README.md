@@ -135,3 +135,5 @@ is the viewer's own: how much the parts move.
 - In game: `run_batch.ps1 -Exe <exe> -Only body_shape_create,body_shape_female,body_shape_male`, in that order: the first
   makes the character of the second on the creation screen. The batch's `glue` runs drive those screens
   (`run_qa.ps1 -GlueScript`).
+- Changing it later, at Mirri Twiceborn (100 gold): `-Only appearance_npc,appearance_change`, in that order, after
+  `body_shape_create`. The first buys, calls off and buys again; the second makes the change on the character screen.
