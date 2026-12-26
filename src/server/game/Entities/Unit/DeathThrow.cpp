@@ -15,6 +15,8 @@
 #include "Player.h"
 #include "Random.h"
 #include "SharedDefines.h"
+#include "World.h"
+#include "WorldStatePackets.h"
 #include <algorithm>
 #include <cmath>
 
@@ -31,8 +33,6 @@ namespace
     // Maps update on several threads; a kill and the blow behind it are always on the same one.
     thread_local Blow t_blow;
 
-    // No setting throws a body further than this.
-    constexpr float FARTHEST = 60.0f;
     // A flight goes up this fast for every yard per second along the ground: 20 yards in 1.1 s, 2.8 yards high.
     constexpr float STEEPNESS = 0.55f;
     // A throw shorter than this is none.
@@ -43,15 +43,15 @@ namespace
     // How far the hardest throw goes.
     float GetFullDistance()
     {
-        float const distance = sConfigMgr->GetFloatDefault("Centurion.DeathThrow.MaxDistance", 20.0f) *
-            sConfigMgr->GetFloatDefault("Centurion.DeathThrow.Scale", 1.0f);
-        return distance > 0.0f ? std::min(distance, FARTHEST) : 0.0f;
+        float const distance = sConfigMgr->GetFloatDefault("Centurion.DeathThrow.MaxDistance", 20.0f, true) *
+            sConfigMgr->GetFloatDefault("Centurion.DeathThrow.Scale", 1.0f, true);
+        return distance > 0.0f ? std::min(distance, DeathThrow::FARTHEST) : 0.0f;
     }
 
     // The overkill, as a part of the victim's full health, that throws that far.
     float GetFullOverkill()
     {
-        return std::max(sConfigMgr->GetFloatDefault("Centurion.DeathThrow.FullOverkillPercent", 50.0f), 1.0f) / 100.0f;
+        return std::max(sConfigMgr->GetFloatDefault("Centurion.DeathThrow.FullOverkillPercent", 50.0f, true), 1.0f) / 100.0f;
     }
 
     // Water deeper than this hides a body; lava and slime do at any depth.
@@ -117,13 +117,26 @@ namespace
 
 uint32 DeathThrow::GetDistanceWorldState()
 {
-    float const distance = sConfigMgr->GetBoolDefault("Centurion.DeathThrow.Enable", false) ? GetFullDistance() : 0.0f;
+    float const distance = sConfigMgr->GetBoolDefault("Centurion.DeathThrow.Enable", false, true) ? GetFullDistance() : 0.0f;
     return 1 + uint32(std::lround(distance * 100.0f));
 }
 
 uint32 DeathThrow::GetFullOverkillWorldState()
 {
     return uint32(std::lround(GetFullOverkill() * 1000.0f));
+}
+
+void DeathThrow::SendSettings()
+{
+    WorldPackets::WorldState::UpdateWorldState distance;
+    distance.VariableID = WORLD_STATE_DISTANCE;
+    distance.Value = GetDistanceWorldState();
+    sWorld->SendGlobalMessage(distance.Write());
+
+    WorldPackets::WorldState::UpdateWorldState fullOverkill;
+    fullOverkill.VariableID = WORLD_STATE_FULL_OVERKILL;
+    fullOverkill.Value = GetFullOverkillWorldState();
+    sWorld->SendGlobalMessage(fullOverkill.Write());
 }
 
 DeathThrow::KillingBlow::KillingBlow(Unit const* victim, uint32 damage, DamageEffectType type)
@@ -147,7 +160,7 @@ DeathThrow::KillingBlow::~KillingBlow()
 
 void DeathThrow::OnUnitKilled(Unit* attacker, Unit* victim)
 {
-    if (!sConfigMgr->GetBoolDefault("Centurion.DeathThrow.Enable", false))
+    if (!sConfigMgr->GetBoolDefault("Centurion.DeathThrow.Enable", false, true))
         return;
 
     // Somebody has to have struck the blow: a fall, a drowning or a suicide drops where it is.
@@ -186,7 +199,7 @@ void DeathThrow::OnUnitKilled(Unit* attacker, Unit* victim)
         if (sizeFactor < 0.3f)
             return;
     }
-    else if (!sConfigMgr->GetBoolDefault("Centurion.DeathThrow.Players", true))
+    else if (!sConfigMgr->GetBoolDefault("Centurion.DeathThrow.Players", true, true))
         return;
 
     // The overkill decides, evenly: a blow that only just kills drops the body where it stood.
@@ -202,7 +215,7 @@ void DeathThrow::OnUnitKilled(Unit* attacker, Unit* victim)
     // Never onto ground nobody can reach, into deep water, over a ledge or up a stair: the flight ends short
     // of the first such spot under its whole path, because a body can also come down early. A long throw may
     // follow a slope.
-    float const maxChange = sConfigMgr->GetFloatDefault("Centurion.DeathThrow.MaxHeightChange", 2.5f);
+    float const maxChange = sConfigMgr->GetFloatDefault("Centurion.DeathThrow.MaxHeightChange", 2.5f, true);
     Position const from = victim->GetPosition();
     float groundZ = from.GetPositionZ();
     bool known = false;

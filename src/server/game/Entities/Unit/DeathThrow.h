@@ -29,8 +29,13 @@ namespace DeathThrow
     // The overkill that throws hardest, in thousandths of full health.
     constexpr uint32 WORLD_STATE_FULL_OVERKILL = 45101;
 
+    // No setting throws a body further than this many yards.
+    constexpr float FARTHEST = 60.0f;
+
     TC_GAME_API uint32 GetDistanceWorldState();
     TC_GAME_API uint32 GetFullOverkillWorldState();
+    // Tells everyone online the two above, after a change; others hear of them on entering a zone.
+    TC_GAME_API void SendSettings();
 
     // The blow Unit::DealDamage is about to kill with. Lives for the length of its Unit::Kill call,
     // so OnUnitKilled can tell a hit from a damage-over-time tick and a graze from a crushing blow.

@@ -41,6 +41,11 @@ public:
 
     bool Reload(std::vector<std::string>& errors);
 
+    /// Changes one value for the running server and in the file it was read from, so that it outlives a reload and a
+    /// restart. The rest of the file stays as it is; a key it does not have yet goes to the end of its section.
+    /// Changes nothing at all if the file cannot be written. Call from the world thread only, like Reload.
+    bool SetAndSave(std::string const& name, std::string const& value, std::string& error);
+
     std::string GetStringDefault(std::string const& name, const std::string& def, bool quiet = false) const;
     bool GetBoolDefault(std::string const& name, bool def, bool quiet = false) const;
     int GetIntDefault(std::string const& name, int def, bool quiet = false) const;

@@ -87,6 +87,7 @@ void AddSC_custom_absorb_feed();
 void AddSC_blood_beneath_arena();
 void AddSC_custom_always_known_flight_paths();
 void AddSC_custom_spawn_commands();
+void AddSC_custom_death_throw_command();
 void AddSC_custom_tactical_mastery();
 
 void AddCustomScripts()
@@ -158,5 +159,6 @@ void AddCustomScripts()
     AddSC_blood_beneath_arena();
     AddSC_custom_always_known_flight_paths();
     AddSC_custom_spawn_commands();
+    AddSC_custom_death_throw_command();
     AddSC_custom_tactical_mastery();
 }

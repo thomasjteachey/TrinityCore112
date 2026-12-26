@@ -19,13 +19,18 @@
 #include "Log.h"
 #include "StringConvert.h"
 #include "Util.h"
+#include <boost/filesystem/operations.hpp>
 #include <boost/property_tree/ini_parser.hpp>
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <mutex>
+#include <string_view>
 
 namespace bpt = boost::property_tree;
+namespace fs = boost::filesystem;
 
 namespace
 {
@@ -133,6 +138,110 @@ namespace
 
         return std::string(val);
     }
+
+    std::string_view TrimBlanks(std::string_view str)
+    {
+        size_t const first = str.find_first_not_of(" \t\r");
+        if (first == std::string_view::npos)
+            return {};
+
+        return str.substr(first, str.find_last_not_of(" \t\r") - first + 1);
+    }
+
+    bool ReadText(fs::path const& file, std::string& text)
+    {
+        std::ifstream in(file.string(), std::ios::binary);
+        if (!in)
+            return false;
+
+        text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        return !in.bad();
+    }
+
+    // Puts "name = value" in place of the line that sets name, comments and line endings untouched. Only the first
+    // section counts, the one LoadInitial reads. Without such a line: false, or a new one at the section's end if add is set.
+    bool ReplaceValue(std::string& text, std::string const& name, std::string const& value, bool add)
+    {
+        std::string const newLine = name + " = " + value;
+        bool inSection = false;
+        size_t sectionEnd = text.size();
+
+        for (size_t begin = 0; begin < text.size();)
+        {
+            size_t const lineFeed = text.find('\n', begin);
+            size_t const end = lineFeed == std::string::npos ? text.size() : lineFeed;
+            std::string_view const line = TrimBlanks(std::string_view(text).substr(begin, end - begin));
+
+            if (!line.empty() && line.front() == '[')
+            {
+                if (inSection)
+                {
+                    sectionEnd = begin;
+                    break;
+                }
+                inSection = true;
+            }
+            else if (!line.empty() && line.front() != '#' && line.front() != ';')
+            {
+                size_t const equals = line.find('=');
+                if (equals != std::string_view::npos && TrimBlanks(line.substr(0, equals)) == name)
+                {
+                    size_t const length = end - begin - (end > begin && text[end - 1] == '\r' ? 1 : 0);
+                    text.replace(begin, length, newLine);
+                    return true;
+                }
+            }
+
+            begin = end + 1;
+        }
+
+        if (!add)
+            return false;
+
+        std::string const lineEnd = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+        std::string const before = sectionEnd > 0 && text[sectionEnd - 1] != '\n' ? lineEnd : "";
+        text.insert(sectionEnd, before + newLine + lineEnd);
+        return true;
+    }
+
+    // Written whole beside the file and then moved over it, so that nobody ever reads half a config and a full disk
+    // costs nothing. The new file gets the old one's permissions first: there are database passwords in it.
+    bool ReplaceFile(fs::path const& file, std::string const& text, std::string& error)
+    {
+        fs::path const temp = file.string() + ".part";
+        boost::system::error_code ec;
+
+        {
+            std::ofstream out(temp.string(), std::ios::binary | std::ios::trunc);
+            if (!out)
+            {
+                error = "cannot write " + temp.string();
+                return false;
+            }
+
+            fs::file_status const status = fs::status(file, ec);
+            if (!ec)
+                fs::permissions(temp, status.permissions(), ec);
+
+            if (!ec)
+            {
+                out << text;
+                out.close();
+                if (!out)
+                    ec = boost::system::errc::make_error_code(boost::system::errc::io_error);
+            }
+        }
+
+        if (!ec)
+            fs::rename(temp, file, ec);
+
+        if (!ec)
+            return true;
+
+        error = "cannot write " + file.string() + " (" + ec.message() + ")";
+        fs::remove(temp, ec);
+        return false;
+    }
 }
 
 bool ConfigMgr::LoadInitial(std::string file, std::vector<std::string> args,
@@ -210,6 +319,46 @@ bool ConfigMgr::Reload(std::vector<std::string>& errors)
     OverrideWithEnvVariablesIfAny();
 
     return errors.empty();
+}
+
+bool ConfigMgr::SetAndSave(std::string const& name, std::string const& value, std::string& error)
+{
+    std::lock_guard<std::mutex> lock(_configLock);
+
+    // The environment wins over the files at every load: the change would be gone with the next one.
+    if (EnvVarForIniKey(name))
+    {
+        error = name + " is set by an environment variable";
+        return false;
+    }
+
+    // The last file loaded has the last word on a key; one that no file has belongs in the main one.
+    std::vector<std::string> files(_additonalFiles.rbegin(), _additonalFiles.rend());
+    files.push_back(_filename);
+
+    for (size_t i = 0; i < files.size(); ++i)
+    {
+        // The file itself, not a link to it: the link would be replaced by a copy.
+        boost::system::error_code ec;
+        fs::path const file = fs::canonical(files[i], ec);
+        std::string text;
+        if (ec || !ReadText(file, text))
+        {
+            error = "cannot read " + files[i];
+            return false;
+        }
+
+        if (!ReplaceValue(text, name, value, i + 1 == files.size()))
+            continue;
+
+        if (!ReplaceFile(file, text, error))
+            return false;
+
+        break;
+    }
+
+    _config.put(bpt::ptree::path_type(name, '/'), value);
+    return true;
 }
 
 template<class T>

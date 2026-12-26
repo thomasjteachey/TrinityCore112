@@ -7268,6 +7268,8 @@ Centurion.Rift.Scale.PerLevel = 0.0352
 #        (<DataDir>/doublejump) says which, and on maps without it a short walk must lead
 #        from the landing spot to where it died.
 #        Default:     2.5
+#        In the game, .deaththrow on|off, distance, overkill and scale change these keys and
+#        save them here.
 #        Changes to these keys apply to the next death after .reload config. The Mados
 #        client is told the distance and the overkill, so that its bodies tumble to match:
 #        everyone online at once, others on entering a zone.

@@ -113,7 +113,6 @@
 #include "WeatherMgr.h"
 #include "WhoListStorage.h"
 #include "WorldSession.h"
-#include "WorldStatePackets.h"
 
 #include <array>
 #include <memory>
@@ -1882,15 +1881,7 @@ void World::LoadConfigSettings(bool reload)
         sScriptMgr->OnConfigLoad(reload);
 
         // Centurion death throw: whoever is online hears of new settings now, everybody else on entering a zone
-        WorldPackets::WorldState::UpdateWorldState throwDistance;
-        throwDistance.VariableID = DeathThrow::WORLD_STATE_DISTANCE;
-        throwDistance.Value = DeathThrow::GetDistanceWorldState();
-        SendGlobalMessage(throwDistance.Write());
-
-        WorldPackets::WorldState::UpdateWorldState throwOverkill;
-        throwOverkill.VariableID = DeathThrow::WORLD_STATE_FULL_OVERKILL;
-        throwOverkill.Value = DeathThrow::GetFullOverkillWorldState();
-        SendGlobalMessage(throwOverkill.Write());
+        DeathThrow::SendSettings();
     }
 }
 
