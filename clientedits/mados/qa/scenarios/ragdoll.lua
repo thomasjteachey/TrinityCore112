@@ -10,6 +10,7 @@
 -- Set RAGDOLL = "0" to see the stock death animation in the kill for comparison.
 local VICTIM = "Mindless Zombie"
 local RAGDOLL = "1"
+local RAWFRAMES = false       -- true: log where the unit and its name are, frame by frame, and take no pictures of the kill: the run that judges the name
 local Secure = MadosQARagdollSecure or MadosQASecure
 
 local function Log(text)
@@ -79,12 +80,72 @@ local function After(seconds, fn)
     table.insert(timers, { at = GetTime() + seconds, fn = fn })
 end
 
+-- The name over the corpse, every frame of its flight, seen from the unit: how much its step changes from one frame to
+-- the next, in yards. (Not in yards a second: GetTime counts whole milliseconds, too coarse at 200 frames a second.)
+-- A name that hangs on a tumbling bone is well over what a frame's length allows. Two things are left out: the frame
+-- the body is made in (it still stands where the unit died, and catches up in the next one), and frames that are not
+-- about as long as the three before them (a picture takes up to 80 ms, and a longer frame is a longer step).
+local track
+local function TrackName(now, elapsed)
+    if not track or now > track.till or not MadosQARagdollInfo then
+        return
+    end
+    local _, _, _, _, _, _, ux, uy, uz, nx, ny, nz = MadosQARagdollInfo(track.guid)
+    if not nx then
+        return
+    end
+    if track.raw and #track.raw < 160 then
+        table.insert(track.raw, ("%.4f %.4f u %.3f %.3f n %.3f %.3f"):format(now - track.start, elapsed, ux, uz, nx, nz))
+    end
+    track.seen = track.seen + 1
+    if track.seen == 1 then
+        return
+    end
+    local lengths = track.lengths
+    table.insert(lengths, elapsed)
+    if #lengths > 4 then
+        table.remove(lengths, 1)
+    end
+    local even = #lengths == 4 and math.max(unpack(lengths)) <= 1.5 * math.min(unpack(lengths))
+    local x, y, z = nx - ux, ny - uy, nz - uz
+    if track.x then
+        local sx, sy, sz = x - track.x, y - track.y, z - track.z
+        if track.sx and even then
+            local change = math.sqrt((sx - track.sx) ^ 2 + (sy - track.sy) ^ 2 + (sz - track.sz) ^ 2)
+            local allowed = 0.02 + elapsed
+            track.frames = track.frames + 1
+            track.slowest = math.max(track.slowest, elapsed)
+            track.worst = math.max(track.worst, change)
+            track.over = track.over + (change > allowed and 1 or 0)
+        end
+        track.sx, track.sy, track.sz = sx, sy, sz
+    end
+    track.x, track.y, track.z = x, y, z
+end
+local function TrackResult()
+    if not track or track.seen < 20 then
+        Log("CHECK FAIL the name was not followed")
+        return
+    end
+    if track.frames < 20 then
+        Log(("the name was not judged: only %d of %d frames were even; set RAWFRAMES, the pictures are in the way")
+            :format(track.frames, track.seen))
+        if RAWFRAMES then
+            Log("CHECK FAIL the name was not judged")
+        end
+        return
+    end
+    Log(("CHECK %s the name glides: its step changed by %.4f yd at most, too much in %d of %d even frames (slowest %.0f ms), %d seen")
+        :format(track.over == 0 and "ok" or "FAIL", track.worst, track.over, track.frames, track.slowest * 1000, track.seen))
+end
+
 local died, last, lastGuid, corpse     -- last: where lastGuid, the unit of the trial, stood
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
 watcher:SetScript("OnEvent", function(_, _, _, sub, _, _, _, guid, name)
     if not died and (sub == "UNIT_DIED" or sub == "PARTY_KILL") and name == VICTIM then
         died = GetTime()
+        track = { guid = guid, start = died, till = died + 4, seen = 0, lengths = {}, frames = 0, over = 0, worst = 0, slowest = 0, raw = RAWFRAMES and {} }
         corpse = guid       -- the client drops a dead target, so the body is asked for by GUID
         Log(("died: %s, at shot %d"):format(sub, shotCount))
         for _, at in ipairs({ 0.25, 0.8, 1.6, 3.5 }) do
@@ -98,9 +159,10 @@ watcher:SetScript("OnEvent", function(_, _, _, sub, _, _, _, guid, name)
         end
     end
 end)
-watcher:SetScript("OnUpdate", function()
+watcher:SetScript("OnUpdate", function(_, elapsed)
     local now = GetTime()
     BurstUpdate(now)
+    TrackName(now, elapsed)
     for i = #timers, 1, -1 do
         if now >= timers[i].at then
             table.remove(timers, i).fn()
@@ -147,13 +209,19 @@ function RagAttack()
     if MadosQARagdollThrow then
         Log(("before the kill the server throws %.1f yd at %.2f overkill"):format(select(7, MadosQARagdollThrow())))
     end
-    Burst("kill", 6)
+    if not RAWFRAMES then
+        Burst("kill", 6)
+    end
     if Secure then
         Secure("StartAttack()")
     end
 end
 
 function RagResult()
+    TrackResult()
+    for _, line in ipairs(track and track.raw or {}) do
+        Log("frame " .. line)
+    end
     Log(("CHECK %s the victim died"):format(died and "ok" or "FAIL"))
     Log(("target dead %s, %d screenshots"):format(tostring(UnitIsDead("target")), shotCount))
     if corpse then
@@ -168,12 +236,12 @@ end
 
 MadosSelfTestScenario = {
     {"wait", 14}, {"cvar", "ragdollDeaths", "1"},
-    {"run", "FlipCameraYaw(40)"}, {"cvar", "nameplateShowEnemies", "0"}, {"zoom", -50}, {"wait", 1}, {"zoom", 9}, {"wait", 2},
+    {"run", "FlipCameraYaw(40)"}, {"cvar", "nameplateShowEnemies", "0"}, {"cvar", "UnitNameNPC", "1"}, {"zoom", -50}, {"wait", 1}, {"zoom", 9}, {"wait", 2},
     {"run", "RagTarget()"}, {"hideui"},
     {"run", "RagTrial('target', '')"}, {"wait", 5.5},
     {"run", "RagTrial('player', '')"}, {"wait", 5.5},
     {"cvar", "ragdollDeaths", RAGDOLL},
     {"run", "RagTarget()"}, {"run", "RagAttack()"}, {"wait", 9},
     {"run", "RagResult()"},
-    {"quit"},
+    {"cvar", "UnitNameNPC", "0"}, {"quit"},
 }

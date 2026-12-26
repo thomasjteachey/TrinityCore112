@@ -55,7 +55,7 @@ static const Bone kBones[] = {
     {18, 0.0f, -0.12f, 0.5f, 150},      // 19 right calf
     {19, 0.0f, -0.12f, 0.08f, 60},      // 20 right foot
     {20, 0.15f, -0.12f, 0.02f, 10},     // 21 right toe
-    {0, 0.0f, 0.0f, 3.0f, 0},           // 22 a name-plate bone outside the body
+    {0, 0.0f, 0.0f, 2.2f, 0},           // 22 the bone the name hangs on, outside the body
 };
 static const int kBoneCount = sizeof(kBones) / sizeof(kBones[0]);
 // Bones long enough to be simulated, as (bone, the bone its stick goes to).
@@ -190,7 +190,7 @@ static bool Rigid(const CM2Ragdoll* rag) {
     return true;
 }
 
-struct Result { float worstAt, headHeight, away, hipsFromUnit, lowest, worstStick, sleptAt, travel; bool asleep; uint32_t bodies, particles; float size; };
+struct Result { float labelTurn, boneTurn, labelOver; float worstAt, headHeight, away, hipsFromUnit, lowest, worstStick, sleptAt, travel; bool asleep; uint32_t bodies, particles; float size; };
 
 // The push a body starts with (UnitRagdoll::PreAnimate): 1.2 and 0.2 for a blow that only just killed, 5.9 and 1.5 for
 // a throw of 20 yards, 9.3 and 2.5 for 60, the furthest a server can ask for.
@@ -212,6 +212,12 @@ static Result SimulateOne(const char* name, float frameTime, float throwYards, f
     if (!rag) { FreeFake(fake); return result; }
     CHECK(CM2Ragdoll::ActiveCount() == 1);
     CHECK(rag->BoneCount() == static_cast<uint32_t>(kBoneCount));
+
+    // The name over the body: how sharply it turns on its way, seen from the unit (yd/s of speed gained or lost in a
+    // frame), and how sharply the bone it used to hang on does.
+    rag->SetLabel(Pivot(fake, rag, 22));
+    C3Vector labelWas = rag->Label() - kStart, boneWas = labelWas;
+    C3Vector labelSpeed(0.0f, 0.0f, 0.0f), boneSpeed(0.0f, 0.0f, 0.0f);
 
     float rest[32];
     int sticks = sizeof(kSticks) / sizeof(kSticks[0]);
@@ -239,7 +245,13 @@ static Result SimulateOne(const char* name, float frameTime, float throwYards, f
         C3Vector was[32];
         for (int b = 0; b < kBoneCount; b++) was[b] = Pivot(fake, rag, b);
         rag->Step(dt, anchor);
+        rag->MoveLabel(dt);
         rigid = rigid && Rigid(rag);
+        const C3Vector label = rag->Label() - anchor, bone = Pivot(fake, rag, 22) - anchor;
+        const C3Vector labelNow = (label - labelWas) * (1.0f / dt), boneNow = (bone - boneWas) * (1.0f / dt);
+        result.labelTurn = std::fmax(result.labelTurn, Dist(labelNow, labelSpeed));
+        result.boneTurn = std::fmax(result.boneTurn, Dist(boneNow, boneSpeed));
+        labelWas = label; boneWas = bone; labelSpeed = labelNow; boneSpeed = boneNow;
         // RAGDOLL_TEST_TRACE=<part of a case's name> prints that case's first body four times a second.
         if (std::getenv("RAGDOLL_TEST_TRACE") && std::strstr(name, std::getenv("RAGDOLL_TEST_TRACE")) && seed == 7919 && time < 9.0f
             && static_cast<int>(time * 4.0f) != static_cast<int>((time - dt) * 4.0f)) {
@@ -286,6 +298,12 @@ static Result SimulateOne(const char* name, float frameTime, float throwYards, f
             params.leash * result.size, result.lowest, result.worstStick * 100.0f, result.sleptAt, result.travel);
     }
 
+    float top = -1000.0f;
+    for (const auto& p : rag->m_particles) top = std::fmax(top, p.pos.z);
+    result.labelOver = rag->Label().z - top;
+    CHECK(fabsf(result.labelOver - rag->m_labelGap) < 0.02f);       // at rest the name is over the body, as far as it was in life
+    CHECK(Dist(C3Vector(rag->Label().x, rag->Label().y, 0.0f), C3Vector(rag->m_particles[0].pos.x, rag->m_particles[0].pos.y, 0.0f)) < 0.02f);
+    CHECK(result.labelTurn < 1.5f);                         // and it glides there, whatever the body does
     CHECK(rigid);
     CHECK(result.bodies >= 14 && result.bodies <= 18);      // every long bone, not the fingers, toes or the plate bone
     CHECK(result.asleep);
@@ -318,12 +336,14 @@ static void Simulate(const char* name, float frameTime, float throwYards, float 
         worst.headHeight = std::fmax(worst.headHeight, r.headHeight);
         worst.hipsFromUnit = std::fmax(worst.hipsFromUnit, r.hipsFromUnit);
         worst.lowest = std::fmin(worst.lowest, r.lowest);
+        worst.labelTurn = std::fmax(worst.labelTurn, r.labelTurn);
+        worst.boneTurn = std::fmax(worst.boneTurn, r.boneTurn);
         if (r.worstStick > worst.worstStick) { worst.worstStick = r.worstStick; worst.worstAt = r.worstAt; }
         worst.sleptAt = r.sleptAt == 0.0f || worst.sleptAt == 0.0f ? 0.0f : std::fmax(worst.sleptAt, r.sleptAt);
     }
     std::printf("%-24s %s | %u bodies, %u particles | head at most %.2f up, hips at most %.2f yd from the unit, lowest joint %.2f, "
-        "worst stick %.1f%% (at %.2f s), all asleep by %.1f s\n", name, failures == before ? "ok    " : "FAILED", worst.bodies, worst.particles,
-        worst.headHeight, worst.hipsFromUnit, worst.lowest, worst.worstStick * 100.0f, worst.worstAt, worst.sleptAt);
+        "worst stick %.1f%% (at %.2f s), all asleep by %.1f s, sharpest turn of the name %.2f yd/s (its bone %.2f)\n", name, failures == before ? "ok    " : "FAILED", worst.bodies, worst.particles,
+        worst.headHeight, worst.hipsFromUnit, worst.lowest, worst.worstStick * 100.0f, worst.worstAt, worst.sleptAt, worst.labelTurn, worst.boneTurn);
 }
 
 // test_ragdoll.exe --model <file.m2> <out.txt> [throw yards]: the body a real skeleton gets, dropped (or thrown)
