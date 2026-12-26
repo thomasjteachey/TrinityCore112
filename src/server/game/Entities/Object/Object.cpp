@@ -17,6 +17,7 @@
 
 #include "Object.h"
 #include "EternityClassRules.h"
+#include "EternityItemRules.h"
 #include "Configuration/Config.h"   // IsPvpLevelPenaltyWaived reads a config key
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
@@ -2737,6 +2738,9 @@ void WorldObject::ModSpellCastTime(SpellInfo const* spellInfo, int32& castTime, 
     if (castTime > 0 && spell)
         if (int32 comboCut = T2SpellHooks::MoonkittyMouseoverCastTimeCutMs(unitCaster, spellInfo, spell))
             castTime = std::max(castTime - comboCut, 0);
+
+    // Eternity: "reduces the crafting time of ..." on an item (nothing on a realm without its tables)
+    EternityRules::ApplyCastTimeAuras(unitCaster, spellInfo, castTime);
 }
 
 void WorldObject::ModSpellDurationTime(SpellInfo const* spellInfo, int32& duration, Spell* spell /*= nullptr*/) const

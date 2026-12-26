@@ -32,6 +32,8 @@ void AddSC_item_spell_scripts();
 // Eternity (Forever's classes): bound in eternityworld only, see spell_eternity_shared.cpp
 void AddSC_eternity_druid_spell_scripts();
 void AddSC_eternity_hunter_spell_scripts();
+void AddSC_eternity_item_spell_scripts();
+void AddSC_eternity_item_use_spell_scripts();
 void AddSC_eternity_mage_spell_scripts();
 void AddSC_eternity_paladin_spell_scripts();
 void AddSC_eternity_priest_spell_scripts();
@@ -60,6 +62,8 @@ void AddSpellsScripts()
     AddSC_item_spell_scripts();
     AddSC_eternity_druid_spell_scripts();
     AddSC_eternity_hunter_spell_scripts();
+    AddSC_eternity_item_spell_scripts();
+    AddSC_eternity_item_use_spell_scripts();
     AddSC_eternity_mage_spell_scripts();
     AddSC_eternity_paladin_spell_scripts();
     AddSC_eternity_priest_spell_scripts();

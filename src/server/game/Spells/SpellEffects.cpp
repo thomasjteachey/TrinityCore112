@@ -57,6 +57,7 @@
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "EternityClassRules.h"
+#include "EternityItemRules.h"
 #include "T2SpellHooks.h"
 #include "T2UnitHooks.h"
 #include "TemporarySummon.h"
@@ -3355,6 +3356,10 @@ void Spell::EffectEnchantItemTmp()
     else
         duration = 3600;                                    // 1 hour
 
+    // Eternity: Forever's poisons hold charges and last half an hour
+    uint32 charges = 0;
+    EternityRules::GetTemporaryEnchantRules(m_spellInfo, duration, charges);
+
     // item can be in trade slot and have owner diff. from caster
     Player* item_owner = itemTarget->GetOwner();
     if (!item_owner)
@@ -3371,7 +3376,7 @@ void Spell::EffectEnchantItemTmp()
     // remove old enchanting before applying new if equipped
     item_owner->ApplyEnchantment(itemTarget, TEMP_ENCHANTMENT_SLOT, false);
 
-    itemTarget->SetEnchantment(TEMP_ENCHANTMENT_SLOT, enchant_id, duration * 1000, 0, m_caster->GetGUID());
+    itemTarget->SetEnchantment(TEMP_ENCHANTMENT_SLOT, enchant_id, duration * 1000, charges, m_caster->GetGUID());
 
     // add new enchanting if equipped
     item_owner->ApplyEnchantment(itemTarget, TEMP_ENCHANTMENT_SLOT, true);
