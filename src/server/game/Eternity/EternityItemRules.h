@@ -58,7 +58,12 @@ namespace EternityRules
         CREATURE_KIND_WINGED          = 0x00001000,
         CREATURE_KIND_DINOSAUR        = 0x00002000,
         CREATURE_KIND_OGRE            = 0x00004000,
-        CREATURE_KIND_DWARF           = 0x00008000
+        CREATURE_KIND_DWARF           = 0x00008000,
+        CREATURE_KIND_FURBOLG         = 0x00010000,
+        CREATURE_KIND_NAGA            = 0x00020000,
+        CREATURE_KIND_SATYR           = 0x00040000,
+        CREATURE_KIND_MURLOC          = 0x00080000,
+        CREATURE_KIND_SERPENT         = 0x00100000    // snakes, wind serpents, hydras
     };
 
     // The kinds of a unit: a creature's from the table, a player's from the race.
@@ -83,7 +88,10 @@ namespace EternityRules
         VERSUS_FROM_FRONT    = 2,   // the caster stands in front of the target
         VERSUS_CASTING       = 3,   // the target is casting
         VERSUS_BELOW_HEALTH  = 4,   // the target has less than arg percent of its health
-        VERSUS_MOVING        = 5    // the target is moving
+        VERSUS_MOVING        = 5,   // the target is moving
+        VERSUS_ALONE         = 6,   // no other player friendly to the caster is within arg yards of the caster
+        VERSUS_IN_WATER      = 7,   // the target is a player in water
+        VERSUS_FROZEN        = 8    // the target is frozen
     };
 
     // For a proc aura the multiplier is how much likelier the proc is against a match.
@@ -114,8 +122,9 @@ namespace EternityRules
     enum AuraWhileMode : uint8
     {
         AURA_WHILE_BUFF      = 0,   // `buff` is on the player while the condition holds
-        AURA_WHILE_AMOUNT    = 1,   // effect `effect` of the aura has `amount` while the condition holds, else 0
-        AURA_WHILE_KEEP      = 2    // the aura itself goes when the condition ends
+        AURA_WHILE_AMOUNT    = 1,   // effect `effect` of the aura has `amount` while the condition holds, else the number in `buff`
+        AURA_WHILE_KEEP      = 2,   // the aura itself goes when the condition ends
+        AURA_WHILE_DOUBLED   = 3    // the spell the aura sets off has twice its amount while the condition holds (of several rows, any)
     };
 
     enum AuraWhileCondition : uint8
@@ -126,7 +135,8 @@ namespace EternityRules
         WHILE_IN_AREA_GROUP  = 3,   // arg = area group
         WHILE_NOT_MOVED      = 4,   // arg = seconds
         WHILE_AURA_NAMED     = 5,   // arg = a spell; any rank of it, by name
-        WHILE_CARRYING_ITEM  = 6    // arg = item
+        WHILE_CARRYING_ITEM  = 6,   // arg = item
+        WHILE_IN_WATER       = 7    // in water, or walking on it
     };
 
     struct AuraWhile

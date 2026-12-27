@@ -73,7 +73,16 @@ enum EternityItemSpells
     SPELL_ETY_ITEM_PRISM_ARCANE                 = 1308132,
     SPELL_ETY_ITEM_ELECTROSHOCK                 = 1315996,
     SPELL_ETY_ITEM_WAXING_MOON                  = 1319378,
-    SPELL_ETY_ITEM_WANING_MOON                  = 1319382
+    SPELL_ETY_ITEM_WANING_MOON                  = 1319382,
+
+    // bonuses of item sets
+    SPELL_ETY_ITEM_WILDHEART_MANA               = 27782,
+    SPELL_ETY_ITEM_WILDHEART_RAGE               = 27783,
+    SPELL_ETY_ITEM_WILDHEART_ENERGY             = 27784,
+    SPELL_ETY_ITEM_WISDOM_OF_THE_TIMBERMAW      = 1294070,
+    SPELL_ETY_ITEM_FORBEARANCE_BONUS            = 1301697,
+    SPELL_ETY_ITEM_LIFE_TAP_BONUS               = 1301715,
+    SPELL_ETY_ITEM_SIPHON_THE_GRAVE_MANA        = 1321558
 };
 
 enum EternityItemMisc
@@ -268,7 +277,7 @@ class spell_ety_item_versus_dot : public AuraScript
 
     void Register() override
     {
-        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_item_versus_dot::CalculateAmount, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_item_versus_dot::CalculateAmount, EFFECT_ALL, SPELL_AURA_PERIODIC_DAMAGE);
     }
 
     float _multiplier = 0.0f;
@@ -331,6 +340,44 @@ class spell_ety_item_versus_chance : public AuraScript
     }
 };
 
+// 1292028 - Devious Strike: "a $h% chance when striking from behind"
+// 1300128 - Frostburn: "Melee attacks deal $1300130s1 additional Fire damage against Frozen targets."
+// 1305424 - Shard of the Scale: "when you kill a Dragonkin that gives experience"
+// 1318323 - Scented Runewood Brooch: "Harmful spell casts and attacks against Furbolg have a chance to ..."
+// Procs that need a match.
+class spell_ety_item_versus_only : public AuraScript
+{
+    PrepareAuraScript(spell_ety_item_versus_only);
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        EternityRules::SpellVersus const* versus = EternityRules::GetSpellVersus(GetId());
+        return versus && EternityRules::Matches(*versus, GetTarget(), eventInfo.GetActionTarget());
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_ety_item_versus_only::CheckProc);
+    }
+};
+
+// 1318944 - Blackhand's Breadth: "increasing your Critical Strike chance against them by $s1% for $d. This effect is doubled
+// against Orcs and Ogres."
+class spell_ety_item_versus_amount : public AuraScript
+{
+    PrepareAuraScript(spell_ety_item_versus_amount);
+
+    void CalcAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        amount = int32(amount * EternityRules::GetVersusMultiplier(GetId(), GetCaster(), GetUnitOwner()));
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_item_versus_amount::CalcAmount, EFFECT_0, SPELL_AURA_ANY);
+    }
+};
+
 // 12766 - Cloud of Chained Essence: "Deals $1300240s2 times as much damage to Trolls." The cloud is one aura for all who
 // stand in it, so a match takes the rest of its share as a hit of its own on each tick.
 class spell_ety_item_versus_cloud : public AuraScript
@@ -365,6 +412,7 @@ class spell_ety_item_aura_while : public AuraScript
 {
     PrepareAuraScript(spell_ety_item_aura_while);
 
+public:
     static bool Holds(EternityRules::AuraWhile const& row, Unit* owner, uint32 stillMs)
     {
         switch (row.Condition)
@@ -391,11 +439,14 @@ class spell_ety_item_aura_while : public AuraScript
             }
             case EternityRules::WHILE_CARRYING_ITEM:
                 return owner->GetTypeId() == TYPEID_PLAYER && owner->ToPlayer()->HasItemCount(row.Arg);
+            case EternityRules::WHILE_IN_WATER:
+                return (owner->GetLiquidStatus() & MAP_LIQUID_STATUS_IN_CONTACT) != 0;
             default:
                 return false;
         }
     }
 
+private:
     // False when the aura itself has gone.
     static bool Look(Unit* owner, uint32 spellId, Aura* aura, uint32 stillMs)
     {
@@ -425,7 +476,7 @@ class spell_ety_item_aura_while : public AuraScript
                 }
                 case EternityRules::AURA_WHILE_AMOUNT:
                     if (AuraEffect* effect = aura->GetEffect(row.Effect))
-                        if (int32 const amount = holds ? row.Amount : 0; effect->GetAmount() != amount)
+                        if (int32 const amount = holds ? row.Amount : int32(row.Buff); effect->GetAmount() != amount)
                             effect->ChangeAmount(amount);
                     break;
                 case EternityRules::AURA_WHILE_KEEP:
@@ -471,6 +522,43 @@ class spell_ety_item_aura_while : public AuraScript
     {
         AfterEffectApply += AuraEffectApplyFn(spell_ety_item_aura_while::HandleApply, EFFECT_0, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
         AfterEffectRemove += AuraEffectRemoveFn(spell_ety_item_aura_while::HandleRemove, EFFECT_0, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// "... is doubled in Strongholds and Cities": twice the amount while a row of the aura holds
+static int32 EtyDoubledWhile(uint32 auraSpellId, Unit* owner, int32 amount)
+{
+    for (EternityRules::AuraWhile const& row : EternityRules::GetAuraWhile(auraSpellId))
+        if (row.Mode == EternityRules::AURA_WHILE_DOUBLED && spell_ety_item_aura_while::Holds(row, owner, 0))
+            return amount * 2;
+    return amount;
+}
+
+// 1324298 - Krol'dok Resolve: "Healing is doubled in Strongholds and Cities."
+// 1324318 - Violet Meditation: "This Mana Regeneration is doubled in Strongholds and Cities."
+// 1324684 - Defias Juggernaut: "This effect is doubled in swamps."
+// 1324686 - Unearthed Barrier: "Damage is doubled in swamps."
+class spell_ety_item_proc_while : public AuraScript
+{
+    PrepareAuraScript(spell_ety_item_proc_while);
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* triggered = sSpellMgr->GetSpellInfo(GetEffectInfo(EFFECT_0).TriggerSpell);
+        if (!triggered || !eventInfo.GetProcTarget())
+            return;
+
+        PreventDefaultAction();
+
+        Unit* wearer = GetTarget();
+        CastSpellExtraArgs args(aurEff);
+        args.AddSpellBP0(EtyDoubledWhile(GetId(), wearer, triggered->GetEffect(EFFECT_0).CalcValue(wearer)));
+        wearer->CastSpell(eventInfo.GetProcTarget(), triggered->Id, args);
+    }
+
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(spell_ety_item_proc_while::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
 
@@ -1180,6 +1268,148 @@ class spell_ety_item_venomous_blood : public AuraScript
     }
 };
 
+/*
+ * Bonuses of item sets
+ */
+
+// 1321560 - Siphon the Grave
+// "When your Mana falls below $s1%, restore $1321558o1 Mana over $1321558d. Restores twice as much Mana in Haunted and
+// Wasteland areas. May only occur once every ${300/60} min."
+class spell_ety_item_siphon_the_grave : public AuraScript
+{
+    PrepareAuraScript(spell_ety_item_siphon_the_grave);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_ITEM_SIPHON_THE_GRAVE_MANA });
+    }
+
+    void HandleApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* wearer = GetTarget();
+        EtyWatchAura(wearer, GetAura(), 1s, [wearer, spellId = GetId(), below = float(aurEff->GetAmount())]
+        {
+            SpellHistory* history = wearer->GetSpellHistory();
+            if (!wearer->IsAlive() || !wearer->GetMaxPower(POWER_MANA) || wearer->GetPower(POWER_MANA) * 100.0f >= below * wearer->GetMaxPower(POWER_MANA)
+                || history->HasCooldown(SPELL_ETY_ITEM_SIPHON_THE_GRAVE_MANA))
+                return true;
+
+            CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+            args.AddSpellBP0(EtyDoubledWhile(spellId, wearer, sSpellMgr->AssertSpellInfo(SPELL_ETY_ITEM_SIPHON_THE_GRAVE_MANA)->GetEffect(EFFECT_0).CalcValue(wearer)));
+            wearer->CastSpell(wearer, SPELL_ETY_ITEM_SIPHON_THE_GRAVE_MANA, args);
+            history->AddCooldown(SPELL_ETY_ITEM_SIPHON_THE_GRAVE_MANA, 0, 5min);
+            return true;
+        });
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_ety_item_siphon_the_grave::HandleApply, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 1294087 - Teachings of the Furbolgs
+// "Your attacks have a chance to increase your Attack Power by $1294071s1 and your healing spells have a chance to
+// increase your Intellect by $1294070s1 for $1294071d."
+class spell_ety_item_teachings_of_the_furbolgs : public AuraScript
+{
+    PrepareAuraScript(spell_ety_item_teachings_of_the_furbolgs);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_ITEM_WISDOM_OF_THE_TIMBERMAW });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        if (!eventInfo.GetHealInfo() || !eventInfo.GetHealInfo()->GetHeal())
+            return;
+
+        PreventDefaultAction();
+        GetTarget()->CastSpell(GetTarget(), SPELL_ETY_ITEM_WISDOM_OF_THE_TIMBERMAW, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(spell_ety_item_teachings_of_the_furbolgs::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
+// 450608 - Wildheart Raiment
+// "Chance on spellcast to restore $27782s1 Mana, on melee attack to regenerate $27784o1 Energy over $27784d, and when struck
+// by a melee attack to generate ${$27783m1/10} Rage."
+class spell_ety_item_wildheart : public AuraScript
+{
+    PrepareAuraScript(spell_ety_item_wildheart);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_ITEM_WILDHEART_MANA, SPELL_ETY_ITEM_WILDHEART_RAGE, SPELL_ETY_ITEM_WILDHEART_ENERGY });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        uint32 gain = SPELL_ETY_ITEM_WILDHEART_MANA;
+        if (eventInfo.GetTypeMask() & (PROC_FLAG_TAKEN_MELEE_AUTO_ATTACK | PROC_FLAG_TAKEN_SPELL_MELEE_DMG_CLASS))
+            gain = SPELL_ETY_ITEM_WILDHEART_RAGE;
+        else if (eventInfo.GetTypeMask() & PROC_FLAG_DONE_MELEE_AUTO_ATTACK)
+            gain = SPELL_ETY_ITEM_WILDHEART_ENERGY;
+        GetTarget()->CastSpell(GetTarget(), gain, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(spell_ety_item_wildheart::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 25771 - Forbearance, for the wearer of 1301697
+// "Reduces the duration of Forbearance any time you gain it by ${$m1/-1000}.1 sec."
+class spell_ety_item_forbearance : public AuraScript
+{
+    PrepareAuraScript(spell_ety_item_forbearance);
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        AuraEffect const* bonus = GetTarget()->GetAuraEffect(SPELL_ETY_ITEM_FORBEARANCE_BONUS, EFFECT_0);
+        if (!bonus || GetMaxDuration() <= 0)
+            return;
+
+        int32 const duration = std::max(GetMaxDuration() + bonus->GetAmount(), 1);
+        SetMaxDuration(duration);
+        SetDuration(duration);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_ety_item_forbearance::HandleApply, EFFECT_0, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 31818 - Life Tap (the mana), for the wearer of 1301715
+// "Your Life Tap generates $s1% more Mana at no additional Health cost."
+class spell_ety_item_life_tap : public SpellScript
+{
+    PrepareSpellScript(spell_ety_item_life_tap);
+
+    void HandleEnergize(SpellEffIndex /*effIndex*/)
+    {
+        AuraEffect const* bonus = GetCaster()->GetAuraEffect(SPELL_ETY_ITEM_LIFE_TAP_BONUS, EFFECT_0);
+        if (!bonus)
+            return;
+
+        int32 mana = GetEffectValue();
+        SetEffectValue(AddPct(mana, bonus->GetAmount()));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_ety_item_life_tap::HandleEnergize, EFFECT_0, SPELL_EFFECT_ENERGIZE);
+    }
+};
+
 void AddSC_eternity_item_spell_scripts()
 {
     RegisterSpellScript(spell_ety_item_versus);
@@ -1187,8 +1417,11 @@ void AddSC_eternity_item_spell_scripts()
     RegisterSpellScript(spell_ety_item_versus_dot);
     RegisterSpellScript(spell_ety_item_versus_duration);
     RegisterSpellScript(spell_ety_item_versus_chance);
+    RegisterSpellScript(spell_ety_item_versus_only);
+    RegisterSpellScript(spell_ety_item_versus_amount);
     RegisterSpellScript(spell_ety_item_versus_cloud);
     RegisterSpellScript(spell_ety_item_aura_while);
+    RegisterSpellScript(spell_ety_item_proc_while);
     RegisterSpellScript(spell_ety_item_relic);
     RegisterSpellScript(spell_ety_item_maelstrom_totem);
     RegisterSpellScript(spell_ety_item_torture);
@@ -1211,4 +1444,9 @@ void AddSC_eternity_item_spell_scripts()
     RegisterSpellScript(spell_ety_item_primal_bloodthirst);
     RegisterSpellScript(spell_ety_item_revelation);
     RegisterSpellScript(spell_ety_item_venomous_blood);
+    RegisterSpellScript(spell_ety_item_siphon_the_grave);
+    RegisterSpellScript(spell_ety_item_teachings_of_the_furbolgs);
+    RegisterSpellScript(spell_ety_item_wildheart);
+    RegisterSpellScript(spell_ety_item_forbearance);
+    RegisterSpellScript(spell_ety_item_life_tap);
 }

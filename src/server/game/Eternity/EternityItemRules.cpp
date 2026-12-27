@@ -17,9 +17,11 @@
 
 #include "EternityItemRules.h"
 #include "Creature.h"
+#include "CellImpl.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "EternityClassRules.h"
+#include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "Log.h"
 #include "MoveSpline.h"
@@ -28,6 +30,7 @@
 #include "SpellInfo.h"
 #include "Unit.h"
 #include <algorithm>
+#include <list>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -196,6 +199,24 @@ bool EternityRules::Matches(SpellVersus const& versus, Unit const* caster, Unit 
             if (!target->isMoving() && target->movespline->Finalized())
                 return false;
             break;
+        case VERSUS_IN_WATER:
+            if (target->GetTypeId() != TYPEID_PLAYER || !target->IsInWater())
+                return false;
+            break;
+        case VERSUS_FROZEN:
+            if (!target->HasAuraState(AURA_STATE_FROZEN))
+                return false;
+            break;
+        case VERSUS_ALONE:
+        {
+            std::list<Unit*> allies;
+            Trinity::AnyFriendlyUnitInObjectRangeCheck check(caster, caster, versus.Arg, true, false, false);
+            Trinity::UnitListSearcher<Trinity::AnyFriendlyUnitInObjectRangeCheck> searcher(caster, allies, check);
+            Cell::VisitWorldObjects(caster, searcher, versus.Arg);
+            if (std::any_of(allies.begin(), allies.end(), [caster](Unit const* ally) { return ally != caster; }))
+                return false;
+            break;
+        }
         default:
             break;
     }
