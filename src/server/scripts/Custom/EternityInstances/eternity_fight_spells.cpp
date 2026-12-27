@@ -200,7 +200,18 @@ struct eternity_npc_prison : public ScriptedAI
             return;
         _checkTimer = 0;
         Unit* prisoner = ObjectAccessor::GetUnit(*me, _prisoner);
-        if (!prisoner || !prisoner->HasAura(_aura))
+        Aura* hold = prisoner ? prisoner->GetAura(_aura) : nullptr;
+        if (hold && hold->GetMaxDuration() == -1 && hold->GetCasterGUID() != _prisoner)
+        {
+            // a hold without an end of its own (Embrine) goes with the fight it belongs to
+            Unit* holder = hold->GetCaster();
+            if (!holder || !holder->IsAlive() || !holder->IsInCombat())
+            {
+                prisoner->RemoveAurasDueToSpell(_aura);
+                hold = nullptr;
+            }
+        }
+        if (!hold)
             me->DespawnOrUnsummon();
     }
 
