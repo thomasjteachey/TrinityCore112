@@ -2566,8 +2566,11 @@ struct eternity_boss_hyjal_elder_minderel : public ScriptedAI
     }
 
 private:
+    // the search finds either the living or the dead, never both
     Creature* Alaro() const
     {
+        if (Creature* alaro = me->FindNearestCreature(EternityHyjalMinderel::NPC_ALARO, 60.0f, true))
+            return alaro;
         return me->FindNearestCreature(EternityHyjalMinderel::NPC_ALARO, 60.0f, false);
     }
 
