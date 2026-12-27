@@ -47,6 +47,7 @@
 #include "EternityRageRules.h"
 #include "Formulas.h"
 #include "EternityStatRules.h"
+#include "EternityWorldRules.h"
 #include "GameClient.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
@@ -8568,6 +8569,8 @@ float Unit::SpellDamagePctDone(Unit* victim, SpellInfo const* spellProto, Damage
     if (GetTypeId() == TYPEID_UNIT && !IsPet())
         DoneTotalMod *= ToCreature()->GetSpellDamageMod(ToCreature()->GetCreatureTemplate()->rank);
 
+    DoneTotalMod *= EternityRules::GetEnemyDamageMod(this, victim);     // Eternity only: enemies hit players harder
+
     float maxModDamagePercentSchool = 0.0f;
     if (GetTypeId() == TYPEID_PLAYER)
     {
@@ -10021,6 +10024,8 @@ uint32 Unit::MeleeDamageBonusDone(Unit* victim, uint32 pdamage, WeaponAttackType
 
     if (!spellProto)
         EternityRules::ApplyAutoAttackMods(this, DoneTotalMod);     // Eternity only: Forever's auto-attack damage aura
+
+    DoneTotalMod *= EternityRules::GetEnemyDamageMod(this, victim);     // Eternity only: enemies hit players harder
 
     DoneTotalMod *= GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_DAMAGE_DONE_VERSUS, creatureTypeMask);
 
