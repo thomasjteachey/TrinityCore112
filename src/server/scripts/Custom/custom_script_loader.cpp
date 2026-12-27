@@ -89,6 +89,13 @@ void AddSC_custom_always_known_flight_paths();
 void AddSC_custom_spawn_commands();
 void AddSC_custom_death_throw_command();
 void AddSC_custom_tactical_mastery();
+void AddSC_eternity_fight_spells();
+void AddSC_eternity_instance_blackmaw_hold();
+void AddSC_eternity_instance_shapers_terrace();
+void AddSC_eternity_instance_alcaz_prison();
+void AddSC_eternity_instance_the_drowned_city();
+void AddSC_eternity_instance_kroldok_stronghold();
+void AddSC_eternity_instance_forever_raids();
 
 void AddCustomScripts()
 {
@@ -161,4 +168,11 @@ void AddCustomScripts()
     AddSC_custom_spawn_commands();
     AddSC_custom_death_throw_command();
     AddSC_custom_tactical_mastery();
+    AddSC_eternity_fight_spells();
+    AddSC_eternity_instance_blackmaw_hold();
+    AddSC_eternity_instance_shapers_terrace();
+    AddSC_eternity_instance_alcaz_prison();
+    AddSC_eternity_instance_the_drowned_city();
+    AddSC_eternity_instance_kroldok_stronghold();
+    AddSC_eternity_instance_forever_raids();
 }
