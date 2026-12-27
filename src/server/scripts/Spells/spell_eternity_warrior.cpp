@@ -19,14 +19,21 @@
  * Scripts for the warrior spells of the Eternity realm (WoW: Forever class design).
  * Every script here is inert until `spell_script_names` binds it, and only Eternity's world database does.
  * Scriptnames in this file are prefixed with "spell_ety_warr_".
+ * The racials, which no class owns, are at the end ("spell_ety_racial_").
  */
 
 #include "ScriptMgr.h"
+#include "Battleground.h"
+#include "CellImpl.h"
 #include "Containers.h"
 #include "Creature.h"
+#include "GameObject.h"
+#include "GameTime.h"
+#include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "MovementTypedefs.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "Random.h"
 #include "Spell.h"
@@ -36,7 +43,12 @@
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "Unit.h"
+#include <algorithm>
 #include <cmath>
+#include <list>
+#include <map>
+#include <mutex>
+#include <tuple>
 
 namespace
 {
@@ -1015,6 +1027,322 @@ class spell_ety_warr_spearing_strike : public SpellScript
     }
 };
 
+/*
+ * Racials
+ */
+
+namespace
+{
+enum EternityRacialSpells
+{
+    SPELL_ETY_RACIAL_BLOOD_FURY_SPELL_POWER     = 1419001,  // ours: the spell power half of Blood Fury
+    SPELL_ETY_RACIAL_GRAVE_DRAIN                = 1260198,  // Touch of the Grave (the drain)
+    SPELL_ETY_RACIAL_PLAINSRUNNING_SPEED        = 1299038,  // Plainsrunning (one step of speed)
+    SPELL_ETY_RACIAL_CULTIVATE_HERB             = 1312643,  // Cultivation (the cast on the herb)
+    SPELL_ETY_RACIAL_WARSONG_FLAG               = 23333,
+    SPELL_ETY_RACIAL_SILVERWING_FLAG            = 23335
+};
+
+constexpr int32 PLAINSRUNNING_STEPS_LOST_ON_HIT = 5;
+constexpr int32 SHADOWMELD_IN_COMBAT_EXTRA_COOLDOWN = 110 * IN_MILLISECONDS;    // 10 seconds become 2 minutes
+constexpr uint32 CULTIVATED_HERB_OFFSET = 9700000;                              // gameobject_template: herb -> its duplicate
+constexpr float CULTIVATION_RANGE = 5.0f;
+constexpr Seconds CULTIVATED_HERB_DURATION = 5min;
+
+// "Each herb may only be cultivated once." The object is the same one when it has been picked and grown again, and does not say so, hence
+// the time. Maps update in their own threads.
+constexpr time_t CULTIVATED_HERB_MEMORY = 15 * MINUTE;
+std::mutex CultivatedHerbsLock;
+std::map<std::tuple<uint32, uint32, ObjectGuid>, time_t> CultivatedHerbs;       // map, instance, herb -> until
+
+std::tuple<uint32, uint32, ObjectGuid> CultivatedHerbKey(GameObject const* herb)
+{
+    return { herb->GetMapId(), herb->GetInstanceId(), herb->GetGUID() };
+}
+
+void RememberCultivated(GameObject const* herb)
+{
+    time_t const now = GameTime::GetGameTime();
+    std::lock_guard<std::mutex> guard(CultivatedHerbsLock);
+    std::erase_if(CultivatedHerbs, [now](auto const& entry) { return entry.second < now; });
+    CultivatedHerbs[CultivatedHerbKey(herb)] = now + std::max<time_t>(CULTIVATED_HERB_MEMORY, herb->GetRespawnDelay());
+}
+
+// A herb that can be duplicated: one that grew by itself and stands ready
+bool CanCultivate(GameObject const* herb)
+{
+    if (!herb || herb->GetGoType() != GAMEOBJECT_TYPE_CHEST || !herb->isSpawned() || herb->getLootState() != GO_READY || herb->GetOwnerGUID()
+        || !sObjectMgr->GetGameObjectTemplate(herb->GetEntry() + CULTIVATED_HERB_OFFSET))
+        return false;
+
+    std::lock_guard<std::mutex> guard(CultivatedHerbsLock);
+    auto itr = CultivatedHerbs.find(CultivatedHerbKey(herb));
+    return itr == CultivatedHerbs.end() || itr->second < GameTime::GetGameTime();
+}
+
+GameObject* FindHerbToCultivate(Unit* caster)
+{
+    std::list<GameObject*> objects;
+    Trinity::AllWorldObjectsInRange check(caster, CULTIVATION_RANGE);
+    Trinity::GameObjectListSearcher<Trinity::AllWorldObjectsInRange> searcher(caster, objects, check);
+    Cell::VisitGridObjects(caster, searcher, CULTIVATION_RANGE);
+
+    GameObject* nearest = nullptr;
+    for (GameObject* object : objects)
+        if (CanCultivate(object) && (!nearest || caster->GetExactDist2dSq(object) < caster->GetExactDist2dSq(nearest)))
+            nearest = object;
+    return nearest;
+}
+}
+
+// 20572 - Blood Fury
+// "Increases Attack Power and Spell Power by $s1%": attack power is in the row, 3.3.5 has no aura for a percentage of spell power
+class spell_ety_racial_blood_fury : public AuraScript
+{
+    PrepareAuraScript(spell_ety_racial_blood_fury);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_RACIAL_BLOOD_FURY_SPELL_POWER });
+    }
+
+    void HandleApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        // a bonus to one school alone is not spell power
+        int32 damage = target->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_HOLY);
+        for (uint32 school = SPELL_SCHOOL_FIRE; school < MAX_SPELL_SCHOOL; ++school)
+            damage = std::min(damage, target->SpellBaseDamageBonusDone(SpellSchoolMask(1 << school)));
+
+        damage = CalculatePct(damage, aurEff->GetAmount());
+        int32 const healing = CalculatePct(target->SpellBaseHealingBonusDone(SPELL_SCHOOL_MASK_ALL), aurEff->GetAmount());
+        if (damage > 0 || healing > 0)
+        {
+            CastSpellExtraArgs args(aurEff);
+            args.AddSpellMod(SPELLVALUE_BASE_POINT0, std::max(damage, 0));
+            args.AddSpellMod(SPELLVALUE_BASE_POINT1, std::max(healing, 0));
+            target->CastSpell(target, SPELL_ETY_RACIAL_BLOOD_FURY_SPELL_POWER, args);
+        }
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_ETY_RACIAL_BLOOD_FURY_SPELL_POWER);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_ety_racial_blood_fury::HandleApply, EFFECT_2, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_racial_blood_fury::HandleRemove, EFFECT_2, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 20580 - Shadowmeld
+// "Using this ability in combat discourages enemies from attacking you, but increases the cooldown to 2 min."
+class spell_ety_racial_shadowmeld : public AuraScript
+{
+    PrepareAuraScript(spell_ety_racial_shadowmeld);
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        _inCombat = GetTarget()->IsInCombat();
+    }
+
+    // the cooldown starts when the effect ends, just before this
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (_inCombat)
+            GetTarget()->GetSpellHistory()->ModifyCooldown(GetId(), SHADOWMELD_IN_COMBAT_EXTRA_COOLDOWN);
+    }
+
+    void Register() override
+    {
+        OnEffectApply += AuraEffectApplyFn(spell_ety_racial_shadowmeld::HandleApply, EFFECT_0, SPELL_AURA_MOD_STEALTH, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_racial_shadowmeld::HandleRemove, EFFECT_0, SPELL_AURA_MOD_STEALTH, AURA_EFFECT_HANDLE_REAL);
+    }
+
+    bool _inCombat = false;
+};
+
+// 1260189, 1260201 - Touch of the Grave
+// "Your spells and attacks have a chance to drain Health from the target, dealing up to $s1% and restoring ${$s1*1.25}% of your maximum
+// Health." Chance and cooldown are in spell_proc, the 1.25 is the drain's own multiplier.
+class spell_ety_racial_touch_of_the_grave : public AuraScript
+{
+    PrepareAuraScript(spell_ety_racial_touch_of_the_grave);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_RACIAL_GRAVE_DRAIN });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        Unit const* target = eventInfo.GetActionTarget();
+        return target && target != GetTarget() && target->IsAlive() && GetTarget()->IsValidAttackTarget(target);
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        Unit* undead = GetTarget();
+        CastSpellExtraArgs args(aurEff);
+        args.AddSpellBP0(int32(undead->CountPctFromMaxHealth(aurEff->GetAmount())));
+        undead->CastSpell(eventInfo.GetActionTarget(), SPELL_ETY_RACIAL_GRAVE_DRAIN, args);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_ety_racial_touch_of_the_grave::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_ety_racial_touch_of_the_grave::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 1259918 - Plainsrunning
+// "Gain $s1% increased movement speed every $s2 sec spent moving, up to a maximum of $s3% increase. Taking damage or standing still will
+// reduce this effect." The row ticks once a second. How much is lost is not in Forever's data: one step for each second standing still,
+// five for a hit. No steps before a battleground opens, none for the carrier of a flag.
+class spell_ety_racial_plainsrunning : public AuraScript
+{
+    PrepareAuraScript(spell_ety_racial_plainsrunning);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_RACIAL_PLAINSRUNNING_SPEED });
+    }
+
+    void LoseSteps(Unit* target, int32 count)
+    {
+        _secondsMoving = 0;
+        if (Aura* speed = target->GetAura(SPELL_ETY_RACIAL_PLAINSRUNNING_SPEED))
+        {
+            if (int32(speed->GetStackAmount()) <= count)
+                speed->Remove();
+            else
+                speed->ModStackAmount(-count);
+        }
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        Unit* target = GetTarget();
+        uint32 const health = target->GetHealth();
+        bool const hit = health < _lastHealth;
+        _lastHealth = health;
+
+        if (target->HasAura(SPELL_ETY_RACIAL_WARSONG_FLAG) || target->HasAura(SPELL_ETY_RACIAL_SILVERWING_FLAG))
+        {
+            LoseSteps(target, 255);
+            return;
+        }
+
+        if (Player* player = target->ToPlayer())
+        {
+            Battleground const* bg = player->GetBattleground();
+            if (bg && bg->GetStatus() == STATUS_WAIT_JOIN)
+            {
+                _secondsMoving = 0;
+                return;
+            }
+        }
+
+        if (hit || !target->isMoving())
+        {
+            LoseSteps(target, hit ? PLAINSRUNNING_STEPS_LOST_ON_HIT : 1);
+            return;
+        }
+
+        AuraEffect const* secondsPerStep = GetEffect(EFFECT_1);
+        AuraEffect const* maximum = GetEffect(EFFECT_2);
+        if (!secondsPerStep || !maximum || ++_secondsMoving < secondsPerStep->GetAmount())
+            return;
+
+        _secondsMoving = 0;
+        Aura* speed = target->GetAura(SPELL_ETY_RACIAL_PLAINSRUNNING_SPEED);
+        if (!speed)
+            target->CastSpell(target, SPELL_ETY_RACIAL_PLAINSRUNNING_SPEED, true);
+        else if (int32(speed->GetStackAmount()) < maximum->GetAmount() / std::max(1, aurEff->GetAmount()))
+            speed->ModStackAmount(1);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_ETY_RACIAL_PLAINSRUNNING_SPEED);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_ety_racial_plainsrunning::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_racial_plainsrunning::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+
+    int32 _secondsMoving = 0;
+    uint32 _lastHealth = 0;
+};
+
+// 20552 - Cultivation
+// "Cultivate a nearby herb, growing a duplicate you can harvest without requiring Herbalism skill. Each herb may only be cultivated once."
+// The spell in the book picks the nearest herb; the three second cast on it is a second spell, which carries the cooldown.
+class spell_ety_racial_cultivation : public SpellScript
+{
+    PrepareSpellScript(spell_ety_racial_cultivation);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_RACIAL_CULTIVATE_HERB });
+    }
+
+    SpellCastResult CheckCast()
+    {
+        return FindHerbToCultivate(GetCaster()) ? SPELL_CAST_OK : SPELL_FAILED_NO_VALID_TARGETS;
+    }
+
+    void HandleAfterCast()
+    {
+        // once this cast is over: a unit has one cast at a time
+        Unit* caster = GetCaster();
+        caster->m_Events.AddEventAtOffset([caster, spellId = GetSpellInfo()->Id]()
+        {
+            caster->GetSpellHistory()->ResetCooldown(spellId, true);
+            if (GameObject* herb = FindHerbToCultivate(caster))
+                caster->CastSpell(herb, SPELL_ETY_RACIAL_CULTIVATE_HERB, CastSpellExtraArgs(TRIGGERED_IGNORE_GCD));
+        }, 1ms);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_ety_racial_cultivation::CheckCast);
+        AfterCast += SpellCastFn(spell_ety_racial_cultivation::HandleAfterCast);
+    }
+};
+
+// 1312643 - Cultivation (on the herb)
+class spell_ety_racial_cultivate_herb : public SpellScript
+{
+    PrepareSpellScript(spell_ety_racial_cultivate_herb);
+
+    SpellCastResult CheckCast()
+    {
+        return CanCultivate(GetExplTargetGObj()) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GameObject* herb = GetHitGObj();
+        if (!CanCultivate(herb))
+            return;
+
+        if (GetCaster()->SummonGameObject(herb->GetEntry() + CULTIVATED_HERB_OFFSET, *herb, herb->GetWorldRotation(), CULTIVATED_HERB_DURATION))
+            RememberCultivated(herb);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_ety_racial_cultivate_herb::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_ety_racial_cultivate_herb::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 void AddSC_eternity_warrior_spell_scripts()
 {
     RegisterSpellScript(spell_ety_warr_sweeping_strikes);
@@ -1038,4 +1366,11 @@ void AddSC_eternity_warrior_spell_scripts()
     RegisterSpellScript(spell_ety_warr_bloodthirst);
     RegisterSpellScript(spell_ety_warr_shield_slam);
     RegisterSpellScript(spell_ety_warr_spearing_strike);
+
+    RegisterSpellScript(spell_ety_racial_blood_fury);
+    RegisterSpellScript(spell_ety_racial_shadowmeld);
+    RegisterSpellScript(spell_ety_racial_touch_of_the_grave);
+    RegisterSpellScript(spell_ety_racial_plainsrunning);
+    RegisterSpellScript(spell_ety_racial_cultivation);
+    RegisterSpellScript(spell_ety_racial_cultivate_herb);
 }
