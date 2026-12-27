@@ -37,6 +37,7 @@
 #include "TemporarySummon.h"
 #include "Unit.h"
 #include <algorithm>
+#include <cmath>
 #include <list>
 
 namespace
@@ -854,6 +855,32 @@ private:
     }
 };
 
+// Flare: Forever's row says the missile speed (4) is a delay in seconds: the flare burns four seconds after the shot, wherever it
+// was aimed. 3.3.5 reads the same number as yards per second, 7.5 seconds at full range. A cast with a trajectory has one travel
+// time for the server and the client.
+// 1543 - Flare
+class spell_ety_hun_flare : public SpellScript
+{
+    PrepareSpellScript(spell_ety_hun_flare);
+
+    void HandleBeforeCast()
+    {
+        SpellCastTargets& targets = GetSpell()->m_targets;
+        float const seconds = GetSpellInfo()->Speed;
+        if (!targets.HasDst() || targets.HasTraj() || seconds <= 0.0f)
+            return;
+
+        float const elevation = float(M_PI) / 4.0f;
+        targets.SetElevation(elevation);
+        targets.SetSpeed(targets.GetDist2d() / seconds / std::cos(elevation));
+    }
+
+    void Register() override
+    {
+        BeforeCast += SpellCastFn(spell_ety_hun_flare::HandleBeforeCast);
+    }
+};
+
 // Aspect of the Viper: "causing your ranged and melee auto attacks to regenerate mana ... Mana gained is based on the speed of
 // your weapon"; its buff says "a percentage of your base mana". (The 3.3.5 script gives a share of maximum mana and reads the
 // ranged weapon's speed for every attack.)
@@ -1083,6 +1110,7 @@ void AddSC_eternity_hunter_spell_scripts()
     RegisterSpellScript(spell_ety_hun_summon_hawk);
     RegisterSpellScript(spell_ety_hun_summon_hawk_creature);
     RegisterCreatureAI(npc_ety_hun_hawk);
+    RegisterSpellScript(spell_ety_hun_flare);
     RegisterSpellScript(spell_ety_hun_aspect_of_the_viper);
     RegisterSpellScript(spell_ety_hun_aspect_of_the_falcon);
     RegisterSpellScript(spell_ety_hun_monkey_pet);
