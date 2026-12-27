@@ -31,6 +31,8 @@
 // Sylvestris 257638, Anara 249787, Elder Minderel 253861, Nythus 250078, Amethrax 259907.
 
 #include "ScriptMgr.h"
+#include "GameObject.h"
+#include "GameObjectAI.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "Map.h"
@@ -132,6 +134,33 @@ void EternityForeverRaidLogBossState(InstanceScript const& script, char const* r
 }
 }
 
+// The portal between the Council's room and the Dreambound Pinnacle, both ends: a click takes the player to the other one.
+struct EternityHyjalDreamPortal
+{
+    uint32 Entry;
+    Position Place;
+    Position Arrival;
+};
+
+EternityHyjalDreamPortal const EternityHyjalDreamPortals[] =
+{
+    { 3400001, { -5049.9f, 5038.7f, 1042.1f, 4.71f }, { -4791.0f, 14242.0f, 916.6f, 1.57f } },
+    { 3400002, { -4791.0f, 14236.0f, 916.5f, 1.57f }, { -5049.9f, 5030.0f, 1042.3f, 4.71f } }
+};
+
+struct eternity_go_hyjal_dream_portal : public GameObjectAI
+{
+    eternity_go_hyjal_dream_portal(GameObject* go) : GameObjectAI(go) { }
+
+    bool OnGossipHello(Player* player) override
+    {
+        for (EternityHyjalDreamPortal const& portal : EternityHyjalDreamPortals)
+            if (portal.Entry == me->GetEntry() && !player->IsInCombat())
+                player->TeleportTo(WorldLocation(me->GetMapId(), portal.Arrival));
+        return true;
+    }
+};
+
 class eternity_instance_hyjal_summit : public InstanceMapScript
 {
 public:
@@ -155,8 +184,41 @@ public:
             if (old != state)
                 EternityForeverRaidLogBossState(*this, "Hyjal Summit", id, state);
             UpdateRootspireGate();
+            UpdateDreamPortal();
             return true;
         }
+
+        void OnPlayerEnter(Player* player) override
+        {
+            InstanceScript::OnPlayerEnter(player);
+            UpdateDreamPortal();                                       // a saved raid that has killed Nythus before
+        }
+
+        // Live: Nythus' death opens a portal to the Wild King. Forever's sound table places its hum ("Nythus the Dreambound -
+        // Portal to the Emerald Dream - Loop") above the collapsed half of the Council's room, and the only platform of the map
+        // that no road reaches is the Dreambound Pinnacle. The way back is ours, so that nobody is left behind there.
+        void UpdateDreamPortal()
+        {
+            if (_dreamPortal || GetBossState(CHS_NYTHUS) != DONE)
+                return;
+            _dreamPortal = true;
+            for (EternityHyjalDreamPortal const& portal : EternityHyjalDreamPortals)
+            {
+                // made here and not summoned by a player: a player's own objects go when they leave
+                GameObject* go = new GameObject();
+                if (!go->Create(instance->GenerateLowGuid<HighGuid::GameObject>(), portal.Entry, instance, PHASEMASK_NORMAL, portal.Place,
+                    QuaternionData::fromEulerAnglesZYX(portal.Place.GetOrientation(), 0.f, 0.f), 255, GO_STATE_READY))
+                {
+                    delete go;
+                    continue;
+                }
+                go->SetRespawnTime(0);
+                go->SetSpawnedByDefault(false);
+                instance->AddToMap(go);
+            }
+        }
+
+        bool _dreamPortal = false;
 
         void OnCreatureCreate(Creature* creature) override
         {
@@ -2841,6 +2903,7 @@ void AddSC_eternity_instance_forever_raids()
 {
     new eternity_instance_hyjal_summit();
     new eternity_instance_barrow_deeps();
+    RegisterGameObjectAI(eternity_go_hyjal_dream_portal);
     RegisterSpellScript(eternity_spell_ancient_of_decay_putrefaction);
     RegisterSpellScript(eternity_aura_ancient_of_decay_putrefaction_channel);
     RegisterSpellScript(eternity_spell_chillhowl_stalagmite_upheaval);
