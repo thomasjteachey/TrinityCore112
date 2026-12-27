@@ -3577,10 +3577,14 @@ enum BattlegroundTypeId : uint32
     // class's starter template for one they have none of (Miscellaneous/
     // AllStar.h). Rolled onto an arena like All Arenas, from the
     // `battleground_random_pool` rows for 890 (All Arenas' when it has none).
-    BATTLEGROUND_ASA            = 890  // All-Star
+    BATTLEGROUND_ASA            = 890, // All-Star
+    // Darkspear Islands, map 2997: Forever's own battleground under its own id.
+    // Past 255, so only the low byte travels in a scheduled queue update; its
+    // queue serves this one type, and BGTemplateId gives the whole id back.
+    BATTLEGROUND_DSI            = 1157
 };
 
-#define MAX_BATTLEGROUND_TYPE_ID 891
+#define MAX_BATTLEGROUND_TYPE_ID 1158
 
 // First and last of the custom arena block above. Kept as named constants so
 // the range checks below and the registration loops in BattlegroundMgr do not
@@ -3838,6 +3842,7 @@ enum BattlegroundQueueTypeId
     BATTLEGROUND_QUEUE_ASA_5    = 31,
     BATTLEGROUND_QUEUE_ASA_4    = 32,
     BATTLEGROUND_QUEUE_BLT      = 33,
+    BATTLEGROUND_QUEUE_DSI      = 34, // Darkspear Islands
     MAX_BATTLEGROUND_QUEUE_TYPES
 };
 

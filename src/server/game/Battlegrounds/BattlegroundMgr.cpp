@@ -40,6 +40,7 @@
 #include "BattlegroundSV.h"
 #include "BattlegroundTP.h"
 #include "BattlegroundBFG.h"
+#include "BattlegroundDSI.h"
 #include "BattlegroundTTP.h"
 #include "BattlegroundTV.h"
 #include "BattlegroundCustomArena.h"
@@ -751,6 +752,9 @@ Battleground* BattlegroundMgr::CreateNewBattleground(BattlegroundTypeId original
         case BATTLEGROUND_BFG:
             bg = new BattlegroundBFG(*(BattlegroundBFG*)bg_template);
             break;
+        case BATTLEGROUND_DSI:
+            bg = new BattlegroundDSI(*(BattlegroundDSI*)bg_template);
+            break;
         case BATTLEGROUND_TV:
             bg = new BattlegroundTV(*(BattlegroundTV*)bg_template);
             break;
@@ -894,6 +898,9 @@ bool BattlegroundMgr::CreateBattleground(BattlegroundTemplate const* bgTemplate)
                 break;
             case BATTLEGROUND_BFG:
                 bg = new BattlegroundBFG();
+                break;
+            case BATTLEGROUND_DSI:
+                bg = new BattlegroundDSI();
                 break;
             case BATTLEGROUND_TV:
                 bg = new BattlegroundTV();
@@ -1581,6 +1588,8 @@ BattlegroundQueueTypeId BattlegroundMgr::BGQueueTypeId(BattlegroundTypeId bgType
             return BATTLEGROUND_QUEUE_TP;
         case BATTLEGROUND_BFG:
             return BATTLEGROUND_QUEUE_BFG;
+        case BATTLEGROUND_DSI:
+            return BATTLEGROUND_QUEUE_DSI;
         case BATTLEGROUND_SV:
             return BATTLEGROUND_QUEUE_SV;
         case BATTLEGROUND_BHF:
@@ -1689,6 +1698,8 @@ BattlegroundTypeId BattlegroundMgr::BGTemplateId(BattlegroundQueueTypeId bgQueue
             return BATTLEGROUND_TP;
         case BATTLEGROUND_QUEUE_BFG:
             return BATTLEGROUND_BFG;
+        case BATTLEGROUND_QUEUE_DSI:
+            return BATTLEGROUND_DSI;
         case BATTLEGROUND_QUEUE_SV:
             return BATTLEGROUND_SV;
         case BATTLEGROUND_QUEUE_2v2:

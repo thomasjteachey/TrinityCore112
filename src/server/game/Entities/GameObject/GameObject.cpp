@@ -2346,6 +2346,8 @@ void GameObject::Use(Unit* user)
                 // 179786 - Warsong Flag
                 // EotS:
                 // 184142 - Netherstorm Flag
+                // Darkspear Islands:
+                // 633862 - Darkspear Islands Flag
                 GameObjectTemplate const* info = GetGOInfo();
                 if (info)
                 {
@@ -2358,6 +2360,10 @@ void GameObject::Use(Unit* user)
                             break;
                         case 184142:                        // Netherstorm Flag
                             if (bg->GetTypeID(true) == BATTLEGROUND_EY || bg->GetTypeID(true) == BATTLEGROUND_OBC)
+                                bg->EventPlayerClickedOnFlag(player, this);
+                            break;
+                        case 633862:                        // Darkspear Islands Flag
+                            if (bg->GetTypeID(true) == BATTLEGROUND_DSI)
                                 bg->EventPlayerClickedOnFlag(player, this);
                             break;
                     }

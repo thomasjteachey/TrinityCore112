@@ -11653,6 +11653,10 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
         if (battleground && battleground->GetTypeID(true) == BATTLEGROUND_BFG)
             battleground->FillInitialWorldStates(packet);
         break;
+    case 16606: // Darkspear Islands
+        if (battleground && battleground->GetTypeID(true) == BATTLEGROUND_DSI)
+            battleground->FillInitialWorldStates(packet);
+        break;
     case 4384: // Strand of the Ancients
         if (battleground && battleground->GetTypeID(true) == BATTLEGROUND_SA)
             battleground->FillInitialWorldStates(packet);

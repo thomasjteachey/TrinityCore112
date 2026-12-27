@@ -1358,6 +1358,7 @@ bool Creature::isCanInteractWithBattleMaster(Player* player, bool msg) const
             case BATTLEGROUND_RV:  SendGossipMenuFor(player, 10024, this); break;
             case BATTLEGROUND_TP:
             case BATTLEGROUND_BFG:
+            case BATTLEGROUND_DSI:
             case BATTLEGROUND_SV: SendGossipMenuFor(player, 7642, this); break;
             default:
                 // Every ported arena uses the generic arena battlemaster text,

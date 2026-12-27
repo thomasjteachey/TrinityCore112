@@ -2263,7 +2263,8 @@ void Spell::EffectOpenLock()
             // in battleground check
             if (Battleground* bg = player->GetBattleground())
             {
-                if (bg->GetTypeID(true) == BATTLEGROUND_EY || bg->GetTypeID(true) == BATTLEGROUND_OBC)
+                if (bg->GetTypeID(true) == BATTLEGROUND_EY || bg->GetTypeID(true) == BATTLEGROUND_OBC
+                    || bg->GetTypeID(true) == BATTLEGROUND_DSI)
                     bg->EventPlayerClickedOnFlag(player, gameObjTarget);
                 return;
             }
