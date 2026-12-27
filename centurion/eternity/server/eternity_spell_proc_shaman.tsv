@@ -10,3 +10,4 @@ SpellId	SchoolMask	SpellFamilyName	SpellFamilyMask0	SpellFamilyMask1	SpellFamily
 16311	0	0	0	0	0	0	1	2	0	0	0	0	0	0	0	Rockbiter Weapon (Rank 5): each damaging hit of the weapon (the row has the flags but no proc effect)
 16312	0	0	0	0	0	0	1	2	0	0	0	0	0	0	0	Rockbiter Weapon (Rank 6): each damaging hit of the weapon (the row has the flags but no proc effect)
 16313	0	0	0	0	0	0	1	2	0	0	0	0	0	0	0	Rockbiter Weapon (Rank 7): each damaging hit of the weapon (the row has the flags but no proc effect)
+408510	0	0	0	0	0	0	3	2	0	2	0	0	0	3500	0	Water Shield: hits taken, and critical results of own spells (the script tells them apart)

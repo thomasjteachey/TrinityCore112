@@ -54,6 +54,7 @@ enum EternityHunterSpells
     SPELL_ETY_HUN_ENTRAPMENT_R4             = 1400051,
     SPELL_ETY_HUN_ENTRAPMENT_R5             = 1400052,
     SPELL_ETY_HUN_ENTRAPMENT_ROOT           = 19185,    // Entrapment
+    SPELL_ETY_HUN_DEADLY_ASPECTS_R1         = 19552,    // Deadly Aspects (Rank 1, the talent)
     SPELL_ETY_HUN_IMPROVED_MONKEY_R1        = 19549,    // Improved Aspect of the Monkey (Rank 1, the talent)
     SPELL_ETY_HUN_PET_PASSIVE_CRIT          = 19591,    // Tamed Pet Passive: critical strike chance, 0% without the hunter's talents
     SPELL_ETY_HUN_VIPER_ENERGIZE            = 34075,    // Aspect of the Viper (the mana gained)
@@ -945,8 +946,17 @@ class spell_ety_hun_aspect_of_the_falcon : public AuraScript
         amount = highest ? highest->GetEffect(EFFECT_0).CalcValue(hunter) : 0;
     }
 
+    // "...the Improved Aspect of the Hawk talent can now proc from and benefit melee attacks": the talent's chance, none without it
+    // (Deadly Aspects is that talent now; its class masks do not reach this aspect, which has no class flags).
+    bool CheckProc(ProcEventInfo& /*eventInfo*/)
+    {
+        AuraEffect const* talent = GetTarget()->GetAuraEffectOfRankedSpell(SPELL_ETY_HUN_DEADLY_ASPECTS_R1, EFFECT_0);
+        return talent && roll_chance_i(talent->GetAmount());
+    }
+
     void Register() override
     {
+        DoCheckProc += AuraCheckProcFn(spell_ety_hun_aspect_of_the_falcon::CheckProc);
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_hun_aspect_of_the_falcon::CalculateAmount, EFFECT_0, SPELL_AURA_MOD_ATTACK_POWER);
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_hun_aspect_of_the_falcon::CalculateAmount, EFFECT_1, SPELL_AURA_MOD_RANGED_ATTACK_POWER);
     }

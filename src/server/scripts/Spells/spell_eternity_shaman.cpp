@@ -953,6 +953,27 @@ class spell_ety_sha_fire_nova : public SpellScript
     }
 };
 
+// Water Shield: "When a spell, melee, or ranged attack hits the caster or when one of the caster's spells gets a critical result".
+// A proc rule has one hit mask for both halves, so the rule lets every hit through and the caster's own spells are looked at here.
+// 408510 - Water Shield
+class spell_ety_sha_water_shield : public AuraScript
+{
+    PrepareAuraScript(spell_ety_sha_water_shield);
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        if (eventInfo.GetTypeMask() & (PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_POS | PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_NEG))
+            return (eventInfo.GetHitMask() & PROC_HIT_CRITICAL) != 0;
+
+        return true;
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_ety_sha_water_shield::CheckProc);
+    }
+};
+
 // Chain Heal and Riptide: "increases the effectiveness of your Chain Heal casts directly on that target by $s3%." Riptide stays.
 // (The 3.3.5 script uses Riptide up and gives 25%.)
 // 1064, 10622, 10623 - Chain Heal
@@ -1297,6 +1318,7 @@ void AddSC_eternity_shaman_spell_scripts()
     RegisterSpellScript(spell_ety_sha_stormstrike);
     RegisterSpellScript(spell_ety_sha_improved_stormstrike);
     RegisterSpellScript(spell_ety_sha_fire_nova);
+    RegisterSpellScript(spell_ety_sha_water_shield);
     RegisterSpellScript(spell_ety_sha_chain_heal);
     RegisterSpellScript(spell_ety_sha_lightning_overload);
     RegisterSpellScript(spell_ety_sha_totemic_call);
