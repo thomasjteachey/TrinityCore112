@@ -14,3 +14,20 @@ SpellId	SchoolMask	SpellFamilyName	SpellFamilyMask0	SpellFamilyMask1	SpellFamily
 11071	0	3	1048576	0	0	65536	5	2	0	2	0	0	0	0	0	Frostbite rank 1: any Chill (family flag 0x100000), triggered ones included, as for Fingers of Frost; chance rolled by spell_ety_mage_frostbite
 12496	0	3	1048576	0	0	65536	5	2	0	2	0	0	0	0	0	Frostbite rank 2: any Chill (family flag 0x100000), triggered ones included, as for Fingers of Frost; chance rolled by spell_ety_mage_frostbite
 12497	0	3	1048576	0	0	65536	5	2	0	2	0	0	0	0	0	Frostbite rank 3: any Chill (family flag 0x100000), triggered ones included, as for Fingers of Frost; chance rolled by spell_ety_mage_frostbite
+11213	0	0	0	0	0	0	1	2	0	0	0	0	0	1000	0	Arcane Concentration rank 1: damage spells only
+12574	0	0	0	0	0	0	1	2	0	0	0	0	0	1000	0	Arcane Concentration rank 2: damage spells only
+12575	0	0	0	0	0	0	1	2	0	0	0	0	0	1000	0	Arcane Concentration rank 3: damage spells only
+12576	0	0	0	0	0	0	1	2	0	0	0	0	0	1000	0	Arcane Concentration rank 4: damage spells only
+12577	0	0	0	0	0	0	1	2	0	0	0	0	0	1000	0	Arcane Concentration rank 5: damage spells only
+11119	4	3	0	0	0	0	1	2	2	0	0	0	0	0	0	Ignite rank 1: critical strikes of Fire spells only
+11120	4	3	0	0	0	0	1	2	2	0	0	0	0	0	0	Ignite rank 2: critical strikes of Fire spells only
+12846	4	3	0	0	0	0	1	2	2	0	0	0	0	0	0	Ignite rank 3: critical strikes of Fire spells only
+12847	4	3	0	0	0	0	1	2	2	0	0	0	0	0	0	Ignite rank 4: critical strikes of Fire spells only
+12848	4	3	0	0	0	0	1	2	2	0	0	0	0	0	0	Ignite rank 5: critical strikes of Fire spells only
+29074	20	3	0	0	0	0	1	2	2	0	0	0	0	9	0	Master of Elements rank 1: Fire and Frost only
+29075	20	3	0	0	0	0	1	2	2	0	0	0	0	9	0	Master of Elements rank 2: Fire and Frost only
+29076	20	3	0	0	0	0	1	2	2	0	0	0	0	9	0	Master of Elements rank 3: Fire and Frost only
+29441	0	0	0	0	0	0	7	0	8	0	0	0	0	1000	0	Magic Absorption rank 1: full resists only
+29444	0	0	0	0	0	0	7	0	8	0	0	0	0	1000	0	Magic Absorption rank 2: full resists only
+11129	4	3	0	0	0	0	1	2	0	0	0	0	0	0	3	Combustion: Fire damage hits only
+400625	0	3	4194304	0	0	0	7	1	0	8	0	0	0	0	1	Heating Up: spent when Pyroblast is cast, not when it lands

@@ -54,6 +54,7 @@ enum EternityMageSpells
     SPELL_ETY_MAGE_WINTERS_CHILL                = 12579,
     SPELL_ETY_MAGE_COUNTERSPELL_SILENCED        = 18469,
     SPELL_ETY_MAGE_ARCANE_BLAST_BUFF            = 400573,
+    SPELL_ETY_MAGE_COMBUSTION_BUFF              = 28682,
     SPELL_ETY_MAGE_MISSILE_BARRAGE              = 400589,
     SPELL_ETY_MAGE_LIVING_BOMB_EXPLOSION        = 400614,
     SPELL_ETY_MAGE_HEATING_UP                   = 400625,
@@ -446,6 +447,32 @@ class spell_ety_mage_arcane_blast : public SpellScript
     void Register() override
     {
         AfterCast += SpellCastFn(spell_ety_mage_arcane_blast::HandleAfterCast);
+    }
+};
+
+// Combustion: "causes each of your Fire damage spell hits to increase your critical strike chance with Fire damage spells by
+// $28682s1%. This effect lasts until you have caused $n non-periodic critical strikes with Fire spells." The stock
+// spell_mage_combustion adds nothing for a hit that was critical. (Fire damage only: its spell_proc row.)
+// 11129 - Combustion
+class spell_ety_mage_combustion : public AuraScript
+{
+    PrepareAuraScript(spell_ety_mage_combustion);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_MAGE_COMBUSTION_BUFF });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        // before the charge goes: when the last one ends Combustion, the buff goes with it (spell_linked_spell)
+        GetTarget()->CastSpell(GetTarget(), SPELL_ETY_MAGE_COMBUSTION_BUFF, true);
+        return (eventInfo.GetHitMask() & PROC_HIT_CRITICAL) != 0;
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_ety_mage_combustion::CheckProc);
     }
 };
 
@@ -1274,6 +1301,7 @@ void AddSC_eternity_mage_spell_scripts()
     RegisterSpellScript(spell_ety_mage_fingers_of_frost);
     RegisterSpellScript(spell_ety_mage_ice_lance);
     RegisterSpellScript(spell_ety_mage_arcane_blast);
+    RegisterSpellScript(spell_ety_mage_combustion);
     RegisterSpellScript(spell_ety_mage_flamestrike);
     RegisterSpellScript(spell_ety_mage_frost_ward);
     RegisterSpellScript(spell_ety_mage_blizzard_chill);

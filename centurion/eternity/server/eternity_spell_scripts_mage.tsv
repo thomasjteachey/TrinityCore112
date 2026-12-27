@@ -105,3 +105,4 @@ spell_id	ScriptName	note
 8462	spell_ety_mage_frost_ward	Frost Ward (Improved Frost Ward negates) rank 3
 10177	spell_ety_mage_frost_ward	Frost Ward (Improved Frost Ward negates) rank 4
 28609	spell_ety_mage_frost_ward	Frost Ward (Improved Frost Ward negates) rank 5
+11129	spell_ety_mage_combustion	Combustion (every Fire hit adds, takes the place of the stock spell_mage_combustion: remove that binding)
