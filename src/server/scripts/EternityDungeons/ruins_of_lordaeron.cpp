@@ -234,7 +234,7 @@ struct eternity_npc_statue_stalker : public ScriptedAI
         if (!_running)
         {
             Player* player = me->SelectNearestPlayer(25.0f);
-            if (!player || player->IsGameMaster() || !me->IsWithinLOSInMap(player))
+            if (!player || player->IsGameMaster())      // no line of sight: he stands inside the statue
                 return;
 
             _running = true;
