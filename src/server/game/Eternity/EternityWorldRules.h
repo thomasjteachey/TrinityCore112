@@ -24,6 +24,7 @@ class GameObject;
 class ObjectGuid;
 class Player;
 class Quest;
+class Unit;
 class WorldObject;
 
 // The parts of WoW: Forever's world that 3.3.5 has no rules for (Eternity
@@ -105,6 +106,13 @@ namespace EternityRules
     // (CONDITION_DAILY_QUEST_DONE) holds the item back until the daily reset.
     TC_GAME_API bool DailyBossLoot();
     TC_GAME_API void OnLootItem(Player* player, uint32 item, ObjectGuid const& source);
+
+    // --- Eternity.Rules.EnemyDamage.OutdoorPct / HighDungeonPct / HighDungeonMaps
+    // Forever's players have 15 health per point of Stamina (HealthPerStamina)
+    // and, since the same day, enemies that hit harder: 20% outdoors, 10% in
+    // the dungeons for level 50 and up. The factor for what a creature nobody
+    // controls does to players and what they control; 1 for everything else.
+    TC_GAME_API float GetEnemyDamageMod(Unit const* attacker, Unit const* victim);
 }
 
 #endif

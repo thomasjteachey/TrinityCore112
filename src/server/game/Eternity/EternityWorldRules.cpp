@@ -23,15 +23,19 @@
 #include "GameTime.h"
 #include "GridNotifiersImpl.h"
 #include "Log.h"
+#include "Map.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "QuestDef.h"
 #include "Spell.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "StringConvert.h"
+#include "Util.h"
 #include <algorithm>
 #include <list>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace
@@ -43,6 +47,18 @@ namespace
         bool QuestCriteria      = sConfigMgr->GetBoolDefault("Eternity.Rules.QuestCriteria", false, true);
         bool DisenchantAnyItem  = sConfigMgr->GetBoolDefault("Eternity.Rules.DisenchantAnyItem", false, true);
         bool DailyBossLoot      = sConfigMgr->GetBoolDefault("Eternity.Rules.DailyBossLoot", false, true);
+        int32 OutdoorPct        = sConfigMgr->GetIntDefault("Eternity.Rules.EnemyDamage.OutdoorPct", 0, true);
+        int32 HighDungeonPct    = sConfigMgr->GetIntDefault("Eternity.Rules.EnemyDamage.HighDungeonPct", 0, true);
+        std::unordered_set<uint32> HighDungeons = ReadIds(sConfigMgr->GetStringDefault("Eternity.Rules.EnemyDamage.HighDungeonMaps", "", true));
+
+        static std::unordered_set<uint32> ReadIds(std::string const& list)
+        {
+            std::unordered_set<uint32> ids;
+            for (std::string_view token : Trinity::Tokenize(list, ',', false))
+                if (Optional<uint32> id = Trinity::StringTo<uint32>(token))
+                    ids.insert(*id);
+            return ids;
+        }
     };
 
     Keys const& GetKeys()
@@ -289,4 +305,23 @@ void EternityRules::OnLootItem(Player* player, uint32 item, ObjectGuid const& so
     auto quest = quests.find(uint64(source.GetEntry()) << 32 | item);
     if (quest != quests.end() && !player->IsDailyQuestDone(quest->second))
         player->SetDailyQuestStatus(quest->second);
+}
+
+float EternityRules::GetEnemyDamageMod(Unit const* attacker, Unit const* victim)
+{
+    Keys const& keys = GetKeys();
+    if (!keys.OutdoorPct && !keys.HighDungeonPct)
+        return 1.0f;
+
+    if (!attacker->IsCreature() || attacker->GetCharmerOrOwnerPlayerOrPlayerItself() || !victim->GetCharmerOrOwnerPlayerOrPlayerItself())
+        return 1.0f;
+
+    Map const* map = attacker->FindMap();
+    if (!map)
+        return 1.0f;
+
+    if (map->GetEntry()->IsWorldMap())
+        return 1.0f + keys.OutdoorPct / 100.0f;
+
+    return keys.HighDungeons.contains(map->GetId()) ? 1.0f + keys.HighDungeonPct / 100.0f : 1.0f;
 }
