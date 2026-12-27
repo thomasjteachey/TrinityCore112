@@ -1343,6 +1343,44 @@ class spell_ety_racial_cultivate_herb : public SpellScript
     }
 };
 
+// 12299 - Toughness (warrior), 20143 - Toughness (paladin) and its ranks
+// "Increases your Armor value from items by 10%." Forever's second effect does it for the bonus armor of items (what an item has above its
+// type's usual armor), which this core adds after the percentage of the first one.
+class spell_ety_warr_toughness : public AuraScript
+{
+    PrepareAuraScript(spell_ety_warr_toughness);
+
+    void CalculateArmor(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        amount = 0;
+        Player const* player = GetUnitOwner()->ToPlayer();
+        AuraEffect const* toughness = GetEffect(EFFECT_0);
+        if (!player || !toughness)
+            return;
+
+        float bonusArmor = 0.0f;
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+            if (Item const* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                if (!item->IsBroken() && item->GetTemplate()->ArmorDamageModifier > 0)
+                    bonusArmor += item->GetTemplate()->ArmorDamageModifier;
+
+        amount = int32(std::lround(CalculatePct(bonusArmor, toughness->GetAmount())));
+    }
+
+    // Nothing tells an aura that its owner put on another item.
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        if (AuraEffect* armor = GetEffect(EFFECT_2))
+            armor->RecalculateAmount();
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_warr_toughness::CalculateArmor, EFFECT_2, SPELL_AURA_MOD_RESISTANCE);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_ety_warr_toughness::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
 void AddSC_eternity_warrior_spell_scripts()
 {
     RegisterSpellScript(spell_ety_warr_sweeping_strikes);
@@ -1366,6 +1404,7 @@ void AddSC_eternity_warrior_spell_scripts()
     RegisterSpellScript(spell_ety_warr_bloodthirst);
     RegisterSpellScript(spell_ety_warr_shield_slam);
     RegisterSpellScript(spell_ety_warr_spearing_strike);
+    RegisterSpellScript(spell_ety_warr_toughness);
 
     RegisterSpellScript(spell_ety_racial_blood_fury);
     RegisterSpellScript(spell_ety_racial_shadowmeld);
