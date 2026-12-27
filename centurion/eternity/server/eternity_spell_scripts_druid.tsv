@@ -92,3 +92,17 @@ spell_id	ScriptName	note
 408120	spell_ety_dru_wild_growth	Wild Growth (Rank 1)
 1238214	spell_ety_dru_wild_growth	Wild Growth (Rank 2)
 1238215	spell_ety_dru_wild_growth	Wild Growth (Rank 3)
+24858	spell_ety_dru_form_talents	Moonkin Form (Thick Hide)
+16929	spell_ety_dru_form_talent_changed	Thick Hide (Rank 1): learned or lost while in a form
+16930	spell_ety_dru_form_talent_changed	Thick Hide (Rank 2): learned or lost while in a form
+16931	spell_ety_dru_form_talent_changed	Thick Hide (Rank 3): learned or lost while in a form
+17002	spell_ety_dru_form_talent_changed	Feral Swiftness (Rank 1): learned or lost while in a form
+24866	spell_ety_dru_form_talent_changed	Feral Swiftness (Rank 2): learned or lost while in a form
+1328829	spell_ety_dru_form_talent_changed	Poised (Passive): learned or lost while in a form
+1411004	spell_ety_dru_form_watch	Form Talents: what changes while in a form (outdoors, stealth, level)
+1079	spell_ety_dru_rip	Rip (Rank 1): attack power part
+9492	spell_ety_dru_rip	Rip (Rank 2): attack power part
+9493	spell_ety_dru_rip	Rip (Rank 3): attack power part
+9752	spell_ety_dru_rip	Rip (Rank 4): attack power part
+9894	spell_ety_dru_rip	Rip (Rank 5): attack power part
+9896	spell_ety_dru_rip	Rip (Rank 6): attack power part

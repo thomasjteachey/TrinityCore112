@@ -5473,7 +5473,9 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
     // been.
     damage = T2UnitHooks::ApplySanctifiedCore(this, caster, target, damage);
 
-    bool crit = 0;
+    // Eternity: Forever's damage over time can be a critical strike where the spell says so (Aura::CanPeriodicTickCrit; every other
+    // aura has a saved chance of 0). Off everywhere else.
+    bool const crit = caster && EternityRules::ForeverClasses() && GetBase()->GetCritChance() > 0.0f && roll_chance_f(GetCritChanceFor(caster, target));
     if (crit)
         damage = Unit::SpellCriticalDamageBonus(caster, m_spellInfo, damage, target);
 

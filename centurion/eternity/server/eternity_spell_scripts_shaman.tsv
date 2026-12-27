@@ -47,3 +47,20 @@ spell_id	ScriptName	note
 408343	spell_ety_sha_fire_nova	Fire Nova (Rank 3)
 408344	spell_ety_sha_fire_nova	Fire Nova (Rank 4)
 408345	spell_ety_sha_fire_nova	Fire Nova (Rank 5)
+1064	spell_ety_sha_chain_heal	Chain Heal (Rank 1): Riptide
+10622	spell_ety_sha_chain_heal	Chain Heal (Rank 2): Riptide
+10623	spell_ety_sha_chain_heal	Chain Heal (Rank 3): Riptide
+408438	spell_ety_sha_lightning_overload	Lightning Overload (Rank 1)
+1400013	spell_ety_sha_lightning_overload	Lightning Overload (Rank 2)
+1400014	spell_ety_sha_lightning_overload	Lightning Overload (Rank 3)
+437009	spell_ety_sha_totemic_call	Totemic Call: brings the totems to the shaman
+436519	spell_ety_sha_flametongue_weapon	Flametongue Weapon: the aura of every rank's enchant
+439431	spell_ety_sha_windfury_weapon	Windfury Weapon: the aura of every rank's enchant
+10400	spell_ety_sha_rockbiter_weapon	Rockbiter Weapon (Rank 1): threat of each hit
+15567	spell_ety_sha_rockbiter_weapon	Rockbiter Weapon (Rank 2): threat of each hit
+15568	spell_ety_sha_rockbiter_weapon	Rockbiter Weapon (Rank 3): threat of each hit
+15569	spell_ety_sha_rockbiter_weapon	Rockbiter Weapon (Rank 4): threat of each hit
+16311	spell_ety_sha_rockbiter_weapon	Rockbiter Weapon (Rank 5): threat of each hit
+16312	spell_ety_sha_rockbiter_weapon	Rockbiter Weapon (Rank 6): threat of each hit
+16313	spell_ety_sha_rockbiter_weapon	Rockbiter Weapon (Rank 7): threat of each hit
+408510	spell_ety_sha_water_shield	Water Shield: own spells only when critical

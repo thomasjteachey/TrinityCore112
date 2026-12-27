@@ -25,6 +25,7 @@
 
 #include "ScriptMgr.h"
 #include "EternityClassRules.h"
+#include "GameTime.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "Random.h"
@@ -44,8 +45,11 @@ enum EternityDruidSpells
 {
     SPELL_ETY_DRU_TIGERS_FURY                   = 5217,
     SPELL_ETY_DRU_BLOOD_FRENZY_RAGE             = 16959,
+    SPELL_ETY_DRU_THICK_HIDE_R1                 = 16929,    // effect 0: armor per defense point x100, effect 1: armor by level
+    SPELL_ETY_DRU_FERAL_SWIFTNESS_R1            = 17002,    // effect 1: Cat Form movement speed
     SPELL_ETY_DRU_HEART_OF_THE_WILD_R1          = 17003,
     SPELL_ETY_DRU_LEADER_OF_THE_PACK_TALENT     = 17007,
+    SPELL_ETY_DRU_FUROR_R1                      = 17056,    // effect 1: Cat Form energy, percent
     SPELL_ETY_DRU_OVERGROWTH_R1                 = 17245,
     SPELL_ETY_DRU_FRENZIED_REGENERATION_HEAL    = 22845,
     SPELL_ETY_DRU_HEART_OF_THE_WILD_BEAR        = 24899,    // Stamina percent, in Bear Form and Dire Bear Form
@@ -61,9 +65,15 @@ enum EternityDruidSpells
     SPELL_ETY_DRU_REND_AND_TEAR_R1              = 1223246,
     SPELL_ETY_DRU_PREDATORY_DISCIPLINE          = 1328613,
     SPELL_ETY_DRU_BLOOM                         = 1328621,
+    SPELL_ETY_DRU_POISED_COST                   = 1328827,  // the next ability costs less
+    SPELL_ETY_DRU_POISED                        = 1328829,
     SPELL_ETY_DRU_ECLIPSE_HELPER_R1             = 1410060,  // helpers of 408248 / 1400026 / 1400027: effect 0 holds the charges per Wrath
     SPELL_ETY_DRU_ECLIPSE_HELPER_R2             = 1410061,
-    SPELL_ETY_DRU_ECLIPSE_HELPER_R3             = 1410062
+    SPELL_ETY_DRU_ECLIPSE_HELPER_R3             = 1410062,
+    // rows of this realm (tools/fixes/hunter_shaman_druid.py): hidden auras kept while in a form
+    SPELL_ETY_DRU_THICK_HIDE_ARMOR              = 1411002,
+    SPELL_ETY_DRU_FERAL_SWIFTNESS_SPEED         = 1411003,
+    SPELL_ETY_DRU_FORM_WATCH                    = 1411004
 };
 
 // SpellFamilyFlags of the realm's druid spells
@@ -130,8 +140,164 @@ namespace
     }
 }
 
+namespace
+{
+    // An aura the druid holds with the given amount, or not at all when the amount is 0.
+    void EtyDruKeepAura(Unit* druid, uint32 spellId, int32 amount)
+    {
+        if (amount > 0)
+            if (AuraEffect const* current = druid->GetAuraEffect(spellId, EFFECT_0))
+                if (current->GetAmount() == amount)
+                    return;
+
+        druid->RemoveAurasDueToSpell(spellId);
+        if (amount <= 0)
+            return;
+
+        CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+        args.AddSpellBP0(amount);
+        druid->CastSpell(druid, spellId, args);
+    }
+
+    // Thick Hide: "While in Bear Form, Cat Form, Dire Bear Form, or Moonkin Form, you gain $s2 additional base Armor per level and
+    // another ${$m1/100}.2 base Armor for each point of defense skill beyond five times your level. This amount can be further
+    // increased by multipliers from those forms." The aura is a base armor aura: the forms multiply it as they do an item's armor.
+    // (Forever's $s2 is 1, 2 or 3 with 3 more a level, 180 at level 60 with all ranks; this realm's rows leave the level out of
+    // the value, so that the tooltip says what a level gives, and it is counted here.)
+    int32 EtyDruThickHideArmor(Unit* druid)
+    {
+        switch (druid->GetShapeshiftForm())
+        {
+            case FORM_BEAR:
+            case FORM_DIREBEAR:
+            case FORM_CAT:
+            case FORM_MOONKIN:
+                break;
+            default:
+                return 0;
+        }
+
+        AuraEffect const* byLevel = druid->GetAuraEffectOfRankedSpell(SPELL_ETY_DRU_THICK_HIDE_R1, EFFECT_1);
+        if (!byLevel)
+            return 0;
+
+        int32 armor = std::max(byLevel->GetAmount(), 0) * int32(druid->GetLevel());
+        AuraEffect const* byDefense = druid->GetAuraEffectOfRankedSpell(SPELL_ETY_DRU_THICK_HIDE_R1, EFFECT_0);
+        int32 const defense = int32(druid->GetDefenseSkillValue()) - 5 * int32(druid->GetLevel());
+        if (byDefense && defense > 0)
+            armor += defense * byDefense->GetAmount() / 100;
+        return armor;
+    }
+
+    // Feral Swiftness: "Increases your movement speed while in Cat Form by $m2%"
+    int32 EtyDruFeralSwiftnessSpeed(Unit* druid)
+    {
+        if (druid->GetShapeshiftForm() != FORM_CAT)
+            return 0;
+
+        AuraEffect const* talent = druid->GetAuraEffectOfRankedSpell(SPELL_ETY_DRU_FERAL_SWIFTNESS_R1, EFFECT_1);
+        return talent ? std::max(talent->GetAmount(), 0) : 0;
+    }
+
+    // Poised: "While at maximum Energy, and out of combat, reduce the Energy cost of your next ability by $1328827s1."
+    bool EtyDruIsPoised(Unit* druid)
+    {
+        return druid->GetShapeshiftForm() == FORM_CAT && druid->HasAura(SPELL_ETY_DRU_POISED) && !druid->IsInCombat()
+            && druid->GetPower(POWER_ENERGY) >= druid->GetMaxPower(POWER_ENERGY);
+    }
+
+    // What Thick Hide, Feral Swiftness and Poised give in the druid's present form
+    void EtyDruUpdateFormTalents(Unit* druid)
+    {
+        int32 const armor = EtyDruThickHideArmor(druid);
+        EtyDruKeepAura(druid, SPELL_ETY_DRU_THICK_HIDE_ARMOR, armor);
+        EtyDruKeepAura(druid, SPELL_ETY_DRU_FERAL_SWIFTNESS_SPEED, EtyDruFeralSwiftnessSpeed(druid));
+
+        if (!EtyDruIsPoised(druid))
+            druid->RemoveAurasDueToSpell(SPELL_ETY_DRU_POISED_COST);
+        else if (!druid->HasAura(SPELL_ETY_DRU_POISED_COST))
+            druid->CastSpell(druid, SPELL_ETY_DRU_POISED_COST, true);
+    }
+
+    // Defense skill changes with the gear, energy and combat with the fight: a hidden aura looks once a second while the druid
+    // is in a form and has something to look at.
+    void EtyDruStartFormTalents(Unit* druid)
+    {
+        EtyDruUpdateFormTalents(druid);
+
+        bool const watch = druid->HasAura(SPELL_ETY_DRU_THICK_HIDE_ARMOR) || (druid->GetShapeshiftForm() == FORM_CAT && druid->HasAura(SPELL_ETY_DRU_POISED));
+        if (!watch)
+            druid->RemoveAurasDueToSpell(SPELL_ETY_DRU_FORM_WATCH);
+        else if (!druid->HasAura(SPELL_ETY_DRU_FORM_WATCH))
+            druid->CastSpell(druid, SPELL_ETY_DRU_FORM_WATCH, true);
+    }
+
+    // Furor: "Shapeshifting into Cat Form restores ${100*($m2/100)}% of the Energy you had when last in Cat Form, plus
+    // ${10*($m2/100)} Energy per second spent outside Bear Form or Dire Bear Form, up to ${100*($m2/100)} Energy."
+    struct EtyDruFurorState
+    {
+        int32 Energy = 0;                   // what the druid had when Cat Form ended
+        Milliseconds Outside = 0ms;         // time since then outside the bear forms, up to Since
+        TimePoint Since;                    // the clock runs from here (while Running)
+        bool Running = false;
+    };
+
+    std::mutex EtyDruFurorLock;
+    std::unordered_map<ObjectGuid, EtyDruFurorState> EtyDruFurorStates;
+
+    void EtyDruFurorLeaveCat(Unit* druid)
+    {
+        std::lock_guard<std::mutex> guard(EtyDruFurorLock);
+        EtyDruFurorState& state = EtyDruFurorStates[druid->GetGUID()];
+        state.Energy = druid->GetPower(POWER_ENERGY);
+        state.Outside = 0ms;
+        state.Since = GameTime::Now();
+        state.Running = true;
+    }
+
+    void EtyDruFurorBear(Unit* druid, bool entered)
+    {
+        std::lock_guard<std::mutex> guard(EtyDruFurorLock);
+        auto itr = EtyDruFurorStates.find(druid->GetGUID());
+        if (itr == EtyDruFurorStates.end() || itr->second.Running != entered)
+            return;
+
+        EtyDruFurorState& state = itr->second;
+        if (entered)
+            state.Outside += std::chrono::duration_cast<Milliseconds>(GameTime::Now() - state.Since);
+        else
+            state.Since = GameTime::Now();
+        state.Running = !entered;
+    }
+
+    void EtyDruFurorEnterCat(Unit* druid)
+    {
+        AuraEffect const* furor = druid->GetAuraEffectOfRankedSpell(SPELL_ETY_DRU_FUROR_R1, EFFECT_1);
+        int32 const pct = furor ? furor->GetAmount() : 0;
+        if (pct <= 0)
+            return;
+
+        // no Cat Form since the server started: long enough ago for all of it
+        float energy = float(pct);
+        {
+            std::lock_guard<std::mutex> guard(EtyDruFurorLock);
+            auto itr = EtyDruFurorStates.find(druid->GetGUID());
+            if (itr != EtyDruFurorStates.end())
+            {
+                EtyDruFurorState const& state = itr->second;
+                Milliseconds outside = state.Outside;
+                if (state.Running)
+                    outside += std::chrono::duration_cast<Milliseconds>(GameTime::Now() - state.Since);
+                energy = std::min(energy, (float(state.Energy) + 10.0f * float(outside.count()) / 1000.0f) * float(pct) / 100.0f);
+            }
+        }
+        druid->SetPower(POWER_ENERGY, int32(energy));
+    }
+}
+
 // 768 - Cat Form, 5487 - Bear Form, 9634 - Dire Bear Form: Heart of the Wild's form bonus (after ForeverCore's
-// classic_talent_dru_form_talents)
+// classic_talent_dru_form_talents), Furor's energy
+// 24858 - Moonkin Form too: Thick Hide
 class spell_ety_dru_form_talents : public AuraScript
 {
     PrepareAuraScript(spell_ety_dru_form_talents);
@@ -141,16 +307,43 @@ class spell_ety_dru_form_talents : public AuraScript
         return ValidateSpellInfo({ SPELL_ETY_DRU_HEART_OF_THE_WILD_R1, SPELL_ETY_DRU_HEART_OF_THE_WILD_BEAR, SPELL_ETY_DRU_HEART_OF_THE_WILD_CAT });
     }
 
+    // before the core empties the energy bar
+    void HandleBeforeRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        if (aurEff->GetMiscValue() == FORM_CAT)
+            EtyDruFurorLeaveCat(GetTarget());
+    }
+
+    void HandleApply(AuraEffect const* aurEff, AuraEffectHandleModes mode)
+    {
+        if (aurEff->GetMiscValue() == FORM_CAT)
+            EtyDruFurorEnterCat(GetTarget());
+        else if (aurEff->GetMiscValue() == FORM_BEAR || aurEff->GetMiscValue() == FORM_DIREBEAR)
+            EtyDruFurorBear(GetTarget(), true);
+
+        HandleApplyOrRemove(aurEff, mode);
+    }
+
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes mode)
+    {
+        if (aurEff->GetMiscValue() == FORM_BEAR || aurEff->GetMiscValue() == FORM_DIREBEAR)
+            EtyDruFurorBear(GetTarget(), false);
+
+        HandleApplyOrRemove(aurEff, mode);
+    }
+
     // on removal the unit already stands in its next form (or none)
     void HandleApplyOrRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         EtyDruUpdateHeartOfTheWild(GetTarget());
+        EtyDruStartFormTalents(GetTarget());
     }
 
     void Register() override
     {
-        AfterEffectApply += AuraEffectApplyFn(spell_ety_dru_form_talents::HandleApplyOrRemove, EFFECT_0, SPELL_AURA_MOD_SHAPESHIFT, AURA_EFFECT_HANDLE_REAL);
-        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_dru_form_talents::HandleApplyOrRemove, EFFECT_0, SPELL_AURA_MOD_SHAPESHIFT, AURA_EFFECT_HANDLE_REAL);
+        OnEffectRemove += AuraEffectRemoveFn(spell_ety_dru_form_talents::HandleBeforeRemove, EFFECT_0, SPELL_AURA_MOD_SHAPESHIFT, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectApply += AuraEffectApplyFn(spell_ety_dru_form_talents::HandleApply, EFFECT_0, SPELL_AURA_MOD_SHAPESHIFT, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_dru_form_talents::HandleRemove, EFFECT_0, SPELL_AURA_MOD_SHAPESHIFT, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -174,6 +367,44 @@ class spell_ety_dru_heart_of_the_wild : public AuraScript
     {
         AfterEffectApply += AuraEffectApplyFn(spell_ety_dru_heart_of_the_wild::HandleApplyOrRemove, EFFECT_2, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
         AfterEffectRemove += AuraEffectRemoveFn(spell_ety_dru_heart_of_the_wild::HandleApplyOrRemove, EFFECT_2, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 16929, 16930, 16931 - Thick Hide, 17002, 24866 - Feral Swiftness, 1328829 - Poised: learned, ranked up or lost while in a form
+class spell_ety_dru_form_talent_changed : public AuraScript
+{
+    PrepareAuraScript(spell_ety_dru_form_talent_changed);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_DRU_THICK_HIDE_ARMOR, SPELL_ETY_DRU_FERAL_SWIFTNESS_SPEED, SPELL_ETY_DRU_FORM_WATCH, SPELL_ETY_DRU_POISED_COST });
+    }
+
+    void HandleChange(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        EtyDruStartFormTalents(GetTarget());
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_ety_dru_form_talent_changed::HandleChange, EFFECT_ALL, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_dru_form_talent_changed::HandleChange, EFFECT_ALL, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 1411004 - Form Talents (a row of this realm)
+class spell_ety_dru_form_watch : public AuraScript
+{
+    PrepareAuraScript(spell_ety_dru_form_watch);
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        EtyDruUpdateFormTalents(GetTarget());
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_ety_dru_form_watch::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
     }
 };
 
@@ -1003,10 +1234,41 @@ class spell_ety_dru_wild_growth_aura : public AuraScript
     float _baseTick = 0.0f;
 };
 
+// 1079, 9492, 9493, 9752, 9894, 9896 - Rip
+// "Damage increases per combo point and by your Attack Power". The row has the
+// combo point part only. Attack power: 1% a tick for each combo point, up to
+// four (the rule of patch 1.12, which this sentence comes from).
+// After ForeverCore's classic_spell_dru_rip.
+class spell_ety_dru_rip : public AuraScript
+{
+    PrepareAuraScript(spell_ety_dru_rip);
+
+    static constexpr uint8 MaxComboPoints = 4;
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
+    {
+        canBeRecalculated = false;
+
+        Player* druid = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
+        if (!druid)
+            return;
+
+        float const attackPower = druid->GetTotalAttackPowerValue(BASE_ATTACK);
+        amount += int32(attackPower * float(std::min(druid->GetComboPoints(), MaxComboPoints)) / 100.0f);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_dru_rip::CalculateAmount, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+};
+
 void AddSC_eternity_druid_spell_scripts()
 {
     RegisterSpellScript(spell_ety_dru_form_talents);
     RegisterSpellScript(spell_ety_dru_heart_of_the_wild);
+    RegisterSpellScript(spell_ety_dru_form_talent_changed);
+    RegisterSpellScript(spell_ety_dru_form_watch);
     RegisterSpellScript(spell_ety_dru_improved_starfire);
     RegisterSpellScript(spell_ety_dru_blood_frenzy);
     RegisterSpellScript(spell_ety_dru_natural_reaction);
@@ -1021,6 +1283,7 @@ void AddSC_eternity_druid_spell_scripts()
     RegisterSpellScript(spell_ety_dru_frenzied_regeneration);
     RegisterSpellScript(spell_ety_dru_bloom);
     RegisterSpellScript(spell_ety_dru_swiftmend);
+    RegisterSpellScript(spell_ety_dru_rip);
     RegisterSpellScript(spell_ety_dru_leader_of_the_pack);
     RegisterSpellAndAuraScriptPair(spell_ety_dru_wild_growth, spell_ety_dru_wild_growth_aura);
     new unit_ety_druid();
