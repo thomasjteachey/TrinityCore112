@@ -1158,7 +1158,8 @@ void WorldSession::HandlePlayerLogin(LoginQueryHolder const& holder)
             if (cEntry->CinematicSequenceID)
                 pCurrChar->SendCinematicStart(cEntry->CinematicSequenceID);
             else if (ChrRacesEntry const* rEntry = sChrRacesStore.LookupEntry(pCurrChar->GetRace()))
-                pCurrChar->SendCinematicStart(rEntry->CinematicSequenceID);
+                if (rEntry->CinematicSequenceID)        // Skyborne have no film
+                    pCurrChar->SendCinematicStart(rEntry->CinematicSequenceID);
 
             // send new char string if not empty
             if (!sWorld->GetNewCharString().empty())
