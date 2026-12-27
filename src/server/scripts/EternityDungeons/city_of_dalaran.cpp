@@ -141,14 +141,16 @@ class instance_eternity_city_of_dalaran : public InstanceMapScript
                 }
             }
 
-            // The Tome of Dalaran, burnt in the circle, calls Lyn the Ignored
-            void ProcessEvent(WorldObject* caster, uint32 eventId) override
+            // The Tome of Dalaran, burnt in the circle, calls Lyn the Ignored.
+            // The object given here is what the spell was aimed at, which is
+            // nothing: so look whether somebody stands there.
+            void ProcessEvent(WorldObject* /*target*/, uint32 eventId) override
             {
-                if (eventId != EVENT_RITUAL_BURN || !caster || GetBossState(BOSS_LYN_THE_IGNORED) == DONE)
+                if (eventId != EVENT_RITUAL_BURN || GetBossState(BOSS_LYN_THE_IGNORED) == DONE)
                     return;
 
                 GameObject* circle = instance->GetGameObject(_circle);
-                if (!circle || !caster->IsWithinDist(circle, RITUAL_CIRCLE_RADIUS + 3.0f))
+                if (!circle || !AnyPlayerNear(circle, RITUAL_CIRCLE_RADIUS + 3.0f))
                     return;
 
                 if (Creature* lyn = instance->GetCreature(_lyn))
@@ -209,6 +211,16 @@ class instance_eternity_city_of_dalaran : public InstanceMapScript
             }
 
         private:
+            bool AnyPlayerNear(WorldObject const* object, float distance) const
+            {
+                for (MapReference const& ref : instance->GetPlayers())
+                    if (Player* player = ref.GetSource())
+                        if (player->IsAlive() && player->IsWithinDist(object, distance))
+                            return true;
+
+                return false;
+            }
+
             std::vector<ObjectGuid> _barrier;
             ObjectGuid _circle;
             ObjectGuid _lyn;
