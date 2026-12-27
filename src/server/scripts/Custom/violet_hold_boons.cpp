@@ -338,6 +338,8 @@ std::string CardLine(Player const* viewer, std::string const& tag, Offer offer, 
             if (info.boon == Boon::Healthstone)
                 if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(GetHealthstoneFor(viewer->GetLevel())))
                     text = proto->Name1 + ", " + info.summary;
+            if (info.boon == Boon::Usurer)
+                text = GetUsurerSummary();
             break;
         }
     }

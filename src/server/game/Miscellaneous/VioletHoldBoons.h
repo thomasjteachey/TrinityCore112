@@ -750,8 +750,9 @@ namespace VioletHoldBoons
     // Boon of Safekeeping: how many shop cards its holder may keep locked.
     constexpr uint32 SAFEKEEPING_LOCKS = 3;
     // Boon of the Usurer: one shard per this many held, at most USURER_MAX.
-    constexpr uint32 USURER_SHARDS_PER = 10;
-    constexpr uint32 USURER_MAX = 5;
+    // Defaults of the Shop.UsurerShardsPer and Shop.UsurerMax tuning knobs.
+    constexpr uint32 USURER_SHARDS_PER = 7;
+    constexpr uint32 USURER_MAX = 7;
 
     // The card's frame colour, read off the roll weight so a card that looks
     // rare is rare in the pool: 1 common, 2 uncommon, 3 rare, 4 class spell,
@@ -914,6 +915,9 @@ namespace VioletHoldBoons
     // Boon of Safekeeping: shared shop locks per stack the run holds (the
     // Shop.SafekeepingLocks tuning knob, 1 by default).
     TC_GAME_API uint32 GetSafekeepingLocksPerStack();
+    // Boon of the Usurer's card and menu text, written from the knobs that pay
+    // it, so the words always match the payout.
+    TC_GAME_API std::string GetUsurerSummary();
 
     inline uint32 DisplayPerStack(Boon boon)
     {

@@ -291,7 +291,8 @@ BoonInfo const kBoons[uint8(Boon::Max)] =
     { Boon::Safekeeping, SPELL_BOON_SAFEKEEPING, 1, 3, MASK_ALL, 4, "Boon of Safekeeping", "lock in the shop, for the whole party: a locked card never rerolls, and still gets cheaper", "" },
     { Boon::Tithes,      SPELL_BOON_TITHES,      2, 6, MASK_ALL, 4, "Boon of Tithes",      "shards for every cleared wave", "" },
     { Boon::Bazaar,      SPELL_BOON_BAZAAR,      1, 3, MASK_ALL, 3, "Boon of the Bazaar",  "card in the shop, for the whole party", "" },
-    { Boon::Usurer,      SPELL_BOON_USURER,      1, 1, MASK_ALL, 2, "Boon of the Usurer",  "every cleared wave, 1 extra shard for every 10 you are holding (up to 5)", "" },
+    // Its text carries the live rate: GetUsurerSummary.
+    { Boon::Usurer,      SPELL_BOON_USURER,      1, 1, MASK_ALL, 2, "Boon of the Usurer",  "interest on your shards every cleared wave", "" },
     { Boon::Bounties,    SPELL_BOON_BOUNTIES,    1, 3, MASK_ALL, 3, "Boon of Bounties",    "shard for every killing blow", "" },
     { Boon::Haggler,     SPELL_BOON_HAGGLER,     1, 2, MASK_ALL, 4, "Boon of the Haggler", "shard off every price in the shop (never below 1)", "" },
     // One stack reads as FORTUNE_PCT_PER_STACK% (DisplayPerStack).
@@ -1017,6 +1018,13 @@ uint32 GetFortunePercentPerStack()
 uint32 GetSafekeepingLocksPerStack()
 {
     return uint32(std::max<int32>(0, VioletHoldTuning::Int("Shop.SafekeepingLocks")));
+}
+
+std::string GetUsurerSummary()
+{
+    return Trinity::StringFormat("every cleared wave, 1 extra shard for every {} you are holding (up to {})",
+        std::max<int32>(1, VioletHoldTuning::Int("Shop.UsurerShardsPer")),
+        std::max<int32>(0, VioletHoldTuning::Int("Shop.UsurerMax")));
 }
 
 namespace
@@ -2316,8 +2324,9 @@ std::string DescribeOffer(Player const* viewer, Offer offer)
         case Boon::Overflow:
         case Boon::SecondOpinion:
         case Boon::Crucible:
-        case Boon::Usurer:
             return Trinity::StringFormat("{}: {}{}", info.name, info.summary, blocked);
+        case Boon::Usurer:
+            return Trinity::StringFormat("{}: {}{}", info.name, GetUsurerSummary(), blocked);
         case Boon::Level:
             return Trinity::StringFormat("{}: +1 {}{}", info.name, info.summary, blocked);
         case Boon::Healthstone:
