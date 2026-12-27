@@ -23,6 +23,8 @@
 
 #include "ScriptMgr.h"
 #include "DBCStores.h"
+#include "EternityClassRules.h"
+#include "EternityItemRules.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "ObjectAccessor.h"
@@ -45,6 +47,12 @@ enum EternityRogueSpells
     SPELL_ETY_ROG_SEAL_FATE_COMBO_POINT         = 14189,
     SPELL_ETY_ROG_SHIV                          = 424799,
     SPELL_ETY_ROG_POISONED_KNIFE_DAMAGE         = 425013,
+    SPELL_ETY_ROG_DIRTY_DEEDS_R1                = 14082,
+    SPELL_ETY_ROG_IMPROVED_POISONS_R1           = 14113,
+    SPELL_ETY_ROG_COUP_DE_GRACE_R1              = 14162,
+    SPELL_ETY_ROG_IMPROVED_KIDNEY_SHOT_R1       = 14174,
+    SPELL_ETY_ROG_GHOSTLY_STRIKE                = 14278,
+    SPELL_ETY_ROG_QUICK_GETAWAY_R1              = 1310728,
     SPELL_ETY_ROG_SHANK_R1                      = 1329283,
     SPELL_ETY_ROG_SHANK_R2                      = 1329549
 };
@@ -56,7 +64,12 @@ enum EternityRogueFamilyFlags
     ETY_ROG_FLAG0_GARROTE           = 0x00000100,
     ETY_ROG_FLAG0_AMBUSH            = 0x00000200,
     ETY_ROG_FLAG0_CHEAP_SHOT        = 0x00000400,
-    ETY_ROG_FLAG0_DEADLY_POISON     = 0x00010000
+    ETY_ROG_FLAG0_DEADLY_POISON     = 0x00010000,
+    ETY_ROG_FLAG0_RUPTURE           = 0x00100000,
+    ETY_ROG_FLAG0_KIDNEY_SHOT       = 0x00200000,
+
+    // SpellFamilyFlags[2]
+    ETY_ROG_FLAG2_DEATH_MARK        = 0x00000004
 };
 
 namespace
@@ -134,6 +147,10 @@ namespace
                 player->CastSpell(player, spellInfo->Id, weapon);
             else if (target->IsAlive())
                 player->CastSpell(target, spellInfo->Id, weapon);
+
+            // as from a weapon hit: a charge each time the poison takes hold, and the poison is gone with the last
+            if (EternityRules::UseTemporaryEnchantCharge(player, weapon, TEMP_ENCHANTMENT_SLOT))
+                break;
         }
     }
 
@@ -852,6 +869,327 @@ class spell_ety_rog_venom : public AuraScript
     }
 };
 
+// 16511 - Hemorrhage
+// "An instant strike that deals 145% weapon damage (210% if a Dagger is equipped)"
+// 14278 - Ghostly Strike
+// "A strike that deals 125% (180% if a Dagger is equipped in your Main Hand) weapon damage"
+// The rows are one plain normalized weapon hit; the percentages are only in Forever's words.
+class spell_ety_rog_dagger_strike : public SpellScript
+{
+    PrepareSpellScript(spell_ety_rog_dagger_strike);
+
+    bool Load() override
+    {
+        return GetCaster()->GetTypeId() == TYPEID_PLAYER;
+    }
+
+    void HandleHit()
+    {
+        Item const* weapon = GetCaster()->ToPlayer()->GetWeaponForAttack(BASE_ATTACK, true);
+        bool const dagger = weapon && weapon->GetTemplate()->SubClass == ITEM_SUBCLASS_WEAPON_DAGGER;
+        bool const ghostly = GetSpellInfo()->Id == SPELL_ETY_ROG_GHOSTLY_STRIKE;
+        int32 const pct = ghostly ? (dagger ? 180 : 125) : (dagger ? 210 : 145);
+        SetHitDamage(CalculatePct(GetHitDamage(), pct));
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_ety_rog_dagger_strike::HandleHit);
+    }
+};
+
+// 399960, 399961, 1241585, 1241586, 1241588, 1241590 - Mutilate (one hand each)
+// "Damage is increased by 50% against Poisoned targets." The core gives these family flags 20%.
+class spell_ety_rog_mutilate_strike : public SpellScript
+{
+    PrepareSpellScript(spell_ety_rog_mutilate_strike);
+
+    void HandleHit()
+    {
+        Unit* target = GetHitUnit();
+        if (!target)
+            return;
+
+        // the core's own test (Spell::EffectWeaponDmg)
+        bool poisoned = target->HasAuraState(AURA_STATE_DEADLY_POISON, GetSpellInfo(), GetCaster());
+        if (!poisoned)
+        {
+            for (auto const& applied : target->GetAppliedAuras())
+            {
+                if (applied.second->GetBase()->GetSpellInfo()->Dispel == DISPEL_POISON)
+                {
+                    poisoned = true;
+                    break;
+                }
+            }
+        }
+
+        if (poisoned)
+            SetHitDamage(GetHitDamage() * 5 / 4);       // 1.2 * 1.25 = 1.5
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_ety_rog_mutilate_strike::HandleHit);
+    }
+};
+
+// 703, 8631, 8632, 8633, 11289, 11290 - Garrote
+// "Must be stealthed and behind the target." Dirty Deeds (14082, 14083) lets it be used from the front. The realm's
+// spell_custom_attr does not carry the core's behind-the-target bit for Garrote: the question is asked here.
+class spell_ety_rog_garrote : public SpellScript
+{
+    PrepareSpellScript(spell_ety_rog_garrote);
+
+    SpellCastResult CheckCast()
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetExplTargetUnit();
+        if (!target || caster->GetAuraEffectOfRankedSpell(SPELL_ETY_ROG_DIRTY_DEEDS_R1, EFFECT_0))
+            return SPELL_CAST_OK;
+
+        return target->HasInArc(static_cast<float>(M_PI), caster) ? SPELL_FAILED_NOT_BEHIND : SPELL_CAST_OK;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_ety_rog_garrote::CheckCast);
+    }
+};
+
+// 703, 8631, 8632, 8633, 11289, 11290 - Garrote
+// 1943, 8639, 8640, 11273, 11274, 11275 - Rupture
+// "causing $o1 damage over $d, increased by your Attack Power": 3% of it per tick for Garrote, 1% per combo point up
+// to 3% per tick for Rupture. The share gets the same percentages as the rest of the tick.
+class spell_ety_rog_bleed_attack_power : public AuraScript
+{
+    PrepareAuraScript(spell_ety_rog_bleed_attack_power);
+
+    void CalculateAmount(AuraEffect const* aurEff, int32& amount, bool& canBeRecalculated)
+    {
+        canBeRecalculated = false;
+
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        int32 pct = 3;
+        if (GetSpellInfo()->SpellFamilyFlags[0] & ETY_ROG_FLAG0_RUPTURE)
+            pct = std::min<int32>(caster->GetComboPoints(), 3);
+
+        int32 const share = int32(CalculatePct(caster->GetTotalAttackPowerValue(BASE_ATTACK), pct));
+        if (share > 0)
+            amount += int32(caster->SpellDamageBonusDone(GetUnitOwner(), GetSpellInfo(), uint32(share), DOT, aurEff->GetSpellEffectInfo(), GetAura()->GetDonePct()));
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_rog_bleed_attack_power::CalculateAmount, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+};
+
+// 1316709, 1325756, 1325757, 1325758 - Death Mark
+// "Finishing move that marks the target, storing a portion of the damage dealt by your attacks per Combo Point.
+// Garrote and Rupture damage is stored at twice the rate. After $d, the stored damage is dealt, up to a maximum
+// increased by Attack Power and Critical Strike chance". The row's periodic damage ticks once, as the mark ends, and
+// has no value of its own. 12% per combo point, the cap's numbers and Coup de Grace's share in both are the tooltip's.
+class spell_ety_rog_death_mark : public AuraScript
+{
+    PrepareAuraScript(spell_ety_rog_death_mark);
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
+    {
+        amount = 0;
+        canBeRecalculated = false;
+        _stored = 0.0f;
+        _pct = 0.0f;
+        _cap = 0.0f;
+
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        float base = 0.0f;
+        float perPoint = 0.0f;
+        switch (GetId())
+        {
+            case 1316709: base = 63.0f;  perPoint = 102.0f; break;  // Rank 1
+            case 1325756: base = 98.0f;  perPoint = 158.0f; break;  // Rank 2
+            case 1325757: base = 138.0f; perPoint = 217.0f; break;  // Rank 3
+            case 1325758: base = 156.0f; perPoint = 245.0f; break;  // Rank 4
+            default: break;
+        }
+
+        float coup = 1.0f;
+        if (AuraEffect const* talent = caster->GetAuraEffectOfRankedSpell(SPELL_ETY_ROG_COUP_DE_GRACE_R1, EFFECT_1))
+            AddPct(coup, talent->GetAmount());
+
+        float const points = float(caster->GetComboPoints());
+        float const attackPower = caster->GetTotalAttackPowerValue(BASE_ATTACK);
+        _pct = 12.0f * points * coup;
+        _cap = (base + points * perPoint + points * 0.04f * attackPower)
+            * (caster->GetUnitCriticalChanceDone(BASE_ATTACK) / 100.0f + 1.0f) * 1.5f * coup;
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        if (!damageInfo || !damageInfo->GetDamage() || !eventInfo.GetActor() || eventInfo.GetActor()->GetGUID() != GetCasterGUID())
+            return false;
+
+        SpellInfo const* spellInfo = damageInfo->GetSpellInfo();
+        return !spellInfo || spellInfo->SpellFamilyName != SPELLFAMILY_ROGUE || !(spellInfo->SpellFamilyFlags[2] & ETY_ROG_FLAG2_DEATH_MARK);
+    }
+
+    void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        AuraEffect* damage = GetEffect(EFFECT_0);
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        if (!damage || !damageInfo)
+            return;
+
+        float pct = _pct;
+        if (SpellInfo const* spellInfo = damageInfo->GetSpellInfo())
+            if (spellInfo->SpellFamilyName == SPELLFAMILY_ROGUE && (spellInfo->SpellFamilyFlags[0] & (ETY_ROG_FLAG0_GARROTE | ETY_ROG_FLAG0_RUPTURE)))
+                pct *= 2.0f;
+
+        _stored += CalculatePct(float(damageInfo->GetDamage()), pct);
+        damage->SetAmount(int32(std::min(_stored, _cap)));
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_rog_death_mark::CalculateAmount, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+        DoCheckProc += AuraCheckProcFn(spell_ety_rog_death_mark::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_ety_rog_death_mark::HandleProc, EFFECT_1, SPELL_AURA_DUMMY);
+    }
+
+    float _stored = 0.0f;
+    float _pct = 0.0f;
+    float _cap = 0.0f;
+};
+
+// 6770, 2070, 11297 - Sap
+// "Only $?s1310728[${2}][${1}] $ltarget:targets; may be sapped at a time." The core's own single-target rule knows no
+// limit but one, so the count is kept here, on the list the core keeps such auras in (it takes them off by itself when
+// they end or the rogue leaves the map).
+class spell_ety_rog_sap : public AuraScript
+{
+    PrepareAuraScript(spell_ety_rog_sap);
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* caster = GetCaster();
+        Aura* aura = GetAura();
+        if (!caster || aura->IsSingleTarget())
+            return;
+
+        uint32 limit = 1;
+        if (AuraEffect const* quickGetaway = caster->GetAuraEffectOfRankedSpell(SPELL_ETY_ROG_QUICK_GETAWAY_R1, EFFECT_0))
+            limit += uint32(std::max(quickGetaway->GetAmount(), 0));
+
+        Unit::AuraList& singleAuras = caster->GetSingleCastAuras();
+        aura->SetIsSingleTarget(true);
+        singleAuras.push_back(aura);
+
+        std::vector<Aura*> others;                      // oldest first
+        for (Aura* other : singleAuras)
+            if (other != aura && other->GetSpellInfo()->IsRankOf(aura->GetSpellInfo()))
+                others.push_back(other);
+
+        for (size_t i = 0; i + limit <= others.size(); ++i)
+            others[i]->Remove();
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_ety_rog_sap::HandleApply, EFFECT_0, SPELL_AURA_MOD_STUN, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// Poisons, as the weapon casts them
+// Improved Poisons (14113 to 14117): "gives Poison applications a $m2% chance to not consume a charge." The charge is
+// taken right after this cast (EternityRules::UseTemporaryEnchantCharge); one is put back here for it to take.
+class spell_ety_rog_improved_poisons : public SpellScript
+{
+    PrepareSpellScript(spell_ety_rog_improved_poisons);
+
+    bool Load() override
+    {
+        return GetCaster()->GetTypeId() == TYPEID_PLAYER;
+    }
+
+    void HandleOnCast()
+    {
+        Item* weapon = GetCastItem();
+        if (!weapon)
+            return;
+
+        uint32 const charges = weapon->GetEnchantmentCharges(TEMP_ENCHANTMENT_SLOT);
+        if (!charges)
+            return;
+
+        AuraEffect const* talent = GetCaster()->GetAuraEffectOfRankedSpell(SPELL_ETY_ROG_IMPROVED_POISONS_R1, EFFECT_1);
+        if (talent && roll_chance_i(talent->GetAmount()))
+            weapon->SetEnchantmentCharges(TEMP_ENCHANTMENT_SLOT, charges + 1);
+    }
+
+    void Register() override
+    {
+        OnCast += SpellCastFn(spell_ety_rog_improved_poisons::HandleOnCast);
+    }
+};
+
+// Improved Kidney Shot (14174, 14175)
+// "Enemies Stunned by your Kidney Shot ability take $s1% increased damage from your poisons and attacks." On Forever
+// the talent raises an effect of Kidney Shot ("damage taken from the caster") that 3.3.5 has no aura for.
+class unit_ety_rogue : public UnitScript
+{
+public:
+    unit_ety_rogue() : UnitScript("unit_ety_rogue") { }
+
+    static int32 KidneyShotPct(Unit const* target, Unit const* attacker)
+    {
+        if (!target || !attacker || attacker == target || attacker->GetTypeId() != TYPEID_PLAYER || attacker->GetClass() != CLASS_ROGUE)
+            return 0;
+
+        AuraEffect const* talent = attacker->GetAuraEffectOfRankedSpell(SPELL_ETY_ROG_IMPROVED_KIDNEY_SHOT_R1, EFFECT_0);
+        if (!talent || !target->GetAuraEffect(SPELL_AURA_MOD_STUN, SPELLFAMILY_ROGUE, ETY_ROG_FLAG0_KIDNEY_SHOT, 0, 0, attacker->GetGUID()))
+            return 0;
+
+        return talent->GetAmount();
+    }
+
+    void ModifyMeleeDamage(Unit* target, Unit* attacker, uint32& damage) override
+    {
+        if (!EternityRules::ForeverClasses() || !damage)
+            return;
+
+        if (int32 pct = KidneyShotPct(target, attacker))
+            AddPct(damage, pct);
+    }
+
+    void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage, SpellInfo const* /*spellInfo*/) override
+    {
+        if (!EternityRules::ForeverClasses() || damage <= 0)
+            return;
+
+        if (int32 pct = KidneyShotPct(target, attacker))
+            AddPct(damage, pct);
+    }
+
+    void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, uint32& damage, SpellInfo const* spellInfo) override
+    {
+        if (!EternityRules::ForeverClasses() || !damage || !spellInfo)
+            return;
+
+        if (int32 pct = KidneyShotPct(target, attacker))
+            AddPct(damage, pct);
+    }
+};
+
 void AddSC_eternity_rogue_spell_scripts()
 {
     RegisterSpellScript(spell_ety_rog_hack_and_slash);
@@ -872,4 +1210,13 @@ void AddSC_eternity_rogue_spell_scripts()
     RegisterSpellAndAuraScriptPair(spell_ety_rog_redirect, spell_ety_rog_redirect_aura);
     RegisterSpellScript(spell_ety_rog_boot_knife);
     RegisterSpellScript(spell_ety_rog_venom);
+    RegisterSpellScript(spell_ety_rog_dagger_strike);
+    RegisterSpellScript(spell_ety_rog_mutilate_strike);
+    RegisterSpellScript(spell_ety_rog_garrote);
+    RegisterSpellScript(spell_ety_rog_bleed_attack_power);
+    RegisterSpellScript(spell_ety_rog_death_mark);
+    RegisterSpellScript(spell_ety_rog_sap);
+    RegisterSpellScript(spell_ety_rog_improved_poisons);
+
+    new unit_ety_rogue();
 }
