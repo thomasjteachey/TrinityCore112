@@ -43,6 +43,7 @@
 #include "CreatureAIImpl.h"
 #include "CreatureGroups.h"
 #include "Errors.h"
+#include "EternityRaceRules.h"
 #include "EternityRageRules.h"
 #include "Formulas.h"
 #include "EternityStatRules.h"
@@ -5656,6 +5657,10 @@ void Unit::RemoveAurasWithInterruptFlags(uint32 flag, uint32 except, bool skipMo
 
             // Violet Hold Trapper: the holder's Freezing Trap holds through damage.
             if ((flag & AURA_INTERRUPT_FLAG_TAKE_DAMAGE) && VioletHoldClassBoons::HoldsThroughDamage(aura))
+                continue;
+
+            // Eternity's Skyborne: Walk on Air outlasts the push it starts with.
+            if ((flag & AURA_INTERRUPT_FLAG_LANDING) && EternityRules::HoldsThroughLanding(aura))
                 continue;
 
             if ((HasAura(81439) || HasAura(89783)) && aura->HasEffectType(SPELL_AURA_MOD_STEALTH))
@@ -15045,6 +15050,9 @@ uint32 Unit::GetModelForForm(ShapeshiftForm form, uint32 spellId) const
 
     if (Player const* player = ToPlayer())
     {
+        if (uint32 display = EternityRules::GetSkyborneFormDisplay(player, form))
+            return display;
+
         switch (form)
         {
             case FORM_CAT:

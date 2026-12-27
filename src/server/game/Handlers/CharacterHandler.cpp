@@ -26,6 +26,7 @@
 #include "Chat.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
+#include "EternityRaceRules.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "GitRevision.h"
@@ -421,6 +422,13 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
     {
         TC_LOG_ERROR("network", "Race ({}) not found in DBC while creating new char for account (ID: {}): wrong DBC files or cheater?", createInfo->Race, GetAccountId());
         SendCharCreate(CHAR_CREATE_FAILED);
+        return;
+    }
+
+    // Eternity's Skyborne: only on a realm whose conf offers them
+    if (!EternityRules::IsRaceOpen(createInfo->Race))
+    {
+        SendCharCreate(CHAR_CREATE_DISABLED);
         return;
     }
 
@@ -1150,7 +1158,8 @@ void WorldSession::HandlePlayerLogin(LoginQueryHolder const& holder)
             if (cEntry->CinematicSequenceID)
                 pCurrChar->SendCinematicStart(cEntry->CinematicSequenceID);
             else if (ChrRacesEntry const* rEntry = sChrRacesStore.LookupEntry(pCurrChar->GetRace()))
-                pCurrChar->SendCinematicStart(rEntry->CinematicSequenceID);
+                if (rEntry->CinematicSequenceID)        // Skyborne have no film
+                    pCurrChar->SendCinematicStart(rEntry->CinematicSequenceID);
 
             // send new char string if not empty
             if (!sWorld->GetNewCharString().empty())
@@ -2096,7 +2105,7 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
     uint8 level       = characterInfo->Level;
     //std::string oldName = characterInfo->Name;
 
-    if (!sObjectMgr->GetPlayerInfo(factionChangeInfo->Race, playerClass))
+    if (!sObjectMgr->GetPlayerInfo(factionChangeInfo->Race, playerClass) || !EternityRules::IsRaceOpen(factionChangeInfo->Race))
     {
         SendCharFactionChange(CHAR_CREATE_ERROR, factionChangeInfo.get());
         return;
@@ -2271,6 +2280,8 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
                     stmt->setUInt16(1, 313);
                     break;
                 case RACE_NIGHTELF:
+                case RACE_HIGH_ORDER_SKYBORNE:
+                case RACE_WINDSHAPER_SKYBORNE:
                     stmt->setUInt16(1, 113);
                     break;
                 case RACE_UNDEAD_PLAYER:
