@@ -412,7 +412,10 @@ struct eternity_boss_arcane_anomaly : public BossAI
         EVENT_FOCAL_BLAST
     };
 
-    eternity_boss_arcane_anomaly(Creature* creature) : BossAI(creature, BOSS_ARCANE_ANOMALY) { }
+    eternity_boss_arcane_anomaly(Creature* creature) : BossAI(creature, BOSS_ARCANE_ANOMALY)
+    {
+        scheduler.ClearValidator();             // BossAI holds its tasks back during a cast, but the beam is one
+    }
 
     void Reset() override
     {
@@ -733,7 +736,10 @@ struct eternity_boss_shade_of_the_archmage : public BossAI
     static constexpr float SPHERE_SPEED = 14.0f;    // yards a second, guess
     static constexpr float SPHERE_RADIUS = 2.5f;    // guess
 
-    eternity_boss_shade_of_the_archmage(Creature* creature) : BossAI(creature, BOSS_SHADE_OF_THE_ARCHMAGE) { }
+    eternity_boss_shade_of_the_archmage(Creature* creature) : BossAI(creature, BOSS_SHADE_OF_THE_ARCHMAGE)
+    {
+        scheduler.ClearValidator();             // BossAI holds its tasks back during a cast, and the Shade casts all the time
+    }
 
     void Reset() override
     {
