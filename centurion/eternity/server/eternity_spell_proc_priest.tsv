@@ -6,3 +6,15 @@ SpellId	SchoolMask	SpellFamilyName	SpellFamilyMask0	SpellFamilyMask1	SpellFamily
 1277638	0	0	0	0	0	0	1	0	0	2	0	0	0	0	0	Contingency Plan (Rank 3): any damage taken, triggered spells too
 1277639	0	0	0	0	0	0	1	0	0	2	0	0	0	0	0	Contingency Plan (Rank 4): any damage taken, triggered spells too
 1277640	0	0	0	0	0	0	1	0	0	2	0	0	0	0	0	Contingency Plan (Rank 5): any damage taken, triggered spells too
+14751	0	6	3724017659	278758454	87229186	0	7	1	0	8	0	0	0	0	1	Inner Focus: spent by the next spell cast, not only by a critical one
+2651	0	0	0	0	0	0	7	2	4	0	0	0	0	0	3	Elune's Grace: a charge goes when an attack misses
+2652	0	0	0	0	0	0	1	2	0	2	0	0	0	0	1	Touch of Weakness rank 1: the next melee attack that does damage
+19261	0	0	0	0	0	0	1	2	0	2	0	0	0	0	1	Touch of Weakness rank 2: the next melee attack that does damage
+19262	0	0	0	0	0	0	1	2	0	2	0	0	0	0	1	Touch of Weakness rank 3: the next melee attack that does damage
+19264	0	0	0	0	0	0	1	2	0	2	0	0	0	0	1	Touch of Weakness rank 4: the next melee attack that does damage
+19265	0	0	0	0	0	0	1	2	0	2	0	0	0	0	1	Touch of Weakness rank 5: the next melee attack that does damage
+19266	0	0	0	0	0	0	1	2	0	2	0	0	0	0	1	Touch of Weakness rank 6: the next melee attack that does damage
+1284536	0	6	4194304	0	0	0	7	1	0	8	2	0	0	0	1	Holy Purpose: spent when Holy Nova is cast, also when it hits nobody
+27811	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	Blessed Recovery rank 1: critical hits and hits above 30% of health (the script tells)
+27815	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	Blessed Recovery rank 2: critical hits and hits above 30% of health (the script tells)
+27816	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	Blessed Recovery rank 3: critical hits and hits above 30% of health (the script tells)

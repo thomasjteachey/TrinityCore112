@@ -53,6 +53,8 @@ enum EternityMageSpells
     SPELL_ETY_MAGE_CHILLED                      = 12484,
     SPELL_ETY_MAGE_WINTERS_CHILL                = 12579,
     SPELL_ETY_MAGE_COUNTERSPELL_SILENCED        = 18469,
+    SPELL_ETY_MAGE_ARCANE_BLAST_BUFF            = 400573,
+    SPELL_ETY_MAGE_COMBUSTION_BUFF              = 28682,
     SPELL_ETY_MAGE_MISSILE_BARRAGE              = 400589,
     SPELL_ETY_MAGE_LIVING_BOMB_EXPLOSION        = 400614,
     SPELL_ETY_MAGE_HEATING_UP                   = 400625,
@@ -370,9 +372,8 @@ class spell_ety_mage_ice_lance : public SpellScript
     }
 
     // Frozen is judged when the lance leaves: the Fingers of Frost charge is spent by this cast before the lance lands.
-    // A target that really is Frozen is already tripled by the core's own Ice Lance rule (Unit::SpellDamagePctDone, icon 186).
-    // The Fingers of Frost buff's "ignore aura state" effect names no spell of the realm's Ice Lance, so the core misses
-    // that case; only then does the script give the bonus.
+    // A target the core sees as Frozen (it is, or the Fingers of Frost buff makes it count as Frozen) is already tripled by
+    // the core's own Ice Lance rule (Unit::SpellDamagePctDone, icon 186).
     void HandleLaunch(SpellEffIndex /*effIndex*/)
     {
         Unit* caster = GetCaster();
@@ -381,17 +382,21 @@ class spell_ety_mage_ice_lance : public SpellScript
             return;
 
         _empowered = caster->HasAura(SPELL_ETY_MAGE_FINGERS_OF_FROST);
-        _bonus = _empowered && !target->HasAuraState(AURA_STATE_FROZEN, GetSpellInfo(), caster);
+        _tripled = target->HasAuraState(AURA_STATE_FROZEN, GetSpellInfo(), caster);
     }
 
-    // "Deals $s2% increased damage to Frozen targets." $s2 is 300 and is read the way the core reads it for a Frozen
-    // target: the lance deals $s2% of its normal damage (triple).
+    // "Deals $s2% increased damage to Frozen targets." $s2 is 300: four times the normal damage, of which the core has
+    // already given three.
     void HandleDamage(SpellEffIndex /*effIndex*/)
     {
-        if (!_bonus)
+        if (!_tripled && !_empowered)
             return;
 
-        SetHitDamage(CalculatePct(GetHitDamage(), GetSpellInfo()->GetEffect(EFFECT_1).CalcValue(GetCaster())));
+        float multiplier = 1.0f + GetSpellInfo()->GetEffect(EFFECT_1).CalcValue(GetCaster()) / 100.0f;
+        if (_tripled)
+            multiplier /= 3.0f;
+
+        SetHitDamage(int32(GetHitDamage() * multiplier + 0.5f));
     }
 
     // Winter's Chill: "Fingers of Frost empowered Ice Lance spells [have] a $m2% chance to apply Winter's Chill"
@@ -417,8 +422,109 @@ class spell_ety_mage_ice_lance : public SpellScript
         AfterHit += SpellHitFn(spell_ety_mage_ice_lance::HandleAfterHit);
     }
 
-    bool _bonus = false;
+    bool _tripled = false;
     bool _empowered = false;
+};
+
+// Arcane Blast: "Each time you cast Arcane Blast, you gain $400573s1% of your Intellect as Spell Damage and the mana cost of
+// Arcane Blast is increased by $400573s2%. Effect stacks up to $400573u times and lasts $400573d."
+// 400574, 1239696, 1239697, 1239699, 1239700 - Arcane Blast
+class spell_ety_mage_arcane_blast : public SpellScript
+{
+    PrepareSpellScript(spell_ety_mage_arcane_blast);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_MAGE_ARCANE_BLAST_BUFF });
+    }
+
+    void HandleAfterCast()
+    {
+        Unit* caster = GetCaster();
+        caster->CastSpell(caster, SPELL_ETY_MAGE_ARCANE_BLAST_BUFF, true);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_ety_mage_arcane_blast::HandleAfterCast);
+    }
+};
+
+// Combustion: "causes each of your Fire damage spell hits to increase your critical strike chance with Fire damage spells by
+// $28682s1%. This effect lasts until you have caused $n non-periodic critical strikes with Fire spells." The stock
+// spell_mage_combustion adds nothing for a hit that was critical. (Fire damage only: its spell_proc row.)
+// 11129 - Combustion
+class spell_ety_mage_combustion : public AuraScript
+{
+    PrepareAuraScript(spell_ety_mage_combustion);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_MAGE_COMBUSTION_BUFF });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        // before the charge goes: when the last one ends Combustion, the buff goes with it (spell_linked_spell)
+        GetTarget()->CastSpell(GetTarget(), SPELL_ETY_MAGE_COMBUSTION_BUFF, true);
+        return (eventInfo.GetHitMask() & PROC_HIT_CRITICAL) != 0;
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_ety_mage_combustion::CheckProc);
+    }
+};
+
+// Flamestrike: "Only one Flamestrike can be active per Mage." The new one puts out the one that still burns, whatever
+// its rank.
+// 2120, 2121, 8422, 8423, 10215, 10216 - Flamestrike
+class spell_ety_mage_flamestrike : public SpellScript
+{
+    PrepareSpellScript(spell_ety_mage_flamestrike);
+
+    void HandleOnCast()
+    {
+        for (uint32 rank : { 2120, 2121, 8422, 8423, 10215, 10216 })
+            GetCaster()->RemoveDynObject(rank);
+    }
+
+    void Register() override
+    {
+        OnCast += SpellCastFn(spell_ety_mage_flamestrike::HandleOnCast);
+    }
+};
+
+// Frost Warding: "gives your Frost Ward a $s2% chance to negate the warded damage spell". The talent puts its chance on
+// Frost Ward's own second effect. Forever's wards take nothing from spell power and negating gives no mana, so the stock
+// spell_mage_fire_frost_ward, which does both, must not be bound. (Fire Ward needs no script: Improved Fire Ward's chance
+// lands on the ward's reflect effect.)
+// 6143, 8461, 8462, 10177, 28609 - Frost Ward
+class spell_ety_mage_frost_ward : public AuraScript
+{
+    PrepareAuraScript(spell_ety_mage_frost_ward);
+
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return spellInfo->GetEffect(EFFECT_1).IsAura(SPELL_AURA_DUMMY);
+    }
+
+    void HandleAbsorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+        AuraEffect const* chance = GetEffect(EFFECT_1);
+        if (!chance || !roll_chance_i(chance->GetAmount()))
+            return;
+
+        // the whole hit is gone and the ward keeps its strength
+        dmgInfo.AbsorbDamage(dmgInfo.GetDamage());
+        absorbAmount = 0;
+        PreventDefaultAction();
+    }
+
+    void Register() override
+    {
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_ety_mage_frost_ward::HandleAbsorb, EFFECT_0);
+    }
 };
 
 // Improved Blizzard (11185, 12487, 12488): "Adds a Chill effect to your Blizzard spell. This effect lowers the target's
@@ -1194,6 +1300,10 @@ void AddSC_eternity_mage_spell_scripts()
     RegisterSpellScript(spell_ety_mage_fingers_of_frost_buff);
     RegisterSpellScript(spell_ety_mage_fingers_of_frost);
     RegisterSpellScript(spell_ety_mage_ice_lance);
+    RegisterSpellScript(spell_ety_mage_arcane_blast);
+    RegisterSpellScript(spell_ety_mage_combustion);
+    RegisterSpellScript(spell_ety_mage_flamestrike);
+    RegisterSpellScript(spell_ety_mage_frost_ward);
     RegisterSpellScript(spell_ety_mage_blizzard_chill);
     RegisterSpellScript(spell_ety_mage_improved_counterspell);
     RegisterSpellScript(spell_ety_mage_cold_snap);

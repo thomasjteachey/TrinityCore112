@@ -94,3 +94,15 @@ spell_id	ScriptName	note
 1225228	spell_ety_warl_bane_of_havoc	Bane of Havoc (the share is dealt by unit_ety_warlock, registered in the same file)
 18094	spell_ety_warl_nightfall	Nightfall rank 1 (takes the place of the stock spell_warl_glyph_of_corruption_nightfall bound at -18094: remove that binding)
 18095	spell_ety_warl_nightfall	Nightfall rank 2
+5676	spell_ety_warl_searing_pain	Searing Pain (Demonic Brand) rank 1
+17919	spell_ety_warl_searing_pain	Searing Pain (Demonic Brand) rank 2
+17920	spell_ety_warl_searing_pain	Searing Pain (Demonic Brand) rank 3
+17921	spell_ety_warl_searing_pain	Searing Pain (Demonic Brand) rank 4
+17922	spell_ety_warl_searing_pain	Searing Pain (Demonic Brand) rank 5
+17923	spell_ety_warl_searing_pain	Searing Pain (Demonic Brand) rank 6
+1293696	spell_ety_warl_demonic_brand	Demonic Brand (the demon's threat)
+603	spell_ety_warl_bane_of_doom	Bane of Doom (Doomguard)
+19505	spell_ety_warl_devour_magic	Devour Magic (heal of its own rank) rank 1
+19731	spell_ety_warl_devour_magic	Devour Magic (heal of its own rank) rank 2
+19734	spell_ety_warl_devour_magic	Devour Magic (heal of its own rank) rank 3
+19736	spell_ety_warl_devour_magic	Devour Magic (heal of its own rank) rank 4

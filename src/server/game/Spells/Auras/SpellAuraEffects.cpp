@@ -3012,6 +3012,11 @@ void AuraEffect::HandleModFear(AuraApplication const* aurApp, uint8 mode, bool a
         return;
 
     Unit* target = aurApp->GetTarget();
+
+    // Eternity: "Cursed enemies ... will ignore Fear and Horror effects" (Forever's Curse of Recklessness)
+    if (apply && EternityRules::ForeverClasses() && target->HasAuraType(SPELL_AURA_PREVENTS_FLEEING))
+        return;
+
     bool const followFear = IsFollowFearSpell(GetSpellInfo());
 
     if (followFear)
@@ -3079,6 +3084,15 @@ void AuraEffect::HandlePreventFleeing(AuraApplication const* aurApp, uint8 mode,
         return;
 
     Unit* target = aurApp->GetTarget();
+
+    // Eternity: Forever's Curse of Recklessness holds back a fear as before patch 3.0.2: the feared target stands its
+    // ground while cursed, and runs again if the curse goes first
+    if (EternityRules::ForeverClasses() && target->HasAuraType(SPELL_AURA_MOD_FEAR))
+    {
+        if (apply || !target->HasAuraType(SPELL_AURA_PREVENTS_FLEEING))
+            target->SetControlled(!apply, UNIT_STATE_FLEEING);
+        return;
+    }
 
     // Since patch 3.0.2 this mechanic no longer affects fear effects. It will ONLY prevent humanoids from fleeing due to low health.
     if (!apply || target->HasAuraType(SPELL_AURA_MOD_FEAR))

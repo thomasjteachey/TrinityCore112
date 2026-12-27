@@ -44,7 +44,9 @@ enum EternityPriestSpells
 {
     SPELL_ETY_PRI_WEAKENED_SOUL                 = 6788,
     SPELL_ETY_PRI_INSPIRATION_ARMOR             = 14893,
+    SPELL_ETY_PRI_SPIRIT_TAP_BUFF               = 15271,
     SPELL_ETY_PRI_VAMPIRIC_EMBRACE              = 15286,
+    SPELL_ETY_PRI_VAMPIRIC_EMBRACE_HEAL         = 15290,
     SPELL_ETY_PRI_BLESSED_RECOVERY_HEAL         = 27813,
     SPELL_ETY_PRI_SHADOW_WORD_DEATH_BACKLASH    = 32409,
     SPELL_ETY_PRI_VAMPIRIC_TOUCH_MANA           = 34919,
@@ -53,6 +55,7 @@ enum EternityPriestSpells
     SPELL_ETY_PRI_PRAYER_OF_MENDING_JUMP        = 401880,
     SPELL_ETY_PRI_DIVINE_AEGIS_ABSORB           = 431624,
     SPELL_ETY_PRI_MIND_SPIKE                    = 431655,
+    SPELL_ETY_PRI_SILENCE_INTERRUPT             = 1241057,
     SPELL_ETY_PRI_DARK_INSPIRATION_BUFF         = 1326168
 };
 
@@ -67,6 +70,7 @@ enum EternityPriestFamilyFlags
 namespace
 {
     // Talent ranks. The realm's rank chains are not relied on.
+    std::initializer_list<uint32> const SpiritTapRanks         = { 15270, 15335, 15336, 15337, 15338 };
     std::initializer_list<uint32> const RenewedHopeRanks       = { 425280, 1400127, 1400128, 1400129, 1400130 };
     std::initializer_list<uint32> const ImprovedMindFlayRanks  = { 1225139, 1400122 };
     std::initializer_list<uint32> const DevouringContagionRanks = { 1309950, 1400117 };
@@ -156,19 +160,122 @@ class spell_ety_pri_inspiration : public AuraScript
 
 // 15270, 15335, 15336, 15337, 15338 - Spirit Tap
 // "Gives you a $m1% chance to increase your Spirit ... after killing a
-// non-trivial target."
+// non-trivial target or when an enemy afflicted by your Vampiric Embrace dies."
+// The second half is in spell_ety_pri_vampiric_embrace: a kill of a target that
+// carries the priest's Vampiric Embrace is left to it, so one death is one roll.
 class spell_ety_pri_spirit_tap : public AuraScript
 {
     PrepareAuraScript(spell_ety_pri_spirit_tap);
 
-    bool CheckProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    bool CheckProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
+        if (Unit const* victim = eventInfo.GetActionTarget())
+            if (victim->HasAura(SPELL_ETY_PRI_VAMPIRIC_EMBRACE, GetTarget()->GetGUID()))
+                return false;
+
         return RollTooltipChance(aurEff, float(aurEff->GetAmount()));
     }
 
     void Register() override
     {
         DoCheckEffectProc += AuraCheckEffectProcFn(spell_ety_pri_spirit_tap::CheckProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
+// 15286 - Vampiric Embrace
+// "Afflicts your target with Shadow energy that causes all party members to be
+// healed for $s1% of any Shadow spell damage you deal for $d. You receive $s2%
+// increased healing on yourself from this effect."
+// 15290 heals the party (the priest with it) by its first effect and the priest
+// alone by its second. Takes the place of the stock spell_pri_vampiric_embrace,
+// which heals for anyone's damage of any school and gives mana.
+class spell_ety_pri_vampiric_embrace : public AuraScript
+{
+    PrepareAuraScript(spell_ety_pri_vampiric_embrace);
+
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return spellInfo->GetEffect(EFFECT_1).IsAura(SPELL_AURA_DUMMY)
+            && ValidateSpellInfo({ SPELL_ETY_PRI_VAMPIRIC_EMBRACE_HEAL, SPELL_ETY_PRI_SPIRIT_TAP_BUFF });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        if (!damageInfo || !damageInfo->GetDamage() || !damageInfo->GetSpellInfo())
+            return false;
+
+        if (!(damageInfo->GetSchoolMask() & SPELL_SCHOOL_MASK_SHADOW))
+            return false;
+
+        return eventInfo.GetActor() && eventInfo.GetActor()->GetGUID() == GetCasterGUID();
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Unit* caster = eventInfo.GetActor();
+        AuraEffect const* selfBonus = GetEffect(EFFECT_1);
+        int32 const partyHeal = CalculatePct(int32(eventInfo.GetDamageInfo()->GetDamage()), aurEff->GetAmount());
+        int32 const selfHeal = selfBonus ? CalculatePct(partyHeal, selfBonus->GetAmount()) : 0;
+        if (partyHeal <= 0)
+            return;
+
+        CastSpellExtraArgs args(aurEff);
+        args.AddSpellBP0(partyHeal);
+        args.AddSpellMod(SPELLVALUE_BASE_POINT1, selfHeal);
+        caster->CastSpell(caster, SPELL_ETY_PRI_VAMPIRIC_EMBRACE_HEAL, args);
+    }
+
+    // Spirit Tap: "...or when an enemy afflicted by your Vampiric Embrace dies."
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_DEATH)
+            return;
+
+        Player* priest = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
+        if (!priest || !priest->IsAlive() || !priest->isHonorOrXPTarget(GetTarget()))
+            return;
+
+        AuraEffect const* talent = GetTalentEffect(priest, SpiritTapRanks, EFFECT_0);
+        if (talent && roll_chance_i(talent->GetAmount()))
+            priest->CastSpell(priest, SPELL_ETY_PRI_SPIRIT_TAP_BUFF, true);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_ety_pri_vampiric_embrace::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_ety_pri_vampiric_embrace::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_pri_vampiric_embrace::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 15487 - Silence
+// "Silences the target, preventing them from casting spells for $d and
+// interrupting their spellcasts for $1241057d." The interrupt goes first: the
+// silence itself would stop the cast and leave nothing to lock out.
+class spell_ety_pri_silence : public SpellScript
+{
+    PrepareSpellScript(spell_ety_pri_silence);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_PRI_SILENCE_INTERRUPT });
+    }
+
+    void HandleBeforeHit(SpellMissInfo missInfo)
+    {
+        if (missInfo != SPELL_MISS_NONE)
+            return;
+
+        if (Unit* target = GetHitUnit())
+            GetCaster()->CastSpell(target, SPELL_ETY_PRI_SILENCE_INTERRUPT, true);
+    }
+
+    void Register() override
+    {
+        BeforeHit += BeforeSpellHitFn(spell_ety_pri_silence::HandleBeforeHit);
     }
 };
 
@@ -1250,6 +1357,8 @@ void AddSC_eternity_priest_spell_scripts()
 {
     RegisterSpellScript(spell_ety_pri_inspiration);
     RegisterSpellScript(spell_ety_pri_spirit_tap);
+    RegisterSpellScript(spell_ety_pri_vampiric_embrace);
+    RegisterSpellScript(spell_ety_pri_silence);
     RegisterSpellScript(spell_ety_pri_blessed_recovery);
     RegisterSpellScript(spell_ety_pri_blessed_recovery_heal);
     RegisterSpellScript(spell_ety_pri_shadowguard_proc);

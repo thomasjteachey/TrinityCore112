@@ -9108,7 +9108,8 @@ float Unit::SpellCritChanceTaken(Unit const* caster, SpellInfo const* spellInfo,
                             modChance += 10.f;
                             if (!HasAuraState(AURA_STATE_FROZEN, spellInfo, caster))
                                 break;
-                            crit_chance += modChance;
+                            // Eternity: Forever's Shatter carries its chance in the effect (17 / 33 / 50)
+                            crit_chance += EternityRules::ForeverClasses() ? float(aurEff->GetAmount()) : modChance;
                             //std::string str = "shatter crit chance[" + std::to_string(crit_chance) + "]";
                             //sWorld->SendServerMessage(SERVER_MSG_STRING, str.c_str());
                             break;
@@ -13905,7 +13906,8 @@ void Unit::SetControlled(bool apply, UnitState state)
                 SetConfused(false);
                 break;
             case UNIT_STATE_FLEEING:
-                if (HasAuraType(SPELL_AURA_MOD_FEAR))
+                // Eternity: Forever's Curse of Recklessness stops a flight that is under way (SPELL_AURA_PREVENTS_FLEEING)
+                if (HasAuraType(SPELL_AURA_MOD_FEAR) && !(EternityRules::ForeverClasses() && HasAuraType(SPELL_AURA_PREVENTS_FLEEING)))
                     return;
 
                 ClearUnitState(state);
@@ -13938,7 +13940,8 @@ void Unit::ApplyControlStatesIfNeeded()
     if (HasUnitState(UNIT_STATE_CONFUSED) || HasAuraType(SPELL_AURA_MOD_CONFUSE))
         SetConfused(true);
 
-    if (HasUnitState(UNIT_STATE_FLEEING) || HasAuraType(SPELL_AURA_MOD_FEAR))
+    if (HasUnitState(UNIT_STATE_FLEEING) || (HasAuraType(SPELL_AURA_MOD_FEAR)
+        && !(EternityRules::ForeverClasses() && HasAuraType(SPELL_AURA_PREVENTS_FLEEING))))     // Eternity: see SetControlled
     {
         if (HasAttackMeFearAura())
             SetTaunted(true);
