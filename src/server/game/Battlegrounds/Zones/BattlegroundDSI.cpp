@@ -542,7 +542,9 @@ void BattlegroundDSI::EndBattleground(uint32 winner)
                 continue;
 
             bool const won = winner && GetPlayerTeam(guid) == winner;
-            player->AddItem(DSI_ITEM_MARK_OF_HONOR, won ? 3 : 1);
+            uint32 const marks = won ? 3 : 1;
+            if (!player->AddItem(DSI_ITEM_MARK_OF_HONOR, marks))    // bags full: they come by mail
+                player->SendItemRetrievalMail(DSI_ITEM_MARK_OF_HONOR, marks);
             if (won)
                 player->KilledMonsterCredit(DSI_CREDIT_VICTORY);
         }
