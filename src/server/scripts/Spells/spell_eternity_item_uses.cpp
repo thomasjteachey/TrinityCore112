@@ -782,7 +782,7 @@ class spell_ety_item_compass : public SpellScript
         data << float(nearest->GetPositionX());
         data << float(nearest->GetPositionY());
         player->SendDirectMessage(&data);
-        player->GetSession()->SendAreaTriggerMessage("The compass points to a treasure {} yards away.", uint32(player->GetExactDist(nearest)));
+        player->GetSession()->SendAreaTriggerMessage("The compass points to a treasure %u yards away.", uint32(player->GetExactDist(nearest)));
     }
 
     void Register() override
