@@ -27284,6 +27284,10 @@ bool Player::IsDailyQuestDone(uint32 quest_id)
                 break;
             }
         }
+
+        // the quests behind Eternity's once-a-day boss loot take no slot
+        if (!found && EternityRules::DailyBossLoot())
+            found = m_DFQuests.find(quest_id) != m_DFQuests.end();
     }
 
     return found;
@@ -29744,6 +29748,7 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
 
         SendNewItem(newitem, count, false, false, true);
         DireMaulBeads::OnItemLooted(this, item->itemid);
+        EternityRules::OnLootItem(this, item->itemid, GetLootGUID()); // Eternity.Rules.DailyBossLoot
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_ITEM, item->itemid, item->count);
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_TYPE, loot->loot_type, item->count);
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_EPIC_ITEM, item->itemid, item->count);

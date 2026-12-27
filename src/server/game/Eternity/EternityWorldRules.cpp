@@ -42,6 +42,7 @@ namespace
         bool Camping            = sConfigMgr->GetBoolDefault("Eternity.Rules.Camping", false, true);
         bool QuestCriteria      = sConfigMgr->GetBoolDefault("Eternity.Rules.QuestCriteria", false, true);
         bool DisenchantAnyItem  = sConfigMgr->GetBoolDefault("Eternity.Rules.DisenchantAnyItem", false, true);
+        bool DailyBossLoot      = sConfigMgr->GetBoolDefault("Eternity.Rules.DailyBossLoot", false, true);
     };
 
     Keys const& GetKeys()
@@ -255,4 +256,37 @@ void EternityRules::OnQuestTaken(Player* player, Quest const* quest)
 bool EternityRules::DisenchantAnyItem()
 {
     return GetKeys().DisenchantAnyItem;
+}
+
+bool EternityRules::DailyBossLoot()
+{
+    return GetKeys().DailyBossLoot;
+}
+
+void EternityRules::OnLootItem(Player* player, uint32 item, ObjectGuid const& source)
+{
+    if (!DailyBossLoot() || !source.IsCreatureOrVehicle())
+        return;
+
+    static std::unordered_map<uint64, uint32> const quests = []
+    {
+        std::unordered_map<uint64, uint32> rows;
+        if (QueryResult result = WorldDatabase.Query("SELECT Creature, Item, Quest FROM eternity_daily_loot"))
+        {
+            do
+            {
+                Field* fields = result->Fetch();
+                uint32 const quest = fields[2].GetUInt32();
+                if (sObjectMgr->GetQuestTemplate(quest))
+                    rows[uint64(fields[0].GetUInt32()) << 32 | fields[1].GetUInt32()] = quest;
+                else
+                    TC_LOG_ERROR("sql.sql", "Table `eternity_daily_loot` names quest {}, which does not exist", quest);
+            } while (result->NextRow());
+        }
+        return rows;
+    }();
+
+    auto quest = quests.find(uint64(source.GetEntry()) << 32 | item);
+    if (quest != quests.end() && !player->IsDailyQuestDone(quest->second))
+        player->SetDailyQuestStatus(quest->second);
 }

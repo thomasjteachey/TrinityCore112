@@ -21,6 +21,7 @@
 #include "Define.h"
 
 class GameObject;
+class ObjectGuid;
 class Player;
 class Quest;
 class WorldObject;
@@ -95,6 +96,15 @@ namespace EternityRules
     // Two of Forever's quests hand out a thing to disenchant that is neither
     // weapon nor armour. On: a DisenchantID is enough.
     TC_GAME_API bool DisenchantAnyItem();
+
+    // --- Eternity.Rules.DailyBossLoot ----------------------------------------
+    // A Tarnished Undermine Real drops for each player, from each dungeon boss
+    // once a day. The table eternity_daily_loot (Creature, Item, Quest) names a
+    // quest nobody sees (SpecialFlags 8, so that it takes no daily quest slot);
+    // looting the item marks it done, and a loot condition of type 43
+    // (CONDITION_DAILY_QUEST_DONE) holds the item back until the daily reset.
+    TC_GAME_API bool DailyBossLoot();
+    TC_GAME_API void OnLootItem(Player* player, uint32 item, ObjectGuid const& source);
 }
 
 #endif
