@@ -22,20 +22,30 @@
  */
 
 #include "ScriptMgr.h"
+#include "CreatureData.h"
+#include "EternityClassRules.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
+#include "ScriptedCreature.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "Unit.h"
+#include <algorithm>
+#include <list>
 
 namespace
 {
 enum EternityHunterSpells
 {
+    SPELL_ETY_HUN_PET_PASSIVE_DAMAGE        = 8875,     // Tamed Pet Passive: damage done, 0% without the hunter's talents
+    SPELL_ETY_HUN_ASPECT_OF_THE_MONKEY      = 13163,
+    SPELL_ETY_HUN_ASPECT_OF_THE_HAWK_R1     = 13165,
     SPELL_ETY_HUN_TAME_BEAST_EFFECT         = 13481,    // Tame Beast (the taming itself)
     SPELL_ETY_HUN_ENTRAPMENT_R1             = 19184,    // Entrapment (Rank 1, the talent)
     SPELL_ETY_HUN_ENTRAPMENT_R2             = 19387,
@@ -43,17 +53,24 @@ enum EternityHunterSpells
     SPELL_ETY_HUN_ENTRAPMENT_R4             = 1400051,
     SPELL_ETY_HUN_ENTRAPMENT_R5             = 1400052,
     SPELL_ETY_HUN_ENTRAPMENT_ROOT           = 19185,    // Entrapment
+    SPELL_ETY_HUN_IMPROVED_MONKEY_R1        = 19549,    // Improved Aspect of the Monkey (Rank 1, the talent)
+    SPELL_ETY_HUN_PET_PASSIVE_CRIT          = 19591,    // Tamed Pet Passive: critical strike chance, 0% without the hunter's talents
+    SPELL_ETY_HUN_VIPER_ENERGIZE            = 34075,    // Aspect of the Viper (the mana gained)
     SPELL_ETY_HUN_KILL_COMMAND_BONUS        = 409396,   // Kill Command (Claw and Bite damage, on the hunter, stacks)
     SPELL_ETY_HUN_KILL_COMMAND_PET          = 409418,   // Kill Command (the same stacks shown on the pet)
     SPELL_ETY_HUN_HEART_OF_THE_LION_ALLIES  = 409583,   // Heart of the Lion (nearby allies)
     SPELL_ETY_HUN_RAPID_KILLING_R1          = 415405,   // Rapid Killing (Rank 1, the talent)
     SPELL_ETY_HUN_RAPID_KILLING_R2          = 1400062,
     SPELL_ETY_HUN_RAPID_KILLING_BUFF        = 415407,   // Rapid Killing
+    SPELL_ETY_HUN_FOCUSED_FIRE_R1           = 1223755,  // Focused Fire (Rank 1, the talent)
     SPELL_ETY_HUN_RAPID_RECUPERATION_R1     = 1223987,  // Rapid Recuperation (Rank 1, the talent)
     SPELL_ETY_HUN_RAPID_RECUPERATION_R2     = 1400061,
     SPELL_ETY_HUN_RAPID_RECUPERATION_BUFF   = 1242512,  // Rapid Recuperation
+    SPELL_ETY_HUN_SUMMON_HAWK_R1            = 1293241,  // Summon Hawk (Rank 1): effect 2 holds how many hawks may be out
+    SPELL_ETY_HUN_SUMMON_HAWK_CREATURE      = 1293248,  // Summon Hawk (the hawk that stays)
     SPELL_ETY_HUN_LACERATING_STRIKES_BLEED  = 1310536,  // Lacerating Strikes
-    SPELL_ETY_HUN_EXPOSE_PREY_STATE         = 1310726   // Expose Prey ("Mongoose Bite activated.")
+    SPELL_ETY_HUN_EXPOSE_PREY_STATE         = 1310726,  // Expose Prey ("Mongoose Bite activated.")
+    SPELL_ETY_HUN_MONKEY_PET                = 1411001   // Improved Aspect of the Monkey (the pet's dodge, a row of this realm)
 };
 
 // SpellFamilyFlags of SPELLFAMILY_HUNTER spells, as the realm's Spell.dbc carries them
@@ -67,6 +84,12 @@ enum EternityHunterFamilyFlags : uint32
 // Summon Hawk: "dealing ${$m1+($RAP*(4/100))} Physical damage". The 4 is written in the tooltip itself; Forever's row
 // keeps it in a fourth effect, which a 3.3.5 row has no place for.
 constexpr float SummonHawkRangedAttackPowerPct = 4.0f;
+
+constexpr uint32 NPC_ETY_HUN_HAWK = 264850;
+
+// Aspect of the Viper: Forever's energize spell (415424) gives 1% of base mana; "Mana gained is based on the speed of your
+// weapon" makes that 1% for each second of the weapon's speed, as in the 3.3.5 script of the older aspect.
+constexpr float ViperBaseManaPctPerSecond = 1.0f;
 
 bool IsHunterSpell(SpellInfo const* spellInfo, uint32 familyFlag0)
 {
@@ -687,6 +710,357 @@ class spell_ety_hun_summon_hawk : public SpellScript
     }
 };
 
+// Summon Hawk, second part: "continuing its assault for $1293248d. Only $s3 hawks can be active at once."
+// Forever leaves the summoning to the server: the spell only triggers this dummy on the target.
+// 1312639 - Summon Hawk
+class spell_ety_hun_summon_hawk_creature : public SpellScript
+{
+    PrepareSpellScript(spell_ety_hun_summon_hawk_creature);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_HUN_SUMMON_HAWK_R1, SPELL_ETY_HUN_SUMMON_HAWK_CREATURE,
+            SPELL_ETY_HUN_PET_PASSIVE_DAMAGE, SPELL_ETY_HUN_PET_PASSIVE_CRIT });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* hunter = GetCaster();
+        Unit* target = GetHitUnit();
+
+        std::list<Creature*> hawks;
+        hunter->GetAllMinionsByEntry(hawks, NPC_ETY_HUN_HAWK);
+        hawks.remove_if([](Creature const* hawk) { return !hawk->IsAlive(); });
+        hawks.sort([](Creature* left, Creature* right) { return left->ToTempSummon()->GetTimer() < right->ToTempSummon()->GetTimer(); });
+
+        // the oldest hawk makes room
+        size_t const most = std::max(sSpellMgr->AssertSpellInfo(SPELL_ETY_HUN_SUMMON_HAWK_R1)->GetEffect(EFFECT_2).CalcValue(hunter), 1);
+        for (; hawks.size() >= most; hawks.pop_front())
+            hawks.front()->ToTempSummon()->UnSummon();
+
+        // The summon kind keeps one creature in its slot; the limit above is the spell's own.
+        FreeHawkSlot(hunter);
+        hunter->CastSpell(hunter, SPELL_ETY_HUN_SUMMON_HAWK_CREATURE, true);
+        FreeHawkSlot(hunter);
+
+        std::list<Creature*> now;
+        hunter->GetAllMinionsByEntry(now, NPC_ETY_HUN_HAWK);
+        for (Creature* hawk : now)
+        {
+            if (!hawk->IsAlive() || std::find(hawks.begin(), hawks.end(), hawk) != hawks.end())
+                continue;
+
+            // the creature row's damage multiplier: Guardian::InitStatsForLevel takes the level's base damage only
+            float const multiplier = hawk->GetCreatureTemplate()->ModDamage;
+            hawk->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, hawk->GetWeaponDamageRange(BASE_ATTACK, MINDAMAGE) * multiplier);
+            hawk->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, hawk->GetWeaponDamageRange(BASE_ATTACK, MAXDAMAGE) * multiplier);
+            hawk->UpdateDamagePhysical(BASE_ATTACK);
+
+            // Ferocity and Unleashed Fury: "your pets and hawks". The hunter's talents change these two passives.
+            hawk->CastSpell(hawk, SPELL_ETY_HUN_PET_PASSIVE_DAMAGE, true);
+            hawk->CastSpell(hawk, SPELL_ETY_HUN_PET_PASSIVE_CRIT, true);
+
+            if (target && hawk->IsAIEnabled() && hawk->IsValidAttackTarget(target))
+                hawk->AI()->AttackStart(target);
+        }
+    }
+
+    static void FreeHawkSlot(Unit* hunter)
+    {
+        for (uint8 slot = SUMMON_SLOT_PET + 1; slot < MAX_SUMMON_SLOT; ++slot)
+            if (hunter->m_SummonSlot[slot].GetEntry() == NPC_ETY_HUN_HAWK)
+                hunter->m_SummonSlot[slot].Clear();
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_ety_hun_summon_hawk_creature::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 264850 - Hawk (Summon Hawk)
+// Fights what the hunter fights until its time is up; starts nothing by itself.
+struct npc_ety_hun_hawk : public ScriptedAI
+{
+    npc_ety_hun_hawk(Creature* creature) : ScriptedAI(creature) { }
+
+    void InitializeAI() override
+    {
+        ScriptedAI::InitializeAI();
+        me->SetReactState(REACT_DEFENSIVE);
+    }
+
+    void EnterEvadeMode(EvadeReason /*why*/) override
+    {
+        if (!me->IsAlive())
+        {
+            EngagementOver();
+            return;
+        }
+
+        EngagementOver();
+        me->AttackStop();
+        me->CombatStop(true);
+        if (Unit* hunter = me->GetOwner())
+            me->GetMotionMaster()->MoveFollow(hunter, PET_FOLLOW_DIST, me->GetFollowAngle());
+    }
+
+    void UpdateAI(uint32 /*diff*/) override
+    {
+        Unit* hunter = me->GetOwner();
+        if (!hunter || !hunter->IsAlive())
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        Unit* victim = me->GetVictim();
+        if (!victim || !victim->IsAlive() || !me->IsValidAttackTarget(victim))
+        {
+            Unit* next = NextTarget(hunter);
+            if (!next)
+            {
+                if (victim || me->IsInCombat())
+                    EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+                return;
+            }
+            AttackStart(next);
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    bool Suits(Unit* hunter, Unit* target) const
+    {
+        return target && target->IsAlive() && target->IsInCombatWith(hunter) && me->IsValidAttackTarget(target) && !target->HasBreakableByDamageCrowdControlAura();
+    }
+
+    Unit* NextTarget(Unit* hunter) const
+    {
+        if (Suits(hunter, hunter->GetVictim()))
+            return hunter->GetVictim();
+
+        if (Player* player = hunter->ToPlayer())
+        {
+            Unit* selected = player->GetSelectedUnit();
+            if (Suits(hunter, selected))
+                return selected;
+            if (Pet* pet = player->GetPet())
+                if (Suits(hunter, pet->GetVictim()))
+                    return pet->GetVictim();
+        }
+        return nullptr;
+    }
+};
+
+// Aspect of the Viper: "causing your ranged and melee auto attacks to regenerate mana ... Mana gained is based on the speed of
+// your weapon"; its buff says "a percentage of your base mana". (The 3.3.5 script gives a share of maximum mana and reads the
+// ranged weapon's speed for every attack.)
+// 415423 - Aspect of the Viper
+class spell_ety_hun_aspect_of_the_viper : public AuraScript
+{
+    PrepareAuraScript(spell_ety_hun_aspect_of_the_viper);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_HUN_VIPER_ENERGIZE });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        WeaponAttackType attackType = BASE_ATTACK;
+        if (eventInfo.GetTypeMask() & PROC_FLAG_DONE_RANGED_AUTO_ATTACK)
+            attackType = RANGED_ATTACK;
+        else if (DamageInfo const* damageInfo = eventInfo.GetDamageInfo())
+            attackType = damageInfo->GetAttackType();
+
+        Unit* hunter = GetTarget();
+        int32 const mana = int32(hunter->GetCreateMana() * ViperBaseManaPctPerSecond / 100.0f * hunter->GetAttackTime(attackType) / 1000.0f);
+        if (mana <= 0)
+            return;
+
+        CastSpellExtraArgs args(aurEff);
+        args.AddSpellBP0(mana);
+        hunter->CastSpell(hunter, SPELL_ETY_HUN_VIPER_ENERGIZE, args);
+    }
+
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(spell_ety_hun_aspect_of_the_viper::HandleProc, EFFECT_0, SPELL_AURA_OBS_MOD_POWER);
+    }
+};
+
+// Aspect of the Falcon: "increasing melee and ranged Attack Power by the same amount as their highest rank of Aspect of the Hawk."
+// 469145 - Aspect of the Falcon
+class spell_ety_hun_aspect_of_the_falcon : public AuraScript
+{
+    PrepareAuraScript(spell_ety_hun_aspect_of_the_falcon);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_HUN_ASPECT_OF_THE_HAWK_R1 });
+    }
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        Player* hunter = GetUnitOwner()->ToPlayer();
+        if (!hunter)
+            return;
+
+        SpellInfo const* highest = nullptr;
+        for (SpellInfo const* hawk = sSpellMgr->GetSpellInfo(SPELL_ETY_HUN_ASPECT_OF_THE_HAWK_R1); hawk; hawk = hawk->GetNextRankSpell())
+            if (hunter->HasSpell(hawk->Id))
+                highest = hawk;
+
+        amount = highest ? highest->GetEffect(EFFECT_0).CalcValue(hunter) : 0;
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_hun_aspect_of_the_falcon::CalculateAmount, EFFECT_0, SPELL_AURA_MOD_ATTACK_POWER);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_hun_aspect_of_the_falcon::CalculateAmount, EFFECT_1, SPELL_AURA_MOD_RANGED_ATTACK_POWER);
+    }
+};
+
+// Improved Aspect of the Monkey: "Additionally, your pet gains 50% of the effect of your Aspect of the Monkey ability."
+// Forever's second effect holds the pet's dodge chance (5, 6 and 7, half of 10, 12 and 14). spell_pet_auras keeps this hidden
+// passive on the pet while the hunter has the talent; it is worth something only while the hunter is in the aspect.
+// 1411001 - Improved Aspect of the Monkey (the pet's dodge, a row of this realm)
+class spell_ety_hun_monkey_pet : public AuraScript
+{
+    PrepareAuraScript(spell_ety_hun_monkey_pet);
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        amount = 0;
+        Unit* hunter = GetUnitOwner()->GetOwner();
+        if (!hunter || !hunter->HasAura(SPELL_ETY_HUN_ASPECT_OF_THE_MONKEY))
+            return;
+
+        if (AuraEffect const* talent = hunter->GetAuraEffectOfRankedSpell(SPELL_ETY_HUN_IMPROVED_MONKEY_R1, EFFECT_1))
+            amount = talent->GetAmount();
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_hun_monkey_pet::CalculateAmount, EFFECT_0, SPELL_AURA_MOD_DODGE_PERCENT);
+    }
+};
+
+// 13163 - Aspect of the Monkey
+class spell_ety_hun_aspect_of_the_monkey : public AuraScript
+{
+    PrepareAuraScript(spell_ety_hun_aspect_of_the_monkey);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_HUN_MONKEY_PET });
+    }
+
+    void HandleChange(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Player* hunter = GetTarget()->ToPlayer())
+            if (Pet* pet = hunter->GetPet())
+                if (AuraEffect* dodge = pet->GetAuraEffect(SPELL_ETY_HUN_MONKEY_PET, EFFECT_0))
+                    dodge->RecalculateAmount();
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_ety_hun_aspect_of_the_monkey::HandleChange, EFFECT_0, SPELL_AURA_MOD_DODGE_PERCENT, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_hun_aspect_of_the_monkey::HandleChange, EFFECT_0, SPELL_AURA_MOD_DODGE_PERCENT, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// Talents that change the pet's "Tamed Pet Passive" auras (damage, crit, armor, health, speed, focus, Frenzy). The passives take
+// the hunter's modifiers when they are cast, so a point spent or taken back with the pet out changed nothing until the pet was
+// called again.
+// 19552 and up: every hunter talent with a modifier on those passives (eternity_spell_scripts_hunter.tsv lists them)
+class spell_ety_hun_pet_talent : public AuraScript
+{
+    PrepareAuraScript(spell_ety_hun_pet_talent);
+
+    void HandleChange(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        Player* hunter = GetTarget()->ToPlayer();
+        Pet* pet = hunter ? hunter->GetPet() : nullptr;
+        if (!pet)
+            return;
+
+        SpellInfo const* talent = GetSpellInfo();
+        flag96 const mask = talent->GetEffect(aurEff->GetEffIndex()).SpellClassMask;
+        bool health = false;
+        for (Unit::AuraMap::value_type const& owned : pet->GetOwnedAuras())
+        {
+            Aura* passive = owned.second;
+            SpellInfo const* passiveInfo = passive->GetSpellInfo();
+            if (!passive->IsPassive() || passiveInfo->SpellFamilyName != talent->SpellFamilyName || !(passiveInfo->SpellFamilyFlags & mask))
+                continue;
+
+            passive->RecalculateAmountOfEffects();
+            health = health || passive->HasEffectType(SPELL_AURA_MOD_INCREASE_HEALTH_PERCENT);
+        }
+
+        if (health && pet->GetHealth() > pet->GetMaxHealth())
+            pet->SetHealth(pet->GetMaxHealth());
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_ety_hun_pet_talent::HandleChange, EFFECT_ALL, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_hun_pet_talent::HandleChange, EFFECT_ALL, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// Focused Fire: "Increases all damage you and your pet deal by $s1% while your pet is active." Its one effect is a dummy aura.
+// After ForeverCore's classic_unit_talent_damage_mods.
+class unit_ety_hunter : public UnitScript
+{
+public:
+    unit_ety_hunter() : UnitScript("unit_ety_hunter") { }
+
+    static int32 FocusedFirePct(Unit const* attacker)
+    {
+        if (!attacker || !EternityRules::ForeverClasses())
+            return 0;
+
+        Player const* hunter = attacker->ToPlayer();
+        if (!hunter && attacker->IsPet())
+            if (Unit const* owner = attacker->GetOwner())
+                hunter = owner->ToPlayer();
+        if (!hunter || hunter->GetClass() != CLASS_HUNTER)
+            return 0;
+
+        Pet const* pet = hunter->GetPet();
+        if (!pet || !pet->IsAlive() || (attacker != hunter && attacker != pet))
+            return 0;
+
+        AuraEffect const* talent = hunter->GetAuraEffectOfRankedSpell(SPELL_ETY_HUN_FOCUSED_FIRE_R1, EFFECT_0);
+        return talent ? talent->GetAmount() : 0;
+    }
+
+    void ModifyMeleeDamage(Unit* /*target*/, Unit* attacker, uint32& damage) override
+    {
+        if (int32 pct = damage ? FocusedFirePct(attacker) : 0)
+            AddPct(damage, pct);
+    }
+
+    void ModifySpellDamageTaken(Unit* /*target*/, Unit* attacker, int32& damage, SpellInfo const* /*spellInfo*/) override
+    {
+        if (int32 pct = damage > 0 ? FocusedFirePct(attacker) : 0)
+            AddPct(damage, pct);
+    }
+
+    void ModifyPeriodicDamageAurasTick(Unit* /*target*/, Unit* attacker, uint32& damage, SpellInfo const* /*spellInfo*/) override
+    {
+        if (int32 pct = damage ? FocusedFirePct(attacker) : 0)
+            AddPct(damage, pct);
+    }
+};
+
 void AddSC_eternity_hunter_spell_scripts()
 {
     RegisterSpellScript(spell_ety_hun_tame_beast);
@@ -707,4 +1081,12 @@ void AddSC_eternity_hunter_spell_scripts()
     RegisterSpellScript(spell_ety_hun_expose_prey_state);
     RegisterSpellScript(spell_ety_hun_mongoose_bite);
     RegisterSpellScript(spell_ety_hun_summon_hawk);
+    RegisterSpellScript(spell_ety_hun_summon_hawk_creature);
+    RegisterCreatureAI(npc_ety_hun_hawk);
+    RegisterSpellScript(spell_ety_hun_aspect_of_the_viper);
+    RegisterSpellScript(spell_ety_hun_aspect_of_the_falcon);
+    RegisterSpellScript(spell_ety_hun_monkey_pet);
+    RegisterSpellScript(spell_ety_hun_aspect_of_the_monkey);
+    RegisterSpellScript(spell_ety_hun_pet_talent);
+    new unit_ety_hunter();
 }

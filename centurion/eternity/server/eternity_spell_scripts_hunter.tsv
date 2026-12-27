@@ -38,3 +38,27 @@ spell_id	ScriptName	note
 1293525	spell_ety_hun_summon_hawk	Summon Hawk (Rank 2): ranged attack power part of the dive's damage
 1293526	spell_ety_hun_summon_hawk	Summon Hawk (Rank 3): ranged attack power part of the dive's damage
 1293527	spell_ety_hun_summon_hawk	Summon Hawk (Rank 4): ranged attack power part of the dive's damage
+1312639	spell_ety_hun_summon_hawk_creature	Summon Hawk: the hawk itself, at most three
+415423	spell_ety_hun_aspect_of_the_viper	Aspect of the Viper: mana for each hit by the speed of the weapon
+469145	spell_ety_hun_aspect_of_the_falcon	Aspect of the Falcon: attack power of the highest known Aspect of the Hawk
+13163	spell_ety_hun_aspect_of_the_monkey	Aspect of the Monkey: Improved Aspect of the Monkey for the pet
+1411001	spell_ety_hun_monkey_pet	Improved Aspect of the Monkey: the pet's dodge
+19583	spell_ety_hun_pet_talent	Endurance Training (Rank 1): brings the pet up to date when it is learned or lost
+19584	spell_ety_hun_pet_talent	Endurance Training (Rank 2): brings the pet up to date when it is learned or lost
+19585	spell_ety_hun_pet_talent	Endurance Training (Rank 3): brings the pet up to date when it is learned or lost
+19586	spell_ety_hun_pet_talent	Endurance Training (Rank 4): brings the pet up to date when it is learned or lost
+19587	spell_ety_hun_pet_talent	Endurance Training (Rank 5): brings the pet up to date when it is learned or lost
+19590	spell_ety_hun_pet_talent	Bestial Discipline (Rank 1): brings the pet up to date when it is learned or lost
+19592	spell_ety_hun_pet_talent	Bestial Discipline (Rank 2): brings the pet up to date when it is learned or lost
+19596	spell_ety_hun_pet_talent	Bestial Swiftness: brings the pet up to date when it is learned or lost
+19598	spell_ety_hun_pet_talent	Ferocity (Rank 1): brings the pet up to date when it is learned or lost
+19599	spell_ety_hun_pet_talent	Ferocity (Rank 2): brings the pet up to date when it is learned or lost
+19600	spell_ety_hun_pet_talent	Ferocity (Rank 3): brings the pet up to date when it is learned or lost
+19601	spell_ety_hun_pet_talent	Ferocity (Rank 4): brings the pet up to date when it is learned or lost
+19602	spell_ety_hun_pet_talent	Ferocity (Rank 5): brings the pet up to date when it is learned or lost
+19609	spell_ety_hun_pet_talent	Thick Hide: brings the pet up to date when it is learned or lost
+19616	spell_ety_hun_pet_talent	Unleashed Fury (Rank 1): brings the pet up to date when it is learned or lost
+19617	spell_ety_hun_pet_talent	Unleashed Fury (Rank 2): brings the pet up to date when it is learned or lost
+19618	spell_ety_hun_pet_talent	Unleashed Fury (Rank 3): brings the pet up to date when it is learned or lost
+19619	spell_ety_hun_pet_talent	Unleashed Fury (Rank 4): brings the pet up to date when it is learned or lost
+19620	spell_ety_hun_pet_talent	Unleashed Fury (Rank 5): brings the pet up to date when it is learned or lost

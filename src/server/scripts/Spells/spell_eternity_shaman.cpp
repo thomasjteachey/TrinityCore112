@@ -35,7 +35,9 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "ThreatManager.h"
 #include "Spell.h"
+#include "Totem.h"
 #include "Unit.h"
 #include <algorithm>
 #include <list>
@@ -63,7 +65,10 @@ enum EternityShamanSpells
 enum EternityShamanFamilyFlags
 {
     // SpellFamilyFlags[0]
-    ETY_SHA_FLAG0_FLAME_SHOCK       = 0x10000000
+    ETY_SHA_FLAG0_FLAME_SHOCK       = 0x10000000,
+
+    // SpellFamilyFlags[2]
+    ETY_SHA_FLAG2_RIPTIDE           = 0x00000010
 };
 
 namespace
@@ -948,6 +953,330 @@ class spell_ety_sha_fire_nova : public SpellScript
     }
 };
 
+// Chain Heal and Riptide: "increases the effectiveness of your Chain Heal casts directly on that target by $s3%." Riptide stays.
+// (The 3.3.5 script uses Riptide up and gives 25%.)
+// 1064, 10622, 10623 - Chain Heal
+class spell_ety_sha_chain_heal : public SpellScript
+{
+    PrepareSpellScript(spell_ety_sha_chain_heal);
+
+    void HandleCast()
+    {
+        Unit* direct = GetExplTargetUnit();
+        if (!direct)
+            return;
+
+        if (AuraEffect const* riptide = direct->GetAuraEffect(SPELL_AURA_DUMMY, SPELLFAMILY_SHAMAN, 0, 0, ETY_SHA_FLAG2_RIPTIDE, GetCaster()->GetGUID()))
+            _riptidePct = riptide->GetAmount();
+    }
+
+    void HandleHeal(SpellEffIndex /*effIndex*/)
+    {
+        if (_riptidePct)
+            SetHitHeal(GetHitHeal() + CalculatePct(GetHitHeal(), _riptidePct));
+    }
+
+    void Register() override
+    {
+        BeforeCast += SpellCastFn(spell_ety_sha_chain_heal::HandleCast);
+        OnEffectHitTarget += SpellEffectFn(spell_ety_sha_chain_heal::HandleHeal, EFFECT_0, SPELL_EFFECT_HEAL);
+    }
+
+    int32 _riptidePct = 0;
+};
+
+// Lightning Overload: "Gives your Lightning Bolt and Chain Lightning spells a $m1% chance to cast a second, similar spell on the
+// same target at no additional cost that causes half damage and no threat." Forever has a second spell for every rank (half
+// the damage, no threat); the 3.3.5 script casts WotLK's, whose damage is another. The chance is the talent's value, the row's
+// proc chance is 100. After ForeverCore's classic_spell_sha_lightning_overload.
+// 408438, 1400013, 1400014 - Lightning Overload
+class spell_ety_sha_lightning_overload : public AuraScript
+{
+    PrepareAuraScript(spell_ety_sha_lightning_overload);
+
+    static uint32 GetOverloadSpell(uint32 spellId)
+    {
+        switch (spellId)
+        {
+            // Lightning Bolt
+            case 403:   return 408439;
+            case 529:   return 408440;
+            case 548:   return 408441;
+            case 915:   return 408442;
+            case 943:   return 408443;
+            case 6041:  return 408472;
+            case 10391: return 408473;
+            case 10392: return 408474;
+            case 15207: return 408475;
+            case 15208: return 408477;
+            // Chain Lightning
+            case 421:   return 408479;
+            case 930:   return 408481;
+            case 2860:  return 408482;
+            case 10605: return 408484;
+            default:    return 0;
+        }
+    }
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ 408439, 408440, 408441, 408442, 408443, 408472, 408473, 408474, 408475, 408477, 408479, 408481, 408482, 408484 });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        Spell const* spell = eventInfo.GetProcSpell();
+        Unit* target = eventInfo.GetActionTarget();
+        if (!spellInfo || !spell || !target || spell->IsTriggered() || !GetOverloadSpell(spellInfo->Id))
+            return false;
+
+        // one roll for a cast: Chain Lightning's jumps are not further chances
+        Unit const* direct = spell->m_targets.GetUnitTarget();
+        if (direct && direct != target)
+            return false;
+
+        AuraEffect const* chance = GetEffect(EFFECT_0);
+        return chance && roll_chance_i(chance->GetAmount());
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        GetTarget()->CastSpell(eventInfo.GetActionTarget(), GetOverloadSpell(eventInfo.GetSpellInfo()->Id), aurEff);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_ety_sha_lightning_overload::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_ety_sha_lightning_overload::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// Totemic Call: "Relocates your active totems to your location." Its summon effect names a marker creature the server used to do
+// the work; here each totem goes where its own spell would have put it.
+// 437009 - Totemic Call
+class spell_ety_sha_totemic_call : public SpellScript
+{
+    PrepareSpellScript(spell_ety_sha_totemic_call);
+
+    void HandleSummon(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+
+        Unit* shaman = GetCaster();
+        for (uint8 slot = SUMMON_SLOT_TOTEM_FIRE; slot < SUMMON_SLOT_TOTEM_FIRE + MAX_TOTEMS; ++slot)
+        {
+            Creature* totem = shaman->GetMap()->GetCreature(shaman->m_SummonSlot[slot]);
+            if (!totem || !totem->IsTotem() || !totem->IsAlive())
+                continue;
+
+            float distance = 2.0f;
+            float angle = 0.0f;
+            if (SpellInfo const* created = sSpellMgr->GetSpellInfo(totem->GetUInt32Value(UNIT_CREATED_BY_SPELL)))
+            {
+                SpellEffectInfo const& summon = created->GetEffect(EFFECT_0);
+                angle = summon.TargetA.CalcDirectionAngle();
+                if (float radius = summon.CalcRadius(shaman))
+                    distance = radius;
+            }
+
+            Position const destination = shaman->GetFirstCollisionPosition(distance, angle);
+            totem->NearTeleportTo(destination.GetPositionX(), destination.GetPositionY(), destination.GetPositionZ(), totem->GetOrientation());
+        }
+    }
+
+    static constexpr uint8 MAX_TOTEMS = 4;
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_ety_sha_totemic_call::HandleSummon, EFFECT_0, SPELL_EFFECT_SUMMON);
+    }
+};
+
+namespace
+{
+    // One rank of a weapon imbue: the enchant on the weapon and the spell with the rank's numbers.
+    struct ImbueRank
+    {
+        uint32 Enchant;
+        uint32 Spell;
+    };
+
+    template <std::size_t N>
+    SpellInfo const* GetImbueSpell(Item const* weapon, ImbueRank const (&ranks)[N])
+    {
+        uint32 const enchantId = weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);
+        for (ImbueRank const& rank : ranks)
+            if (rank.Enchant == enchantId)
+                return sSpellMgr->GetSpellInfo(rank.Spell);
+
+        return nullptr;
+    }
+
+    // The imbued weapon the aura comes from, if the hit was made with it.
+    Item* GetImbuedWeaponOfHit(Aura const* aura, ProcEventInfo& eventInfo)
+    {
+        Player* player = eventInfo.GetActor() ? eventInfo.GetActor()->ToPlayer() : nullptr;
+        if (!player)
+            return nullptr;
+
+        Item* item = player->GetItemByGuid(aura->GetCastItemGUID());
+        if (!item || !item->IsEquipped())
+            return nullptr;
+
+        uint32 const hand = item->GetSlot() == EQUIPMENT_SLOT_MAINHAND ? PROC_FLAG_DONE_MAINHAND_ATTACK
+            : item->GetSlot() == EQUIPMENT_SLOT_OFFHAND ? PROC_FLAG_DONE_OFFHAND_ATTACK : 0;
+
+        return (eventInfo.GetTypeMask() & hand) ? item : nullptr;
+    }
+}
+
+// 436519 - Flametongue Weapon (the aura every rank's enchant gives)
+// "Each hit causes ${$16344m1/77-1+($10444m1)} to ${$16344m1/25+($10444m1)}
+// additional Fire damage, based on the speed of the weapon." The rank's value
+// is the damage of a hundred seconds of weapon speed.
+class spell_ety_sha_flametongue_weapon : public AuraScript
+{
+    PrepareAuraScript(spell_ety_sha_flametongue_weapon);
+
+    static constexpr ImbueRank Ranks[] =
+    {
+        { 5, 8026 }, { 4, 8028 }, { 3, 8029 }, { 523, 10445 }, { 1665, 16343 }, { 1666, 16344 }
+    };
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        for (ImbueRank const& rank : Ranks)
+            if (!ValidateSpellInfo({ rank.Spell }))
+                return false;
+
+        return ValidateSpellInfo({ SPELL_ETY_SHA_FLAMETONGUE_ATTACK });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        Unit const* target = eventInfo.GetActionTarget();
+        return target && target->IsAlive() && GetImbuedWeaponOfHit(GetAura(), eventInfo);
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Item* weapon = GetImbuedWeaponOfHit(GetAura(), eventInfo);
+        SpellInfo const* rank = weapon ? GetImbueSpell(weapon, Ranks) : nullptr;
+        if (!rank)
+            return;
+
+        float const value = float(rank->GetEffect(EFFECT_0).CalcValue(GetTarget()));
+        float const damage = std::clamp(value * float(weapon->GetTemplate()->Delay) / 100000.0f, value / 77.0f, value / 25.0f);
+
+        CastSpellExtraArgs args(aurEff);
+        args.SetCastItem(weapon);
+        args.AddSpellBP0(int32(damage));
+        GetTarget()->CastSpell(eventInfo.GetActionTarget(), SPELL_ETY_SHA_FLAMETONGUE_ATTACK, args);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_ety_sha_flametongue_weapon::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_ety_sha_flametongue_weapon::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 439431 - Windfury Weapon (the aura every rank's enchant gives)
+// "Each hit has a 20% chance of granting you $8233s2 extra attacks with
+// $8233s1 extra melee attack power." The rank's own spell does both.
+class spell_ety_sha_windfury_weapon : public AuraScript
+{
+    PrepareAuraScript(spell_ety_sha_windfury_weapon);
+
+    static constexpr ImbueRank Ranks[] =
+    {
+        { 283, 8233 }, { 284, 8236 }, { 525, 10484 }, { 1669, 16361 }
+    };
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        for (ImbueRank const& rank : Ranks)
+            if (!ValidateSpellInfo({ rank.Spell }))
+                return false;
+
+        return true;
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return GetImbuedWeaponOfHit(GetAura(), eventInfo) != nullptr;
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Item* weapon = GetImbuedWeaponOfHit(GetAura(), eventInfo);
+        if (SpellInfo const* rank = weapon ? GetImbueSpell(weapon, Ranks) : nullptr)
+            GetTarget()->CastSpell(GetTarget(), rank->Id, CastSpellExtraArgs(aurEff).SetCastItem(weapon));
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_ety_sha_windfury_weapon::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_ety_sha_windfury_weapon::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 10400, 15567, 15568, 15569, 16311, 16312, 16313 - Rockbiter Weapon (Passive)
+// "...and allowing melee attacks to cause additional threat when using that
+// weapon." Forever's proc spells hold the "desired threat per second", so a
+// hit is worth that times the weapon's speed.
+// After ForeverCore's classic_spell_sha_rockbiter_threat.
+class spell_ety_sha_rockbiter_weapon : public AuraScript
+{
+    PrepareAuraScript(spell_ety_sha_rockbiter_weapon);
+
+    static constexpr ImbueRank Ranks[] =
+    {
+        { 29, 20860 }, { 6, 20865 }, { 1, 20866 }, { 503, 20867 }, { 1663, 20868 }, { 683, 20870 }, { 1664, 20871 }
+    };
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        for (ImbueRank const& rank : Ranks)
+            if (!ValidateSpellInfo({ rank.Spell }))
+                return false;
+
+        return true;
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return GetImbuedWeaponOfHit(GetAura(), eventInfo) != nullptr;
+    }
+
+    void HandleProc(ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Unit* shaman = GetTarget();
+        Unit* target = eventInfo.GetActionTarget();
+        Item* weapon = GetImbuedWeaponOfHit(GetAura(), eventInfo);
+        SpellInfo const* rank = weapon ? GetImbueSpell(weapon, Ranks) : nullptr;
+        if (!rank || !target || !target->IsAlive() || !target->CanHaveThreatList())
+            return;
+
+        float const threat = float(rank->GetEffect(EFFECT_0).CalcValue(shaman)) * float(weapon->GetTemplate()->Delay) / 1000.0f;
+        target->GetThreatManager().AddThreat(shaman, threat, rank);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_ety_sha_rockbiter_weapon::CheckProc);
+        OnProc += AuraProcFn(spell_ety_sha_rockbiter_weapon::HandleProc);
+    }
+};
+
 void AddSC_eternity_shaman_spell_scripts()
 {
     RegisterSpellScript(spell_ety_sha_flametongue_totem);
@@ -968,4 +1297,10 @@ void AddSC_eternity_shaman_spell_scripts()
     RegisterSpellScript(spell_ety_sha_stormstrike);
     RegisterSpellScript(spell_ety_sha_improved_stormstrike);
     RegisterSpellScript(spell_ety_sha_fire_nova);
+    RegisterSpellScript(spell_ety_sha_chain_heal);
+    RegisterSpellScript(spell_ety_sha_lightning_overload);
+    RegisterSpellScript(spell_ety_sha_totemic_call);
+    RegisterSpellScript(spell_ety_sha_flametongue_weapon);
+    RegisterSpellScript(spell_ety_sha_windfury_weapon);
+    RegisterSpellScript(spell_ety_sha_rockbiter_weapon);
 }

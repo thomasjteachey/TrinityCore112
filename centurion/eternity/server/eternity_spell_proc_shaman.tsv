@@ -1,3 +1,12 @@
 SpellId	SchoolMask	SpellFamilyName	SpellFamilyMask0	SpellFamilyMask1	SpellFamilyMask2	ProcFlags	SpellTypeMask	SpellPhaseMask	HitMask	AttributesMask	DisableEffectsMask	ProcsPerMinute	Chance	Cooldown	Charges	note
 16268	0	0	0	0	0	69652	0	1	0	0	0	0	0	0	0	Spirit Weapons: asked on the shaman's attacks and casts to set its threat value (the row has no proc flags)
 409324	0	0	0	0	0	0	3	2	0	2	0	0	0	0	0	Ancestral Guidance: damage and healing done, triggered spells too
+436519	0	0	0	0	0	0	1	2	0	0	0	0	0	0	0	Flametongue Weapon: each damaging hit of the weapon
+439431	0	0	0	0	0	0	1	2	0	0	0	0	0	1500	0	Windfury Weapon: 20% (the row's own chance), at most every 1.5 seconds
+10400	0	0	0	0	0	0	1	2	0	0	0	0	0	0	0	Rockbiter Weapon (Rank 1): each damaging hit of the weapon (the row has the flags but no proc effect)
+15567	0	0	0	0	0	0	1	2	0	0	0	0	0	0	0	Rockbiter Weapon (Rank 2): each damaging hit of the weapon (the row has the flags but no proc effect)
+15568	0	0	0	0	0	0	1	2	0	0	0	0	0	0	0	Rockbiter Weapon (Rank 3): each damaging hit of the weapon (the row has the flags but no proc effect)
+15569	0	0	0	0	0	0	1	2	0	0	0	0	0	0	0	Rockbiter Weapon (Rank 4): each damaging hit of the weapon (the row has the flags but no proc effect)
+16311	0	0	0	0	0	0	1	2	0	0	0	0	0	0	0	Rockbiter Weapon (Rank 5): each damaging hit of the weapon (the row has the flags but no proc effect)
+16312	0	0	0	0	0	0	1	2	0	0	0	0	0	0	0	Rockbiter Weapon (Rank 6): each damaging hit of the weapon (the row has the flags but no proc effect)
+16313	0	0	0	0	0	0	1	2	0	0	0	0	0	0	0	Rockbiter Weapon (Rank 7): each damaging hit of the weapon (the row has the flags but no proc effect)
