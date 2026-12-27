@@ -122,12 +122,13 @@ enum GossipAction : uint32
     ACTION_SELECT_SRF,
     ACTION_SELECT_VHR,
     ACTION_SELECT_BLT,
+    ACTION_SELECT_DSI,
     // The ported arenas are addressed as a block instead of one constant each:
     // the action id is this base plus the arena's offset within
     // BATTLEGROUND_CUSTOM_ARENA_FIRST..LAST. Adding an arena then costs nothing
     // here, nothing in the menu builder and nothing in the select handler.
     // Occupies 330..346 today (345 is Four Corners' slot, never offered); the
-    // block above ends at 323 and the next starts at 380, so there is room for
+    // block above ends at 325 and the next starts at 380, so there is room for
     // 50 arenas before this needs revisiting.
     ACTION_SELECT_CUSTOM_ARENA_BASE = 330,
     ACTION_BATTLEGROUND_OPTIONS = 380,
@@ -254,6 +255,7 @@ std::string BattlegroundNameByType(BattlegroundTypeId type)
         case BATTLEGROUND_TOK: return "Temple of Kotmogu";
         case BATTLEGROUND_SRF: return "Summoner's Rift";
         case BATTLEGROUND_BFG: return "Battle for Gilneas";
+        case BATTLEGROUND_DSI: return "Darkspear Islands";
         case BATTLEGROUND_AV: return "Alterac Valley";
         case BATTLEGROUND_SA: return "Strand of the Ancients";
         case BATTLEGROUND_IC: return "Isle of Conquest";
@@ -373,7 +375,8 @@ uint32 DefaultResourceLimit(BattlegroundTypeId type)
         case BATTLEGROUND_AB:
         case BATTLEGROUND_EY:
         case BATTLEGROUND_TOK: return 1600;
-        case BATTLEGROUND_BFG: return 2000;
+        case BATTLEGROUND_BFG:
+        case BATTLEGROUND_DSI: return 2000;
         default: return 0;
     }
 }
@@ -2761,6 +2764,7 @@ public:
             offer("The Violet Hold Gauntlet", BATTLEGROUND_VHR, ACTION_SELECT_VHR);
             offer("Balin's Tomb", BATTLEGROUND_BLT, ACTION_SELECT_BLT);
             offer("Battle for Gilneas", BATTLEGROUND_BFG, ACTION_SELECT_BFG);
+            offer("Darkspear Islands", BATTLEGROUND_DSI, ACTION_SELECT_DSI);
             offer("Alterac Valley", BATTLEGROUND_AV, ACTION_SELECT_AV);
             offer("Strand of the Ancients", BATTLEGROUND_SA, ACTION_SELECT_SA);
             offer("Isle of Conquest", BATTLEGROUND_IC, ACTION_SELECT_IC);
@@ -2841,7 +2845,7 @@ public:
                     GOSSIP_SENDER_MAIN, ACTION_RULE_REZ_TIME, "Seconds (5-120; 0 restores default)", 0, true);
             }
 
-            if (lobby->SelectedType == BATTLEGROUND_AB || lobby->SelectedType == BATTLEGROUND_BFG)
+            if (lobby->SelectedType == BATTLEGROUND_AB || lobby->SelectedType == BATTLEGROUND_BFG || lobby->SelectedType == BATTLEGROUND_DSI)
             {
                 AddGossipItemFor(player, GOSSIP_ICON_CHAT,
                     "Flag interaction: " + ConfiguredSeconds(lobby->Rules.NodeFlagCaptureTimeMs, NODE_FLAG_INTERACTION_TIME),
@@ -2975,6 +2979,7 @@ public:
                 case ACTION_SELECT_TOK: manager.SelectBattleground(player, BATTLEGROUND_TOK, 0); ShowChromieMenu(player); return true;
                 case ACTION_SELECT_SRF: manager.SelectBattleground(player, BATTLEGROUND_SRF, 0); ShowChromieMenu(player); return true;
                 case ACTION_SELECT_BFG: manager.SelectBattleground(player, BATTLEGROUND_BFG, 0); ShowChromieMenu(player); return true;
+                case ACTION_SELECT_DSI: manager.SelectBattleground(player, BATTLEGROUND_DSI, 0); ShowChromieMenu(player); return true;
                 case ACTION_SELECT_AV: manager.SelectBattleground(player, BATTLEGROUND_AV, 0); ShowChromieMenu(player); return true;
                 case ACTION_SELECT_SA: manager.SelectBattleground(player, BATTLEGROUND_SA, 0); ShowChromieMenu(player); return true;
                 case ACTION_SELECT_IC: manager.SelectBattleground(player, BATTLEGROUND_IC, 0); ShowChromieMenu(player); return true;

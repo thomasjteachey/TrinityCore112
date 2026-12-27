@@ -187,7 +187,8 @@ constexpr float kPlayerbotTotemRefreshDistance = 30.0f;
 // Carrier auras are a second source of truth for the short interval between a
 // flag click and the next collected battleground-state snapshot. Keep this
 // centralized rather than teaching class selectors about individual BGs.
-constexpr std::array<uint32, 4> kBattlegroundFlagCarrierAuraIds = { 23333, 23335, 34976, 89798 };
+// The last two are Darkspear Islands: Centurion's number and Eternity's.
+constexpr std::array<uint32, 6> kBattlegroundFlagCarrierAuraIds = { 23333, 23335, 34976, 89798, 92310, 1284560 };
 std::unordered_map<ObjectGuid, bool> g_HunterRangedModeByBot;
 std::mutex g_HunterRangedModeByBotLock;
 std::unordered_map<ObjectGuid, uint8> g_CombatNoTargetTicksByBot;

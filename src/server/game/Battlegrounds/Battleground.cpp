@@ -1686,7 +1686,7 @@ void Battleground::EndBattleground(uint32 winner)
         stmt->setUInt64(0, battlegroundId);
         stmt->setUInt8(1, GetWinner());
         stmt->setUInt8(2, GetUniqueBracketId());
-        stmt->setUInt8(3, GetTypeID(true));
+        stmt->setUInt16(3, GetTypeID(true));                // Darkspear Islands is 1157
         CharacterDatabase.Execute(stmt);
     }
 
