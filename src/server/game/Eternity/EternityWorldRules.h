@@ -107,6 +107,13 @@ namespace EternityRules
     TC_GAME_API bool DailyBossLoot();
     TC_GAME_API void OnLootItem(Player* player, uint32 item, ObjectGuid const& source);
 
+    // --- Eternity.Rules.BattlegroundMarks -------------------------------------
+    // The end of a match in Warsong Gulch, Arathi Basin or Alterac Valley gives
+    // that battleground's own Mark of Honor: three for the winners, one for the
+    // losers, as Forever's spells 24950-24955 say. Its quartermasters and the
+    // turn-in quests outside the battlegrounds ask for them.
+    TC_GAME_API void GiveBattlegroundMarks(Player* player, uint32 battlegroundType, bool won);
+
     // --- Eternity.Rules.EnemyDamage.OutdoorPct / HighDungeonPct / HighDungeonMaps
     // Forever's players have 15 health per point of Stamina (HealthPerStamina)
     // and, since the same day, enemies that hit harder: 20% outdoors, 10% in

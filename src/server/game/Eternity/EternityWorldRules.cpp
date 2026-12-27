@@ -22,16 +22,20 @@
 #include "GameObject.h"
 #include "GameTime.h"
 #include "GridNotifiersImpl.h"
+#include "Item.h"
 #include "Log.h"
+#include "Mail.h"
 #include "Map.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "QuestDef.h"
+#include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringConvert.h"
 #include "Util.h"
+#include "WorldSession.h"
 #include <algorithm>
 #include <list>
 #include <unordered_map>
@@ -47,6 +51,7 @@ namespace
         bool QuestCriteria      = sConfigMgr->GetBoolDefault("Eternity.Rules.QuestCriteria", false, true);
         bool DisenchantAnyItem  = sConfigMgr->GetBoolDefault("Eternity.Rules.DisenchantAnyItem", false, true);
         bool DailyBossLoot      = sConfigMgr->GetBoolDefault("Eternity.Rules.DailyBossLoot", false, true);
+        bool BattlegroundMarks  = sConfigMgr->GetBoolDefault("Eternity.Rules.BattlegroundMarks", false, true);
         int32 OutdoorPct        = sConfigMgr->GetIntDefault("Eternity.Rules.EnemyDamage.OutdoorPct", 0, true);
         int32 HighDungeonPct    = sConfigMgr->GetIntDefault("Eternity.Rules.EnemyDamage.HighDungeonPct", 0, true);
         std::unordered_set<uint32> HighDungeons = ReadIds(sConfigMgr->GetStringDefault("Eternity.Rules.EnemyDamage.HighDungeonMaps", "", true));
@@ -305,6 +310,60 @@ void EternityRules::OnLootItem(Player* player, uint32 item, ObjectGuid const& so
     auto quest = quests.find(uint64(source.GetEntry()) << 32 | item);
     if (quest != quests.end() && !player->IsDailyQuestDone(quest->second))
         player->SetDailyQuestStatus(quest->second);
+}
+
+void EternityRules::GiveBattlegroundMarks(Player* player, uint32 battlegroundType, bool won)
+{
+    if (!GetKeys().BattlegroundMarks)
+        return;
+
+    WorldSession const* session = player->GetSession();
+    if (!session || session->IsVirtualSession() || session->IsTransientPlayerSession())
+        return;
+
+    uint32 mark = 0;
+    switch (battlegroundType)
+    {
+        case BATTLEGROUND_WS: mark = 20558; break;
+        case BATTLEGROUND_AB: mark = 20559; break;
+        case BATTLEGROUND_AV: mark = 20560; break;
+        default: return;
+    }
+
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(mark);
+    if (!proto)
+        return;
+
+    uint32 count = won ? 3 : 1;
+    uint32 noRoom = 0;
+    ItemPosCountVec dest;
+    InventoryResult const result = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, mark, count, &noRoom);
+
+    // nobody can hold more than 30 of a kind: whoever has 29 gets one of the three
+    if (result == EQUIP_ERR_CANT_CARRY_MORE_OF_THIS)
+    {
+        count -= std::min(noRoom, count);
+        if (!count || dest.empty())
+            return;
+    }
+
+    if (result == EQUIP_ERR_OK || result == EQUIP_ERR_CANT_CARRY_MORE_OF_THIS)
+    {
+        // "created", as the spoils chest: the client hides every other loot line once the match has a winner
+        if (Item* item = player->StoreNewItem(dest, mark, true))
+            player->SendNewItem(item, count, true, true);
+        return;
+    }
+
+    if (Item* item = Item::CreateItem(mark, count, player))
+    {
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        item->SaveToDB(trans);
+        MailDraft(proto->Name1, "Your bags were full at the end of the battle, so your marks were sent here.")
+            .AddItem(item)
+            .SendMailTo(trans, player, MailSender(MAIL_NORMAL, player->GetGUID().GetCounter(), MAIL_STATIONERY_GM), MAIL_CHECK_MASK_COPIED);
+        CharacterDatabase.CommitTransaction(trans);
+    }
 }
 
 float EternityRules::GetEnemyDamageMod(Unit const* attacker, Unit const* victim)
