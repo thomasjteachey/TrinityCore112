@@ -925,8 +925,16 @@ struct eternity_boss_hyjal_council_of_thorns : public ScriptedAI
         _summons.DespawnAll();
         // the shared pool: whoever dies first takes the others along (a sliver of health can be left after healing drift)
         for (Creature* member : Members())
-            if (member != me && member->IsAlive())
-                Unit::Kill(killer ? killer : me, member);
+        {
+            if (member == me || !member->IsAlive())
+                continue;
+            // one pool: the raid that has earned one of them has earned them all (Elder Sendariel holds the loot of the four)
+            if (me->IsDamageEnoughForLootingAndReward())
+                member->LowerPlayerDamageReq(member->GetMaxHealth());
+            if (!member->hasLootRecipient())
+                member->SetLootRecipient(me->GetLootRecipient());
+            Unit::Kill(killer ? killer : me, member);
+        }
         EternityHyjalBestGuess::RemoveAuraFromPlayers(me, { SPELL_EMERALD_WEAKNESS, SPELL_ASTRAL_WEAKNESS });
     }
 
@@ -1872,6 +1880,22 @@ struct eternity_boss_hyjal_time_lost_battalion : public ScriptedAI
         ResetGroup();
     }
 
+    // All three carry the fight's list, and only the last one to die may be looted (the core does the same for the Assembly of
+    // Iron): a wipe brings the dead ones back, so whoever falls earlier would pay the raid again on every try.
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset();
+        for (Creature* member : EternityHyjalBestGuess::FindFightUnits(me, { EternityHyjalBattalion::NPC_VAELORIAN, EternityHyjalBattalion::NPC_BASALTUS,
+            EternityHyjalBattalion::NPC_ASTRAEA }, 200.0f))
+        {
+            if (member != me && member->IsAlive())
+            {
+                me->SetLootRecipient(nullptr);
+                return;
+            }
+        }
+    }
+
     void DoAction(int32 action) override
     {
         if (action == ACTION_ACTIVATE)
@@ -1912,7 +1936,7 @@ struct eternity_boss_hyjal_time_lost_battalion : public ScriptedAI
             uint64 const floor = me->CountPctFromMaxHealth(40);
             if (health <= floor)
                 damage = 0;
-            else if (health - damage < floor)
+            else if (damage > health - floor)
                 damage = uint32(health - floor);
         }
 
@@ -2333,7 +2357,7 @@ struct eternity_npc_hyjal_kathris_spirit : public ScriptedAI
             return;
         }
         uint64 const floor = me->CountPctFromMaxHealth(40);
-        if (me->GetHealth() <= floor || me->GetHealth() - damage <= floor)
+        if (me->GetHealth() <= floor || damage >= me->GetHealth() - floor)
         {
             damage = me->GetHealth() > floor ? uint32(me->GetHealth() - floor) : 0;
             _done = true;
