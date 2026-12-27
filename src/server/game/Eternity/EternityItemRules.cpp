@@ -84,7 +84,9 @@ uint32 EternityRules::GetCreatureKinds(Unit const* unit)
             case RACE_TROLL:    return CREATURE_KIND_TROLL;
             case RACE_ORC:      return CREATURE_KIND_ORC;
             case RACE_NIGHTELF:
-            case RACE_BLOODELF: return CREATURE_KIND_ELF;
+            case RACE_BLOODELF:
+            case RACE_HIGH_ORDER_SKYBORNE:
+            case RACE_WINDSHAPER_SKYBORNE: return CREATURE_KIND_ELF;
             case RACE_DWARF:    return CREATURE_KIND_DWARF;
             default:            return 0;
         }

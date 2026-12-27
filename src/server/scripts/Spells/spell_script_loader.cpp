@@ -42,6 +42,7 @@ void AddSC_eternity_shaman_spell_scripts();
 void AddSC_eternity_warlock_spell_scripts();
 void AddSC_eternity_warrior_spell_scripts();
 void AddSC_eternity_shared_spell_scripts();
+void AddSC_eternity_skyborne_spell_scripts();
 
 // The name of this function should match:
 // void Add${NameOfDirectory}Scripts()
@@ -72,4 +73,5 @@ void AddSpellsScripts()
     AddSC_eternity_warlock_spell_scripts();
     AddSC_eternity_warrior_spell_scripts();
     AddSC_eternity_shared_spell_scripts();
+    AddSC_eternity_skyborne_spell_scripts();
 }

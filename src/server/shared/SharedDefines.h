@@ -94,7 +94,7 @@ enum Races
     RACE_TROLL              = 8,  // TITLE Troll
     //RACE_GOBLIN             = 9,
     RACE_BLOODELF           = 10, // TITLE Blood Elf
-    RACE_DRAENEI            = 11 //, TITLE Draenei
+    RACE_DRAENEI            = 11, // TITLE Draenei
     //RACE_FEL_ORC            = 12,
     //RACE_NAGA               = 13,
     //RACE_BROKEN             = 14,
@@ -104,21 +104,29 @@ enum Races
     //RACE_FOREST_TROLL       = 18,
     //RACE_TAUNKA             = 19,
     //RACE_NORTHREND_SKELETON = 20,
-    //RACE_ICE_TROLL          = 21
+    //RACE_ICE_TROLL          = 21,
+    // 22 is a look only: the Skyborne townsfolk of the Eternity realm.
+    // WoW: Forever's races 95 and 96. They exist on a realm whose ChrRaces.dbc
+    // and playercreateinfo hold them and whose conf says
+    // Eternity.Rules.Skyborne = 1 (see Eternity/EternityRaceRules.h). Race ids
+    // stop at 32: a race mask has one bit for each.
+    RACE_HIGH_ORDER_SKYBORNE  = 23, // TITLE High Order Skyborne
+    RACE_WINDSHAPER_SKYBORNE  = 24  // TITLE Windshaper Skyborne
 };
 
 // max+1 for player race
-#define MAX_RACES         12
+#define MAX_RACES         25
 
 #define RACEMASK_ALL_PLAYABLE \
     ((1<<(RACE_HUMAN-1))   |(1<<(RACE_ORC-1))          |(1<<(RACE_DWARF-1))   | \
      (1<<(RACE_NIGHTELF-1))|(1<<(RACE_UNDEAD_PLAYER-1))|(1<<(RACE_TAUREN-1))  | \
      (1<<(RACE_GNOME-1))   |(1<<(RACE_TROLL-1))        |(1<<(RACE_BLOODELF-1))| \
-     (1<<(RACE_DRAENEI-1)))
+     (1<<(RACE_DRAENEI-1)) |(1<<(RACE_HIGH_ORDER_SKYBORNE-1)) | \
+     (1<<(RACE_WINDSHAPER_SKYBORNE-1)))
 
 #define RACEMASK_ALLIANCE \
     ((1<<(RACE_HUMAN-1)) | (1<<(RACE_DWARF-1)) | (1<<(RACE_NIGHTELF-1)) | \
-     (1<<(RACE_GNOME-1)) | (1<<(RACE_DRAENEI-1)))
+     (1<<(RACE_GNOME-1)) | (1<<(RACE_DRAENEI-1)) | (1<<(RACE_HIGH_ORDER_SKYBORNE-1)))
 
 #define RACEMASK_HORDE RACEMASK_ALL_PLAYABLE & ~RACEMASK_ALLIANCE
 

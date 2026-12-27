@@ -89,6 +89,7 @@ void AddSC_custom_always_known_flight_paths();
 void AddSC_custom_spawn_commands();
 void AddSC_custom_death_throw_command();
 void AddSC_custom_tactical_mastery();
+void AddSC_custom_eternity_zephras();
 
 void AddCustomScripts()
 {
@@ -161,4 +162,5 @@ void AddCustomScripts()
     AddSC_custom_spawn_commands();
     AddSC_custom_death_throw_command();
     AddSC_custom_tactical_mastery();
+    AddSC_custom_eternity_zephras();
 }

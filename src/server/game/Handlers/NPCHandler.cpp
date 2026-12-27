@@ -23,6 +23,7 @@
 #include "CreatureAI.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
+#include "EternityRaceRules.h"
 #include "GossipDef.h"
 #include "Item.h"
 #include "Log.h"
@@ -185,6 +186,8 @@ void WorldSession::HandleGossipHelloOpcode(WorldPacket& recvData)
             return;
         }
     }
+
+    EternityRules::CreditTalk(_player, unit);
 
     _player->PlayerTalkClass->ClearMenus();
     if (!unit->AI()->OnGossipHello(_player))
