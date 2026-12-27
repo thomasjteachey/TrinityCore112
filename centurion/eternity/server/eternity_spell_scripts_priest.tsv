@@ -116,3 +116,5 @@ spell_id	ScriptName	note
 1240720	spell_ety_pri_penance	Penance (Rank 2)
 1240721	spell_ety_pri_penance	Penance (Rank 3)
 1316995	spell_ety_pri_penance	Penance (Rank 4)
+15286	spell_ety_pri_vampiric_embrace	Vampiric Embrace (takes the place of the stock spell_pri_vampiric_embrace: remove that binding)
+15487	spell_ety_pri_silence	Silence (casts the interrupt 1241057)

@@ -89,3 +89,19 @@ spell_id	ScriptName	note
 13031	spell_ety_mage_ice_barrier	Ice Barrier rank 2 (casts Frigid Power 1326891)
 13032	spell_ety_mage_ice_barrier	Ice Barrier rank 3 (casts Frigid Power 1326891)
 13033	spell_ety_mage_ice_barrier	Ice Barrier rank 4 (casts Frigid Power 1326891)
+400574	spell_ety_mage_arcane_blast	Arcane Blast (adds a stack of 400573) rank 1
+1239696	spell_ety_mage_arcane_blast	Arcane Blast (adds a stack of 400573) rank 2
+1239697	spell_ety_mage_arcane_blast	Arcane Blast (adds a stack of 400573) rank 3
+1239699	spell_ety_mage_arcane_blast	Arcane Blast (adds a stack of 400573) rank 4
+1239700	spell_ety_mage_arcane_blast	Arcane Blast (adds a stack of 400573) rank 5
+2120	spell_ety_mage_flamestrike	Flamestrike (one burning ground per caster) rank 1
+2121	spell_ety_mage_flamestrike	Flamestrike (one burning ground per caster) rank 2
+8422	spell_ety_mage_flamestrike	Flamestrike (one burning ground per caster) rank 3
+8423	spell_ety_mage_flamestrike	Flamestrike (one burning ground per caster) rank 4
+10215	spell_ety_mage_flamestrike	Flamestrike (one burning ground per caster) rank 5
+10216	spell_ety_mage_flamestrike	Flamestrike (one burning ground per caster) rank 6
+6143	spell_ety_mage_frost_ward	Frost Ward (Improved Frost Ward negates) rank 1
+8461	spell_ety_mage_frost_ward	Frost Ward (Improved Frost Ward negates) rank 2
+8462	spell_ety_mage_frost_ward	Frost Ward (Improved Frost Ward negates) rank 3
+10177	spell_ety_mage_frost_ward	Frost Ward (Improved Frost Ward negates) rank 4
+28609	spell_ety_mage_frost_ward	Frost Ward (Improved Frost Ward negates) rank 5

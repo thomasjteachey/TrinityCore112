@@ -27,6 +27,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "Random.h"
+#include "ScriptedCreature.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
@@ -43,6 +44,11 @@ enum EternityWarlockSpells
 {
     SPELL_ETY_WARL_SOUL_SIPHON_R1               = 17804,
     SPELL_ETY_WARL_SHADOW_VULNERABILITY         = 17794,
+    SPELL_ETY_WARL_BANE_OF_DOOM_SUMMON          = 18662,
+    SPELL_ETY_WARL_UNHOLY_POWER_R1              = 18769,
+    SPELL_ETY_WARL_INFERNO_STUN                 = 20310,
+    SPELL_ETY_WARL_INFERNO_CONTROL              = 20882,
+    SPELL_ETY_WARL_INFERNO_DAMAGE               = 22699,
     SPELL_ETY_WARL_SHADOW_TRANCE                = 17941,
     SPELL_ETY_WARL_PYROCLASM_STUN               = 18093,
     SPELL_ETY_WARL_IMPROVED_LIFE_TAP_R1         = 18182,
@@ -59,7 +65,7 @@ enum EternityWarlockSpells
     SPELL_ETY_WARL_LIFE_TAP_ENERGIZE_PET        = 32553,
     SPELL_ETY_WARL_CREATE_SOULSHARD             = 43836,
     SPELL_ETY_WARL_DEMONIC_KNOWLEDGE_R1         = 412732,
-    SPELL_ETY_WARL_DEMONIC_KNOWLEDGE_PET        = 412735,   // Forever's buff on the demon: not in the realm's data yet
+    SPELL_ETY_WARL_DEMONIC_KNOWLEDGE_PET        = 412735,   // Forever's buff on the demon
     SPELL_ETY_WARL_DANCE_OF_THE_WICKED          = 412800,
     SPELL_ETY_WARL_DEMONIC_PACT                 = 425464,
     SPELL_ETY_WARL_GRIMOIRE_OF_SYNERGY          = 426303,
@@ -70,7 +76,9 @@ enum EternityWarlockSpells
     SPELL_ETY_WARL_DEMONIC_ENERGIES_R1          = 1225214,
     SPELL_ETY_WARL_BANE_OF_HAVOC                = 1225228,
     SPELL_ETY_WARL_SOUL_HARVEST                 = 1242853,
-    SPELL_ETY_WARL_DEMONIC_KNOWLEDGE_OWNER      = 1243120,  // Forever's buff on the warlock, cast by the demon: not in the realm's data yet
+    SPELL_ETY_WARL_DEMONIC_KNOWLEDGE_OWNER      = 1243120,  // Forever's buff on the warlock, cast by the demon
+    SPELL_ETY_WARL_DEMONIC_BRAND_R1             = 1293695,
+    SPELL_ETY_WARL_DEMONIC_BRAND                = 1293696,
     SPELL_ETY_WARL_SHADOW                       = 1293816,
     SPELL_ETY_WARL_METAMORPHOSIS_PASSIVE_HELPER = 1410056,  // helper of 403816: effect 2 holds the Life Tap bonus
     SPELL_ETY_WARL_MASTER_DEMONOLOGIST_HELPER_R1 = 1410044, // helpers of 23785, 23822, 23823, 23824, 23825: effect 0 holds the Felhunter's value
@@ -89,7 +97,9 @@ enum EternityWarlockDemons
     NPC_ETY_WARL_FELHUNTER  = 417,
     NPC_ETY_WARL_VOIDWALKER = 1860,
     NPC_ETY_WARL_SUCCUBUS   = 1863,
-    NPC_ETY_WARL_INCUBUS    = 185317    // Forever's entry; the realm has no such creature yet
+    NPC_ETY_WARL_INCUBUS    = 185317,
+
+    NPC_ETY_WARL_INFERNAL   = 89
 };
 
 // SpellFamilyFlags of the realm's warlock spells
@@ -254,7 +264,7 @@ namespace
 
     // Demonic Knowledge: "Increases your spell damage and your Demon pet's spell damage by up to $s1% of your level while
     // you have a summoned Demon pet active." Forever carries it on two spells cast by the demon: 1243120 for the warlock
-    // and 412735 for the demon. The realm's data has neither yet, and until it does this does nothing.
+    // and 412735 for the demon.
     // (after ForeverCore's SyncDemonicKnowledge)
     void EtyWarlSyncDemonicKnowledge(Player const* warlock, Pet* demon)
     {
@@ -1338,6 +1348,227 @@ class spell_ety_warl_bane_of_havoc : public AuraScript
     }
 };
 
+// Demonic Brand: "Your Searing Pain ... brands the target for $1293696d." The brand's charges are the talent's second
+// effect (a charge modifier on 1293696).
+// 5676, 17919, 17920, 17921, 17922, 17923 - Searing Pain
+class spell_ety_warl_searing_pain : public SpellScript
+{
+    PrepareSpellScript(spell_ety_warl_searing_pain);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_WARL_DEMONIC_BRAND_R1, SPELL_ETY_WARL_DEMONIC_BRAND });
+    }
+
+    void HandleAfterHit()
+    {
+        Unit* target = GetHitUnit();
+        if (target && target->IsAlive() && GetCaster()->GetAuraEffectOfRankedSpell(SPELL_ETY_WARL_DEMONIC_BRAND_R1, EFFECT_1))
+            GetCaster()->CastSpell(target, SPELL_ETY_WARL_DEMONIC_BRAND, true);
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_ety_warl_searing_pain::HandleAfterHit);
+    }
+};
+
+// Demonic Brand: "Your pet's next $m2 attacks against the target deal $<minDam> to $<maxDam> Fire or Shadow damage based on
+// the pet. If Shadow damage is dealt, it has high threat."
+// $<minDam> = ((level - 26) * 1.5 + 14 + 0.078 * the higher of Shadow and Fire spell power) * Master Demonologist * Unholy
+// Power, $<maxDam> the same from 17. The Imp's is Fire, every other demon's Shadow. "High threat" has no number in
+// Forever's data: it is taken as Searing Pain's in this core, twice the damage.
+// 1293696 - Demonic Brand (needs its spell_proc row for the direct hits it answers to)
+class spell_ety_warl_demonic_brand : public AuraScript
+{
+    PrepareAuraScript(spell_ety_warl_demonic_brand);
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        Unit const* demon = eventInfo.GetActor();
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        return demon && damageInfo && damageInfo->GetDamage() && demon->IsPet() && demon->GetOwnerGUID() == GetCasterGUID();
+    }
+
+    void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Unit* caster = GetCaster();
+        Unit* demon = eventInfo.GetActor();
+        Unit* target = GetTarget();
+        if (!caster || !target->IsAlive())
+            return;
+
+        SpellSchoolMask const school = demon->GetEntry() == NPC_ETY_WARL_IMP ? SPELL_SCHOOL_MASK_FIRE : SPELL_SCHOOL_MASK_SHADOW;
+        float const power = float(std::max(caster->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_FIRE), caster->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_SHADOW)));
+        float amount = (float(caster->GetLevel()) - 26.0f) * 1.5f + frand(14.0f, 17.0f) + 0.078f * power;
+
+        // the Imp's and the Succubus's Master Demonologist effects raise the school they deal here
+        uint32 const masterDemonologist = school == SPELL_SCHOOL_MASK_FIRE ? SPELL_ETY_WARL_MASTER_DEMONOLOGIST_IMP : SPELL_ETY_WARL_MASTER_DEMONOLOGIST_SUCCUBUS;
+        if (AuraEffect const* bonus = demon->GetAuraEffect(masterDemonologist, EFFECT_0))
+            AddPct(amount, bonus->GetAmount());
+        if (AuraEffect const* bonus = caster->GetAuraEffectOfRankedSpell(SPELL_ETY_WARL_UNHOLY_POWER_R1, EFFECT_0))
+            AddPct(amount, bonus->GetAmount());
+
+        // what the target takes more of that school (Curse of the Elements ...)
+        amount *= target->GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, school);
+        if (amount < 1.0f)
+            return;
+
+        SpellInfo const* spellInfo = GetSpellInfo();
+        DamageInfo damageInfo(demon, target, uint32(amount + 0.5f), spellInfo, school, SPELL_DIRECT_DAMAGE, BASE_ATTACK);
+        Unit::CalcAbsorbResist(damageInfo);
+
+        SpellNonMeleeDamage log(demon, target, spellInfo->Id, school);
+        log.damage = damageInfo.GetDamage();
+        log.absorb = damageInfo.GetAbsorb();
+        log.resist = damageInfo.GetResist();
+        Unit::DealDamageMods(target, log.damage, &log.absorb);
+        demon->SendSpellNonMeleeDamageLog(&log);
+        demon->DealSpellDamage(&log, false);
+
+        if (school == SPELL_SCHOOL_MASK_SHADOW && target->IsAlive() && target->CanHaveThreatList())
+            target->GetThreatManager().AddThreat(demon, float(log.damage), spellInfo);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_ety_warl_demonic_brand::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_ety_warl_demonic_brand::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
+// Bane of Doom: "If the target dies from this damage, there is a chance that a Doomguard will be summoned."
+// The chance is not in Forever's data; one in ten is the figure the old game was known for.
+// 603 - Bane of Doom
+class spell_ety_warl_bane_of_doom : public AuraScript
+{
+    PrepareAuraScript(spell_ety_warl_bane_of_doom);
+
+    static constexpr int32 DOOMGUARD_CHANCE = 10;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_WARL_BANE_OF_DOOM_SUMMON });
+    }
+
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        // its one tick comes as it runs out: a death before that is not the Bane's
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_DEATH || !IsExpired())
+            return;
+
+        Player* warlock = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
+        if (warlock && warlock->isHonorOrXPTarget(GetTarget()) && roll_chance_i(DOOMGUARD_CHANCE))
+            warlock->CastSpell(GetTarget(), SPELL_ETY_WARL_BANE_OF_DOOM_SUMMON, aurEff);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_warl_bane_of_doom::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// Devour Magic: "If an effect is devoured, the Felhunter will be healed for $19658s1." Each rank has its own heal. (The
+// core's own heal, Spell::EffectDispel, reads a second effect Forever's spell does not have; it is off on this realm.)
+// 19505, 19731, 19734, 19736 - Devour Magic
+class spell_ety_warl_devour_magic : public SpellScript
+{
+    PrepareSpellScript(spell_ety_warl_devour_magic);
+
+    static uint32 GetHealSpell(uint32 spellId)
+    {
+        switch (spellId)
+        {
+            case 19505: return 19658;
+            case 19731: return 19732;
+            case 19734: return 19733;
+            case 19736: return 19735;
+            default:    return 0;
+        }
+    }
+
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        uint32 const healSpell = GetHealSpell(spellInfo->Id);
+        return healSpell && ValidateSpellInfo({ healSpell });
+    }
+
+    void HandleDispel(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetCaster(), GetHealSpell(GetSpellInfo()->Id), true);
+    }
+
+    void Register() override
+    {
+        OnEffectSuccessfulDispel += SpellEffectFn(spell_ety_warl_devour_magic::HandleDispel, EFFECT_0, SPELL_EFFECT_DISPEL);
+    }
+};
+
+// The demons that answer to nobody: Inferno's Infernal and the Doomguard of Ritual of Doom and Bane of Doom.
+//  - Inferno: "Summons a meteor from the Twisting Nether, causing $22699s1 Fire damage and stunning all enemy targets in
+//    the area for $20310d. An Infernal rises from the crater, under the command of the caster for $20882d. Once control is
+//    lost, the Infernal must be Subjugated to maintain control."
+//  - Ritual of Doom: "The doomguard must be immediately subjugated or it will attack the ritual participants."
+// The summon spells last 15 seconds, which is how long a demon stays that is neither controlled nor fighting: the core's
+// own timer would take it away from the warlock who holds it.
+struct npc_ety_warl_wild_demon : public ScriptedAI
+{
+    npc_ety_warl_wild_demon(Creature* creature) : ScriptedAI(creature) { }
+
+    static constexpr uint32 IDLE_TIME = 15 * IN_MILLISECONDS;
+
+    void IsSummonedBy(WorldObject* summonerWO) override
+    {
+        if (TempSummon* summon = me->ToTempSummon())
+            summon->SetTempSummonType(TEMPSUMMON_DEAD_DESPAWN);
+
+        Player* warlock = summonerWO ? summonerWO->ToPlayer() : nullptr;
+        if (!warlock || me->GetEntry() != NPC_ETY_WARL_INFERNAL)
+            return;
+
+        // the demon is still being put into the world: the rest follows a moment later
+        warlock->m_Events.AddEventAtOffset([warlock, guid = me->GetGUID()]()
+        {
+            if (!warlock->IsInWorld() || !warlock->IsAlive())
+                return;
+
+            Creature* infernal = ObjectAccessor::GetCreature(*warlock, guid);
+            if (!infernal || !infernal->IsAlive())
+                return;
+
+            // control first, so that the crash spares the Infernal
+            warlock->CastSpell(infernal, SPELL_ETY_WARL_INFERNO_CONTROL, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+            warlock->CastSpell(infernal->GetPosition(), SPELL_ETY_WARL_INFERNO_DAMAGE, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+            warlock->CastSpell(infernal->GetPosition(), SPELL_ETY_WARL_INFERNO_STUN, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+        }, 1ms);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (UpdateVictim())
+        {
+            _idle = 0;
+            DoMeleeAttackIfReady();
+            return;
+        }
+
+        if (me->IsCharmed())
+        {
+            _idle = 0;
+            return;
+        }
+
+        _idle += diff;
+        if (_idle >= IDLE_TIME)
+            me->DespawnOrUnsummon();
+    }
+
+private:
+    uint32 _idle = 0;
+};
+
 // Rules that reach every hit a warlock deals, which no spell script can: they act on the Forever realm only.
 //  - Bane of Havoc (1225228): "causing $s1% of all damage done by the Warlock to other targets to also be dealt to the
 //    cursed target."
@@ -1413,6 +1644,12 @@ void AddSC_eternity_warlock_spell_scripts()
     RegisterSpellScript(spell_ety_warl_summon_demon);
     RegisterSpellScript(spell_ety_warl_demonic_sacrifice);
     RegisterSpellScript(spell_ety_warl_bane_of_havoc);
+    RegisterSpellScript(spell_ety_warl_searing_pain);
+    RegisterSpellScript(spell_ety_warl_demonic_brand);
+    RegisterSpellScript(spell_ety_warl_bane_of_doom);
+    RegisterSpellScript(spell_ety_warl_devour_magic);
+
+    RegisterCreatureAI(npc_ety_warl_wild_demon);
 
     new unit_ety_warlock();
 }
