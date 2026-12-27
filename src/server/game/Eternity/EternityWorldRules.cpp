@@ -1,0 +1,258 @@
+/*
+ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "EternityWorldRules.h"
+#include "CellImpl.h"
+#include "Config.h"
+#include "DatabaseEnv.h"
+#include "GameObject.h"
+#include "GameTime.h"
+#include "GridNotifiersImpl.h"
+#include "Log.h"
+#include "ObjectMgr.h"
+#include "Player.h"
+#include "QuestDef.h"
+#include "Spell.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
+#include <algorithm>
+#include <list>
+#include <unordered_map>
+#include <vector>
+
+namespace
+{
+    // Read once, on first use, and quietly: Centurion's conf does not have these lines.
+    struct Keys
+    {
+        bool Camping            = sConfigMgr->GetBoolDefault("Eternity.Rules.Camping", false, true);
+        bool QuestCriteria      = sConfigMgr->GetBoolDefault("Eternity.Rules.QuestCriteria", false, true);
+        bool DisenchantAnyItem  = sConfigMgr->GetBoolDefault("Eternity.Rules.DisenchantAnyItem", false, true);
+    };
+
+    Keys const& GetKeys()
+    {
+        static Keys const keys;
+        return keys;
+    }
+
+    template<typename Accept>
+    GameObject* FindObject(WorldObject* center, float range, Accept&& accept)
+    {
+        GameObject* found = nullptr;
+        auto check = [&](GameObject* object) { return object->isSpawned() && accept(object); };
+        Trinity::GameObjectSearcher<decltype(check)> searcher(center, found, check);
+        Cell::VisitGridObjects(center, searcher, range);
+        return found;
+    }
+
+    bool IsFire(GameObject const* object)
+    {
+        GameObjectTemplate const* info = object->GetGOInfo();
+        return info->type == GAMEOBJECT_TYPE_SPELL_FOCUS && info->spellFocus.focusId == EternityRules::SPELL_FOCUS_COOKING_FIRE;
+    }
+
+    bool IsCrafting(Player const* player)
+    {
+        Spell const* craft = player->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        return craft && craft->GetSpellInfo()->HasAttribute(SPELL_ATTR0_TRADESPELL);
+    }
+
+    struct Criterion
+    {
+        uint32 Credit = 0;
+        uint32 Asset = 0;
+        uint32 Value = 0;
+    };
+
+    // by type; empty without the table
+    std::unordered_map<uint32, std::vector<Criterion>> const& GetCriteria()
+    {
+        static std::unordered_map<uint32, std::vector<Criterion>> const table = []
+        {
+            std::unordered_map<uint32, std::vector<Criterion>> rows;
+            uint32 count = 0;
+            if (WorldDatabase.Query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'eternity_quest_criteria'"))
+                if (QueryResult result = WorldDatabase.Query("SELECT Credit, Type, Asset, Value FROM eternity_quest_criteria"))
+                    do
+                    {
+                        Field* fields = result->Fetch();
+                        rows[fields[1].GetUInt32()].push_back({ fields[0].GetUInt32(), fields[2].GetUInt32(), fields[3].GetUInt32() });
+                        ++count;
+                    } while (result->NextRow());
+
+            if (count)
+                TC_LOG_INFO("server.loading", ">> Eternity: {} rows from eternity_quest_criteria", count);
+            else
+                TC_LOG_ERROR("server.loading", ">> Eternity.Rules.QuestCriteria is on but eternity_quest_criteria is empty or missing: quests that ask for a skill, a buff or a duel cannot be finished");
+            return rows;
+        }();
+        return table;
+    }
+
+    // whether what the row asks for is already so
+    bool IsMet(Player const* player, uint32 type, Criterion const& row)
+    {
+        switch (type)
+        {
+            case EternityRules::QUEST_CRITERIA_SKILL:
+                return player->GetPureSkillValue(row.Asset) >= row.Value;
+            case EternityRules::QUEST_CRITERIA_AURA:
+                return player->HasAura(row.Asset);
+            default:
+                return false;
+        }
+    }
+}
+
+bool EternityRules::Camping()
+{
+    return GetKeys().Camping;
+}
+
+uint32 EternityRules::GetCampRestSpell()
+{
+    static uint32 const spell = sSpellMgr->GetSpellInfo(SPELL_CAMP_REST) ? SPELL_CAMP_REST : SPELL_CAMP_REST_OLD;
+    return spell;
+}
+
+GameObject* EternityRules::FindCampfire(Player* player)
+{
+    if (GameObject* fire = FindObject(player, CAMP_FIRE_RANGE, [player](GameObject const* object)
+        {
+            return IsFire(object) && object->IsWithinDistInMap(player, std::min<float>(CAMP_FIRE_RANGE, float(object->GetGOInfo()->spellFocus.dist)));
+        }))
+        return fire;
+
+    // a chair can be put down just outside the fire's reach; it still belongs to that fire
+    switch (player->GetStandState())
+    {
+        case UNIT_STAND_STATE_SIT_CHAIR:
+        case UNIT_STAND_STATE_SIT_LOW_CHAIR:
+        case UNIT_STAND_STATE_SIT_MEDIUM_CHAIR:
+        case UNIT_STAND_STATE_SIT_HIGH_CHAIR:
+            if (GameObject* chair = player->FindNearestGameObject(GO_CAMP_CHAIR, 2.0f))
+                return FindObject(chair, CAMP_FEATURE_RANGE, [chair](GameObject const* object) { return IsFire(object) && object->IsWithinDistInMap(chair, CAMP_FEATURE_RANGE); });
+            break;
+        default:
+            break;
+    }
+    return nullptr;
+}
+
+bool EternityRules::IsAtTrainersCamp(Player* player)
+{
+    return player->FindNearestCreature(NPC_CAMP_TENT, CAMP_FEATURE_RANGE) || FindObject(player, CAMP_FIRE_RANGE, [player](GameObject const* object)
+    {
+        return object->GetEntry() == GO_BASIC_CAMPFIRE && object->GetSpawnId() && object->IsWithinDistInMap(player, CAMP_FIRE_RANGE);
+    });
+}
+
+void EternityRules::UpdateCamping(Player* player, uint32 diff)
+{
+    if (!Camping())
+        return;
+
+    uint32 const now = GameTime::GetGameTimeMS();
+    if (now / IN_MILLISECONDS == (now - diff) / IN_MILLISECONDS)
+        return;
+
+    uint32 const rest = GetCampRestSpell();
+    if (player->HasAura(rest))
+    {
+        // moving takes it away by itself
+        if (player->IsInCombat())
+            player->RemoveAurasDueToSpell(rest);
+        return;
+    }
+
+    if (!player->IsAlive() || player->IsInCombat() || player->isMoving() || !(player->IsSitState() || IsCrafting(player)) || !FindCampfire(player))
+        return;
+
+    player->CastSpell(player, rest, true);
+    OnQuestCriteria(player, QUEST_CRITERIA_AURA, SPELL_CAMP_REST);
+}
+
+void EternityRules::OnPlayerStandsUp(Player* player)
+{
+    if (Camping() && !IsCrafting(player))
+        player->RemoveAurasDueToSpell(GetCampRestSpell());
+}
+
+bool EternityRules::QuestCriteria()
+{
+    return GetKeys().QuestCriteria;
+}
+
+void EternityRules::OnQuestCriteria(Player* player, uint32 type, uint32 asset)
+{
+    if (!QuestCriteria())
+        return;
+
+    switch (type)
+    {
+        case QUEST_CRITERIA_SKILL:
+        case QUEST_CRITERIA_BATTLEGROUND:
+        case QUEST_CRITERIA_SPELL_TARGET:
+        case QUEST_CRITERIA_CAST_SPELL:
+        case QUEST_CRITERIA_AURA:
+            break;
+        case QUEST_CRITERIA_PLAYER_KILL:
+            asset = player->GetMapId();
+            break;
+        case QUEST_CRITERIA_WIN_DUEL:
+            asset = 0;
+            break;
+        default:
+            return;
+    }
+
+    auto rows = GetCriteria().find(type);
+    if (rows == GetCriteria().end())
+        return;
+
+    for (Criterion const& row : rows->second)
+        if (row.Asset == asset && (type != QUEST_CRITERIA_SKILL || IsMet(player, type, row)))
+            player->KilledMonsterCredit(row.Credit);
+}
+
+void EternityRules::OnQuestTaken(Player* player, Quest const* quest)
+{
+    if (!QuestCriteria())
+        return;
+
+    for (uint32 type : { QUEST_CRITERIA_SKILL, QUEST_CRITERIA_AURA })
+    {
+        auto rows = GetCriteria().find(type);
+        if (rows == GetCriteria().end())
+            continue;
+
+        for (Criterion const& row : rows->second)
+            for (int32 wanted : quest->RequiredNpcOrGo)
+                if (wanted == int32(row.Credit))
+                {
+                    if (IsMet(player, type, row))
+                        player->KilledMonsterCredit(row.Credit);
+                    break;
+                }
+    }
+}
+
+bool EternityRules::DisenchantAnyItem()
+{
+    return GetKeys().DisenchantAnyItem;
+}

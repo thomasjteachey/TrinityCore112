@@ -29,6 +29,7 @@
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "EternityItemRules.h"
+#include "EternityWorldRules.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GridNotifiersImpl.h"
@@ -1011,12 +1012,27 @@ class spell_ety_item_crate : public SpellScript
 
 // "Places an Alchemy Laboratory usable for recipes that require it, and provides all of the benefits of a Mana Well.
 // Requires a Campfire nearby. May be placed over a Mana Well to replace it." and the like. The campfire takes three such
-// features. Spells that place their object by themselves have no gameobject in the table.
+// features, with Eternity.Rules.Camping as many as its own spell says (3, 5 or 10) and a fire of the world any number.
+// Spells that place their object by themselves have no gameobject in the table.
 class spell_ety_item_place_object : public SpellScript
 {
     PrepareSpellScript(spell_ety_item_place_object);
 
     static constexpr std::size_t MaxFeatures = 3;
+
+    // the player's fire the caster is at: the nearest one a spell has made
+    static GameObject* FindBuiltFire(Unit* caster)
+    {
+        GameObject* nearest = nullptr;
+        for (GameObject* object : EtyFindGameObjects(caster, EtyCampRange, [](GameObject const* object)
+        {
+            GameObjectTemplate const* info = object->GetGOInfo();
+            return object->GetSpellId() && info->type == GAMEOBJECT_TYPE_SPELL_FOCUS && info->spellFocus.focusId == EternityRules::SPELL_FOCUS_COOKING_FIRE;
+        }))
+            if (!nearest || caster->GetExactDistSq(object) < caster->GetExactDistSq(nearest))
+                nearest = object;
+        return nearest;
+    }
 
     SpellCastResult CheckCast()
     {
@@ -1028,18 +1044,34 @@ class spell_ety_item_place_object : public SpellScript
         if (!GetSpellInfo()->RequiresSpellFocus)
             return SPELL_CAST_OK;
 
-        std::size_t features = EtyFindGameObjects(GetCaster(), EtyCampRange, [object](GameObject const* placed)
+        // around the caster, or around the fire with as many as that fire allows
+        WorldObject* center = GetCaster();
+        float range = EtyCampRange;
+        std::size_t limit = MaxFeatures;
+        if (EternityRules::Camping())
+        {
+            GameObject* fire = FindBuiltFire(GetCaster());
+            SpellInfo const* fireSpell = fire ? sSpellMgr->GetSpellInfo(fire->GetSpellId()) : nullptr;
+            if (!fireSpell)
+                return SPELL_CAST_OK;
+
+            center = fire;
+            range = EternityRules::CAMP_FEATURE_RANGE;
+            limit = std::max(fireSpell->GetEffect(EFFECT_0).CalcValue(), 0);
+        }
+
+        std::size_t features = EtyFindGameObjects(center, range, [object](GameObject const* placed)
         {
             return EtyIsCampFeature(placed->GetSpellId()) && placed->GetEntry() != object->Replaces;
         }).size();
-        EtyFindNearestCreature(GetCaster(), EtyCampRange, [object, &features](Creature const* placed)
+        EtyFindNearestCreature(center, range, [object, &features](Creature const* placed)
         {
             uint32 const madeBy = placed->GetUInt32Value(UNIT_CREATED_BY_SPELL);
             if (EtyIsCampFeature(madeBy) && madeBy != object->Replaces)
                 ++features;
             return false;
         });
-        return features < MaxFeatures ? SPELL_CAST_OK : SPELL_FAILED_NOT_HERE;
+        return features < limit ? SPELL_CAST_OK : SPELL_FAILED_NOT_HERE;
     }
 
     void HandleAfterCast()
@@ -1101,6 +1133,7 @@ class spell_ety_item_place_object : public SpellScript
 
 // 529161 - Basic Campfire
 // "Players sitting or crafting nearby for $1229739d will gain benefits from other camp features."
+// With Eternity.Rules.Camping any fire does, and EternityRules::UpdateCamping looks after it instead.
 struct go_ety_campfire : public GameObjectAI
 {
     go_ety_campfire(GameObject* object) : GameObjectAI(object) { }
@@ -1116,6 +1149,9 @@ struct go_ety_campfire : public GameObjectAI
 
     void UpdateAI(uint32 diff) override
     {
+        if (EternityRules::Camping())
+            return;
+
         _timer += diff;
         if (_timer < IN_MILLISECONDS)
             return;
@@ -1139,7 +1175,7 @@ struct go_ety_campfire : public GameObjectAI
         uint32 _timer = 0;
 };
 
-// 1229739 - Welcoming Campfire: after its minute, the buffs of the camp's features
+// 1229739, 1289723 - Welcoming Campfire: after its minute, the buffs of the camp's features
 class spell_ety_item_welcoming_campfire : public AuraScript
 {
     PrepareAuraScript(spell_ety_item_welcoming_campfire);
@@ -1148,16 +1184,20 @@ class spell_ety_item_welcoming_campfire : public AuraScript
     {
         PreventDefaultAction();
 
+        bool const camping = EternityRules::Camping();
         Player* player = GetTarget()->ToPlayer();
-        if (!player || !player->FindNearestGameObject(GO_ETY_CAMPFIRE, EtyCampfireRange))
+        if (!player || !(camping ? EternityRules::FindCampfire(player) : player->FindNearestGameObject(GO_ETY_CAMPFIRE, EtyCampfireRange)))
             return;
 
-        // what stands around, looked up once
+        // what stands around, looked up once; Forever also counts what is part of the world
+        float const range = camping ? EternityRules::CAMP_FEATURE_RANGE : EtyCampRange;
         std::set<uint32> objects;
-        for (GameObject const* placed : EtyFindGameObjects(player, EtyCampRange, [](GameObject const* object) { return object->GetSpellId() != 0; }))
+        for (GameObject const* placed : EtyFindGameObjects(player, range, [camping](GameObject const* object) { return camping || object->GetSpellId() != 0; }))
             objects.insert(placed->GetEntry());
+        if (camping && EternityRules::IsAtTrainersCamp(player))
+            objects.insert(EternityRules::GO_CAMP_TENT);
         std::set<uint32> creatures;     // by the spell that made them
-        EtyFindNearestCreature(player, EtyCampRange, [&creatures](Creature const* creature)
+        EtyFindNearestCreature(player, range, [&creatures](Creature const* creature)
         {
             creatures.insert(creature->GetUInt32Value(UNIT_CREATED_BY_SPELL));
             return false;
@@ -1191,6 +1231,16 @@ class spell_ety_item_welcoming_campfire : public AuraScript
                 player->CastSpell(player, row.Buff, args);
             }
         }
+
+        if (!camping)
+            return;
+
+        // the buffs themselves are hidden: Camp Benefits lists them, all but the tent's, which shows by itself
+        given.erase(0);
+        if (given.erase(EternityRules::SPELL_BOOSTED_REST))
+            EternityRules::OnQuestCriteria(player, EternityRules::QUEST_CRITERIA_AURA, EternityRules::SPELL_BOOSTED_REST);
+        if (!given.empty())
+            player->AddAura(EternityRules::SPELL_CAMP_BENEFITS, player);
     }
 
     void Register() override

@@ -30,6 +30,7 @@
 #include "CreatureAI.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
+#include "EternityWorldRules.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
@@ -690,6 +691,10 @@ void WorldSession::HandleStandStateChangeOpcode(WorldPacket& recvData)
         default:
             return;
     }
+
+    // Eternity (Eternity.Rules.Camping): the minute at a camp fire has to be sat out in one go
+    if (animstate == UNIT_STAND_STATE_STAND)
+        EternityRules::OnPlayerStandsUp(_player);
 
     _player->SetStandState(UnitStandStateType(animstate));
 }

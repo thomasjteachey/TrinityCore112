@@ -70,6 +70,7 @@
 #include "Formulas.h"
 #include "EternityItemRules.h"
 #include "EternityStatRules.h"
+#include "EternityWorldRules.h"
 #include "GameClient.h"
 #include "GameEventMgr.h"
 #include "GameObjectAI.h"
@@ -1563,6 +1564,9 @@ void Player::Update(uint32 p_time)
         return;
 
     RecordHealthHistory();
+
+    // Eternity (Eternity.Rules.Camping): the rest of a player sitting or crafting at a camp fire
+    EternityRules::UpdateCamping(this, p_time);
 
     // undelivered mail
     if (m_nextMailDelivereTime && m_nextMailDelivereTime <= GameTime::GetGameTime())
@@ -18082,6 +18086,9 @@ void Player::AddQuest(Quest const* quest, Object* questGiver)
     }
 
     sScriptMgr->OnQuestStatusChange(this, quest_id);
+
+    // Eternity (Eternity.Rules.QuestCriteria): what the quest asks for may be so already
+    EternityRules::OnQuestTaken(this, quest);
 }
 
 void Player::CompleteQuest(uint32 quest_id)
@@ -30066,6 +30073,8 @@ void Player::UpdateAchievementCriteria(AchievementCriteriaTypes type, uint32 mis
 {
     if (Battleground const* bg = GetBattleground(); bg && bg->IsCustomGame())
         return;
+    // Eternity (Eternity.Rules.QuestCriteria): quest objectives that ask for a skill, a duel, a battleground ...
+    EternityRules::OnQuestCriteria(this, type, miscValue1);
     m_achievementMgr->UpdateAchievementCriteria(type, miscValue1, miscValue2, ref);
 }
 

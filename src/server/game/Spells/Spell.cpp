@@ -38,6 +38,7 @@
 #include "DisableMgr.h"
 #include "DoubleJump.h"
 #include "EternityCastRules.h"
+#include "EternityWorldRules.h"
 #include "DynamicObject.h"
 #include "G3DPosition.hpp"
 #include "GameObjectAI.h"
@@ -8203,9 +8204,11 @@ SpellCastResult Spell::CheckItems(uint32* param1 /*= nullptr*/, uint32* param2 /
                     return SPELL_FAILED_CANT_BE_DISENCHANTED;
                 if (item_disenchantskilllevel > player->GetSkillValue(SKILL_ENCHANTING))
                     return SPELL_FAILED_LOW_CASTLEVEL;
-                if (item_quality > 4 || item_quality < 2)
+                // Eternity (Eternity.Rules.DisenchantAnyItem): two quests hand out something else to disenchant
+                bool const anyItem = itemProto->DisenchantID && EternityRules::DisenchantAnyItem();
+                if (!anyItem && (item_quality > 4 || item_quality < 2))
                     return SPELL_FAILED_CANT_BE_DISENCHANTED;
-                if (itemProto->Class != ITEM_CLASS_WEAPON && itemProto->Class != ITEM_CLASS_ARMOR)
+                if (!anyItem && itemProto->Class != ITEM_CLASS_WEAPON && itemProto->Class != ITEM_CLASS_ARMOR)
                     return SPELL_FAILED_CANT_BE_DISENCHANTED;
                 if (!itemProto->DisenchantID)
                     return SPELL_FAILED_CANT_BE_DISENCHANTED;
