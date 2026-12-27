@@ -22,9 +22,13 @@
  */
 
 #include "ScriptMgr.h"
+#include "EternityClassRules.h"
 #include "GameTime.h"
 #include "Group.h"
+#include "Item.h"
+#include "ItemTemplate.h"
 #include "ObjectAccessor.h"
+#include "Containers.h"
 #include "Player.h"
 #include "Random.h"
 #include "Spell.h"
@@ -34,6 +38,8 @@
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "Unit.h"
+#include <array>
+#include <cmath>
 
 namespace
 {
@@ -57,14 +63,31 @@ enum EternityPaladinSpells
     SPELL_ETY_PAL_SACRED_SHIELD_HEAL            = 412020,   // Flash of Light (heal over time on a Sacred Shield target)
     SPELL_ETY_PAL_BLESSING_OF_MIGHT_R7          = 25291,    // Blessing of Might (Rank 7), read by Horn of Lordaeron
     SPELL_ETY_PAL_INFUSION_OF_LIGHT_BUFF        = 437063,   // Infusion of Light
-    SPELL_ETY_PAL_DIVINE_LIGHT_ABSORB           = 458857    // Divine Light (absorb)
+    SPELL_ETY_PAL_DIVINE_LIGHT_ABSORB           = 458857,   // Divine Light (absorb)
+    SPELL_ETY_PAL_SHIELD_SPECIALIZATION_R1      = 20150,    // Shield Specialization (Rank 1)
+    SPELL_ETY_PAL_IMPROVED_SEALS_R1             = 20224,    // Improved Seals (Rank 1)
+    SPELL_ETY_PAL_RIGHTEOUS_FURY                = 25780,    // Righteous Fury
+    SPELL_ETY_PAL_RIGHTEOUS_FURY_RUNE           = 407627,   // Righteous Fury (the Season of Discovery form)
+    SPELL_ETY_PAL_CONSECRATED_GROUND_MARK       = 1280353,  // Consecration ("Taking increased damage from Consecration.")
+    SPELL_ETY_PAL_CONSECRATED_GROUND_R1         = 1310905,  // Consecrated Ground (Rank 1)
+    SPELL_ETY_PAL_SHIELD_SPECIALIZATION_MANA    = 1310925,  // Shield Specialization (mana)
+    SPELL_ETY_PAL_LIGHTS_FURY                   = 1310927,  // Light's Fury (Seal of Fury's absorb shield)
+    SPELL_ETY_PAL_SACRED_ARBITER                = 1311087,  // Sacred Arbiter
+    SPELL_ETY_PAL_OATH_OF_LIGHT                 = 1328548,  // Oath of Light
+    SPELL_ETY_PAL_SHIELDSWORN                   = 1328544,  // Shieldsworn
+    SPELL_ETY_PAL_SHIELDSWORN_BUFF              = 1328551,  // Shieldsworn ("Able to Block spells.")
+    SPELL_ETY_PAL_BOUNDLESS_LIGHT_R1            = 1328550   // Boundless Light (Rank 1)
 };
 
 // SpellFamilyFlags of SPELLFAMILY_PALADIN spells, as the realm's Spell.dbc carries them
 enum EternityPaladinFamilyFlags : uint32
 {
     ETY_PAL_FLAG0_HOLY_SHOCK        = 0x00200000,
-    ETY_PAL_FLAG0_FLASH_OF_LIGHT    = 0x40000000
+    ETY_PAL_FLAG0_FLASH_OF_LIGHT    = 0x40000000,
+    ETY_PAL_FLAG0_HOLY_LIGHT        = 0x80000000,
+
+    // SpellFamilyFlags[1]
+    ETY_PAL_FLAG1_HOLY_SHIELD       = 0x00000040
 };
 
 bool IsPaladinSpell(SpellInfo const* spellInfo, uint32 familyFlag0)
@@ -124,6 +147,21 @@ bool IsMeleeAttackTaken(ProcEventInfo const& eventInfo)
 {
     return (eventInfo.GetTypeMask() & (PROC_FLAG_TAKEN_MELEE_AUTO_ATTACK | PROC_FLAG_TAKEN_SPELL_MELEE_DMG_CLASS)) != 0;
 }
+
+bool HasShield(Unit const* unit)
+{
+    Player const* player = unit->ToPlayer();
+    return player && player->GetShield(true) != nullptr;
+}
+
+// Every Judgement debuff
+constexpr uint32 JudgementDebuffs[] =
+{
+    20185, 20344, 20345, 20346,                 // Judgement of Light
+    20186, 20354, 20355,                        // Judgement of Wisdom
+    21183, 20188, 20300, 20301, 20302, 20303,   // Judgement of the Crusader
+    20184                                       // Judgement of Justice
+};
 }
 
 // 20271 - Judgement
@@ -194,6 +232,7 @@ class spell_ety_pal_seal_of_fury : public AuraScript
 {
     PrepareAuraScript(spell_ety_pal_seal_of_fury);
 
+public:
     // The damage spell is the trigger of effect index 0. Two ranks carry it on effect index 2 instead (see the report).
     static uint32 GetDamageSpell(SpellInfo const* spellInfo)
     {
@@ -207,6 +246,7 @@ class spell_ety_pal_seal_of_fury : public AuraScript
         return 0;
     }
 
+private:
     bool Validate(SpellInfo const* spellInfo) override
     {
         return ValidateSpellInfo({ GetDamageSpell(spellInfo) });
@@ -305,6 +345,10 @@ class spell_ety_pal_judgement_restore : public AuraScript
         Unit* attacker = eventInfo.GetActor();
         if (attacker->GetGUID() == GetCasterGUID() && IsMeleeAttackTaken(eventInfo))
             GetAura()->RefreshDuration();
+
+        // "a chance to heal": Forever's rate is 15 a minute. It is rolled here, since the refresh above has none.
+        if (!roll_chance_f(attacker->GetPPMProcChance(attacker->GetAttackTime(BASE_ATTACK), 15.0f, GetSpellInfo())))
+            return;
 
         uint32 restoreSpell = GetRestoreSpell(GetId());
         if (sSpellMgr->AssertSpellInfo(restoreSpell)->HasEffect(SPELL_EFFECT_ENERGIZE) && attacker->GetPowerType() != POWER_MANA)
@@ -1159,7 +1203,25 @@ class spell_ety_pal_holy_shock : public SpellScript
             return;
 
         RankSpells const spells = GetRankSpells(GetSpellInfo()->Id);
-        caster->CastSpell(target, caster->IsFriendlyTo(target) ? spells.Heal : spells.Damage, true);
+        if (!caster->IsFriendlyTo(target))
+        {
+            caster->CastSpell(target, spells.Damage, true);
+            return;
+        }
+
+        CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+
+        // Boundless Light: "Increases the critical strike chance of your Holy Shock spell by $s1% when cast on allies
+        // not affected by your Oath of Light."
+        AuraEffect const* boundless = caster->GetAuraEffectOfRankedSpell(SPELL_ETY_PAL_BOUNDLESS_LIGHT_R1, EFFECT_0);
+        if (boundless && !target->HasAura(SPELL_ETY_PAL_OATH_OF_LIGHT, caster->GetGUID()))
+        {
+            SpellInfo const* heal = sSpellMgr->AssertSpellInfo(spells.Heal);
+            float const chance = caster->SpellCritChanceDone(heal, heal->GetSchoolMask()) + float(boundless->GetAmount());
+            args.AddSpellMod(SPELLVALUE_CRIT_CHANCE, int32(chance * 100.0f));
+        }
+
+        caster->CastSpell(target, spells.Heal, args);
     }
 
     void Register() override
@@ -1170,10 +1232,11 @@ class spell_ety_pal_holy_shock : public SpellScript
 };
 
 // 1022, 5599, 10278 - Blessing of Protection
-// 5573 - Divine Protection (Rank 2), 1020 - Divine Shield (Rank 2)
+// 498, 5573 - Divine Protection, 642, 1020 - Divine Shield
+// 1311015 - Templar's Bulwark
 // "Applies Forbearance for $25771d. Cannot be cast while Forbearance is active." The second half is the rows' own
-// (each excludes a caster or target that has 25771); the first half is done here. Rank 1 of Divine Protection (498)
-// and of Divine Shield (642) keep the core's spell_pal_immunities, which the realm binds to those two ids alone.
+// (each excludes a caster or target that has 25771); the first half is done here. The core's spell_pal_immunities also
+// puts Wrath of the Lich King's lockouts on (Avenging Wrath, Immune Shield Marker), so no rank here is bound to it.
 // After ForeverCore's classic_spell_pal_forbearance.
 class spell_ety_pal_forbearance : public SpellScript
 {
@@ -1193,6 +1256,556 @@ class spell_ety_pal_forbearance : public SpellScript
     void Register() override
     {
         AfterHit += SpellHitFn(spell_ety_pal_forbearance::HandleAfterHit);
+    }
+};
+
+// 1311015 - Templar's Bulwark
+// "grants you an absorb shield equal to $s1% of your maximum health for $d."
+class spell_ety_pal_templars_bulwark : public AuraScript
+{
+    PrepareAuraScript(spell_ety_pal_templars_bulwark);
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
+    {
+        canBeRecalculated = false;
+        amount = int32(GetUnitOwner()->CountPctFromMaxHealth(GetEffectInfo(EFFECT_0).CalcValue()));
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_pal_templars_bulwark::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+    }
+};
+
+// 1311034, 1400220, 1400221 - Iron Creed
+// "While Righteous Fury is active, Holy Strike also reduces your damage taken by $m2% for $1311033d."
+class spell_ety_pal_iron_creed : public AuraScript
+{
+    PrepareAuraScript(spell_ety_pal_iron_creed);
+
+    bool CheckProc(AuraEffect const* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
+    {
+        return GetTarget()->HasAura(SPELL_ETY_PAL_RIGHTEOUS_FURY) || GetTarget()->HasAura(SPELL_ETY_PAL_RIGHTEOUS_FURY_RUNE);
+    }
+
+    void Register() override
+    {
+        DoCheckEffectProc += AuraCheckEffectProcFn(spell_ety_pal_iron_creed::CheckProc, EFFECT_1, SPELL_AURA_PROC_TRIGGER_SPELL_WITH_VALUE);
+    }
+};
+
+// 678, 679, 680, 1866, 2495, 5569, 10332, 10333 - Holy Strike
+// Sacred Arbiter: "causes it to refresh all Judgement effects on the target."
+// Shieldsworn: "Holy Strike now strikes with your shield, triggering your active Holy Shield and Shield
+// Specialization talents without consuming their charges or triggering their cooldowns, and allowing you to Block
+// spells for $1328551d."
+class spell_ety_pal_holy_strike : public SpellScript
+{
+    PrepareSpellScript(spell_ety_pal_holy_strike);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_PAL_SACRED_ARBITER, SPELL_ETY_PAL_SHIELDSWORN, SPELL_ETY_PAL_SHIELDSWORN_BUFF, SPELL_ETY_PAL_SHIELD_SPECIALIZATION_MANA });
+    }
+
+    // Holy Shield's damage for one blocked attack, with the core's steps (AuraEffect::HandleProcTriggerDamageAuraProc)
+    static void DealHolyShieldDamage(Unit* caster, Unit* target)
+    {
+        AuraEffect const* holyShield = nullptr;
+        for (AuraEffect const* aurEff : caster->GetAuraEffectsByType(SPELL_AURA_PROC_TRIGGER_DAMAGE))
+        {
+            SpellInfo const* spellInfo = aurEff->GetSpellInfo();
+            if (spellInfo->SpellFamilyName == SPELLFAMILY_PALADIN && (spellInfo->SpellFamilyFlags[1] & ETY_PAL_FLAG1_HOLY_SHIELD))
+            {
+                holyShield = aurEff;
+                break;
+            }
+        }
+
+        if (!holyShield || target->IsImmunedToDamage(holyShield->GetSpellInfo()))
+            return;
+
+        SpellInfo const* spellInfo = holyShield->GetSpellInfo();
+        SpellNonMeleeDamage damageInfo(caster, target, spellInfo->Id, spellInfo->SchoolMask);
+        uint32 damage = caster->SpellDamageBonusDone(target, spellInfo, holyShield->GetAmount(), SPELL_DIRECT_DAMAGE, holyShield->GetSpellEffectInfo(), { });
+        damage = target->SpellDamageBonusTaken(caster, spellInfo, damage, SPELL_DIRECT_DAMAGE);
+        caster->CalculateSpellDamageTaken(&damageInfo, damage, spellInfo);
+        Unit::DealDamageMods(damageInfo.target, damageInfo.damage, &damageInfo.absorb);
+        caster->SendSpellNonMeleeDamageLog(&damageInfo);
+        caster->DealSpellDamage(&damageInfo, true);
+    }
+
+    void HandleAfterHit()
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!target)
+            return;
+
+        if (caster->HasAura(SPELL_ETY_PAL_SACRED_ARBITER))
+            for (uint32 judgementId : JudgementDebuffs)
+                for (auto const& [auraId, application] : Trinity::Containers::MapEqualRange(target->GetAppliedAuras(), judgementId))
+                    application->GetBase()->RefreshDuration();
+
+        if (!caster->HasAura(SPELL_ETY_PAL_SHIELDSWORN) || !HasShield(caster))
+            return;
+
+        caster->CastSpell(caster, SPELL_ETY_PAL_SHIELDSWORN_BUFF, true);
+
+        AuraEffect const* specialization = caster->GetAuraEffectOfRankedSpell(SPELL_ETY_PAL_SHIELD_SPECIALIZATION_R1, EFFECT_1);
+        if (specialization && roll_chance_i(specialization->GetAmount()))
+            caster->CastSpell(caster, SPELL_ETY_PAL_SHIELD_SPECIALIZATION_MANA, true);
+
+        if (target->IsAlive())
+            DealHolyShieldDamage(caster, target);
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_ety_pal_holy_strike::HandleAfterHit);
+    }
+};
+
+// 1311647, 1311654, 20231, 20415, 20416, 20417, 20418 - Seal of Fury (the Holy damage)
+// "While a shield is equipped, each attack also grants an absorb shield equal to $m2% of the Holy damage dealt."
+// $m2 is 100 on every rank; Forever keeps it in an effect without a type, which the realm's rows do not have.
+class spell_ety_pal_seal_of_fury_damage : public SpellScript
+{
+    PrepareSpellScript(spell_ety_pal_seal_of_fury_damage);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ETY_PAL_LIGHTS_FURY });
+    }
+
+    void HandleAfterHit()
+    {
+        Unit* caster = GetCaster();
+        int32 const damage = GetHitDamage();
+        if (damage <= 0 || !HasShield(caster))
+            return;
+
+        CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+        args.AddSpellBP0(damage);
+        caster->CastSpell(caster, SPELL_ETY_PAL_LIGHTS_FURY, args);
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_ety_pal_seal_of_fury_damage::HandleAfterHit);
+    }
+};
+
+// 20154, 21084, 20287 to 20293 - Seal of Righteousness
+// "granting each melee attack an additional ${($m1/87+0.0765*$SPH)*$<mult>} to ${($m1/25+0.12*$SPH)*$<mult>} Holy
+// damage. Slower weapons cause more Holy damage per swing." $<mult> is Improved Seals. The weapon part is the classic
+// formula, as in the core's spell_pal_seal_of_righteousness and ForeverCore's classic_spell_pal_seal_of_righteousness;
+// the spell power share is the tooltip's, one number for one-handed and one for two-handed weapons.
+class spell_ety_pal_seal_of_righteousness : public AuraScript
+{
+    PrepareAuraScript(spell_ety_pal_seal_of_righteousness);
+
+    static uint32 GetDamageSpell(uint32 sealId)
+    {
+        switch (sealId)
+        {
+            case 20154: return 25742;   // Rank 1
+            case 21084: return 25741;   // Rank 1 (the second form)
+            case 20287: return 25740;   // Rank 2
+            case 20288: return 25739;   // Rank 3
+            case 20289: return 25738;   // Rank 4
+            case 20290: return 25737;   // Rank 5
+            case 20291: return 25736;   // Rank 6
+            case 20292: return 25735;   // Rank 7
+            case 20293: return 25713;   // Rank 8
+            default:    return 0;
+        }
+    }
+
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ GetDamageSpell(spellInfo->Id) });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return GetTarget()->GetTypeId() == TYPEID_PLAYER && eventInfo.GetProcTarget();
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        Hit(GetTarget()->ToPlayer(), eventInfo.GetProcTarget(), GetId(), float(aurEff->GetAmount()), aurEff);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_ety_pal_seal_of_righteousness::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_ety_pal_seal_of_righteousness::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+
+public:
+    // One hit of the seal; Unsealed Wrath replays it
+    static void Hit(Player* paladin, Unit* victim, uint32 sealId, float points, CastSpellExtraArgs args)
+    {
+        uint32 const damageSpell = GetDamageSpell(sealId);
+        if (!damageSpell)
+            return;
+
+        float const speed = paladin->GetAttackTime(BASE_ATTACK) / 1000.0f;
+        bool const twoHanded = paladin->IsTwoHandUsed();
+
+        float damage = twoHanded
+            ? 1.2f * points * 1.2f * 1.03f * speed / 100.0f + 1.0f
+            : 0.85f * std::ceil(points * 1.2f * 1.03f * speed / 100.0f) - 1.0f;
+        damage += 0.03f * (paladin->GetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE) + paladin->GetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE)) / 2.0f + 1.0f;
+
+        // what makes the victim take more Holy damage (Judgement of the Crusader) counts as the paladin's own
+        int32 const holyPower = paladin->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_HOLY)
+            + victim->GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_DAMAGE_TAKEN, SPELL_SCHOOL_MASK_HOLY);
+        damage += holyPower * (twoHanded ? 0.12f : 0.0765f);
+
+        if (AuraEffect const* improvedSeals = paladin->GetAuraEffectOfRankedSpell(SPELL_ETY_PAL_IMPROVED_SEALS_R1, EFFECT_0))
+            AddPct(damage, improvedSeals->GetAmount());
+
+        args.AddSpellBP0(std::max(int32(damage), 1));
+        paladin->CastSpell(victim, damageSpell, args);
+    }
+};
+
+// 1310735 - Unsealed Wrath
+// "Your melee attacks store a copy of your active Seal for $1311701d, stacking up to $1311701u times. Landing an
+// attack with a different Seal consumes all stacks, giving the stored Seal its normal chance to activate once per
+// stack." The copy is the seal's Echo aura; Seal of the Crusader has none. After ForeverCore's
+// classic_spell_pal_unsealed_wrath: the rank replayed is the one that was stored, or, after a relog, the best known.
+class spell_ety_pal_unsealed_wrath : public AuraScript
+{
+    PrepareAuraScript(spell_ety_pal_unsealed_wrath);
+
+    enum SealKind : uint8 { SEAL_RIGHTEOUSNESS, SEAL_COMMAND, SEAL_JUSTICE, SEAL_LIGHT, SEAL_WISDOM, SEAL_FURY, SEAL_KIND_MAX };
+
+    struct SealKindInfo
+    {
+        uint32 Echo;
+        std::vector<uint32> Ranks;      // lowest first
+    };
+
+    static SealKindInfo const& Info(uint8 kind)
+    {
+        static std::array<SealKindInfo, SEAL_KIND_MAX> const table =
+        {{
+            { 1311704, { 20154, 21084, 20287, 20288, 20289, 20290, 20291, 20292, 20293 } },
+            { 1311703, { 20375, 20915, 20918, 20919, 20920 } },
+            { 1311705, { 20164 } },
+            { 1328198, { 20165, 20347, 20348, 20349 } },
+            { 1328206, { 20166, 20356, 20357 } },
+            { 1311701, { 1311649, 1311656, 20163, 20419, 20421, 20422, 20423 } }
+        }};
+        return table[kind];
+    }
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        for (uint8 kind = 0; kind < SEAL_KIND_MAX; ++kind)
+            if (!ValidateSpellInfo({ Info(kind).Echo }))
+                return false;
+
+        return true;
+    }
+
+    static uint32 GetActiveSeal(Unit const* paladin, uint8& kindOut)
+    {
+        for (uint8 kind = 0; kind < SEAL_KIND_MAX; ++kind)
+        {
+            for (uint32 sealId : Info(kind).Ranks)
+            {
+                if (paladin->HasAura(sealId, paladin->GetGUID()))
+                {
+                    kindOut = kind;
+                    return sealId;
+                }
+            }
+        }
+
+        return 0;
+    }
+
+    uint32 GetStoredRank(Player const* paladin, uint8 kind) const
+    {
+        if (_stored[kind] && paladin->HasSpell(_stored[kind]))
+            return _stored[kind];
+
+        uint32 best = 0;
+        for (uint32 sealId : Info(kind).Ranks)
+            if (paladin->HasSpell(sealId))
+                best = sealId;
+
+        return best;
+    }
+
+    // What the seal does on one swing, at the chance it has there
+    static void Replay(Player* paladin, Unit* victim, uint8 kind, uint32 sealId)
+    {
+        SpellInfo const* seal = sSpellMgr->GetSpellInfo(sealId);
+        if (!seal)
+            return;
+
+        if (kind == SEAL_RIGHTEOUSNESS)
+        {
+            spell_ety_pal_seal_of_righteousness::Hit(paladin, victim, sealId, float(seal->GetEffect(EFFECT_0).CalcValue(paladin)), TRIGGERED_FULL_MASK);
+            return;
+        }
+
+        if (kind == SEAL_FURY)
+        {
+            if (uint32 damageSpell = spell_ety_pal_seal_of_fury::GetDamageSpell(seal))
+                paladin->CastSpell(victim, damageSpell, true);
+            return;
+        }
+
+        SpellEffectInfo const& effect = seal->GetEffect(EFFECT_0);
+        if (!effect.IsAura(SPELL_AURA_PROC_TRIGGER_SPELL) || !effect.TriggerSpell)
+            return;
+
+        float chance = float(seal->ProcChance);
+        if (SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(sealId))
+        {
+            if (procEntry->ProcsPerMinute > 0.0f)
+                chance = paladin->GetPPMProcChance(paladin->GetAttackTime(BASE_ATTACK), procEntry->ProcsPerMinute, seal);
+            else if (procEntry->Chance > 0.0f)
+                chance = procEntry->Chance;
+        }
+
+        if (roll_chance_f(chance))
+            paladin->CastSpell(victim, effect.TriggerSpell, true);
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return GetTarget()->GetTypeId() == TYPEID_PLAYER && eventInfo.GetProcTarget() && eventInfo.GetProcTarget()->IsAlive()
+            && eventInfo.GetDamageInfo() && !eventInfo.GetSpellInfo() && (eventInfo.GetTypeMask() & PROC_FLAG_DONE_MELEE_AUTO_ATTACK) != 0;
+    }
+
+    void HandleProc(ProcEventInfo& eventInfo)
+    {
+        Player* paladin = GetTarget()->ToPlayer();
+        Unit* victim = eventInfo.GetProcTarget();
+
+        uint8 activeKind = SEAL_KIND_MAX;
+        uint32 const activeSeal = GetActiveSeal(paladin, activeKind);
+        if (!activeSeal)
+            return;
+
+        for (uint8 kind = 0; kind < SEAL_KIND_MAX; ++kind)
+        {
+            if (kind == activeKind)
+                continue;
+
+            Aura const* echo = paladin->GetAura(Info(kind).Echo);
+            if (!echo)
+                continue;
+
+            uint8 const stacks = echo->GetStackAmount();
+            uint32 const sealId = GetStoredRank(paladin, kind);
+            paladin->RemoveAurasDueToSpell(Info(kind).Echo);
+            for (uint8 i = 0; i < stacks && sealId && victim->IsAlive(); ++i)
+                Replay(paladin, victim, kind, sealId);
+        }
+
+        _stored[activeKind] = activeSeal;
+        paladin->CastSpell(paladin, Info(activeKind).Echo, true);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_ety_pal_unsealed_wrath::CheckProc);
+        OnProc += AuraProcFn(spell_ety_pal_unsealed_wrath::HandleProc);
+    }
+
+    std::array<uint32, SEAL_KIND_MAX> _stored = { };
+};
+
+// 26573, 20116, 20922, 20923, 20924 - Consecration
+// "doing ${$1280345m1*8} Holy damage over $d to enemies who enter the area. The first $s3 enemies who enter the area
+// will take an additional ${$1280345m2*8} damage over $d." Each tick is Forever's own tick spell on one enemy.
+// Consecrated Ground: "Gives your Holy spells $m1% increased damage against the first $20924s3 enemies that enter your
+// Consecration."
+class spell_ety_pal_consecration : public AuraScript
+{
+    PrepareAuraScript(spell_ety_pal_consecration);
+
+    static constexpr size_t FirstEnemies = 4;       // $s3, the same on every rank
+
+    static uint32 GetTickSpell(uint32 spellId)
+    {
+        switch (spellId)
+        {
+            case 26573: return 1280345;     // Rank 1
+            case 20116: return 1280346;     // Rank 2
+            case 20922: return 1280347;     // Rank 3
+            case 20923: return 1280348;     // Rank 4
+            case 20924: return 1280349;     // Rank 5
+            default:    return 0;
+        }
+    }
+
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ GetTickSpell(spellInfo->Id), SPELL_ETY_PAL_CONSECRATED_GROUND_MARK });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
+
+        Unit* caster = GetCaster();
+        Unit* target = GetTarget();
+        if (!caster || !target->IsAlive())
+            return;
+
+        bool isFirst = std::find(_first.begin(), _first.end(), target->GetGUID()) != _first.end();
+        if (!isFirst && _first.size() < FirstEnemies)
+        {
+            _first.push_back(target->GetGUID());
+            isFirst = true;
+        }
+
+        CastSpellExtraArgs args(aurEff);
+        if (!isFirst)
+            args.AddSpellBP1(0);
+        else if (AuraEffect const* ground = caster->GetAuraEffectOfRankedSpell(SPELL_ETY_PAL_CONSECRATED_GROUND_R1, EFFECT_0))
+        {
+            CastSpellExtraArgs mark(aurEff);
+            mark.AddSpellBP0(ground->GetAmount());
+            caster->CastSpell(target, SPELL_ETY_PAL_CONSECRATED_GROUND_MARK, mark);
+        }
+
+        caster->CastSpell(target, GetTickSpell(GetId()), args);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_ety_pal_consecration::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+
+    std::vector<ObjectGuid> _first;
+};
+
+// 1280345, 1280346, 1280347, 1280348, 1280349 - Consecration (one tick)
+// Without a value the second damage is not dealt at all: it would still get its share of spell power.
+class spell_ety_pal_consecration_tick : public SpellScript
+{
+    PrepareSpellScript(spell_ety_pal_consecration_tick);
+
+    void HandleSecondDamage(SpellEffIndex effIndex)
+    {
+        if (GetEffectValue() <= 0)
+            PreventHitDefaultEffect(effIndex);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget += SpellEffectFn(spell_ety_pal_consecration_tick::HandleSecondDamage, EFFECT_1, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+// Holy Light, Flash of Light, and the heal spells of Holy Shock
+// Oath of Light (1328548): "Receives increased healing from the caster's Holy Light by up to $s1, Flash of Light by up
+// to $s2, and Holy Shock by up to $s3." "Up to": ranks learned before level 20 get less, by the classic rule for
+// spells of those levels (3.75% for each level short of 20).
+class spell_ety_pal_oath_of_light_heal : public SpellScript
+{
+    PrepareSpellScript(spell_ety_pal_oath_of_light_heal);
+
+    void HandleHit()
+    {
+        Unit* target = GetHitUnit();
+        if (!target || GetHitHeal() <= 0)
+            return;
+
+        Aura const* oath = target->GetAura(SPELL_ETY_PAL_OATH_OF_LIGHT, GetCaster()->GetGUID());
+        if (!oath)
+            return;
+
+        SpellInfo const* spellInfo = GetSpellInfo();
+        uint8 effIndex = EFFECT_0;
+        if (IsHolyShock(spellInfo))
+            effIndex = EFFECT_2;
+        else if (IsPaladinSpell(spellInfo, ETY_PAL_FLAG0_FLASH_OF_LIGHT))
+            effIndex = EFFECT_1;
+        else if (!IsPaladinSpell(spellInfo, ETY_PAL_FLAG0_HOLY_LIGHT))
+            return;
+
+        AuraEffect const* bonus = oath->GetEffect(effIndex);
+        if (!bonus || bonus->GetAmount() <= 0)
+            return;
+
+        float amount = float(bonus->GetAmount());
+        if (spellInfo->SpellLevel && spellInfo->SpellLevel < 20)
+            amount *= 1.0f - (20.0f - float(spellInfo->SpellLevel)) * 0.0375f;
+
+        SetHitHeal(GetHitHeal() + int32(amount));
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_ety_pal_oath_of_light_heal::HandleHit);
+    }
+};
+
+// Consecrated Ground (1280353, the mark spell_ety_pal_consecration leaves) and Shieldsworn (1328551, "Able to Block
+// spells."): neither has an aura in 3.3.5 that does it.
+class unit_ety_paladin : public UnitScript
+{
+public:
+    unit_ety_paladin() : UnitScript("unit_ety_paladin") { }
+
+    static int32 ConsecratedGroundPct(Unit const* target, Unit const* attacker, SpellInfo const* spellInfo)
+    {
+        if (!target || !attacker || !spellInfo || attacker == target || !(spellInfo->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY))
+            return 0;
+
+        AuraEffect const* mark = target->GetAuraEffect(SPELL_ETY_PAL_CONSECRATED_GROUND_MARK, EFFECT_0, attacker->GetGUID());
+        return mark ? mark->GetAmount() : 0;
+    }
+
+    // A magic spell aimed at the paladin is blocked at the chance a swing would be, for as much as a swing would be
+    static int32 BlockedPart(Unit const* target, Unit const* attacker, SpellInfo const* spellInfo)
+    {
+        if (!target || !attacker || !spellInfo || attacker == target || !target->HasAura(SPELL_ETY_PAL_SHIELDSWORN_BUFF))
+            return 0;
+
+        if (spellInfo->DmgClass != SPELL_DAMAGE_CLASS_MAGIC || spellInfo->HasAttribute(SPELL_ATTR0_IMPOSSIBLE_DODGE_PARRY_BLOCK))
+            return 0;
+
+        if (!HasShield(target) || target->HasUnitState(UNIT_STATE_CONTROLLED) || !target->HasInArc(static_cast<float>(M_PI), attacker))
+            return 0;
+
+        if (!roll_chance_f(attacker->GetUnitBlockChance(BASE_ATTACK, target)))
+            return 0;
+
+        return int32(target->GetShieldBlockValue());
+    }
+
+    void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage, SpellInfo const* spellInfo) override
+    {
+        if (!EternityRules::ForeverClasses() || damage <= 0)
+            return;
+
+        if (int32 pct = ConsecratedGroundPct(target, attacker, spellInfo))
+            AddPct(damage, pct);
+
+        if (int32 blocked = BlockedPart(target, attacker, spellInfo))
+            damage = std::max(damage - blocked, 0);
+    }
+
+    void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, uint32& damage, SpellInfo const* spellInfo) override
+    {
+        if (!EternityRules::ForeverClasses() || !damage)
+            return;
+
+        if (int32 pct = ConsecratedGroundPct(target, attacker, spellInfo))
+            AddPct(damage, pct);
     }
 };
 
@@ -1223,4 +1836,15 @@ void AddSC_eternity_paladin_spell_scripts()
     RegisterSpellScript(spell_ety_pal_lights_vigil_heal);
     RegisterSpellScript(spell_ety_pal_holy_shock);
     RegisterSpellScript(spell_ety_pal_forbearance);
+    RegisterSpellScript(spell_ety_pal_templars_bulwark);
+    RegisterSpellScript(spell_ety_pal_iron_creed);
+    RegisterSpellScript(spell_ety_pal_holy_strike);
+    RegisterSpellScript(spell_ety_pal_seal_of_fury_damage);
+    RegisterSpellScript(spell_ety_pal_seal_of_righteousness);
+    RegisterSpellScript(spell_ety_pal_unsealed_wrath);
+    RegisterSpellScript(spell_ety_pal_consecration);
+    RegisterSpellScript(spell_ety_pal_consecration_tick);
+    RegisterSpellScript(spell_ety_pal_oath_of_light_heal);
+
+    new unit_ety_paladin();
 }

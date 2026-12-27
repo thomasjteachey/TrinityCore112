@@ -742,8 +742,9 @@ class spell_ety_warr_whirlwind : public SpellScript
 
 // 1323967, 1400228 - Gore Drinker
 // "Your Enrage, Berserker Rage, Bloodrage, Death Wish, Reckless Swings, and Bloodthirst abilities cause your next $m1
-// melee attacks to restore $m2% of your maximum Health." The realm has no buff spell for the count, so the talent's
-// own aura keeps it.
+// melee attacks to restore ${$m2/10}% of your maximum Health." Forever's value is half a percent per rank, which an
+// integer amount cannot hold: the realm's row keeps it in tenths of a percent. The realm has no buff spell for the
+// count, so the talent's own aura keeps it.
 class spell_ety_warr_gore_drinker : public AuraScript
 {
     PrepareAuraScript(spell_ety_warr_gore_drinker);
@@ -807,7 +808,7 @@ class spell_ety_warr_gore_drinker : public AuraScript
 
         Unit* target = GetTarget();
         AuraEffect const* healPct = GetEffect(EFFECT_1);
-        uint32 heal = healPct ? target->CountPctFromMaxHealth(healPct->GetAmount()) : 0;
+        uint32 heal = healPct && healPct->GetAmount() > 0 ? uint32(uint64(target->GetMaxHealth()) * uint32(healPct->GetAmount()) / 1000) : 0;
         if (!heal)
             return;
 
@@ -932,6 +933,88 @@ class spell_ety_warr_meathook : public SpellScript
     }
 };
 
+// 23881, 23892, 23893, 23894 - Bloodthirst
+// "causing damage equal to $s2% of your Attack Power plus $s1". The row's own damage is
+// effect index 0; the core's spell_warr_bloodthirst replaces it with a share of attack power alone.
+class spell_ety_warr_bloodthirst : public SpellScript
+{
+    PrepareSpellScript(spell_ety_warr_bloodthirst);
+
+    void HandleDamage(SpellEffIndex /*effIndex*/)
+    {
+        int32 const pct = GetEffectInfo(EFFECT_1).CalcValue(GetCaster());
+        SetEffectValue(GetEffectValue() + int32(CalculatePct(GetCaster()->GetTotalAttackPowerValue(BASE_ATTACK), pct)));
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget += SpellEffectFn(spell_ety_warr_bloodthirst::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+// 23922, 23923, 23924, 23925 - Shield Slam
+// "causing $s2 damage, increased by your Block Value". The core adds nine eighths of the block value to these
+// four ids (a Centurion rule); the eighth too much is taken off before it does, with the core's own steps.
+class spell_ety_warr_shield_slam : public SpellScript
+{
+    PrepareSpellScript(spell_ety_warr_shield_slam);
+
+    void HandleDamage(SpellEffIndex effIndex)
+    {
+        Unit* caster = GetCaster();
+        uint32 const cap = uint32(caster->GetLevel()) * 50;
+        int32 const block = int32(caster->ApplyEffectModifiers(GetSpellInfo(), effIndex, float(caster->GetShieldBlockValue(cap, cap))));
+        SetEffectValue(GetEffectValue() - (block * 9 / 8 - block));
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget += SpellEffectFn(spell_ety_warr_shield_slam::HandleDamage, EFFECT_1, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+// 1310222 - Spearing Strike
+// "Deals an additional ${$s2*$s3}% weapon damage against Giants, Dragonkin, mounted targets, and targets with an
+// active Physical damage Absorb effect. Mounted targets are dismounted." $s3 is 1 and is not in the realm's row: the
+// addition is the strike once more.
+class spell_ety_warr_spearing_strike : public SpellScript
+{
+    PrepareSpellScript(spell_ety_warr_spearing_strike);
+
+    static bool HasPhysicalAbsorb(Unit const* target)
+    {
+        for (AuraType type : { SPELL_AURA_SCHOOL_ABSORB, SPELL_AURA_MANA_SHIELD })
+            for (AuraEffect const* absorb : target->GetAuraEffectsByType(type))
+                if ((absorb->GetMiscValue() & SPELL_SCHOOL_MASK_NORMAL) && absorb->GetAmount() > 0)
+                    return true;
+
+        return false;
+    }
+
+    void HandleHit()
+    {
+        Unit* target = GetHitUnit();
+        if (!target)
+            return;
+
+        bool const mounted = target->IsMounted();
+        uint32 const type = target->GetCreatureType();
+        if (mounted || type == CREATURE_TYPE_GIANT || type == CREATURE_TYPE_DRAGONKIN || HasPhysicalAbsorb(target))
+            SetHitDamage(GetHitDamage() * 2);
+
+        if (mounted)
+        {
+            target->RemoveAurasByType(SPELL_AURA_MOUNTED);
+            target->Dismount();
+        }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_ety_warr_spearing_strike::HandleHit);
+    }
+};
+
 void AddSC_eternity_warrior_spell_scripts()
 {
     RegisterSpellScript(spell_ety_warr_sweeping_strikes);
@@ -952,4 +1035,7 @@ void AddSC_eternity_warrior_spell_scripts()
     RegisterSpellScript(spell_ety_warr_gore_drinker);
     RegisterSpellScript(spell_ety_warr_deep_wounds);
     RegisterSpellScript(spell_ety_warr_meathook);
+    RegisterSpellScript(spell_ety_warr_bloodthirst);
+    RegisterSpellScript(spell_ety_warr_shield_slam);
+    RegisterSpellScript(spell_ety_warr_spearing_strike);
 }
