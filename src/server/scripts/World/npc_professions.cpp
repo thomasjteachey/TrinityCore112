@@ -649,6 +649,9 @@ public:
 
         bool OnGossipHello(Player* player) override
         {
+            if (me->IsQuestGiver())
+                player->PrepareQuestMenu(me->GetGUID());
+
             uint32 npcTextId = 0;
             uint32 gossipItem;
             bool canLearn = false;
