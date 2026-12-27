@@ -214,7 +214,8 @@ enum class CstTarget : uint8
     Tank,       // the boss's victim
     Anyone,     // someone of the group at random
     NotTank,    // someone at random but the tank (falls back to the tank when alone)
-    Spot        // the ground under someone at random
+    Spot,       // the ground under someone at random
+    Away        // someone at least 10 yards off
 };
 
 struct CstAbility
@@ -259,7 +260,7 @@ struct eternity_shapers_boss : public ScriptedAI
                 continue;
             }
             CstAbility const& ability = _abilities[ev - 1];
-            // refused for a moment (the tank runs in fear, out of reach): again shortly, not a whole gap later
+            // refused, or nobody where it can reach: again shortly, not a whole gap later
             if (CanUse(ability) && Use(ability) != SPELL_CAST_OK)
                 _events.Repeat(1500ms);
             else
@@ -299,6 +300,10 @@ protected:
                 if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
                     return me->CastSpell(target->GetPosition(), ability.Spell, CastSpellExtraArgs());
                 break;
+            case CstTarget::Away:
+                if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, -10.0f, true))
+                    return DoCast(target, ability.Spell);
+                return SPELL_FAILED_BAD_TARGETS;
         }
         return SPELL_CAST_OK;
     }
@@ -324,7 +329,7 @@ private:
 constexpr CstAbility CstTitanosaurAbilities[] =
 {
     { SPELL_CST_TERRIFYING_ROAR, CstTarget::Self, 17s, 38s, 38s },
-    { SPELL_CST_MIGHTY_BLOW, CstTarget::Tank, 57s, 57s, 57s }               // once at 57 s of 70; the gap INFERRED
+    { SPELL_CST_MIGHTY_BLOW, CstTarget::Away, 57s, 57s, 57s }               // reaches 10 to 30 yd; once at 57 s of 70, two seconds after the roar; the gap INFERRED
 };
 
 constexpr CstAbility CstTorRelAbilities[] =
