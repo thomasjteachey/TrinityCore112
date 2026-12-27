@@ -18,14 +18,17 @@
 #include "EternityWorldRules.h"
 #include "CellImpl.h"
 #include "Config.h"
+#include "Creature.h"
 #include "DatabaseEnv.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "Log.h"
+#include "Loot.h"
 #include "Mail.h"
 #include "Map.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "QuestDef.h"
@@ -310,6 +313,19 @@ void EternityRules::OnLootItem(Player* player, uint32 item, ObjectGuid const& so
     auto quest = quests.find(uint64(source.GetEntry()) << 32 | item);
     if (quest != quests.end() && !player->IsDailyQuestDone(quest->second))
         player->SetDailyQuestStatus(quest->second);
+}
+
+void EternityRules::OnCreatureLootMade(Creature* creature)
+{
+    if (!DailyBossLoot())
+        return;
+
+    Loot const& loot = creature->loot;
+    for (auto const& [guid, ffaItems] : loot.GetPlayerFFAItems())
+        if (Player* player = ObjectAccessor::GetPlayer(*creature, guid))
+            for (NotNormalLootItem const& ffaItem : *ffaItems)
+                if (ffaItem.is_looted && ffaItem.index < loot.items.size())
+                    OnLootItem(player, loot.items[ffaItem.index].itemid, creature->GetGUID());
 }
 
 void EternityRules::GiveBattlegroundMarks(Player* player, uint32 battlegroundType, bool won)

@@ -20,6 +20,7 @@
 
 #include "Define.h"
 
+class Creature;
 class GameObject;
 class ObjectGuid;
 class Player;
@@ -106,6 +107,11 @@ namespace EternityRules
     // (CONDITION_DAILY_QUEST_DONE) holds the item back until the daily reset.
     TC_GAME_API bool DailyBossLoot();
     TC_GAME_API void OnLootItem(Player* player, uint32 item, ObjectGuid const& source);
+
+    // Currency goes into the bags while a kill's loot is being made, before
+    // anybody has opened the corpse, so OnLootItem sees no corpse then. Called
+    // once that loot is there, for whatever each player has been given of it.
+    TC_GAME_API void OnCreatureLootMade(Creature* creature);
 
     // --- Eternity.Rules.BattlegroundMarks -------------------------------------
     // The end of a match in Warsong Gulch, Arathi Basin or Alterac Valley gives
