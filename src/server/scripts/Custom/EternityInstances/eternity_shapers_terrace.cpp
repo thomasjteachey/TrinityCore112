@@ -259,8 +259,8 @@ struct eternity_shapers_boss : public ScriptedAI
                 continue;
             }
             CstAbility const& ability = _abilities[ev - 1];
-            // out of reach for a moment (a tank running in fear): again shortly, not a whole gap later
-            if (CanUse(ability) && Use(ability) == SPELL_FAILED_OUT_OF_RANGE)
+            // refused for a moment (the tank runs in fear, out of reach): again shortly, not a whole gap later
+            if (CanUse(ability) && Use(ability) != SPELL_CAST_OK)
                 _events.Repeat(1500ms);
             else
                 _events.Repeat(ability.RepeatMin, ability.RepeatMax);
