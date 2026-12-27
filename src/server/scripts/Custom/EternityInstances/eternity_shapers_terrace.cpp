@@ -259,9 +259,11 @@ struct eternity_shapers_boss : public ScriptedAI
                 continue;
             }
             CstAbility const& ability = _abilities[ev - 1];
-            if (CanUse(ability))
-                Use(ability);
-            _events.Repeat(ability.RepeatMin, ability.RepeatMax);
+            // out of reach for a moment (a tank running in fear): again shortly, not a whole gap later
+            if (CanUse(ability) && Use(ability) == SPELL_FAILED_OUT_OF_RANGE)
+                _events.Repeat(1500ms);
+            else
+                _events.Repeat(ability.RepeatMin, ability.RepeatMax);
             if (me->HasUnitState(UNIT_STATE_CASTING))
                 return;
         }
@@ -277,31 +279,28 @@ protected:
     // whether an ability may be used now (Nanaya: only her current panel's)
     virtual bool CanUse(CstAbility const& /*ability*/) const { return true; }
 
-    void Use(CstAbility const& ability)
+    SpellCastResult Use(CstAbility const& ability)
     {
         switch (ability.Target)
         {
             case CstTarget::Self:
-                DoCastSelf(ability.Spell);
-                break;
+                return DoCastSelf(ability.Spell);
             case CstTarget::Tank:
-                DoCastVictim(ability.Spell);
-                break;
+                return DoCastVictim(ability.Spell);
             case CstTarget::Anyone:
                 if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
-                    DoCast(target, ability.Spell);
+                    return DoCast(target, ability.Spell);
                 break;
             case CstTarget::NotTank:
                 if (Unit* target = SelectTarget(SelectTargetMethod::Random, 1, 40.0f, true))
-                    DoCast(target, ability.Spell);
-                else
-                    DoCastVictim(ability.Spell);
-                break;
+                    return DoCast(target, ability.Spell);
+                return DoCastVictim(ability.Spell);
             case CstTarget::Spot:
                 if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
-                    me->CastSpell(target->GetPosition(), ability.Spell, CastSpellExtraArgs());
+                    return me->CastSpell(target->GetPosition(), ability.Spell, CastSpellExtraArgs());
                 break;
         }
+        return SPELL_CAST_OK;
     }
 
     void CallNear(uint32 entry, float range, Unit* who)
