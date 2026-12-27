@@ -17935,13 +17935,13 @@ void Player::AddQuestAndCheckCompletion(Quest const* quest, Object* questGiver)
         sScriptMgr->OnQuestAccept(this, item, quest);
 
         // There are two cases where the source item is not destroyed when the quest is accepted:
-        // - It is required to finish the quest, and is an unique item
+        // - It is required to finish the quest, unique or not: Forever's items carry no count (95816 and 95819, the Advertising License Application)
         // - It is the same item present in the source item field (item that would be given on quest accept)
         bool destroyItem = true;
 
         for (int i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
         {
-            if (quest->RequiredItemId[i] == item->GetEntry() && item->GetTemplate()->MaxCount > 0)
+            if (quest->RequiredItemId[i] == item->GetEntry())
             {
                 destroyItem = false;
                 break;
