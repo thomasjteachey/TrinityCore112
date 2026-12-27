@@ -26,6 +26,7 @@
 #include "Player.h"
 #include "WorldPacket.h"
 #include "WorldStatePackets.h"
+#include <algorithm>
 
 enum BattlegroundDSIMisc
 {

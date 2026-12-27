@@ -38,7 +38,10 @@
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "WorldSession.h"
+#include <cmath>
+#include <list>
 #include <sstream>
+#include <vector>
 
 enum CityOfDalaran
 {
