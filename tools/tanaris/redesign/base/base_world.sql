@@ -32,11 +32,11 @@ UPDATE war_g SET entry = 900011, displayId = 11011, name = 'Lodge (BG shell)'; I
 
 UPDATE war_c SET entry = 900134, modelid1 = 40014, name = 'Sanctum', scale = 1, HealthModifier = 1; INSERT INTO creature_template SELECT * FROM war_c;
 UPDATE war_a SET entry = 900134; INSERT INTO creature_template_addon SELECT * FROM war_a;
-INSERT INTO creature_model_info (DisplayID, BoundingRadius, CombatReach, Gender, DisplayID_Other_Gender) VALUES (40014, 17, 23, 2, 0);
+INSERT INTO creature_model_info (DisplayID, BoundingRadius, CombatReach, Gender, DisplayID_Other_Gender) VALUES (40014, 22, 28, 2, 0);
 INSERT INTO spell_script_names (spell_id, ScriptName) VALUES (95504, 'spell_rts_workshop');
 UPDATE war_c SET entry = 900135, modelid1 = 40015, name = 'Sanctum', scale = 1, HealthModifier = 1; INSERT INTO creature_template SELECT * FROM war_c;
 UPDATE war_a SET entry = 900135; INSERT INTO creature_template_addon SELECT * FROM war_a;
-INSERT INTO creature_model_info (DisplayID, BoundingRadius, CombatReach, Gender, DisplayID_Other_Gender) VALUES (40015, 17, 23, 2, 0);
+INSERT INTO creature_model_info (DisplayID, BoundingRadius, CombatReach, Gender, DisplayID_Other_Gender) VALUES (40015, 22, 28, 2, 0);
 INSERT INTO spell_script_names (spell_id, ScriptName) VALUES (95505, 'spell_rts_workshop');
 UPDATE war_g SET entry = 900012, displayId = 11012, name = 'Sanctum (BG shell)'; INSERT INTO gameobject_template SELECT * FROM war_g;
 

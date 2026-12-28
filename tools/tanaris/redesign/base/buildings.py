@@ -7,13 +7,13 @@ A = 'world\\wmo\\azeroth\\buildings\\'
 ROOF = 'DUNGEONS\\TEXTURES\\ROOF\\'
 
 # name, WMOs (Alliance, Horde); turn: degrees that bring its door to +X, where a creature faces; scale; centre: the WMO point that becomes the
-# middle; lift: how far below its zero the foot of its stairs is; keep: the inner rooms that stay (None: all) - doorways to the others are walled up; swap: textures replaced, Alliance only
+# middle; lift: how far below its zero the ground is; drop: a box, everything wholly in it goes (a portcullis); keep: the inner rooms that stay (None: all) - doorways to the others are walled up; swap: textures replaced, Alliance only
 BUILDINGS = [
     dict(key='Barracks', wmo=(A + 'human_barracks\\human_barracks.wmo', A + 'redridge_barracks\\redridge_barracks.wmo'), turn=0, scale=.6,
-         centre=(-30, 0), lift=1.4, keep=('barracks_exterior', 'entry', 'stagingarea'), icon=1462, about='Trains warriors and paladins.'),
+         centre=(-30, 0), lift=3.3, drop=((3.5, -2.6, 2.5), (4.3, 2.6, 7)), keep=('barracks_exterior', 'entry', 'stagingarea'), icon=1462, about='Trains warriors and paladins.'),
     dict(key='Lodge', wmo=(A + 'human_barn_silo\\barn.wmo', A + 'redridge_barn\\redridge_barn.wmo'), turn=90, scale=1.0,
-         centre=(0, 0), keep=None, icon=364, about='Trains rogues and hunters.'),
-    dict(key='Sanctum', wmo=(A + 'magetower\\magetower.wmo', A + 'redridge_magetower\\redridge_magetower.wmo'), turn=0, scale=.6,
+         centre=(0, 0), lift=-1.7, keep=None, icon=364, about='Trains rogues and hunters.'),
+    dict(key='Sanctum', wmo=(A + 'magetower\\magetower.wmo', A + 'redridge_magetower\\redridge_magetower.wmo'), turn=0, scale=.75,
          centre=(-25, 0), lift=4.4, keep=('towerexterior', 'towerexterior02', 'towerbottom'), icon=2436, about='Trains mages and warlocks.'),
     dict(key='Temple', wmo=(A + 'chapel\\redridgechapel.wmo', A + 'chapel\\redridgechapel.wmo'), turn=0, scale=.85,
          centre=(10, 0), keep=None, icon=299, swap={ROOF + 'MM_ABBEY_ROOF_01.BLP': ROOF + 'MM_STRMWND_ROOF_01.BLP'}, about='Trains priests, shamans and druids.'),

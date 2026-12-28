@@ -82,6 +82,7 @@ def main(out):
     for i, b in enumerate(BUILDINGS):
         for side in (0, 1):
             mats, V, N, U, T, closed = read(b['wmo'][side], b['keep']); V, N = place(b, V, N)
+            if 'drop' in b: lo, hi = np.array(b['drop']); P = np.array(V); T = [t for t in T if (P[list(t[:3])] < lo).any() or (P[list(t[:3])] > hi).any()]
             for m in mats if side == 0 else (): m['tex'] = b.get('swap', {}).get(m['tex'], m['tex'])
             name = 'War' + b['key'] + 'AH'[side]; m2, skin, st = wmo2m2.convert(mats, V, N, U, T, name)
             open(os.path.join(dest, name + '.m2'), 'wb').write(m2); open(os.path.join(dest, name + '00.skin'), 'wb').write(skin)
