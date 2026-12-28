@@ -432,7 +432,8 @@ Fence const* GetForBattleground(Battleground const* bg)
     //
     // A config lookup here is a string map hit, against a fence query that
     // already takes a mutex and can raycast; it does not register.
-    if (!sConfigMgr->GetBoolDefault("Centurion.Playerbot.BattlegroundFence.Enable", false))
+    // Read quietly: a conf without these lines would log a warning per lookup.
+    if (!sConfigMgr->GetBoolDefault("Centurion.Playerbot.BattlegroundFence.Enable", false, true))
         return nullptr;
 
     // The probe rays are traced against the vmap model tree, which holds WMOs
@@ -447,7 +448,7 @@ Fence const* GetForBattleground(Battleground const* bg)
     // that is the default scope. An enclosed custom battleground (the Violet
     // Hold gauntlet, for one) benefits from the same treatment, but only on
     // purpose and after someone has checked the shape with `.debug bgfence`.
-    if (!bg->isArena() && !sConfigMgr->GetBoolDefault("Centurion.Playerbot.BattlegroundFence.NonArenaBattlegrounds", false))
+    if (!bg->isArena() && !sConfigMgr->GetBoolDefault("Centurion.Playerbot.BattlegroundFence.NonArenaBattlegrounds", false, true))
         return nullptr;
 
     uint64 const key = MakeFenceKey(bg);
