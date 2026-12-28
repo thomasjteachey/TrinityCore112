@@ -44,3 +44,11 @@ UPDATE creature_template SET AIName = '', ScriptName = 'npc_ety_hun_hawk' WHERE 
 -- Improved Aspect of the Monkey: the pet has the dodge while the hunter has the talent; spell_ety_hun_monkey_pet gives the amount.
 DELETE FROM spell_pet_auras WHERE spell IN (19549, 19550, 19551);
 INSERT INTO spell_pet_auras (spell, effectId, pet, aura) VALUES (19549, 1, 0, 1411001), (19550, 1, 0, 1411001), (19551, 1, 0, 1411001);
+
+-- Teleport: Gurubashi has the Mage family, but every tournament character gets it.
+-- Run after the class conversion so resets restore it and migration preserves
+-- learned copies, including world characters' rewards from quest 60002.
+DELETE FROM eternity_old_class_spell WHERE spell = 91001;
+INSERT INTO playercreateinfo_spell_custom_tournament (racemask, classmask, Spell, Note)
+VALUES (0, 0, 91001, 'ALL: Teleport: Gurubashi')
+ON DUPLICATE KEY UPDATE Spell = 91001;
