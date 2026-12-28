@@ -408,7 +408,11 @@ static bool IsInDeepWater(Player const* player)
     LiquidData liquid;
     ZLiquidStatus const status = player->GetMap()->GetLiquidStatus(player->GetPhaseMask(), player->GetPositionX(), player->GetPositionY(),
         player->GetPositionZ(), MAP_ALL_LIQUIDS, &liquid, player->GetCollisionHeight());
-    return (status & MAP_LIQUID_STATUS_SWIMMING) && liquid.level - liquid.depth_level >= player->GetCollisionHeight();
+    // A swimming spline can ride exactly at the surface. The map calls that
+    // WATER_WALK even when the swimmer has no way to walk on water.
+    bool const surfaceSwim = status == LIQUID_MAP_WATER_WALK && player->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) &&
+        !player->HasUnitMovementFlag(MOVEMENTFLAG_WATERWALKING) && !player->HasAuraType(SPELL_AURA_WATER_WALK);
+    return ((status & MAP_LIQUID_STATUS_SWIMMING) || surfaceSwim) && liquid.level - liquid.depth_level >= player->GetCollisionHeight();
 }
 
 void BattlegroundDSI::UpdateSharks(uint32 diff)

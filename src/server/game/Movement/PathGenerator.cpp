@@ -18,6 +18,8 @@
 #include "PathGenerator.h"
 #include "Map.h"
 #include "Creature.h"
+#include "Player.h"
+#include "WorldSession.h"
 #include "MMapFactory.h"
 #include "MMapManager.h"
 #include "Log.h"
@@ -831,6 +833,18 @@ void PathGenerator::UpdateFilter()
                                            _source->GetPositionZ());
 
             _filter.setIncludeFlags(includedFlags);
+        }
+
+        // Battleground bots prefer bridges and banks but can still swim.
+        // Avoid routing them through lava instead. Cached generators can
+        // outlive a battleground, so restore normal costs on leaving.
+        if (Player const* player = _sourceUnit->ToPlayer())
+        {
+            WorldSession const* session = player->GetSession();
+            bool const bot = session && (session->IsVirtualSession() || session->IsTransientPlayerSession());
+            float const liquidCost = bot && player->InBattleground() ? 4.0f : 1.0f;
+            _filter.setAreaCost(NAV_AREA_WATER, liquidCost);
+            _filter.setAreaCost(NAV_AREA_MAGMA_SLIME, liquidCost);
         }
 
         if (Creature const* _sourceCreature = _source->ToCreature())
