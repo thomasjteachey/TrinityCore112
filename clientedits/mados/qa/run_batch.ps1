@@ -6,6 +6,7 @@ $dummy = '1781.2,344.5,-62.2,6.09'; $far = '1770.4,346.6,-62.2,6.09'
 $runs = @(
  @{n='centurion_options'; s='centurion_options'; a=@()}
  @{n='combat_input'; s='combat_input'; a=@('-Character','Madoshunt','-Place',$far); sql='combat_input_setup'}
+    @{n='pad_possessed'; s='pad_possessed'; a=@('-Character','Madoshunt','-Map','1','-Place','-5588.8,-3752.2,-58.0,4.2'); sql='pad_possessed_setup'}
  @{n='button_visuals_loc'; s='button_visuals_loc'; a=@('-Place',$dummy); sql='button_visuals_loc_setup'}
  @{n='button_visuals_alerts'; s='button_visuals_alerts'; a=@('-Place',$dummy); sql='button_visuals_alerts_setup'}
  @{n='button_visuals_procs'; s='button_visuals_procs'; a=@('-Place',$dummy); sql='button_visuals_procs_setup'; down='button_visuals_procs_teardown'}

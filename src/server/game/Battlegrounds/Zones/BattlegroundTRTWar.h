@@ -148,6 +148,7 @@ private:
         uint32 AwayMs = 0;
         std::array<StandingOrder, TRT_WAR_KINDS> Orders;
         std::string LastState;
+        std::string LastBuildings;
     };
 
     struct TrainJob
@@ -200,6 +201,7 @@ private:
     void Outfit(Creature* creature, TeamId team) const;
     void PlantBanner(BattlegroundMap* map, uint8 well);
     char const* BadGround(BattlegroundMap* map, Position const& pos, float radius, float maxStep) const;
+    float WorkshopSink(BattlegroundMap* map, Position const& pos) const;
     char const* CannotBuildWorkshop(BattlegroundMap* map, uint8 commander, Position const& pos) const;
     char const* CannotBuildCannon(BattlegroundMap* map, uint8 commander, Position const& pos) const;
     bool PayAndBuild(BattlegroundTRT& bg, uint8 commander, BuildingType type, Position const& pos);

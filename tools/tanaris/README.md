@@ -43,6 +43,17 @@ never reads it for battleground logic, so the player arrow stays missing from
 the world map until that row reaches a packed client patch, however correct the
 database looks.
 
+## `build_worldmap_art.py`
+
+Draws the battleground's world map: the battlefield cut out of Blizzard's Tanaris
+map, with both Cores and the wells marked, plus the `WorldMapArea.dbc` whose row
+9532 has the box the picture covers. Both ship in `patch-W` for the Mados client.
+The first set of pictures was only in the old client's patch-enUS-8 and did not come
+along to Mados, so the map was blank there until 2026-12-27.
+
+Run it again when a site moves in `SITES` (`BattlegroundTRTWar.cpp`). Test with
+`clientedits/mados/qa/scenarios/tanaris_map.lua` and `tanaris_map_drive.sh`.
+
 ## `tanaris_tiles.py` and `build_tanaris_terrain.py`
 
 Together these build the private terrain copy the battleground renders, so that

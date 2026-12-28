@@ -16,10 +16,15 @@ DELETE = """DELETE FROM `battleground_template` WHERE `ID` = 1157;
 DELETE FROM `gameobject_template` WHERE `entry` IN (633862,633863,637673,637674,637675,637677,641569,661004,661005);
 DELETE FROM `gameobject_template_addon` WHERE `entry` IN (633862,633863,637673,637674,637675,637677,641569,661004,661005);
 DELETE FROM `creature_template` WHERE `entry` IN (262383,263072);
+DELETE FROM `creature_template_movement` WHERE `CreatureId` IN (262383,263072);
 DELETE FROM `creature_model_info` WHERE `DisplayID` = 40270;
 DELETE FROM `broadcast_text` WHERE `ID` BETWEEN 310228 AND 310252;
 DELETE FROM `creature` WHERE `map` = 2997;
 DELETE FROM `gameobject` WHERE `map` = 2997;
+"""
+# Sharks and piranhas swim and do nothing else. Without a row a creature may walk, and the server then sends it along the water's surface.
+SWIMMERS = """INSERT INTO `creature_template_movement` (`CreatureId`, `Ground`, `Swim`, `Flight`, `Rooted`, `Chase`, `Random`) VALUES
+(262383,0,1,0,0,0,0), (263072,0,1,0,0,0,0);
 """
 
 
@@ -37,7 +42,7 @@ def main(src, out):
             first, here = GUID[table]; g, rest = values.split(',', 1); values = '%d,%s' % (int(g) - first + here, rest)
         rows.append('%s VALUES (%s' % (head, values))
     assert used == set(SWAP), set(SWAP) - used
-    open(out, 'w', encoding='utf-8', newline='\n').write(HEAD + '\nSTART TRANSACTION;\n' + DELETE + '\n'.join(rows) + '\nCOMMIT;\n'); print(len(rows), 'rows')
+    open(out, 'w', encoding='utf-8', newline='\n').write(HEAD + '\nSTART TRANSACTION;\n' + DELETE + SWIMMERS + '\n'.join(rows) + '\nCOMMIT;\n'); print(len(rows), 'rows')
 
 
 main(*sys.argv[1:3])
