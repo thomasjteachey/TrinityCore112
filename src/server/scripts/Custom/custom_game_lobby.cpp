@@ -26,6 +26,7 @@
 #include "Playerbot/Pvp/PlayerbotObcClone.h"
 #include "Playerbot/Pvp/PlayerbotRandomBotParticipation.h"
 #include "Playerbot/Pvp/PlayerbotResourceGovernor.h"
+#include "Realm.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
@@ -148,6 +149,7 @@ enum GossipAction : uint32
     ACTION_TOGGLE_RIFT_LAST_HIT,
     ACTION_TOGGLE_RIFT_DENYING,
     ACTION_TOGGLE_RIFT_SHARED_XP,
+    ACTION_TOGGLE_ALLOW_ONE_TEAM,
     ACTION_KICK_PLAYER = 470,
     ACTION_START = 500,
     ACTION_CLOSE,
@@ -214,6 +216,7 @@ struct CustomGameLobby
     BattlegroundTypeId SelectedType = BATTLEGROUND_WS;
     uint8 ArenaType = 0;
     bool RandomArena = false;
+    bool AllowOneTeam = false;
     BattlegroundCustomRules Rules;
     uint32 ActiveBattlegroundId = 0;
     BattlegroundTypeId ActiveBattlegroundType = BATTLEGROUND_TYPE_NONE;
@@ -226,6 +229,12 @@ struct CustomGameLobby
     // than pointer, because a raid can be disbanded out from under the lobby.
     std::vector<std::pair<ObjectGuid::LowType, uint32>> Raids;
 };
+
+bool OffersOneTeamStart(CustomGameLobby const& lobby)
+{
+    // Build 12343 selects Eternity's Warsong terrain.
+    return realm.Build == 12343 && lobby.SelectedType == BATTLEGROUND_WS;
+}
 
 char const* TeamName(uint32 team)
 {
@@ -994,7 +1003,10 @@ public:
         }
 
         if (lobby->RandomArena || lobby->SelectedType != type)
+        {
             lobby->Rules = BattlegroundCustomRules();
+            lobby->AllowOneTeam = false;
+        }
         lobby->SelectedType = type;
         lobby->ArenaType = arenaType;
         lobby->RandomArena = false;
@@ -1033,6 +1045,7 @@ public:
 
         if (!lobby->RandomArena)
             lobby->Rules = BattlegroundCustomRules();
+        lobby->AllowOneTeam = false;
         // Keep a real arena type as the backing selection for arena-specific
         // option visibility. StartGame resolves the actual map independently.
         lobby->SelectedType = BATTLEGROUND_NA;
@@ -1130,6 +1143,11 @@ public:
 
         switch (action)
         {
+            case ACTION_TOGGLE_ALLOW_ONE_TEAM:
+                if (!OffersOneTeamStart(*lobby))
+                    return false;
+                lobby->AllowOneTeam = !lobby->AllowOneTeam;
+                break;
             case ACTION_TOGGLE_ENEMY_FLAG:
                 lobby->Rules.ShowEnemyFlagOnMap = !lobby->Rules.ShowEnemyFlagOnMap;
                 break;
@@ -1253,8 +1271,16 @@ public:
         }
         else if (!blueCount || !redCount)
         {
-            Notify(owner, "Both teams need at least one player, playerbot, or player clone.");
-            return false;
+            if (!lobby->AllowOneTeam || !OffersOneTeamStart(*lobby))
+            {
+                Notify(owner, "Both teams need at least one player, playerbot, or player clone.");
+                return false;
+            }
+            if (!blueCount && !redCount)
+            {
+                Notify(owner, "Join Blue or Red, or add a playerbot or clone to one team first.");
+                return false;
+            }
         }
 
         if (blueCount > CUSTOM_GAME_MAX_PLAYERS_PER_TEAM || redCount > CUSTOM_GAME_MAX_PLAYERS_PER_TEAM)
@@ -2800,6 +2826,11 @@ public:
                     GOSSIP_SENDER_MAIN, ACTION_TOGGLE_RIFT_SHARED_XP);
             }
 
+            if (OffersOneTeamStart(*lobby))
+                AddGossipItemFor(player, GOSSIP_ICON_CHAT,
+                    std::string("Allow one-team start: ") + (lobby->AllowOneTeam ? "On" : "Off"),
+                    GOSSIP_SENDER_MAIN, ACTION_TOGGLE_ALLOW_ONE_TEAM);
+
             if (lobby->SelectedType == BATTLEGROUND_WS || lobby->SelectedType == BATTLEGROUND_TP)
             {
                 AddGossipItemFor(player, GOSSIP_ICON_CHAT,
@@ -2997,6 +3028,7 @@ public:
                 // in the same function -- see the check before the switch.
                 case ACTION_BATTLEGROUND_OPTIONS: ShowBattlegroundOptions(player); return true;
                 case ACTION_BATTLEGROUND_OPTIONS_BACK: ShowChromieMenu(player); return true;
+                case ACTION_TOGGLE_ALLOW_ONE_TEAM:
                 case ACTION_TOGGLE_ENEMY_FLAG:
                 case ACTION_TOGGLE_ALLY_FLAG:
                 case ACTION_TOGGLE_TOURNAMENT_RULES:
