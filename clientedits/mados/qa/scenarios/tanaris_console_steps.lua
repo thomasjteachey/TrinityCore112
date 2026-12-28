@@ -23,11 +23,38 @@ function ConWait()
     if tries < 40 then table.insert(MadosSelfTestScenario, at + 1, {"wait", 3}); table.insert(MadosSelfTestScenario, at + 2, {"run", "ConWait()"})
     else Log("no match started"); table.insert(MadosSelfTestScenario, at + 1, {"quit"}) end
 end
+-- Waits for a condition, then goes on.
+local waits = {}
+function Until(what, condition)
+    if condition() then return end
+    waits[what] = (waits[what] or 0) + 1
+    for index, step in ipairs(MadosSelfTestScenario) do if step[2] == what then
+        if waits[what] < 30 then table.insert(MadosSelfTestScenario, index + 1, {"wait", 2}); table.insert(MadosSelfTestScenario, index + 2, {"run", what})
+        else Log("gave up: " .. what) end
+        return
+    end end
+end
+function OnFlat() Until("OnFlat()", function() local _, _, _, x = MadosQAPadState(); return x and x > -8450 and x < -8250 end) end
+function Built() Until("Built()", function() MadosQASecure("TargetUnit('Goblin Workshop')"); return UnitName("target") == "Goblin Workshop" end) end
+-- Holds the workshop's preview over a spot, and says whether the reason beside it is the right one.
+function Aim(x, y, z) PetMoveTo('aim'); PetMoveTo('hover', x, y, z); PetMoveTo('aim', 90216) end
+function Aimed(what, wanted)
+    local why = CenturionTanarisWarFrame.why
+    local said = why:IsVisible() and why:GetText() or nil
+    local _, x, y, inRange = CenturionPlacement()
+    Log(("CHECK %s %s (at %s %s, in range %s, says %s)"):format(x and said == wanted and "ok" or "FAIL", what, tostring(x), tostring(y), tostring(inRange), tostring(said)))
+end
 MadosSelfTestScenario = {
     {"wait", 5}, {"run", "ConWait()"}, {"wait", 3}, {"run", "Con('start')"}, {"shot", "start"},
-    {"wait", 32}, {"run", "Press(1, 3, 'enter')"}, {"shot", "army, tooltip"},
+    {"run", "Aim(-9205, -3016, 23.8)"}, {"wait", 2}, {"run", "Aimed('hillside by the Core', 'The ground there is too steep.')"}, {"shot", "hillside"}, {"run", "PetMoveTo('aim')"},
+    {"run", "OnFlat()"}, {"wait", 4},
+    {"run", "Aim(-8320, -3010, 8.6)"}, {"wait", 2}, {"run", "Aimed('level sand', nil)"}, {"shot", "level sand"},
+    {"run", "PetMoveTo('hover', -8355, -3049, 9.4)"}, {"wait", 1}, {"run", "Aimed('slope', 'The ground there is too steep.')"}, {"shot", "slope"},
+    {"run", "PetMoveTo('hover', -8285, -2990, 8.7)"}, {"wait", 1}, {"run", "Aimed('far', 'Out of range.')"}, {"shot", "far"},
+    {"run", "PetMoveTo('hover', -8320, -3010, 8.6)"}, {"wait", 1}, {"run", "Aimed('level sand again', nil)"}, {"run", "PetMoveTo('aim')"}, {"run", "PetMoveTo('hover')"},
+    {"run", "Built()"}, {"wait", 25}, {"run", "Press(1, 3, 'enter')"}, {"shot", "army, tooltip"},
     {"run", "GameTooltip:Hide()"}, {"run", "Press(2, 1)"}, {"run", "Press(3, 2)"}, {"wait", 1}, {"shot", "attack: choose"},
-    {"run", "CenturionTanarisWarFrame.marks[3]:Click()"}, {"wait", 12}, {"run", "Press(4, 1)"}, {"wait", 1}, {"shot", "sent"},
-    {"wait", 20}, {"run", "Con('gadgetzan')"}, {"shot", "gadgetzan"},
+    {"run", "CenturionTanarisWarFrame.marks[3]:Click()"}, {"wait", 8}, {"run", "Press(4, 1)"}, {"wait", 1}, {"shot", "sent"},
+    {"wait", 14}, {"run", "Con('gadgetzan')"}, {"shot", "gadgetzan"},
     {"run", "SendAddonMessage('CCGAME', 'RTS:ON:1:90216:200:150:60:60:60', 'WHISPER', UnitName('player'))"}, {"wait", 2}, {"shot", "horde"}, {"quit"},
 }
