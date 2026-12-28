@@ -34,10 +34,13 @@ namespace
     // How often the sea floor is looked up along the way.
     constexpr float FISH_FLOOR_STEP = 4.0f;
 
-    // A creature that cannot walk and lives below the surface.
+    // A creature that cannot walk and lives below the surface of open water. One
+    // that is under the terrain is in a cave or a dungeon's pool, whose floor the
+    // terrain knows nothing about: it goes on wandering by the navmesh.
     bool SwimsBelowSurface(Creature const* owner, Position const& home)
     {
         return !owner->CanWalk() && !owner->CanFly() && owner->CanSwim()
+            && home.GetPositionZ() >= owner->GetMap()->GetGridHeight(home.GetPositionX(), home.GetPositionY())
             && (owner->GetMap()->GetLiquidStatus(owner->GetPhaseMask(), home.GetPositionX(), home.GetPositionY(), home.GetPositionZ(),
                 MAP_ALL_LIQUIDS, nullptr, owner->GetCollisionHeight()) & MAP_LIQUID_STATUS_SWIMMING);
     }
