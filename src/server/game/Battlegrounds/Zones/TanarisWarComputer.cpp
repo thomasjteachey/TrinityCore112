@@ -439,9 +439,10 @@ bool TanarisWar::PickTask(BattlegroundTRT& bg, uint8 commander, uint32 soldiers,
     bool const opening = _techTree && !c.Struck && _warMs < plan.LatestMs;
     if (opening)
         forCore = std::max<uint32>(GROUP_ENEMY_WELL, cap * plan.Strike / 100);
-    // Helpers for an assault already under way need only be a group.
+    // Helpers for an assault already under way need only be a group; where buildings
+    // train new defenders all the time a handful after the other only feeds them.
     if (underWay(TASK_ATTACK, targetPlace))
-        forCore = GROUP_ENEMY_WELL;
+        forCore = _techTree ? std::max<uint32>(GROUP_ENEMY_WELL, (forCore + 1) / 2) : uint32(GROUP_ENEMY_WELL);
     uint32 army = 0, settlers = 0;
     for (uint8 kind = 0; kind < TRT_WAR_KINDS; ++kind)
         army += CountUnits(commander, kind, false);

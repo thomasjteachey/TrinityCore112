@@ -476,16 +476,24 @@ Unit* TanarisWar::PickTarget(BattlegroundTRT& bg, Unit* source, TeamId team, flo
     if (best)
         return best;
     BattlegroundMap* map = bg.GetBgMap();
-    for (Peon const& peon : _peons)
-        if (peon.Team != team)
-            if (Creature* creature = map->GetCreature(peon.Guid); creature && creature->IsAlive() && source->GetExactDist2d(creature) <= range + 5.0f)
-                consider(creature);
+    auto const peons = [&]()
+    {
+        for (Peon const& peon : _peons)
+            if (peon.Team != team)
+                if (Creature* creature = map->GetCreature(peon.Guid); creature && creature->IsAlive() && source->GetExactDist2d(creature) <= range + 5.0f)
+                    consider(creature);
+    };
+    // Whoever came for the Core sees to the peons once it can do nothing about that.
+    if (hits != HITS_CORE)
+        peons();
     if (best || hits == HITS_NONE)
         return best;
     for (Building const& building : _buildings)
         if (building.Team != team && (hits == HITS_ALL || building.Type == BUILDING_CORE || building.Type == BUILDING_CANNON) && source->GetExactDist2d(&building.Pos) <= range + 50.0f)
             if (Creature* creature = map->GetCreature(building.Guid); creature && creature->IsAlive())
                 consider(creature);
+    if (!best && hits == HITS_CORE)
+        peons();
     return best;
 }
 
