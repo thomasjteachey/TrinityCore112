@@ -10,7 +10,7 @@ files are hard links to CenturionDev's.
 import json, os, re, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, '..', '..'), os.path.join(HERE, '..', '..', 'garrison')]
 import garrison_rows
-from buildings import BUILDINGS, CORE, model_data, display, shell_display, creature, spell, vehicle, seat, hire
+from buildings import BUILDINGS, CORE, SIEGE, model_data, display, shell_display, creature, spell, vehicle, seat, hire
 INFO = os.path.join(HERE, 'models.json'); SOLDIERS = os.path.join(HERE, 'soldiers.json'); AURAS = os.path.join(HERE, 'auras.json')
 f2i = lambda f: struct.unpack('<I', struct.pack('<f', f))[0]
 
@@ -57,12 +57,13 @@ def dbc(folder, out=None):
         like = T['CreatureDisplayInfo'].at[CORE['like'][side]]
         T['CreatureDisplayInfo'].put(CORE['like'][side], CORE['display'][side], f4=f2i(struct.unpack('<f', struct.pack('<I', like[4]))[0] * CORE['size']))
         T['Spell'].put(90216, CORE['spell'][side], f110=CORE['preview'][side], f136='Build Core', f170='Builds a Core beside a free gold mine, on level ground where you point. Your peons bring it the gold.')
+    T['Spell'].put(90216, SIEGE['spell'], f110=SIEGE['entry'], f170='Builds a Goblin Workshop on level ground where you point, its gate toward you. Trains bombardiers.')
     T['VehicleSeat'].put(90000, CORE['seat'], f2=2, **{'f%d' % (3 + k): f2i(x) for k, x in enumerate(CORE['at'])}); T['Vehicle'].put(1000, CORE['vehicle'], f6=CORE['seat'])
     for k, x in enumerate(json.load(open(SOLDIERS))):
         if x['spell'] == hire(k): T['Spell'].put(95520, hire(k), f133=x['icon_id'], f136=('Train ' if x['name'] == 'Peon' else 'Hire ') + x['name'], f170='Costs %d gold. %s' % (x['cost'], x['about']))
     # Buffs, of Strength of Wrynn (73828: health, damage and healing in percent). Gone when their wearer leaves the map.
     for x in json.load(open(AURAS)):
-        by = int(re.search(r'(\d+)%', x['about'])[1]); every = 127; elite = x['name'] == 'Elite'; kind = 'arms' if elite or 'heals' in x['about'] else 'armour' if 'takes' in x['about'] else 'counter'
+        by = int((re.search(r'(\d+)%', x['about']) or [0, 0])[1]); every = 127; elite = x['name'] == 'Elite'; kind = 'arms' if elite or 'heals' in x['about'] else 'armour' if 'takes' in x['about'] else 'counter'
         a = {'arms': (79, 136), 'armour': (87, 0), 'counter': (4, 0)}[kind]; points = (-by if kind == 'armour' else 0 if kind == 'counter' else by) - 1
         T['Spell'].put(73828, x['spell'], f32=0x80000, f71=6, f72=6 if a[1] else 0, f73=6 if elite else 0, f80=points & 0xFFFFFFFF, f81=points & 0xFFFFFFFF if a[1] else 0, f82=99 if elite else 0, f95=a[0], f96=a[1], f97=133 if elite else 0,
                        f110=0 if kind == 'counter' else every, f111=every if a[1] else 0, f112=0, f131=0, f132=0, f133=x['icon_id'], f134=0, f136=x['name'], f170=x['about'], f187=x['about'])

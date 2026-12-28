@@ -134,5 +134,13 @@
   "cost": 180,
   "about": "An elite priest: twice the health, and heals 60% more.",
   "icon_id": 51
+ },
+ {
+  "name": "Bombardier",
+  "icon": "INV_Misc_Bomb_05",
+  "spell": 95547,
+  "cost": 120,
+  "about": "Loaded with goblin explosives: deals three times the damage to buildings and Cores. Send it with company.",
+  "icon_id": 355
  }
 ]

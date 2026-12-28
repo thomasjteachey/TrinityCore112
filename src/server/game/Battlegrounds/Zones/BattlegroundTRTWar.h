@@ -66,6 +66,7 @@ enum TanarisWarBuilding : uint8
     BUILDING_SANCTUM,
     BUILDING_TEMPLE,
     BUILDING_FORGE,
+    BUILDING_SIEGE,             // the Goblin Workshop of the tech tree
     BUILDING_TYPES
 };
 
@@ -365,7 +366,7 @@ private:
         uint8 Commander = 0;
         uint8 Slot = 0;             // its place behind the commander and in a column
         bool Hired = true;          // gone for good when it falls
-        bool Elite = false;
+        uint8 Soldier = 0;          // its row in SOLDIERS
         UnitOrder Current;
         std::vector<UnitOrder> Queue;
         bool Hurry = false;         // walks, whatever happens around it
@@ -455,6 +456,7 @@ private:
     std::string Train(uint8 commander, uint8 soldier, uint32 at = 0);
     std::string Research(uint8 commander, uint8 tech);
     std::string Fit(uint8 commander, uint32 at, uint8 addOn);
+    bool TrainsElite(BuildingType type) const;
     void UpdateResearch(BattlegroundTRT& bg, Building& building, uint32 diff);
     void HireOut(BattlegroundMap* map, Building const& building, TrainJob const& job);
     void SendTables(Player* player, TeamId team) const;

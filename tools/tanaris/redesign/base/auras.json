@@ -68,5 +68,12 @@
   "spell": 95569,
   "about": "An elite soldier: twice the health, and deals and heals 60% more.",
   "icon_id": 1689
+ },
+ {
+  "name": "Goblin Explosives",
+  "icon": "INV_Misc_Bomb_05",
+  "spell": 95570,
+  "about": "Deals three times the damage to buildings and Cores.",
+  "icon_id": 355
  }
 ]

@@ -25,10 +25,15 @@ namespace TanarisWarData
         SOLDIER_PRIEST, SOLDIER_SHAMAN, SOLDIER_DRUID,
         SOLDIER_PEON,                                           // no soldier: it digs for gold
         SOLDIER_CHAMPION, SOLDIER_HUNTMASTER, SOLDIER_ARCHMAGE, SOLDIER_HIGH_PRIEST,    // one of each building, for its add-on
+        SOLDIER_BOMBARDIER,                                     // of the Goblin Workshop, against buildings
         SOLDIERS_END
     };
 
     inline constexpr uint8 KIND_PEON = TRT_WAR_KINDS;
+
+    inline constexpr uint32 ELITE_AURA = 95569;
+    inline constexpr uint32 SIEGE_AURA = 95570;             // three times the damage to buildings
+    inline constexpr float SIEGE_DAMAGE = 3.0f;
 
     struct SoldierRow
     {
@@ -40,7 +45,8 @@ namespace TanarisWarData
         uint32 TrainMs;
         uint32 Spell;           // its button on the bar of the building that trains it
         char const* About;
-        bool Elite = false;     // only from a building with the add-on for it; it wears ELITE_AURA
+        bool Elite = false;     // only from a building with the add-on for it
+        uint32 Aura = 0;        // the buff that says what is special about it
     };
 
     inline constexpr SoldierRow SOLDIERS[SOLDIERS_END] =
@@ -58,10 +64,11 @@ namespace TanarisWarData
         { "Shaman",         "Spell_Nature_BloodLust",   TRT_WAR_HEALER, CLASS_SHAMAN,   75, 35000, 95540, "Heals several at once, and its totems help all around." },
         { "Druid",          "Ability_Druid_Maul",       TRT_WAR_HEALER, CLASS_DRUID,    70, 35000, 95541, "Heals on the move, and is hard to catch." },
         { "Peon",           "INV_Pick_02",              KIND_PEON,      0,              50, 12000, 95542, "Carries gold from the mine to this Core. Up to eight can work at one mine." },
-        { "Champion",       "Ability_Warrior_BattleShout", TRT_WAR_MELEE,  CLASS_WARRIOR, 160, 45000, 95543, "An elite warrior: twice the health, and hits 60% harder. Strong against rogues and hunters.", true },
-        { "Huntmaster",     "Ability_Hunter_MasterMarksman", TRT_WAR_RANGED, CLASS_HUNTER, 160, 45000, 95544, "An elite hunter: twice the health, and shoots 60% harder. Strong against casters and healers.", true },
-        { "Archmage",       "Spell_Fire_Incinerate",    TRT_WAR_RANGED, CLASS_MAGE,    180, 50000, 95545, "An elite mage: twice the health, and spells 60% stronger. Strong against warriors and paladins.", true },
-        { "High Priest",    "Spell_Holy_InnerFire",     TRT_WAR_HEALER, CLASS_PRIEST,  180, 50000, 95546, "An elite priest: twice the health, and heals 60% more.", true },
+        { "Champion",       "Ability_Warrior_BattleShout", TRT_WAR_MELEE,  CLASS_WARRIOR, 160, 45000, 95543, "An elite warrior: twice the health, and hits 60% harder. Strong against rogues and hunters.", true, ELITE_AURA },
+        { "Huntmaster",     "Ability_Hunter_MasterMarksman", TRT_WAR_RANGED, CLASS_HUNTER, 160, 45000, 95544, "An elite hunter: twice the health, and shoots 60% harder. Strong against casters and healers.", true, ELITE_AURA },
+        { "Archmage",       "Spell_Fire_Incinerate",    TRT_WAR_RANGED, CLASS_MAGE,    180, 50000, 95545, "An elite mage: twice the health, and spells 60% stronger. Strong against warriors and paladins.", true, ELITE_AURA },
+        { "High Priest",    "Spell_Holy_InnerFire",     TRT_WAR_HEALER, CLASS_PRIEST,  180, 50000, 95546, "An elite priest: twice the health, and heals 60% more.", true, ELITE_AURA },
+        { "Bombardier",     "INV_Misc_Bomb_05",         TRT_WAR_RANGED, CLASS_HUNTER,  120, 40000, 95547, "Loaded with goblin explosives: deals three times the damage to buildings and Cores. Send it with company.", false, SIEGE_AURA },
     };
 
     constexpr uint32 TrainsBit(uint8 soldier) { return uint32(1) << soldier; }
@@ -115,6 +122,9 @@ namespace TanarisWarData
         { "Forge", "Trade_BlackSmithing", 'F', RULES_TECH, 1, 150, 30000, 1, { 900138, 900139 }, { 95508, 95509 }, 900014,
             24.0f, 20.0f, 22.0f, 2.4f, 4.0f, 0.0f, { 0, 0 },
             "Makes your whole army stronger: sharper weapons and thicker armour, three steps of each." },
+        { "Goblin Workshop", "INV_Misc_Gear_01", 'W', RULES_TECH, 2, 200, 40000, 4, { 900164, 900164 }, { 95512, 95512 }, 900001,
+            30.0f, 28.0f, 42.0f, 2.0f, 4.0f, 0.0f, { 0, TrainsBit(SOLDIER_BOMBARDIER) },
+            "Trains bombardiers, whose explosives bring down buildings and Cores." },
     };
 
     enum Tech : uint8
@@ -176,7 +186,6 @@ namespace TanarisWarData
         { "Second Yard", "INV_Misc_GroupNeedMore", 0, 150, 30000, "This building trains two at once." },
         { "Hall of Heroes", "INV_Crown_02", 1, 200, 40000, "This building can train its elite: one soldier worth two." },
     };
-    inline constexpr uint32 ELITE_AURA = 95569;
 
     // Who is strong against whom. Each soldier wears the buff that says so, and
     // the damage follows the buff (rts_building.cpp).

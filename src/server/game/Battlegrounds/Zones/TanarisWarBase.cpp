@@ -466,6 +466,14 @@ std::string TanarisWar::Research(uint8 commander, uint8 tech)
     return "";
 }
 
+bool TanarisWar::TrainsElite(BuildingType type) const
+{
+    for (uint8 soldier = 0; soldier < SOLDIERS_END; ++soldier)
+        if (SOLDIERS[soldier].Elite && (TrainsAt(type) & TrainsBit(soldier)))
+            return true;
+    return false;
+}
+
 // An add-on for that building of theirs.
 std::string TanarisWar::Fit(uint8 commander, uint32 at, uint8 addOn)
 {
@@ -479,6 +487,8 @@ std::string TanarisWar::Fit(uint8 commander, uint32 at, uint8 addOn)
         return "That building is not finished yet.";
     if (building->AddOn != ADDON_NONE)
         return Trinity::StringFormat("That building has its add-on already: {}.", ADDONS[building->AddOn].Name);
+    if (addOn == ADDON_ELITE && !TrainsElite(building->Type))
+        return "Nobody better can be trained there.";
     if (Tier(c.Team) < tier)
         return Trinity::StringFormat("Your Core must reach its {} tier first.", tier == 2 ? "second" : "third");
     if (c.Supplies < float(row.Cost))
@@ -540,8 +550,8 @@ void TanarisWar::Equip(BattlegroundTRT& bg) const
                 else
                     player->RemoveAurasDueToSpell(TECHS[tech].Aura);
             }
-            if (std::any_of(_units.begin(), _units.end(), [player](WarUnit const& unit) { return unit.Elite && unit.Guid == player->GetGUID(); }) &&
-                !player->HasAura(ELITE_AURA) && player->AddAura(ELITE_AURA, player))
+            auto const unit = std::find_if(_units.begin(), _units.end(), [player](WarUnit const& u) { return u.Guid == player->GetGUID(); });
+            if (uint32 const aura = unit != _units.end() ? SOLDIERS[unit->Soldier].Aura : 0; aura && !player->HasAura(aura) && player->AddAura(aura, player))
                 player->SetFullHealth();
             if (IsSoldier(player->GetGUID()))
                 for (CounterRow const& row : COUNTERS)
@@ -552,10 +562,13 @@ void TanarisWar::Equip(BattlegroundTRT& bg) const
 
 float TanarisWar::CounterDamage(Unit const* attacker, Unit const* target)
 {
-    if (!attacker || !target || target->GetTypeId() != TYPEID_PLAYER)
+    if (!attacker || !target)
         return 1.0f;
     // A hunter's beast and a warlock's demon fight as their owner does.
     Player const* fighter = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
+    if (target->GetTypeId() != TYPEID_PLAYER)
+        return fighter && fighter->HasAura(SIEGE_AURA) && std::any_of(std::begin(BUILDINGS), std::end(BUILDINGS), [target](BuildingRow const& row)
+            { return row.Entry[0] == target->GetEntry() || row.Entry[1] == target->GetEntry(); }) ? SIEGE_DAMAGE : 1.0f;
     if (fighter)
         for (CounterRow const& row : COUNTERS)
             if ((row.Against & target->GetClassMask()) && fighter->HasAura(row.Aura))

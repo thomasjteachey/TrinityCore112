@@ -314,6 +314,15 @@ def tech_tree(g, lua, sent):
     g.Tell("K:2:5:77:0:0")
     check("and takes its place", "Sharper blades" in tip(g, at(g, 2, 1)))
     press(g, 4, 4)
+    # the Goblin Workshop trains no elite, so the add-on for one is not offered
+    g.Tell("H:17:1:120:40:0:Bombardier:INV_Misc_Bomb_05:Loud.")
+    g.Tell("T:8:W:2:200:40:4:95512:131072:Goblin Workshop:INV_Misc_Gear_01:Bombs.")
+    g.Tell("B:K,-9315,-3010,77;W,-9000,-3000,31")
+    g.Tell("W:31,100,-,0,0,0,0,100")
+    g.TARGET = "0xF1500DBBF800001F"
+    event(lua, "PLAYER_TARGET_CHANGED")
+    check("the workshop's page has one add-on", "Second Yard" in tip(g, at(g, 2, 4)) and at(g, 3, 4) is None)
+    press(g, 4, 4)
 
 
 def map_and_army(g, lua, sent, console):

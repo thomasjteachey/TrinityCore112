@@ -4,7 +4,7 @@ DELETE FROM creature_template WHERE entry BETWEEN 900130 AND 900139;
 DELETE FROM creature_template_addon WHERE entry BETWEEN 900130 AND 900139;
 DELETE FROM creature_model_info WHERE DisplayID BETWEEN 40010 AND 40019;
 DELETE FROM gameobject_template WHERE entry BETWEEN 900010 AND 900014;
-DELETE FROM spell_script_names WHERE spell_id BETWEEN 95500 AND 95509 OR spell_id BETWEEN 95533 AND 95546;
+DELETE FROM spell_script_names WHERE spell_id BETWEEN 95500 AND 95509 OR spell_id BETWEEN 95533 AND 95547;
 DELETE FROM creature_template_spell WHERE CreatureID BETWEEN 900130 AND 900139;
 DELETE FROM npc_spellclick_spells WHERE npc_entry BETWEEN 900130 AND 900139;
 DELETE FROM vehicle_seat_addon WHERE SeatEntry BETWEEN 90010 AND 90014;
@@ -14,7 +14,7 @@ DELETE FROM gameobject_template WHERE entry = 900040;
 DELETE FROM spell_script_names WHERE spell_id IN (95510, 95511);
 DELETE FROM creature_template_spell WHERE CreatureID IN (900120, 900121);
 DELETE FROM npc_spellclick_spells WHERE npc_entry IN (900120, 900121);
-DELETE FROM spell_custom_attr WHERE entry BETWEEN 95560 AND 95569;
+DELETE FROM spell_custom_attr WHERE entry BETWEEN 95560 AND 95570;
 
 CREATE TEMPORARY TABLE war_c SELECT * FROM creature_template WHERE entry = 900122;
 CREATE TEMPORARY TABLE war_a SELECT * FROM creature_template_addon WHERE entry = 900122;
@@ -90,7 +90,22 @@ INSERT INTO creature_model_info (DisplayID, BoundingRadius, CombatReach, Gender,
 INSERT INTO spell_script_names (spell_id, ScriptName) VALUES (95509, 'spell_rts_workshop');
 UPDATE war_g SET entry = 900014, displayId = 11014, name = 'Forge (BG shell)'; INSERT INTO gameobject_template SELECT * FROM war_g;
 
-INSERT INTO spell_script_names (spell_id, ScriptName) VALUES (95533, 'spell_rts_hire'), (95534, 'spell_rts_hire'), (95535, 'spell_rts_hire'), (95536, 'spell_rts_hire'), (95537, 'spell_rts_hire'), (95538, 'spell_rts_hire'), (95539, 'spell_rts_hire'), (95540, 'spell_rts_hire'), (95541, 'spell_rts_hire'), (95542, 'spell_rts_hire'), (95543, 'spell_rts_hire'), (95544, 'spell_rts_hire'), (95545, 'spell_rts_hire'), (95546, 'spell_rts_hire');
+INSERT INTO spell_script_names (spell_id, ScriptName) VALUES (95533, 'spell_rts_hire'), (95534, 'spell_rts_hire'), (95535, 'spell_rts_hire'), (95536, 'spell_rts_hire'), (95537, 'spell_rts_hire'), (95538, 'spell_rts_hire'), (95539, 'spell_rts_hire'), (95540, 'spell_rts_hire'), (95541, 'spell_rts_hire'), (95542, 'spell_rts_hire'), (95543, 'spell_rts_hire'), (95544, 'spell_rts_hire'), (95545, 'spell_rts_hire'), (95546, 'spell_rts_hire'), (95547, 'spell_rts_hire');
+
+-- the Goblin Workshop of the tech tree
+DELETE FROM creature_template WHERE entry = 900164;
+DELETE FROM creature_template_addon WHERE entry = 900164;
+DELETE FROM creature_template_spell WHERE CreatureID = 900164;
+DELETE FROM npc_spellclick_spells WHERE npc_entry = 900164;
+DELETE FROM spell_script_names WHERE spell_id = 95512;
+CREATE TEMPORARY TABLE war_w SELECT * FROM creature_template WHERE entry = 900116;
+UPDATE war_w SET entry = 900164, name = 'Goblin Workshop'; INSERT INTO creature_template SELECT * FROM war_w; DROP TEMPORARY TABLE war_w;
+CREATE TEMPORARY TABLE war_w SELECT * FROM creature_template_addon WHERE entry = 900116;
+UPDATE war_w SET entry = 900164; INSERT INTO creature_template_addon SELECT * FROM war_w; DROP TEMPORARY TABLE war_w;
+CREATE TEMPORARY TABLE war_w SELECT * FROM npc_spellclick_spells WHERE npc_entry = 900116;
+UPDATE war_w SET npc_entry = 900164; INSERT INTO npc_spellclick_spells SELECT * FROM war_w; DROP TEMPORARY TABLE war_w;
+INSERT INTO creature_template_spell (CreatureID, `Index`, Spell) VALUES (900164, 0, 95547);
+INSERT INTO spell_script_names (spell_id, ScriptName) VALUES (95512, 'spell_rts_workshop');
 
 -- the Core one builds beside a gold mine, the peons and the mines
 INSERT INTO npc_spellclick_spells (npc_entry, spell_id, cast_flags, user_type) VALUES (900120, 46598, 1, 1);
@@ -109,6 +124,6 @@ INSERT INTO vehicle_seat_addon (SeatEntry, SeatOrientation, ExitParamX, ExitPara
 UPDATE war_g SET entry = 900040, displayId = 647, size = 3, name = 'Gold Mine', Data0 = 1, Data1 = 1; INSERT INTO gameobject_template SELECT * FROM war_g;
 
 -- a buff of the match is never saved with a character
-INSERT INTO spell_custom_attr (entry, attributes) VALUES (95560, 16777216), (95561, 16777216), (95562, 16777216), (95563, 16777216), (95564, 16777216), (95565, 16777216), (95566, 16777216), (95567, 16777216), (95568, 16777216), (95569, 16777216);
+INSERT INTO spell_custom_attr (entry, attributes) VALUES (95560, 16777216), (95561, 16777216), (95562, 16777216), (95563, 16777216), (95564, 16777216), (95565, 16777216), (95566, 16777216), (95567, 16777216), (95568, 16777216), (95569, 16777216), (95570, 16777216);
 
 DROP TEMPORARY TABLE war_c, war_a, war_g;
