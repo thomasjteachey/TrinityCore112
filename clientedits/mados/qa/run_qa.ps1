@@ -25,7 +25,9 @@ param(
     [ValidateSet('Madosprobe','Madoshunt','Madosshape')][string]$Character = 'Madosprobe',
     [string]$Sql,
     [string]$GlueScript,
-    [string]$GameHost = 'brokilodeluxe@192.168.1.226'
+    [string]$GameHost = 'brokilodeluxe@192.168.1.226',
+    [string]$RealmList = '',                            # another login server, and
+    [string]$CharacterDb = 'centuriondevcharacters'     # that realm's characters (tools\tanaris\realm\rts-qa.ps1)
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -34,19 +36,23 @@ if (-not $KeepConfig -or -not (Test-Path (Join-Path $Profile 'WTF\Config.wtf')))
 } else {
     Copy-Item (Join-Path $root 'addon\MadosSelfTest\*') (Join-Path $Profile 'Interface\AddOns\MadosSelfTest') -Force
 }
+if ($RealmList) {
+    $config = Join-Path $Profile 'WTF\Config.wtf'
+    @(Get-Content $config | Where-Object { $_ -notmatch '^SET realmList ' }) + ('SET realmList "{0}"' -f $RealmList) | Set-Content $config -Encoding ASCII
+}
 Copy-Item $Scenario (Join-Path $Profile 'Interface\AddOns\MadosSelfTest\Scenario.lua') -Force
 Copy-Item $Exe (Join-Path $Profile 'WowClient64.exe') -Force
 
 $plink = 'C:\Program Files\PuTTY\plink.exe'
 function Invoke-DevSql([string]$Sql) { $Sql | & $plink -agent -batch $GameHost '~/wq.sh world' }
 for ($i = 0; $i -lt 12; $i++) {
-    $online = Invoke-DevSql "SELECT online FROM centuriondevcharacters.characters WHERE name='$Character';" | Select-String '\|\s*([01])\s*\|'
+    $online = Invoke-DevSql "SELECT online FROM $CharacterDb.characters WHERE name='$Character';" | Select-String '\|\s*([01])\s*\|'
     if ($online -and $online.Matches[0].Groups[1].Value -eq '0') { break }
     Start-Sleep -Seconds 10
 }
 if ($Place) {
     $x, $y, $z, $o = $Place.Split(',')
-    Invoke-DevSql "UPDATE centuriondevcharacters.characters SET map=$Map, position_x=$x, position_y=$y, position_z=$z, orientation=$o WHERE name='$Character' AND online=0;" | Out-Null
+    Invoke-DevSql "UPDATE $CharacterDb.characters SET map=$Map, position_x=$x, position_y=$y, position_z=$z, orientation=$o WHERE name='$Character' AND online=0;" | Out-Null
 }
 if ($Sql) { Get-Content $Sql -Raw | & $plink -agent -batch $GameHost '~/wq.sh world' }
 $env:MADOS_DEV_BENCHMARK_CHARACTER = $Character

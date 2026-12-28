@@ -1,9 +1,10 @@
 #!/bin/bash
 # Plays the match for the console scenario over CenturionDev's console. Logs to $1.
 WHO=Madosprobe; LOG=$1; : > "$LOG"
-gm() { "/c/Program Files/PuTTY/plink.exe" -agent -batch brokilodeluxe@192.168.1.226 "~/wow/bin/soapcmd.sh centuriondev '$1'" 2>&1 | sed 's/&#xD;//; /^<?xml/d; /^$/d'; }
+# On CenturionDev, or where rts-qa.ps1 says: RTS_CMD runs a console command, RTS_CLIENT is the test client's folder.
+gm() { if [ -n "$RTS_CMD" ]; then $RTS_CMD "$1"; else "/c/Program Files/PuTTY/plink.exe" -agent -batch brokilodeluxe@192.168.1.226 "~/wow/bin/soapcmd.sh centuriondev '$1'"; fi 2>&1 | sed 's/&#xD;//; /^<?xml/d; /^$/d'; }
 say() { echo "[$(date +%T)] > $1" >> "$LOG"; gm "$1" >> "$LOG"; }
-mine() { powershell -NoProfile -c "[int]@(Get-Process WowClient64 -ErrorAction SilentlyContinue | Where-Object { \$_.Path -like '*centurion-qa-tanmap*' }).Count" | tr -d '\r'; }
+mine() { powershell -NoProfile -c "[int]@(Get-Process WowClient64 -ErrorAction SilentlyContinue | Where-Object { \$_.Path -like '*${RTS_CLIENT:-centurion-qa-tanmap}*' }).Count" | tr -d '\r'; }
 until [ "$(mine)" -ge 1 ]; do sleep 3; done
 for i in $(seq 1 300); do out=$(gm "rts start $WHO"); [ "$out" = "$last" ] || echo "[$(date +%T)] $out" >> "$LOG"; last=$out; case "$out" in *"started for"*) break;; esac; sleep 3; done
 at() { while [ $((SECONDS - T)) -lt $1 ]; do sleep 1; done; }

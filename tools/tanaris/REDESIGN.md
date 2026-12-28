@@ -49,8 +49,13 @@ functions a player's clicks reach (field); base says which class a building trai
 5. The PC has 16 GB and one client queue for everybody. Client builds only through `D:\mados-forever\mf-build.ps1`, test runs only
    through the queue scripts, never a second copy. Put several changes in one build. No subagents unless you cannot do without.
    Never touch the owner's own game (`clients\centurion\WowClient64.exe`).
-6. Tests: a private test realm (coordinator sets it up and tells you how to use it). Extend `.rts` commands and the scenarios in
-   `clientedits/mados/qa/scenarios/tanaris_*` rather than playing long matches. Say plainly what has not been seen in the game.
+6. Tests: the private test realm, a copy of CenturionDev nobody else sees. `tools/tanaris/realm/rts.sh` (its first lines say how):
+   `build` your branch (about a minute when little changed, one build at a time for all; `status` shows whose), `stop`, `install`,
+   `sql world < rows.sql`, `start`, `cmd 'rts watch ...'`, and always `stop` afterwards. With the client:
+   `tools/tanaris/realm/rts-qa.ps1` (waits for the PC's queue, starts and stops the realm itself; `-Lua` tries a UI file without
+   building a client, `-Pack` an archive). Example: `clientedits/mados/qa/scenarios/tanaris_console_*`. It is one realm for all
+   three of you: before `install`, `sql`, `world` or `chars`, look at `status`; when somebody is at it, wait or message them.
+   Extend `.rts` commands and scenarios rather than playing long matches. Say plainly what has not been seen in the game.
 7. When a part is done, or you are blocked, or a decision is the owner's: end your turn with a short plain report (what a player
    notices, what is tested, what is not). The coordinator reads it.
 8. Before ending a turn stop what you started in the background. No wakeups, loops or cron jobs. No sessions of your own.
