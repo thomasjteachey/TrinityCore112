@@ -16,7 +16,8 @@ What the owner has said, in their words where it matters:
   `npc_spellclick_spells`, Vehicle 1000 / seat 90000, `creature_template_spell`, `spell_rts_hire`; data in `tools/tanaris/garrison/`.
   Nothing hires from the console. What is queued goes on without you. The computer, which has no body, is exempt.
 - **"there should be a way to increase your economy like gold mines and stuff and you train peons but have to build a core there or
-  something. the cores should have less hp. enemy with no cores loses."** (28 Dec): see "Economy and winning" below.
+  something. the cores should have less hp. enemy with no cores loses."**, and "you have to
+  train peons and be in the actual core to train them" (28 Dec): see "Economy and winning" below.
 - General taste: few mechanics that explain themselves, no second system for one job, nothing generic to unstick bots.
 
 ## The design
@@ -33,7 +34,7 @@ building add-ons. From Sacrifice: you are on the field yourself, as the hero. Al
 | 6 Overhead camera | control, last | A camera over the battle with the same lasso and clicks in the world. |
 
 ## Economy and winning (owner, 28 Dec)
-Fixed by the owner: gold mines, peons you train, a Core has to be built at a mine to use it, Cores with less health, a side without
+Fixed by the owner: gold mines, peons you train while you sit in a Core (its own bar, nowhere else), a Core has to be built at a mine to use it, Cores with less health, a side without
 Cores loses. The rest is the coordinator's first guess; numbers are to tune.
 - **Gold is the one currency.** It replaces supplies under that name, and mines replace the wells' income: no income for holding a
   flag beside it. The five wells' places become mines, and each side starts with a mine beside its Core and five peons at work.
