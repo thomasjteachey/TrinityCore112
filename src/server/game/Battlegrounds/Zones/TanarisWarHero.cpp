@@ -213,6 +213,13 @@ void TanarisWar::RecallHome(BattlegroundTRT& bg, Player* hero)
                 unit.LastPos = unit.Post = to;
                 unit.OnLeg = false;
                 unit.Target.Clear();
+                // What it was sent to is behind it now: it stays by you.
+                unit.Queue.clear();
+                if (unit.Current.Order != TRT_WAR_ORDER_FOLLOW)
+                {
+                    unit.Current = UnitOrder();
+                    unit.Current.Place = to;
+                }
             }
     }
     TC_LOG_DEBUG("bg.battleground", "TanarisWar: {} recalled {} fighters.", hero->GetName(), uint32(place));
@@ -230,9 +237,7 @@ Position TanarisWar::BesideCore(BattlegroundTRT& bg, TeamId team, Position const
             return *start;
     if (!core)
         return from;
-    float const facing = core->Pos.GetOrientation(), out = BUILDINGS[BUILDING_CORE].Front + 6.0f;
-    float const x = core->Pos.GetPositionX() + std::cos(facing) * out, y = core->Pos.GetPositionY() + std::sin(facing) * out;
-    return Position(x, y, bg.GetBgMap()->GetGridHeight(x, y) + 0.5f, facing);
+    return DoorSpot(bg.GetBgMap(), *core, BUILDINGS[BUILDING_CORE].Front);
 }
 
 uint32 TanarisWar::MsUntilBack(Player const* player) const
