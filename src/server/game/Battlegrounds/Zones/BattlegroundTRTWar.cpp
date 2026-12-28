@@ -589,6 +589,9 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
             c.Team == TEAM_ALLIANCE ? "Alliance" : "Horde", c.Guid.IsEmpty() ? "computer" : c.Guid.ToString(), c.Present ? "" : " (absent)",
             c.Supplies, SuppliesPerSecond(uint8(i)), uint32(CountUnits(uint8(i), 0, false)), uint32(CountUnits(uint8(i), 1, false)),
             uint32(CountUnits(uint8(i), 2, false)), uint32(c.Orders[0].Order), uint32(c.Orders[0].Objective)));
+        if (Player const* player = c.Present ? ObjectAccessor::FindPlayer(c.Guid) : nullptr)
+            lines.push_back(Trinity::StringFormat("commander {} stands at {:.1f} {:.1f} {:.1f}, runs {:.1f} yd/s{}", i, player->GetPositionX(),
+                player->GetPositionY(), player->GetPositionZ(), player->GetSpeed(MOVE_RUN), player->IsMounted() ? ", mounted" : ""));
     }
     for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
     {
