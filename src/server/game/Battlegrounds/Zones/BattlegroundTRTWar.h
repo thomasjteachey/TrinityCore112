@@ -117,6 +117,9 @@ public:
     // What a soldier does this moment; false for a bot that is not one.
     bool GetOrders(Player* bot, BattlegroundBotOrders& orders) const;
 
+    // Whether a side can see that spot (TanarisWarScouting.cpp).
+    bool Sees(TeamId team, Position const& pos) const;
+
     // "TRAIN:<kind>", "ORDER:<kind mask>:<H|F|A>:<objective>", "CANNON", "SYNC"
     void HandleRequest(BattlegroundTRT& bg, Player* player, std::string_view request);
 
