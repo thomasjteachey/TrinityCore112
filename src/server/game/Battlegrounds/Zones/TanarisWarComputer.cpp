@@ -154,11 +154,11 @@ int32 TanarisWar::PickObjective(BattlegroundTRT& bg, uint8 commander, uint32 sol
     for (uint8 well = 0; well < TRT_WAR_WELLS; ++well)
     {
         uint8 const objective = 2 + well;
-        if (_wells[well].Owner == c.Team ||
+        if (_knownOwner[c.Team][well] == c.Team ||
             std::any_of(c.Groups.begin(), c.Groups.end(), [objective](Group const& group) { return group.Objective == objective && !group.Retreating; }))
             continue;
         float const there = Strength(bg, enemy, c.Team, Position(SITES[objective].X, SITES[objective].Y, 0.0f), GROUP_FIGHT_RADIUS);
-        float const needs = std::max(float(_wells[well].Owner == enemy ? GROUP_ENEMY_WELL : GROUP_FREE_WELL), there * GROUP_ODDS);
+        float const needs = std::max(float(_knownOwner[c.Team][well] == enemy ? GROUP_ENEMY_WELL : GROUP_FREE_WELL), there * GROUP_ODDS);
         float const way = WayTo(objective, home);
         if (float(soldiers) < needs || way >= bestWay)
             continue;

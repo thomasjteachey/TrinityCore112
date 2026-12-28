@@ -311,7 +311,7 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
             for (TrainJob const& job : lost.Queue)
                 _commanders[job.Commander].Supplies += float(UNITS[job.Kind].Cost);
             Announce(bg, Enemy(lost.Team), Trinity::StringFormat("The {} has lost a {}!",
-                lost.Team == TEAM_ALLIANCE ? "Alliance" : "Horde", lost.Type == BUILDING_WORKSHOP ? "Goblin Workshop" : "cannon"));
+                lost.Team == TEAM_ALLIANCE ? "Alliance" : "Horde", lost.Type == BUILDING_WORKSHOP ? "Goblin Workshop" : "cannon"), &lost.Pos);
             _buildings.erase(_buildings.begin() + i);
             continue;
         }

@@ -302,6 +302,7 @@ private:
     void UpdateComputer(BattlegroundTRT& bg, uint8 commander);
     void UpdateGroups(BattlegroundTRT& bg, uint8 commander, uint32 diff);
     void KeepPace(uint8 commander, uint32 diff);
+    void UpdateSight(BattlegroundTRT& bg);
     Unit* GroupTarget(WarUnit const& unit, Player* bot) const;
     void Send(uint8 commander, std::vector<WarUnit*> const& soldiers, uint8 objective);
     void SendHome(uint8 commander, Group& group);
@@ -326,7 +327,8 @@ private:
     static void Greet(Player* player, TeamId team);
     static void Dismiss(Player* player);
     static void SendLine(Player* player, std::string const& line);
-    void Announce(BattlegroundTRT& bg, TeamId team, std::string const& text) const;
+    // With a place, only to those whose side sees it.
+    void Announce(BattlegroundTRT& bg, TeamId team, std::string const& text, Position const* where = nullptr) const;
 
     bool _active = false;
     bool _over = false;
@@ -350,6 +352,11 @@ private:
     std::vector<TanarisWarRecruit> _recruits;
     std::vector<ObjectGuid> _fallen;
     std::array<Well, TRT_WAR_WELLS> _wells;
+    // What each side sees now, by the flow field's cells, and whose wells it
+    // believes them to be (what it last saw).
+    std::array<std::vector<uint8>, 2> _sight;
+    std::array<std::array<TeamId, TRT_WAR_WELLS>, 2> _knownOwner = { { { { TEAM_NEUTRAL, TEAM_NEUTRAL, TEAM_NEUTRAL, TEAM_NEUTRAL, TEAM_NEUTRAL } },
+        { { TEAM_NEUTRAL, TEAM_NEUTRAL, TEAM_NEUTRAL, TEAM_NEUTRAL, TEAM_NEUTRAL } } } };
     std::shared_ptr<FlowFields const> _fields;
     std::shared_ptr<Ways> _ways;
 };
