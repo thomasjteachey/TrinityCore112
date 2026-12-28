@@ -1,4 +1,6 @@
+#include "TanarisWarCamps.h"
 #include "TanarisWarField.h"
+
 
 #include "BattlegroundTRT.h"
 #include "Chat.h"
@@ -148,7 +150,7 @@ float TanarisWar::Strength(BattlegroundTRT& bg, TeamId team, TeamId seenBy, Posi
 // Where so many soldiers are worth sending, or -1: the enemy's Core once there
 // are enough to break it, or else the nearest well that is not held and not
 // already being fetched.
-int32 TanarisWar::PickObjective(BattlegroundTRT& bg, uint8 commander, uint32 soldiers) const
+int32 TanarisWar::PickObjective(BattlegroundTRT& bg, uint8 commander, uint32 soldiers, bool withHero) const
 {
     Commander const& c = _commanders[commander];
     TeamId const enemy = Enemy(c.Team);
@@ -157,12 +159,24 @@ int32 TanarisWar::PickObjective(BattlegroundTRT& bg, uint8 commander, uint32 sol
     for (Group const& group : c.Groups)
         if (group.Objective == uint8(enemy) && !group.Retreating)
             forCore = GROUP_ENEMY_WELL;
+    // The great camp lies half way: with enough for the Core there is enough for it.
     if (soldiers >= forCore)
-        return int32(enemy);
+        return WantsCamp(c, CAMP_GIANT, soldiers, withHero) ? int32(TRT_WAR_OBJECTIVES + CAMP_GIANT) : int32(enemy);
+    // The first thing a hero does is to go for the camp beside its own Core: worth
+    // waiting for one more soldier.
+    if (withHero && c.Hero.Level == 1 && soldiers < CAMPS[c.Team].Needs && UnitCap(commander) >= CAMPS[c.Team].Needs && !_camps[c.Team].KnownCleared[c.Team] &&
+        std::none_of(c.Groups.begin(), c.Groups.end(), [&c](Group const& group) { return group.Objective == TRT_WAR_OBJECTIVES + c.Team; }))
+        return -1;
 
     Position const home(SITES[c.Team].X, SITES[c.Team].Y, 0.0f);
     int32 best = -1;
     float bestWay = std::numeric_limits<float>::max();
+    for (uint8 camp = 0; camp < TRT_WAR_CAMPS; ++camp)
+        if (float const way = WayTo(TRT_WAR_OBJECTIVES + camp, home); way < bestWay && WantsCamp(c, camp, soldiers, withHero))
+        {
+            best = TRT_WAR_OBJECTIVES + camp;
+            bestWay = way;
+        }
     for (uint8 well = 0; well < TRT_WAR_WELLS; ++well)
     {
         uint8 const objective = 2 + well;
@@ -238,8 +252,11 @@ void TanarisWar::UpdateGroups(BattlegroundTRT& bg, uint8 commander, uint32 diff)
             continue;
         }
 
-        float const theirs = Strength(bg, Enemy(team), team, middle, GROUP_FIGHT_RADIUS);
+        float theirs = Strength(bg, Enemy(team), team, middle, GROUP_FIGHT_RADIUS);
         bool const defending = group.Objective == uint8(team);
+        int32 const camp = int32(group.Objective) - TRT_WAR_OBJECTIVES;
+        if (camp >= 0 && WayTo(group.Objective, middle) <= GROUP_FIGHT_RADIUS)
+            theirs += CampStrength(bg.GetBgMap(), uint8(camp));
         if (!defending && theirs > 0.0f)
         {
             float const ours = Strength(bg, team, team, middle, GROUP_FIGHT_RADIUS);
@@ -261,7 +278,7 @@ void TanarisWar::UpdateGroups(BattlegroundTRT& bg, uint8 commander, uint32 diff)
         }
 
         bool const done = theirs <= 0.0f &&
-            (group.Objective == uint8(team) ? !alarm : group.Objective >= 2 && _wells[group.Objective - 2].Owner == team);
+            (camp >= 0 ? _camps[camp].Cleared : group.Objective == uint8(team) ? !alarm : group.Objective >= 2 && _wells[group.Objective - 2].Owner == team);
         if (done)
         {
             // The wounded go home to be made whole.
@@ -270,7 +287,8 @@ void TanarisWar::UpdateGroups(BattlegroundTRT& bg, uint8 commander, uint32 diff)
                 Player* bot = ObjectAccessor::GetPlayer(map, unit->Guid);
                 return bot && bot->GetHealthPct() >= 60.0f;
             }));
-            int32 const next = PickObjective(bg, commander, fit);
+            int32 const next = PickObjective(bg, commander, fit,
+                std::any_of(members.begin(), members.end(), [&c](WarUnit const* unit) { return unit->Guid == c.Hero.Guid; }));
             if (next < 0)
                 SendHome(commander, group);
             else
@@ -324,7 +342,8 @@ void TanarisWar::UpdateGroups(BattlegroundTRT& bg, uint8 commander, uint32 diff)
     }
     if (alarm || gathered.empty())
         return;
-    int32 const objective = PickObjective(bg, commander, uint32(gathered.size()));
+    int32 const objective = PickObjective(bg, commander, uint32(gathered.size()),
+        std::any_of(gathered.begin(), gathered.end(), [&c](WarUnit const* unit) { return unit->Guid == c.Hero.Guid; }));
     if (objective < 0)
         return;
 

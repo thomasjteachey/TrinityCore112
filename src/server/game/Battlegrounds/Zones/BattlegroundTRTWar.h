@@ -35,6 +35,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 class BattlegroundMap;
@@ -93,6 +94,27 @@ enum TanarisWarOrder : uint8
 constexpr uint8 TRT_WAR_WELLS = 5;
 constexpr uint8 TRT_WAR_OBJECTIVES = 2 + TRT_WAR_WELLS;
 constexpr uint8 TRT_WAR_NO_MINE = 0xFF;
+// The neutral camps come after those: soldiers find the way to them the same way.
+constexpr uint8 TRT_WAR_CAMPS = 7;
+constexpr uint8 TRT_WAR_PLACES = TRT_WAR_OBJECTIVES + TRT_WAR_CAMPS;
+
+// What a commander, the hero of the side, can learn (TanarisWarHero.cpp). The
+// spells are 95550 and on in this order: tools/tanaris/redesign/field.
+enum TanarisWarPower : uint8
+{
+    TRT_WAR_POWER_CRY = 0,      // Battle Cry
+    TRT_WAR_POWER_BANNER,       // War Banner
+    TRT_WAR_POWER_BOMBARD,      // Bombardment
+    TRT_WAR_POWER_RECALL,       // Recall: comes by itself with the last level
+    TRT_WAR_POWERS
+};
+
+enum TanarisWarHeroSpells : uint32
+{
+    TRT_WAR_SPELL_POWER = 95550,        // + TanarisWarPower
+    TRT_WAR_SPELL_SHELL = 95554,        // one shell of a bombardment
+    TRT_WAR_SPELL_HERO = 95555          // on the hero, a stack a level
+};
 
 // A soldier paid for and trained, waiting for its bot.
 struct TanarisWarRecruit
@@ -143,6 +165,20 @@ public:
     std::vector<ObjectGuid> TakeFallen();
     uint8 Level() const { return _level; }
 
+    // The hero's side of it (TanarisWarHero.cpp): what the powers' spells ask and do.
+    // The rank a player has of one, 0 when it is not theirs to use.
+    uint8 PowerRank(ObjectGuid guid, TanarisWarPower power) const;
+    void PlantWarBanner(Player* hero);
+    void Bombard(Player* hero, Position const& where);
+    void RecallHome(BattlegroundTRT& bg, Player* hero);
+    void FighterFell(BattlegroundTRT& bg, Player* victim);
+    bool IsBuilding(ObjectGuid guid) const;
+    // How long until the war puts that fallen fighter back on its feet.
+    uint32 MsUntilBack(Player const* player) const;
+    Position BesideCore(BattlegroundTRT& bg, TeamId team, Position const& from) const;
+    // Neutral camps (TanarisWarCamps.cpp).
+    void CampCreatureFell(Creature* creature, Player* killer);
+
     // What a soldier does this moment; false for a bot that is not one.
     bool GetOrders(Player* bot, BattlegroundBotOrders& orders) const;
 
@@ -164,6 +200,7 @@ public:
     // Soldiers of a kind for nothing, at once, for the player or for whoever
     // commands the other side.
     void Reinforce(Player* player, bool enemy, uint8 kind, uint8 count, Position const& where);
+    bool GrantExperience(Player* player, bool enemy, uint32 amount);
     // Nobody commands: the computer runs both sides and the players look on.
     void SetWatched(bool watched) { _watched = watched; }
     bool IsWatched() const { return _watched; }
@@ -204,8 +241,37 @@ private:
         ObjectGuid Target;
     };
 
+    // Whoever leads: a commander, or the warrior the computer has picked.
+    struct Hero
+    {
+        ObjectGuid Guid;            // the computer's; a commander is the hero
+        uint8 Level = 1;
+        uint32 Experience = 0;      // since the last level
+        std::array<uint8, TRT_WAR_POWERS> Ranks = { };
+        bool Recalls = false;       // the computer's hero is to go home now
+    };
+
+    // A shell bombardment on its way down.
+    struct Strike
+    {
+        ObjectGuid Hero;
+        Position Where;
+        uint8 Rank = 1;
+        uint8 Shells = 0;           // still to come
+        uint32 Ms = 0;              // until the next
+    };
+
+    struct Camp
+    {
+        std::vector<ObjectGuid> Creatures;
+        TeamId LastBlow = TEAM_NEUTRAL;
+        bool Cleared = false;
+        std::array<bool, 2> KnownCleared = { { false, false } };    // what each side has seen
+    };
+
     struct Commander
     {
+        TanarisWar::Hero Hero;
         ObjectGuid Guid;            // empty: the computer
         TeamId Team = TEAM_ALLIANCE;
         float Supplies = 0.0f;      // with the tech tree the players know it as gold
@@ -221,6 +287,8 @@ private:
         std::string LastWork;
         std::string LastEnemyBuildings;
         std::string LastMines;
+        std::string LastHero;
+        std::string LastCamps;
         std::array<std::string, 3> LastSoldiers;
         std::vector<std::pair<uint32, Position>> Rallies;   // by building (its spawn's counter)
         uint32 Commands = 0;        // this second
@@ -412,7 +480,30 @@ private:
     void Send(uint8 commander, std::vector<WarUnit*> const& soldiers, uint8 objective);
     void SendHome(uint8 commander, Group& group);
     float Strength(BattlegroundTRT& bg, TeamId team, TeamId seenBy, Position const& around, float radius) const;
-    int32 PickObjective(BattlegroundTRT& bg, uint8 commander, uint32 soldiers) const;
+    int32 PickObjective(BattlegroundTRT& bg, uint8 commander, uint32 soldiers, bool withHero) const;
+
+    // Heroes.
+    Player* HeroOf(uint8 commander) const;
+    static uint8 Points(Hero const& hero);
+    void GainExperience(BattlegroundTRT& bg, TeamId team, Position const& where, uint32 amount);
+    void GiveExperience(uint8 commander, uint32 amount);
+    char const* Learn(uint8 commander, uint8 power);
+    void GivePowers(Player* player, Hero const& hero) const;
+    void UpdateHeroes(BattlegroundTRT& bg, uint32 diff);
+    void UseComputerPowers(BattlegroundTRT& bg, uint8 commander, Player* hero);
+    void UpdateStrikes(BattlegroundTRT& bg, uint32 diff);
+    void RaiseFallen(BattlegroundTRT& bg, uint32 diff);
+
+    // Camps.
+    void SendHero(Player* player, uint8 commander);
+    static void Teach(Player* player, uint32 spell);
+    static void Forget(Player* player, uint32 spell);
+    void SpawnCamps(BattlegroundTRT& bg);
+    void OutfitCamps(BattlegroundMap* map) const;
+    void UpdateCamps(BattlegroundTRT& bg);
+    float CampStrength(BattlegroundMap* map, uint8 camp) const;
+    bool WantsCamp(Commander const& commander, uint8 camp, uint32 soldiers, bool withHero) const;
+    Unit* PickCampTarget(BattlegroundMap* map, WarUnit const& unit, Player* bot, float range) const;
     Position RallyPoint(TeamId team) const;
     Position DoorSpot(BattlegroundMap* map, Building const& building, float ahead) const;
     float WayTo(uint8 objective, Position const& from) const;
@@ -467,6 +558,9 @@ private:
     uint32 _earnedTimer = 0;
     std::array<uint32, 2> _peonAlarmMs = { { 0, 0 } };
     std::array<uint32, 2> _coreAlarmMs = { { 0, 0 } };
+    std::array<Camp, TRT_WAR_CAMPS> _camps;
+    std::vector<Strike> _strikes;
+    std::unordered_map<ObjectGuid, uint32> _deadFor;    // everyone who comes back, in ms
     // What each side sees now, by the flow field's cells, and whose wells it
     // believes them to be (what it last saw).
     std::array<std::vector<uint8>, 2> _sight;
