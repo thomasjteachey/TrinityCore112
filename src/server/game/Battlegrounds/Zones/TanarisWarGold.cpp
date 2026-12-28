@@ -97,6 +97,38 @@ TanarisWar::Building const* TanarisWar::CoreAt(uint8 mine) const
     return nullptr;
 }
 
+uint8 TanarisWar::MinePlace(uint8 mine)
+{
+    return mine < 2 || mine >= TRT_WAR_OBJECTIVES ? mine : uint8(TRT_WAR_OBJECTIVES + MINE_CAMP[mine - 2]);
+}
+
+bool TanarisWar::IsGuarded(uint8 mine) const
+{
+    return mine >= 2 && mine < TRT_WAR_OBJECTIVES && !_camps[MINE_CAMP[mine - 2]].Cleared;
+}
+
+std::string TanarisWar::Clear(BattlegroundMap* map, Player* player, uint8 mine)
+{
+    int32 const commander = CommanderOf(player->GetGUID());
+    if (commander < 0)
+        return "That player is not commanding.";
+    if (!IsGuarded(mine))
+    {
+        Building const* core = CoreAt(mine);
+        Creature* creature = core ? map->GetCreature(core->Guid) : nullptr;
+        if (!creature)
+            return "Nothing stands at a mine of that number.";
+        creature->KillSelf();
+        return "";
+    }
+    Camp& camp = _camps[MINE_CAMP[mine - 2]];
+    camp.LastBlow = _commanders[commander].Team;
+    for (ObjectGuid const& guid : camp.Creatures)
+        if (Creature* creature = map->GetCreature(guid))
+            creature->KillSelf();
+    return "";
+}
+
 TeamId TanarisWar::MineOwner(uint8 mine) const
 {
     Building const* core = CoreAt(mine);
@@ -143,8 +175,10 @@ void TanarisWar::SetUpMines(BattlegroundTRT& bg)
     {
         Mine& mine = _mines[i];
         bool const atHome = i < 2;
-        float const x = atHome ? HOME_MINE[i][0] : SITES[i].X, y = atHome ? HOME_MINE[i][1] : SITES[i].Y;
+        float const x = atHome ? HOME_MINE[i][0] : GUARDED_MINE[i - 2][0], y = atHome ? HOME_MINE[i][1] : GUARDED_MINE[i - 2][1];
         float const toX = atHome ? SITES[i].X : (SITES[0].X + SITES[1].X) / 2.0f, toY = atHome ? SITES[i].Y : (SITES[0].Y + SITES[1].Y) / 2.0f;
+        // Nothing moves in a part of the field that is not loaded, and until somebody comes there it is not.
+        map->LoadGrid(x, y);
         mine.Pos = OnGround(map, Position(x, y, 0.0f, std::atan2(toY - y, toX - x)));
         mine.Gold = atHome ? HOME_MINE_GOLD : MINE_GOLD;
         if (GameObject* object = digger->SummonGameObject(MINE_ENTRY, mine.Pos, QuaternionData::fromEulerAnglesZYX(mine.Pos.GetOrientation(), 0.0f, 0.0f),
@@ -234,9 +268,21 @@ void TanarisWar::Earn(TeamId team, float gold)
     float const all = gold * (1.0f + 0.5f * (heads - 1.0f));
     _earned[team][0] += all;
     uint8 const own = PresentCommanders(team);
-    for (Commander& c : _commanders)
-        if (c.Team == team && c.Present)
-            c.Supplies += all / float(own);
+    for (uint8 i = 0; i < _commanders.size(); ++i)
+        if (_commanders[i].Team == team && _commanders[i].Present)
+            _commanders[i].Supplies += all / float(own) * float(Upkeep(i)) / 100.0f;
+}
+
+uint8 TanarisWar::Upkeep(uint8 commander) const
+{
+    uint32 army = 0;
+    for (uint8 kind = 0; kind < TRT_WAR_KINDS; ++kind)
+        army += CountUnits(commander, kind, false);
+    uint32 const share = army * 100 / std::max<uint32>(1, UnitCap(commander));
+    for (UpkeepRow const& row : UPKEEP)
+        if (share > row.Army)
+            return row.Keeps;
+    return 100;
 }
 
 // ------------------------------------------------------------------- the peons
@@ -307,8 +353,8 @@ bool TanarisWar::Walk(Peon& peon, Creature* creature, Position const& to, uint32
     Position leg = to;
     if (far)
     {
-        std::vector<uint16> const& next = _fields->Next[peon.Mine];
-        uint16 cell = _fields->Entry(peon.Mine, creature->GetPositionX(), creature->GetPositionY());
+        std::vector<uint16> const& next = _fields->Next[MinePlace(peon.Mine)];
+        uint16 cell = _fields->Entry(MinePlace(peon.Mine), creature->GetPositionX(), creature->GetPositionY());
         while (cell != FlowFields::NONE && next[cell] != FlowFields::NONE &&
             creature->GetExactDist2d(FlowFields::CellX(cell), FlowFields::CellY(cell)) < LEG_YARDS)
             cell = next[cell];
@@ -415,7 +461,7 @@ void TanarisWar::SendMines(Player* player, Commander& c) const
     {
         MineSeen const& seen = _mineSeen[c.Team][i];
         line += Trinity::StringFormat("{}{},{},{},{},{}", i ? ";" : "", int32(_mines[i].Pos.GetPositionX()), int32(_mines[i].Pos.GetPositionY()),
-            uint32(std::ceil(seen.Gold)), seen.Owner == TEAM_NEUTRAL ? 'N' : seen.Owner == c.Team ? 'O' : 'E', uint32(PeonsAt(c.Team, i)));
+            uint32(std::ceil(seen.Gold)), i >= 2 && !_camps[MINE_CAMP[i - 2]].KnownCleared[c.Team] ? 'G' : seen.Owner == TEAM_NEUTRAL ? 'N' : seen.Owner == c.Team ? 'O' : 'E', uint32(PeonsAt(c.Team, i)));
     }
     if (line == c.LastMines)
         return;

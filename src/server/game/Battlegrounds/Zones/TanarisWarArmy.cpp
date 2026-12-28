@@ -613,6 +613,7 @@ void TanarisWar::RecruitArrived(uint32 id, Player* bot)
     TanarisWarRecruit const recruit = *itr;
     _recruits.erase(itr);
     Muster(bot, recruit.Kind, recruit.Commander, true);
+    _units.back().Soldier = recruit.Soldier;
 
     // Off to the rally point of the building it came out of, if it has one.
     Building const* from = nullptr;

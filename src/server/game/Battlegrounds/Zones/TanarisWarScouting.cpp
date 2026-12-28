@@ -37,7 +37,7 @@ void TanarisWar::UpdateSight(BattlegroundTRT& bg)
                 light(building.Pos, SIGHT_BUILDING);
         for (uint8 well = 0; well < TRT_WAR_WELLS; ++well)
         {
-            Position const at(SITES[2 + well].X, SITES[2 + well].Y);
+            Position const at = _techTree ? _mines[2 + well].Pos : Position(SITES[2 + well].X, SITES[2 + well].Y);
             if (_wells[well].Owner == team)
                 light(at, SIGHT_WELL);
             // Whose it was when the side last looked is what it goes by.

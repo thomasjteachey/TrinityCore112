@@ -62,6 +62,7 @@
 
 namespace
 {
+    constexpr uint32 TANARIS_MAP = 1620;
     constexpr uint32 RTS_BUILDING_COMBAT_DROP_MS = 5 * IN_MILLISECONDS;
 
     // Summoner's Rift structures (922100-922105: Order even, Chaos odd) and the
@@ -288,6 +289,25 @@ class spell_rts_hire : public SpellScript
     }
 };
 
+// Who is strong against whom among the war's soldiers: 25% more damage, for whoever
+// wears the buff that says so (COUNTERS, TanarisWarTech.h).
+class rts_counter_unitscript : public UnitScript
+{
+public:
+    rts_counter_unitscript() : UnitScript("rts_counter_unitscript") { }
+
+    template <typename Damage>
+    static void Raise(Unit const* target, Unit const* attacker, Damage& damage)
+    {
+        if (attacker && attacker->GetMapId() == TANARIS_MAP && damage > 0)
+            damage = Damage(float(damage) * TanarisWar::CounterDamage(attacker, target));
+    }
+
+    void ModifyMeleeDamage(Unit* target, Unit* attacker, uint32& damage) override { Raise(target, attacker, damage); }
+    void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage) override { Raise(target, attacker, damage); }
+    void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, uint32& damage) override { Raise(target, attacker, damage); }
+};
+
 // CCGAMEREQ "RTS:<request>": the war panel.
 void HandleWarRequest(Player* sender, std::string_view argument)
 {
@@ -317,6 +337,7 @@ public:
             { "build",    HandleBuild,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "train",    HandleTrain,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "hurry",    HandleHurry,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "clear",    HandleClear,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "recruit",  HandleRecruit,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "do",       HandleDo,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "xp",       HandleXp,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -466,8 +487,20 @@ public:
         Player* player = nullptr;
         if (BattlegroundTRT* bg = Find(handler, who, player))
         {
-            bg->War().Hurry();
+            bg->War().Hurry(bg->GetBgMap());
             handler->SendSysMessage("Done.");
+        }
+        return true;
+    }
+
+    // What stands at that mine (0 to 6) falls: the camp that guards it, or else the Core there.
+    static bool HandleClear(ChatHandler* handler, PlayerIdentifier who, uint8 mine)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+        {
+            std::string const why = bg->War().Clear(bg->GetBgMap(), player, mine);
+            handler->SendSysMessage(why.empty() ? "Done." : why);
         }
         return true;
     }
@@ -516,6 +549,7 @@ void AddSC_rts_building()
 {
     new rts_commandscript();
     new npc_rts_building();
+    new rts_counter_unitscript();
     RegisterSpellScript(spell_rts_workshop);
     RegisterSpellScript(spell_rts_hire);
     AddonRequestRoutes::Register("RTS", &HandleWarRequest);
