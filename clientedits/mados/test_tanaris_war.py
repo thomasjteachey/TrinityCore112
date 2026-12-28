@@ -360,6 +360,12 @@ def map_and_army(g, lua, sent, console):
     check("nothing is sent yet", sent() == [])
     click("LeftButton", at(-8000, -3300))
     check("A and a click attack-move", sent()[0].startswith("RTS:CMD:A:0:-8000:-3300:-:"))
+    war.SetMode("A")
+    click("LeftButton", at(-8400, -3620))
+    check("beside an enemy it is still the ground", sent()[0].startswith("RTS:CMD:A:0:-8400:-3620:-:"))
+    war.SetMode("A")
+    click("LeftButton", at(-8400, -3700))
+    check("on its dot it is that enemy", ":e0C:" in sent()[0])
     click("LeftButton", at(-8000, -3300))
     check("only once: the next click clears the selection", sent() == [] and picked() == [])
 
