@@ -643,6 +643,12 @@ void TanarisWar::UpdateWells(BattlegroundTRT& bg, uint32 diff)
 
 bool TanarisWar::GrantSupplies(Player* player, float amount)
 {
+    // Of two computers both get it.
+    if (_watched)
+        for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
+            _commanders[team].Supplies = std::max(0.0f, _commanders[team].Supplies + amount);
+    if (_watched)
+        return true;
     int32 const index = CommanderOf(player->GetGUID());
     if (index < 0)
         return false;
