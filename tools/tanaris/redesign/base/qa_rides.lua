@@ -43,7 +43,7 @@ function Next(n) Until("Next(" .. n .. ")", function() return Buildings() >= n e
 function Run() MadosQASecure("MoveForwardStart()") end
 function Halt() MadosQASecure("MoveForwardStop()") end
 function Target(name) MadosQASecure(("TargetUnit('%s')"):format(name)); Check("targeted the " .. name, UnitName("target") == name, UnitName("target")) end
-function Board() MadosQASecure("InteractUnit('target')") end
+function Board() MadosQASecure("InteractUnit('anyinteract')") end
 function Bar(slot) MadosQASecure("VehicleMenuBarActionButton" .. slot .. ":Click()") end
 local seat
 local function Id() local guid = UnitGUID("vehicle"); return guid and tostring(tonumber(guid:sub(-6), 16)) end
