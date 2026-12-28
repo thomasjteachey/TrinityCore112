@@ -499,6 +499,16 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
             return;
         if (HandleTalentGroupsRequest(sender, lang, msg))
             return;
+        // The mount journal can open while the pet is dismissed or temporarily
+        // unsummoned. Use the same living pet as the Beast Rider aura.
+        if (lang == LANG_ADDON && type == CHAT_MSG_WHISPER && msg == "CCGAMEREQ\tBEASTRIDER")
+        {
+            WorldPacket data;
+            ChatHandler::BuildChatPacket(data, CHAT_MSG_WHISPER, LANG_ADDON, ObjectGuid::Empty, ObjectGuid::Empty,
+                "CCGAME\tBEASTRIDER:" + std::to_string(sender->GetLivingPetDisplayId()), 0);
+            sender->SendDirectMessage(&data);
+            return;
+        }
         if (Tournament::HandleAddonRequest(sender, lang, msg))
             return;
         if (ClientTweaksAttest::HandleToken(sender, type, lang, msg))
