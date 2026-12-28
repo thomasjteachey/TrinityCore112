@@ -24133,6 +24133,34 @@ void Player::StopCastingCharm()
     }
 }
 
+namespace
+{
+    // What a player says, yells or emotes, sent to everybody in range.
+    //
+    // SendMessageToSetInRange only reaches players whose client has the speaker,
+    // and the living do not have a ghost: it would talk to other ghosts alone.
+    // So a ghost's words go to every player in range, seen or not; the client
+    // prints speech from somebody it cannot see, asking for the name. Not for a
+    // GM who is hidden or a spectator, whose words would give them away.
+    void SendSpeech(Player const* speaker, WorldPacket const* data, float range, bool ownTeamOnly)
+    {
+        if (!speaker->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_GHOST) || !speaker->isGMVisible() || speaker->IsSpectator())
+        {
+            speaker->SendMessageToSetInRange(data, range, true, ownTeamOnly, true);
+            return;
+        }
+
+        speaker->SendDirectMessage(data);
+
+        std::vector<Player*> listeners;
+        speaker->GetPlayerListInGrid(listeners, range, false);
+
+        for (Player* listener : listeners)
+            if (listener != speaker && (!ownTeamOnly || listener->GetTeam() == speaker->GetTeam()))
+                listener->SendDirectMessage(data);
+    }
+}
+
 void Player::Say(std::string_view text, Language language, WorldObject const* /*= nullptr*/)
 {
     std::string _text(text);
@@ -24140,7 +24168,7 @@ void Player::Say(std::string_view text, Language language, WorldObject const* /*
 
     WorldPacket data;
     ChatHandler::BuildChatPacket(data, CHAT_MSG_SAY, language, this, this, _text);
-    SendMessageToSetInRange(&data, sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_SAY), true, false, true);
+    SendSpeech(this, &data, sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_SAY), false);
 }
 
 void Player::Say(uint32 textId, WorldObject const* target /*= nullptr*/)
@@ -24155,7 +24183,7 @@ void Player::Yell(std::string_view text, Language language, WorldObject const* /
 
     WorldPacket data;
     ChatHandler::BuildChatPacket(data, CHAT_MSG_YELL, language, this, this, _text);
-    SendMessageToSetInRange(&data, sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_YELL), true, false, true);
+    SendSpeech(this, &data, sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_YELL), false);
 }
 
 void Player::Yell(uint32 textId, WorldObject const* target /*= nullptr*/)
@@ -24170,7 +24198,7 @@ void Player::TextEmote(std::string_view text, WorldObject const* /*= nullptr*/, 
 
     WorldPacket data;
     ChatHandler::BuildChatPacket(data, CHAT_MSG_EMOTE, LANG_UNIVERSAL, this, this, _text);
-    SendMessageToSetInRange(&data, sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_TEXTEMOTE), true, !GetSession()->HasPermission(rbac::RBAC_PERM_TWO_SIDE_INTERACTION_CHAT), true);
+    SendSpeech(this, &data, sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_TEXTEMOTE), !GetSession()->HasPermission(rbac::RBAC_PERM_TWO_SIDE_INTERACTION_CHAT));
 }
 
 void Player::TextEmote(uint32 textId, WorldObject const* target /*= nullptr*/, bool /*isBossEmote = false*/)

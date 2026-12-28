@@ -567,12 +567,10 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
 
     switch (type)
     {
+        // Centurion: the dead may speak too, corpse or ghost. The stock core
+        // dropped say, yell and emote from them without a word (Player::Say).
         case CHAT_MSG_SAY:
         {
-            // Prevent cheating
-            if (!sender->IsAlive())
-                return;
-
             if (sender->GetLevel() < sWorld->getIntConfig(CONFIG_CHAT_SAY_LEVEL_REQ))
             {
                 SendNotification(GetTrinityString(LANG_SAY_REQ), sWorld->getIntConfig(CONFIG_CHAT_SAY_LEVEL_REQ));
@@ -584,10 +582,6 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
         }
         case CHAT_MSG_EMOTE:
         {
-            // Prevent cheating
-            if (!sender->IsAlive())
-                return;
-
             if (sender->GetLevel() < sWorld->getIntConfig(CONFIG_CHAT_EMOTE_LEVEL_REQ))
             {
                 SendNotification(GetTrinityString(LANG_SAY_REQ), sWorld->getIntConfig(CONFIG_CHAT_EMOTE_LEVEL_REQ));
@@ -599,10 +593,6 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
         }
         case CHAT_MSG_YELL:
         {
-            // Prevent cheating
-            if (!sender->IsAlive())
-                return;
-
             if (sender->GetLevel() < sWorld->getIntConfig(CONFIG_CHAT_YELL_LEVEL_REQ))
             {
                 SendNotification(GetTrinityString(LANG_SAY_REQ), sWorld->getIntConfig(CONFIG_CHAT_YELL_LEVEL_REQ));
