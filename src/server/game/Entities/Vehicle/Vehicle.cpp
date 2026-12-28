@@ -519,7 +519,12 @@ Vehicle* Vehicle::RemovePassenger(Unit* unit)
     else if (_me->GetTypeId() == TYPEID_UNIT && unit->GetTypeId() == TYPEID_PLAYER && seat->second.SeatInfo->Flags & VEHICLE_SEAT_FLAG_CAN_CAST)
         // Mirror of the non-control CAN_CAST boarding path: it sent the
         // vehicle bar without a charm, so no RemoveCharmedBy will clear it.
-        unit->ToPlayer()->SendRemoveControlBar();
+    {
+        Player* rider = unit->ToPlayer();
+        if (rider->GetViewpoint() == _me)
+            rider->SetViewpoint(_me, false);
+        rider->SendRemoveControlBar();
+    }
 
     if (_me->IsInWorld())
     {
@@ -890,7 +895,15 @@ bool VehicleJoinEvent::Execute(uint64, uint32)
         // rider the vehicle's mover, so the client cannot steer or turn the
         // vehicle at all. The charm path above is what normally sends the
         // action bar; a non-control seat has to send it itself.
-        Passenger->ToPlayer()->VehicleSpellInitialize();
+        //
+        // The client puts a vehicle's spells on the bar only while the
+        // rider's far sight is on that vehicle. SetClientControl sees to that
+        // for a seat that steers; without it the rider gets the vehicle's bar
+        // art with their own spells on it.
+        Player* rider = Passenger->ToPlayer();
+        if (!rider->GetViewpoint())
+            rider->SetViewpoint(Target->GetBase(), true);
+        rider->VehicleSpellInitialize();
     }
 
     Passenger->SendClearTarget();                            // SMSG_BREAK_TARGET
