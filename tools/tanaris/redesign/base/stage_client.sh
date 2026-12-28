@@ -12,6 +12,7 @@ import chain; c = chain.Chain()
 for t in ('CreatureModelData', 'CreatureDisplayInfo', 'GameObjectDisplayInfo', 'Spell', 'Vehicle', 'VehicleSeat'): open(os.path.join(sys.argv[1], t + '.dbc'), 'wb').write(c.read('DBFilesClient\\%s.dbc' % t))
 P
 python "$H/add_rows.py" dbc "$O/tables" "$O/pack/DBFilesClient"; cp -r "$O/World" "$O/pack/"
+python "$H/../../build_war_console_art.py" "$O/art"; cp -r "$O/art/Interface" "$O/pack/"     # the console's art is in patch-R; a client that has not been updated lacks it
 S=plink; command -v plink > /dev/null || S="/c/Program Files/PuTTY/plink.exe"; W='~/rts-check/base-pack'; T=brokilodeluxe@192.168.1.226
 tar czf - -C "$O/pack" . | "$S" -agent -batch $T "rm -rf $W; mkdir -p $W/s; cd $W/s; tar xzf -; find . -type f -printf '%P\n' > ../files; xargs -d '\n' smpq -c -M 1 -q ../new.MPQ < ../files; cd ..; smpq -i new.MPQ | head -8 >&2"
 "$S" -agent -batch $T "cat $W/new.MPQ; rm -rf $W" > "$2"; ls -l "$2"

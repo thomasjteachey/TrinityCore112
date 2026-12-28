@@ -1,6 +1,9 @@
 -- Climbing into every building that trains and hiring from its own bar, with rts-qa.ps1, qa_setup.sql and qa_rides_drive.sh.
 -- "CHECK ok|FAIL" lines in MadosSelfTestLog are the verdict.
-local function Log(text) table.insert(MadosSelfTestLog, "BLD " .. text) end
+local function Log(text)
+    table.insert(MadosSelfTestLog, "BLD " .. text)
+    if text:find("^CHECK") or text:find("^LUA") then DEFAULT_CHAT_FRAME:AddMessage(text, 1, 0.8, 0.2) end
+end
 seterrorhandler(function(message) if #MadosSelfTestLog < 500 then Log("LUA ERROR " .. tostring(message) .. " " .. (debugstack and debugstack(2, 4, 0) or "")) end end)
 local function Check(what, ok, got) Log(("CHECK %s %s (%s)"):format(ok and "ok" or "FAIL", what, tostring(got))) end
 local steps
@@ -29,6 +32,11 @@ function Press(column, row, how)
     end end
     Check("a button at " .. column .. "," .. row, false)
 end
+function Tip(what, wanted)
+    local said = {}
+    for line = 1, GameTooltip:NumLines() do table.insert(said, _G["GameTooltipTextLeft" .. line]:GetText() or "") end
+    said = table.concat(said, " / "):gsub("\n", " "); Check(what, said:find(wanted, 1, true), said)
+end
 local function At() local _, _, _, x, y, z = MadosQAPadState(); return x, y, z end
 local function Buildings() local _, n = (last.B or ""):gsub("%u,", ""); return n end
 function Next(n) Until("Next(" .. n .. ")", function() return Buildings() >= n end, 60) end
@@ -48,6 +56,7 @@ function Seated(name, spells)
     Check(name .. "'s own bar", table.concat(bar, " ") == spells, table.concat(bar, " "))
 end
 function Hired(name, wanted) local built, queue, trained = Work(Id()); Check(name .. " has them in training", queue == wanted, ("%s built, %s waiting, first at %s"):format(tostring(built), tostring(queue), tostring(trained))) end
+function Orders() Press(3, 1, "enter"); Tip("the orders stay in reach", "Healers") end
 local out
 function Out(name)
     out = { At() }; local far = math.sqrt((out[1] - seat[1]) ^ 2 + (out[2] - seat[2]) ^ 2)
@@ -55,13 +64,13 @@ function Out(name)
 end
 function Free(name) local x, y = At(); local went = math.sqrt((x - out[1]) ^ 2 + (y - out[2]) ^ 2); Check("walks away from the " .. name, went > 9, ("%.1f yards"):format(went)) end
 function TipOf(slot) GameTooltip:SetOwner(UIParent, "ANCHOR_CENTER"); GameTooltip:SetAction(120 + slot) end
-local S = { {"wait", 5}, {"run", "Started()"}, {"wait", 6}, {"shot", "main page"}, {"run", "Press(4, 3, 'enter')"}, {"shot", "a building's tooltip"}, {"run", "GameTooltip:Hide()"},
-    {"run", "Press(1, 3)"}, {"wait", 0.5}, {"shot", "Core page"}, {"run", "Press(4, 4)"}, {"zoom", 20} }
+local S = { {"wait", 5}, {"run", "Started()"}, {"wait", 6}, {"shot", "main page"}, {"run", "Press(1, 4, 'enter') Tip('a locked building', 'second tier')"},
+    {"run", "Press(1, 3)"}, {"wait", 0.5}, {"run", "Press(2, 1, 'enter') Tip('the Core page', 'Second tier')"}, {"shot", "Core page"}, {"run", "Press(4, 4)"}, {"zoom", 20} }
 for index, hall in ipairs({ { "Barracks", "95533 95534", "3.4" }, { "Lodge", "95535 95536", "5.6" }, { "Sanctum", "95537 95538", "7.8" }, { "Temple", "95539 95540 95541", "9.10.11" } }) do
     local name, bars, wanted = unpack(hall)
     for _, step in ipairs({ {"run", "Next(" .. index .. ")"}, {"wait", 5}, {"run", "Run()"}, {"wait", 5}, {"run", "Halt()"}, {"wait", 0.5}, {"run", "Target('" .. name .. "')"}, {"run", "Board()"}, {"wait", 3},
         {"run", "Seated('" .. name .. "', '" .. bars .. "')"}, {"run", "Bar(1)"}, {"wait", 1.6}, {"run", "Bar(2)"}, {"wait", 1.6}, {"run", index == 4 and "Bar(3)" or "TipOf(1)"}, {"wait", 1.6},
-        {"run", "Hired('" .. name .. "', '" .. wanted .. "')"}, {"shot", "in the " .. name}, {"run", "GameTooltip:Hide()"}, {"run", "MadosQASecure('VehicleExit()')"}, {"wait", 2.5},
+        {"run", "Orders()"}, {"run", "Hired('" .. name .. "', '" .. wanted .. "')"}, {"shot", "in the " .. name}, {"run", "GameTooltip:Hide()"}, {"run", "MadosQASecure('VehicleExit()')"}, {"wait", 2.5},
         {"run", "Out('" .. name .. "')"}, {"shot", "out of the " .. name}, {"run", "Run()"}, {"wait", 2}, {"run", "Halt()"}, {"run", "Free('" .. name .. "')"} }) do table.insert(S, step) end
 end
 for _, step in ipairs({ {"wait", 14}, {"shot", "soldiers"}, {"wait", 8}, {"shot", "at the Core"}, {"quit"} }) do table.insert(S, step) end

@@ -1,6 +1,9 @@
 -- The War for Tanaris' buildings and the tech tree's console, with rts-qa.ps1, qa_setup.sql and qa_buildings_drive.sh.
 -- "CHECK ok|FAIL" lines in MadosSelfTestLog are the verdict; the pictures show how each building looks going up, done and from its door.
-local function Log(text) table.insert(MadosSelfTestLog, "BLD " .. text) end
+local function Log(text)
+    table.insert(MadosSelfTestLog, "BLD " .. text)
+    if text:find("^CHECK") or text:find("^LUA") then DEFAULT_CHAT_FRAME:AddMessage(text, 1, 0.8, 0.2) end
+end
 seterrorhandler(function(message) if #MadosSelfTestLog < 500 then Log("LUA ERROR " .. tostring(message) .. " " .. (debugstack and debugstack(2, 4, 0) or "")) end end)
 local function Check(what, ok, got) Log(("CHECK %s %s (%s)"):format(ok and "ok" or "FAIL", what, tostring(got))) end
 local steps
@@ -29,6 +32,11 @@ function Press(column, row, how)
     end end
     Check("a button at " .. column .. "," .. row, false)
 end
+function Tip(what, wanted)
+    local said = {}
+    for line = 1, GameTooltip:NumLines() do table.insert(said, _G["GameTooltipTextLeft" .. line]:GetText() or "") end
+    said = table.concat(said, " / "):gsub("\n", " "); Check(what, said:find(wanted, 1, true), said)
+end
 local function At() local _, facing, _, x, y = MadosQAPadState(); return x, y, facing end
 function OnFlat() Until("OnFlat()", function() local x = At(); return x and x > -8450 and x < -8250 end) end
 function Aim(spell, x, y, z) PetMoveTo('aim'); PetMoveTo('hover', x, y, z); PetMoveTo('aim', spell) end
@@ -49,11 +57,10 @@ function Stop(name)
     local went = math.sqrt((x - from[1]) ^ 2 + (y - from[2]) ^ 2)
     Log(("ran %.1f yards at the %s from %.1f %.1f, now %.1f %.1f"):format(went, name, from[1], from[2], x, y))
 end
-function Page(type) Press((type - 1) % 4 + 1, 3 + math.floor((type - 1) / 4)) end
+function OnCore() Until("OnCore()", function() local x = At(); return x and x < -9200 end, 60) end
 function Clicked() count = Buildings(); Check("the click built it", count == 1, last.B); PetMoveTo('aim'); PetMoveTo('hover') end
 local S = {
-    {"wait", 5}, {"run", "Started()"}, {"wait", 6}, {"shot", "main page"}, {"run", "Press(1, 3)"}, {"wait", 0.5}, {"run", "Press(4, 1, 'enter')"}, {"shot", "build page, locked"},
-    {"run", "GameTooltip:Hide()"}, {"run", "Press(4, 4)"}, {"run", "OnFlat()"}, {"wait", 2}, {"zoom", 20}, {"wait", 1},
+    {"wait", 5}, {"run", "Started()"}, {"wait", 6}, {"shot", "main page"}, {"run", "OnFlat()"}, {"wait", 2}, {"zoom", 20}, {"wait", 1},
     {"run", "Aim(95500, -8330, -3010, 8.7)"}, {"wait", 1.5}, {"run", "Aimed('Barracks on sand', nil)"}, {"shot", "Barracks preview"},
     {"run", "PetMoveTo('hover', -8365, -3052, 11)"}, {"wait", 1}, {"run", "Aimed('Barracks on the slope', 'The ground there is too steep.')"}, {"shot", "slope"},
     {"run", "PetMoveTo('hover', -8310, -3010, 8.6)"}, {"wait", 1}, {"run", "Aimed('55 yards off is in reach', nil)"},
@@ -66,6 +73,6 @@ for index, name in ipairs(names) do
     for _, step in ipairs({ {"run", "Next(" .. index .. ")"}, {"wait", 2.5}, {"shot", name .. " going up"}, {"wait", 4}, {"shot", name}, {"run", "Run()"}, {"wait", 7},
         {"run", "Stop('" .. name .. "')"}, {"shot", name .. " door"} }) do table.insert(S, step) end
 end
-for _, step in ipairs({ {"wait", 6}, {"run", "OnFlat()"}, {"wait", 3}, {"run", "Page(3)"}, {"wait", 1}, {"run", "Press(2, 1, 'enter')"}, {"shot", "Barracks page"}, {"run", "GameTooltip:Hide()"}, {"run", "Press(4, 4)"},
-    {"wait", 12}, {"shot", "soldiers"}, {"wait", 10}, {"run", "Page(2)"}, {"wait", 8}, {"shot", "Core, tier 2"}, {"wait", 10}, {"shot", "Core, tier 3"}, {"quit"} }) do table.insert(S, step) end
+for _, step in ipairs({ {"wait", 6}, {"run", "OnFlat()"}, {"wait", 3}, {"run", "MadosQASecure('TargetUnit(\"Barracks\")')"}, {"wait", 1}, {"shot", "Barracks page"},
+    {"wait", 12}, {"shot", "soldiers"}, {"wait", 10}, {"run", "OnCore()"}, {"wait", 3}, {"run", "MadosQASecure('TargetUnit(\"Alliance Core\")')"}, {"wait", 1}, {"shot", "Core, tier 2"}, {"wait", 10}, {"shot", "Core, tier 3"}, {"quit"} }) do table.insert(S, step) end
 MadosSelfTestScenario = S
