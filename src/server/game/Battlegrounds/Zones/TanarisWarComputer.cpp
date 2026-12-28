@@ -394,7 +394,7 @@ float TanarisWar::Strength(BattlegroundTRT& bg, TeamId team, TeamId seenBy, Posi
 }
 
 // The last one decides, so it goes for all of them, the nearest first. Knowing of
-// none it looks where it has not been for the longest.
+// none it looks where it has not been of late, from the enemy's start outwards.
 uint8 TanarisWar::PickCore(uint8 commander) const
 {
     TeamId const team = _commanders[commander].Team;
@@ -405,7 +405,12 @@ uint8 TanarisWar::PickCore(uint8 commander) const
         MineSeen const& seen = _mineSeen[team][mine];
         if (seen.Owner == Enemy(team) && (known == TRT_WAR_NO_MINE || WayTo(MinePlace(mine), home) < WayTo(MinePlace(known), home)))
             known = mine;
-        if (seen.Owner == TEAM_NEUTRAL && (unseen == TRT_WAR_NO_MINE || seen.Ms > _mineSeen[team][unseen].Ms))
+        if (seen.Owner != TEAM_NEUTRAL)
+            continue;
+        MineSeen const* other = unseen == TRT_WAR_NO_MINE ? nullptr : &_mineSeen[team][unseen];
+        bool const longAgo = seen.Ms >= SEEN_OF_LATE_MS;
+        Position const theirs(SITES[Enemy(team)].X, SITES[Enemy(team)].Y);
+        if (!other || (longAgo && other->Ms >= SEEN_OF_LATE_MS ? WayTo(MinePlace(mine), theirs) < WayTo(MinePlace(unseen), theirs) : seen.Ms > other->Ms))
             unseen = mine;
     }
     return known != TRT_WAR_NO_MINE ? known : unseen;
@@ -425,8 +430,10 @@ bool TanarisWar::PickTask(BattlegroundTRT& bg, uint8 commander, uint32 soldiers,
         group.Task = task;
         group.Objective = objective;
         group.Most = most;
+        group.Assault = false;
         return true;
     };
+    bool const pressesOn = group.Assault;
     auto const underWay = [&c](GroupTask task, int32 objective = -1)
     {
         return std::any_of(c.Groups.begin(), c.Groups.end(), [=](Group const& other)
@@ -441,7 +448,8 @@ bool TanarisWar::PickTask(BattlegroundTRT& bg, uint8 commander, uint32 soldiers,
         forCore = std::max<uint32>(GROUP_ENEMY_WELL, cap * plan.Strike / 100);
     // Helpers for an assault already under way need only be a group; where buildings
     // train new defenders all the time a handful after the other only feeds them.
-    if (underWay(TASK_ATTACK, targetPlace))
+    // Those who have broken one Core go on to the next with as few.
+    if (pressesOn || underWay(TASK_ATTACK, targetPlace))
         forCore = _techTree ? std::max<uint32>(GROUP_ENEMY_WELL, (forCore + 1) / 2) : uint32(GROUP_ENEMY_WELL);
     uint32 army = 0, settlers = 0;
     for (uint8 kind = 0; kind < TRT_WAR_KINDS; ++kind)
@@ -452,7 +460,13 @@ bool TanarisWar::PickTask(BattlegroundTRT& bg, uint8 commander, uint32 soldiers,
     // The opening's strike is about the time it comes, and goes past.
     bool const ready = !opening || plan.Tech == NO_TECH || (_techs[c.Team] >> plan.Tech & 1);
     if (soldiers >= forCore && ready)
-        return take(TASK_ATTACK, !opening && WantsCamp(c, CAMP_GIANT, soldiers, withHero) ? uint8(TRT_WAR_OBJECTIVES + CAMP_GIANT) : targetPlace);
+    {
+        if (!opening && !pressesOn && WantsCamp(c, CAMP_GIANT, soldiers, withHero))
+            return take(TASK_ATTACK, TRT_WAR_OBJECTIVES + CAMP_GIANT);
+        take(TASK_ATTACK, targetPlace);
+        group.Assault = _techTree;
+        return true;
+    }
     // Enough for it, only not together: before it nobody goes elsewhere.
     if (opening && (!plan.Camps || (ready && army >= forCore + settlers)))
         return false;
@@ -547,7 +561,7 @@ bool TanarisWar::IsDone(BattlegroundMap* map, uint8 commander, Group const& grou
             Creature* creature = peon.Team != team ? map->GetCreature(peon.Guid) : nullptr;
             return creature && creature->IsAlive() && creature->GetExactDist2d(&place) <= GROUP_FIGHT_RADIUS;
         });
-    return (camp < 0 || _camps[camp].Cleared) && (mine == TRT_WAR_NO_MINE || _mineSeen[team][mine].Owner != Enemy(team));
+    return (camp < 0 || group.Assault || _camps[camp].Cleared) && (mine == TRT_WAR_NO_MINE || _mineSeen[team][mine].Owner != Enemy(team));
 }
 
 void TanarisWar::SendHome(uint8 commander, Group& group)
@@ -616,7 +630,7 @@ void TanarisWar::UpdateGroups(BattlegroundTRT& bg, uint8 commander, uint32 diff)
         float theirs = Strength(bg, Enemy(team), team, middle, GROUP_FIGHT_RADIUS);
         bool const defending = group.Task == TASK_DEFEND;
         int32 const camp = int32(group.Objective) - TRT_WAR_OBJECTIVES;
-        if (camp >= 0 && WayTo(group.Objective, middle) <= GROUP_FIGHT_RADIUS)
+        if (camp >= 0 && !group.Assault && WayTo(group.Objective, middle) <= GROUP_FIGHT_RADIUS)
             theirs += CampStrength(bg.GetBgMap(), uint8(camp));
         if (!defending && theirs > 0.0f)
         {
@@ -748,7 +762,7 @@ TanarisWar::BuildingsHit TanarisWar::HitsOf(Group const& group) const
 {
     if (group.Task == TASK_RAID)
         return HITS_NONE;
-    return _techTree && group.Task == TASK_ATTACK && MineOfPlace(group.Objective) != TRT_WAR_NO_MINE ? HITS_CORE : HITS_ALL;
+    return group.Assault ? HITS_CORE : HITS_ALL;
 }
 
 void TanarisWar::SetsOut(uint8 commander, Group const& group)

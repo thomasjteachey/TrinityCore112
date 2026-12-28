@@ -64,6 +64,7 @@ namespace TanarisWarData
     };
 
     inline constexpr float CORE_LASTS = 800.0f;         // a mine with less gold than this calls for the next
+    inline constexpr uint32 SEEN_OF_LATE_MS = 90000;    // where it looked since then it does not look again, while there is anywhere else
     inline constexpr uint8 RAID_SIZE = 4;
     inline constexpr uint8 RAID_ARMY = 8;               // with fewer soldiers than this nobody is spared for one
     inline constexpr uint32 RAID_EVERY_MS = 180000;

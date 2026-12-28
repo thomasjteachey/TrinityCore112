@@ -261,6 +261,7 @@ private:
         uint8 Most = 0;             // takes no more than these along; 0: all
         uint8 Sent = 0;             // how many set out
         bool Retreating = false;
+        bool Assault = false;       // after the enemy's Cores, from one to the next
         uint32 WaitMs = 0;          // how long the front has waited for the rear
         float Rear = 0.0f;          // the way the last of them has still to go
         uint32 OnTheWayMs = 0;
