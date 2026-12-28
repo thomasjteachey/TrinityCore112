@@ -21,6 +21,7 @@
 #include "Battleground.h"
 #include "BattlegroundScore.h"
 #include <array>
+#include <map>
 
 // Darkspear Islands (map 2997), World of Warcraft: Forever's 15 against 15
 // battleground: four bases to hold and one flag to carry to any of them.
@@ -36,6 +37,11 @@
 // one behind each side's keep, are used instead. A buff lies on the road to every
 // base, as in Arathi Basin. Honor for points as in every
 // battleground with bases; no reputation, none is known.
+//
+// Whoever swims is bitten by sharks. The bites are Forever's: "Shark Attack", a
+// fifth of all health at once and again every two seconds, until the swimmer is out
+// of the water. Its client does not say which water has sharks nor how soon they
+// are there: players tell of the whole sea, and the three seconds are ours.
 
 enum BattlegroundDSINodes : uint8
 {
@@ -168,6 +174,7 @@ class BattlegroundDSI : public Battleground
         void UpdateNodes(uint32 diff);
         void UpdateFlag(uint32 diff);
         void UpdatePoints(uint32 diff);
+        void UpdateSharks(uint32 diff);
 
         void ClickBanner(Player* player, uint8 node);
         void TakeFlag(Player* player);
@@ -181,6 +188,7 @@ class BattlegroundDSI : public Battleground
         void SendNodeText(uint8 node, uint8 text, TeamId team, Player const* player = nullptr);
         void AddPoints(TeamId team, uint32 points);
         uint32 GetFlagSpell() const;
+        void EndSharkAttack(Player* player) const;
 
         std::array<Node, DSI_NODES_COUNT> _nodes;
         std::array<uint32, PVP_TEAMS_COUNT> _pointTimers = { };
@@ -190,6 +198,8 @@ class BattlegroundDSI : public Battleground
         uint8 _flagState = DSI_FLAG_AT_CENTRE;
         uint32 _flagTimer = 0;
         uint32 _sinceLook = 0;
+        uint32 _sinceSharkLook = 0;
+        std::map<ObjectGuid, uint32> _swimmers;             // who is in deep water, and for how long
         bool _nearVictoryTold = false;
 };
 

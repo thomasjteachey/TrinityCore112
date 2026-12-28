@@ -28,8 +28,6 @@ $runs = @(
  @{n='dead_chat'; s='dead_chat'; a=@('-Place','-13207,275,160,0'); sql='dead_chat_setup'; down='ragdoll_player_cleanup'}
  @{n='mail_refresh'; s='mail_refresh'; a=@('-Map','1','-Place','-7153.0,-3826.9,9.2,4.22'); sql='mail_refresh_setup'; down='mail_refresh_cleanup'}
  @{n='swing_anim'; s='swing_anim'; a=@('-Place',$dummy)}
- # x: only when named with -Only
- @{n='second_moon'; x=$true; s='second_moon'; a=@('-Map','603','-Place','2409.2,39.7,431.0,2.356'); sql='second_moon_setup'; down='second_moon_cleanup'}
  @{n='body_shape_create'; s='body_shape'; a=@(); glue='body_shape_create'}
  @{n='body_shape_female'; s='body_shape'; a=@('-Character','Madosshape','-Map','1','-Place','-1777.2,-198.8,-9.0,0.8')}
  @{n='body_shape_male'; s='body_shape'; a=@('-Map','1','-Place','-1777.2,-198.8,-9.0,0.8')}
@@ -37,7 +35,7 @@ $runs = @(
  @{n='appearance_change'; s='body_shape'; a=@(); glue='appearance_change'}
  @{n='appearance_barber'; s='body_shape'; a=@(); sql='appearance_barber'; glue='appearance_barber'}
 )
-if ($Only) { $Only = $Only -split ','; $runs = $runs | Where-Object { $Only -contains $_.n } } else { $runs = $runs | Where-Object { -not $_.x } }
+if ($Only) { $Only = $Only -split ','; $runs = $runs | Where-Object { $Only -contains $_.n } }
 $plink = 'C:\Program Files\PuTTY\plink.exe'
 # The addon's log keeps growing across runs: only what this run added counts.
 function Get-SavedLog { $f = Get-ChildItem 'C:\Projects\Gamedev\wow\clients\centurion-qa\WTF\Account' -Recurse -Filter MadosSelfTest.lua -ErrorAction SilentlyContinue | Select-Object -First 1; if ($f) { @(Get-Content $f.FullName).Count } else { 0 } }
