@@ -25,6 +25,7 @@
 #include "DBCStores.h"
 #include "DoubleJump.h"
 #include "EternityClassRules.h"
+#include "EternityPeriodicCrit.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "Log.h"
@@ -903,7 +904,23 @@ void AuraEffect::Update(uint32 diff, Unit* caster)
 
 float AuraEffect::GetCritChanceFor(Unit const* caster, Unit const* target) const
 {
-    return target->SpellCritChanceTaken(caster, GetSpellInfo(), GetSpellInfo()->GetSchoolMask(), GetBase()->GetCritChance(), GetSpellInfo()->GetAttackType(), true);
+    SpellInfo const* spell = GetSpellInfo();
+    float chance = GetBase()->GetCritChance();
+    if (IsPeriodicDamage() && EternityRules::ForeverClasses())
+    {
+        // Forever rolls from current stats. Check eligibility before target bonuses, even
+        // when the caster has zero crit. Leave the saved chance for triggered spells alone.
+        if (!caster || spell->HasAttribute(SPELL_ATTR2_CANT_CRIT) || !EternityRules::PeriodicDamageCanCrit(spell->Id))
+            return 0.0f;
+
+        Player const* owner = caster->GetSpellModOwner();
+        if (!owner)
+            return 0.0f;
+
+        chance = owner->SpellCritChanceDone(spell, spell->GetSchoolMask(), spell->GetAttackType(), true);
+    }
+
+    return target->SpellCritChanceTaken(caster, spell, spell->GetSchoolMask(), chance, spell->GetAttackType(), this);
 }
 
 bool AuraEffect::IsAffectedOnSpell(SpellInfo const* spell) const
@@ -5487,11 +5504,9 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
     // been.
     damage = T2UnitHooks::ApplySanctifiedCore(this, caster, target, damage);
 
-    // Eternity: Forever's damage over time can be a critical strike where the spell says so (Aura::CanPeriodicTickCrit; every other
-    // aura has a saved chance of 0). Off everywhere else.
-    bool const crit = caster && EternityRules::ForeverClasses() && GetBase()->GetCritChance() > 0.0f && roll_chance_f(GetCritChanceFor(caster, target));
+    bool const crit = EternityRules::ForeverClasses() && roll_chance_f(GetCritChanceFor(caster, target));
     if (crit)
-        damage = Unit::SpellCriticalDamageBonus(caster, m_spellInfo, damage, target);
+        damage = Unit::SpellCriticalDamageBonus(caster, m_spellInfo, damage, target, true);
 
     // Calculate armor mitigation
     if (Unit::IsDamageReducedByArmor(GetSpellInfo()->GetSchoolMask(), GetSpellInfo()))
@@ -5584,7 +5599,7 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
 
     bool crit = roll_chance_f(GetCritChanceFor(caster, target));
     if (crit)
-        damage = Unit::SpellCriticalDamageBonus(caster, m_spellInfo, damage, target);
+        damage = Unit::SpellCriticalDamageBonus(caster, m_spellInfo, damage, target, true);
 
     // Calculate armor mitigation
     if (Unit::IsDamageReducedByArmor(GetSpellInfo()->GetSchoolMask(), GetSpellInfo()))

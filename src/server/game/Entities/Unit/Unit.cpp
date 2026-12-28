@@ -3918,13 +3918,8 @@ float Unit::GetUnitCriticalChanceDone(WeaponAttackType attackType) const
     return chance;
 }
 
-float Unit::GetUnitCriticalChanceTaken(Unit const* attacker, WeaponAttackType attackType, float critDone) const
+float Unit::GetUnitCriticalChanceTaken(Unit const* attacker, WeaponAttackType attackType, float critDone, bool applySkillBonus) const
 {
-    int32 const attackerWeaponSkill = attacker->GetWeaponSkillValue(attackType, this);
-    int32 const victimDefenseSkill = GetDefenseSkillValue(attacker);
-    int32 const skillDiff = victimDefenseSkill - attackerWeaponSkill;
-
-    float skillBonus = 0.0f;
     float chance = critDone;
 
     // flat aura mods
@@ -3941,6 +3936,13 @@ float Unit::GetUnitCriticalChanceTaken(Unit const* attacker, WeaponAttackType at
     chance += GetTotalAuraModifier(SPELL_AURA_MOD_ATTACKER_SPELL_AND_WEAPON_CRIT_CHANCE);
 
     // Apply crit chance from defense skill
+    if (!applySkillBonus)
+        return std::max(chance, 0.f);
+
+    int32 const attackerWeaponSkill = attacker->GetWeaponSkillValue(attackType, this);
+    int32 const victimDefenseSkill = GetDefenseSkillValue(attacker);
+    int32 const skillDiff = victimDefenseSkill - attackerWeaponSkill;
+    float skillBonus = 0.0f;
     if (GetTypeId() == TYPEID_PLAYER)
         skillBonus = -skillDiff * 0.04f;
     else
@@ -9063,12 +9065,14 @@ float Unit::SpellCritChanceDone(SpellInfo const* spellInfo, SpellSchoolMask scho
     return std::max(crit_chance, 0.0f);
 }
 
-float Unit::SpellCritChanceTaken(Unit const* caster, SpellInfo const* spellInfo, SpellSchoolMask schoolMask, float doneChance, WeaponAttackType attackType /*= BASE_ATTACK*/, bool isPeriodic /*= false*/) const
+float Unit::SpellCritChanceTaken(Unit const* caster, SpellInfo const* spellInfo, SpellSchoolMask schoolMask, float doneChance, WeaponAttackType attackType /*= BASE_ATTACK*/, AuraEffect const* periodic /*= nullptr*/) const
 {
     // not critting spell
-    if (!isPeriodic && !spellInfo->HasAttribute(SPELL_ATTR0_CU_CAN_CRIT))
+    if (!periodic && !spellInfo->HasAttribute(SPELL_ATTR0_CU_CAN_CRIT))
         return 0.0f;
 
+    // Forever checks level and weapon skill on the hit, not again on periodic crit rolls.
+    bool const foreverTick = periodic && periodic->IsPeriodicDamage() && EternityRules::ForeverClasses();
     float crit_chance = doneChance;
     switch (spellInfo->DmgClass)
     {
@@ -9199,7 +9203,7 @@ float Unit::SpellCritChanceTaken(Unit const* caster, SpellInfo const* spellInfo,
                 }
 
                 // Spell crit suppression
-                if (GetTypeId() == TYPEID_UNIT)
+                if (!foreverTick && GetTypeId() == TYPEID_UNIT)
                 {
                     int32 const levelDiff = static_cast<int32>(GetLevelForTarget(caster)) - caster->GetLevel();
                     crit_chance -= levelDiff * 0.7f;
@@ -9241,7 +9245,7 @@ float Unit::SpellCritChanceTaken(Unit const* caster, SpellInfo const* spellInfo,
         }
         case SPELL_DAMAGE_CLASS_RANGED:
             if (caster)
-                crit_chance = GetUnitCriticalChanceTaken(caster, attackType, crit_chance);
+                crit_chance = GetUnitCriticalChanceTaken(caster, attackType, crit_chance, !foreverTick);
             break;
         case SPELL_DAMAGE_CLASS_NONE:
         default:
@@ -9261,23 +9265,13 @@ float Unit::SpellCritChanceTaken(Unit const* caster, SpellInfo const* spellInfo,
     return std::max(crit_chance, 0.0f);
 }
 
-/*static*/ uint32 Unit::SpellCriticalDamageBonus(Unit const* caster, SpellInfo const* spellProto, uint32 damage, Unit* victim)
+/*static*/ uint32 Unit::SpellCriticalDamageBonus(Unit const* caster, SpellInfo const* spellProto, uint32 damage, Unit* victim, bool isPeriodic)
 {
-    // Calculate critical bonus
-    int32 crit_bonus = damage;
+    // Forever uses the spell bonus for periodic damage, including bleeds and stings.
+    bool const foreverTick = isPeriodic && EternityRules::ForeverClasses();
+    bool const weaponBonus = !foreverTick && (spellProto->DmgClass == SPELL_DAMAGE_CLASS_MELEE || spellProto->DmgClass == SPELL_DAMAGE_CLASS_RANGED);
+    int32 crit_bonus = damage + (weaponBonus ? damage : damage / 2);
     float crit_mod = 0.0f;
-
-    switch (spellProto->DmgClass)
-    {
-        case SPELL_DAMAGE_CLASS_MELEE:                      // for melee based spells is 100%
-        case SPELL_DAMAGE_CLASS_RANGED:
-            /// @todo write here full calculation for melee/ranged spells
-            crit_bonus += damage;
-            break;
-        default:
-            crit_bonus += damage / 2;                       // for spells is 50%
-            break;
-    }
 
     if (caster)
     {
@@ -9291,7 +9285,7 @@ float Unit::SpellCritChanceTaken(Unit const* caster, SpellInfo const* spellInfo,
 
         crit_bonus -= damage;
 
-        if (damage > uint32(crit_bonus))
+        if (foreverTick || damage > uint32(crit_bonus))
         {
             // adds additional damage to critBonus (from talents)
             if (Player* modOwner = caster->GetSpellModOwner())
