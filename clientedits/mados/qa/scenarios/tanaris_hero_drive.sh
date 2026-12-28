@@ -7,6 +7,5 @@ until out=$(gm "rts start $WHO"); [[ $out == *"started for"* ]]; do [ "$out" = "
 until gm "rts state $WHO" | grep -q "status 3"; do sleep 1; done
 T=$SECONDS; at() { while [ $((SECONDS - T)) -lt $1 ]; do sleep 1; done; }
 say "tele name $WHO TrtCamp"; sleep 4; say "rts recruit $WHO 0 4 2 1 -8"
-at 25; say "rts xp $WHO 0 100"; say "rts state $WHO"
-at 50; say "rts state $WHO"; at 70; say "rts state $WHO"
-at 75; say "rts xp $WHO 0 150"; at 90; say "rts xp $WHO 0 200"; say "rts state $WHO"; at 112; say "rts xp $WHO 0 250"; at 135; say "rts state $WHO"
+for t in 30 45 60 75; do at $t; say "rts state $WHO"; done      # the camp itself gives level 2
+at 80; say "rts xp $WHO 0 150"; at 105; say "rts xp $WHO 0 200"; say "rts state $WHO"; at 115; say "rts xp $WHO 0 250"; at 135; say "rts state $WHO"

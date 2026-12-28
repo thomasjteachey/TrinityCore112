@@ -45,14 +45,17 @@ function Fire(x, y, z) PetMoveTo(x, y, z); PetMoveTo("hover") end
 function Cleared() if Until("Cleared()", function() return #War.camps == 6 end, 60) then Check("the camp fell and left the map", true, last.X) end end
 local from
 function Where(tag) SetMapToCurrentZone(); local x, y = GetPlayerMapPosition("player"); Log(("%s at %.3f %.3f"):format(tag, x, y)); if tag == "before" then from = { x, y } else Check("Recall moved you", math.abs(x - from[1]) + math.abs(y - from[2]) > 0.02, "") end end
+function More(index) Check("a second rank for power " .. index, strip.powers[index].more:IsShown(), ""); strip.powers[index].more:Click() end
+function Ranked(index) Check("power " .. index .. " has its second rank", last.X and last.X:match("^%d+:%d+:%d+:%d+:(%d+)"):sub(index, index) == "2", last.X) end
 MadosSelfTestScenario = {
     {"wait", 5}, {"run", "Started()"}, {"wait", 2}, {"run", "Camps()"}, {"run", "Tip(4)"}, {"shot", "level 1"}, {"run", "Untip()"}, {"run", "Health()"},
-    {"run", "Level(2)"}, {"wait", 1.5}, {"run", "Lit(1)"}, {"run", "Tip(1)"}, {"shot", "a point"}, {"run", "Untip()"}, {"run", "Press(1)"}, {"wait", 1.5}, {"run", "Known(1)"},
+    {"run", "Lit(1)"}, {"run", "Tip(1)"}, {"shot", "a point"}, {"run", "Untip()"}, {"run", "Press(1)"}, {"wait", 1.5}, {"run", "Known(1)"},
     {"run", "Target()"}, {"shot", "the camp"}, {"run", "Attack()"}, {"wait", 4}, {"run", "Cast(1)"}, {"wait", 0.8}, {"shot", "Battle Cry"}, {"run", "Buff('Battle Cry')"}, {"run", "Cooling(1)"},
     {"run", "Cleared()"}, {"shot", "camp cleared"}, {"run", "Health()"},
-    {"run", "Level(3)"}, {"wait", 1}, {"run", "Press(2)"}, {"wait", 1.5}, {"run", "Known(2)"}, {"run", "Cast(2)"}, {"wait", 1.5}, {"shot", "War Banner"}, {"run", "Buff('War Banner')"}, {"run", "Cooling(2)"},
-    {"run", "Level(4)"}, {"wait", 1}, {"run", "Press(3)"}, {"wait", 1.5}, {"run", "Known(3)"}, {"run", "Tip(3)"}, {"shot", "all three"}, {"run", "Untip()"},
+    {"run", "Level(2)"}, {"wait", 1}, {"run", "Press(2)"}, {"wait", 1.5}, {"run", "Known(2)"}, {"run", "Cast(2)"}, {"wait", 1.5}, {"shot", "War Banner"}, {"run", "Buff('War Banner')"}, {"run", "Cooling(2)"},
+    {"run", "Level(3)"}, {"wait", 1}, {"run", "Press(3)"}, {"wait", 1.5}, {"run", "Known(3)"}, {"run", "Tip(3)"}, {"shot", "all three"}, {"run", "Untip()"},
     {"run", "Cast(3)"}, {"wait", 0.5}, {"run", "Aim(-9225, -3330, 19)"}, {"wait", 0.5}, {"shot", "aiming"}, {"run", "Fire(-9225, -3330, 19)"}, {"wait", 1}, {"shot", "the warning"}, {"wait", 1.4}, {"shot", "shells"}, {"wait", 0.5}, {"shot", "more shells"}, {"run", "Cooling(3)"},
+    {"run", "Level(4)"}, {"wait", 1}, {"shot", "a second rank"}, {"run", "More(1)"}, {"wait", 1.5}, {"run", "Ranked(1)"},
     {"run", "Level(5)"}, {"wait", 1}, {"shot", "level 5"}, {"run", "Known(4)"}, {"run", "Where('before')"}, {"run", "Cast(4)"}, {"wait", 3}, {"shot", "Recall"}, {"wait", 5}, {"run", "Where('after')"}, {"shot", "at the Core"}, {"run", "Health()"},
     {"quit"},
 }
