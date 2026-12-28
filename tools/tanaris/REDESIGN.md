@@ -10,6 +10,11 @@ What the owner has said, in their words where it matters:
 - The console should "look kinda like wc3" (done: `CENTURION_TanarisWar.lua`; our own art, never Blizzard's or the map's copied).
 - Buildings must not go "on weird steep slopes", and a placement preview is red wherever the place is invalid (done for the
   workshop; every new building must do both).
+- **"you should have to go inside a goblin workshop to train units, it shouldn't be global"**, and not with greyed buttons: "build it
+  into the actual thing. like the way we used to have it is a vehicle so it had a mount spot and we could train from there (although
+  you weren't allowed to rotate it)" (27 Dec). Every building that trains is boarded with a right-click and hires from its own bar:
+  `npc_spellclick_spells`, Vehicle 1000 / seat 90000, `creature_template_spell`, `spell_rts_hire`; data in `tools/tanaris/garrison/`.
+  Nothing hires from the console. What is queued goes on without you. The computer, which has no body, is exempt.
 - General taste: few mechanics that explain themselves, no second system for one job, nothing generic to unstick bots.
 
 ## The design
@@ -49,8 +54,14 @@ functions a player's clicks reach (field); base says which class a building trai
 5. The PC has 16 GB and one client queue for everybody. Client builds only through `D:\mados-forever\mf-build.ps1`, test runs only
    through the queue scripts, never a second copy. Put several changes in one build. No subagents unless you cannot do without.
    Never touch the owner's own game (`clients\centurion\WowClient64.exe`).
-6. Tests: a private test realm (coordinator sets it up and tells you how to use it). Extend `.rts` commands and the scenarios in
-   `clientedits/mados/qa/scenarios/tanaris_*` rather than playing long matches. Say plainly what has not been seen in the game.
+6. Tests: the private test realm, a copy of CenturionDev nobody else sees. `tools/tanaris/realm/rts.sh` (its first lines say how):
+   `build` your branch (about a minute when little changed, one build at a time for all; `status` shows whose), `stop`, `install`,
+   `sql world < rows.sql`, `start`, `cmd 'rts watch ...'`, and always `stop` afterwards. With the client:
+   `tools/tanaris/realm/rts-qa.ps1` (waits for the PC's queue, starts and stops the realm itself; `-Lua` tries a UI file without
+   building a client, `-Pack` an archive). Example: `clientedits/mados/qa/scenarios/tanaris_console_*`. It is one realm for all
+   three of you: before `install`, `sql`, `world` or `chars`, look at `status`; when somebody is at it, wait or message them.
+   Give `rts-qa.ps1 -Server <your commit>`: it installs your own finished build when your run's turn comes (the last six are kept).
+   Extend `.rts` commands and scenarios rather than playing long matches. Say plainly what has not been seen in the game.
 7. When a part is done, or you are blocked, or a decision is the owner's: end your turn with a short plain report (what a player
    notices, what is tested, what is not). The coordinator reads it.
 8. Before ending a turn stop what you started in the background. No wakeups, loops or cron jobs. No sessions of your own.

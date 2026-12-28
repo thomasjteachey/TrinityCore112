@@ -190,7 +190,8 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
         Optional<uint8> const kind = Trinity::StringTo<uint8>(parts[1]);
         if (!kind || *kind >= TRT_WAR_KINDS)
             return;
-        refused = Train(commander, *kind);
+        // A console from before the workshops had a bar of their own.
+        refused = "Get into one of your workshops: soldiers are hired there.";
     }
     else if (parts[0] == "ORDER" && parts.size() == 4 && parts[2].size() == 1)
     {

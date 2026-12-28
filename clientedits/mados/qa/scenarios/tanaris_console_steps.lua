@@ -1,5 +1,12 @@
-local lines = CreateFrame("Frame"); lines:RegisterEvent("CHAT_MSG_ADDON"); local seen = 0
-lines:SetScript("OnEvent", function(_, _, prefix, message)
+local lines = CreateFrame("Frame"); local seen, rest, field, told = 0, nil, {}, nil
+for _, event in ipairs({"CHAT_MSG_ADDON", "UI_INFO_MESSAGE", "UI_ERROR_MESSAGE", "CHAT_MSG_SYSTEM"}) do lines:RegisterEvent(event) end
+lines:SetScript("OnEvent", function(_, event, prefix, message)
+    if event ~= "CHAT_MSG_ADDON" then told = prefix; return end
+    local state = prefix == "CCGAME" and message:match("^RTS:S:(.*)")
+    if state then   -- not a line for every supply that comes in
+        field = {strsplit(":", state)}
+        local other = state:gsub("^%d+", ""); if other == rest then return end; rest = other
+    end
     if prefix == "CCGAME" and message:find("^RTS:") and not message:find("^RTS:D") and seen < 60 then seen = seen + 1; Log(message) end
 end)
 function Con(tag)
@@ -34,6 +41,16 @@ function Until(what, condition)
         return
     end end
 end
+-- The workshop is a vehicle: right-click climbs in, its own bar hires, and it cannot be turned.
+function Bar(slot) MadosQASecure("VehicleMenuBarActionButton" .. slot .. ":Click()") end
+function Seat(what, riding, training)
+    local _, x, y, z = 0, select(2, MadosQAPadState()); local names = {}
+    for slot = 1, 6 do local _, id = GetActionInfo(120 + slot); names[slot] = id and GetSpellInfo(id) or "-" end
+    local is = UnitInVehicle("player") and true or false
+    Log(("CHECK %s %s (in the workshop %s, vehicle bar %s, facing %.3f, in training %s, told %s, at %s %s %s, bar %s)"):format(
+        is == riding and (not training or tonumber(field[6]) == training) and "ok" or "FAIL", what, tostring(is), tostring(VehicleMenuBar:IsShown()), GetPlayerFacing() or -1,
+        tostring(field[6]), tostring(told), tostring(x), tostring(y), tostring(z), table.concat(names, " / ")))
+end
 function OnFlat() Until("OnFlat()", function() local _, _, _, x = MadosQAPadState(); return x and x > -8450 and x < -8250 end) end
 function Built() Until("Built()", function() MadosQASecure("TargetUnit('Goblin Workshop')"); return UnitName("target") == "Goblin Workshop" end) end
 -- Holds the workshop's preview over a spot, and says whether the reason beside it is the right one.
@@ -45,14 +62,22 @@ function Aimed(what, wanted)
     Log(("CHECK %s %s (at %s %s, in range %s, says %s)"):format(x and said == wanted and "ok" or "FAIL", what, tostring(x), tostring(y), tostring(inRange), tostring(said)))
 end
 MadosSelfTestScenario = {
-    {"wait", 5}, {"run", "ConWait()"}, {"wait", 3}, {"run", "Con('start')"}, {"shot", "start"},
-    {"run", "Aim(-9205, -3016, 23.8)"}, {"wait", 2}, {"run", "Aimed('hillside by the Core', 'The ground there is too steep.')"}, {"shot", "hillside"}, {"run", "PetMoveTo('aim')"},
+    {"wait", 5}, {"run", "ConWait()"}, {"wait", 3}, {"run", "Con('start')"}, {"shot", "start"}, {"wait", 6},   -- the battle begins
+    {"zoom", 20}, {"wait", 2}, {"run", "PetMoveTo('aim')"}, {"run", "PetMoveTo('ahead', 22)"}, {"run", "PetMoveTo('aim', 90216)"}, {"wait", 2}, {"run", "Aimed('hillside by the Core', 'The ground there is too steep.')"}, {"shot", "hillside"}, {"run", "PetMoveTo('aim')"},
     {"run", "OnFlat()"}, {"wait", 4},
-    {"run", "Aim(-8320, -3010, 8.6)"}, {"wait", 2}, {"run", "Aimed('level sand', nil)"}, {"shot", "level sand"},
-    {"run", "PetMoveTo('hover', -8355, -3049, 9.4)"}, {"wait", 1}, {"run", "Aimed('slope', 'The ground there is too steep.')"}, {"shot", "slope"},
+    {"run", "Aim(-8337, -3010, 8.7)"}, {"wait", 2}, {"run", "Aimed('level sand', nil)"}, {"shot", "level sand"},
+    {"run", "PetMoveTo('hover', -8365, -3038, 9.4)"}, {"wait", 1}, {"run", "Aimed('slope', 'The ground there is too steep.')"}, {"shot", "slope"},
     {"run", "PetMoveTo('hover', -8285, -2990, 8.7)"}, {"wait", 1}, {"run", "Aimed('far', 'Out of range.')"}, {"shot", "far"},
-    {"run", "PetMoveTo('hover', -8320, -3010, 8.6)"}, {"wait", 1}, {"run", "Aimed('level sand again', nil)"}, {"run", "PetMoveTo('aim')"}, {"run", "PetMoveTo('hover')"},
-    {"run", "Built()"}, {"wait", 25}, {"run", "Press(1, 3, 'enter')"}, {"shot", "army, tooltip"},
+    {"run", "PetMoveTo('hover', -8337, -3010, 8.7)"}, {"wait", 1}, {"run", "Aimed('level sand again', nil)"}, {"run", "PetMoveTo('aim')"}, {"run", "PetMoveTo('hover')"},
+    {"run", "Built()"}, {"wait", 3}, {"shot", "outside"},
+    {"run", "MadosQASecure('MoveForwardStart()')"}, {"wait", 2.5}, {"run", "MadosQASecure('MoveForwardStop()')"}, {"wait", 1},
+    {"run", "MadosQASecure('InteractUnit(\"anyinteract\")')"}, {"wait", 4}, {"run", "Seat('climbed in', true, 0)"}, {"shot", "climbed in"},
+    {"run", "Bar(1)"}, {"wait", 1}, {"run", "Bar(1)"}, {"wait", 1}, {"run", "Bar(2)"}, {"wait", 1}, {"run", "Bar(3)"}, {"wait", 2}, {"run", "Seat('hired four', true, 4)"},
+    {"run", "MadosQASecure('TurnLeftStart()')"}, {"wait", 2}, {"run", "MadosQASecure('TurnLeftStop()')"}, {"wait", 1}, {"run", "Seat('tried to turn', true)"},
+    {"run", "MadosQASecure('MoveForwardStart()')"}, {"wait", 2}, {"run", "MadosQASecure('MoveForwardStop()')"}, {"wait", 1}, {"run", "Seat('tried to walk', true)"},
+    {"run", "GameTooltip:SetOwner(UIParent, 'ANCHOR_CENTER') GameTooltip:SetAction(121)"}, {"wait", 1}, {"shot", "hired"}, {"run", "GameTooltip:Hide()"},
+    {"run", "MadosQASecure('VehicleExit()')"}, {"wait", 4}, {"run", "Seat('climbed out', false)"}, {"shot", "climbed out"},
+    {"wait", 25}, {"run", "Press(1, 3, 'enter')"}, {"shot", "army, workshop tooltip"},
     {"run", "GameTooltip:Hide()"}, {"run", "Press(2, 1)"}, {"run", "Press(3, 2)"}, {"wait", 1}, {"shot", "attack: choose"},
     {"run", "CenturionTanarisWarFrame.marks[3]:Click()"}, {"wait", 8}, {"run", "Press(4, 1)"}, {"wait", 1}, {"shot", "sent"},
     {"wait", 14}, {"run", "Con('gadgetzan')"}, {"shot", "gadgetzan"},

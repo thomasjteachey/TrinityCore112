@@ -234,8 +234,23 @@ void TanarisWar::BuildWorkshop(BattlegroundTRT& bg, Player* player, Position con
         player->GetSession()->SendNotification("The workshop could not be built.");
 }
 
-// At the side's workshop with the least to do.
-char const* TanarisWar::Train(uint8 commander, uint8 kind)
+// The garrisoned commander pressed one of the workshop's own buttons: the workshop
+// is a vehicle whose seat gives its bar and nothing else (npc_rts_building).
+void TanarisWar::Hire(BattlegroundTRT& bg, Player* player, Creature const* workshop, uint8 kind)
+{
+    int32 const commander = CommanderOf(player->GetGUID());
+    if (commander < 0 || kind >= TRT_WAR_KINDS || bg.GetStatus() != STATUS_IN_PROGRESS)
+        return;
+    for (Building& building : _buildings)
+        if (building.Guid == workshop->GetGUID() && building.Team == _commanders[commander].Team)
+        {
+            if (char const* refused = Train(uint8(commander), kind, &building))
+                player->GetSession()->SendNotification("%s", refused);
+            return;
+        }
+}
+
+char const* TanarisWar::Train(uint8 commander, uint8 kind, Building* at)
 {
     Commander& c = _commanders[commander];
     UnitType const& type = UNITS[kind];
@@ -254,11 +269,13 @@ char const* TanarisWar::Train(uint8 commander, uint8 kind)
         if (building.Type != BUILDING_WORKSHOP || building.Team != c.Team)
             continue;
         any = true;
+        if (at && &building != at)
+            continue;
         if (building.Queue.size() < QUEUE_CAP && (!best || building.Queue.size() < best->Queue.size()))
             best = &building;
     }
     if (!best)
-        return any ? "Every workshop is busy." : "You need a Goblin Workshop first.";
+        return at ? "This workshop is busy." : any ? "Every workshop is busy." : "You need a Goblin Workshop first.";
 
     c.Supplies -= float(type.Cost);
     TrainJob job;

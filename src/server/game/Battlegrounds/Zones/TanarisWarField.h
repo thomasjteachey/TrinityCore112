@@ -4,7 +4,8 @@
 // What the parts of the War for Tanaris share, for them alone: its numbers, its
 // places and the flow field. Parts: BattlegroundTRTWar.cpp (the match, wells,
 // the lines to the console), TanarisWarBase.cpp (buildings and training),
-// TanarisWarArmy.cpp (orders and soldiers), TanarisWarComputer.cpp.
+// TanarisWarArmy.cpp (orders and soldiers), TanarisWarComputer.cpp,
+// TanarisWarScouting.cpp (what a side can see).
 
 #include "BattlegroundTRTWar.h"
 #include "Log.h"
