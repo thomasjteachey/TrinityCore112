@@ -62,7 +62,7 @@ function Aimed(what, wanted)
     Log(("CHECK %s %s (at %s %s, in range %s, says %s)"):format(x and said == wanted and "ok" or "FAIL", what, tostring(x), tostring(y), tostring(inRange), tostring(said)))
 end
 MadosSelfTestScenario = {
-    {"wait", 5}, {"run", "ConWait()"}, {"wait", 3}, {"run", "Con('start')"}, {"shot", "start"},
+    {"wait", 5}, {"run", "ConWait()"}, {"wait", 3}, {"run", "Con('start')"}, {"shot", "start"}, {"wait", 6},   -- the battle begins
     {"zoom", 20}, {"wait", 2}, {"run", "PetMoveTo('aim')"}, {"run", "PetMoveTo('ahead', 22)"}, {"run", "PetMoveTo('aim', 90216)"}, {"wait", 2}, {"run", "Aimed('hillside by the Core', 'The ground there is too steep.')"}, {"shot", "hillside"}, {"run", "PetMoveTo('aim')"},
     {"run", "OnFlat()"}, {"wait", 4},
     {"run", "Aim(-8337, -3010, 8.7)"}, {"wait", 2}, {"run", "Aimed('level sand', nil)"}, {"shot", "level sand"},
@@ -70,7 +70,8 @@ MadosSelfTestScenario = {
     {"run", "PetMoveTo('hover', -8285, -2990, 8.7)"}, {"wait", 1}, {"run", "Aimed('far', 'Out of range.')"}, {"shot", "far"},
     {"run", "PetMoveTo('hover', -8337, -3010, 8.7)"}, {"wait", 1}, {"run", "Aimed('level sand again', nil)"}, {"run", "PetMoveTo('aim')"}, {"run", "PetMoveTo('hover')"},
     {"run", "Built()"}, {"wait", 3}, {"shot", "outside"},
-    {"run", "MadosQASecure('InteractUnit(\"target\")')"}, {"wait", 4}, {"run", "Seat('climbed in', true, 0)"}, {"shot", "climbed in"},
+    {"run", "MadosQASecure('MoveForwardStart()')"}, {"wait", 2.5}, {"run", "MadosQASecure('MoveForwardStop()')"}, {"wait", 1},
+    {"run", "MadosQASecure('InteractUnit(\"anyinteract\")')"}, {"wait", 4}, {"run", "Seat('climbed in', true, 0)"}, {"shot", "climbed in"},
     {"run", "Bar(1)"}, {"wait", 1}, {"run", "Bar(1)"}, {"wait", 1}, {"run", "Bar(2)"}, {"wait", 1}, {"run", "Bar(3)"}, {"wait", 2}, {"run", "Seat('hired four', true, 4)"},
     {"run", "MadosQASecure('TurnLeftStart()')"}, {"wait", 2}, {"run", "MadosQASecure('TurnLeftStop()')"}, {"wait", 1}, {"run", "Seat('tried to turn', true)"},
     {"run", "MadosQASecure('MoveForwardStart()')"}, {"wait", 2}, {"run", "MadosQASecure('MoveForwardStop()')"}, {"wait", 1}, {"run", "Seat('tried to walk', true)"},

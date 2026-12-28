@@ -3,7 +3,7 @@
 #   pwsh -NoProfile -File tools\tanaris\realm\rts-qa.ps1 -Exe D:\mados-forever\exe\<sha>\WowClient64.exe -Scenario <file.lua>
 #        [-Server <commit>]   installs that finished build of rts.sh first, when it is this run's turn: another session's may be there by then
 #        [-Drive <file.sh>]   a Git Bash script that plays the server's side (rts.sh cmd ...) while the client runs; its argument is its log file
-#        [-Sql <file.sql>]    run on the realm's world database first      [-Place 'x,y,z,o' -Map 1] [-TimeoutSeconds 300]
+#        [-Sql <file.sql>]    run on the realm's world database before the realm starts      [-Place 'x,y,z,o' -Map 1] [-TimeoutSeconds 300]
 #        [-Lua <file.lua>]    more Lua for the client to load, before the scenario (a UI file you are still writing)
 #        [-Pack <file.MPQ>]   an archive of yours, above every other one
 # Run it in the background. Pictures (png) and logs: clients\centurion-qa-rts\qa-runs\<time>-<scenario>\.
@@ -40,9 +40,11 @@ try {
     Remove-Item -LiteralPath $slot -Force -ErrorAction SilentlyContinue
     if ($Pack) { Copy-Item -LiteralPath $Pack -Destination $slot }
 
+    # The rows first: a realm reads most tables only when it starts. One that still runs would keep its old build and rows.
+    if ($Server -or $Sql) { & $bash $rts stop }
     if ($Server) { & $bash $rts install $Server; if ($LASTEXITCODE) { throw 'that server build is not there' } }
-    & $bash $rts start; if ($LASTEXITCODE) { throw 'the test realm did not start' }; $up = $true
     if ($Sql) { & $bash -c "'$rts' sql world < '$($Sql -replace '\\','/')'"; if ($LASTEXITCODE) { throw 'the SQL failed' } }
+    & $bash $rts start; if ($LASTEXITCODE) { throw 'the test realm did not start' }; $up = $true
     $tunnel = Start-Process 'C:\Program Files\PuTTY\plink.exe' -ArgumentList '-agent -batch -N -L 3735:127.0.0.1:3735 -L 8103:127.0.0.1:8103 brokilodeluxe@192.168.1.226' -WindowStyle Hidden -PassThru
     Start-Sleep 3; if ($tunnel.HasExited) { throw 'the SSH tunnel did not open' }
 
