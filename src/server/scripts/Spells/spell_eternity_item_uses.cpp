@@ -32,6 +32,7 @@
 #include "EternityWorldRules.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
+#include "GameTime.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "Map.h"
@@ -45,6 +46,7 @@
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "SpellPackets.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "WorldPacket.h"
@@ -757,6 +759,75 @@ class spell_ety_item_inverted_stopwatch : public AuraScript
     {
         AfterEffectApply += AuraEffectApplyFn(spell_ety_item_inverted_stopwatch::UpdateSpeed, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
         AfterEffectRemove += AuraEffectRemoveFn(spell_ety_item_inverted_stopwatch::UpdateSpeed, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 1250889 - Potion of Predatory Senses. The first effect already grants stealth detection.
+class spell_ety_item_predatory_senses : public AuraScript
+{
+    PrepareAuraScript(spell_ety_item_predatory_senses);
+
+    Position _lastPosition;
+    int32 _stillMs = 0;
+
+    void ResetWait(AuraEffect const* /*effect*/, AuraEffectHandleModes /*mode*/)
+    {
+        _lastPosition = GetTarget()->GetPosition();
+        _stillMs = 0;
+    }
+
+    void Scan(AuraEffect const* effect)
+    {
+        Player* viewer = GetTarget()->ToPlayer();
+        if (!viewer || !viewer->IsAlive())
+            return;
+
+        // Also catch a short move that finished between ticks. Turning in place is fine.
+        if (viewer->isMoving() || viewer->GetExactDistSq(_lastPosition) > 0.01f)
+        {
+            _lastPosition = viewer->GetPosition();
+            _stillMs = 0;
+            return;
+        }
+
+        _stillMs += effect->GetAmplitude();
+        if (_stillMs < effect->GetAmount() * 1000)
+            return;
+
+        // Forever's third effect holds 15 without a unit. Treat it as the search radius.
+        float const radius = float(GetSpellInfo()->GetEffect(EFFECT_2).CalcValue());
+        if (radius <= 0.0f)
+            return;
+
+        std::list<Unit*> nearby;
+        Trinity::AnyUnfriendlyUnitInObjectRangeCheck check(viewer, viewer, radius);
+        Trinity::UnitListSearcher<Trinity::AnyUnfriendlyUnitInObjectRangeCheck> searcher(viewer, nearby, check);
+        Cell::VisitAllObjects(viewer, searcher, radius);
+        for (Unit* enemy : nearby)
+        {
+            if (!enemy->isMoving() || !enemy->HasAuraType(SPELL_AURA_MOD_STEALTH) ||
+                viewer->GetExactDist(enemy) > radius || !viewer->IsValidAttackTarget(enemy, nullptr, true) ||
+                !viewer->IsWithinLOSInMap(enemy))
+                continue;
+
+            // Only the drinker gets the ground visual. Never send the hidden unit's GUID
+            // or perform a real cast that could start combat or break stealth.
+            WorldPackets::Spells::SpellGo packet;
+            packet.Cast.CasterGUID = packet.Cast.CasterUnit = viewer->GetGUID();
+            packet.Cast.SpellID = 1250900;
+            packet.Cast.CastFlags = CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_9 | CAST_FLAG_NO_GCD;
+            packet.Cast.CastTime = GameTime::GetGameTimeMS();
+            packet.Cast.Target.Flags = TARGET_FLAG_DEST_LOCATION;
+            packet.Cast.Target.DstLocation.emplace();
+            packet.Cast.Target.DstLocation->Location = enemy->GetPosition();
+            viewer->SendDirectMessage(packet.Write());
+        }
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_ety_item_predatory_senses::ResetWait, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_ety_item_predatory_senses::Scan, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
     }
 };
 
@@ -1517,6 +1588,7 @@ void AddSC_eternity_item_use_spell_scripts()
     RegisterSpellScript(spell_ety_item_wastewanderer);
     RegisterSpellScript(spell_ety_item_slammed);
     RegisterSpellScript(spell_ety_item_inverted_stopwatch);
+    RegisterSpellScript(spell_ety_item_predatory_senses);
     RegisterSpellScript(spell_ety_item_mysticbloom);
     RegisterSpellScript(spell_ety_item_flamebreak);
     RegisterSpellScript(spell_ety_item_creature_target);

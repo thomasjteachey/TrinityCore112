@@ -10,6 +10,14 @@ Use the active realm tables and the client realm overlay. The check uses the loc
 
 This compares timers, stacks, charges, periodic intervals, trigger references and the signed amounts for the regional equipment effects. It does not execute the server scripts. The source snapshot had 5,509 candidate auras, including 4,226 with Forever SpellEffect records. Helpers and realm-only records have no direct Forever comparison. The movement interrupt on Stopwatch is present in both source tables and deliberately cleared at server load.
 
+## Predatory Senses client data
+
+With the same PYTHONPATH and the local Forever visual and art converters available, run
+`python centurion/eternity/tools/stage_predatory_senses.py EXTRACTED_CLIENT_DBC_DIR NEW_STAGE_DIR`.
+Use fresh Eternity client tables. The script stages four client tables, the model, its skin and four textures for the Eternity overlay. It refuses occupied IDs and existing output directories. Keep the files local until a separate client data release. The server needs the updated scripts and SQL binding. The visual helper belongs only in the client.
+
+Forever spell 1250900 uses visual 167321, ground kit 240683 and effect 52233. Animation kit 33385 selects sequence 158 (733 ms). The staged model maps it to Mados's default sequence. The potion specifies a three-second wait and one-second ticks. The server treats the unlabeled third value as a 15-yard radius and shows a mark on every eligible tick. Forever's server-side probability and exact range remain unconfirmed.
+
 ## Gameplay checks for a test realm
 
 | Case | Expected result |
@@ -23,7 +31,8 @@ This compares timers, stacks, charges, periodic intervals, trigger references an
 | Targets | Worgenbane rejects ordinary wolves. Irresistible Scent requires a Furbolg out of combat. Grim Fetish affects swine only. Theka's Last Breath stuns only Qiraji and Silithid. Flamebreak grants the second Agility amount with a living elemental nearby. Forever gives no distance, so this uses 10 yards at cast time. |
 | Shields | Deplete Damage Sigmoid and check one burst. Let it expire with capacity left and check no burst. Renewing Flame heals exactly the Fire amount absorbed. On a disposable test character, a lethal hit consumes the equipped Failsafe Phylactery and grants 3 seconds of immunity. Nonlethal damage leaves it intact. |
 | Procs and control | Gold-plated and Stoneform Shoulders arm on combat entry and spend once on physical damage. Debt Collection requires a resist. Holy Shock arms the Libram for one Holy Light. Check Eternal Power and Rock Sentinel inside and outside combat. Check bomb stuns survive their own impact and end on subsequent damage. |
+| Potion of Predatory Senses | Stand still for three seconds with a moving stealthed enemy in sight within 15 yards. Only the drinker should see marks at one-second intervals. Check the enemy stays stealthed and out of combat. Stop the enemy, move it behind a wall or out of range, and try a friendly unit. Expect no marks. Moving the drinker resets the wait while the 90-second aura continues. |
 
 ## Remaining fidelity gaps
 
-The Potion of Predatory Senses keeps its detection aura for 90 seconds. The separate heat trail lacks a working visual in this port. Seed of Renewal filters targets, but the corpse's Healing Blossom is absent from the realm tables. Forever gives its healing tick and radius without an object lifetime. The audit also cannot establish behavior for zero-trigger markers such as Lightning Aura (1307007) or server-only effects from raw durations alone. These require separate gameplay verification or additional source data.
+Seed of Renewal filters targets, but the corpse's Healing Blossom is absent from the realm tables. Forever gives its healing tick and radius without an object lifetime. The audit also cannot establish behavior for zero-trigger markers such as Lightning Aura (1307007) or server-only effects from raw durations alone. These require separate gameplay verification or additional source data.

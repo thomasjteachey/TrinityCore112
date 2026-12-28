@@ -3654,7 +3654,7 @@ namespace
     }
 }
 
-bool WorldObject::IsValidAttackTarget(WorldObject const* target, SpellInfo const* bySpell /*= nullptr*/) const
+bool WorldObject::IsValidAttackTarget(WorldObject const* target, SpellInfo const* bySpell /*= nullptr*/, bool ignoreStealth /*= false*/) const
 {
     ASSERT(target);
 
@@ -3703,7 +3703,10 @@ bool WorldObject::IsValidAttackTarget(WorldObject const* target, SpellInfo const
         {
             //pets keep chasing rogues that have since stealthed in classic
             
-            if (!unit->CanSeeOrDetect(target, bySpell && bySpell->IsAffectingArea()))
+            // Implicit detection also bypasses invisibility. A stealth-only scan must still check it.
+            if (ignoreStealth && !unit->CanDetectInvisibilityOf(target))
+                return false;
+            if (!unit->CanSeeOrDetect(target, ignoreStealth || (bySpell && bySpell->IsAffectingArea())))
                 return false;
             
         }

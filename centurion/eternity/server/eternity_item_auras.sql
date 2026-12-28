@@ -125,6 +125,7 @@ INSERT IGNORE INTO eternity_spell_versus
 VALUES (443278, 1, 67, 0, 0, 0, 0, 0, 0);
 
 INSERT IGNORE INTO spell_script_names (spell_id, ScriptName) VALUES
+    (1250889, 'spell_ety_item_predatory_senses'),
     (443278, 'spell_ety_item_versus_only'),
     (1249118, 'spell_ety_item_combat_heal'),
     (1294064, 'spell_ety_item_combat_heal'),
