@@ -12,7 +12,7 @@ start() {
     say "reload game_tele"; }
 at=0
 place() {   # the first spot round the sand where it may stand
-    for yards in 48 60 75; do for turn in 0 40 80 120 160 200 240 280 320; do
+    for yards in 48 60 75 95 115 135; do for turn in 0 40 80 120 160 200 240 280 320; do
         case "$(say "rts build $WHO $1 $yards $(( (at + turn) % 360 ))")" in *Built*) at=$(( (at + turn + 40) % 360 )); return;; esac
     done; done; echo "NOWHERE for $1" >> "$LOG"; }
 flat() { say "tele name $WHO TrtFlat" > /dev/null; sleep 2; }

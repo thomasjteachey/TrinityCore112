@@ -165,7 +165,7 @@ namespace TanarisWarData
     inline constexpr uint32 CORE_VEHICLE = 1014;            // Vehicle.dbc: one seat, and the bar of whoever sits in it
     // A dozen soldiers left alone with a Core bring it down in about a minute.
     // Without the tech tree it is the row's.
-    inline constexpr float CORE_HEALTH_TECH = 55.0f;
+    inline constexpr float CORE_HEALTH_TECH = 40.0f;
     // A building that trains soldiers takes one of these, for good. While it is
     // being fitted nothing is trained there.
     enum AddOn : uint8 { ADDON_NONE = 0, ADDON_YARD, ADDON_ELITE, ADDONS_END };
