@@ -1,0 +1,227 @@
+#ifndef TANARIS_WAR_FIELD_H
+#define TANARIS_WAR_FIELD_H
+
+// What the parts of the War for Tanaris share, for them alone: its numbers, its
+// places and the flow field. Parts: BattlegroundTRTWar.cpp (the match, wells,
+// the lines to the console), TanarisWarBase.cpp (buildings and training),
+// TanarisWarArmy.cpp (orders and soldiers), TanarisWarComputer.cpp.
+
+#include "BattlegroundTRTWar.h"
+#include "Log.h"
+#include "Map.h"
+#include "Player.h"
+#include "WorldSession.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <mutex>
+#include <queue>
+
+namespace TanarisWarData
+{
+    // The Rift's two sides' factions: each hostile to the other and to the other
+    // side's players.
+    inline constexpr uint32 FACTION_OF[2] = { 1732, 1735 };
+
+    struct Site { float X, Y; char const* Name; };
+
+    // Both Cores sit 80 yards from their side's start. The wells mirror each
+    // other by marching distance rather than on the map: the near pair is
+    // 633/645 yards from its own Core, the far pair 1052/1030, the middle one
+    // 1438/1420 from each.
+    inline constexpr Site SITES[TRT_WAR_OBJECTIVES] =
+    {
+        { -9315.0f, -3010.0f, "the Alliance Core" },
+        { -7246.0f, -3761.0f, "the Horde Core" },
+        { -9200.0f, -3560.0f, "the southern well" },
+        { -8580.0f, -2940.0f, "the western well" },
+        { -8420.0f, -3740.0f, "the central well" },
+        { -8100.0f, -4020.0f, "the eastern well" },
+        { -7420.0f, -3240.0f, "the northern well" }
+    };
+
+    struct UnitType
+    {
+        char const* Name;
+        uint32 Cost;
+        uint32 TrainMs;
+        float Sight;            // how far off it picks a fight
+    };
+
+    inline constexpr UnitType UNITS[TRT_WAR_KINDS] =
+    {
+        { "Melee",  60, 10000, 30.0f },
+        { "Ranged", 60, 10000, 40.0f },
+        { "Healer", 60, 10000, 40.0f }
+    };
+
+    inline constexpr float START_SUPPLIES = 500.0f;     // a workshop and a first squad
+    inline constexpr uint32 WORKSHOP_COST = 200;
+    inline constexpr uint32 CANNON_COST = 150;
+    inline constexpr uint8 TEAM_WORKSHOP_CAP = 4;
+    inline constexpr uint8 TEAM_CANNON_CAP = 8;
+    inline constexpr uint8 QUEUE_CAP = 5;
+
+    inline constexpr float WORKSHOP_GATE = 42.0f;      // the gate, ahead of its centre
+    inline constexpr float WORKSHOP_WALLS = 28.0f;     // how far out its walls stand
+    inline constexpr float WORKSHOP_UNDERSIDE = 2.0f;  // its base reaches this far below its position
+    inline constexpr float WORKSHOP_MAX_RISE = 4.0f;   // from the lowest to the highest ground under it
+    inline constexpr float WORKSHOP_CLEARANCE = 60.0f;
+    inline constexpr float WORKSHOP_CORE_KEEPOUT = 150.0f;
+    inline constexpr float CANNON_CLEARANCE = 10.0f;
+    inline constexpr float CANNON_REACH = 120.0f;      // of a building or well its side holds
+
+    inline constexpr float CANNON_RANGE = 45.0f;
+    inline constexpr uint32 CANNON_SHOT_MS = 2000;
+    inline constexpr float CANNON_SHOT_PER_LEVEL = 8.0f;
+
+    inline constexpr float WELL_RADIUS = 25.0f;
+    inline constexpr uint32 WELL_TAKE_MS = 10000;
+
+    inline constexpr uint32 THINK_MS = 400;
+    inline constexpr uint32 COMPUTER_MS = 3000;
+    inline constexpr uint32 AWAY_MS = 60000;           // then the units change hands
+    inline constexpr float CHASE_LEASH = 45.0f;
+    inline constexpr float FOLLOW_LEASH = 45.0f;
+    inline constexpr uint32 BODY_MS = 5000;            // a dead soldier lies this long
+    inline constexpr uint32 RECRUIT_MS = 45000;        // no bot by then: the money back
+
+    inline TeamId Enemy(TeamId team) { return team == TEAM_ALLIANCE ? TEAM_HORDE : TEAM_ALLIANCE; }
+    inline uint32 TeamValueOf(TeamId team) { return team == TEAM_ALLIANCE ? ALLIANCE : HORDE; }
+
+    inline bool IsVirtual(Player const* player)
+    {
+        return !player->GetSession() || player->GetSession()->IsVirtualSession();
+    }
+
+    inline float Dist2d(Position const& pos, float x, float y)
+    {
+        return std::hypot(pos.GetPositionX() - x, pos.GetPositionY() - y);
+    }
+}
+
+using namespace TanarisWarData;
+
+// ------------------------------------------------------------- the flow field
+
+// For every objective, which way to walk from every 20-yard cell of the field:
+// a shortest-path tree over the terrain, slopes costing extra and cliffs
+// impassable. The terrain never changes, so one copy serves every match.
+struct TanarisWar::FlowFields
+{
+    static constexpr float CELL = 20.0f;
+    static constexpr float MIN_X = -9500.0f;
+    static constexpr float MIN_Y = -4500.0f;
+    static constexpr int32 NX = 131;
+    static constexpr int32 NY = 111;
+    static constexpr uint16 NONE = 0xFFFF;
+    static constexpr float MAX_SLOPE = 0.8f;
+
+    std::vector<float> Height;
+    std::array<std::vector<uint16>, TRT_WAR_OBJECTIVES> Next;
+    std::array<std::vector<float>, TRT_WAR_OBJECTIVES> Cost;
+
+    static uint16 CellAt(float x, float y)
+    {
+        int32 const i = std::clamp(int32(std::lround((x - MIN_X) / CELL)), 0, NX - 1);
+        int32 const j = std::clamp(int32(std::lround((y - MIN_Y) / CELL)), 0, NY - 1);
+        return uint16(i * NY + j);
+    }
+
+    static float CellX(uint16 cell) { return MIN_X + float(cell / NY) * CELL; }
+    static float CellY(uint16 cell) { return MIN_Y + float(cell % NY) * CELL; }
+
+    static std::shared_ptr<FlowFields const> Get(Map* map)
+    {
+        static std::mutex lock;
+        static std::shared_ptr<FlowFields const> shared;
+        std::lock_guard<std::mutex> guard(lock);
+        if (!shared)
+            shared = Build(map);
+        return shared;
+    }
+
+    // The nearest cell with a way to the objective, for a unit knocked onto a
+    // cliff or outside the field.
+    uint16 Entry(uint8 objective, float x, float y) const
+    {
+        uint16 const at = CellAt(x, y);
+        std::vector<float> const& cost = Cost[objective];
+        if (std::isfinite(cost[at]))
+            return at;
+        int32 const ci = at / NY, cj = at % NY;
+        uint16 best = NONE;
+        int32 bestD = std::numeric_limits<int32>::max();
+        for (int32 di = -6; di <= 6; ++di)
+            for (int32 dj = -6; dj <= 6; ++dj)
+            {
+                int32 const i = ci + di, j = cj + dj;
+                if (i < 0 || j < 0 || i >= NX || j >= NY || !std::isfinite(cost[i * NY + j]))
+                    continue;
+                if (int32 const d = di * di + dj * dj; d < bestD)
+                {
+                    bestD = d;
+                    best = uint16(i * NY + j);
+                }
+            }
+        return best;
+    }
+
+private:
+    static std::shared_ptr<FlowFields const> Build(Map* map)
+    {
+        auto fields = std::make_shared<FlowFields>();
+        fields->Height.resize(NX * NY);
+        for (int32 cell = 0; cell < NX * NY; ++cell)
+            fields->Height[cell] = map->GetGridHeight(CellX(uint16(cell)), CellY(uint16(cell)));
+
+        for (uint8 objective = 0; objective < TRT_WAR_OBJECTIVES; ++objective)
+        {
+            std::vector<uint16>& next = fields->Next[objective];
+            std::vector<float>& cost = fields->Cost[objective];
+            next.assign(NX * NY, NONE);
+            cost.assign(NX * NY, std::numeric_limits<float>::infinity());
+
+            using Step = std::pair<float, uint16>;
+            std::priority_queue<Step, std::vector<Step>, std::greater<Step>> open;
+            uint16 const goal = CellAt(SITES[objective].X, SITES[objective].Y);
+            cost[goal] = 0.0f;
+            open.emplace(0.0f, goal);
+            while (!open.empty())
+            {
+                Step const step = open.top();
+                open.pop();
+                uint16 const at = step.second;
+                if (step.first > cost[at])
+                    continue;
+                int32 const ci = at / NY, cj = at % NY;
+                for (int32 di = -1; di <= 1; ++di)
+                    for (int32 dj = -1; dj <= 1; ++dj)
+                    {
+                        int32 const i = ci + di, j = cj + dj;
+                        if ((!di && !dj) || i < 0 || j < 0 || i >= NX || j >= NY)
+                            continue;
+                        uint16 const to = uint16(i * NY + j);
+                        if (fields->Height[to] <= INVALID_HEIGHT || fields->Height[at] <= INVALID_HEIGHT)
+                            continue;
+                        float const run = CELL * (di && dj ? float(M_SQRT2) : 1.0f);
+                        float const slope = std::fabs(fields->Height[to] - fields->Height[at]) / run;
+                        if (slope > MAX_SLOPE)
+                            continue;
+                        float const total = step.first + run * (1.0f + 3.0f * slope);
+                        if (total >= cost[to])
+                            continue;
+                        cost[to] = total;
+                        next[to] = at;
+                        open.emplace(total, to);
+                    }
+            }
+        }
+        TC_LOG_INFO("bg.battleground", "TanarisWar: flow fields built, Core to Core costs {:.0f}.",
+            fields->Cost[1][CellAt(SITES[0].X, SITES[0].Y)]);
+        return fields;
+    }
+};
+
+#endif
