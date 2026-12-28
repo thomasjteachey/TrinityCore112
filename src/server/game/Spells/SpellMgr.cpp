@@ -3973,6 +3973,15 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->RangeEntry = sSpellRangeStore.LookupEntry(13);
     });
 
+    // Explosive Trap Effect (Ranks 1-3): Forever's data aims the blast at a list of
+    // targets that only its own servers have. Without that list it hits everyone in
+    // reach, the hunter who laid the trap and their friends included.
+    ApplySpellFix({ 13812, 14314, 14315 }, [](SpellInfo* spellInfo)
+    {
+        if (spellInfo->GetEffect(EFFECT_0).TargetB.GetTarget() == TARGET_UNIT_SRC_AREA_ENTRY)
+            spellInfo->_GetEffect(EFFECT_0).TargetB = SpellImplicitTargetInfo(TARGET_UNIT_SRC_AREA_ENEMY);
+    });
+
     // Wrath of the Plaguebringer
     ApplySpellFix({ 29214, 54836 }, [](SpellInfo* spellInfo)
     {
