@@ -80,6 +80,15 @@ click past 100 yd, and that the pet walks to the spot and stays. The QA build's 
 for this: `true` starts the reticle as secure code, `'cancel'` drops it, `'hover', x, y, z` holds it on a
 spot for a screenshot, and `x, y, z` also clicks that spot.
 
+## Gamepad on a possessed unit (2026-12-27)
+
+`pad_possessed.lua` on the hunter: `-Character Madoshunt -Map 1 -Place '-5588.8,-3752.2,-58.0,4.2' -Sql scenarios\pad_possessed_setup.sql`,
+then run `scenarios\pad_possessed_cleanup.sql` through `~/wq.sh` once Madoshunt is offline. It checks that the left stick
+steers Shadow Wraith and Eye of Kilrogg by the camera, that the wraith takes over a held stick, and that a vehicle
+keeps the stock controls. The QA build's `MadosQAPad(leftX, leftY, rightX, rightY)` stands in for a pad (no window focus
+needed), `MadosQAPad()` unplugs it, and `MadosQAPadState()` tells which unit is moved, its facing and the camera's.
+With a pet out, Wraith Possession (89786) takes the pet instead of the wraith, so the scenario dismisses it first.
+
 ## Centurion options (2026-12-24)
 
 `centurion_options.lua`, any character and place. It opens every page under Interface > Game >
