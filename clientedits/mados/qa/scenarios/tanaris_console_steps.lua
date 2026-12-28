@@ -46,12 +46,12 @@ function Aimed(what, wanted)
 end
 MadosSelfTestScenario = {
     {"wait", 5}, {"run", "ConWait()"}, {"wait", 3}, {"run", "Con('start')"}, {"shot", "start"},
-    {"run", "Aim(-9205, -3016, 23.8)"}, {"wait", 2}, {"run", "Aimed('hillside by the Core', 'The ground there is too steep.')"}, {"shot", "hillside"}, {"run", "PetMoveTo('aim')"},
+    {"zoom", 20}, {"wait", 2}, {"run", "PetMoveTo('aim')"}, {"run", "PetMoveTo('ahead', 22)"}, {"run", "PetMoveTo('aim', 90216)"}, {"wait", 2}, {"run", "Aimed('hillside by the Core', 'The ground there is too steep.')"}, {"shot", "hillside"}, {"run", "PetMoveTo('aim')"},
     {"run", "OnFlat()"}, {"wait", 4},
-    {"run", "Aim(-8320, -3010, 8.6)"}, {"wait", 2}, {"run", "Aimed('level sand', nil)"}, {"shot", "level sand"},
-    {"run", "PetMoveTo('hover', -8355, -3049, 9.4)"}, {"wait", 1}, {"run", "Aimed('slope', 'The ground there is too steep.')"}, {"shot", "slope"},
+    {"run", "Aim(-8337, -3010, 8.7)"}, {"wait", 2}, {"run", "Aimed('level sand', nil)"}, {"shot", "level sand"},
+    {"run", "PetMoveTo('hover', -8365, -3038, 9.4)"}, {"wait", 1}, {"run", "Aimed('slope', 'The ground there is too steep.')"}, {"shot", "slope"},
     {"run", "PetMoveTo('hover', -8285, -2990, 8.7)"}, {"wait", 1}, {"run", "Aimed('far', 'Out of range.')"}, {"shot", "far"},
-    {"run", "PetMoveTo('hover', -8320, -3010, 8.6)"}, {"wait", 1}, {"run", "Aimed('level sand again', nil)"}, {"run", "PetMoveTo('aim')"}, {"run", "PetMoveTo('hover')"},
+    {"run", "PetMoveTo('hover', -8337, -3010, 8.7)"}, {"wait", 1}, {"run", "Aimed('level sand again', nil)"}, {"run", "PetMoveTo('aim')"}, {"run", "PetMoveTo('hover')"},
     {"run", "Built()"}, {"wait", 25}, {"run", "Press(1, 3, 'enter')"}, {"shot", "army, tooltip"},
     {"run", "GameTooltip:Hide()"}, {"run", "Press(2, 1)"}, {"run", "Press(3, 2)"}, {"wait", 1}, {"shot", "attack: choose"},
     {"run", "CenturionTanarisWarFrame.marks[3]:Click()"}, {"wait", 8}, {"run", "Press(4, 1)"}, {"wait", 1}, {"shot", "sent"},
