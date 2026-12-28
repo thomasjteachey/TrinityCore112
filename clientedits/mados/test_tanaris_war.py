@@ -41,6 +41,7 @@ function CastSpellByID(id) CASTING = id; PREVIEW = { id, -9000.04, -3000, true }
 function CenturionPlacement(refused) if refused ~= nil then REFUSED = refused elseif PREVIEW then return unpack(PREVIEW) end end
 function UnitGUID() return TARGET end
 function UnitIsPlayer() return nil end
+function UnitExists() return TARGET ~= nil end
 function UnitIsFriend() return 1 end
 function GetSpellInfo(id) return id == 95500 and "Build Barracks" or "Spell " .. id end
 function ChatFrame_AddMessageEventFilter(event, filter) FILTER = filter end
@@ -170,15 +171,24 @@ def placing(g, what, sent, question):
     sent()
 
 
+def event(lua, name, unit=""):
+    lua.execute(f"for _, f in ipairs(FRAMES) do if f.scripts.OnEvent then f.scripts.OnEvent(f, '{name}', '{unit}') end end")
+
+
+def press(g, column, row):
+    button = at(g, column, row)
+    check(f"a button at {column},{row}", button is not None)
+    button.Click(button)
+
+
 def first_version(g, sent):
-    at(g, 1, 3).Click(at(g, 1, 3))
-    check("a melee fighter is hired", sent() == ["RTS:TRAIN:0"])
-    at(g, 2, 4).Click(at(g, 2, 4))
+    press(g, 2, 3)
     check("the cannon", sent() == ["RTS:CANNON"])
-    at(g, 1, 4).Click(at(g, 1, 4))
+    press(g, 1, 3)
     check("the workshop's spell", g.CASTING == 90216)
+    check("where its soldiers come from", "climb in" in tip(g, at(g, 1, 3)))
     placing(g, "workshop", sent, "RTS:CHECK:-90000:-30000")
-    check("nothing more on the card", not any(at(g, column, row) for column, row in ((4, 3), (3, 4), (4, 4))))
+    check("nobody is hired here", not any(at(g, column, row) for column, row in ((3, 3), (4, 3), (1, 4), (2, 4), (3, 4), (4, 4))))
 
 
 def tech_tree(g, lua, sent):
@@ -194,49 +204,68 @@ def tech_tree(g, lua, sent):
     sent()
     check("the learned message is kept away", g.FILTER(None, "x", "You have learned a new spell: Build Barracks.") is True)
     check("others are not", not g.FILTER(None, "x", "You have learned a new spell: Fireball."))
-    check("the text keeps its colon", "paladins: the front" in tip(g, at(g, 3, 3)), tip(g, at(g, 3, 3)))
-    check("orders on the main page", at(g, 1, 1) and at(g, 4, 2) and not at(g, 4, 4))
+    # the whole base is on the main page: Core, cannon, Barracks, Sanctum, Forge
+    barracks = tip(g, at(g, 3, 3))
+    check("the text keeps its colon", "paladins: the front" in barracks, barracks)
+    check("it says who trains there, and how", "Trains: Warrior, Paladin" in barracks and "climb in" in barracks, barracks)
+    check("orders on the main page", at(g, 1, 1) and at(g, 4, 2) and at(g, 1, 4) and not at(g, 2, 4))
     check("a locked building says what it needs", "second tier" in tip(g, at(g, 4, 3)))
-    # Build, Barracks
-    at(g, 1, 3).Click(at(g, 1, 3))
-    check("the build page has its four and a way back", all(at(g, c, 1) for c in range(1, 5)) and at(g, 4, 4) and not at(g, 1, 2))
-    at(g, 3, 1).Click(at(g, 3, 1))
+    press(g, 4, 3)
     check("a locked one is not placed", g.CASTING is None)
-    at(g, 1, 1).Click(at(g, 1, 1))
-    check("the cannon from the page", sent() == ["RTS:CANNON"])
-    at(g, 2, 1).Click(at(g, 2, 1))
+    press(g, 2, 3)
+    check("the cannon", sent() == ["RTS:CANNON"])
+    press(g, 3, 3)
     check("the Barracks' spell", g.CASTING == 95500)
     placing(g, "Barracks", sent, "RTS:CHECK:-90000:-30000:3")
-    at(g, 4, 4).Click(at(g, 4, 4))
-    check("back to the orders", at(g, 4, 2) is not None and at(g, 4, 4) is None)
-    # its page while it goes up, then at work
+    # it goes up; its button counts it and still places another
     g.Tell("B:B,-9000,-3000,11;C,-9100,-3010,12")
     g.Tell("W:11,40,-,0,0,0")
-    at(g, 3, 3).Click(at(g, 3, 3))
-    check("not finished", "still being built" in tip(g, at(g, 2, 1)))
-    at(g, 2, 1).Click(at(g, 2, 1))
-    check("trains nobody yet", sent() == [])
+    check("one of them, going up", at(g, 3, 3).count.text == "1" and at(g, 3, 3).bar.shown)
+    press(g, 3, 3)
+    check("another", g.CASTING == 95500)
+    g.SpellStopTargeting()
+    # sitting in one: who waits there, and the orders still in reach; nothing hires
     g.Tell("B:B,-9000,-3000,11;B,-9200,-3000,13")
     g.Tell("W:11,100,3.4,50,0,0")
-    at(g, 3, 1).Click(at(g, 3, 1))
-    check("a paladin at this one", sent() == ["RTS:TRAIN:4:11"])
-    at(g, 1, 1).Click(at(g, 1, 1))
-    at(g, 2, 1).Click(at(g, 2, 1))
-    check("the next Barracks", sent() == ["RTS:TRAIN:3:13"])
-    at(g, 4, 4).Click(at(g, 4, 4))
-    check("two of them", at(g, 3, 3).count.text == "2")
-    # the Core, by targeting it
+    g.TARGET = "0xF1500DBBF800000B"
+    event(lua, "UNIT_ENTERED_VEHICLE", "raid3")
+    check("another's ride is not yours", at(g, 4, 4) is None)
+    event(lua, "UNIT_ENTERED_VEHICLE", "player")
+    check("its page", at(g, 4, 4) is not None and "Barracks" in tip(g, at(g, 1, 4)))
+    check("the orders stay", at(g, 1, 1) is not None and at(g, 4, 2) is not None)
+    check("two wait there", lua.eval("(function() local n = 0; for _, f in ipairs(FRAMES) do for _, icon in ipairs(f.icons or {}) do n = n + (icon:IsVisible() and 1 or 0) end end return n end)()") == 2)
+    for column in (1, 2, 3):
+        if at(g, column, 4) and column != 2:
+            press(g, column, 4)
+    check("nothing here hires", sent() == [])
+    g.Tell("ON:0:90216:200:150:60:60:60:1")
+    check("the tables said again leave the page", at(g, 4, 4) is not None)
+    event(lua, "UNIT_EXITED_VEHICLE", "player")
+    check("out again, the main page", at(g, 4, 4) is None and at(g, 3, 3).count.text == "2")
+    # the Core: by its button, or by targeting it
+    press(g, 1, 3)
+    check("its page has the tiers and no orders", at(g, 2, 1) and at(g, 3, 1) and not at(g, 4, 2))
+    press(g, 4, 4)
     g.TARGET = "0xF1300DBBF800004D"
-    lua.execute("for _, f in ipairs(FRAMES) do if f.scripts.OnEvent then f.scripts.OnEvent(f, 'PLAYER_TARGET_CHANGED') end end")
-    at(g, 2, 1).Click(at(g, 2, 1))
+    event(lua, "PLAYER_TARGET_CHANGED")
+    press(g, 2, 1)
     check("the second tier", sent() == ["RTS:TECH:0"])
     g.Tell("K:1:0:77:1:30")
-    at(g, 2, 1).Click(at(g, 2, 1))
+    press(g, 2, 1)
     check("only once", sent() == [] and "working on it" in tip(g, at(g, 2, 1)))
     g.Tell("K:2:1:77:0:0")
     check("it is had", "Your side has it" in tip(g, at(g, 2, 1)) and at(g, 1, 1).count.text == "2")
-    at(g, 4, 4).Click(at(g, 4, 4))
+    press(g, 4, 4)
     check("and opens the Sanctum", "tier first" not in tip(g, at(g, 4, 3)))
+    # a Forge without anything to teach yet is a building like the rest; the cap says so
+    g.Tell("B:F,-9000,-3000,21")
+    check("one Forge is enough", "has one already" in tip(g, at(g, 1, 4)))
+    g.Tell("R:2:7:1:100:40:Sharp blades:INV_X:More damage.")
+    g.Tell("B:F,-9000,-3000,21")
+    press(g, 1, 4)
+    press(g, 2, 1)
+    check("it teaches", sent() == ["RTS:TECH:2"])
+    press(g, 4, 4)
 
 
 def main():
