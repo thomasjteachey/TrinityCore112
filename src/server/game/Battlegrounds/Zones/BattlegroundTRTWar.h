@@ -2,7 +2,9 @@
  * The RTS layer of the Tanaris battleground (type 104, map 1620).
  *
  * Each side has a Core; destroying the enemy's wins the match. Five oil wells
- * across the zone pay their owner supplies. Every player is a commander with
+ * across the zone pay their owner supplies. With the tech tree there are gold
+ * mines instead, a side may build more Cores beside them, its peons carry the
+ * gold home, and it loses with its last Core (TanarisWarGold.cpp). Every player is a commander with
  * their own supplies: they summon a Goblin Workshop (spell 90216), hire
  * playerbots at it - melee, ranged or healers - and order them to follow, hold
  * or attack an objective. A side with no human on it is run by the computer,
@@ -86,9 +88,11 @@ enum TanarisWarOrder : uint8
     TRT_WAR_ORDER_PATROL        // attack-moves to and fro
 };
 
-// What an attack order names: the two Cores, then the wells.
+// What an attack order names: the two Cores, then the wells. With the tech tree
+// a gold mine is at each of them, by the same numbers.
 constexpr uint8 TRT_WAR_WELLS = 5;
 constexpr uint8 TRT_WAR_OBJECTIVES = 2 + TRT_WAR_WELLS;
+constexpr uint8 TRT_WAR_NO_MINE = 0xFF;
 
 // A soldier paid for and trained, waiting for its bot.
 struct TanarisWarRecruit
@@ -204,7 +208,7 @@ private:
     {
         ObjectGuid Guid;            // empty: the computer
         TeamId Team = TEAM_ALLIANCE;
-        float Supplies = 0.0f;
+        float Supplies = 0.0f;      // with the tech tree the players know it as gold
         bool Present = false;
         bool Greeted = false;
         uint32 AwayMs = 0;
@@ -216,6 +220,7 @@ private:
         std::string LastTech;
         std::string LastWork;
         std::string LastEnemyBuildings;
+        std::string LastMines;
         std::array<std::string, 3> LastSoldiers;
         std::vector<std::pair<uint32, Position>> Rallies;   // by building (its spawn's counter)
         uint32 Commands = 0;        // this second
@@ -241,6 +246,38 @@ private:
         uint8 TechCommander = 0;
         uint32 TechMs = 0;
         uint32 ShotMs = 0;
+        uint32 LastHealth = 0;
+        uint32 HotMs = 0;           // was hit, and counts as under attack this much longer
+    };
+
+    // Gold, with the tech tree (TanarisWarGold.cpp). One at each objective.
+    struct Mine
+    {
+        Position Pos;
+        float Gold = 0.0f;          // left in it
+        ObjectGuid Object;
+    };
+
+    // What a side knows of a mine: what it last saw there.
+    struct MineSeen
+    {
+        TeamId Owner = TEAM_NEUTRAL;
+        float Gold = 0.0f;
+    };
+
+    // Works between a mine and the Core beside it. A plain creature: it does not
+    // fight, and is no part of the army.
+    struct Peon
+    {
+        ObjectGuid Guid;
+        TeamId Team = TEAM_ALLIANCE;
+        uint8 Mine = TRT_WAR_NO_MINE;   // where it works; none: it stands about
+        uint8 Lane = 0;             // its own way between the two, 0 to PEONS_A_MINE - 1
+        uint32 WorkMs = 0;          // at the rock
+        float Load = 0.0f;          // on its way home with this
+        Position Goal;
+        bool Sent = false;          // on its way to Goal
+        uint32 StillMs = 0;
         uint32 LastHealth = 0;
     };
 
@@ -288,8 +325,36 @@ private:
         ObjectGuid Aura;
     };
 
-    Creature* Core(BattlegroundMap* map, TeamId team) const;
-    Creature* SpawnBuilding(BattlegroundTRT& bg, BuildingType type, TeamId team, uint8 commander, Position const& pos);
+    // The Cores of a side that stand, or also those going up, the oldest first.
+    // The pointers are good until something is built or lost.
+    std::vector<Building const*> Cores(TeamId team, bool goingUp = false) const;
+    uint8 CoresLeft(TeamId team) const { return uint8(Cores(team).size()); }    // none: it has lost
+    Building const* NearestCore(TeamId team, Position const& to, bool goingUp = false) const;
+    // By mine, 0 to TRT_WAR_OBJECTIVES - 1; only with the tech tree. A mine belongs
+    // to whoever has the Core beside it, standing or going up.
+    Building const* CoreAt(uint8 mine) const;
+    TeamId MineOwner(uint8 mine) const;
+    uint8 MineAt(Position const& pos) const;    // the one a Core there would use, or TRT_WAR_NO_MINE
+    uint8 PeonsAt(TeamId team, uint8 mine, bool inTraining = false) const;
+    // Where the commander can put a Core at that mine now; false: nowhere, or not yet.
+    bool PlaceForCore(BattlegroundMap* map, uint8 commander, uint8 mine, Position& place) const;
+
+    void SetUpMines(BattlegroundTRT& bg);
+    void UpdateMines(BattlegroundTRT& bg, uint32 diff);
+    bool SpawnPeon(BattlegroundMap* map, TeamId team, uint8 mine, Position const& where);
+    void OutfitPeon(Creature* creature, TeamId team) const;
+    void Work(BattlegroundMap* map, Peon& peon, Creature* creature, uint32 diff);
+    bool Walk(Peon& peon, Creature* creature, Position const& to, uint32 diff) const;
+    char const* NoWorkAt(Building const& core) const;
+    uint8 FreeLane(TeamId team, uint8 mine) const;
+    void Earn(TeamId team, float gold);
+    void KeepPeons(uint8 commander);            // the computer's
+    void SendMines(Player* player, Commander& c) const;
+    char const* Money() const { return _techTree ? "gold" : "supplies"; }
+    // To that side alone.
+    void Tell(BattlegroundTRT& bg, TeamId team, std::string const& text) const;
+
+    Creature* SpawnBuilding(BattlegroundTRT& bg, BuildingType type, TeamId team, uint8 commander, Position const& pos, bool finished = false);
     void Outfit(Creature* creature, BuildingType type, TeamId team) const;
     uint32 FullHealth(Creature const* creature, BuildingType type, TeamId team) const;
     void PlantBanner(BattlegroundMap* map, uint8 well);
@@ -306,7 +371,7 @@ private:
     // `at`: the building's number, or 0 for the one with the least to do. Why not, or nothing.
     std::string Train(uint8 commander, uint8 soldier, uint32 at = 0);
     std::string Research(uint8 commander, uint8 tech);
-    void UpdateResearch(BattlegroundTRT& bg, Building& building, Creature* creature, uint32 diff);
+    void UpdateResearch(BattlegroundTRT& bg, Building& building, uint32 diff);
     void HireOut(BattlegroundMap* map, Building const& building, TrainJob const& job);
     void SendTables(Player* player, TeamId team) const;
     void SendBase(Player* player, Commander& c) const;
@@ -394,7 +459,14 @@ private:
     std::vector<WarUnit> _units;
     std::vector<TanarisWarRecruit> _recruits;
     std::vector<ObjectGuid> _fallen;
-    std::array<Well, TRT_WAR_WELLS> _wells;
+    std::array<Well, TRT_WAR_WELLS> _wells;     // with the tech tree only Owner, which is the mine's
+    std::array<Mine, TRT_WAR_OBJECTIVES> _mines;
+    std::array<std::array<MineSeen, TRT_WAR_OBJECTIVES>, 2> _mineSeen;
+    std::vector<Peon> _peons;
+    std::array<std::array<float, 6>, 2> _earned = { };     // the last half minute, five seconds each
+    uint32 _earnedTimer = 0;
+    std::array<uint32, 2> _peonAlarmMs = { { 0, 0 } };
+    std::array<uint32, 2> _coreAlarmMs = { { 0, 0 } };
     // What each side sees now, by the flow field's cells, and whose wells it
     // believes them to be (what it last saw).
     std::array<std::vector<uint8>, 2> _sight;

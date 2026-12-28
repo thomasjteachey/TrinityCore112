@@ -94,5 +94,13 @@
   "cost": 70,
   "about": "Heals on the move, and is hard to catch.",
   "icon_id": 261
+ },
+ {
+  "name": "Peon",
+  "icon": "INV_Pick_02",
+  "spell": 95542,
+  "cost": 50,
+  "about": "Carries gold from the mine to this Core. Up to eight can work at one mine.",
+  "icon_id": 2418
  }
 ]

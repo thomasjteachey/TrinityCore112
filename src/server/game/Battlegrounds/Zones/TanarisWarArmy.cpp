@@ -443,7 +443,7 @@ void TanarisWar::SendSoldiers(BattlegroundTRT& bg)
 
         std::string built = "G:";
         for (Building const& building : _buildings)
-            if (building.Team != c.Team && building.Type != BUILDING_CORE && Sees(c.Team, building.Pos))
+            if (building.Team != c.Team && (_techTree || building.Type != BUILDING_CORE) && Sees(c.Team, building.Pos))
                 built += Trinity::StringFormat("{}{},{},{},{}", built.size() > 2 ? ";" : "", LetterOf(building.Type),
                     int32(building.Pos.GetPositionX()), int32(building.Pos.GetPositionY()), building.Guid.GetCounter());
         if (built != c.LastEnemyBuildings)
@@ -456,7 +456,7 @@ void TanarisWar::SendSoldiers(BattlegroundTRT& bg)
 
 // ------------------------------------------------------------------ fighting
 
-// The nearest enemy fighter in reach; with none, the nearest enemy structure.
+// The nearest enemy fighter in reach; with none, the nearest peon, then the nearest structure.
 Unit* TanarisWar::PickTarget(BattlegroundTRT& bg, Unit* source, TeamId team, float range, std::vector<Player*> const& enemies) const
 {
     Unit* best = nullptr;
@@ -476,6 +476,12 @@ Unit* TanarisWar::PickTarget(BattlegroundTRT& bg, Unit* source, TeamId team, flo
     if (best)
         return best;
     BattlegroundMap* map = bg.GetBgMap();
+    for (Peon const& peon : _peons)
+        if (peon.Team != team)
+            if (Creature* creature = map->GetCreature(peon.Guid); creature && creature->IsAlive() && source->GetExactDist2d(creature) <= range + 5.0f)
+                consider(creature);
+    if (best)
+        return best;
     for (Building const& building : _buildings)
         if (building.Team != team && source->GetExactDist2d(&building.Pos) <= range + 50.0f)
             if (Creature* creature = map->GetCreature(building.Guid); creature && creature->IsAlive())

@@ -4,10 +4,16 @@ DELETE FROM creature_template WHERE entry BETWEEN 900130 AND 900139;
 DELETE FROM creature_template_addon WHERE entry BETWEEN 900130 AND 900139;
 DELETE FROM creature_model_info WHERE DisplayID BETWEEN 40010 AND 40019;
 DELETE FROM gameobject_template WHERE entry BETWEEN 900010 AND 900014;
-DELETE FROM spell_script_names WHERE spell_id BETWEEN 95500 AND 95509 OR spell_id BETWEEN 95533 AND 95541;
+DELETE FROM spell_script_names WHERE spell_id BETWEEN 95500 AND 95509 OR spell_id BETWEEN 95533 AND 95542;
 DELETE FROM creature_template_spell WHERE CreatureID BETWEEN 900130 AND 900139;
 DELETE FROM npc_spellclick_spells WHERE npc_entry BETWEEN 900130 AND 900139;
 DELETE FROM vehicle_seat_addon WHERE SeatEntry BETWEEN 90010 AND 90014;
+DELETE FROM creature_template WHERE entry IN (900160, 900161, 900162, 900163);
+DELETE FROM creature_model_info WHERE DisplayID IN (40020, 40021);
+DELETE FROM gameobject_template WHERE entry = 900040;
+DELETE FROM spell_script_names WHERE spell_id IN (95510, 95511);
+DELETE FROM creature_template_spell WHERE CreatureID IN (900120, 900121);
+DELETE FROM npc_spellclick_spells WHERE npc_entry IN (900120, 900121);
 
 CREATE TEMPORARY TABLE war_c SELECT * FROM creature_template WHERE entry = 900122;
 CREATE TEMPORARY TABLE war_a SELECT * FROM creature_template_addon WHERE entry = 900122;
@@ -83,5 +89,22 @@ INSERT INTO creature_model_info (DisplayID, BoundingRadius, CombatReach, Gender,
 INSERT INTO spell_script_names (spell_id, ScriptName) VALUES (95509, 'spell_rts_workshop');
 UPDATE war_g SET entry = 900014, displayId = 11014, name = 'Forge (BG shell)'; INSERT INTO gameobject_template SELECT * FROM war_g;
 
-INSERT INTO spell_script_names (spell_id, ScriptName) VALUES (95533, 'spell_rts_hire'), (95534, 'spell_rts_hire'), (95535, 'spell_rts_hire'), (95536, 'spell_rts_hire'), (95537, 'spell_rts_hire'), (95538, 'spell_rts_hire'), (95539, 'spell_rts_hire'), (95540, 'spell_rts_hire'), (95541, 'spell_rts_hire');
+INSERT INTO spell_script_names (spell_id, ScriptName) VALUES (95533, 'spell_rts_hire'), (95534, 'spell_rts_hire'), (95535, 'spell_rts_hire'), (95536, 'spell_rts_hire'), (95537, 'spell_rts_hire'), (95538, 'spell_rts_hire'), (95539, 'spell_rts_hire'), (95540, 'spell_rts_hire'), (95541, 'spell_rts_hire'), (95542, 'spell_rts_hire');
+
+-- the Core one builds beside a gold mine, the peons and the mines
+INSERT INTO npc_spellclick_spells (npc_entry, spell_id, cast_flags, user_type) VALUES (900120, 46598, 1, 1);
+INSERT INTO creature_template_spell (CreatureID, `Index`, Spell) VALUES (900120, 0, 95542);
+INSERT INTO spell_script_names (spell_id, ScriptName) VALUES (95510, 'spell_rts_workshop');
+INSERT INTO creature_model_info (DisplayID, BoundingRadius, CombatReach, Gender, DisplayID_Other_Gender) VALUES (40020, 4, 6, 2, 0);
+UPDATE war_c SET entry = 900162, modelid1 = 40020, name = 'Core', scale = 1, HealthModifier = 1, VehicleId = 0, npcflag = 0; INSERT INTO creature_template SELECT * FROM war_c;
+INSERT INTO npc_spellclick_spells (npc_entry, spell_id, cast_flags, user_type) VALUES (900121, 46598, 1, 1);
+INSERT INTO creature_template_spell (CreatureID, `Index`, Spell) VALUES (900121, 0, 95542);
+INSERT INTO spell_script_names (spell_id, ScriptName) VALUES (95511, 'spell_rts_workshop');
+INSERT INTO creature_model_info (DisplayID, BoundingRadius, CombatReach, Gender, DisplayID_Other_Gender) VALUES (40021, 4, 6, 2, 0);
+UPDATE war_c SET entry = 900163, modelid1 = 40021, name = 'Core', scale = 1, HealthModifier = 1, VehicleId = 0, npcflag = 0; INSERT INTO creature_template SELECT * FROM war_c;
+UPDATE war_c SET entry = 900160, modelid1 = 585, name = 'Peon', type = 7, unit_flags = 0, speed_walk = 1.4, speed_run = 1.14286, BaseAttackTime = 2000, flags_extra = 66, mechanic_immune_mask = 0, AIName = 'NullCreatureAI', ScriptName = ''; INSERT INTO creature_template SELECT * FROM war_c;
+UPDATE war_c SET entry = 900161, modelid1 = 10038, name = 'Peon', type = 7, unit_flags = 0, speed_walk = 1.4, speed_run = 1.14286, BaseAttackTime = 2000, flags_extra = 66, mechanic_immune_mask = 0, AIName = 'NullCreatureAI', ScriptName = ''; INSERT INTO creature_template SELECT * FROM war_c;
+INSERT INTO vehicle_seat_addon (SeatEntry, SeatOrientation, ExitParamX, ExitParamY, ExitParamZ, ExitParamO, ExitParamValue) VALUES (90014, 0, 16, 0, 1, 0, 1);
+UPDATE war_g SET entry = 900040, displayId = 647, size = 3, name = 'Gold Mine', Data0 = 1, Data1 = 1; INSERT INTO gameobject_template SELECT * FROM war_g;
+
 DROP TEMPORARY TABLE war_c, war_a, war_g;

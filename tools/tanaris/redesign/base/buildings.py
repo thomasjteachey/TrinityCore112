@@ -31,3 +31,8 @@ spell = lambda i, side: 95500 + i * 2 + side            # Spell
 vehicle = lambda i: 1010 + i                            # Vehicle, for those with a seat
 seat = lambda i: 90010 + i                              # VehicleSeat
 hire = lambda soldier: 95530 + soldier                  # Spell on a building's own bar, by the soldier's place in soldiers.json
+# The Core has no house: it is the crystal the mode always had (creatures 900120, 900121, four times their models' size). Only a match with the
+# tech tree lets one build more of them and climb in, so its vehicle comes from the server's code and not from the creature's row.
+CORE = dict(spell=(95510, 95511), display=(40020, 40021), like=(17856, 22669), preview=(900162, 900163), size=4.0, vehicle=1014, seat=90014, at=(0, 0, .5), front=16)
+PEON = dict(entry=(900160, 900161), look=(585, 10038))  # and 18040, or a sack in the hand, with gold: TanarisWarGold.cpp
+MINE = dict(entry=900040, display=647, size=3)          # gameobject; the display is the game's own

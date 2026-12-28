@@ -10,7 +10,7 @@ files are hard links to CenturionDev's.
 import json, os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, '..', '..'), os.path.join(HERE, '..', '..', 'garrison')]
 import garrison_rows
-from buildings import BUILDINGS, model_data, display, shell_display, creature, spell, vehicle, seat, hire
+from buildings import BUILDINGS, CORE, model_data, display, shell_display, creature, spell, vehicle, seat, hire
 INFO = os.path.join(HERE, 'models.json'); SOLDIERS = os.path.join(HERE, 'soldiers.json')
 f2i = lambda f: struct.unpack('<I', struct.pack('<f', f))[0]
 
@@ -53,8 +53,13 @@ def dbc(folder, out=None):
         go.put(shell, shell_display(i), f1='World\\TanarisBG\\War%sCol.mdx' % b['key'], **box(12, info['War' + b['key'] + 'A']['box']))
         if 'seat' in b:
             T['VehicleSeat'].put(90000, seat(i), **{'f%d' % (3 + k): f2i(x) for k, x in enumerate(b['seat'])}); T['Vehicle'].put(1000, vehicle(i), f6=seat(i))
+    for side in (0, 1):                     # the crystals at the size they stand in the match: what shows where one will go up
+        like = T['CreatureDisplayInfo'].at[CORE['like'][side]]
+        T['CreatureDisplayInfo'].put(CORE['like'][side], CORE['display'][side], f4=f2i(struct.unpack('<f', struct.pack('<I', like[4]))[0] * CORE['size']))
+        T['Spell'].put(90216, CORE['spell'][side], f110=CORE['preview'][side], f136='Build Core', f170='Builds a Core beside a free gold mine, on level ground where you point. Your peons bring it the gold.')
+    T['VehicleSeat'].put(90000, CORE['seat'], **{'f%d' % (3 + k): f2i(x) for k, x in enumerate(CORE['at'])}); T['Vehicle'].put(1000, CORE['vehicle'], f6=CORE['seat'])
     for k, x in enumerate(json.load(open(SOLDIERS))):
-        if x['spell'] == hire(k): T['Spell'].put(95520, hire(k), f133=x['icon_id'], f136='Hire ' + x['name'], f170='Costs %d supplies. %s' % (x['cost'], x['about']))
+        if x['spell'] == hire(k): T['Spell'].put(95520, hire(k), f133=x['icon_id'], f136=('Train ' if x['name'] == 'Peon' else 'Hire ') + x['name'], f170='Costs %d gold. %s' % (x['cost'], x['about']))
     for n, t in T.items(): t.save(os.path.join(out, n + '.dbc')); print('%-22s %6d rows, now %d' % (n, before[n], len(t.rows)))
 
 

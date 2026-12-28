@@ -23,19 +23,12 @@
 
 // ------------------------------------------------------------------- spawning
 
-Creature* TanarisWar::Core(BattlegroundMap* map, TeamId team) const
-{
-    for (Building const& building : _buildings)
-        if (building.Type == BUILDING_CORE && building.Team == team)
-            return map->GetCreature(building.Guid);
-    return nullptr;
-}
-
 // The row's health at this level. The template's own modifier is taken out, so
 // the first buildings' rows and the new ones are read the same way.
 uint32 TanarisWar::FullHealth(Creature const* creature, BuildingType type, TeamId team) const
 {
-    float health = float(creature->GetCreateHealth()) / std::max(0.01f, creature->GetCreatureTemplate()->ModHealth) * BUILDINGS[type].Health;
+    float const times = _techTree && type == BUILDING_CORE ? CORE_HEALTH_TECH : BUILDINGS[type].Health;
+    float health = float(creature->GetCreateHealth()) / std::max(0.01f, creature->GetCreatureTemplate()->ModHealth) * times;
     if (type == BUILDING_CORE)
         health *= 1.0f + CORE_HEALTH_PER_TIER * float(Tier(team) - 1);
     return std::max<uint32>(1, uint32(health));
@@ -51,23 +44,25 @@ void TanarisWar::Outfit(Creature* creature, BuildingType type, TeamId team) cons
     creature->SetStatFlatModifier(UNIT_MOD_HEALTH, BASE_VALUE, float(health));
     creature->SetMaxHealth(health);
     creature->SetHealth(health);
+    if (type == BUILDING_CORE)
+        creature->SetObjectScale(creature->GetNativeObjectScale() * (1.0f + CORE_SIZE_PER_TIER * float(Tier(team) - 1)));
     // Two sides' armies meet far from any player, and must march there.
     creature->setActive(true);
 }
 
-Creature* TanarisWar::SpawnBuilding(BattlegroundTRT& bg, BuildingType type, TeamId team, uint8 commander, Position const& pos)
+Creature* TanarisWar::SpawnBuilding(BattlegroundTRT& bg, BuildingType type, TeamId team, uint8 commander, Position const& pos, bool finished)
 {
     uint32 const entry = BUILDINGS[type].Entry[team];
     BattlegroundMap* map = bg.GetBgMap();
-    Creature* creature = nullptr;
-    // A Core is the match's anchor and stays as it fell; anything else is
-    // cleared away a few seconds after it is destroyed.
-    if (type == BUILDING_CORE)
-        creature = map->SummonCreature(entry, pos);
-    else if (Creature* core = Core(map, team))
-        creature = core->SummonCreature(entry, pos, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 6s);
+    // Whatever is put up during the match is cleared away a few seconds after its
+    // fall. One can climb into a Core only where there are peons to train.
+    bool const peons = _techTree && type == BUILDING_CORE;
+    TempSummon* creature = map->SummonCreature(entry, pos, nullptr, 6 * IN_MILLISECONDS, nullptr, 0, peons ? CORE_VEHICLE : 0);
     if (!creature)
         return nullptr;
+    creature->SetTempSummonType(finished ? TEMPSUMMON_MANUAL_DESPAWN : TEMPSUMMON_CORPSE_TIMED_DESPAWN);
+    if (peons)
+        creature->SetNpcFlag(UNIT_NPC_FLAG_SPELLCLICK);
 
     Outfit(creature, type, team);
 
@@ -77,7 +72,7 @@ Creature* TanarisWar::SpawnBuilding(BattlegroundTRT& bg, BuildingType type, Team
     building.Team = team;
     building.Commander = commander;
     building.Pos = pos;
-    if (_techTree && type != BUILDING_CORE && BUILDINGS[type].BuildMs)
+    if (_techTree && !finished && BUILDINGS[type].BuildMs)
     {
         building.LeftMs = BUILDINGS[type].BuildMs;
         creature->SetHealth(std::max<uint32>(1, uint32(float(creature->GetMaxHealth()) * HEALTH_AT_START)));
@@ -89,8 +84,9 @@ Creature* TanarisWar::SpawnBuilding(BattlegroundTRT& bg, BuildingType type, Team
 
 void TanarisWar::PlantBanner(BattlegroundMap* map, uint8 well)
 {
-    // Core() can be gone only when the match is over.
-    Creature* planter = Core(map, TEAM_ALLIANCE);
+    // It is gone only when the match is over.
+    std::vector<Building const*> const cores = Cores(TEAM_ALLIANCE);
+    Creature* planter = cores.empty() ? nullptr : map->GetCreature(cores.front()->Guid);
     if (!planter)
         return;
 
@@ -208,10 +204,21 @@ std::string TanarisWar::CannotBuild(BattlegroundMap* map, uint8 commander, Build
     if (_techTree && Tier(c.Team) < row.Tier)
         return Trinity::StringFormat("Your Core must reach its {} tier first.", row.Tier == 2 ? "second" : "third");
     if (c.Supplies < float(row.Cost))
-        return Trinity::StringFormat("Not enough supplies for a {}: it costs {}.", row.Name, row.Cost);
+        return Trinity::StringFormat("Not enough {} for a {}: it costs {}.", Money(), row.Name, row.Cost);
     if (CountBuildings(c.Team, type) >= row.SideCap)
         return row.SideCap == 1 ? Trinity::StringFormat("Your side already has a {}.", row.Name)
             : Trinity::StringFormat("Your side already has {} of these: {}.", uint32(row.SideCap), row.Name);
+
+    if (type == BUILDING_CORE)
+    {
+        uint8 const mine = MineAt(pos);
+        if (mine == TRT_WAR_NO_MINE)
+            return "A Core must stand beside a gold mine.";
+        if (Building const* core = CoreAt(mine))
+            return core->Team == c.Team ? "Your side has a Core at that mine already." : "The enemy has a Core at that mine.";
+        if (_mines[mine].Gold <= 0.0f)
+            return "There is no gold left in that mine.";
+    }
 
     bool supported = row.NearOwn == 0.0f;
     for (Building const& building : _buildings)
@@ -231,7 +238,11 @@ std::string TanarisWar::CannotBuild(BattlegroundMap* map, uint8 commander, Build
         if (building.Team == c.Team && building.Type != type && distance <= row.NearOwn)
             supported = true;
     }
-    for (uint8 well = 0; well < TRT_WAR_WELLS; ++well)
+    if (_techTree)
+        for (Mine const& mine : _mines)
+            if (mine.Pos.GetExactDist2d(pos) < row.Radius + MINE_RADIUS + BUILDING_GAP)
+                return "That is too close to the gold mine.";
+    for (uint8 well = 0; well < TRT_WAR_WELLS && !_techTree; ++well)
     {
         float const distance = Dist2d(pos, SITES[2 + well].X, SITES[2 + well].Y);
         if (row.NearOwn == 0.0f && distance < row.Radius + WELL_KEEPOUT)
@@ -240,7 +251,7 @@ std::string TanarisWar::CannotBuild(BattlegroundMap* map, uint8 commander, Build
             supported = true;
     }
     if (!supported)
-        return Trinity::StringFormat("A {} must be near your Core, another building or a well you hold.", row.Name);
+        return Trinity::StringFormat("A {} must be near {}.", row.Name, _techTree ? "a Core or another building of yours" : "your Core, another building or a well you hold");
     char const* ground = BadGround(map, pos, row.Radius, row.MaxRise);
     return ground ? ground : "";
 }
@@ -314,6 +325,7 @@ std::string TanarisWar::Train(uint8 commander, uint8 soldier, uint32 at)
 
     Building* best = nullptr;
     bool any = false, going = false;
+    char const* noPeon = nullptr;
     for (Building& building : _buildings)
     {
         if (building.Team != c.Team || !(TrainsAt(building.Type) & TrainsBit(soldier)) || (at && building.Guid.GetCounter() != at))
@@ -321,6 +333,8 @@ std::string TanarisWar::Train(uint8 commander, uint8 soldier, uint32 at)
         any = true;
         if (building.LeftMs)
             going = true;
+        else if (char const* why = soldier == SOLDIER_PEON ? NoWorkAt(building) : nullptr)
+            noPeon = why;
         else if (building.Queue.size() < QUEUE_CAP && (!best || building.Queue.size() < best->Queue.size()))
             best = &building;
     }
@@ -331,14 +345,16 @@ std::string TanarisWar::Train(uint8 commander, uint8 soldier, uint32 at)
                 return Trinity::StringFormat("You need a {} first.", BUILDINGS[type].Name);
         return "There is no such soldier.";
     }
+    if (!best && noPeon)
+        return noPeon;
     if (!best)
         return going ? "That building is not finished yet." : "Five are waiting there already.";
     if (c.Supplies < float(row.Cost))
-        return "Not enough supplies.";
+        return Trinity::StringFormat("Not enough {}.", Money());
     uint32 own = 0;
     for (uint8 k = 0; k < TRT_WAR_KINDS; ++k)
         own += CountUnits(commander, k, true);
-    if (own >= UnitCap(commander))
+    if (soldier != SOLDIER_PEON && own >= UnitCap(commander))
         return "Your army is at full strength.";
 
     c.Supplies -= float(row.Cost);
@@ -347,6 +363,15 @@ std::string TanarisWar::Train(uint8 commander, uint8 soldier, uint32 at)
     job.Commander = commander;
     best->Queue.push_back(job);
     return "";
+}
+
+// Why one more peon at that Core would have nothing to do, or null.
+char const* TanarisWar::NoWorkAt(Building const& core) const
+{
+    uint8 const mine = MineAt(core.Pos);
+    if (mine == TRT_WAR_NO_MINE || _mines[mine].Gold <= 0.0f)
+        return "There is no gold left in this Core's mine.";
+    return PeonsAt(core.Team, mine, true) >= PEONS_A_MINE ? "Eight peons work at that mine: there is no room for more." : nullptr;
 }
 
 // The garrisoned commander pressed one of the building's own buttons: it is a
@@ -372,9 +397,14 @@ std::string TanarisWar::TrainFor(Player* player, uint8 soldier)
     return commander < 0 ? "That player is not commanding." : Train(uint8(commander), soldier);
 }
 
-// Trained: a bot is asked for, to appear at the building's door.
+// Trained: a bot is asked for, to appear at the building's door. A peon needs none.
 void TanarisWar::HireOut(BattlegroundMap* map, Building const& building, TrainJob const& job)
 {
+    if (job.Soldier == SOLDIER_PEON)
+    {
+        SpawnPeon(map, building.Team, MineAt(building.Pos), DoorSpot(map, building, BUILDINGS[building.Type].Front));
+        return;
+    }
     TanarisWarRecruit recruit;
     recruit.Id = _nextRecruit++;
     recruit.Soldier = job.Soldier;
@@ -413,7 +443,7 @@ std::string TanarisWar::Research(uint8 commander, uint8 tech)
     if (!where)
         return any ? Trinity::StringFormat("Your {} is busy.", BUILDINGS[row.At].Name) : Trinity::StringFormat("You need a {} first.", BUILDINGS[row.At].Name);
     if (c.Supplies < float(row.Cost))
-        return "Not enough supplies.";
+        return Trinity::StringFormat("Not enough {}.", Money());
     c.Supplies -= float(row.Cost);
     where->Tech = tech;
     where->TechMs = 0;
@@ -421,7 +451,7 @@ std::string TanarisWar::Research(uint8 commander, uint8 tech)
     return "";
 }
 
-void TanarisWar::UpdateResearch(BattlegroundTRT& bg, Building& building, Creature* creature, uint32 diff)
+void TanarisWar::UpdateResearch(BattlegroundTRT& bg, Building& building, uint32 diff)
 {
     if (building.Tech == NO_TECH)
         return;
@@ -434,15 +464,16 @@ void TanarisWar::UpdateResearch(BattlegroundTRT& bg, Building& building, Creatur
     building.TechMs = 0;
     if (building.Type == BUILDING_CORE)
     {
-        // It keeps the share of its health it had, and stands taller for all to see.
-        float const share = creature->GetHealthPct() / 100.0f;
-        uint32 const health = FullHealth(creature, building.Type, building.Team);
-        creature->SetStatFlatModifier(UNIT_MOD_HEALTH, BASE_VALUE, float(health));
-        creature->SetMaxHealth(health);
-        creature->SetHealth(std::max<uint32>(1, uint32(float(health) * share)));
-        building.LastHealth = creature->GetHealth();
-        creature->SetObjectScale(creature->GetNativeObjectScale() * (1.0f + CORE_SIZE_PER_TIER * float(Tier(building.Team) - 1)));
-        Announce(bg, building.Team, Trinity::StringFormat("The {} Core has reached its {} tier!",
+        // Every Core of the side keeps the share of its health it had, and stands taller for all to see.
+        for (Building& core : _buildings)
+            if (Creature* crystal = core.Type == BUILDING_CORE && core.Team == building.Team ? bg.GetBgMap()->GetCreature(core.Guid) : nullptr)
+            {
+                float const share = crystal->GetHealthPct() / 100.0f;
+                Outfit(crystal, BUILDING_CORE, core.Team);
+                crystal->SetHealth(std::max<uint32>(1, uint32(float(crystal->GetMaxHealth()) * share)));
+                core.LastHealth = crystal->GetHealth();
+            }
+        Announce(bg, building.Team, Trinity::StringFormat("The {} has reached its {} tier!",
             building.Team == TEAM_ALLIANCE ? "Alliance" : "Horde", Tier(building.Team) == 2 ? "second" : "third"));
     }
     else
@@ -466,6 +497,8 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
     BattlegroundMap* map = bg.GetBgMap();
     for (uint32& alarm : _baseAlarmMs)
         alarm = alarm > diff ? alarm - diff : 0;
+    for (uint32& alarm : _coreAlarmMs)
+        alarm = alarm > diff ? alarm - diff : 0;
 
     std::vector<Player*> const enemiesOf[2] = { Fighters(bg, TEAM_HORDE), Fighters(bg, TEAM_ALLIANCE) };
 
@@ -475,7 +508,9 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
         if (!creature || !creature->IsAlive())
         {
             Building const lost = _buildings[i];
-            if (lost.Type == BUILDING_CORE)
+            _buildings.erase(_buildings.begin() + i);
+            // The last that stands decides it; one still going up does not count.
+            if (lost.Type == BUILDING_CORE && !CoresLeft(lost.Team))
             {
                 _corePct[lost.Team] = 0;
                 _over = true;
@@ -490,14 +525,25 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
                 _commanders[lost.TechCommander].Supplies += float(TECHS[lost.Tech].Cost);
             Announce(bg, Enemy(lost.Team), Trinity::StringFormat("The {} has lost a {}!",
                 lost.Team == TEAM_ALLIANCE ? "Alliance" : "Horde", BUILDINGS[lost.Type].Name), &lost.Pos);
-            _buildings.erase(_buildings.begin() + i);
+            if (creature && lost.Type == BUILDING_CORE)
+                creature->DespawnOrUnsummon(6s);
             continue;
         }
 
         Building& building = _buildings[i];
         uint32 const health = creature->GetHealth();
-        if (health < building.LastHealth && building.Pos.GetExactDist2d(SITES[building.Team].X, SITES[building.Team].Y) < 250.0f)
-            _baseAlarmMs[building.Team] = 8000;
+        building.HotMs = health < building.LastHealth ? 10000 : building.HotMs > diff ? building.HotMs - diff : 0;
+        if (health < building.LastHealth)
+        {
+            if (Building const* core = NearestCore(building.Team, building.Pos); core && core->Pos.GetExactDist2d(building.Pos) < 250.0f)
+                _baseAlarmMs[building.Team] = 8000;
+            if (_techTree && building.Type == BUILDING_CORE)
+            {
+                if (!_coreAlarmMs[building.Team])
+                    Tell(bg, building.Team, Trinity::StringFormat("Your Core at {} is under attack!", MINE_NAMES[std::min<uint8>(MineAt(building.Pos), TRT_WAR_OBJECTIVES - 1)]));
+                _coreAlarmMs[building.Team] = 25000;
+            }
+        }
         building.LastHealth = health;
 
         if (building.LeftMs)
@@ -512,10 +558,7 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
             continue;
         }
 
-        UpdateResearch(bg, building, creature, diff);
-
-        if (building.Type == BUILDING_CORE)
-            _corePct[building.Team] = uint8(std::max(1.0f, std::ceil(creature->GetHealthPct())));
+        UpdateResearch(bg, building, diff);
 
         if (building.Type == BUILDING_CANNON)
         {
@@ -543,6 +586,20 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
         ++i;
     }
 
+    // Of several Cores, the one under attack is shown, or else the weakest.
+    for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
+    {
+        bool hot = false;
+        _corePct[team] = 100;
+        for (Building const* core : Cores(team))
+            if (Creature* creature = map->GetCreature(core->Guid); creature && (core->HotMs || !hot))
+            {
+                uint8 const percent = uint8(std::max(1.0f, std::ceil(creature->GetHealthPct())));
+                _corePct[team] = core->HotMs && !hot ? percent : std::min(_corePct[team], percent);
+                hot = hot || core->HotMs;
+            }
+    }
+
     for (size_t i = 0; i < _recruits.size();)
     {
         _recruits[i].WaitedMs += diff;
@@ -563,7 +620,7 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
 void TanarisWar::SendTables(Player* player, TeamId team) const
 {
     uint32 soldiers = 0;
-    for (uint8 type = BUILDING_WORKSHOP; type < BUILDING_TYPES; ++type)
+    for (uint8 type = BUILDING_CORE; type < BUILDING_TYPES; ++type)
     {
         if (!IsOffered(BuildingType(type)))
             continue;
@@ -589,8 +646,9 @@ void TanarisWar::SendTables(Player* player, TeamId team) const
         }
 }
 
-// B: what the side has built, for the map and the pages. W: what goes on in each.
-// K: its Core. Each only when it has changed.
+// B: what the side has built, for the map and the pages; its Cores only with the
+// tech tree. W: what goes on in each. K: the side's tier and techs, and the Core
+// that is at work on the next one, or its oldest. Each only when it has changed.
 void TanarisWar::SendBase(Player* player, Commander& c) const
 {
     std::string built, work, core;
@@ -603,8 +661,10 @@ void TanarisWar::SendBase(Player* player, Commander& c) const
         uint32 const tech = building.Tech == NO_TECH ? 0 : building.Tech + 1;
         if (building.Type == BUILDING_CORE)
         {
-            core = Trinity::StringFormat("K:{}:{}:{}:{}:{}", uint32(Tier(c.Team)), _techs[c.Team], id, tech, percent);
-            continue;
+            if (tech || (core.empty() && !building.LeftMs))
+                core = Trinity::StringFormat("K:{}:{}:{}:{}:{}", uint32(Tier(c.Team)), _techs[c.Team], id, tech, percent);
+            if (!_techTree)
+                continue;
         }
         BuildingRow const& row = BUILDINGS[building.Type];
         built += Trinity::StringFormat("{}{},{},{},{}", built.empty() ? "" : ";", row.Letter, int32(building.Pos.GetPositionX()),

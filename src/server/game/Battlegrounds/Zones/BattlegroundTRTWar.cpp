@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 // ------------------------------------------------------------------- lifetime
 
@@ -60,7 +61,7 @@ bool TanarisWar::Setup(BattlegroundTRT& bg)
         Site const& other = SITES[Enemy(team)];
         Position pos(site.X, site.Y, map->GetGridHeight(site.X, site.Y));
         pos.SetOrientation(std::atan2(other.Y - site.Y, other.X - site.X));
-        if (!SpawnBuilding(bg, BUILDING_CORE, team, uint8(team), pos))
+        if (!SpawnBuilding(bg, BUILDING_CORE, team, uint8(team), pos, true))
         {
             TC_LOG_ERROR("bg.battleground", "TanarisWar: a Core (creature {}) could not be spawned; the match is a deathmatch.",
                 team == TEAM_ALLIANCE ? TRT_WAR_ENTRY_CORE_ALLIANCE : TRT_WAR_ENTRY_CORE_HORDE);
@@ -68,8 +69,11 @@ bool TanarisWar::Setup(BattlegroundTRT& bg)
         }
     }
 
-    for (uint8 well = 0; well < TRT_WAR_WELLS; ++well)
-        PlantBanner(map, well);
+    if (_techTree)
+        SetUpMines(bg);
+    else
+        for (uint8 well = 0; well < TRT_WAR_WELLS; ++well)
+            PlantBanner(map, well);
 
     _active = true;
     return true;
@@ -171,6 +175,7 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
             _commanders[index].LastTech.clear();
             _commanders[index].LastWork.clear();
             _commanders[index].LastEnemyBuildings.clear();
+            _commanders[index].LastMines.clear();
             _commanders[index].LastSoldiers = { };
         }
         return;
@@ -326,6 +331,9 @@ uint8 TanarisWar::UnitCap(uint8 commander) const
 float TanarisWar::SuppliesPerSecond(uint8 commander) const
 {
     TeamId const team = _commanders[commander].Team;
+    // With mines it is what the peons have brought in lately.
+    if (_techTree)
+        return std::accumulate(_earned[team].begin(), _earned[team].end(), 0.0f) / 30.0f / float(std::max<uint8>(1, PresentCommanders(team)));
     uint32 const wells = uint32(std::count_if(_wells.begin(), _wells.end(), [team](Well const& w) { return w.Owner == team; }));
     float const heads = float(std::max<uint8>(1, std::max(PresentCommanders(TEAM_ALLIANCE), PresentCommanders(TEAM_HORDE))));
     float const pool = float(2 + wells) * (1.0f + 0.5f * (heads - 1.0f));
@@ -380,7 +388,10 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
             UpdateBuildings(bg, elapsed);
             if (_over)
                 return;
-            UpdateWells(bg, elapsed);
+            if (_techTree)
+                UpdateMines(bg, elapsed);
+            else
+                UpdateWells(bg, elapsed);
             UpdateSight(bg);
             for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
                 KeepPace(uint8(team), elapsed);
@@ -403,7 +414,11 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
             _computerTimer = 0;
             for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
                 if (_commanders[team].Present)
+                {
+                    if (_techTree)
+                        KeepPeons(uint8(team));
                     UpdateComputer(bg, uint8(team));
+                }
         }
     }
 
@@ -453,6 +468,7 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
             c.LastTech.clear();
             c.LastWork.clear();
             c.LastEnemyBuildings.clear();
+            c.LastMines.clear();
             c.LastSoldiers = { };
         }
         c.Commands = 0;
@@ -467,6 +483,12 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
             {
                 Outfit(creature, building.Type, building.Team);
                 building.LastHealth = creature->GetHealth();
+            }
+        for (Peon& peon : _peons)
+            if (Creature* creature = bg.GetBgMap()->GetCreature(peon.Guid))
+            {
+                OutfitPeon(creature, peon.Team);
+                peon.LastHealth = creature->GetHealth();
             }
     }
 
@@ -517,7 +539,7 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
         }
     }
 
-    if (bg.GetStatus() == STATUS_IN_PROGRESS)
+    if (!_techTree && bg.GetStatus() == STATUS_IN_PROGRESS)
         for (size_t i = 0; i < _commanders.size(); ++i)
             if (_commanders[i].Present)
                 _commanders[i].Supplies += SuppliesPerSecond(uint8(i)) * float(diff) / 1000.0f;
@@ -591,8 +613,11 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
         return { "No war here." };
     lines.push_back(Trinity::StringFormat("status {} after {} s, level {}, Cores {}% / {}%{}{}", uint32(bg.GetStatus()),
         bg.GetStartTime() / 1000, uint32(_level), uint32(_corePct[0]), uint32(_corePct[1]), _watched ? ", watched" : "", _over ? ", over" : ""));
-    std::string wells = "wells:";
-    for (uint8 i = 0; i < TRT_WAR_WELLS; ++i)
+    std::string wells = _techTree ? "mines:" : "wells:";
+    for (uint8 i = 0; i < TRT_WAR_OBJECTIVES && _techTree; ++i)
+        wells += Trinity::StringFormat(" {} ({:.0f} left, {}, {} peons);", MINE_NAMES[i], _mines[i].Gold, MineOwner(i) == TEAM_ALLIANCE ? "Alliance" :
+            MineOwner(i) == TEAM_HORDE ? "Horde" : "free", MineOwner(i) == TEAM_NEUTRAL ? 0 : uint32(PeonsAt(MineOwner(i), i)));
+    for (uint8 i = 0; i < TRT_WAR_WELLS && !_techTree; ++i)
         wells += Trinity::StringFormat(" {}={}{}", SITES[2 + i].Name, _wells[i].Owner == TEAM_ALLIANCE ? "Alliance" : _wells[i].Owner == TEAM_HORDE ? "Horde" : "nobody",
             _wells[i].TakingMs ? " (being taken)" : "");
     lines.push_back(wells);
@@ -606,9 +631,9 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
     for (size_t i = 0; i < _commanders.size(); ++i)
     {
         Commander const& c = _commanders[i];
-        lines.push_back(Trinity::StringFormat("commander {} {} {}{}: {:.0f} supplies, +{:.1f}/s, {}/{}/{} melee/ranged/healers, melee's order {} {}", i,
+        lines.push_back(Trinity::StringFormat("commander {} {} {}{}: {:.0f} {}, +{:.1f}/s, {}/{}/{} melee/ranged/healers, melee's order {} {}", i,
             c.Team == TEAM_ALLIANCE ? "Alliance" : "Horde", c.Guid.IsEmpty() ? "computer" : c.Guid.ToString(), c.Present ? "" : " (absent)",
-            c.Supplies, SuppliesPerSecond(uint8(i)), uint32(CountUnits(uint8(i), 0, false)), uint32(CountUnits(uint8(i), 1, false)),
+            c.Supplies, Money(), SuppliesPerSecond(uint8(i)), uint32(CountUnits(uint8(i), 0, false)), uint32(CountUnits(uint8(i), 1, false)),
             uint32(CountUnits(uint8(i), 2, false)), uint32(c.Orders[0].Order), uint32(c.Orders[0].Objective)));
         if (Player const* player = c.Present ? ObjectAccessor::FindPlayer(c.Guid) : nullptr)
             lines.push_back(Trinity::StringFormat("commander {} stands at {:.1f} {:.1f} {:.1f}, runs {:.1f} yd/s{}", i, player->GetPositionX(),
@@ -651,9 +676,12 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
 
 // ------------------------------------------------------------- the war panel
 
-// S:<supplies>:<a minute>:<melee>:<ranged>:<healers>:<in training>:
+// S:<supplies or gold>:<a minute>:<melee>:<ranged>:<healers>:<in training>:
 //   <buildings that train>:<army cap>:<own Core %>:<enemy Core %>:<wells>:<being taken>
-//   a letter a well: O own, E enemy, N nobody
+//   :<own Cores>:<enemy Cores>
+//   a letter a well: O own, E enemy, N nobody. The Core % is that of the one
+//   under attack, or else the weakest.
+// M: the gold mines: SendMines (TanarisWarGold.cpp)
 // D:<bearing>,<yards>;... own Core, enemy Core, the wells; the bearing in
 //   hundredths of a radian, as the world counts it (0 north, counterclockwise)
 // B, W, K and the tables at the start: SendBase and SendTables (TanarisWarBase.cpp)
@@ -681,13 +709,14 @@ void TanarisWar::SendStates(BattlegroundTRT& bg)
             units[kind] = CountUnits(index, kind, false);
             training += CountUnits(index, kind, true) - units[kind];
         }
-        std::string const state = Trinity::StringFormat("S:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+        std::string const state = Trinity::StringFormat("S:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
             uint32(c.Supplies), uint32(std::lround(SuppliesPerSecond(index) * 60.0f)),
             units[0], units[1], units[2], training, uint32(std::count_if(_buildings.begin(), _buildings.end(), [this, &c](Building const& building)
             {
-                return building.Team == c.Team && !building.LeftMs && TrainsAt(building.Type);
+                return building.Team == c.Team && building.Type != BUILDING_CORE && !building.LeftMs && TrainsAt(building.Type);
             })), uint32(UnitCap(index)),
-            uint32(_corePct[c.Team]), uint32(_corePct[Enemy(c.Team)]), wells, taking);
+            uint32(_corePct[c.Team]), uint32(_corePct[Enemy(c.Team)]), wells, taking,
+            uint32(CoresLeft(c.Team)), uint32(CoresLeft(Enemy(c.Team))));
         if (state != c.LastState)
         {
             SendLine(player, state);
@@ -695,6 +724,8 @@ void TanarisWar::SendStates(BattlegroundTRT& bg)
         }
 
         SendBase(player, c);
+        if (_techTree)
+            SendMines(player, c);
 
         std::string where = "D:";
         for (uint8 slot = 0; slot < TRT_WAR_OBJECTIVES; ++slot)

@@ -4,8 +4,9 @@
 // What the parts of the War for Tanaris share, for them alone: its numbers, its
 // places and the flow field. Parts: BattlegroundTRTWar.cpp (the match, wells,
 // the lines to the console), TanarisWarBase.cpp (buildings and training),
-// TanarisWarArmy.cpp (orders and soldiers), TanarisWarComputer.cpp,
-// TanarisWarScouting.cpp (what a side can see), TanarisWarMarch.cpp (the pace).
+// TanarisWarGold.cpp (mines, peons, whose Core is where), TanarisWarArmy.cpp
+// (orders and soldiers), TanarisWarComputer.cpp, TanarisWarScouting.cpp (what a
+// side can see), TanarisWarMarch.cpp (the pace).
 
 #include "TanarisWarTech.h"
 #include "Log.h"
@@ -43,6 +44,11 @@ namespace TanarisWarData
         { -8100.0f, -4020.0f, "the eastern well" },
         { -7420.0f, -3240.0f, "the northern well" }
     };
+
+    // The mine each side begins with, behind its Core. The others are at the wells.
+    inline constexpr float HOME_MINE[2][2] = { { -9345.9f, -3018.3f }, { -7218.3f, -3777.0f } };
+    inline constexpr char const* MINE_NAMES[TRT_WAR_OBJECTIVES] = { "the Alliance's home mine", "the Horde's home mine",
+        "the southern mine", "the western mine", "the central mine", "the eastern mine", "the northern mine" };
 
     struct UnitType
     {
