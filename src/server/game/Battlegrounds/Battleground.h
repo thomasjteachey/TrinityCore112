@@ -1016,6 +1016,15 @@ class TC_GAME_API Battleground
         virtual bool UsesLeagueCombat() const { return false; }
         virtual uint8 GetLeagueCombatLevel() const { return 0; }
 
+        // True for a match a test runs with nobody in it (`.rts watch`): the bots
+        // then do not close it for want of a person.
+        virtual bool RunsWithoutPeople() const { return false; }
+
+        // Yards a second that anybody on a mount rides here at the least, whatever
+        // the mount; 0 leaves mounts as they are. Unit::UpdateSpeed reads it, so
+        // whoever changes the answer calls that for those in the saddle.
+        virtual float GetMountedRunSpeed() const { return 0.0f; }
+
         // False where champions come back on their own timers, not on the spirit
         // guides' waves (Summoner's Rift): a released ghost is not queued at a
         // spirit guide, and the client is never sent the guide's "resurrect in"

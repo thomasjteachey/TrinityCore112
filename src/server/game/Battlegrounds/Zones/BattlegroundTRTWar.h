@@ -103,6 +103,8 @@ public:
 
     bool IsActive() const { return _active; }
     uint8 CoreHealthPct(TeamId team) const { return _corePct[team]; }
+    // Yards a second on any mount while the war runs, 0 when it does not.
+    float MountSpeed() const { return _mountSpeed; }
 
     // Why the player cannot build a workshop there, or nullptr when they can.
     char const* CannotBuildWorkshop(BattlegroundTRT& bg, Player* player, Position const& pos) const;
@@ -153,6 +155,19 @@ private:
         uint8 Objective = 0;
     };
 
+    // Soldiers the computer has sent out together. They march at the pace of
+    // the slowest, fight together, and go home together when they are losing.
+    struct Group
+    {
+        uint8 Id = 0;
+        uint8 Objective = 0;
+        uint8 Sent = 0;             // how many set out
+        bool Retreating = false;
+        uint32 WaitMs = 0;          // how long the front has waited for the rear
+        float Rear = 0.0f;          // the way the last of them has still to go
+        uint32 OnTheWayMs = 0;
+    };
+
     // What one soldier has been told. The place is its own spot in the formation.
     struct UnitOrder
     {
@@ -173,6 +188,8 @@ private:
         bool Greeted = false;
         uint32 AwayMs = 0;
         std::array<StandingOrder, TRT_WAR_KINDS> Orders;
+        std::vector<Group> Groups;  // the computer's
+        uint8 NextGroup = 1;
         std::string LastState;
         std::string LastBuildings;
         std::string LastEnemyBuildings;
@@ -216,9 +233,22 @@ private:
         uint32 IdleMs = 0;          // stands still near its goal
         Position Post;              // where it is sent this moment
         bool OnLeg = false;         // Post is a leg of a march
+        bool Waits = false;         // for the rest of its group
+        uint8 Group = 0;            // of its commander's Groups, 0 for none
         ObjectGuid Target;
         Position LastPos;
         uint32 DeadMs = 0;
+    };
+
+    // How a side's marches have gone, for `.rts state`.
+    struct MarchLog
+    {
+        float RideYards = 0.0f;
+        float WalkYards = 0.0f;
+        uint32 RideMs = 0;
+        uint32 WalkMs = 0;
+        uint32 StoodMs = 0;         // on a leg, and not a yard further
+        uint32 LostMs = 0;          // where the flow field has no way: a cliff, or outside it
     };
 
     struct Well
@@ -270,6 +300,15 @@ private:
     void UpdateBuildings(BattlegroundTRT& bg, uint32 diff);
     void UpdateUnits(BattlegroundTRT& bg, uint32 diff);
     void UpdateComputer(BattlegroundTRT& bg, uint8 commander);
+    void UpdateGroups(BattlegroundTRT& bg, uint8 commander, uint32 diff);
+    void KeepPace(uint8 commander, uint32 diff);
+    Unit* GroupTarget(WarUnit const& unit, Player* bot) const;
+    void Send(uint8 commander, std::vector<WarUnit*> const& soldiers, uint8 objective);
+    void SendHome(uint8 commander, Group& group);
+    float Strength(BattlegroundTRT& bg, TeamId team, TeamId seenBy, Position const& around, float radius) const;
+    int32 PickObjective(BattlegroundTRT& bg, uint8 commander, uint32 soldiers) const;
+    Position RallyPoint(TeamId team) const;
+    float WayTo(uint8 objective, Position const& from) const;
     void SendStates(BattlegroundTRT& bg);
     void StandDown();
 
@@ -277,6 +316,10 @@ private:
     void March(WarUnit& unit, Player* bot) const;
     void SendSoldiers(BattlegroundTRT& bg);
     static char LetterOf(BuildingType type);
+    void UpdateMountSpeed(BattlegroundTRT& bg);
+    static float LegLength(Player const* bot);
+    static float NextLegAt(Player const* bot);
+    void NoteMarch(WarUnit const& unit, Player const* bot, uint32 diff);
     void Muster(Player* bot, uint8 kind, uint8 commander, bool hired);
     void Shoot(Creature* source, Unit* target, float damagePerLevel) const;
 
@@ -293,6 +336,8 @@ private:
     uint16 _nextId = 0;
     bool _ordersFresh = false;          // somebody waits to be sent off
     uint8 _armySize = 20;
+    float _mountSpeed = 0.0f;
+    std::array<MarchLog, 2> _marches;
     uint32 _nextRecruit = 1;
     uint32 _secondTimer = 0;
     uint32 _thinkTimer = 0;

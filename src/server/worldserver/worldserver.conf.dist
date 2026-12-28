@@ -7308,5 +7308,12 @@ Centurion.TidalWave.Speed = 6
 #                     between its commanders.
 #        Default:     20
 #
+#    Centurion.TanarisWar.MountSpeed
+#        Description: Yards a second that everybody on a mount rides while the war runs, players
+#                     and soldiers of both sides, whatever the mount (a 100% mount rides 14).
+#                     0 leaves mounts as they are. "reload config" changes running matches too.
+#        Default:     32 - (Core to Core by road, 2,860 yards, in about 90 seconds)
+#
 Centurion.TanarisWar.Enable = 0
 Centurion.TanarisWar.ArmySize = 20
+Centurion.TanarisWar.MountSpeed = 32

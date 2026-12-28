@@ -332,6 +332,7 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
             _over = true;
             StandDown();
         }
+        UpdateMountSpeed(bg);
         return;
     }
 
@@ -339,6 +340,7 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
     _secondTimer += diff;
     if (_secondTimer >= 1000)
     {
+        UpdateMountSpeed(bg);
         UpdateCommanders(bg, _secondTimer);
         _secondTimer = 0;
         second = true;
@@ -362,9 +364,20 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
             if (_over)
                 return;
             UpdateWells(bg, elapsed);
+            for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
+                KeepPace(uint8(team), elapsed);
             UpdateUnits(bg, elapsed);
             SendSoldiers(bg);
         }
+
+        if (second)
+            for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
+            {
+                if (_commanders[team].Present)
+                    UpdateGroups(bg, uint8(team), 1000);
+                else
+                    _commanders[team].Groups.clear();
+            }
 
         _computerTimer += diff;
         if (_computerTimer >= COMPUTER_MS)
@@ -466,6 +479,7 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
             {
                 unit.Commander = heir;
                 Obey(unit, _commanders[heir].Orders[unit.Kind]);
+                unit.Group = 0;
             }
         for (TanarisWarRecruit& recruit : _recruits)
             if (recruit.Commander == i)
@@ -557,6 +571,13 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
         wells += Trinity::StringFormat(" {}={}{}", SITES[2 + i].Name, _wells[i].Owner == TEAM_ALLIANCE ? "Alliance" : _wells[i].Owner == TEAM_HORDE ? "Horde" : "nobody",
             _wells[i].TakingMs ? " (being taken)" : "");
     lines.push_back(wells);
+    for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
+    {
+        MarchLog const& log = _marches[team];
+        lines.push_back(Trinity::StringFormat("{} marches: {:.0f} yd ridden at {:.1f} yd/s, {:.0f} walked at {:.1f}, {} s stood still, {} s off the road",
+            team == TEAM_ALLIANCE ? "Alliance" : "Horde", log.RideYards, log.RideMs ? log.RideYards * 1000.0f / float(log.RideMs) : 0.0f,
+            log.WalkYards, log.WalkMs ? log.WalkYards * 1000.0f / float(log.WalkMs) : 0.0f, log.StoodMs / 1000, log.LostMs / 1000));
+    }
     for (size_t i = 0; i < _commanders.size(); ++i)
     {
         Commander const& c = _commanders[i];
@@ -565,6 +586,11 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
             c.Supplies, SuppliesPerSecond(uint8(i)), uint32(CountUnits(uint8(i), 0, false)), uint32(CountUnits(uint8(i), 1, false)),
             uint32(CountUnits(uint8(i), 2, false)), uint32(c.Orders[0].Order), uint32(c.Orders[0].Objective)));
     }
+    for (Commander const& c : _commanders)
+        for (Group const& group : c.Groups)
+            lines.push_back(Trinity::StringFormat("{} group {}: {} of {} {} {}, {} s out, {:.0f} yd to go for the last", c.Team == TEAM_ALLIANCE ? "A" : "H",
+                uint32(group.Id), std::count_if(_units.begin(), _units.end(), [&](WarUnit const& unit) { return unit.Team == c.Team && unit.Group == group.Id && !unit.DeadMs; }),
+                uint32(group.Sent), group.Retreating ? "falling back from" : "against", SITES[group.Objective].Name, group.OnTheWayMs / 1000, group.Rear));
     for (Building const& building : _buildings)
         if (Creature* creature = map->GetCreature(building.Guid))
             lines.push_back(Trinity::StringFormat("{} {} {:.0f}% at {:.0f} {:.0f} {:.0f}, training {}", building.Team == TEAM_ALLIANCE ? "A" : "H",

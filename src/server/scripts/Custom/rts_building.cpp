@@ -354,6 +354,13 @@ public:
         bg->SetCustomGameBotOnlyPreparation(true);
         bg->SetMinPlayersPerTeam(0);
         bg->SetMinPlayers(0);
+        // Given a bot of the world, the computer plays itself: no client needed.
+        // The bot only stands there for the other commands to name.
+        if (player->GetSession()->IsVirtualSession())
+        {
+            static_cast<BattlegroundTRT*>(bg)->War().SetWatched(true);
+            player->SetGameMaster(true);
+        }
         bg->StartBattleground();
 
         BattlegroundQueueTypeId const queueType = BattlegroundMgr::BGQueueTypeId(bg->GetTypeID(), bg->GetArenaType());

@@ -5,7 +5,7 @@
 // places and the flow field. Parts: BattlegroundTRTWar.cpp (the match, wells,
 // the lines to the console), TanarisWarBase.cpp (buildings and training),
 // TanarisWarArmy.cpp (orders and soldiers), TanarisWarComputer.cpp,
-// TanarisWarScouting.cpp (what a side can see).
+// TanarisWarScouting.cpp (what a side can see), TanarisWarMarch.cpp (the pace).
 
 #include "BattlegroundTRTWar.h"
 #include "Log.h"
@@ -82,6 +82,20 @@ namespace TanarisWarData
     inline constexpr float WELL_RADIUS = 25.0f;
     inline constexpr uint32 WELL_TAKE_MS = 10000;
 
+    // The computer's army: where it gathers, how many go where, and when they
+    // have had enough.
+    inline constexpr float RALLY_YARDS = 170.0f;       // along the road from its Core
+    inline constexpr float RALLY_NEAR = 35.0f;         // counted as gathered this close to it
+    inline constexpr uint8 GROUP_FREE_WELL = 3;
+    inline constexpr uint8 GROUP_ENEMY_WELL = 5;
+    inline constexpr uint8 GROUP_CORE_TENTHS = 6;      // of a full army
+    inline constexpr float GROUP_ODDS = 1.3f;          // so many to each enemy it knows of there
+    inline constexpr float GROUP_LOSING = 0.6f;        // weaker than this against the enemy: home
+    inline constexpr float GROUP_FIGHT_RADIUS = 80.0f;
+    inline constexpr float GROUP_SPREAD = 45.0f;       // the front this far ahead waits
+    inline constexpr float GROUP_CLOSED_UP = 25.0f;    // and goes on when the rear is this close
+    inline constexpr uint32 GROUP_PATIENCE_MS = 15000; // then whoever is behind is left behind
+
     inline constexpr uint32 THINK_MS = 400;
     inline constexpr uint32 COMPUTER_MS = 3000;
     inline constexpr uint32 AWAY_MS = 60000;           // then the units change hands
@@ -139,6 +153,7 @@ struct TanarisWar::FlowFields
 
     static float CellX(uint16 cell) { return MIN_X + float(cell / NY) * CELL; }
     static float CellY(uint16 cell) { return MIN_Y + float(cell % NY) * CELL; }
+    static float Apart(uint16 a, uint16 b) { return std::hypot(CellX(a) - CellX(b), CellY(a) - CellY(b)); }
 
     static std::shared_ptr<FlowFields const> Get(Map* map)
     {

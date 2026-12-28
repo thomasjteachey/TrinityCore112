@@ -603,9 +603,9 @@ bool TanarisWar::GetOrders(Player* bot, BattlegroundBotOrders& orders) const
     return true;
 }
 
-// A leg of up to four cells (80 yards) at a time, the next one given well before
-// the last is finished so the column never stops between them, mounted or not.
-// Every soldier keeps its own few yards off the line.
+// A leg at a time, the next one given well before the last is finished so the
+// column never stops between them, mounted or not (LegLength, NextLegAt). Every
+// soldier keeps its own few yards off the line.
 void TanarisWar::March(WarUnit& unit, Player* bot) const
 {
     UnitOrder const& order = unit.Current;
@@ -617,15 +617,16 @@ void TanarisWar::March(WarUnit& unit, Player* bot) const
         unit.OnLeg = false;
         return;
     }
-    if (unit.OnLeg && bot->GetExactDist2d(&unit.Post) > 30.0f)
+    if (unit.OnLeg && bot->GetExactDist2d(&unit.Post) > NextLegAt(bot))
         return;
 
     Ways::Way const* way = _ways->To(order.Cell);
     uint16 cell = _fields->Entry(0, bot->GetPositionX(), bot->GetPositionY());
     if (!way || cell == FlowFields::NONE)
         return;
-    for (uint8 step = 0; step < 4 && (*way)[cell] != FlowFields::NONE; ++step)
-        cell = (*way)[cell];
+    // Measured along the way, so a leg around a bend ends nearer.
+    for (float left = LegLength(bot); left > 0.0f && (*way)[cell] != FlowFields::NONE; cell = (*way)[cell])
+        left -= FlowFields::Apart(cell, (*way)[cell]);
     float const spread = 3.0f + float(unit.Slot % 4) * 1.5f, angle = float(unit.Slot) * 2.4f;
     float const x = FlowFields::CellX(cell) + std::cos(angle) * spread;
     float const y = FlowFields::CellY(cell) + std::sin(angle) * spread;
@@ -679,6 +680,7 @@ void TanarisWar::UpdateUnits(BattlegroundTRT& bg, uint32 diff)
             unit.DeadMs = 0;
             unit.Post = bot->GetPosition();
         }
+        NoteMarch(unit, bot, diff);
         unit.LastPos = bot->GetPosition();
 
         Commander const& commander = _commanders[unit.Commander];
@@ -753,6 +755,9 @@ void TanarisWar::UpdateUnits(BattlegroundTRT& bg, uint32 diff)
             else if (!target || target->GetTypeId() != TYPEID_PLAYER)
                 if (Unit* found = PickTarget(bg, bot, unit.Team, reach, enemiesOf[unit.Team]))
                     target = found;
+            // A group fights together: whoever sees nobody takes on what the others fight.
+            if (!target && unit.Group)
+                target = GroupTarget(unit, bot);
         }
         unit.Target = target ? target->GetGUID() : ObjectGuid::Empty;
         if (target)
@@ -781,6 +786,12 @@ void TanarisWar::UpdateUnits(BattlegroundTRT& bg, uint32 diff)
             case TRT_WAR_ORDER_PATROL:
             case TRT_WAR_ORDER_TARGET:
             {
+                if (unit.Waits)
+                {
+                    unit.Post = bot->GetPosition();
+                    unit.OnLeg = false;
+                    break;
+                }
                 March(unit, bot);
                 bool const far = bot->GetExactDist2d(&order.Place) > RIDE_FROM;
                 unit.Ride = far;

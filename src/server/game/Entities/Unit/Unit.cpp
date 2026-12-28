@@ -10788,6 +10788,12 @@ void Unit::UpdateSpeed(UnitMoveType mtype)
     if (main_speed_mod)
         AddPct(speed, main_speed_mod);
 
+    // A battleground with long roads can put a floor under every mount's speed.
+    if (mtype == MOVE_RUN && GetTypeId() == TYPEID_PLAYER && IsMounted())
+        if (Map* map = FindMap(); map && map->IsBattleground())
+            if (Battleground const* bg = static_cast<BattlegroundMap*>(map)->GetBG())
+                speed = std::max(speed, bg->GetMountedRunSpeed() / playerBaseMoveSpeed[MOVE_RUN]);
+
     switch (mtype)
     {
         case MOVE_RUN:
