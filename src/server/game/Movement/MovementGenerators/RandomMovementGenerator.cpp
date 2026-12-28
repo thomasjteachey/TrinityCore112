@@ -17,12 +17,69 @@
 
 #include "RandomMovementGenerator.h"
 #include "Creature.h"
+#include "GridDefines.h"
 #include "Map.h"
 #include "MovementDefines.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "PathGenerator.h"
 #include "Random.h"
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+    // Keeps a fish off the bottom.
+    constexpr float FISH_FLOOR_DISTANCE = 1.0f;
+    // How often the sea floor is looked up along the way.
+    constexpr float FISH_FLOOR_STEP = 4.0f;
+
+    // A creature that cannot walk and lives below the surface of open water. One
+    // that is under the terrain is in a cave or a dungeon's pool, whose floor the
+    // terrain knows nothing about: it goes on wandering by the navmesh.
+    bool SwimsBelowSurface(Creature const* owner, Position const& home)
+    {
+        return !owner->CanWalk() && !owner->CanFly() && owner->CanSwim()
+            && home.GetPositionZ() >= owner->GetMap()->GetGridHeight(home.GetPositionX(), home.GetPositionY())
+            && (owner->GetMap()->GetLiquidStatus(owner->GetPhaseMask(), home.GetPositionX(), home.GetPositionY(), home.GetPositionZ(),
+                MAP_ALL_LIQUIDS, nullptr, owner->GetCollisionHeight()) & MAP_LIQUID_STATUS_SWIMMING);
+    }
+
+    // The next spot of such a creature, at the depth it was placed at.
+    //
+    // The navmesh knows water by its surface alone, and PathGenerator uses it for
+    // everything within seven yards of it. A shark placed five yards deep was
+    // therefore sent along the surface, and because a model stands on its
+    // position, all of it was above the water.
+    bool GetSpotBelowSurface(Creature const* owner, Position const& home, float distance, float angle, Position& spot)
+    {
+        float const x = home.GetPositionX() + distance * std::cos(angle);
+        float const y = home.GetPositionY() + distance * std::sin(angle);
+        if (!Trinity::IsValidMapCoord(x, y))
+            return false;
+
+        // Up over rising ground, as long as the water covers all of the creature there.
+        Map const* map = owner->GetMap();
+        float const z = std::max(home.GetPositionZ(), map->GetGridHeight(x, y) + FISH_FLOOR_DISTANCE);
+        LiquidData liquid;
+        ZLiquidStatus const status = map->GetLiquidStatus(owner->GetPhaseMask(), x, y, z, MAP_ALL_LIQUIDS, &liquid, owner->GetCollisionHeight());
+        if (!(status & MAP_LIQUID_STATUS_SWIMMING) || (z > home.GetPositionZ() && z + owner->GetCollisionHeight() > liquid.level))
+            return false;
+
+        // The way there is a straight line: no ground may stand in it.
+        float const top = std::max(owner->GetPositionZ(), z);
+        float const length = owner->GetExactDist2d(x, y);
+        for (float done = FISH_FLOOR_STEP; done < length; done += FISH_FLOOR_STEP)
+        {
+            float const part = done / length;
+            if (map->GetGridHeight(owner->GetPositionX() + (x - owner->GetPositionX()) * part, owner->GetPositionY() + (y - owner->GetPositionY()) * part) >= top)
+                return false;
+        }
+
+        spot.Relocate(x, y, z);
+        return true;
+    }
+}
 
 template<class T>
 RandomMovementGenerator<T>::RandomMovementGenerator(float distance) : _timer(0), _reference(), _wanderDistance(distance), _wanderSteps(0)
@@ -124,7 +181,15 @@ void RandomMovementGenerator<Creature>::SetRandomLocation(Creature* owner)
     Position position(_reference);
     float distance = frand(0.f, _wanderDistance);
     float angle = frand(0.f, float(M_PI * 2));
-    owner->MovePositionToFirstCollision(position, distance, angle);
+    bool const belowSurface = SwimsBelowSurface(owner, _reference);
+    if (!belowSurface)
+        owner->MovePositionToFirstCollision(position, distance, angle);
+    else if (!GetSpotBelowSurface(owner, _reference, distance, angle, position))
+    {
+        // Retry later on
+        _timer.Reset(200);
+        return;
+    }
 
     // Check if the destination is in LOS
     if (!owner->IsWithinLOS(position.GetPositionX(), position.GetPositionY(), position.GetPositionZ()))
@@ -134,20 +199,23 @@ void RandomMovementGenerator<Creature>::SetRandomLocation(Creature* owner)
         return;
     }
 
-    if (!_path)
+    if (!belowSurface)
     {
-        _path = std::make_unique<PathGenerator>(owner);
-        _path->SetPathLengthLimit(30.0f);
-    }
+        if (!_path)
+        {
+            _path = std::make_unique<PathGenerator>(owner);
+            _path->SetPathLengthLimit(30.0f);
+        }
 
-    bool result = _path->CalculatePath(position.GetPositionX(), position.GetPositionY(), position.GetPositionZ());
-    // PATHFIND_FARFROMPOLY shouldn't be checked as creatures in water are most likely far from poly
-    if (!result || (_path->GetPathType() & PATHFIND_NOPATH)
-                || (_path->GetPathType() & PATHFIND_SHORTCUT)
-                /*|| (_path->GetPathType() & PATHFIND_FARFROMPOLY)*/)
-    {
-        _timer.Reset(100);
-        return;
+        bool result = _path->CalculatePath(position.GetPositionX(), position.GetPositionY(), position.GetPositionZ());
+        // PATHFIND_FARFROMPOLY shouldn't be checked as creatures in water are most likely far from poly
+        if (!result || (_path->GetPathType() & PATHFIND_NOPATH)
+                    || (_path->GetPathType() & PATHFIND_SHORTCUT)
+                    /*|| (_path->GetPathType() & PATHFIND_FARFROMPOLY)*/)
+        {
+            _timer.Reset(100);
+            return;
+        }
     }
 
     RemoveFlag(MOVEMENTGENERATOR_FLAG_TRANSITORY | MOVEMENTGENERATOR_FLAG_TIMED_PAUSED);
@@ -168,7 +236,10 @@ void RandomMovementGenerator<Creature>::SetRandomLocation(Creature* owner)
     }
 
     Movement::MoveSplineInit init(owner);
-    init.MovebyPath(_path->GetPath());
+    if (belowSurface)
+        init.MoveTo(position.GetPositionX(), position.GetPositionY(), position.GetPositionZ(), false);
+    else
+        init.MovebyPath(_path->GetPath());
     init.SetWalk(walk);
     int32 splineDuration = init.Launch();
 
