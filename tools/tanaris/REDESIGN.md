@@ -34,15 +34,19 @@ building add-ons. From Sacrifice: you are on the field yourself, as the hero. Al
 | 6 Overhead camera | control, last | A camera over the battle with the same lasso and clicks in the world. |
 
 ## Economy and winning (owner, 28 Dec)
-Fixed by the owner: gold mines, peons you train while you sit in a Core (its own bar, nowhere else), a Core has to be built at a mine to use it, Cores with less health, a side without
+The owner on 28 Dec, to the base session: "this should be how you get money, not from camps. maybe the camps have gold mines there
+instead", and "you can't build a core too close to a gold mine, similar to wc3 right" (yes).
+Fixed by the owner: gold comes from mines only and the camps have mines, not pay; gold mines, peons you train while you sit in a Core (its own bar, nowhere else), a Core has to be built at a mine to use it, Cores with less health, a side without
 Cores loses. The rest is the coordinator's first guess; numbers are to tune.
 - **Gold is the one currency.** It replaces supplies under that name, and mines replace the wells' income: no income for holding a
-  flag beside it. The five wells' places become mines, and each side starts with a mine beside its Core and five peons at work.
+  flag beside it. The five free mines lie in the five bigger camps, and a Core goes
+  up there only once the camp is cleared; the two small camps give experience alone. Each side starts with a mine beside its Core and
+  five peons at work.
 - **Peons** walk between a mine and the nearest finished Core of their side within about 40 yards and carry gold; that is all the
   income there is, so killing peons hurts. At most eight are useful at one mine. They are trained in a Core, from its own bar like in every
   other building. They are plain creatures, not playerbots: they do not fight, and do not count against the army.
 - **A mine runs dry**, so a side has to expand. How much is left stands on its tooltip and on the map.
-- **A Core can be built only beside a free mine** (one per mine; costly, slow to finish, preview red anywhere else with the reason,
+- **A Core can be built only beside a free mine, not right on top of it** (one per mine; costly, slow to finish, preview red anywhere else with the reason,
   slope rule as always). An unfinished Core takes no gold and does not save a side from losing.
 - **Cores have less health**: a dozen soldiers left alone with one bring it down in about a minute.
 - **A side loses the moment its last finished Core falls.** The top bar shows how many Cores each side has, and the health of the
