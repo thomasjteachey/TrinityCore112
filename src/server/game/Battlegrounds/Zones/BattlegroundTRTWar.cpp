@@ -193,6 +193,7 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
             _commanders[index].LastEnemyBuildings.clear();
             _commanders[index].LastMines.clear();
             _commanders[index].LastSoldiers = { };
+            _commanders[index].LastCores.clear();
             _commanders[index].LastHero.clear();
             _commanders[index].LastCamps.clear();
         }
@@ -254,6 +255,8 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
     }
     else if (parts[0] == "CMD" || parts[0] == "RALLY")
         answer(parts[0] == "CMD" ? HandleCommand(commander, parts) : HandleRally(commander, parts));
+    else if (parts[0] == "WORK")
+        answer(HandleWork(bg.GetBgMap(), commander, parts));
     else if (parts[0] == "LEARN" && parts.size() == 2)
     {
         Optional<uint8> const power = Trinity::StringTo<uint8>(parts[1]);

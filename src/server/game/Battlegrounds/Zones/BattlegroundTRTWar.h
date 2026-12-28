@@ -289,7 +289,8 @@ private:
         std::string LastMines;
         std::string LastHero;
         std::string LastCamps;
-        std::array<std::string, 3> LastSoldiers;
+        std::array<std::string, 5> LastSoldiers;
+        std::string LastCores;
         std::vector<std::pair<uint32, Position>> Rallies;   // by building (its spawn's counter)
         uint32 Commands = 0;        // this second
     };
@@ -338,11 +339,13 @@ private:
     struct Peon
     {
         ObjectGuid Guid;
+        uint16 Id = 0;              // what the consoles call it
         TeamId Team = TEAM_ALLIANCE;
         uint8 Mine = TRT_WAR_NO_MINE;   // where it works; none: it stands about
         uint8 Lane = 0;             // its own way between the two, 0 to PEONS_A_MINE - 1
         uint32 WorkMs = 0;          // at the rock
         float Load = 0.0f;          // on its way home with this
+        Position LastPos;
         Position Goal;
         bool Sent = false;          // on its way to Goal
         uint32 StillMs = 0;
@@ -450,6 +453,7 @@ private:
     void Command(uint8 commander, std::vector<uint16> const& soldiers, UnitOrder order, bool queued);
     char const* HandleCommand(uint8 commander, std::vector<std::string_view> const& parts);
     char const* HandleRally(uint8 commander, std::vector<std::string_view> const& parts);
+    char const* HandleWork(BattlegroundMap* map, uint8 commander, std::vector<std::string_view> const& parts);
     bool GroundAt(float x, float y, Position& place, uint16& cell) const;
     std::vector<Position> Formation(std::vector<WarUnit const*> const& units, UnitOrder const& order) const;
     Position ClearOfBuildings(Position place) const;
@@ -535,6 +539,7 @@ private:
     uint8 _level = 60;
     uint8 _nextSlot = 0;
     uint16 _nextId = 0;
+    uint16 _nextPeonId = 0;
     bool _ordersFresh = false;          // somebody waits to be sent off
     uint8 _armySize = 20;
     float _mountSpeed = 0.0f;

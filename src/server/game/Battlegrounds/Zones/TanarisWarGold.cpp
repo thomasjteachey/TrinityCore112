@@ -220,6 +220,7 @@ void TanarisWar::UpdateMines(BattlegroundTRT& bg, uint32 diff)
             continue;
         }
         _peons[i].LastHealth = creature->GetHealth();
+        _peons[i].LastPos = creature->GetPosition();
         Work(map, _peons[i], creature, diff);
         ++i;
     }
@@ -278,10 +279,12 @@ bool TanarisWar::SpawnPeon(BattlegroundMap* map, TeamId team, uint8 mine, Positi
 
     Peon peon;
     peon.Guid = creature->GetGUID();
+    peon.Id = _nextPeonId = uint16(_nextPeonId % 1295 + 1);
     peon.Team = team;
     peon.Lane = FreeLane(team, mine);
     peon.Mine = mine;
     peon.LastHealth = creature->GetHealth();
+    peon.LastPos = where;
     _peons.push_back(peon);
     return true;
 }
@@ -315,6 +318,8 @@ bool TanarisWar::Walk(Peon& peon, Creature* creature, Position const& to, uint32
     peon.Goal = OnGround(creature->GetMap(), leg);
     peon.Sent = true;
     peon.StillMs = 0;
+    // Between two mines it runs; at work it walks.
+    creature->SetWalk(!far);
     creature->GetMotionMaster()->MovePoint(0, peon.Goal);
     return false;
 }

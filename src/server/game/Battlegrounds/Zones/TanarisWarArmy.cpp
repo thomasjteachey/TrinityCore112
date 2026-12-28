@@ -45,19 +45,24 @@ bool TanarisWar::GroundAt(float x, float y, Position& place, uint16& cell) const
     return true;
 }
 
-// Outside every building's walls: nobody is told to stand in one.
+// Outside every building's walls and off a mine's rock: nobody is told to stand in one.
 Position TanarisWar::ClearOfBuildings(Position place) const
 {
-    for (Building const& building : _buildings)
+    auto const clear = [&place](Position const& of, float room)
     {
-        float const room = BUILDINGS[building.Type].Radius + (building.Type == BUILDING_CORE || building.Type == BUILDING_CANNON ? 0.0f : 2.0f);
-        float const away = building.Pos.GetExactDist2d(&place);
+        float const away = of.GetExactDist2d(&place);
         if (away >= room)
-            continue;
-        float const angle = away > 0.1f ? building.Pos.GetAbsoluteAngle(&place) : building.Pos.GetOrientation();
-        place.m_positionX = building.Pos.GetPositionX() + std::cos(angle) * room;
-        place.m_positionY = building.Pos.GetPositionY() + std::sin(angle) * room;
-    }
+            return;
+        float const angle = away > 0.1f ? of.GetAbsoluteAngle(&place) : of.GetOrientation();
+        place.m_positionX = of.GetPositionX() + std::cos(angle) * room;
+        place.m_positionY = of.GetPositionY() + std::sin(angle) * room;
+    };
+    if (_techTree)
+        for (Mine const& mine : _mines)
+            if (mine.Gold > 0.0f)
+                clear(mine.Pos, MINE_RADIUS + 2.0f);
+    for (Building const& building : _buildings)
+        clear(building.Pos, BUILDINGS[building.Type].Radius + (building.Type == BUILDING_CORE || building.Type == BUILDING_CANNON ? 0.0f : 2.0f));
     return place;
 }
 
@@ -256,18 +261,22 @@ namespace
             Digits36(uint32(std::clamp((pos.GetPositionY() + 4700.0f) / 2.0f, 0.0f, 1295.0f)), 2);
     }
 
+    std::string HealthCode(Unit const* unit)
+    {
+        return Digits36(unit->IsAlive() ? std::min<uint32>(uint32(std::ceil(std::max(1.0f, unit->GetHealthPct()) * 0.35f)), 35) : 0, 1);
+    }
+
     // What it was hired as and its class in one digit, then its health.
     std::string LooksCode(Player const* player, uint8 kind)
     {
-        uint32 const health = player->IsAlive() ? uint32(std::ceil(std::max(1.0f, player->GetHealthPct()) * 0.35f)) : 0;
-        return Digits36(kind * 12 + player->GetClass(), 1) + Digits36(std::min<uint32>(health, 35), 1);
+        return Digits36(kind * 12 + player->GetClass(), 1) + HealthCode(player);
     }
 }
 
 // CMD:<order>:<1 queued | 0>:<x>:<y>:<target>:<soldiers, two digits each>
 //   orders: M move, A attack-move, T attack the target, H hold, S stop,
-//   P patrol, F follow; targets: e<soldier or player>, b<building>, k the
-//   enemy Core. Nothing in it is taken on trust: the soldiers must be the
+//   P patrol, F follow; targets: e<soldier or player>, p<peon>, b<building>,
+//   k the enemy Core where each side has only one. Nothing in it is taken on trust: the soldiers must be the
 //   commander's, the place on the field and the target in sight.
 char const* TanarisWar::HandleCommand(uint8 commander, std::vector<std::string_view> const& parts)
 {
@@ -316,6 +325,15 @@ char const* TanarisWar::HandleCommand(uint8 commander, std::vector<std::string_v
             if (!enemy || !enemy->IsAlive() || enemy->HasStealthAura() || enemy->HasInvisibilityAura() || !Sees(team, enemy->GetPosition()))
                 return "That enemy is out of sight.";
             order.Place = enemy->GetPosition();
+        }
+        else if (what[0] == 'p')
+        {
+            Optional<uint32> const id = FromDigits36(what.substr(1));
+            auto const peon = std::find_if(_peons.begin(), _peons.end(), [&id, team](Peon const& other) { return id && other.Id == *id && other.Team != team; });
+            if (peon == _peons.end() || !Sees(team, peon->LastPos))
+                return "That peon is out of sight.";
+            order.Target = peon->Guid;
+            order.Place = peon->LastPos;
         }
         else
         {
@@ -369,6 +387,50 @@ char const* TanarisWar::HandleRally(uint8 commander, std::vector<std::string_vie
     return nullptr;
 }
 
+// WORK:<mine>:<peons, two digits each>   they dig there from now on. What one
+// carries it takes along. Any commander of the side may send them.
+char const* TanarisWar::HandleWork(BattlegroundMap* map, uint8 commander, std::vector<std::string_view> const& parts)
+{
+    if (!_techTree || parts.size() != 3 || parts[2].size() % 2 || ++_commanders[commander].Commands > COMMANDS_A_SECOND)
+        return nullptr;
+    TeamId const team = _commanders[commander].Team;
+    Optional<uint8> const mine = Trinity::StringTo<uint8>(parts[1]);
+    if (!mine || *mine >= TRT_WAR_OBJECTIVES)
+        return nullptr;
+
+    std::vector<Peon*> sent;
+    for (size_t i = 0; i + 1 < parts[2].size(); i += 2)
+        if (Optional<uint32> const id = FromDigits36(parts[2].substr(i, 2)))
+            for (Peon& peon : _peons)
+                if (peon.Id == *id && peon.Team == team && peon.Mine != *mine && std::find(sent.begin(), sent.end(), &peon) == sent.end())
+                    sent.push_back(&peon);
+    if (sent.empty())
+        return nullptr;
+
+    Building const* core = CoreAt(*mine);
+    if (!core || core->Team != team)
+        return "Peons bring their gold to a Core beside the mine. Build one there first.";
+    if (core->LeftMs)
+        return "The Core at that mine is not finished yet.";
+    if (_mines[*mine].Gold <= 0.0f)
+        return "There is no gold left in that mine.";
+
+    uint8 there = PeonsAt(team, *mine, true);
+    for (Peon* peon : sent)
+    {
+        if (there++ >= PEONS_A_MINE)
+            return peon == sent.front() ? "Eight peons work at that mine: there is no room for more."
+                : "Eight peons can work at one mine: the others stay where they are.";
+        peon->Lane = FreeLane(team, *mine);
+        peon->Mine = *mine;
+        peon->WorkMs = 0;
+        peon->Sent = false;
+        if (Creature* creature = map->GetCreature(peon->Guid))
+            creature->SetEmoteState(EMOTE_ONESHOT_NONE);
+    }
+    return nullptr;
+}
+
 char TanarisWar::LetterOf(BuildingType type)
 {
     return BUILDINGS[type].Letter;
@@ -380,7 +442,11 @@ char TanarisWar::LetterOf(BuildingType type)
 //   when it fights
 // V:, E: likewise the side's other soldiers and players, and the enemy's that the
 //   side sees; eight letters, without the order
+// Y:, Z: likewise the side's peons and the enemy's that it sees; eight letters,
+//   and for kind and class: its mine, 11 for none, and 12 more when it carries gold
 // G: the enemy's buildings the side sees, as in B:
+// C:<id>,<health %>,<0 | 1 under attack | 2 going up>;... the Cores, the
+//   enemy's as far as the side sees them; only with the tech tree
 void TanarisWar::SendSoldiers(BattlegroundTRT& bg)
 {
     struct Figure { TeamId Team; uint8 Commander; Player* Who; std::string Text; std::string Doing; };
@@ -400,6 +466,14 @@ void TanarisWar::SendSoldiers(BattlegroundTRT& bg)
         if (Player* player = _commanders[i].Present ? ObjectAccessor::GetPlayer(map, _commanders[i].Guid) : nullptr)
             figures.push_back({ _commanders[i].Team, uint8(i), player, Digits36(HUMAN_ID + uint32(i), 2) + PlaceCode(player->GetPosition()) + LooksCode(player, 0), "" });
 
+    std::vector<std::string> peons;
+    for (Peon const& peon : _peons)
+    {
+        Creature* creature = map->GetCreature(peon.Guid);
+        peons.push_back(!creature ? "" : Digits36(peon.Id, 2) + PlaceCode(peon.LastPos) +
+            Digits36((peon.Mine == TRT_WAR_NO_MINE ? 11 : peon.Mine) + (peon.Load > 0.0f ? 12 : 0), 1) + HealthCode(creature));
+    }
+
     for (size_t i = 2; i < _commanders.size(); ++i)
     {
         Commander& c = _commanders[i];
@@ -407,7 +481,10 @@ void TanarisWar::SendSoldiers(BattlegroundTRT& bg)
         if (!player)
             continue;
 
-        std::array<std::vector<std::string>, 3> lines;
+        std::array<std::vector<std::string>, 5> lines;
+        for (size_t n = 0; n < peons.size(); ++n)
+            if (!peons[n].empty() && (_peons[n].Team == c.Team || Sees(c.Team, _peons[n].LastPos)))
+                lines[_peons[n].Team == c.Team ? 3 : 4].push_back(peons[n]);
         for (Figure const& figure : figures)
         {
             if (figure.Who == player)
@@ -433,7 +510,7 @@ void TanarisWar::SendSoldiers(BattlegroundTRT& bg)
             size_t const each = 24, parts = std::min<size_t>(9, std::max<size_t>(1, (lines[kind].size() + each - 1) / each));
             for (size_t part = 0; part < parts; ++part)
             {
-                std::string line = Trinity::StringFormat("{}:{}{}:", "UVE"[kind], part + 1, parts);
+                std::string line = Trinity::StringFormat("{}:{}{}:", "UVEYZ"[kind], part + 1, parts);
                 for (size_t n = part * each; n < std::min((part + 1) * each, lines[kind].size()); ++n)
                     line += lines[kind][n];
                 SendLine(player, line);
@@ -450,6 +527,19 @@ void TanarisWar::SendSoldiers(BattlegroundTRT& bg)
         {
             SendLine(player, built);
             c.LastEnemyBuildings = built;
+        }
+
+        if (!_techTree)
+            continue;
+        std::string cores = "C:";
+        for (Building const& building : _buildings)
+            if (Creature const* core = building.Type == BUILDING_CORE && (building.Team == c.Team || Sees(c.Team, building.Pos)) ? map->GetCreature(building.Guid) : nullptr)
+                cores += Trinity::StringFormat("{}{},{},{}", cores.size() > 2 ? ";" : "", building.Guid.GetCounter(), uint32(std::ceil(core->GetHealthPct())),
+                    building.LeftMs ? 2 : building.HotMs ? 1 : 0);
+        if (cores != c.LastCores)
+        {
+            SendLine(player, cores);
+            c.LastCores = cores;
         }
     }
 }
@@ -707,7 +797,7 @@ void TanarisWar::UpdateUnits(BattlegroundTRT& bg, uint32 diff)
                 NextOrder(unit);
                 prey = nullptr;
             }
-            else if (prey->GetTypeId() == TYPEID_PLAYER && (!Sees(unit.Team, prey->GetPosition()) || prey->HasStealthAura() || prey->HasInvisibilityAura()) &&
+            else if (!IsBuilding(prey->GetGUID()) && (!Sees(unit.Team, prey->GetPosition()) || prey->HasStealthAura() || prey->HasInvisibilityAura()) &&
                 !bot->CanSeeOrDetect(prey))
             {
                 order.Order = TRT_WAR_ORDER_ATTACK;
