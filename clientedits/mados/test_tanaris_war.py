@@ -127,6 +127,7 @@ function methods:At() local p = self.points[1]; return p[#p - 1], p[#p] end
 UIParent = New("Frame", "UIParent"); UIParent.w, UIParent.h = 1600, 900
 WorldMapFrame = New("Frame", "WorldMapFrame"); WorldMapFrame.shown = false
 GameTooltip, UIErrorsFrame = New("GameTooltip", "GameTooltip"), New("Frame", "UIErrorsFrame")
+HEAD = ""; GameTooltipTextLeft1 = { GetText = function() return HEAD end }; function methods:GetUnit() end
 
 function Tell(line)
     for _, f in ipairs(FRAMES) do
@@ -207,11 +208,11 @@ def first_version(g, sent):
 def tech_tree(g, lua, sent):
     g.Tell("OFF")
     g.Tell("ON:0:90216:200:150:60:60:60:1")
-    for line in ("T:2:C:1:150:15:8:0:0:Guard Cannon:Ability_X:It fires on enemies.", "T:3:B:1:150:30:4:95500:24:Barracks:INV_Shield_06:Trains warriors and paladins: the front.",
+    for line in ("T:0:K:1:400:60:7:95510:4096:Core:INV_X:Beside a mine.", "T:2:C:1:150:15:8:0:0:Guard Cannon:Ability_X:It fires on enemies.", "T:3:B:1:150:30:4:95500:24:Barracks:INV_Shield_06:Trains warriors and paladins: the front.",
                  "T:5:S:2:200:40:4:95504:384:Sanctum:INV_Misc_Book_06:Mages.", "T:7:F:1:150:30:1:95508:0:Forge:Trade_BlackSmithing:Stronger.",
-                 "H:3:0:60:30:Warrior:INV_Sword_27:Tough.", "H:4:0:70:30:Paladin:Ability_ThunderBolt:Armoured.", "H:7:1:75:35:Mage:INV_Staff_13:Heavy.",
+                 "H:3:0:60:30:Warrior:INV_Sword_27:Tough.", "H:4:0:70:30:Paladin:Ability_ThunderBolt:Armoured.", "H:7:1:75:35:Mage:INV_Staff_13:Heavy.", "H:12:3:50:12:Peon:INV_Pick_02:Digs.",
                  "R:0:0:1:300:60:Second tier:INV_X:More.", "R:1:0:2:450:75:Third tier:INV_X:Still more.",
-                 "S:400:120:0:0:0:0:0:20:100:100:NNNNN:NNNNN", "B:", "K:1:0:77:0:0"):
+                 "S:400:120:0:0:0:0:0:20:100:100:NNNNN:NNNNN:1:1", "B:K,-9315,-3010,77", "W:", "K:1:0:77:0:0", "M:-9345,-3018,2400,O,5;-7218,-3777,3000,E,0;-9200,-3560,2500,N,0"):
         g.Tell(line)
     g.Pass(0.2)
     sent()
@@ -230,15 +231,16 @@ def tech_tree(g, lua, sent):
     press(g, 3, 3)
     check("the Barracks' spell", g.CASTING == 95500)
     placing(g, "Barracks", sent, "RTS:CHECK:-90000:-30000:3")
+    check("prices are in gold", "150 gold" in barracks and "150 supplies" not in barracks, barracks)
     # it goes up; its button counts it and still places another
-    g.Tell("B:B,-9000,-3000,11;C,-9100,-3010,12")
+    g.Tell("B:K,-9315,-3010,77;B,-9000,-3000,11;C,-9100,-3010,12")
     g.Tell("W:11,40,-,0,0,0")
     check("one of them, going up", at(g, 3, 3).count.text == "1" and at(g, 3, 3).bar.shown)
     press(g, 3, 3)
     check("another", g.CASTING == 95500)
     g.SpellStopTargeting()
     # sitting in one: who waits there, and the orders still in reach; nothing hires
-    g.Tell("B:B,-9000,-3000,11;B,-9200,-3000,13")
+    g.Tell("B:K,-9315,-3010,77;B,-9000,-3000,11;B,-9200,-3000,13")
     g.Tell("W:11,100,3.4,50,0,0")
     g.TARGET = "0xF1500DBBF800000B"
     event(lua, "UNIT_ENTERED_VEHICLE", "raid3")
@@ -255,26 +257,35 @@ def tech_tree(g, lua, sent):
     check("the tables said again leave the page", at(g, 4, 4) is not None)
     event(lua, "UNIT_EXITED_VEHICLE", "player")
     check("out again, the main page", at(g, 4, 4) is None and at(g, 3, 3).count.text == "2")
-    # the Core: by its button, or by targeting it
+    # the Core: by its button, or by targeting it. The orders stay, for peons are trained there
     press(g, 1, 3)
-    check("its page has the tiers and no orders", at(g, 2, 1) and at(g, 3, 1) and not at(g, 4, 2))
+    strip = lua.eval("(function() for _, f in ipairs(FRAMES) do if f.note and f.side and f:IsVisible() then return f.side.text .. '|' .. f.note.text end end end)()")
+    check("its peons and what is left in its mine", strip == "Peons 5/8|2400 gold left", strip)
+    check("its page: orders, itself, another, the next tier and back", at(g, 1, 1) and at(g, 1, 4) and at(g, 2, 4) and at(g, 3, 4) and at(g, 4, 4))
+    press(g, 2, 4)
+    check("another Core", g.CASTING == 95510)
+    g.SpellStopTargeting()
     press(g, 4, 4)
     g.TARGET = "0xF1300DBBF800004D"
     event(lua, "PLAYER_TARGET_CHANGED")
-    press(g, 2, 1)
+    press(g, 3, 4)
     check("the second tier", sent() == ["RTS:TECH:0"])
-    g.Tell("K:1:0:77:1:30")
-    press(g, 2, 1)
-    check("only once", sent() == [] and "working on it" in tip(g, at(g, 2, 1)))
+    g.Tell("W:77,100,12.12,40,1,30")
+    press(g, 3, 4)
+    check("only once", sent() == [] and "working on it" in tip(g, at(g, 3, 4)))
+    g.Tell("W:")
     g.Tell("K:2:1:77:0:0")
-    check("it is had", "Your side has it" in tip(g, at(g, 2, 1)) and at(g, 1, 1).count.text == "2")
+    check("then the third is offered", "Third tier" in tip(g, at(g, 3, 4)) and at(g, 1, 4).count.text == "2")
+    g.Tell("K:3:3:77:0:0")
+    check("the last one is had", "Your side has it" in tip(g, at(g, 3, 4)))
+    g.Tell("K:2:1:77:0:0")
     press(g, 4, 4)
     check("and opens the Sanctum", "tier first" not in tip(g, at(g, 4, 3)))
     # a Forge without anything to teach yet is a building like the rest; the cap says so
-    g.Tell("B:F,-9000,-3000,21")
+    g.Tell("B:K,-9315,-3010,77;F,-9000,-3000,21")
     check("one Forge is enough", "has one already" in tip(g, at(g, 1, 4)))
     g.Tell("R:2:7:1:100:40:Sharp blades:INV_X:More damage.")
-    g.Tell("B:F,-9000,-3000,21")
+    g.Tell("B:K,-9315,-3010,77;F,-9000,-3000,21")
     press(g, 1, 4)
     press(g, 2, 1)
     check("it teaches", sent() == ["RTS:TECH:2"])

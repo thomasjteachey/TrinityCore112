@@ -57,7 +57,7 @@ def dbc(folder, out=None):
         like = T['CreatureDisplayInfo'].at[CORE['like'][side]]
         T['CreatureDisplayInfo'].put(CORE['like'][side], CORE['display'][side], f4=f2i(struct.unpack('<f', struct.pack('<I', like[4]))[0] * CORE['size']))
         T['Spell'].put(90216, CORE['spell'][side], f110=CORE['preview'][side], f136='Build Core', f170='Builds a Core beside a free gold mine, on level ground where you point. Your peons bring it the gold.')
-    T['VehicleSeat'].put(90000, CORE['seat'], **{'f%d' % (3 + k): f2i(x) for k, x in enumerate(CORE['at'])}); T['Vehicle'].put(1000, CORE['vehicle'], f6=CORE['seat'])
+    T['VehicleSeat'].put(90000, CORE['seat'], f2=2, **{'f%d' % (3 + k): f2i(x) for k, x in enumerate(CORE['at'])}); T['Vehicle'].put(1000, CORE['vehicle'], f6=CORE['seat'])
     for k, x in enumerate(json.load(open(SOLDIERS))):
         if x['spell'] == hire(k): T['Spell'].put(95520, hire(k), f133=x['icon_id'], f136=('Train ' if x['name'] == 'Peon' else 'Hire ') + x['name'], f170='Costs %d gold. %s' % (x['cost'], x['about']))
     for n, t in T.items(): t.save(os.path.join(out, n + '.dbc')); print('%-22s %6d rows, now %d' % (n, before[n], len(t.rows)))

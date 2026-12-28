@@ -326,6 +326,11 @@ std::string TanarisWar::Train(uint8 commander, uint8 soldier, uint32 at)
     Building* best = nullptr;
     bool any = false, going = false;
     char const* noPeon = nullptr;
+    // The one with the least to do; a peon goes to the Core that has the fewest.
+    auto const busy = [this, soldier](Building const& building)
+    {
+        return soldier == SOLDIER_PEON ? size_t(PeonsAt(building.Team, MineAt(building.Pos), true)) : building.Queue.size();
+    };
     for (Building& building : _buildings)
     {
         if (building.Team != c.Team || !(TrainsAt(building.Type) & TrainsBit(soldier)) || (at && building.Guid.GetCounter() != at))
@@ -335,7 +340,7 @@ std::string TanarisWar::Train(uint8 commander, uint8 soldier, uint32 at)
             going = true;
         else if (char const* why = soldier == SOLDIER_PEON ? NoWorkAt(building) : nullptr)
             noPeon = why;
-        else if (building.Queue.size() < QUEUE_CAP && (!best || building.Queue.size() < best->Queue.size()))
+        else if (building.Queue.size() < QUEUE_CAP && (!best || busy(building) < busy(*best)))
             best = &building;
     }
     if (!any)
