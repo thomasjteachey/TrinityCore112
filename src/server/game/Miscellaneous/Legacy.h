@@ -18,9 +18,9 @@
  * The client talks to this through the addon request route `LEGACY`; the wire
  * format is the Mados client's protocol/legacy.md.
  *
- * Nothing here runs for a playerbot account or a virtual session, and by default
- * nothing runs for a tournament character (created at level 60, it would be
- * handed every class challenge). If a table, a spell or an achievement row is
+ * Nothing here runs for a playerbot account or a virtual session. Tournament
+ * characters get the full perk budget without adding to account earnings.
+ * If a table, a spell or an achievement row is
  * missing the affected part switches itself off and says so in the log; no query
  * is ever sent to a table that was not found at startup.
  */
@@ -83,6 +83,7 @@ namespace Legacy
     // ---- a character's life ----------------------------------------------------------------
     void LoadPlayer(Player* player);                        // Player::LoadFromDB, before rest and talents
     TC_GAME_API void OnLogin(Player* player);               // in the world: auras, then the sync
+    TC_GAME_API bool OnTournamentModeChanged(Player* player); // restore the previous flag on failure
     TC_GAME_API void RefreshAuras(Player* player);          // after a map change, a death, a resurrection
     TC_GAME_API void OnKill(Player* killer, Unit* victim);  // Thrill of Adventure
     TC_GAME_API void OnResurrect(Player* player);           // The Quick and the Dead

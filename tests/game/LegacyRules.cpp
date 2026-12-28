@@ -105,6 +105,21 @@ TEST_CASE("Legacy: the cap limits what one character spends, not what the accoun
     REQUIRE(Check(seventeen, 96, 17) == RESULT_OK);
 }
 
+TEST_CASE("Legacy: tournament characters can spend the full cap independently of account progress", "[legacy][rules]")
+{
+    RankMap build = { { WORKING_OVERTIME, 5 }, { BOUNTIFUL_HARVEST, 5 }, { MASTER_CHEF, 5 }, { BARTERING, 1 } };
+    static_assert(Available(0, 16, 0, true) == 16);
+    static_assert(Available(2, 16, 5, true) == 11);
+    static_assert(Available(2, 16, 5, false) == 0);
+    static_assert(Available(0, 16, 16, true) == 0);
+    static_assert(Available(30, 12, 0, true) == 12);
+    REQUIRE(Available(0, 16, Spent(build), true) == 0);
+    REQUIRE(Validate(Nodes(), Edges(), build, 0, 16, true) == RESULT_OK);
+    REQUIRE(Validate(Nodes(), Edges(), build, 2, 16, false) == RESULT_NOT_ENOUGH);
+    REQUIRE(Validate(Nodes(), Edges(), build, 0, 15, true) == RESULT_NOT_ENOUGH);
+    REQUIRE(Validate(Nodes(), Edges(), { { MASTER_CHEF, 1 } }, 0, 16, true) == RESULT_GATE);
+}
+
 TEST_CASE("Legacy: ranks stay inside what the node has", "[legacy][rules]")
 {
     REQUIRE(Check({ { WORKING_OVERTIME, 5 } }, 16) == RESULT_OK);

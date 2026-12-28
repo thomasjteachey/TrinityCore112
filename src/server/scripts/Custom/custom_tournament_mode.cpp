@@ -34,6 +34,7 @@
 #include "custom_bounty.h"
 #include "DatabaseEnv.h"
 #include "ItemTemplate.h"
+#include "Miscellaneous/Legacy.h"
 #include "Miscellaneous/TournamentMode.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -252,7 +253,14 @@ public:
             if (AccountBank::IsAccountBankOpen(player))
                 AccountBank::CloseAccountBank(player);
 
+            bool const previous = player->HasTournamentModeFlag();
             player->SetTournamentModeFlag(tournament);
+            if (previous != tournament && !Legacy::OnTournamentModeChanged(player))
+            {
+                player->SetTournamentModeFlag(previous);
+                handler->SendSysMessage("Cannot refund tournament Legacy perks. Leave combat and check talent points before switching.");
+                return true;
+            }
             if (tournament)
             {
                 player->SetTournamentQueueFlag(false);
