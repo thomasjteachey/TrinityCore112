@@ -1,5 +1,6 @@
 -- The hero strip, the four powers and the neutral camps in the War for Tanaris, with rts-qa.ps1 and tanaris_hero_drive.sh, which gives the
 -- experience and stands the player and seven soldiers beside their own small camp. -Pack needs the hero's spells: tools/tanaris/redesign/field/stage_client.sh.
+-- Needs an automation build with PetMoveTo('click', x, y, z).
 -- Every line "CHECK ok|FAIL" in MadosSelfTestLog is one of the checks.
 local function Log(text) table.insert(MadosSelfTestLog, "HERO " .. text) end
 seterrorhandler(function(message) if #MadosSelfTestLog < 400 then Log("LUA ERROR " .. tostring(message) .. " " .. (debugstack and debugstack(2, 4, 0) or "")) end end)
@@ -40,8 +41,8 @@ function Buff(name) local has = UnitBuff("player", name); Check("you have " .. n
 function Health() Log(("health %d of %d, army %d"):format(UnitHealth("player"), UnitHealthMax("player"), Army())) end
 function Attack() local camp = War.camps[1]; War.Command("A", camp.x, camp.y); Log(("sent at the camp at %d %d"):format(camp.x, camp.y)) end
 function Target() MadosQASecure("TargetNearestEnemy()"); Log("target " .. tostring(UnitName("target")) .. " level " .. tostring(UnitLevel("target")) .. " health " .. tostring(UnitHealthMax("target"))) end
-function Aim(x, y, z) PetMoveTo("hover", x, y, z) end
-function Fire(x, y, z) PetMoveTo(x, y, z); PetMoveTo("hover") end
+function Aim(x, y, z) PetMoveTo("hover", x, y, z); Log("targeting " .. tostring(SpellIsTargeting())) end
+function Fire(x, y, z) PetMoveTo('click', x, y, z); PetMoveTo('hover') end
 function Cleared() if Until("Cleared()", function() return #War.camps == 6 end, 60) then Check("the camp fell and left the map", true, last.X) end end
 local from
 function Where(tag) SetMapToCurrentZone(); local x, y = GetPlayerMapPosition("player"); Log(("%s at %.3f %.3f"):format(tag, x, y)); if tag == "before" then from = { x, y } else Check("Recall moved you", math.abs(x - from[1]) + math.abs(y - from[2]) > 0.02, "") end end

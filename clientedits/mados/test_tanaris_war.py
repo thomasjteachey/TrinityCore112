@@ -460,7 +460,7 @@ def map_and_army(g, lua, sent, console):
     lua.execute("COOLDOWNS['Spell 95552'] = { 100, 60 }")
     g.Tell("X:3:0:200:1:0010:0")
     check("its cooldown runs", powers[2].cooldown.shown and not powers[0].cooldown.shown)
-    check("the second rank has a button of its own", powers[2].more.shown and not powers[0].more.shown and powers[0].lit.shown)
+    check("a point can go anywhere", all(p.more.shown for p in powers[:3]) and not powers[3].more.shown and powers[0].lit.shown and not powers[2].lit.shown)
     powers[2].more.Click(powers[2].more)
     check("which learns it", sent() == ["RTS:LEARN:2"])
     g.Tell("X:5:0:0:0:1121:20")
