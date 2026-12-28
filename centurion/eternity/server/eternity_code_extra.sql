@@ -52,3 +52,9 @@ DELETE FROM eternity_old_class_spell WHERE spell = 91001;
 INSERT INTO playercreateinfo_spell_custom_tournament (racemask, classmask, Spell, Note)
 VALUES (0, 0, 91001, 'ALL: Teleport: Gurubashi')
 ON DUPLICATE KEY UPDATE Spell = 91001;
+
+-- Talent 3440 grants Forever's Cat leap alongside the existing Feral Charge.
+-- The core restores dependent spells at login and removes them with the talent.
+INSERT INTO spell_learn_spell (entry, SpellID, Active)
+VALUES (1238122, 414924, 1)
+ON DUPLICATE KEY UPDATE Active = 1;

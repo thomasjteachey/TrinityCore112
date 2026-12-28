@@ -39,15 +39,18 @@ Centurion's conf has none of the keys, so each of these must behave as before th
 | Warlock with Improved Health Funnel: channel Health Funnel | health lost per second is 15% / 30% lower |
 | Moonkin Form: Omen of Clarity | can trigger again after half its usual cooldown |
 | Hunter with Humanoid Slaying: crit a humanoid | crit damage up by the talent's percent |
-| Cat druid: Feral Charge (Cat) | leaps behind the target |
+| Druid learns Feral Charge or logs in with the talent | Feral Combat lists both Feral Charge (1238122) and Feral Charge (Cat) (414924) |
+| Cast Feral Charge (Cat) in Cat Form, then Feral Charge in Bear Form after cooldown | Cat leaps behind the target, Bear still immobilizes and interrupts |
+| Switch to a spec without Feral Charge, switch back, then reset talents | both spells disappear, return together, then disappear again |
 | Big heal under attack | pushback (key `Centurion.HealPushbackImmunity = 0`) |
 | Freezing Trap | starts combat (key `Centurion.NoCombatTraps = 0`) |
 
 A cast that is swapped for another spell is still shown by the client under the button that was pressed. If the client
 shows the pressed spell as "not ready" after a swapped cast, that is the first thing to report.
 
-The blessing and bane groups, Humanoid / Monster Slaying and Feral Charge (Cat) are data only: they are installed on
-Eternity already and work on the current binary.
+The blessing and bane groups, Humanoid / Monster Slaying and Feral Charge (Cat) use data only.
+The Feral Charge link comes from `eternity_code_extra.sql` in eternityworld. Stage the Feral Combat entry
+with `tools/stage_feral_charge.py` separately from Eternity's server and published client SkillLineAbility.dbc.
 
 ## Per-class spell scripts
 
