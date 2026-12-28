@@ -1,4 +1,8 @@
 #!/bin/bash
-# make_console_scenario.sh <out.lua> [console.lua]   with a console: test that file instead of the built-in one
-D=$(dirname "$0")
-{ cat $D/tanaris_console_pre.lua; if [ -n "$2" ]; then echo 'do local old = CenturionTanarisWarFrame; old:Hide(); old.Show = function() end end'; echo '(function()'; cat "$2"; echo 'end)();'; fi; cat $D/tanaris_console_steps.lua; } > "$1"
+# make_tanaris_console.sh <out.lua> [console.lua [map.lua ...]]   with files: test those instead of the built-in console,
+# in the order given (CENTURION_TanarisWar.lua first, then CENTURION_TanarisWarMap.lua and the rest as in LoadOrder.txt)
+D=$(dirname "$0"); OUT=$1; shift
+{ cat $D/tanaris_console_pre.lua
+  [ $# -gt 0 ] && echo 'do local old = CenturionTanarisWarFrame; old:Hide(); old.Show = function() end end'
+  for F in "$@"; do echo '(function()'; cat "$F"; echo 'end)();'; done
+  cat $D/tanaris_console_steps.lua; } > "$OUT"
