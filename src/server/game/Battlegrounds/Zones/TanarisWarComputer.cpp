@@ -442,11 +442,18 @@ bool TanarisWar::PickTask(BattlegroundTRT& bg, uint8 commander, uint32 soldiers,
     // Helpers for an assault already under way need only be a group.
     if (underWay(TASK_ATTACK, targetPlace))
         forCore = GROUP_ENEMY_WELL;
+    uint32 army = 0, settlers = 0;
+    for (uint8 kind = 0; kind < TRT_WAR_KINDS; ++kind)
+        army += CountUnits(commander, kind, false);
+    for (Group const& other : c.Groups)
+        settlers += other.Task == TASK_SETTLE ? other.Sent : 0;
     // The great camp lies half way: with enough for the Core there is enough for it.
+    // The opening's strike is about the time it comes, and goes past.
     bool const ready = !opening || plan.Tech == NO_TECH || (_techs[c.Team] >> plan.Tech & 1);
     if (soldiers >= forCore && ready)
-        return take(TASK_ATTACK, (!opening || plan.Camps) && WantsCamp(c, CAMP_GIANT, soldiers, withHero) ? uint8(TRT_WAR_OBJECTIVES + CAMP_GIANT) : targetPlace);
-    if (opening && !plan.Camps)
+        return take(TASK_ATTACK, !opening && WantsCamp(c, CAMP_GIANT, soldiers, withHero) ? uint8(TRT_WAR_OBJECTIVES + CAMP_GIANT) : targetPlace);
+    // Enough for it, only not together: before it nobody goes elsewhere.
+    if (opening && (!plan.Camps || (ready && army >= forCore + settlers)))
         return false;
     // The first thing a hero does is to go for the camp beside its own Core: worth
     // waiting for one more soldier.
@@ -480,12 +487,7 @@ bool TanarisWar::PickTask(BattlegroundTRT& bg, uint8 commander, uint32 soldiers,
 
     if (_techTree)
     {
-        // Enough for the enemy's Cores, only not together: nobody goes elsewhere now.
-        uint32 army = 0, settlers = 0;
-        for (uint8 kind = 0; kind < TRT_WAR_KINDS; ++kind)
-            army += CountUnits(commander, kind, false);
-        for (Group const& other : c.Groups)
-            settlers += other.Task == TASK_SETTLE ? other.Sent : 0;
+        // Later a new mine goes before that, a camp or a raid does not.
         if (ready && army >= forCore + settlers)
             return false;
         if (best >= 0)
