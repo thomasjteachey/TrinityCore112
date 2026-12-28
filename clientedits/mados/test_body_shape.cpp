@@ -211,7 +211,8 @@ static std::vector<std::array<float, 3>> Profile(Body& body, const std::vector<C
 
 // What hangs in front of the chest, at 0 and at the full size through the same movement. Seen from the front of the chest,
 // wherever the pose has taken it: a place on the hair that was before the body and is behind it now is swallowed.
-struct Swallowed { float before = 0.0f, lost = 0.0f, deepest = 0.0f; };      // cm^2 a frame, cm^2, yd
+struct Swallowed { float before = 0.0f, lost = 0.0f, deepest = 0.0f, worst = 0.0f;      // cm^2 a frame, cm^2, yd, cm^2 in the worst frame
+    float shown[2] = {0.0f, 0.0f}, hidden[2] = {0.0f, 0.0f}; };      // seen from the front, at both sizes: hair before the chest and behind it, cm^2 a frame
 
 struct Wearer : Doll {
     explicit Wearer(Body& of, float size, float jiggle, bool loose) : Doll(of, size, jiggle), size(size), jiggle(jiggle) {
@@ -270,7 +271,9 @@ struct Front {      // the foremost place of the chest, by y and z
 
 static bool Hangs(uint32_t geoset) { return (geoset > 0 && geoset < 400) || (geoset > 1501 && geoset < 1600); }
 
-static std::map<uint32_t, Swallowed> HairThrough(Body& body, const std::vector<std::vector<C44Matrix>>& poses, float speed, bool loose, float jiggle, int every) {
+// With a rate: that many frames a second, standing for the first half second, at the speed from there on, still again after a
+// whole second. What counts is all from the first step.
+static std::map<uint32_t, Swallowed> HairThrough(Body& body, const std::vector<std::vector<C44Matrix>>& poses, float speed, bool loose, float jiggle, int every, int rate = 0) {
     std::map<uint32_t, Swallowed> found;
     std::set<uint32_t> looks;
     for (uint32_t s = 0; s < body.sections; s++) if (Hangs(body.skin->m_skinSections[s].m_skinSectionId)) looks.insert(body.skin->m_skinSections[s].m_skinSectionId);
@@ -299,10 +302,11 @@ static std::map<uint32_t, Swallowed> HairThrough(Body& body, const std::vector<s
         Swallowed& sum = found[look];
         int frames = 0;
         for (size_t f = 0; f < poses.size(); f++) {
-            const float t = f / 60.0f;
-            for (Wearer* one : both) one->Move(poses[f], C3Vector(100.0f + speed * t, 200.0f, 30.0f), 0.0f, 1000 + uint32_t(1000 * t), 1 / 60.0f);
-            if (f % every || (poses.size() > 1 && f < 20)) continue;
+            const float t = f / (rate ? float(rate) : 60.0f), gone = rate ? std::min(std::max(t - 0.5f, 0.0f), 1.0f) : t;
+            for (Wearer* one : both) one->Move(poses[f], C3Vector(100.0f + speed * gone, 200.0f, 30.0f), 0.0f, 1000 + uint32_t(1000 * t), 1.0f / (rate ? rate : 60));
+            if (f % every || (rate ? gone <= 0.0f : poses.size() > 1 && f < 20)) continue;
             frames++;
+            const float sofar = sum.lost;
             Front fronts[2] = {{0.0f, rig.m_parts[0].tip.z}, {0.0f, rig.m_parts[0].tip.z}};
             C44Matrix home[2];
             for (int w = 0; w < 2; w++) {
@@ -313,6 +317,7 @@ static std::map<uint32_t, Swallowed> HairThrough(Body& body, const std::vector<s
                     fronts[w].Add(p);
                 }
             }
+            Front hair[2] = {{0.0f, rig.m_parts[0].tip.z}, {0.0f, rig.m_parts[0].tip.z}};
             for (uint32_t s : sections) {
                 const uint16_t copy = body.rig->Partner(s);
                 const uint32_t drawn = copy != 0xFFFF && stock.visible[copy] ? copy : s;
@@ -321,6 +326,7 @@ static std::map<uint32_t, Swallowed> HairThrough(Body& body, const std::vector<s
                     C3Vector p[2][3];
                     for (int w = 0; w < 2; w++) for (int k = 0; k < 3; k++)
                         p[w][k] = Through(Place(body, both[w]->matrices, drawn, body.skin->m_indices[section.IndexStart() + i + k], false), home[w]);
+                    for (int w = 0; w < 2; w++) hair[w].Add(p[w]);
                     if (std::max({p[0][0].x, p[0][1].x, p[0][2].x}) < rig.m_parts[0].middle.x - 0.05f) continue;
                     const float area = 0.5f * Length(Cross(Sub(p[0][1], p[0][0]), Sub(p[0][2], p[0][0]))) * 8361.27f;        // cm^2
                     const int parts = 4;
@@ -340,9 +346,13 @@ static std::map<uint32_t, Swallowed> HairThrough(Body& body, const std::vector<s
                     sum.lost += area * lost / all;
                 }
             }
+            sum.worst = std::max(sum.worst, sum.lost - sofar);
+            for (int w = 0; w < 2; w++) for (int c = 0; c < Front::Wide * Front::High; c++)
+                if (hair[w].x[c] > rig.m_parts[0].middle.x - 0.05f && fronts[w].x[c] > -8.0f) (hair[w].x[c] > fronts[w].x[c] ? sum.shown : sum.hidden)[w] += Front::kCell * Front::kCell * 8361.27f;
         }
         sum.before /= std::max(1, frames);
         sum.lost /= std::max(1, frames);
+        for (int w = 0; w < 2; w++) { sum.shown[w] /= std::max(1, frames); sum.hidden[w] /= std::max(1, frames); }
     }
     return found;
 }
@@ -359,6 +369,12 @@ static void HairChecks(const Mesh& mesh, Soft& soft, const char* name, const cha
         if (look.second.lost > 0.2f) deepest = std::max(deepest, look.second.deepest);
     }
     CHECK(lost <= 0.01f * before + 1.0f);
+    // Loose hair when she sets off: the grown chest hides no larger a part of it than the stock one does.
+    float shown[2] = {0.0f, 0.0f}, hidden[2] = {0.0f, 0.0f};
+    for (const auto& look : HairThrough(soft.body, std::vector<std::vector<C44Matrix>>(60, poses[0]), 7.0f, true, 1.0f, 2, 60))
+        for (int w = 0; w < 2; w++) { shown[w] += look.second.shown[w]; hidden[w] += look.second.hidden[w]; }
+    const float whole[2] = {std::max(shown[0] + hidden[0], 1.0f), std::max(shown[1] + hidden[1], 1.0f)};
+    CHECK(hidden[1] <= 5.0f || hidden[1] / whole[1] <= hidden[0] / whole[0] + 0.01f);
     Soft bare = MakeSoft(mesh, name, model, false);
     CHECK(bare.body.rig && bare.body.rig->m_soft.m_push.empty());
     Wearer with(soft.body, 0.0f, 0.5f, true), without(bare.body, 0.0f, 0.5f, true);
@@ -530,8 +546,9 @@ static int Hair(int count, char** arg) {
     CHECK(read.size() == 5);
     for (const auto& pose : read) CHECK(pose.size() == bones);
     const std::vector<std::vector<C44Matrix>> modelled(1, std::vector<C44Matrix>(bones, Yaw(0.0f)));
-    struct Case { const char* name; std::vector<std::vector<C44Matrix>> poses; float speed; bool loose; float jiggle; int every; };
+    struct Case { const char* name; std::vector<std::vector<C44Matrix>> poses; float speed; bool loose; float jiggle; int every, rate = 0; };
     std::vector<Case> cases{{"modelled", modelled, 0.0f, false, 0.0f, 1}};
+    std::vector<std::vector<C44Matrix>> stand;
     if (count > 3) {
         const std::vector<uint8_t> file = ReadFile(arg[3]);
         const uint32_t* head = reinterpret_cast<const uint32_t*>(file.data());
@@ -555,21 +572,34 @@ static int Hair(int count, char** arg) {
             }
             at += size_t(16) * bones * frames;
             if (id == 38) continue;
+            if (!id) stand = poses;
+            // Off and to a stop again, a fifth of a second from one animation to the other.
+            for (int rate : {60, 30, 7}) if (id && !stand.empty()) {
+                std::vector<std::vector<C44Matrix>> both;
+                for (int f = 0; f < 2 * rate; f++) {
+                    const float t = f / float(rate), share = std::min(std::max(std::min(t - 0.5f, 1.7f - t) / 0.2f, 0.0f), 1.0f);
+                    const size_t at60 = size_t(t * 60) % 90;
+                    both.emplace_back(bones);
+                    for (size_t b = 0; b < bones; b++) for (int n = 0; n < 16; n++) (&both.back()[b].a0)[n] = (1 - share) * (&stand[at60][b].a0)[n] + share * (&poses[at60][b].a0)[n];
+                }
+                cases.push_back({rate == 60 ? "off, 60 fps" : rate == 30 ? "off, 30 fps" : "off, 7 fps", both, 7.0f, true, 1.0f, 1, rate});
+            }
             cases.push_back({id ? "running, fixed" : "standing, fixed", poses, id ? 7.0f : 0.0f, false, 0.5f, 10});
             cases.push_back({id ? "running, loose" : "standing, loose", poses, id ? 7.0f : 0.0f, true, 0.5f, 10});
         }
     }
     for (const Case& one : cases) {
-        const auto found = HairThrough(body, one.poses, one.speed, one.loose, one.jiggle, one.every);
-        float before = 0.0f, lost = 0.0f, deepest = 0.0f;
+        const auto found = HairThrough(body, one.poses, one.speed, one.loose, one.jiggle, one.every, one.rate);
+        float before = 0.0f, lost = 0.0f, deepest = 0.0f, shown[2] = {0.0f, 0.0f}, hidden[2] = {0.0f, 0.0f};
         std::string worst;
         for (const auto& look : found) {
+            for (int w = 0; w < 2; w++) { shown[w] += look.second.shown[w]; hidden[w] += look.second.hidden[w]; }
             before += look.second.before; lost += look.second.lost; deepest = std::max(deepest, look.second.deepest);
-            char text[64];
-            std::snprintf(text, sizeof(text), " %u:%.0f/%.0f(%.1fcm)", look.first, look.second.lost, look.second.before, look.second.deepest * 91.44f);
-            if (look.second.lost > 1.0f) worst += text;
+            char text[96];
+            std::snprintf(text, sizeof(text), " %u:%.0f/%.0f(%.1fcm, worst frame %.0f)", look.first, look.second.lost, look.second.before, look.second.deepest * 91.44f, look.second.worst);
+            if (look.second.lost > 1.0f || look.second.worst > 10.0f) worst += text;
         }
-        std::printf("%-28s %-16s before the chest %6.0f cm2, swallowed %5.1f%%, deepest %.1f cm |%s\n", name.c_str(), one.name, before, before > 0 ? 100 * lost / before : 0.0f, deepest * 91.44f, worst.c_str());
+        std::printf("%-28s %-16s before the chest %6.0f cm2, swallowed %5.1f%%, deepest %.1f cm |%s | from the front %.0f before and %.0f behind the stock chest, %.0f and %.0f the grown one\n", name.c_str(), one.name, before, before > 0 ? 100 * lost / before : 0.0f, deepest * 91.44f, worst.c_str(), shown[0], hidden[0], shown[1], hidden[1]);
     }
     int pushed = 0, strong = 0, full = 0;
     for (const auto& push : body.rig->m_soft.m_push) { pushed += push.weight > 0; strong += push.weight > 178; full += push.weight == 255; }
