@@ -163,9 +163,9 @@ namespace TanarisWarData
     };
 
     inline constexpr uint32 CORE_VEHICLE = 1014;            // Vehicle.dbc: one seat, and the bar of whoever sits in it
-    // A dozen soldiers left alone with a Core bring it down in 70 to 110 seconds.
+    // A dozen soldiers left alone with a Core bring it down in about a minute (at 25 it was 40 to 45 seconds).
     // Without the tech tree it is the row's.
-    inline constexpr float CORE_HEALTH_TECH = 25.0f;
+    inline constexpr float CORE_HEALTH_TECH = 34.0f;
     // A building that trains soldiers takes one of these, for good. While it is
     // being fitted nothing is trained there.
     enum AddOn : uint8 { ADDON_NONE = 0, ADDON_YARD, ADDON_ELITE, ADDONS_END };
