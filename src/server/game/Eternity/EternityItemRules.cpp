@@ -72,6 +72,12 @@ namespace
     }
 }
 
+bool EternityRules::HasHangingThread(Unit const* unit)
+{
+    // Other realms use the same ID for Lord Cobrahn's poison.
+    return ForeverClasses() && unit->HasAura(HangingThread);
+}
+
 uint32 EternityRules::GetCreatureKinds(Unit const* unit)
 {
     if (!unit)

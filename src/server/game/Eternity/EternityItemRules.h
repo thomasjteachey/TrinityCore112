@@ -38,6 +38,10 @@ class WorldObject;
 // table is empty and nothing here does anything.
 namespace EternityRules
 {
+    constexpr uint32 HangingThread = 17330;
+    constexpr uint32 InvertedStopwatch = 1309283;
+    TC_GAME_API bool HasHangingThread(Unit const* unit);
+
     // Kinds of creature that Forever's item texts name and 3.3.5's creature
     // types do not tell apart (table eternity_creature_kind: entry, kinds; and
     // eternity_display_kind: display, kinds, for creatures of mixed looks).
@@ -63,7 +67,9 @@ namespace EternityRules
         CREATURE_KIND_NAGA            = 0x00020000,
         CREATURE_KIND_SATYR           = 0x00040000,
         CREATURE_KIND_MURLOC          = 0x00080000,
-        CREATURE_KIND_SERPENT         = 0x00100000    // snakes, wind serpents, hydras
+        CREATURE_KIND_SERPENT         = 0x00100000,   // snakes, wind serpents, hydras
+        CREATURE_KIND_WORGEN          = 0x00200000,
+        CREATURE_KIND_QIRAJI_SILITHID = 0x00400000
     };
 
     // The kinds of a unit: a creature's from the table, a player's from the race.
@@ -74,6 +80,7 @@ namespace EternityRules
     {
         AREA_GROUP_HYJAL     = 9085,
         AREA_GROUP_DESERT    = 9097,
+        AREA_GROUP_FOREST    = 9161,
         AREA_GROUP_WASTELAND = 9163,
         AREA_GROUP_SNOWY     = 9164
     };

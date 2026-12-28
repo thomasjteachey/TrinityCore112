@@ -447,6 +447,16 @@ public:
     }
 
 private:
+    // Resolve conditional amounts before the first stat/speed update. The
+    // watcher below handles subsequent changes while the item stays equipped.
+    void CalculateAmount(AuraEffect const* effect, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        if (Unit* owner = GetUnitOwner())
+            for (EternityRules::AuraWhile const& row : EternityRules::GetAuraWhile(GetId()))
+                if (row.Mode == EternityRules::AURA_WHILE_AMOUNT && row.Effect == effect->GetEffIndex())
+                    amount = Holds(row, owner, 0) ? row.Amount : int32(row.Buff);
+    }
+
     // False when the aura itself has gone.
     static bool Look(Unit* owner, uint32 spellId, Aura* aura, uint32 stillMs)
     {
@@ -500,6 +510,15 @@ private:
         if (!owner || EternityRules::GetAuraWhile(GetId()).empty())
             return;
 
+        // Golden Banana snapshots the duration on use. Crossing the border
+        // changes the stat bonus without restarting or extending the timer.
+        if (GetId() == 1287571 && EternityRules::IsInAreaGroup(owner, EternityRules::AREA_GROUP_FOREST) &&
+            GetMaxDuration() == GetSpellInfo()->GetDuration() && GetDuration() == GetMaxDuration())
+        {
+            SetMaxDuration(2 * GetMaxDuration());
+            SetDuration(GetMaxDuration());
+        }
+
         EtyWatchAura(owner, aura, 1s, [owner, aura, spellId = GetId(), last = owner->GetPosition(), stillMs = uint32(0)]() mutable
         {
             if (owner->isMoving() || owner->GetExactDistSq(&last) > 0.01f)
@@ -520,6 +539,7 @@ private:
 
     void Register() override
     {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_item_aura_while::CalculateAmount, EFFECT_ALL, SPELL_AURA_ANY);
         AfterEffectApply += AuraEffectApplyFn(spell_ety_item_aura_while::HandleApply, EFFECT_FIRST_FOUND, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
         AfterEffectRemove += AuraEffectRemoveFn(spell_ety_item_aura_while::HandleRemove, EFFECT_FIRST_FOUND, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
     }
@@ -924,6 +944,63 @@ class spell_ety_item_pendulum : public AuraScript
     void Register() override
     {
         OnProc += AuraProcFn(spell_ety_item_pendulum::HandleProc);
+    }
+};
+
+// 1249118 - Eternal Power and 1294064 - Rock Sentinel.
+class spell_ety_item_combat_heal : public AuraScript
+{
+    PrepareAuraScript(spell_ety_item_combat_heal);
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        if (!GetTarget()->IsInCombat())
+            return false;
+        if (GetId() == 1294064)
+            return eventInfo.GetHealInfo() != nullptr;
+
+        SpellInfo const* spell = eventInfo.GetSpellInfo();
+        return EtyIsNamed(spell, "Greater Heal") || EtyIsNamed(spell, "Healing Touch") ||
+            EtyIsNamed(spell, "Healing Wave") || EtyIsNamed(spell, "Holy Light");
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_ety_item_combat_heal::CheckProc);
+    }
+};
+
+// 370391 - Failsafe Phylactery. Only the actual equipped copy can shatter.
+class spell_ety_item_failsafe_phylactery : public AuraScript
+{
+    PrepareAuraScript(spell_ety_item_failsafe_phylactery);
+
+    bool Validate(SpellInfo const* /*info*/) override { return ValidateSpellInfo({ 370417 }); }
+
+    void CalculateAmount(AuraEffect const* /*effect*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        amount = -1; // the check below decides which hit to absorb
+    }
+
+    void Absorb(AuraEffect* /*effect*/, DamageInfo& damage, uint32& absorbed)
+    {
+        Player* wearer = GetTarget()->ToPlayer();
+        if (!wearer || damage.GetDamage() < wearer->GetHealth())
+            return;
+
+        Item* item = wearer->GetItemByGuid(GetAura()->GetCastItemGUID());
+        if (!item || item->GetEntry() != 191312 || !item->IsEquipped())
+            return;
+
+        absorbed = damage.GetDamage();
+        wearer->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+        wearer->CastSpell(wearer, 370417, true);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_item_failsafe_phylactery::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_ety_item_failsafe_phylactery::Absorb, EFFECT_0);
     }
 };
 
@@ -1434,6 +1511,8 @@ void AddSC_eternity_item_spell_scripts()
     RegisterSpellScript(spell_ety_item_mana_drain);
     RegisterSpellScript(spell_ety_item_pendulum);
     RegisterSpellScript(spell_ety_item_static_electricity);
+    RegisterSpellScript(spell_ety_item_failsafe_phylactery);
+    RegisterSpellScript(spell_ety_item_combat_heal);
     RegisterSpellScript(spell_ety_item_gahzrilla_fang);
     RegisterSpellScript(spell_ety_item_delivery_bot);
     RegisterSpellScript(spell_ety_item_devilsaur_glare);

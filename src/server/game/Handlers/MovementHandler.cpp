@@ -32,6 +32,8 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "DoubleJump.h"
+#include "EternityClassRules.h"
+#include "EternityItemRules.h"
 #include "ScriptMgr.h"
 #include "T2UnitHooks.h"
 #include "Transport.h"
@@ -562,6 +564,14 @@ void WorldSession::HandleMovementOpcodes(WorldPacket& recvData)
         movementInfo.transport.Reset();
     }
 
+    // Correct older clients before they relay the jump or start an air jump.
+    // Falling off a ledge and server-initiated movement are still allowed.
+    if (opcode == MSG_MOVE_JUMP && plrMover && mover == _player && EternityRules::HasHangingThread(plrMover))
+    {
+        plrMover->NearTeleportTo(plrMover->GetPosition());
+        return;
+    }
+
     // Survival double jump: count air jumps, bound the air jump's trajectory and
     // refuse landings on ground it may not reach (DoubleJump.cpp). A refused
     // packet is dropped; the player has already been sent back.
@@ -623,6 +633,15 @@ void WorldSession::HandleMovementOpcodes(WorldPacket& recvData)
     }
 
     mover->UpdatePosition(movementInfo.pos);
+
+    // Propellerstorm hits around the actual landing position, once. Starting
+    // to swim, cancelling the aura and its natural timeout are not landings.
+    if (opcode == MSG_MOVE_FALL_LAND && plrMover && plrMover->IsAlive() &&
+        EternityRules::ForeverClasses() && plrMover->HasAura(1297762))
+    {
+        plrMover->RemoveAurasDueToSpell(1297762);
+        plrMover->CastSpell(plrMover, 1297967, true);
+    }
 
     if (plrMover)                                            // nothing is charmed, or player charmed
     {
