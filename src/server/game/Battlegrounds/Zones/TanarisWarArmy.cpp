@@ -678,6 +678,7 @@ void TanarisWar::UpdateUnits(BattlegroundTRT& bg, uint32 diff)
         {
             // Back on its feet beside the Core: its post is wherever it is now.
             unit.DeadMs = 0;
+            unit.Group = 0;
             unit.Post = bot->GetPosition();
         }
         NoteMarch(unit, bot, diff);
