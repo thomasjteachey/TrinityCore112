@@ -1,5 +1,12 @@
-local lines = CreateFrame("Frame"); lines:RegisterEvent("CHAT_MSG_ADDON"); local seen = 0
-lines:SetScript("OnEvent", function(_, _, prefix, message)
+local lines = CreateFrame("Frame"); local seen, rest, field, told = 0, nil, {}, nil
+for _, event in ipairs({"CHAT_MSG_ADDON", "UI_INFO_MESSAGE", "UI_ERROR_MESSAGE", "CHAT_MSG_SYSTEM"}) do lines:RegisterEvent(event) end
+lines:SetScript("OnEvent", function(_, event, prefix, message)
+    if event ~= "CHAT_MSG_ADDON" then told = prefix; return end
+    local state = prefix == "CCGAME" and message:match("^RTS:S:(.*)")
+    if state then   -- not a line for every supply that comes in
+        field = {strsplit(":", state)}
+        local other = state:gsub("^%d+", ""); if other == rest then return end; rest = other
+    end
     if prefix == "CCGAME" and message:find("^RTS:") and not message:find("^RTS:D") and seen < 60 then seen = seen + 1; Log(message) end
 end)
 function Con(tag)
@@ -34,6 +41,15 @@ function Until(what, condition)
         return
     end end
 end
+-- Hiring: only inside a workshop. The state's 6th field is what is in training, the 13th whether we stand in one.
+function Hire(...) told = nil; for _, kind in ipairs({...}) do Press(kind, 3) end end
+function Hired(what, inside, training)
+    local at, _, x, y, z = field[13], MadosQAPadState(); GameTooltip:Hide(); Press(1, 3, "enter")
+    local tip = {}; for i = 1, GameTooltip:NumLines() do tip[i] = _G["GameTooltipTextLeft" .. i]:GetText() end
+    local asks = table.concat(tip, " "):find("Go inside one of your workshops", 1, true) ~= nil
+    Log(("CHECK %s %s (inside %s, in training %s, tooltip says go inside %s, told %s, at %s %s %s)"):format(
+        at == inside and tonumber(field[6]) == training and asks == (inside == "0") and "ok" or "FAIL", what, tostring(at), tostring(field[6]), tostring(asks), tostring(told), tostring(x), tostring(y), tostring(z)))
+end
 function OnFlat() Until("OnFlat()", function() local _, _, _, x = MadosQAPadState(); return x and x > -8450 and x < -8250 end) end
 function Built() Until("Built()", function() MadosQASecure("TargetUnit('Goblin Workshop')"); return UnitName("target") == "Goblin Workshop" end) end
 -- Holds the workshop's preview over a spot, and says whether the reason beside it is the right one.
@@ -52,7 +68,10 @@ MadosSelfTestScenario = {
     {"run", "PetMoveTo('hover', -8365, -3038, 9.4)"}, {"wait", 1}, {"run", "Aimed('slope', 'The ground there is too steep.')"}, {"shot", "slope"},
     {"run", "PetMoveTo('hover', -8285, -2990, 8.7)"}, {"wait", 1}, {"run", "Aimed('far', 'Out of range.')"}, {"shot", "far"},
     {"run", "PetMoveTo('hover', -8337, -3010, 8.7)"}, {"wait", 1}, {"run", "Aimed('level sand again', nil)"}, {"run", "PetMoveTo('aim')"}, {"run", "PetMoveTo('hover')"},
-    {"run", "Built()"}, {"wait", 25}, {"run", "Press(1, 3, 'enter')"}, {"shot", "army, tooltip"},
+    {"run", "Built()"}, {"wait", 3}, {"run", "Hire(1)"}, {"wait", 3}, {"run", "Hired('outside the workshop', '0', 0)"}, {"shot", "outside"},
+    {"run", "GameTooltip:Hide() MadosQASecure('MoveForwardStart()')"}, {"wait", 6}, {"run", "MadosQASecure('MoveForwardStop()')"}, {"wait", 2},
+    {"run", "Hire(1, 1, 2, 3)"}, {"wait", 2}, {"run", "Hired('inside the workshop', '1', 4)"}, {"shot", "inside"},
+    {"wait", 25}, {"run", "Press(1, 3, 'enter')"}, {"shot", "army, tooltip"},
     {"run", "GameTooltip:Hide()"}, {"run", "Press(2, 1)"}, {"run", "Press(3, 2)"}, {"wait", 1}, {"shot", "attack: choose"},
     {"run", "CenturionTanarisWarFrame.marks[3]:Click()"}, {"wait", 8}, {"run", "Press(4, 1)"}, {"wait", 1}, {"shot", "sent"},
     {"wait", 14}, {"run", "Con('gadgetzan')"}, {"shot", "gadgetzan"},

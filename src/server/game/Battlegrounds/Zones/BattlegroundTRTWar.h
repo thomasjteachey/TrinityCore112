@@ -208,7 +208,10 @@ private:
     char const* CannotBuildWorkshop(BattlegroundMap* map, uint8 commander, Position const& pos) const;
     char const* CannotBuildCannon(BattlegroundMap* map, uint8 commander, Position const& pos) const;
     bool PayAndBuild(BattlegroundTRT& bg, uint8 commander, BuildingType type, Position const& pos);
-    char const* Train(uint8 commander, uint8 kind);
+    // The side's workshop the player stands in, or null.
+    Building* WorkshopAround(BattlegroundTRT& bg, TeamId team, Player const* player);
+    // At that workshop; without one, at the side's workshop with the least to do (the computer, which has no body).
+    char const* Train(uint8 commander, uint8 kind, Building* at = nullptr);
     void GiveOrder(uint8 commander, uint8 kindMask, TanarisWarOrder order, uint8 objective);
 
     int32 CommanderOf(ObjectGuid guid) const;

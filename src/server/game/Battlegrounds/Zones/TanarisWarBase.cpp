@@ -234,8 +234,28 @@ void TanarisWar::BuildWorkshop(BattlegroundTRT& bg, Player* player, Position con
         player->GetSession()->SendNotification("The workshop could not be built.");
 }
 
-// At the side's workshop with the least to do.
-char const* TanarisWar::Train(uint8 commander, uint8 kind)
+TanarisWar::Building* TanarisWar::WorkshopAround(BattlegroundTRT& bg, TeamId team, Player const* player)
+{
+    if (!player->IsAlive() || player->FindMap() != bg.FindBgMap())
+        return nullptr;
+    for (Building& building : _buildings)
+    {
+        if (building.Type != BUILDING_WORKSHOP || building.Team != team)
+            continue;
+        float const dx = player->GetPositionX() - building.Pos.GetPositionX();
+        float const dy = player->GetPositionY() - building.Pos.GetPositionY();
+        float const o = building.Pos.GetOrientation();
+        float const ahead = dx * std::cos(o) + dy * std::sin(o);
+        float const side = dy * std::cos(o) - dx * std::sin(o);
+        float const up = player->GetPositionZ() - building.Pos.GetPositionZ();
+        if (ahead <= WORKSHOP_HALL_AHEAD && ahead >= -WORKSHOP_HALL_BACK && std::fabs(side) <= WORKSHOP_HALL_SIDE &&
+            up >= -WORKSHOP_UNDERSIDE && up <= WORKSHOP_HALL_HEIGHT)
+            return &building;
+    }
+    return nullptr;
+}
+
+char const* TanarisWar::Train(uint8 commander, uint8 kind, Building* at)
 {
     Commander& c = _commanders[commander];
     UnitType const& type = UNITS[kind];
@@ -254,11 +274,13 @@ char const* TanarisWar::Train(uint8 commander, uint8 kind)
         if (building.Type != BUILDING_WORKSHOP || building.Team != c.Team)
             continue;
         any = true;
+        if (at && &building != at)
+            continue;
         if (building.Queue.size() < QUEUE_CAP && (!best || building.Queue.size() < best->Queue.size()))
             best = &building;
     }
     if (!best)
-        return any ? "Every workshop is busy." : "You need a Goblin Workshop first.";
+        return at ? "This workshop is busy." : any ? "Every workshop is busy." : "You need a Goblin Workshop first.";
 
     c.Supplies -= float(type.Cost);
     TrainJob job;

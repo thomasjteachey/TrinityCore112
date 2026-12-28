@@ -10,6 +10,9 @@ What the owner has said, in their words where it matters:
 - The console should "look kinda like wc3" (done: `CENTURION_TanarisWar.lua`; our own art, never Blizzard's or the map's copied).
 - Buildings must not go "on weird steep slopes", and a placement preview is red wherever the place is invalid (done for the
   workshop; every new building must do both).
+- **"you should have to go inside a goblin workshop to train units, it shouldn't be global"** (27 Dec): soldiers are hired in
+  person, at the building you stand in. Done for the workshop (`WorkshopAround`, the 13th field of `RTS:S`); every building that
+  trains must do the same. What is queued goes on without you. The computer, which has no body, is exempt.
 - General taste: few mechanics that explain themselves, no second system for one job, nothing generic to unstick bots.
 
 ## The design
@@ -55,6 +58,7 @@ functions a player's clicks reach (field); base says which class a building trai
    `tools/tanaris/realm/rts-qa.ps1` (waits for the PC's queue, starts and stops the realm itself; `-Lua` tries a UI file without
    building a client, `-Pack` an archive). Example: `clientedits/mados/qa/scenarios/tanaris_console_*`. It is one realm for all
    three of you: before `install`, `sql`, `world` or `chars`, look at `status`; when somebody is at it, wait or message them.
+   Give `rts-qa.ps1 -Server <your commit>`: it installs your own finished build when your run's turn comes (the last six are kept).
    Extend `.rts` commands and scenarios rather than playing long matches. Say plainly what has not been seen in the game.
 7. When a part is done, or you are blocked, or a decision is the owner's: end your turn with a short plain report (what a player
    notices, what is tested, what is not). The coordinator reads it.
