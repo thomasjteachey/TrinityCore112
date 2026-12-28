@@ -3291,7 +3291,8 @@ void ObjectMgr::LoadItemTemplates()
             itemTemplate.InventoryType = INVTYPE_NON_EQUIP;
         }
 
-        if (itemTemplate.RequiredSkill >= MAX_SKILL_TYPE)
+        // Eternity has skills of WoW: Forever above the 3.3.5 numbers, such as 3012 Comprehension
+        if (itemTemplate.RequiredSkill >= MAX_SKILL_TYPE && !sSkillLineStore.LookupEntry(itemTemplate.RequiredSkill))
         {
             TC_LOG_ERROR("sql.sql", "Item (Entry: {}) has wrong RequiredSkill value ({})", entry, itemTemplate.RequiredSkill);
             itemTemplate.RequiredSkill = 0;
