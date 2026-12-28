@@ -29,7 +29,7 @@ $runs = @(
  @{n='mail_refresh'; s='mail_refresh'; a=@('-Map','1','-Place','-7153.0,-3826.9,9.2,4.22'); sql='mail_refresh_setup'; down='mail_refresh_cleanup'}
  @{n='swing_anim'; s='swing_anim'; a=@('-Place',$dummy)}
  # x: only when named with -Only
- @{n='second_moon'; x=$true; s='second_moon'; a=@('-Map','603','-Place','2409.2,39.7,431.0,2.356'); sql='second_moon_setup'; down='second_moon_cleanup'}
+ @{n='second_moon'; x=$true; s='second_moon'; a=@('-Map','1','-Place','-7100,-3770,9,2.41')}
  @{n='body_shape_create'; s='body_shape'; a=@(); glue='body_shape_create'}
  @{n='body_shape_female'; s='body_shape'; a=@('-Character','Madosshape','-Map','1','-Place','-1777.2,-198.8,-9.0,0.8')}
  @{n='body_shape_male'; s='body_shape'; a=@('-Map','1','-Place','-1777.2,-198.8,-9.0,0.8')}
