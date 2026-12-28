@@ -341,6 +341,7 @@ public:
             { "recruit",  HandleRecruit,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "do",       HandleDo,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "xp",       HandleXp,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "plan",     HandlePlan,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
         {
@@ -519,6 +520,20 @@ public:
             for (uint8 kind = 0; kind < TRT_WAR_KINDS; ++kind)
                 bg->War().Reinforce(player, enemy != 0, kind, std::min<uint8>(counts[kind], 20), pos);
             handler->SendSysMessage("They are on their way.");
+        }
+        return true;
+    }
+
+    // The computer's opening, on the player's side (0) or the other (1): 0 rush, 1 timing attack, 2 turtle.
+    static bool HandlePlan(ChatHandler* handler, PlayerIdentifier who, uint8 enemy, uint8 plan)
+    {
+        Player* player = nullptr;
+        if (plan >= TRT_WAR_PLANS)
+            return false;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+        {
+            bg->War().SetPlan(player, enemy != 0, TanarisWarPlan(plan));
+            handler->SendSysMessage("So it will be.");
         }
         return true;
     }

@@ -545,6 +545,142 @@ def map_and_army(g, lua, sent, console):
     g.Pass(1)
 
 
+def mines_and_peons(g, lua, sent, console):
+    """Several Cores, gold mines and the peons between them, with the tech tree's lines."""
+    war = g.CenturionTanarisWar
+    marks = console.marks
+
+    def digits(value):
+        return "".join("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[d] for d in divmod(value, 36))
+
+    def peon(who, x, y, mine, gold=False, health=1):
+        return who + digits((x + 9600) // 2) + digits((y + 4700) // 2) + digits(mine + (12 if gold else 0))[1] + digits(round(health * 35))[1]
+
+    def shown(kind):
+        return [m for m in marks.values() if m.shown and m.place and m.place.kind == kind]
+
+    def click(button, spot, shift=None, ctrl=None):
+        lua.execute(f"SHIFT, CTRL = {'1' if shift else 'nil'}, {'1' if ctrl else 'nil'}")
+        hole = console.map.hole
+        g.CURSOR[1], g.CURSOR[2] = spot
+        hole.scripts.OnMouseDown(hole, button)
+        hole.scripts.OnMouseUp(hole, button)
+        lua.execute("SHIFT, CTRL = nil, nil")
+
+    def pin(mark):
+        return mark.place.right, -mark.place.down
+
+    def workers():
+        return sorted(war.workers.keys())
+
+    g.Tell("OFF")
+    g.Tell("ON:0:90216:200:150:60:60:60:1")
+    g.Pass(0.1)
+    check("the first rules' marks", len(shown("core")) == 2 and len(shown("well")) == 5)
+    mines = "M:-9346,-3018,2800,O,5;-7218,-3777,3000,E,0;-9262,-3700,2500,G,0;-8639,-2787,1200,O,1;-8527,-3853,2500,N,0;-7966,-4155,0,N,0;-7387,-3047,2500,E,0"
+    g.Tell("B:K,-9315,-3010,50;K,-8610,-2790,51;B,-9200,-3000,52")
+    g.Tell("C:50,100,0;51,40,1")
+    g.Tell("G:")
+    g.Tell(mines)
+    g.Tell("Y:11:" + peon("01", -9330, -3014, 0) + peon("02", -9325, -3012, 0, True) + peon("03", -9335, -3016, 0) + peon("04", -9000, -2900, 3) + peon("05", -9300, -3090, 11))
+    g.Pass(0.1)
+    check("a mark for each mine", len(shown("mine")) == 7 and not shown("well"))
+    cores = shown("core")
+    check("both own Cores and the enemy's first", [(m.place.owner, m.place.x) for m in cores] == [("O", -9315), ("O", -8610), ("E", -7246)], [(m.place.owner, m.place.x) for m in cores])
+    check("a Core's own health", round(cores[1].health.w, 1) == 9.6 and cores[1].place.taking == "E" and not cores[2].health.shown)
+    by_mine = {m.place.mine: m for m in shown("mine")}
+    g.Tell("N:1,-9220,-3320,1;1,-7220,-3420,1;2,-8620,-2780,0;2,-7980,-4140,1;3,-9240,-3700,1;3,-7400,-3060,1;4,-8500,-3860,1")
+    g.Pass(0.1)
+    spots = [(m.place.kind, m.place.right, m.place.down) for m in marks.values() if m.shown]
+    spots += [("camp", (-2210 - y) / 2480 * 196, (-7040 - x) / 2480 * 196) for x, y in ((-9220, -3320), (-7220, -3420), (-7980, -4140), (-9240, -3700), (-7400, -3060), (-8500, -3860))]
+    close = [(a, b) for n, a in enumerate(spots) for b in spots[:n] if "mine" in (a[0], b[0]) and abs(a[1] - b[1]) < 26 and abs(a[2] - b[2]) < 19]
+    check("no mine's number lies over another mark", not close, close)
+    check("what is left stands under it", [by_mine[i].gold.text for i in (1, 4, 6)] == ["2.8k", "1.2k", "empty"], [m.gold.text for m in by_mine.values()])
+    for i, core in ((1, cores[0]), (4, cores[1]), (2, cores[2])):
+        (ax, ay), (bx, by) = pin(by_mine[i]), pin(core)
+        check(f"mine {i} beside its Core, not under it", 19 < ((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5 < 35, (pin(by_mine[i]), pin(core)))
+        check(f"mine {i} on the map", 10 < ax < 186 and -180 < ay < -8, (ax, ay))
+    for mark in shown("mine") + cores:
+        tip(g, mark)
+    check("a mine's tooltip", "2800 gold left" in tip(g, by_mine[1]) and "5 of 8" in tip(g, by_mine[1]) and "camp guards" in tip(g, by_mine[3]), tip(g, by_mine[1]))
+
+    # picking peons and sending them
+    sent()
+    click("LeftButton", pin(by_mine[1]))
+    check("a click on a mine takes those who dig there", workers() == ["01", "02", "03"], workers())
+    click("LeftButton", ((-2210 + 2900) / 2480 * 196, -(-7040 + 9000) / 2480 * 196), shift=True)
+    check("Shift adds the one on its way", workers() == ["01", "02", "03", "04"], workers())
+    click("RightButton", pin(by_mine[4]))
+    check("a right-click on a mine sends them", sent() == ["RTS:WORK:3:01020304"])
+    click("RightButton", pin(cores[0]))
+    check("and on a Core of yours, to its mine", sent() == ["RTS:WORK:0:01020304"])
+    click("RightButton", (100, -20))
+    war.SetMode("A")
+    war.Command("S")
+    check("nothing else is asked of them", sent() == [] and not war.mode)
+    g.Tell("Y:11:" + peon("04", -9000, -2900, 3))
+    check("the dead leave the selection", workers() == ["04"])
+    g.Tell("Y:11:" + peon("05", -9300, -3090, 11))
+    check("all dead: nobody until chosen anew", workers() == [] and war.fallen is True)
+    g.Tell("U:11:")
+
+    # a Core that is picked gathers nobody, a building does
+    click("LeftButton", pin(cores[1]))
+    check("a Core is picked", war.building == "51", war.building)
+    click("RightButton", (100, -20))
+    check("but has no rally point", sent() == [])
+    war.Select(lua.table())
+    g.Tell("U:11:010R0R1ZA")
+
+    # home, and the enemy's
+    defend = at(g, 3, 2)
+    defend.Click(defend)
+    check("Defend goes to the Core under attack", sent()[0].startswith("RTS:CMD:A:0:-8610:-2790:"))
+    click("RightButton", pin(cores[2]))
+    check("the enemy's Core unseen: they march there", sent()[0].startswith("RTS:CMD:A:0:-7246:-3761:-:"))
+    g.Tell("G:K,-7246,-3761,90;K,-7370,-3070,91")
+    g.Tell("C:50,100,0;51,40,0;90,70,0;91,20,2")
+    g.Tell("Z:11:" + peon("0G", -7300, -3900, 1))
+    g.Pass(0.1)
+    enemy = [m for m in shown("core") if m.place.owner == "E"]
+    check("seen: both, with their health", [(m.place.id, m.place.percent) for m in enemy] == [("90", 70), ("91", 20)])
+    click("RightButton", pin(enemy[1]))
+    check("that very Core is the target", ":b91:" in sent()[0])
+    click("RightButton", ((-2210 + 3900) / 2480 * 196, -(-7040 + 7300) / 2480 * 196))
+    check("a peon of theirs is hunted", ":p0G:" in sent()[0])
+    g.Tell("G:")
+    g.Pass(0.1)
+    enemy = [m for m in shown("core") if m.place.owner == "E"]
+    check("out of sight both stay where they were", [(m.place.x, m.place.id) for m in enemy] == [(-7246, None), (-7370, None)], [(m.place.x, m.place.id) for m in enemy])
+    g.Tell(mines.replace("2500,E,0", "2500,N,0"))
+    g.Pass(0.1)
+    check("until it is known that one is gone", len([m for m in shown("core") if m.place.owner == "E"]) == 1)
+    g.Pass(1)
+    g.Tell("OFF")
+
+
+def top_bar(g):
+    own, enemy = g.CenturionTanarisWar.ownCore, g.CenturionTanarisWar.enemyCore
+    if own is None:
+        return  # a console from before several Cores
+
+    def cores(own_pct, enemy_pct, own_count, enemy_count):
+        g.Tell(f"S:500:120:3:2:1:1:1:20:{own_pct}:{enemy_pct}:NNNNN:NNNNN:{own_count}:{enemy_count}:100")
+
+    cores(100, 100, 1, 1)
+    g.Pass(11)
+    check("one Core each", own.name.text == "Your Core" and enemy.name.text == "Enemy Core", own.name.text)
+    check("a lone Core's tooltip", "If it falls" in tip(g, own), tip(g, own))
+    cores(100, 100, 2, 3)
+    check("how many each side has", own.name.text == "Your Cores 2" and enemy.name.text == "Enemy Cores 3", enemy.name.text)
+    check("the last one decides", "last of the 2" in tip(g, own) and "all 3" in tip(g, enemy), tip(g, enemy))
+    check("nothing is under attack", own.hot <= 0, own.hot)
+    cores(64, 100, 2, 3)
+    check("the one under attack", own.value.text == "64%" and own.hot > 0 and enemy.hot <= 0, own.value.text)
+    g.Pass(11)
+    check("and quiet again", own.hot <= 0, own.hot)
+
+
 def main():
     root = Path(sys.argv[1]) / "WoW/Source/Ui/Centurion/Gameplay"
     lua = LuaRuntime(unpack_returned_tuples=True)
@@ -572,7 +708,9 @@ def main():
     sent()
     map_and_army(g, lua, sent, console)
     first_version(g, sent)
+    mines_and_peons(g, lua, sent, console)
     tech_tree(g, lua, sent)
+    top_bar(g)
     g.Tell("OFF")
     check("the console goes with the war", not console.IsShown(console))
     print(f"ok: {checks} checks")

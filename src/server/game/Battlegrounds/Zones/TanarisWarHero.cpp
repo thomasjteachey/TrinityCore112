@@ -378,7 +378,7 @@ void TanarisWar::UseComputerPowers(BattlegroundTRT& bg, uint8 commander, Player*
 
     // Beaten far from home, it takes the rest of them back.
     auto const unit = std::find_if(_units.begin(), _units.end(), [&](WarUnit const& own) { return own.Guid == hero->GetGUID(); });
-    if (unit != _units.end() && ready(TRT_WAR_POWER_RECALL) && WayTo(uint8(c.Team), hero->GetPosition()) > 600.0f &&
+    if (unit != _units.end() && ready(TRT_WAR_POWER_RECALL) && WayTo(Home(c.Team), hero->GetPosition()) > 600.0f &&
         std::any_of(c.Groups.begin(), c.Groups.end(), [&](Group const& group) { return group.Id == unit->Group && group.Retreating; }))
     {
         c.Hero.Recalls = true;

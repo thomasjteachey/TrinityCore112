@@ -178,6 +178,10 @@ def pin(kind):
         d.rectangle((25 * S, 38 * S, 39 * S, 55 * S), fill=k)
     elif kind == 'gun': d.polygon(P(((32, 6), (58, 32), (32, 58), (6, 32))), fill=k); d.polygon(P(((32, 15), (49, 32), (32, 49), (15, 32))), fill=w)
     elif kind == 'dot': d.ellipse((10 * S, 10 * S, 54 * S, 54 * S), fill=k); d.ellipse((18 * S, 18 * S, 46 * S, 46 * S), fill=w)
+    elif kind == 'mine':                                         # a miner's pick
+        for ink, more in ((k, 5), (w, 0)):
+            d.line(P(((14 - more * .5, 56 + more * .6), (40, 22))), fill=ink, width=(6 + more * 2) * S)
+            d.polygon(P(((6 - more, 17 + more), (24, 8 - more), (42, 10 - more), (55 + more * .6, 23 - more * .6), (59 + more * .6, 42 + more * 1.4), (47 - more * .4, 28 + more * .7), (35, 20 + more), (22, 17 + more))), fill=ink)
     elif kind == 'ring':
         d.ellipse((3 * S, 3 * S, 61 * S, 61 * S), outline=w, width=6 * S)
     return im
@@ -201,7 +205,7 @@ def main(out):
     for side in 'AH': save('Block' + side, block(side), (512, 512)); save('Strip' + side, strip(side), (256, 128)); save('Top' + side, top(side), (1024, 64))
     save('Slot', square(slot), (128, 128)); save('Rim', square(rim), (128, 128)); save('Glow', square(glow), (128, 128))
     atlas = Image.new('RGBA', (512, 64))
-    for i, k in enumerate(('core', 'well', 'shop', 'gun', 'dot', 'ring')): atlas.paste(pin(k).resize((64, 64), Image.LANCZOS), (i * 64, 0))
+    for i, k in enumerate(('core', 'well', 'shop', 'gun', 'dot', 'ring', 'mine')): atlas.paste(pin(k).resize((64, 64), Image.LANCZOS), (i * 64, 0))
     save('Pins', atlas, (512, 64)); f = field(); f.putalpha(255); save('Field', f, (512, 512))
     s = Image.new('RGBA', (1560, 900), (64, 84, 70, 255))
     for i, side in enumerate('AH'):

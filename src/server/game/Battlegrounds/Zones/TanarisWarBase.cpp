@@ -301,25 +301,6 @@ void TanarisWar::Build(BattlegroundTRT& bg, Player* player, TanarisWarBuilding t
 
 // ------------------------------------------------------------------- training
 
-uint8 TanarisWar::SoldierOfKind(TeamId team, uint8 kind) const
-{
-    uint32 can = 0;
-    for (Building const& building : _buildings)
-        if (building.Team == team && !building.LeftMs)
-            for (uint8 soldier = 0; soldier < SOLDIERS_END; ++soldier)
-                if (!SOLDIERS[soldier].Elite || (building.AddOn == ADDON_ELITE && !building.FitMs))
-                    can |= TrainsAt(building.Type) & TrainsBit(soldier);
-    // Of several, the one the side has least of: _nextRecruit only breaks the tie.
-    uint8 best = SOLDIERS_END;
-    for (uint8 step = 0; step < SOLDIERS_END; ++step)
-    {
-        uint8 const soldier = uint8((_nextRecruit + step) % SOLDIERS_END);
-        if (SOLDIERS[soldier].Kind == kind && (can & TrainsBit(soldier)))
-            best = soldier;
-    }
-    return best;
-}
-
 std::string TanarisWar::Train(uint8 commander, uint8 soldier, uint32 at)
 {
     Commander& c = _commanders[commander];
@@ -642,7 +623,7 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
         if (health < building.LastHealth)
         {
             if (Building const* core = NearestCore(building.Team, building.Pos); core && core->Pos.GetExactDist2d(building.Pos) < 250.0f)
-                _baseAlarmMs[building.Team] = 8000;
+                Alarm(building.Team, building.Pos, building.Type == BUILDING_CORE);
             if (_techTree && building.Type == BUILDING_CORE)
             {
                 if (!_coreAlarmMs[building.Team])
