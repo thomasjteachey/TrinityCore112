@@ -1,5 +1,6 @@
 #include "TanarisWarCamps.h"
 #include "TanarisWarField.h"
+#include "TanarisWarPlans.h"
 
 #include "BattlegroundTRT.h"
 #include "Chat.h"
@@ -54,6 +55,7 @@ bool TanarisWar::Setup(BattlegroundTRT& bg)
         Commander computer;
         computer.Team = team;
         computer.Supplies = START_SUPPLIES;
+        computer.Plan = TanarisWarPlan(urand(0, TRT_WAR_PLANS - 1));
         _commanders.push_back(computer);
     }
 
@@ -426,6 +428,7 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
         {
             uint32 const elapsed = _thinkTimer;
             _thinkTimer = 0;
+            _warMs += elapsed;
             UpdateBuildings(bg, elapsed);
             if (_over)
                 return;
@@ -457,11 +460,7 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
             _computerTimer = 0;
             for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
                 if (_commanders[team].Present)
-                {
-                    if (_techTree)
-                        KeepPeons(uint8(team));
                     UpdateComputer(bg, uint8(team));
-                }
         }
     }
 
@@ -720,11 +719,17 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
                 health += Trinity::StringFormat(" {:.0f}%/{}{}", creature->GetHealthPct(), creature->GetMaxHealth(), creature->IsInCombat() ? "!" : "");
         lines.push_back(Trinity::StringFormat("camp {} {}: {}{}", uint32(index), SITES[TRT_WAR_OBJECTIVES + index].Name, _camps[index].Cleared ? "cleared" : "stands", health));
     }
+    for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
+        if (Commander const& c = _commanders[team]; _techTree && c.Present)
+            lines.push_back(Trinity::StringFormat("{} plan: {}{}, {}, new Core at {}, next raid in {} s{}", team == TEAM_ALLIANCE ? "A" : "H", PLANS[c.Plan].Name,
+                c.Struck ? ", has struck" : "", c.Saves, c.NewCore == TRT_WAR_NO_MINE ? "none" : MINE_NAMES[c.NewCore], c.RaidMs / 1000,
+                _baseAlarmMs[team] ? Trinity::StringFormat(", alarm at {:.0f} {:.0f}", _alarmAt[team].GetPositionX(), _alarmAt[team].GetPositionY()) : ""));
+    constexpr char const* TASKS[] = { "against", "defending", "raiding", "settling at" };
     for (Commander const& c : _commanders)
         for (Group const& group : c.Groups)
             lines.push_back(Trinity::StringFormat("{} group {}: {} of {} {} {}, {} s out, {:.0f} yd to go for the last", c.Team == TEAM_ALLIANCE ? "A" : "H",
                 uint32(group.Id), std::count_if(_units.begin(), _units.end(), [&](WarUnit const& unit) { return unit.Team == c.Team && unit.Group == group.Id && !unit.DeadMs; }),
-                uint32(group.Sent), group.Retreating ? "falling back from" : "against", SITES[group.Objective].Name, group.OnTheWayMs / 1000, group.Rear));
+                uint32(group.Sent), group.Retreating ? "falling back from" : TASKS[group.Task], SITES[group.Objective].Name, group.OnTheWayMs / 1000, group.Rear));
     for (Building const& building : _buildings)
         if (Creature* creature = map->GetCreature(building.Guid))
             lines.push_back(Trinity::StringFormat("{} {} {:.0f}% at {:.0f} {:.0f} {:.0f}, training {}{}{}", building.Team == TEAM_ALLIANCE ? "A" : "H",
