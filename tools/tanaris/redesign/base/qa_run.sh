@@ -3,7 +3,7 @@
 # the shared queue. A turn that comes before the server's build is finished is given up and taken again.
 cd "$(dirname "$0")" && H=$(pwd -W) && cd ../../../.. || exit 1
 C=$1 X=$2 K=$3 O=$4; shift 4
-cat "$H/base_world.sql" "$H/qa_setup.sql" > "$O/setup.sql"
+cat "$H/base_world.sql" "$H/../field/field_world.sql" "$H/qa_setup.sql" > "$O/setup.sql"
 for N in "$@"; do
     cat "$H/qa_common.lua" "$H/qa_$N.lua" > "$O/qa_$N.lua"
     for i in $(seq 1 15); do
