@@ -227,6 +227,8 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
     }
 
     std::string refused;
+    // Orders and powers answer with a null text when all is well.
+    auto const answer = [&refused](char const* why) { if (why) refused = why; };
     if (parts[0] == "TRAIN")
         // A console from before the buildings had a bar of their own.
         refused = "Get into one of your buildings: soldiers are hired there.";
@@ -262,13 +264,13 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
         GiveOrder(commander, *mask, order, _techTree ? MinePlace(*target) : *target);
     }
     else if (parts[0] == "CMD" || parts[0] == "RALLY")
-        refused = parts[0] == "CMD" ? HandleCommand(commander, parts) : HandleRally(commander, parts);
+        answer(parts[0] == "CMD" ? HandleCommand(commander, parts) : HandleRally(commander, parts));
     else if (parts[0] == "LEARN" && parts.size() == 2)
     {
         Optional<uint8> const power = Trinity::StringTo<uint8>(parts[1]);
         if (!power)
             return;
-        refused = Learn(commander, *power);
+        answer(Learn(commander, *power));
     }
     else if (parts[0] == "CANNON" && parts.size() == 1)
     {
