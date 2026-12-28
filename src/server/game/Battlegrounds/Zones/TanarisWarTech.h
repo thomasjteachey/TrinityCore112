@@ -108,22 +108,22 @@ namespace TanarisWarData
             10.0f, 5.0f, 8.0f, 0.0f, 2.5f, 120.0f, { 0, 0 },
             "Built right in front of you. It fires on enemies who come near. It must stand near something your side holds." },
         { "Barracks", "INV_Shield_06", 'B', RULES_TECH, 1, 150, 30000, 4, { 900130, 900131 }, { 95500, 95501 }, 900010,
-            30.0f, 26.0f, 27.0f, 7.7f, 4.0f, 0.0f, { 0, TrainsBit(SOLDIER_WARRIOR) | TrainsBit(SOLDIER_PALADIN) | TrainsBit(SOLDIER_CHAMPION) },
+            18.0f, 26.0f, 27.0f, 7.7f, 4.0f, 0.0f, { 0, TrainsBit(SOLDIER_WARRIOR) | TrainsBit(SOLDIER_PALADIN) | TrainsBit(SOLDIER_CHAMPION) },
             "Trains warriors and paladins: the front of your army." },
         { "Lodge", "INV_Weapon_Bow_05", 'L', RULES_TECH, 1, 150, 30000, 4, { 900132, 900133 }, { 95502, 95503 }, 900011,
-            24.0f, 19.0f, 22.0f, 1.8f, 3.0f, 0.0f, { 0, TrainsBit(SOLDIER_ROGUE) | TrainsBit(SOLDIER_HUNTER) | TrainsBit(SOLDIER_HUNTMASTER) },
+            15.0f, 19.0f, 22.0f, 1.8f, 3.0f, 0.0f, { 0, TrainsBit(SOLDIER_ROGUE) | TrainsBit(SOLDIER_HUNTER) | TrainsBit(SOLDIER_HUNTMASTER) },
             "Trains rogues and hunters: quick, and good at raiding the enemy's peons." },
         { "Sanctum", "INV_Misc_Book_06", 'S', RULES_TECH, 2, 200, 40000, 4, { 900134, 900135 }, { 95504, 95505 }, 900012,
-            24.0f, 27.0f, 30.0f, 0.7f, 3.0f, 0.0f, { 0, TrainsBit(SOLDIER_MAGE) | TrainsBit(SOLDIER_WARLOCK) | TrainsBit(SOLDIER_ARCHMAGE) },
+            15.0f, 27.0f, 30.0f, 0.7f, 3.0f, 0.0f, { 0, TrainsBit(SOLDIER_MAGE) | TrainsBit(SOLDIER_WARLOCK) | TrainsBit(SOLDIER_ARCHMAGE) },
             "Trains mages and warlocks: the heaviest damage from range." },
         { "Temple", "Spell_Holy_HealingAura", 'T', RULES_TECH, 2, 200, 40000, 4, { 900136, 900137 }, { 95506, 95507 }, 900013,
-            24.0f, 20.0f, 22.0f, 2.4f, 4.0f, 0.0f, { 0, TrainsBit(SOLDIER_PRIEST) | TrainsBit(SOLDIER_SHAMAN) | TrainsBit(SOLDIER_DRUID) | TrainsBit(SOLDIER_HIGH_PRIEST) },
+            15.0f, 20.0f, 22.0f, 2.4f, 4.0f, 0.0f, { 0, TrainsBit(SOLDIER_PRIEST) | TrainsBit(SOLDIER_SHAMAN) | TrainsBit(SOLDIER_DRUID) | TrainsBit(SOLDIER_HIGH_PRIEST) },
             "Trains priests, shamans and druids, who keep your army alive." },
         { "Forge", "Trade_BlackSmithing", 'F', RULES_TECH, 1, 150, 30000, 1, { 900138, 900139 }, { 95508, 95509 }, 900014,
-            24.0f, 20.0f, 22.0f, 2.4f, 4.0f, 0.0f, { 0, 0 },
+            15.0f, 20.0f, 22.0f, 2.4f, 4.0f, 0.0f, { 0, 0 },
             "Makes your whole army stronger: sharper weapons and thicker armour, three steps of each." },
         { "Goblin Workshop", "INV_Misc_Gear_01", 'W', RULES_TECH, 2, 200, 40000, 4, { 900164, 900164 }, { 95512, 95512 }, 900001,
-            30.0f, 28.0f, 42.0f, 2.0f, 4.0f, 0.0f, { 0, TrainsBit(SOLDIER_BOMBARDIER) },
+            15.0f, 28.0f, 42.0f, 2.0f, 4.0f, 0.0f, { 0, TrainsBit(SOLDIER_BOMBARDIER) },
             "Trains bombardiers, whose explosives bring down buildings and Cores." },
     };
 
@@ -163,9 +163,9 @@ namespace TanarisWarData
     };
 
     inline constexpr uint32 CORE_VEHICLE = 1014;            // Vehicle.dbc: one seat, and the bar of whoever sits in it
-    // A dozen soldiers left alone with a Core bring it down in about a minute.
+    // A dozen soldiers left alone with a Core bring it down in 70 to 110 seconds.
     // Without the tech tree it is the row's.
-    inline constexpr float CORE_HEALTH_TECH = 40.0f;
+    inline constexpr float CORE_HEALTH_TECH = 25.0f;
     // A building that trains soldiers takes one of these, for good. While it is
     // being fitted nothing is trained there.
     enum AddOn : uint8 { ADDON_NONE = 0, ADDON_YARD, ADDON_ELITE, ADDONS_END };

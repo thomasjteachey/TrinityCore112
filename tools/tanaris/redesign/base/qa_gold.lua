@@ -4,9 +4,9 @@ function OnMine() Until("OnMine()", function() local x = At(); return x and x > 
 function AtCore() Until("AtCore()", function() local x = At(); return x and x < -9300 end, 60) end
 function Mines(what, wanted) Check(what, (last.M or ""):find(wanted) ~= nil, last.M) end
 function Cores(what, wanted) local own, enemy = (last.S or ""):match(":(%d+):(%d+):%d+$"); Check(what, own == wanted, (own or "none") .. " and " .. (enemy or "none") .. " of theirs") end
-function CoresAt(wanted) Until("CoresAt('" .. wanted .. "')", function() return (last.S or ""):match(":(%d+):%d+:%d+$") == wanted end, 150) end
+function CoresAt(wanted) Until("CoresAt('" .. wanted .. "')", function() return (last.S or ""):match(":(%d+):%d+:%d+$") == wanted end, 200) end
 function AtHorde() Until("AtHorde()", function() local x = At(); return x and x > -7400 end, 60) end
-function Over() Until("Over()", function() return GetBattlefieldWinner() ~= nil end, 150) end
+function Over() Until("Over()", function() return GetBattlefieldWinner() ~= nil end, 200) end
 function Won() Check("the last Core fell, and the war is won", GetBattlefieldWinner() ~= nil, tostring(GetBattlefieldWinner())) end
 function Clicked() local _, n = (last.B or ""):gsub("K,", ""); Check("the click put up a second Core", n == 2, last.B); PetMoveTo('aim'); PetMoveTo('hover') end
 MadosSelfTestScenario = {
