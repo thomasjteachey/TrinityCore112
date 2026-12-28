@@ -43,16 +43,27 @@ class Unit;
 
 enum TanarisWarCreatures
 {
-    TRT_WAR_ENTRY_WORKSHOP      = 900116,
     TRT_WAR_ENTRY_CORE_ALLIANCE = 900120,
-    TRT_WAR_ENTRY_CORE_HORDE    = 900121,
-    TRT_WAR_ENTRY_CANNON        = 900122
+    TRT_WAR_ENTRY_CORE_HORDE    = 900121
 };
 
 enum TanarisWarSpells
 {
-    TRT_WAR_SPELL_WORKSHOP = 90216, // Summon Goblin Workshop
     TRT_WAR_SPELL_SHOT     = 94144  // "Turret Shot", Fireball's missile
+};
+
+// Everything about each is its row in BUILDINGS (TanarisWarTech.h).
+enum TanarisWarBuilding : uint8
+{
+    BUILDING_CORE = 0,
+    BUILDING_WORKSHOP,
+    BUILDING_CANNON,
+    BUILDING_BARRACKS,
+    BUILDING_LODGE,
+    BUILDING_SANCTUM,
+    BUILDING_TEMPLE,
+    BUILDING_FORGE,
+    BUILDING_TYPES
 };
 
 // What a soldier is hired as. The bot that comes has talents to match.
@@ -79,7 +90,9 @@ constexpr uint8 TRT_WAR_OBJECTIVES = 2 + TRT_WAR_WELLS;
 struct TanarisWarRecruit
 {
     uint32 Id = 0;
+    uint8 Soldier = 0;          // its row in SOLDIERS
     uint8 Kind = 0;
+    uint8 Class = 0;            // 0: any with the right talents
     TeamId Team = TEAM_ALLIANCE;
     uint8 Commander = 0;
     Position Where;
@@ -99,9 +112,13 @@ public:
     bool IsActive() const { return _active; }
     uint8 CoreHealthPct(TeamId team) const { return _corePct[team]; }
 
-    // Why the player cannot build a workshop there, or nullptr when they can.
-    char const* CannotBuildWorkshop(BattlegroundTRT& bg, Player* player, Position const& pos) const;
-    void BuildWorkshop(BattlegroundTRT& bg, Player* player, Position const& pos);
+    // The building a spell places (BUILDING_TYPES: none), and the solid object
+    // that stands in a building's creature (0: none).
+    static TanarisWarBuilding BuildingOf(uint32 spellId);
+    static uint32 ShellOf(uint32 creatureEntry);
+    // Why the player cannot build that there, or nothing when they can.
+    std::string CannotBuild(BattlegroundTRT& bg, Player* player, TanarisWarBuilding type, Position const& pos) const;
+    void Build(BattlegroundTRT& bg, Player* player, TanarisWarBuilding type, Position const& pos);
 
     // The bots' side of it (PlayerbotTanarisWarDriver), all on the world thread.
     std::vector<TanarisWarRecruit> const& Recruits() const { return _recruits; }
@@ -120,7 +137,7 @@ public:
     // Whether a side can see that spot (TanarisWarScouting.cpp).
     bool Sees(TeamId team, Position const& pos) const;
 
-    // "TRAIN:<kind>", "ORDER:<kind mask>:<H|F|A>:<objective>", "CANNON", "SYNC"
+    // The console's requests: the header of CENTURION_TanarisWar.lua lists them.
     void HandleRequest(BattlegroundTRT& bg, Player* player, std::string_view request);
 
     // For the .rts commands.
@@ -133,7 +150,7 @@ public:
     struct FlowFields;
 
 private:
-    enum BuildingType : uint8 { BUILDING_CORE, BUILDING_WORKSHOP, BUILDING_CANNON };
+    using BuildingType = TanarisWarBuilding;
 
     struct StandingOrder
     {
@@ -152,11 +169,12 @@ private:
         std::array<StandingOrder, TRT_WAR_KINDS> Orders;
         std::string LastState;
         std::string LastBuildings;
+        std::string LastTech;
     };
 
     struct TrainJob
     {
-        uint8 Kind = 0;
+        uint8 Soldier = 0;
         uint8 Commander = 0;
     };
 
@@ -167,8 +185,12 @@ private:
         TeamId Team = TEAM_ALLIANCE;
         uint8 Commander = 0;
         Position Pos;
+        uint32 LeftMs = 0;          // until it stands; till then it does nothing
         std::vector<TrainJob> Queue;
         uint32 TrainMs = 0;
+        uint8 Tech = 0xFF;          // what is being researched in it, a row in TECHS
+        uint8 TechCommander = 0;
+        uint32 TechMs = 0;
         uint32 ShotMs = 0;
         uint32 LastHealth = 0;
     };
@@ -201,21 +223,34 @@ private:
 
     Creature* Core(BattlegroundMap* map, TeamId team) const;
     Creature* SpawnBuilding(BattlegroundTRT& bg, BuildingType type, TeamId team, uint8 commander, Position const& pos);
-    void Outfit(Creature* creature, TeamId team) const;
+    void Outfit(Creature* creature, BuildingType type, TeamId team) const;
+    uint32 FullHealth(Creature const* creature, BuildingType type, TeamId team) const;
     void PlantBanner(BattlegroundMap* map, uint8 well);
     char const* BadGround(BattlegroundMap* map, Position const& pos, float radius, float maxRise) const;
-    float WorkshopSink(BattlegroundMap* map, Position const& pos) const;
-    char const* CannotBuildWorkshop(BattlegroundMap* map, uint8 commander, Position const& pos) const;
-    char const* CannotBuildCannon(BattlegroundMap* map, uint8 commander, Position const& pos) const;
+    float Sink(BattlegroundMap* map, BuildingType type, Position const& pos) const;
+    // In the rules being played, whether or not the side may build it yet.
+    bool IsOffered(BuildingType type) const;
+    uint32 TrainsAt(BuildingType type) const;
+    uint8 Tier(TeamId team) const;
+    std::string CannotBuild(BattlegroundMap* map, uint8 commander, BuildingType type, Position const& pos) const;
     bool PayAndBuild(BattlegroundTRT& bg, uint8 commander, BuildingType type, Position const& pos);
-    char const* Train(uint8 commander, uint8 kind);
+    // The first soldier of that kind some building of the side can train now, or SOLDIERS_END.
+    uint8 SoldierOfKind(TeamId team, uint8 kind) const;
+    // `at`: the building's number, or 0 for the one with the least to do. Why not, or nothing.
+    std::string Train(uint8 commander, uint8 soldier, uint32 at = 0);
+    std::string Research(uint8 commander, uint8 tech);
+    void UpdateResearch(BattlegroundTRT& bg, Building& building, Creature* creature, uint32 diff);
+    void HireOut(BattlegroundMap* map, Building const& building, TrainJob const& job);
+    void SendTables(Player* player, TeamId team) const;
+    void SendBase(Player* player, Commander& c) const;
     void GiveOrder(uint8 commander, uint8 kindMask, TanarisWarOrder order, uint8 objective);
 
     int32 CommanderOf(ObjectGuid guid) const;
     std::vector<Player*> Fighters(BattlegroundTRT& bg, TeamId team) const;
     uint8 CountUnits(TeamId team) const;
     uint8 CountUnits(uint8 commander, uint8 kind, bool queued) const;
-    uint8 CountBuildings(TeamId team, BuildingType type) const;
+    // Standing, or also those still going up.
+    uint8 CountBuildings(TeamId team, BuildingType type, bool goingUp = true) const;
     uint8 UnitCap(uint8 commander) const;
     uint8 PresentCommanders(TeamId team) const;
     float SuppliesPerSecond(uint8 commander) const;
@@ -233,7 +268,7 @@ private:
     void Muster(Player* bot, uint8 kind, uint8 commander, bool hired);
     void Shoot(Creature* source, Unit* target, float damagePerLevel) const;
 
-    static void Greet(Player* player, TeamId team);
+    void Greet(Player* player, TeamId team) const;
     static void Dismiss(Player* player);
     static void SendLine(Player* player, std::string const& line);
     void Announce(BattlegroundTRT& bg, TeamId team, std::string const& text) const;
@@ -241,6 +276,8 @@ private:
     bool _active = false;
     bool _over = false;
     bool _watched = false;
+    bool _techTree = false;     // Centurion.TanarisWar.TechTree
+    std::array<uint32, 2> _techs = { { 0, 0 } };    // a bit a row of TECHS
     uint8 _level = 60;
     uint8 _nextSlot = 0;
     uint8 _armySize = 20;

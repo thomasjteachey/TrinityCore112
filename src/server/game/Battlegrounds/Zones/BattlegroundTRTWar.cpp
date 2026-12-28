@@ -39,6 +39,7 @@ bool TanarisWar::Setup(BattlegroundTRT& bg)
 {
     BattlegroundMap* map = bg.GetBgMap();
     _fields = FlowFields::Get(map);
+    _techTree = sConfigMgr->GetBoolDefault("Centurion.TanarisWar.TechTree", false);
     _armySize = uint8(std::clamp(sConfigMgr->GetIntDefault("Centurion.TanarisWar.ArmySize", 20), 1, 40));
     // Its bots are hired, not dealt in to fill empty seats.
     bg.SetBotFillRefused(true);
@@ -92,35 +93,44 @@ void TanarisWar::PlayerLeft(BattlegroundTRT& bg, Player* player, ObjectGuid guid
     }
 }
 
-void TanarisWar::Greet(Player* player, TeamId team)
+// The rows before the spells: the console keeps the game from announcing those as learned.
+void TanarisWar::Greet(Player* player, TeamId team) const
 {
-    if (!player->HasSpell(TRT_WAR_SPELL_WORKSHOP))
-    {
-        player->AddTemporarySpell(TRT_WAR_SPELL_WORKSHOP);
-        WorldPacket data(SMSG_LEARNED_SPELL, 6);
-        data << uint32(TRT_WAR_SPELL_WORKSHOP);
-        data << uint16(0);
-        player->SendDirectMessage(&data);
-    }
-
-    std::string line = Trinity::StringFormat("ON:{}:{}:{}:{}", uint32(team), uint32(TRT_WAR_SPELL_WORKSHOP), WORKSHOP_COST, CANNON_COST);
-    for (UnitType const& type : UNITS)
-        line += Trinity::StringFormat(":{}", type.Cost);
+    std::string line = Trinity::StringFormat("ON:{}:{}:{}:{}", uint32(team), BUILDINGS[BUILDING_WORKSHOP].Spell[team],
+        BUILDINGS[BUILDING_WORKSHOP].Cost, BUILDINGS[BUILDING_CANNON].Cost);
+    for (uint8 soldier : { SOLDIER_MELEE, SOLDIER_RANGED, SOLDIER_HEALER })
+        line += Trinity::StringFormat(":{}", SOLDIERS[soldier].Cost);
+    line += Trinity::StringFormat(":{}", uint32(_techTree));
     SendLine(player, line);
+    SendTables(player, team);
+
+    for (uint8 type = 0; type < BUILDING_TYPES; ++type)
+        if (uint32 const spell = IsOffered(BuildingType(type)) ? BUILDINGS[type].Spell[team] : 0; spell && !player->HasSpell(spell))
+        {
+            player->AddTemporarySpell(spell);
+            WorldPacket data(SMSG_LEARNED_SPELL, 6);
+            data << uint32(spell);
+            data << uint16(0);
+            player->SendDirectMessage(&data);
+        }
 }
 
 void TanarisWar::Dismiss(Player* player)
 {
     if (IsVirtual(player))
         return;
-    bool const had = player->HasSpell(TRT_WAR_SPELL_WORKSHOP);
-    player->RemoveTemporarySpell(TRT_WAR_SPELL_WORKSHOP);
-    if (had && !player->HasSpell(TRT_WAR_SPELL_WORKSHOP))
-    {
-        WorldPacket data(SMSG_REMOVED_SPELL, 4);
-        data << uint32(TRT_WAR_SPELL_WORKSHOP);
-        player->SendDirectMessage(&data);
-    }
+    for (BuildingRow const& row : BUILDINGS)
+        for (uint32 spell : row.Spell)
+        {
+            bool const had = spell && player->HasSpell(spell);
+            player->RemoveTemporarySpell(spell);
+            if (had && !player->HasSpell(spell))
+            {
+                WorldPacket data(SMSG_REMOVED_SPELL, 4);
+                data << uint32(spell);
+                player->SendDirectMessage(&data);
+            }
+        }
     SendLine(player, "OFF");
 }
 
@@ -156,21 +166,22 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
             Greet(player, _commanders[index].Team);
             _commanders[index].LastState.clear();
             _commanders[index].LastBuildings.clear();
+            _commanders[index].LastTech.clear();
         }
         return;
     }
 
     std::vector<std::string_view> const parts = Trinity::Tokenize(request, ':', true);
-    if (parts[0] == "CHECK" && parts.size() == 3)
+    if (parts[0] == "CHECK" && (parts.size() == 3 || parts.size() == 4))
     {
-        // The workshop's preview is over this spot, in tenths of a yard: the
+        // A building's preview is over this spot, in tenths of a yard: the
         // answer is why it cannot stand there, or nothing when it can.
+        Optional<uint8> const type = parts.size() == 4 ? Trinity::StringTo<uint8>(parts[3]) : Optional<uint8>(BUILDING_WORKSHOP);
         Optional<int32> const x = Trinity::StringTo<int32>(parts[1]);
         Optional<int32> const y = Trinity::StringTo<int32>(parts[2]);
-        if (!x || !y || player->FindMap() != bg.FindBgMap())
+        if (!x || !y || !type || *type >= BUILDING_TYPES || player->FindMap() != bg.FindBgMap())
             return;
-        char const* why = CannotBuildWorkshop(bg, player, Position(float(*x) / 10.0f, float(*y) / 10.0f, 0.0f));
-        SendLine(player, std::string("P:") + (why ? why : ""));
+        SendLine(player, "P:" + CannotBuild(bg, player, BuildingType(*type), Position(float(*x) / 10.0f, float(*y) / 10.0f, 0.0f)));
         return;
     }
 
@@ -184,13 +195,21 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
         return;
     }
 
-    char const* refused = nullptr;
-    if (parts[0] == "TRAIN" && parts.size() == 2)
+    std::string refused;
+    if (parts[0] == "TRAIN" && (parts.size() == 2 || parts.size() == 3))
     {
-        Optional<uint8> const kind = Trinity::StringTo<uint8>(parts[1]);
-        if (!kind || *kind >= TRT_WAR_KINDS)
+        Optional<uint8> const soldier = Trinity::StringTo<uint8>(parts[1]);
+        Optional<uint32> const at = parts.size() == 3 ? Trinity::StringTo<uint32>(parts[2]) : Optional<uint32>(0);
+        if (!soldier || !at)
             return;
-        refused = Train(commander, *kind);
+        refused = Train(commander, *soldier, *at);
+    }
+    else if (parts[0] == "TECH" && parts.size() == 2)
+    {
+        Optional<uint8> const tech = Trinity::StringTo<uint8>(parts[1]);
+        if (!tech)
+            return;
+        refused = Research(commander, *tech);
     }
     else if (parts[0] == "ORDER" && parts.size() == 4 && parts[2].size() == 1)
     {
@@ -215,15 +234,16 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
         Position pos = player->GetPosition();
         pos.m_positionX += std::cos(player->GetOrientation()) * 6.0f;
         pos.m_positionY += std::sin(player->GetOrientation()) * 6.0f;
-        refused = CannotBuildCannon(bg.GetBgMap(), commander, pos);
-        if (!refused && !PayAndBuild(bg, commander, BUILDING_CANNON, pos))
+        refused = CannotBuild(bg.GetBgMap(), commander, BUILDING_CANNON, pos);
+        if (refused.empty() && !PayAndBuild(bg, commander, BUILDING_CANNON, pos))
             refused = "The cannon could not be built.";
     }
 
-    if (refused)
-        player->GetSession()->SendNotification("%s", refused);
+    if (!refused.empty())
+        player->GetSession()->SendNotification("%s", refused.c_str());
     _commanders[commander].LastState.clear();
     _commanders[commander].LastBuildings.clear();
+    _commanders[commander].LastTech.clear();
 }
 
 // -------------------------------------------------------------------- counting
@@ -265,7 +285,7 @@ uint8 TanarisWar::CountUnits(uint8 commander, uint8 kind, bool queued) const
         for (Building const& building : _buildings)
             count += std::count_if(building.Queue.begin(), building.Queue.end(), [commander, kind](TrainJob const& job)
             {
-                return job.Commander == commander && job.Kind == kind;
+                return job.Commander == commander && SOLDIERS[job.Soldier].Kind == kind;
             });
     if (queued)
         count += std::count_if(_recruits.begin(), _recruits.end(), [commander, kind](TanarisWarRecruit const& recruit)
@@ -275,11 +295,11 @@ uint8 TanarisWar::CountUnits(uint8 commander, uint8 kind, bool queued) const
     return uint8(count);
 }
 
-uint8 TanarisWar::CountBuildings(TeamId team, BuildingType type) const
+uint8 TanarisWar::CountBuildings(TeamId team, BuildingType type, bool goingUp) const
 {
-    return uint8(std::count_if(_buildings.begin(), _buildings.end(), [team, type](Building const& building)
+    return uint8(std::count_if(_buildings.begin(), _buildings.end(), [team, type, goingUp](Building const& building)
     {
-        return building.Team == team && building.Type == type;
+        return building.Team == team && building.Type == type && (goingUp || !building.LeftMs);
     }));
 }
 
@@ -398,12 +418,14 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
         c.Present = true;
         c.AwayMs = 0;
         // Again after a reconnect: a temporary spell does not survive one.
-        if (!c.Greeted || !player->HasSpell(TRT_WAR_SPELL_WORKSHOP))
+        uint32 const placed = BUILDINGS[_techTree ? BUILDING_BARRACKS : BUILDING_WORKSHOP].Spell[team];
+        if (!c.Greeted || !player->HasSpell(placed))
         {
             Greet(player, team);
             c.Greeted = true;
             c.LastState.clear();
             c.LastBuildings.clear();
+            c.LastTech.clear();
         }
     }
 
@@ -414,7 +436,7 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
         for (Building& building : _buildings)
             if (Creature* creature = bg.GetBgMap()->GetCreature(building.Guid))
             {
-                Outfit(creature, building.Team);
+                Outfit(creature, building.Type, building.Team);
                 building.LastHealth = creature->GetHealth();
             }
     }
@@ -464,6 +486,8 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
             for (TrainJob& job : building.Queue)
                 if (job.Commander == i)
                     job.Commander = heir;
+            if (building.TechCommander == i)
+                building.TechCommander = heir;
         }
     }
 
@@ -554,12 +578,13 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
     }
     for (Building const& building : _buildings)
         if (Creature* creature = map->GetCreature(building.Guid))
-            lines.push_back(Trinity::StringFormat("{} {} {:.0f}% at {:.0f} {:.0f} {:.0f}, training {}", building.Team == TEAM_ALLIANCE ? "A" : "H",
+            lines.push_back(Trinity::StringFormat("{} {} {:.0f}% at {:.0f} {:.0f} {:.0f}, training {}{}{}", building.Team == TEAM_ALLIANCE ? "A" : "H",
                 creature->GetName(), creature->GetHealthPct(), building.Pos.GetPositionX(), building.Pos.GetPositionY(), building.Pos.GetPositionZ(),
-                building.Queue.size()));
+                building.Queue.size(), building.LeftMs ? Trinity::StringFormat(", stands in {} s", building.LeftMs / 1000) : "",
+                building.Tech != NO_TECH ? Trinity::StringFormat(", at work on {}", TECHS[building.Tech].Name) : ""));
     for (TanarisWarRecruit const& recruit : _recruits)
         lines.push_back(Trinity::StringFormat("{} {} recruit, waiting {} s for a bot", recruit.Team == TEAM_ALLIANCE ? "A" : "H",
-            UNITS[recruit.Kind].Name, recruit.WaitedMs / 1000));
+            SOLDIERS[recruit.Soldier].Name, recruit.WaitedMs / 1000));
     for (WarUnit const& unit : _units)
         if (Player* bot = ObjectAccessor::GetPlayer(map, unit.Guid))
         {
@@ -576,11 +601,11 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
 // ------------------------------------------------------------- the war panel
 
 // S:<supplies>:<a minute>:<melee>:<ranged>:<healers>:<in training>:
-//   <workshops>:<army cap>:<own Core %>:<enemy Core %>:<wells>:<being taken>
+//   <buildings that train>:<army cap>:<own Core %>:<enemy Core %>:<wells>:<being taken>
 //   a letter a well: O own, E enemy, N nobody
 // D:<bearing>,<yards>;... own Core, enemy Core, the wells; the bearing in
 //   hundredths of a radian, as the world counts it (0 north, counterclockwise)
-// B:<W workshop | C cannon>,<x>,<y>;... what the side has built, for the map
+// B, K and the tables at the start: SendBase and SendTables (TanarisWarBase.cpp)
 void TanarisWar::SendStates(BattlegroundTRT& bg)
 {
     for (size_t i = 2; i < _commanders.size(); ++i)
@@ -607,7 +632,10 @@ void TanarisWar::SendStates(BattlegroundTRT& bg)
         }
         std::string const state = Trinity::StringFormat("S:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
             uint32(c.Supplies), uint32(std::lround(SuppliesPerSecond(index) * 60.0f)),
-            units[0], units[1], units[2], training, uint32(CountBuildings(c.Team, BUILDING_WORKSHOP)), uint32(UnitCap(index)),
+            units[0], units[1], units[2], training, uint32(std::count_if(_buildings.begin(), _buildings.end(), [this, &c](Building const& building)
+            {
+                return building.Team == c.Team && !building.LeftMs && TrainsAt(building.Type);
+            })), uint32(UnitCap(index)),
             uint32(_corePct[c.Team]), uint32(_corePct[Enemy(c.Team)]), wells, taking);
         if (state != c.LastState)
         {
@@ -615,18 +643,7 @@ void TanarisWar::SendStates(BattlegroundTRT& bg)
             c.LastState = state;
         }
 
-        std::string built;
-        for (Building const& building : _buildings)
-            if (building.Team == c.Team && building.Type != BUILDING_CORE)
-                built += Trinity::StringFormat("{}{},{},{}", built.empty() ? "B:" : ";", building.Type == BUILDING_WORKSHOP ? 'W' : 'C',
-                    int32(building.Pos.GetPositionX()), int32(building.Pos.GetPositionY()));
-        if (built.empty())
-            built = "B:";
-        if (built != c.LastBuildings)
-        {
-            SendLine(player, built);
-            c.LastBuildings = built;
-        }
+        SendBase(player, c);
 
         std::string where = "D:";
         for (uint8 slot = 0; slot < TRT_WAR_OBJECTIVES; ++slot)

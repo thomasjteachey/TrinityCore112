@@ -77,7 +77,6 @@ namespace
     };
     constexpr RtsBuildingShell RTS_BUILDING_SHELLS[] =
     {
-        { 900116, 900001 }, // Goblin Workshop
         { 922100, 300600 }, // Summoner's Rift: Order Turret
         { 922101, 300601 }, // Summoner's Rift: Chaos Turret
         { 922102, 300602 }, // Summoner's Rift: Order Inhibitor
@@ -91,7 +90,7 @@ namespace
         for (RtsBuildingShell const& pair : RTS_BUILDING_SHELLS)
             if (pair.creatureEntry == creatureEntry)
                 return pair.shellEntry;
-        return 0;
+        return TanarisWar::ShellOf(creatureEntry);      // the War for Tanaris' buildings
     }
 
     // The War for Tanaris (BattlegroundTRTWar) the player is fighting in, or null.
@@ -224,8 +223,9 @@ public:
     }
 };
 
-// 90216 Summon Goblin Workshop. In the War for Tanaris it is bought with
-// supplies and put up by the battleground; anywhere else it is a plain summon.
+// What places a building of the War for Tanaris (BUILDINGS, TanarisWarTech.h):
+// 90216 Summon Goblin Workshop, 95500-95509 the others. In the war it is bought
+// with supplies and put up by the battleground; anywhere else it is a plain summon.
 class spell_rts_workshop : public SpellScript
 {
     PrepareSpellScript(spell_rts_workshop);
@@ -237,12 +237,11 @@ class spell_rts_workshop : public SpellScript
         WorldLocation const* dest = GetExplTargetDest();
         if (!bg || !dest)
             return SPELL_CAST_OK;
-        if (char const* why = bg->War().CannotBuildWorkshop(*bg, player, *dest))
-        {
-            player->GetSession()->SendNotification("%s", why);
-            return SPELL_FAILED_DONT_REPORT;
-        }
-        return SPELL_CAST_OK;
+        std::string const why = bg->War().CannotBuild(*bg, player, TanarisWar::BuildingOf(GetSpellInfo()->Id), *dest);
+        if (why.empty())
+            return SPELL_CAST_OK;
+        player->GetSession()->SendNotification("%s", why.c_str());
+        return SPELL_FAILED_DONT_REPORT;
     }
 
     void HandleSummon(SpellEffIndex effIndex)
@@ -253,7 +252,7 @@ class spell_rts_workshop : public SpellScript
             return;
         PreventHitDefaultEffect(effIndex);
         if (WorldLocation const* dest = GetExplTargetDest())
-            bg->War().BuildWorkshop(*bg, player, *dest);
+            bg->War().Build(*bg, player, TanarisWar::BuildingOf(GetSpellInfo()->Id), *dest);
     }
 
     void Register() override
@@ -289,6 +288,7 @@ public:
             { "watch",    HandleWatch,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "supplies", HandleSupplies, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "workshop", HandleWorkshop, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "build",    HandleBuild,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "do",       HandleDo,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
@@ -382,21 +382,27 @@ public:
     // So many yards ahead of the player, its gate toward them.
     static bool HandleWorkshop(ChatHandler* handler, PlayerIdentifier who, float yards)
     {
+        return HandleBuild(handler, who, BUILDING_WORKSHOP, yards);
+    }
+
+    // The same for any building: its number is its row in BUILDINGS (TanarisWarTech.h).
+    static bool HandleBuild(ChatHandler* handler, PlayerIdentifier who, uint8 type, float yards)
+    {
         Player* player = nullptr;
-        if (BattlegroundTRT* bg = Find(handler, who, player))
-        {
-            Position pos = player->GetPosition();
-            pos.m_positionX += std::cos(player->GetOrientation()) * yards;
-            pos.m_positionY += std::sin(player->GetOrientation()) * yards;
-            char const* why = bg->War().CannotBuildWorkshop(*bg, player, pos);
-            if (!why)
-                bg->War().BuildWorkshop(*bg, player, pos);
-            handler->SendSysMessage(why ? why : "Built.");
-        }
+        BattlegroundTRT* bg = Find(handler, who, player);
+        if (!bg || type >= BUILDING_TYPES)
+            return true;
+        Position pos = player->GetPosition();
+        pos.m_positionX += std::cos(player->GetOrientation()) * yards;
+        pos.m_positionY += std::sin(player->GetOrientation()) * yards;
+        std::string const why = bg->War().CannotBuild(*bg, player, TanarisWarBuilding(type), pos);
+        if (why.empty())
+            bg->War().Build(*bg, player, TanarisWarBuilding(type), pos);
+        handler->SendSysMessage(why.empty() ? "Built." : why);
         return true;
     }
 
-    // What the war panel would send: "TRAIN:0", "ORDER:7:A:1", "CANNON".
+    // What the war panel would send: "TRAIN:0", "TECH:0", "ORDER:7:A:1", "CANNON".
     static bool HandleDo(ChatHandler* handler, PlayerIdentifier who, std::string_view request)
     {
         Player* player = nullptr;

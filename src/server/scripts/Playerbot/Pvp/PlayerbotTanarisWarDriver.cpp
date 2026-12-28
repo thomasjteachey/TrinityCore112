@@ -121,9 +121,9 @@ std::vector<ObjectGuid> CollectBots(BattlegroundTRT const* bg)
     return bots;
 }
 
-// The bot with the fewest copies in this war already, then the one nearest the
+// Of that class, or of any (0). The bot with the fewest copies in this war already, then the one nearest the
 // match's level, at random among equals.
-ObjectGuid PickBot(BattlegroundTRT* bg, uint8 kind, bool anyTalents)
+ObjectGuid PickBot(BattlegroundTRT* bg, uint8 kind, uint8 classId, bool anyTalents)
 {
     uint32 const instanceId = bg->GetInstanceID();
     std::unordered_map<ObjectGuid, uint32> copies;
@@ -138,7 +138,7 @@ ObjectGuid PickBot(BattlegroundTRT* bg, uint8 kind, bool anyTalents)
     for (ObjectGuid const& guid : CollectBots(bg))
     {
         CharacterCacheEntry const* info = sCharacterCache->GetCharacterCacheByGuid(guid);
-        if (!info)
+        if (!info || (classId && info->Class != classId))
             continue;
         if (!anyTalents)
         {
@@ -237,7 +237,7 @@ void FillRecruits(BattlegroundTRT* bg, uint32 elsewhere)
         if (!playerbot::ResourceGovernor::CanAddCustomMatchBot(CountSoldiers(instanceId), elsewhere))
             return;
 
-        ObjectGuid const source = PickBot(bg, recruit.Kind, recruit.WaitedMs >= kAnyTalentsAfterMs);
+        ObjectGuid const source = PickBot(bg, recruit.Kind, recruit.Class, recruit.WaitedMs >= kAnyTalentsAfterMs);
         if (!source)
             continue;
         Load& load = g_Loads[key];
