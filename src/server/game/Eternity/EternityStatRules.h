@@ -26,16 +26,17 @@ class Unit;
 
 // WoW: Forever's stat, regeneration and pet rules for the Eternity realm.
 //
-// Centurion and Eternity run the same worldserver binary, so every rule here
-// is a key in worldserver.conf (Eternity.Rules.*) that only Eternity's conf
-// sets. With a key absent its function returns the value the core had
-// hard-coded before, and the caller computes exactly what it always did.
+// Centurion and Eternity share a binary. Class stats require Eternity's realm
+// build, and the remaining switches default to the stock core behavior.
 //
 // The keys are read once, on first use (after the conf is loaded); changing
 // one needs a restart of that realm, ".reload config" does not re-read them.
 // Keys, defaults and Forever's values: centurion/eternity/server/eternity_rules_stats.conf.
 namespace EternityRules
 {
+    // Class bases, hunter AP, weapon skill handling and Spirit regeneration.
+    TC_GAME_API bool UsesForeverClassStats();
+
     // Health per point of Stamina above 20 (Player::GetHealthBonusFromStamina). Default 10.
     TC_GAME_API float HealthPerStamina();
 

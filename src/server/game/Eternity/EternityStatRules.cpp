@@ -21,6 +21,7 @@
 #include "DBCStores.h"
 #include "Log.h"
 #include "Player.h"
+#include "Realm.h"
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
 #include "TemporarySummon.h"
@@ -40,10 +41,10 @@ namespace
         float tickPerSpirit = 0.0f;
     };
 
-    // Every Eternity.Rules.* value of this file. The defaults are the numbers
-    // the core had hard-coded, so a conf without the keys changes nothing.
+    // Only the Eternity build opts into Forever class stats by default.
     struct StatRules
     {
+        bool  foreverClassStats = false;
         float healthPerStamina = 10.0f;
         bool  meleeCritFromTable = false;
         bool  spellCritFromTable = false;
@@ -61,6 +62,10 @@ namespace
         StatRules()
         {
             // quiet: a conf without these keys (Centurion's) must not log "missing name"
+            // Same realm build discriminator as the Mados client. The default
+            // also covers the original Eternity config before this key existed.
+            char const* const classStatsKey = "Eternity.Rules.ForeverClassStats";
+            foreverClassStats = realm.Build == 12343 && sConfigMgr->GetBoolDefault(classStatsKey, true, true);
             healthPerStamina   = NonNegative("Eternity.Rules.HealthPerStamina", 10.0f);
             meleeCritFromTable = sConfigMgr->GetBoolDefault("Eternity.Rules.Crit.AgilityFromGameTable", false, true);
             spellCritFromTable = sConfigMgr->GetBoolDefault("Eternity.Rules.Crit.IntellectFromGameTable", false, true);
@@ -68,15 +73,24 @@ namespace
             spiritManaRegen = sConfigMgr->GetBoolDefault("Eternity.Rules.ManaRegen.SpiritOnly", false, true);
             if (spiritManaRegen)
             {
-                // Per 2 second tick. Source: community calculators only (the 2006
-                // formula); every pair is a conf value so the owner can correct it.
+                // Mana per two seconds from ForeverCore's OCTRegenMPPerSpirit.
                 LoadSpiritRegen(CLASS_PALADIN, "Paladin", 15.0f, 0.20f);
                 LoadSpiritRegen(CLASS_HUNTER,  "Hunter",  15.0f, 0.20f);
                 LoadSpiritRegen(CLASS_PRIEST,  "Priest",  12.5f, 0.25f);
-                LoadSpiritRegen(CLASS_SHAMAN,  "Shaman",  15.0f, 0.20f);
+                LoadSpiritRegen(CLASS_SHAMAN,  "Shaman",  foreverClassStats ? 17.0f : 15.0f, 0.20f);
                 LoadSpiritRegen(CLASS_MAGE,    "Mage",    12.5f, 0.25f);
-                LoadSpiritRegen(CLASS_WARLOCK, "Warlock",  8.0f, 0.20f);
+                LoadSpiritRegen(CLASS_WARLOCK, "Warlock", foreverClassStats ? 15.0f : 8.0f, 0.20f);
                 LoadSpiritRegen(CLASS_DRUID,   "Druid",   15.0f, 0.20f);
+
+                // The old distributed config explicitly pinned both estimates.
+                // Migrate only that pair. A versioned config honors any overrides.
+                if (foreverClassStats && sConfigMgr->GetStringDefault(classStatsKey, "", true).empty() &&
+                    manaRegen[CLASS_SHAMAN].tickBase == 15.0f && manaRegen[CLASS_WARLOCK].tickBase == 8.0f)
+                {
+                    manaRegen[CLASS_SHAMAN].tickBase = 17.0f;
+                    manaRegen[CLASS_WARLOCK].tickBase = 15.0f;
+                    TC_LOG_INFO("server.loading", "Using Forever mana tick bases for the legacy Eternity config (Shaman 17, Warlock 15).");
+                }
             }
 
             flatArmorConstant  = sConfigMgr->GetBoolDefault("Eternity.Rules.Armor.NoHighLevelTerm", false, true);
@@ -88,16 +102,16 @@ namespace
             hunterPetExpertise = sConfigMgr->GetBoolDefault("Eternity.Rules.HunterPet.InheritOwnerExpertise", false, true);
             resistCapPointsPerLevel = NonNegative("Eternity.Rules.Resistance.CapPointsPerAttackerLevel", 0.0f);
 
-            // Only a realm that sets a key says so: Centurion's log stays as it was.
-            if (healthPerStamina != 10.0f || meleeCritFromTable || spellCritFromTable || spiritManaRegen || flatArmorConstant ||
+            // Keep Centurion's log quiet when no Eternity rules are enabled.
+            if (foreverClassStats || healthPerStamina != 10.0f || meleeCritFromTable || spellCritFromTable || spiritManaRegen || flatArmorConstant ||
                 rageDecayPerSecond != 1.0f || smoothEnergy || petFocusPerSecond != 6.0f || warlockPetHealthPerOwnerStamina != 0.0f ||
                 hunterPetCrit || hunterPetExpertise || resistCapPointsPerLevel != 0.0f)
             {
                 TC_LOG_INFO("server.loading", "Eternity stat rules: health per Stamina {}, crit from game tables (Agility {}, Intellect {}), "
-                    "Spirit-only mana regeneration {}, flat armor constant {}, rage decay {}/s, smooth energy {}, pet focus {}/s, "
+                    "Forever class stats {}, Spirit-only mana regeneration {}, flat armor constant {}, rage decay {}/s, smooth energy {}, pet focus {}/s, "
                     "warlock pet health per owner Stamina {}, hunter pet inherits crit {} and Expertise {}, "
                     "resistance for the 75% cap per attacker level {} (0 = fixed scale)",
-                    healthPerStamina, meleeCritFromTable, spellCritFromTable, spiritManaRegen, flatArmorConstant,
+                    healthPerStamina, meleeCritFromTable, spellCritFromTable, foreverClassStats, spiritManaRegen, flatArmorConstant,
                     rageDecayPerSecond, smoothEnergy, petFocusPerSecond, warlockPetHealthPerOwnerStamina, hunterPetCrit, hunterPetExpertise,
                     resistCapPointsPerLevel);
             }
@@ -147,6 +161,11 @@ namespace
         Unit const* owner = unit->GetOwner();
         return owner ? owner->ToPlayer() : nullptr;
     }
+}
+
+bool EternityRules::UsesForeverClassStats()
+{
+    return Rules().foreverClassStats;
 }
 
 float EternityRules::HealthPerStamina()

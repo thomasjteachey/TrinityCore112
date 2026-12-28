@@ -1,12 +1,10 @@
-# Eternity stat rules: what to check in the client once a build exists
+# Eternity stat checks
 
-Branch `claude/eternity-rules-stats-18a61a`. Code: `src/server/game/Eternity/EternityStatRules.h/.cpp` plus one-line hooks in `StatSystem.cpp`, `Player.cpp`, `Creature.cpp`, `Unit.cpp`. Conf block: `eternity_rules_stats.conf` in this folder (append to tc-eternity's `worldserver.conf`, restart Eternity).
-
-"Before" is what the realm shows without the keys (and what Centurion keeps showing). "After" is with the conf block. Every number below was computed from the code's formulas and the DBC files in `C:\Projects\Gamedev\wow\data\dbc\eternity`; none was measured in a running server.
+Check the server values after an authorized build and restart. These are expected results from the formulas and realm tables. Client tooltips also require the matching Mados release.
 
 First check after the restart: `Server.log` on Eternity has one line starting `Eternity stat rules:` listing every value (it appears at the first login or fight). Centurion's log must not have it.
 
-Test character: level 60, no talents, no buffs. Raise weapon skills to 300 first (`.maxskill`): the core takes 0.04% crit off per missing weapon skill point, which hides small crit numbers.
+Test character: level 60, no talents, no buffs. Use 300 Defense for the level 60 dodge checks. Changing weapon skill should only affect the roll against a target.
 
 ## B1 Health per Stamina (`Eternity.Rules.HealthPerStamina`, 10 -> 15)
 
@@ -22,61 +20,42 @@ After - before = (Stamina - 20) * 5.
 Example: level 60 warrior (base health 1689 in Forever's table), 300 Stamina: 4509 before, 5909 after.
 
 Not changed by this key, listed so nobody is surprised:
-- The Stamina tooltip on the character sheet. The client works the "increases health by" number out itself with 10 a point (UI Lua inside the Mados client), so it will read 2800 where the real gain is 4200. The health bar and max health are right. Needs a client change.
 - Pets: `Guardian::UpdateMaxHealth` (StatSystem.cpp) gives a pet 10 health per point of its own Stamina above its base (imp 8.4, voidwalker and felguard 11, succubus 9.1, felhunter 9.5).
 - Summoner's Rift champions: `RiftProgression.cpp:1415` and `:1589` convert League health with 10 a point. Not reachable on a realm without that battleground, left alone.
 - Playerbots and AutoBalance: no code that assumes 10 (searched `src/server` for Stamina next to 10 or 15).
 
-## B2 Crit from Agility and spell crit from Intellect
+## B2 Class stats and critical strikes
 
-`Eternity.Rules.Crit.AgilityFromGameTable = 1`: character sheet melee and ranged crit = Agility * table value + talents, auras, rating. Unit check: the table holds fractions per point (warrior level 60 = 0.0005, i.e. 1% per 20), the same unit stock 3.3.5 uses, and the code multiplies by 100. Eternity's two files match Forever's `PlayerExpectedStat` on all 9 classes, levels 1-60, with 0 differences.
+Use ForeverCore 719197e8 for class bases and Eternity's two Forever PlayerExpectedStat tables for the per-level Agility and Intellect contributions. The client attribute tooltip shows only the attribute contribution. The combat panel includes the class base, talents, auras and ratings.
 
-Crit from Agility, percent (before -> after):
+| Class | Melee crit, ranged crit and dodge base | Spell crit base |
+|---|---:|---:|
+| Warrior, Rogue | 0% | 0% |
+| Hunter | 0% | 3.6% |
+| Paladin | 0.7% | 3.5% |
+| Priest | 3.0% | 0.8% |
+| Shaman | 1.7% | 2.3% |
+| Mage | 3.2% | 0.2% |
+| Warlock | 2.0% | 1.7% |
+| Druid | 0.9% | 1.8% |
 
-| class | level 60, 100 Agility | level 60, 300 Agility | level 20, 50 Agility |
-|---|---|---|---|
-| Warrior | 5.00 -> 5.00 | 15.00 -> 15.00 | 2.50 -> 6.41 |
-| Paladin | 5.00 -> 5.06 | 15.00 -> 15.18 | 2.50 -> 6.15 |
-| Hunter | 1.89 -> 1.89 | 5.66 -> 5.67 | 0.94 -> 3.29 |
-| Rogue | 3.45 -> 3.45 | 10.34 -> 10.35 | 1.72 -> 6.17 |
-| Priest | 5.00 -> 5.00 | 15.00 -> 15.00 | 2.50 -> 4.00 |
-| Shaman | 5.00 -> 5.08 | 15.00 -> 15.24 | 2.50 -> 5.32 |
-| Mage | 5.00 -> 5.14 | 15.00 -> 15.42 | 2.50 -> 3.75 |
-| Warlock | 5.00 -> 5.00 | 15.00 -> 15.00 | 2.50 -> 5.17 |
-| Druid | 5.00 -> 5.00 | 15.00 -> 15.00 | 2.50 -> 5.70 |
+- At level 60 a Mage with 100 Agility and 200 Intellect has 8.34% physical crit and 3.56% spell crit before other modifiers.
+- A level 60 Rogue gets 14.42% dodge from 209 Agility. Verify that swapping weapons leaves the skill penalty off the pane. The target roll still compares weapon skill and defense.
+- A level 40 Hunter with 221 Agility has 502 ranged attack power before other bonuses. The Agility tooltip accounts for 422 and level accounts for 80.
 
-At level 60 almost nothing moves; a level 20 character is the real test.
+## B3 Regeneration
 
-`Eternity.Rules.Crit.IntellectFromGameTable = 1`: spell crit = the core's class base (paladin and mage 3.70, shaman 3.54, druid 3.33, warlock 3.18, priest 2.97, others 0) + Intellect * table value.
+Check mana per five seconds without a recent cast, gear or auras. Multiply the two-second amount by 2.5. The pane truncates the total to whole mana.
 
-Spell crit, percent, base included (before -> after):
+| Class | Two-second amount | At 100 Spirit per five seconds |
+|---|---|---:|
+| Priest, Mage | 12.5 + Spirit / 4 | 93.75 |
+| Shaman | 17 + Spirit / 5 | 92.5 |
+| Druid, Paladin, Hunter, Warlock | 15 + Spirit / 5 | 87.5 |
 
-| class | level 60, 200 Intellect | level 60, 300 Intellect | level 20, 60 Intellect |
-|---|---|---|---|
-| Paladin | 7.42 -> 7.04 | 9.28 -> 8.71 | 5.86 -> 6.20 |
-| Hunter | 0.33 -> 3.30 | 0.50 -> 4.95 | 0.30 -> 2.40 |
-| Priest | 6.35 -> 6.33 | 8.04 -> 8.01 | 5.24 -> 6.47 |
-| Shaman | 6.90 -> 6.92 | 8.58 -> 8.61 | 5.72 -> 6.65 |
-| Mage | 7.42 -> 7.06 | 9.28 -> 8.74 | 5.86 -> 7.26 |
-| Warlock | 6.49 -> 6.48 | 8.14 -> 8.13 | 5.35 -> 6.43 |
-| Druid | 6.67 -> 6.67 | 8.35 -> 8.34 | 5.46 -> 6.48 |
-| Warrior, Rogue | 0.33 -> 0.00 | 0.50 -> 0.00 | 0.30 -> 0.00 |
+On build 12343 the class rule defaults on. With the original config missing the new key, the old Shaman and Warlock pair (15 and 8) automatically becomes 17 and 15 in memory. Explicitly setting Eternity.Rules.ForeverClassStats honors the configured bases. Build 12342 keeps the previous class rules.
 
-Open point: Forever's base spell crit is not in its client data, so the core's bases are kept. Hunters keep base 0.
-
-## B3 Mana regeneration (`Eternity.Rules.ManaRegen.SpiritOnly = 1`): NOT CONFIRMED
-
-Evidence is a community calculator. The constants are conf values (`Eternity.Rules.ManaRegen.<Class>.TickBase` / `.TickPerSpirit`), so a correction is a conf edit, not a rebuild. The owner was asked what Forever's character sheet shows; no answer yet when this was written.
-
-Character sheet "mana regenerated every 5 seconds while not casting" = (TickBase + Spirit * TickPerSpirit) * 2.5, plus flat mana-per-5 from gear and auras. Intellect no longer matters.
-
-| class, level 60 | 100 Spirit, 200 Int | 200 Spirit, 250 Int | 256 Spirit, 300 Int |
-|---|---|---|---|
-| Priest, Mage | 46.7 -> 93.8 | 104.4 -> 156.2 | 146.3 -> 191.2 |
-| Druid, Shaman, Paladin, Hunter | 46.7 -> 87.5 | 104.4 -> 137.5 | 146.3 -> 165.5 |
-| Warlock | 46.7 -> 70.0 | 104.4 -> 120.0 | 146.3 -> 148.0 |
-
-Kept as they are: regeneration is still continuous (not a visible 2 second tick); the "while casting" number is still the percent that talents and auras allow of the Spirit part; characters below level 15 still regenerate faster than the sheet says (the core's own `2.066 - level * 0.066` multiplier in `Player::Regenerate`).
+Check standing health recovery out of combat. A Mage at 100 Spirit regenerates 12 HP per two seconds. A Warrior with 18 Spirit and a same-level Dwarf baseline of 19 gets 1.34 HP per tick, totaling 4 HP after three ticks from an empty fraction. Reaching full health clears the remainder. Neither health nor mana gets the old below-level-15 multiplier.
 
 ## B4 Armor (`Eternity.Rules.Armor.NoHighLevelTerm = 1`)
 
@@ -91,7 +70,7 @@ Reduction = armor / (armor + 400 + 85 * attacker level), cap 75%. Attackers belo
 | 63 | 3000 | 29.17% -> 34.27% | 709 -> 658 |
 | 63 | 5000 | 40.70% -> 46.49% | 593 -> 536 |
 
-75% cap against a level 63: 17,265 armor after (21,855 before). The armor tooltip on the character sheet is worked out by the client with the old constant, so it keeps showing the "before" percentage: check with real hits (a fixed-damage ability on a target of known armor), not the tooltip. Armor penetration rating: its cap `(armor + constant) / 3` uses the same constant, so it follows.
+75% cap against a level 63: 17,265 armor after (21,855 before). Compare the Mados armor tooltip against the same-level column and verify with fixed-damage hits. Armor penetration rating: its cap `(armor + constant) / 3` uses the same constant, so it follows.
 
 ## B6 Rage decay (`Eternity.Rules.RageDecayPerSecond`, 1 -> 1.25)
 
@@ -145,7 +124,7 @@ Average share resisted = 0.75 * resistance / (5 * caster level), cap 75%. Before
 
 This is more than the level scaling the audit notes asked for: the guide's "315 resistance for the cap against a level 63" only holds if the cap sits at 5 * level, and the core today reaches the cap at 225. So with 5 resistance is also worth a quarter less against level 60 casters than on Centurion. Setting the key to 3.75 keeps level 60 exactly as it is (cap at 225) and only adds the scaling (cap at 236 against a level 63). Owner's call; guides are the only source.
 
-## What was verified without a build (2026-12-24)
+## Historical verification of the original implementation (2026-12-24)
 
 - (`EternityStatRules.cpp` and `Player.cpp` compiled again after the energy rule was added, with the same result and the two new symbols matching.)
 - `EternityStatRules.cpp`, `StatSystem.cpp`, `Player.cpp`, `Creature.cpp` and `Unit.cpp` each compiled to a real object file with the project's recorded MSVC command line (C++20, precompiled header bypassed, base `origin/CENTURION` 230af89c13): 0 errors. One warning, not from this change (`Player.cpp(9353)` C4700, an older function).
@@ -159,4 +138,3 @@ This is more than the level scaling the audit notes asked for: the guide's "315 
 - Forever's pet scaling auras 344, 418, 563, 593 (the audit's code list, "no handler").
 - B12 downranking: the notes say leave.
 - Hunter pet focus has the same step look (the client predicts 5 a second, the server grants a lump every 4 seconds); B8 changes the amount only.
-- The client's own tooltips for Stamina and armor (above).

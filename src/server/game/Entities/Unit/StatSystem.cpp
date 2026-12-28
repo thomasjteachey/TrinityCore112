@@ -17,6 +17,7 @@
 
 #include "Unit.h"
 #include "Creature.h"
+#include "EternityClassStats.h"
 #include "EternityStatRules.h"
 #include "Item.h"
 #include "Pet.h"
@@ -361,7 +362,9 @@ void Player::UpdateAttackPowerAndDamage(bool ranged)
         switch (GetClass())
         {
             case CLASS_HUNTER:
-                val2 = (level * 2.0f) + (2.0f * GetStat(STAT_AGILITY)) - 10.0f;
+                val2 = EternityRules::UsesForeverClassStats()
+                    ? EternityRules::HunterRangedPower(level, GetStat(STAT_AGILITY))
+                    : (level * 2.0f) + (2.0f * GetStat(STAT_AGILITY)) - 10.0f;
                 break;
             case CLASS_ROGUE:
                 val2 = level + GetStat(STAT_AGILITY) - 10.0f;
@@ -713,8 +716,10 @@ void Player::UpdateCritPercentage(WeaponAttackType attType)
     // flat = bonus from crit auras, pct = bonus from agility, combat rating = mods from items
     float value = GetBaseModValue(modGroup, FLAT_MOD) + GetBaseModValue(modGroup, PCT_MOD) + GetRatingBonusValue(cr);
 
-    // Modify crit from weapon skill and maximized defense skill of same level victim difference
-    value += (int32(GetWeaponSkillValue(attType)) - int32(GetMaxSkillValueForLevel())) * 0.04f;
+    // Forever applies the skill difference once, against the actual target in
+    // Unit::GetUnitCriticalChanceTaken. Keep the sheet independent of the weapon skill.
+    if (!EternityRules::UsesForeverClassStats())
+        value += (int32(GetWeaponSkillValue(attType)) - int32(GetMaxSkillValueForLevel())) * 0.04f;
 
     if (sWorld->getBoolConfig(CONFIG_STATS_LIMITS_ENABLE))
          value = value > sWorld->getFloatConfig(CONFIG_STATS_LIMITS_CRIT) ? sWorld->getFloatConfig(CONFIG_STATS_LIMITS_CRIT) : value;
@@ -726,6 +731,8 @@ void Player::UpdateCritPercentage(WeaponAttackType attType)
 void Player::UpdateAllCritPercentages()
 {
     float value = GetMeleeCritFromAgility();
+    if (EternityRules::UsesForeverClassStats())
+        value += EternityRules::ForeverStats(GetClass()).PhysicalCritAndDodge;
 
     SetBaseModPctValue(CRIT_PERCENTAGE, value);
     SetBaseModPctValue(OFFHAND_CRIT_PERCENTAGE, value);
@@ -861,6 +868,8 @@ void Player::UpdateDodgePercentage()
 {
     float diminishing = 0.0f, nondiminishing = 0.0f;
     GetDodgeFromAgility(diminishing, nondiminishing);
+    if (EternityRules::UsesForeverClassStats())
+        nondiminishing += EternityRules::ForeverStats(GetClass()).PhysicalCritAndDodge;
     // Modify value from defense skill (only bonus from defense rating diminishes)
     nondiminishing += (int32(GetSkillValue(SKILL_DEFENSE)) - int32(GetMaxSkillValueForLevel())) * 0.04f;
     diminishing += (GetRatingBonusValue(CR_DEFENSE_SKILL) * 0.04f);

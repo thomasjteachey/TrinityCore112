@@ -71,6 +71,7 @@
 #include "Formulas.h"
 #include "EternityClassRules.h"
 #include "EternityItemRules.h"
+#include "EternityClassStats.h"
 #include "EternityStatRules.h"
 #include "EternityWorldRules.h"
 #include "GameClient.h"
@@ -2896,7 +2897,7 @@ void Player::Regenerate(Powers power)
         bool recentCast = IsUnderLastManaUseEffect();
         float ManaIncreaseRate = sWorld->getRate(RATE_POWER_MANA);
 
-        if (GetLevel() < 15)
+        if (GetLevel() < 15 && !EternityRules::UsesForeverClassStats())
             ManaIncreaseRate = sWorld->getRate(RATE_POWER_MANA) * (2.066f - (GetLevel() * 0.066f));
 
         if (recentCast) // Trinity Updates Mana in intervals of 2s, which is correct
@@ -3013,11 +3014,14 @@ void Player::RegenerateHealth()
     uint32 maxValue = GetMaxHealth();
 
     if (curValue >= maxValue)
+    {
+        m_healthFraction = 0.0f;
         return;
+    }
 
     float HealthIncreaseRate = sWorld->getRate(RATE_HEALTH);
 
-    if (GetLevel() < 15)
+    if (GetLevel() < 15 && !EternityRules::UsesForeverClassStats())
         HealthIncreaseRate = sWorld->getRate(RATE_HEALTH) * (2.066f - (GetLevel() * 0.066f));
 
     float addValue = 0.0f;
@@ -3049,7 +3053,10 @@ void Player::RegenerateHealth()
     if (addValue < 0.0f)
         addValue = 0.0f;
 
-    ModifyHealth(int32(addValue));
+    int32 const gain = EternityRules::UsesForeverClassStats()
+        ? EternityRules::HealthGain(addValue, maxValue - curValue, m_healthFraction)
+        : int32(addValue);
+    ModifyHealth(gain);
 }
 
 void Player::ResetAllPowers()
@@ -6897,6 +6904,11 @@ void Player::GetDodgeFromAgility(float& diminishing, float& nondiminishing) cons
     default:
         nondiminishing = 0.0f;
     }
+    if (EternityRules::UsesForeverClassStats())
+    {
+        nondiminishing = EternityRules::ForeverStats(GetClass()).DodgeFromAgility(GetStat(STAT_AGILITY), GetLevel(), valLevel1);
+        return;
+    }
     float classrate = valLevel1 * float(60.0f - GetLevel()) / 59.0f + valLevel60 * float(GetLevel() - 1.0f) / 59.0f;
     nondiminishing = GetStat(STAT_AGILITY) / classrate;
 }
@@ -6933,9 +6945,12 @@ float Player::GetSpellCritFromIntellect() const
     const uint32 pclass = GetClass();
     if (pclass >= MAX_CLASSES)
         return 0.0f;
-    // Eternity: per class and level from gtChanceToSpellCrit.dbc, on the same base (off unless its conf says so)
+    // Keep Forever's per-level table for the Intellect contribution.
     if (float pctPerPoint = 0.0f; EternityRules::SpellCritPerIntellect(uint8(pclass), GetLevel(), pctPerPoint))
-        return crit_data[pclass].base + GetStat(STAT_INTELLECT) * pctPerPoint;
+    {
+        float const base = EternityRules::UsesForeverClassStats() ? EternityRules::ForeverStats(GetClass()).SpellCrit : crit_data[pclass].base;
+        return base + GetStat(STAT_INTELLECT) * pctPerPoint;
+    }
     const float crit_ratio = crit_data[pclass].rate0 + crit_data[pclass].rate1 * GetLevel();
     return (crit_data[pclass].base + (GetStat(STAT_INTELLECT) / crit_ratio));
 }
@@ -6977,6 +6992,13 @@ float Player::GetExpertiseDodgeOrParryReduction(WeaponAttackType attType) const
 
 float Player::OCTRegenHPPerSpirit() const
 {
+    if (EternityRules::UsesForeverClassStats())
+    {
+        PlayerLevelInfo dwarf{};
+        sObjectMgr->GetPlayerLevelInfo(RACE_DWARF, GetClass(), GetLevel(), &dwarf);
+        return EternityRules::ForeverStats(GetClass()).HealthPerTick(GetStat(STAT_SPIRIT), dwarf.stats[STAT_SPIRIT]);
+    }
+
     uint8 level = GetLevel();
     uint32 pclass = GetClass();
 
