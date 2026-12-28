@@ -238,6 +238,7 @@ private:
         ObjectGuid Target;
         Position LastPos;
         uint32 DeadMs = 0;
+        uint32 StillMs = 0;
     };
 
     // How a side's marches have gone, for `.rts state`.
@@ -320,7 +321,7 @@ private:
     void UpdateMountSpeed(BattlegroundTRT& bg);
     static float LegLength(Player const* bot);
     static float NextLegAt(Player const* bot);
-    void NoteMarch(WarUnit const& unit, Player const* bot, uint32 diff);
+    void NoteMarch(WarUnit& unit, Player const* bot, uint32 diff);
     void Muster(Player* bot, uint8 kind, uint8 commander, bool hired);
     void Shoot(Creature* source, Unit* target, float damagePerLevel) const;
 

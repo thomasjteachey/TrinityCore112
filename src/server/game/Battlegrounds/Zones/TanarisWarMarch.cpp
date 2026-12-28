@@ -34,19 +34,29 @@ float TanarisWar::NextLegAt(Player const* bot)
 }
 
 // How the marches go, for `.rts state`. Called before LastPos moves on.
-void TanarisWar::NoteMarch(WarUnit const& unit, Player const* bot, uint32 diff)
+void TanarisWar::NoteMarch(WarUnit& unit, Player const* bot, uint32 diff)
 {
     if (!unit.OnLeg || bot->IsInCombat() || !unit.Target.IsEmpty())
+    {
+        unit.StillMs = 0;
         return;
+    }
     MarchLog& log = _marches[unit.Team];
     if (!std::isfinite(_fields->Cost[0][FlowFields::CellAt(bot->GetPositionX(), bot->GetPositionY())]))
         log.LostMs += diff;
+    // The server moves a bot along about as often as this is called, so one call
+    // without a step is no stop yet: its time belongs to the next step.
     float const yards = bot->GetExactDist2d(&unit.LastPos);
     if (yards < 1.0f)
     {
-        log.StoodMs += diff;
+        unit.StillMs += diff;
         return;
     }
+    if (unit.StillMs > 1000)
+        log.StoodMs += unit.StillMs;
+    else
+        diff += unit.StillMs;
+    unit.StillMs = 0;
     (bot->IsMounted() ? log.RideYards : log.WalkYards) += yards;
     (bot->IsMounted() ? log.RideMs : log.WalkMs) += diff;
 }

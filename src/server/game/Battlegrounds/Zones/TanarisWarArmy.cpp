@@ -557,7 +557,8 @@ void TanarisWar::Enlist(Player* bot, uint8 kind)
 
 void TanarisWar::Reinforce(Player* player, bool enemy, uint8 kind, uint8 count, Position const& where)
 {
-    int32 const index = CommanderOf(player->GetGUID());
+    // Of a bot that only stands there, the computer that plays its side.
+    int32 const index = _watched ? int32(player->GetBGTeam() == HORDE ? TEAM_HORDE : TEAM_ALLIANCE) : CommanderOf(player->GetGUID());
     if (index < 0)
         return;
     TeamId const team = enemy ? Enemy(_commanders[index].Team) : _commanders[index].Team;
