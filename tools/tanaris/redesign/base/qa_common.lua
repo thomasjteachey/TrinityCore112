@@ -47,14 +47,15 @@ local seat
 local function Id() local guid = UnitGUID("vehicle"); return guid and tostring(tonumber(guid:sub(-6), 16)) end
 local function Work(id) for each, built, queue, trained in (last.W or ""):gmatch("(%d+),(%d+),([%d.-]+),(%d+)") do if each == id then return built, queue, trained end end end
 function Seated(name, spells)
-    local bar = {}
-    for slot = 1, 6 do local _, id = GetActionInfo(120 + slot); if id and id > 0 then table.insert(bar, id) end end
+    local bar, wanted = {}, {}   -- a vehicle's buttons say what they are only in their tooltips
+    for slot = 1, 6 do GameTooltip:Hide(); TipOf(slot); local text = GameTooltip:NumLines() > 0 and GameTooltipTextLeft1:GetText(); if text and HasAction(120 + slot) then table.insert(bar, text) end end
+    GameTooltip:Hide(); for id in spells:gmatch("%d+") do table.insert(wanted, (GetSpellInfo(tonumber(id)))) end; bar, wanted = table.concat(bar, ", "), table.concat(wanted, ", ")
     seat = { At() }
     Check("sits in the " .. name, UnitInVehicle("player") and VehicleMenuBar:IsShown(), ("at %.1f %.1f, unit %s"):format(seat[1], seat[2], tostring(UnitName("vehicle"))))
-    Check(name .. "'s own bar", table.concat(bar, " ") == spells, table.concat(bar, " "))
+    Check(name .. "'s own bar", bar == wanted, bar)
 end
 function Hired(name, wanted) local built, queue, trained = Work(Id()); Check(name .. " has them in training", queue == wanted, ("%s built, %s waiting, first at %s"):format(tostring(built), tostring(queue), tostring(trained))) end
-function Orders() Press(3, 1, "enter"); Tip("the orders stay in reach", "Healers") end
+function Orders() Press(3, 1, "enter"); Tip("the orders stay in reach", "Hold position") end
 local out
 function Out(name)
     out = { At() }; local far = math.sqrt((out[1] - seat[1]) ^ 2 + (out[2] - seat[2]) ^ 2)
