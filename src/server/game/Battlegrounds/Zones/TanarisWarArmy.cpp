@@ -603,6 +603,9 @@ bool TanarisWar::GetOrders(Player* bot, BattlegroundBotOrders& orders) const
     orders.Target = itr->Target;
     orders.Retreat = itr->Hurry;
     orders.Ride = itr->Ride;
+    Commander const& computer = _commanders[itr->Team];
+    if (computer.Hero.Recalls && computer.Hero.Guid == itr->Guid)
+        orders.RecallSpell = TRT_WAR_SPELL_POWER + TRT_WAR_POWER_RECALL;
     return true;
 }
 
@@ -757,8 +760,12 @@ void TanarisWar::UpdateUnits(BattlegroundTRT& bg, uint32 diff)
                 target = called;
             // A structure lets a soldier look up: it turns on whoever comes at it.
             else if (!target || target->GetTypeId() != TYPEID_PLAYER)
-                if (Unit* found = PickTarget(bg, bot, unit.Team, reach, enemiesOf[unit.Team]))
+            {
+                if (Unit* found = PickTarget(bg, bot, unit.Team, reach, enemiesOf[unit.Team]); found && (!target || found->GetTypeId() == TYPEID_PLAYER))
                     target = found;
+                if (!target)
+                    target = PickCampTarget(map, unit, bot, reach);
+            }
             // A group fights together: whoever sees nobody takes on what the others fight.
             if (!target && unit.Group)
                 target = GroupTarget(unit, bot);
@@ -815,6 +822,7 @@ void TanarisWar::UpdateUnits(BattlegroundTRT& bg, uint32 diff)
 // The match is over: nobody is sent anywhere, and nobody else is coming.
 void TanarisWar::StandDown()
 {
+    _strikes.clear();
     _units.clear();
     _recruits.clear();
 }

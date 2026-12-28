@@ -357,6 +357,24 @@ void BattlegroundTRT::HandleKillPlayer(Player* victim, Player* killer)
         return;
 
     AwardPointToTeam(killerTeam);
+    _war.FighterFell(*this, victim);
+}
+
+void BattlegroundTRT::HandleKillUnit(Creature* creature, Player* killer)
+{
+    _war.CampCreatureFell(creature, killer);
+}
+
+// The war raises everybody by a clock of their own (TanarisWar::RaiseFallen):
+// its spirit guides never call a wave.
+uint32 BattlegroundTRT::GetResurrectionInterval() const
+{
+    return _war.IsActive() ? 24 * HOUR * IN_MILLISECONDS : Battleground::GetResurrectionInterval();
+}
+
+uint32 BattlegroundTRT::GetTimeUntilResurrectionFor(Player const* player) const
+{
+    return _war.IsActive() && player ? _war.MsUntilBack(player) : GetTimeUntilResurrection();
 }
 
 void BattlegroundTRT::FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet)

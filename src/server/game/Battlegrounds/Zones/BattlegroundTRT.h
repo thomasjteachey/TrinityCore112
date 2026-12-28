@@ -118,6 +118,8 @@ public:
 
     WorldSafeLocsEntry const* GetClosestGraveyard(Player* player) override;
     void HandleKillPlayer(Player* victim, Player* killer) override;
+    void HandleKillUnit(Creature* creature, Player* killer) override;
+    uint32 GetTimeUntilResurrectionFor(Player const* player) const override;
     void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override;
     bool HandlePlayerUnderMap(Player* player) override;
     void EndBattleground(uint32 winner) override;
@@ -130,6 +132,7 @@ public:
     void UpdateWarWorldStates() { UpdateTeamScoreWorldStates(); }
 
 private:
+    uint32 GetResurrectionInterval() const override;
     void UpdateTeamScoreWorldStates();
     // What the score at the top of the screen counts: kills, or each Core's
     // health in the RTS.
