@@ -333,6 +333,10 @@ void TanarisWar::UpdateGroups(BattlegroundTRT& bg, uint8 commander, uint32 diff)
 // that never closes up is left to make its own way home.
 void TanarisWar::KeepPace(uint8 commander, uint32 diff)
 {
+    // Riders cover the length of a marching column in a second or two: what is
+    // strung out on foot is close together for them.
+    float const spread = std::max(GROUP_SPREAD, _mountSpeed * 4.0f);
+    float const closedUp = std::max(GROUP_CLOSED_UP, _mountSpeed * 2.0f);
     for (Group& group : _commanders[commander].Groups)
     {
         if (group.Retreating)
@@ -352,13 +356,13 @@ void TanarisWar::KeepPace(uint8 commander, uint32 diff)
             continue;
 
         bool const waited = std::any_of(marching.begin(), marching.end(), [](auto const& entry) { return entry.second->Waits; });
-        bool const strung = group.Rear - front > (waited ? GROUP_CLOSED_UP : GROUP_SPREAD);
+        bool const strung = group.Rear - front > (waited ? closedUp : spread);
         group.WaitMs = strung ? group.WaitMs + diff : 0;
         bool const enough = group.WaitMs >= GROUP_PATIENCE_MS;
         for (auto const& [way, unit] : marching)
         {
-            unit->Waits = strung && !enough && way < group.Rear - GROUP_CLOSED_UP;
-            if (enough && way > front + GROUP_SPREAD)
+            unit->Waits = strung && !enough && way < group.Rear - closedUp;
+            if (enough && way > front + spread)
                 unit->Group = 0;
         }
         if (enough)
