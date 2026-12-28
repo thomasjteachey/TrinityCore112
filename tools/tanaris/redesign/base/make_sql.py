@@ -44,7 +44,7 @@ DELETE FROM spell_custom_attr WHERE entry BETWEEN 95560 AND 95570;
 out = ['-- War for Tanaris, base and tech: the buildings of tools/tanaris/redesign/base/buildings.py. Written by make_sql.py; run it as often as you like.',
        '-- Each creature is a copy of the Guard Cannon (900122), each shell of the workshop\'s (900001). Health is in the server\'s own table (BUILDINGS).', undo,
        'CREATE TEMPORARY TABLE war_c SELECT * FROM creature_template WHERE entry = 900122;', 'CREATE TEMPORARY TABLE war_a SELECT * FROM creature_template_addon WHERE entry = 900122;',
-       'CREATE TEMPORARY TABLE war_g SELECT * FROM gameobject_template WHERE entry = 900001;', '']
+       'CREATE TEMPORARY TABLE war_g SELECT * FROM gameobject_template WHERE entry = 900001;', "UPDATE war_c SET subname = '';", '']
 for i, b in enumerate(BUILDINGS):
     for side in (0, 1):
         r = info['War' + b['key'] + 'AH'[side]]['radius']; c = creature(i, side); boards = 'seat' in b
@@ -62,7 +62,7 @@ out += ['', '-- the Goblin Workshop of the tech tree']
 S = SIEGE
 undo2 = ('DELETE FROM creature_template WHERE entry = {0};\nDELETE FROM creature_template_addon WHERE entry = {0};\nDELETE FROM creature_template_spell WHERE CreatureID = {0};\n'
          'DELETE FROM npc_spellclick_spells WHERE npc_entry = {0};\nDELETE FROM spell_script_names WHERE spell_id = {1};\n').format(S['entry'], S['spell'])
-out += [undo2 + 'CREATE TEMPORARY TABLE war_w SELECT * FROM creature_template WHERE entry = %d;' % S['like'], 'UPDATE war_w SET entry = %d, name = \'Goblin Workshop\'; INSERT INTO creature_template SELECT * FROM war_w; DROP TEMPORARY TABLE war_w;' % S['entry'],
+out += [undo2 + 'CREATE TEMPORARY TABLE war_w SELECT * FROM creature_template WHERE entry = %d;' % S['like'], 'UPDATE war_w SET entry = %d, name = \'Goblin Workshop\', subname = \'\'; INSERT INTO creature_template SELECT * FROM war_w; DROP TEMPORARY TABLE war_w;' % S['entry'],
         'CREATE TEMPORARY TABLE war_w SELECT * FROM creature_template_addon WHERE entry = %d;' % S['like'], 'UPDATE war_w SET entry = %d; INSERT INTO creature_template_addon SELECT * FROM war_w; DROP TEMPORARY TABLE war_w;' % S['entry'],
         'CREATE TEMPORARY TABLE war_w SELECT * FROM npc_spellclick_spells WHERE npc_entry = %d;' % S['like'], 'UPDATE war_w SET npc_entry = %d; INSERT INTO npc_spellclick_spells SELECT * FROM war_w; DROP TEMPORARY TABLE war_w;' % S['entry'],
         'INSERT INTO creature_template_spell (CreatureID, `Index`, Spell) VALUES (%d, 0, %d);' % (S['entry'], hire(names.index('BOMBARDIER'))),

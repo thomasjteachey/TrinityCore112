@@ -19,6 +19,7 @@ DELETE FROM spell_custom_attr WHERE entry BETWEEN 95560 AND 95570;
 CREATE TEMPORARY TABLE war_c SELECT * FROM creature_template WHERE entry = 900122;
 CREATE TEMPORARY TABLE war_a SELECT * FROM creature_template_addon WHERE entry = 900122;
 CREATE TEMPORARY TABLE war_g SELECT * FROM gameobject_template WHERE entry = 900001;
+UPDATE war_c SET subname = '';
 
 UPDATE war_c SET entry = 900130, modelid1 = 40010, name = 'Barracks', scale = 1, HealthModifier = 1, VehicleId = 1010, npcflag = 16777216; INSERT INTO creature_template SELECT * FROM war_c;
 UPDATE war_a SET entry = 900130; INSERT INTO creature_template_addon SELECT * FROM war_a;
@@ -99,7 +100,7 @@ DELETE FROM creature_template_spell WHERE CreatureID = 900164;
 DELETE FROM npc_spellclick_spells WHERE npc_entry = 900164;
 DELETE FROM spell_script_names WHERE spell_id = 95512;
 CREATE TEMPORARY TABLE war_w SELECT * FROM creature_template WHERE entry = 900116;
-UPDATE war_w SET entry = 900164, name = 'Goblin Workshop'; INSERT INTO creature_template SELECT * FROM war_w; DROP TEMPORARY TABLE war_w;
+UPDATE war_w SET entry = 900164, name = 'Goblin Workshop', subname = ''; INSERT INTO creature_template SELECT * FROM war_w; DROP TEMPORARY TABLE war_w;
 CREATE TEMPORARY TABLE war_w SELECT * FROM creature_template_addon WHERE entry = 900116;
 UPDATE war_w SET entry = 900164; INSERT INTO creature_template_addon SELECT * FROM war_w; DROP TEMPORARY TABLE war_w;
 CREATE TEMPORARY TABLE war_w SELECT * FROM npc_spellclick_spells WHERE npc_entry = 900116;
