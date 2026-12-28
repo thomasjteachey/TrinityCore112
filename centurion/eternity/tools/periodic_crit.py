@@ -12,7 +12,7 @@ import struct
 
 
 HEADER = Path(__file__).resolve().parents[3] / 'src/server/game/Eternity/EternityPeriodicCrit.h'
-TICKS = {3, 53, 89}  # damage, health leech, damage %
+TICKS = {3, 8, 20, 53, 89}  # damage, healing, health %, leech, damage %
 CANT_CRIT = 0x20000000
 PERIODIC_CAN_CRIT = 0x200
 
@@ -62,7 +62,7 @@ def header(ids):
         '',
         'namespace EternityRules',
         '{',
-        '    inline bool PeriodicDamageCanCrit(uint32 spellId)',
+        '    inline bool PeriodicCanCrit(uint32 spellId)',
         '    {',
         '        static constexpr uint32 spells[] =',
         '        {',

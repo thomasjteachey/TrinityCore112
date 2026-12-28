@@ -17,6 +17,8 @@
 
 #include "SpellMgr.h"
 #include "EternityClassRules.h"
+#include "EternityCombat.h"
+#include "EternityPeriodicCrit.h"
 #include "EternityItemRules.h"
 #include "BattlefieldMgr.h"
 #include "BattlegroundMgr.h"
@@ -2952,6 +2954,9 @@ void SpellMgr::LoadSpellInfoCustomAttributes()
             }
         }
 
+        if (EternityRules::ForeverClasses())
+            EternityRules::Combat::ClassifyDamageSpell(*spellInfo);
+
         // Remove normal school mask to properly calculate damage
         if ((spellInfo->SchoolMask & SPELL_SCHOOL_MASK_NORMAL) && (spellInfo->SchoolMask & SPELL_SCHOOL_MASK_MAGIC))
         {
@@ -4192,6 +4197,8 @@ void SpellMgr::LoadSpellInfoCorrections()
         71839  // Drain Life - Bryntroll Heroic
     }, [](SpellInfo* spellInfo)
     {
+        if (EternityRules::ForeverClasses() && (spellInfo->Id == 6789 || spellInfo->Id == 17925 || spellInfo->Id == 17926))
+            return;
         spellInfo->AttributesEx2 |= SPELL_ATTR2_CANT_CRIT;
     });
 
@@ -5515,7 +5522,10 @@ void SpellMgr::LoadSpellInfoCorrections()
         }
 
         // allows those to calculate proper crit chance, that needs to be passed on to triggered spell
-        if (spellInfo->HasAttribute(SPELL_ATTR4_INHERIT_CRIT_FROM_AURA) && spellInfo->DmgClass == SPELL_DAMAGE_CLASS_NONE)
+        // The old conversion also put the inheritance bit on ordinary ticks
+        // (Lightwell Renew). Keep their original damage class on Eternity.
+        if (spellInfo->HasAttribute(SPELL_ATTR4_INHERIT_CRIT_FROM_AURA) && spellInfo->DmgClass == SPELL_DAMAGE_CLASS_NONE &&
+            !(EternityRules::ForeverClasses() && EternityRules::PeriodicCanCrit(spellInfo->Id)))
             spellInfo->DmgClass = SPELL_DAMAGE_CLASS_MAGIC;
     }
 

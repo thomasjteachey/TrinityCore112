@@ -24,9 +24,9 @@ class PeriodicCritTest(unittest.TestCase):
         self.assertEqual(ids, sorted(set(ids)))
         self.assertEqual(header(ids), HEADER.read_text())
         for spell in (172, 25311, 589, 980, 348, 689, 1943, 1978, 1079, 1949, 11683, 11684,
-                      2818, 2819, 11353, 11354, 25349, 458820, 1214170):
+                      2818, 2819, 11353, 11354, 25349, 458820, 1214170, 774, 139, 8936):
             self.assertIn(spell, ids)
-        for spell in (5857, 12654, 12721, 37487, 400613, 425204, 774):
+        for spell in (5857, 12654, 12721, 37487, 400613, 425204, 412510):
             self.assertNotIn(spell, ids)
 
     def test_mixed_trigger_and_damage_do_not_require_inheritance(self):

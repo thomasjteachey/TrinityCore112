@@ -18,10 +18,12 @@
 #include "Unit.h"
 #include "DeathThrow.h"
 #include "EternityClassRules.h"
+#include "EternityCombat.h"
 #include "EternityItemRules.h"
 #include "AutoBalance/AutoBalanceCreature.h"
 #include <algorithm>
 #include <array>
+#include <type_traits>
 #include <chrono>
 #include "AbstractFollower.h"
 #include "Battlefield.h"
@@ -2201,6 +2203,20 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
         {
             damageInfo->HitInfo     |= HITINFO_GLANCING;
             damageInfo->TargetState  = VICTIMSTATE_HIT;
+            if (EternityRules::ForeverClasses())
+            {
+                // Chance uses capped skill, but extra skill still improves the damage roll.
+                int32 const difference = int32(victim->GetDefenseSkillValue(this)) - int32(GetWeaponSkillValue(damageInfo->AttackType, victim));
+                auto const range = EternityRules::Combat::GlancingFactor(difference, (GetClassMask() & CLASSMASK_WAND_USERS) != 0);
+                float const factor = frand(range.Low, range.High);
+                for (auto& part : damageInfo->Damages)
+                {
+                    uint32 const reduced = uint32(part.Damage * factor);
+                    damageInfo->CleanDamage += part.Damage - reduced;
+                    part.Damage = reduced;
+                }
+                break;
+            }
             int32 leveldif = int32(victim->GetLevelForTarget(this)) - int32(GetLevel());
             if (leveldif < 0)
             {
@@ -2623,11 +2639,17 @@ void Unit::HandleEmoteCommand(Emote emoteId)
 
     // League has no cap: a / (100 + a) runs on past 300 armor's 75%.
     RoundToInterval(damageReduction, 0.f, league ? 1.0f : 0.75f);
+    if (!league && EternityRules::ForeverClasses())
+        return EternityRules::Combat::ArmorDamage(damage, damageReduction);
     return uint32(std::ceil(std::max(damage * (1.0f - damageReduction), 0.0f)));
 }
 
-/*static*/ uint32 Unit::CalcSpellResistedDamage(Unit const* attacker, Unit* victim, uint32 damage, SpellSchoolMask schoolMask, SpellInfo const* spellInfo)
+/*static*/ uint32 Unit::CalcSpellResistedDamage(Unit const* attacker, Unit* victim, uint32 damage, SpellSchoolMask schoolMask, SpellInfo const* spellInfo,
+    bool periodic, uint32* piercingBonus)
 {
+    if (piercingBonus)
+        *piercingBonus = 0;
+
     // Magic damage, check for resists
     if (!(schoolMask & SPELL_SCHOOL_MASK_MAGIC))
         return 0;
@@ -2647,7 +2669,18 @@ void Unit::HandleEmoteCommand(Emote emoteId)
             return 0;
     }
 
-    float const averageResist = Unit::CalculateAverageResistReduction(attacker, schoolMask, victim, spellInfo);
+    bool const forever = !league && EternityRules::ForeverClasses();
+    float const averageResist = forever ? EternityRules::Combat::SignedResistance(attacker, schoolMask, victim, spellInfo)
+        : Unit::CalculateAverageResistReduction(attacker, schoolMask, victim, spellInfo);
+    using EternityRules::Combat::ResistRoll;
+    ResistRoll const mode = forever ? EternityRules::Combat::ResistanceRoll(spellInfo ? spellInfo->Id : 0, periodic,
+        spellInfo && spellInfo->HasAttribute(SPELL_ATTR0_CU_BINARY_SPELL)) : ResistRoll::Full;
+    if (forever && piercingBonus && attacker && averageResist <= -0.01f && (mode == ResistRoll::Full || mode == ResistRoll::BinaryWithPiercing))
+        *piercingBonus = EternityRules::Combat::PiercingBonus(damage, averageResist, float(rand_norm()));
+
+    // The binary hit roll has already been made by MagicSpellHitResult.
+    if (mode == ResistRoll::Binary || mode == ResistRoll::BinaryWithPiercing)
+        return 0;
     if (averageResist <= 0.0f)
         return 0;
 
@@ -2655,6 +2688,16 @@ void Unit::HandleEmoteCommand(Emote emoteId)
     // League's combat: its average share every time, and no cap.
     if (league)
         damageResisted = damage * averageResist;
+    else if (forever)
+    {
+        float const share = mode == ResistRoll::Tenth ? 0.1f : 1.0f;
+        damageResisted = damage * EternityRules::Combat::PartialResist(averageResist * share, float(rand_norm()));
+        if (attacker && damageResisted > 0.0f)
+        {
+            int32 const ignored = attacker->GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_IGNORE_TARGET_RESIST, schoolMask);
+            ApplyPct(damageResisted, 100 - std::min(ignored, 100));
+        }
+    }
     else if (averageResist >= 0.75f)
     {
         damageResisted = damage * 0.75f;
@@ -2688,6 +2731,8 @@ void Unit::HandleEmoteCommand(Emote emoteId)
 
     float victimResistance = float(victim->GetResistance(schoolMask));
     bool const league = GetLeagueCombatBattleground(victim) != nullptr;
+    if (!league && EternityRules::ForeverClasses())
+        return std::max(0.0f, EternityRules::Combat::SignedResistance(caster, schoolMask, victim, spellInfo));
 
     // Players do not have dedicated holy resistance stats in PvP (a champion's
     // magic resistance covers holy: CalcSpellResistedDamage)
@@ -2792,7 +2837,9 @@ void Unit::HandleEmoteCommand(Emote emoteId)
     if (!damageInfo.GetVictim() || !damageInfo.GetVictim()->IsAlive() || !damageInfo.GetDamage())
         return;
 
-    uint32 resistedDamage = Unit::CalcSpellResistedDamage(damageInfo.GetAttacker(), damageInfo.GetVictim(), damageInfo.GetDamage(), damageInfo.GetSchoolMask(), damageInfo.GetSpellInfo());
+    uint32 piercingBonus = 0;
+    uint32 resistedDamage = Unit::CalcSpellResistedDamage(damageInfo.GetAttacker(), damageInfo.GetVictim(), damageInfo.GetDamage(),
+        damageInfo.GetSchoolMask(), damageInfo.GetSpellInfo(), damageInfo.GetDamageType() == DOT, &piercingBonus);
 
     // Ignore Absorption Auras
     float auraAbsorbMod = 0.f;
@@ -2823,6 +2870,8 @@ void Unit::HandleEmoteCommand(Emote emoteId)
         spell->CallScriptOnResistAbsorbCalculateHandlers(damageInfo, resistedDamage, absorbIgnoringDamage);
 
     damageInfo.ResistDamage(resistedDamage);
+    if (!resistedDamage && piercingBonus)
+        damageInfo.ModifyDamage(int32(piercingBonus));
     damageInfo.ModifyDamage(-absorbIgnoringDamage);
 
     // We're going to call functions which can modify content of the list during iteration over it's elements
@@ -3322,9 +3371,10 @@ MeleeHitOutcome Unit::RollMeleeOutcomeAgainst(Unit const* victim, WeaponAttackTy
 
     // 4. GLANCING
     // Max 40% chance to score a glancing blow against mobs of the same or higher level (only players and pets, not for ranged weapons).
+    bool const forever = EternityRules::ForeverClasses();
     if (!league && (GetTypeId() == TYPEID_PLAYER || IsPet()) &&
         victim->GetTypeId() != TYPEID_PLAYER && !victim->IsPet() &&
-        GetLevel() <= victim->GetLevelForTarget(this))
+        (forever ? attType != RANGED_ATTACK : GetLevel() <= victim->GetLevelForTarget(this)))
     {
         // cap possible value (with bonuses > max skill)
         int32 skill = attackerWeaponSkill;
@@ -3333,8 +3383,8 @@ MeleeHitOutcome Unit::RollMeleeOutcomeAgainst(Unit const* victim, WeaponAttackTy
 
         // against boss-level targets - 24% chance of 25% average damage reduction (damage reduction range : 20-30%)
         // against level 82 elites - 18% chance of 15% average damage reduction (damage reduction range : 10-20%)
-        tmp = 600 + (victimDefenseSkill - skill) * 120;
-        tmp = std::min(tmp, 4000);
+        tmp = forever ? EternityRules::Combat::GlancingChance(attackerWeaponSkill, attackerMaxSkillValueForLevel, victimDefenseSkill)
+            : std::min(600 + (victimDefenseSkill - skill) * 120, 4000);
         if (tmp > 0 && roll < (sum += tmp))
             return MELEE_HIT_GLANCING;
     }
@@ -3959,6 +4009,12 @@ float Unit::GetUnitCriticalChanceTaken(Unit const* attacker, WeaponAttackType at
 float Unit::GetUnitCriticalChanceAgainst(WeaponAttackType attackType, Unit const* victim) const
 {
     float chance = GetUnitCriticalChanceDone(attackType);
+    if (EternityRules::ForeverClasses() && !GetLeagueCombatBattleground(this))
+    {
+        chance += EternityRules::Combat::SwingCritAdjustment(GetWeaponSkillValue(attackType, victim), GetMaxSkillValueForLevel(victim),
+            victim->GetDefenseSkillValue(this), victim->IsPlayer());
+        return victim->GetUnitCriticalChanceTaken(this, attackType, std::max(chance, 0.0f), false);
+    }
     return victim->GetUnitCriticalChanceTaken(this, attackType, chance);
 }
 
@@ -8395,13 +8451,29 @@ void Unit::EnergizeBySpell(Unit* victim, SpellInfo const* spellInfo, int32 damag
 
 uint32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uint32 pdamage, DamageEffectType damagetype, SpellEffectInfo const& spellEffectInfo, Optional<float> const& donePctTotal, uint32 stack /*= 1*/) const
 {
+    return SpellDamageBonusDoneImpl(victim, spellProto, pdamage, damagetype, spellEffectInfo, donePctTotal, stack);
+}
+
+float Unit::PeriodicDamageBonusDone(Unit* victim, SpellInfo const* spellProto, float damage, SpellEffectInfo const& effect, uint32 stack) const
+{
+    return SpellDamageBonusDoneImpl(victim, spellProto, damage, DOT, effect, {}, stack);
+}
+
+// Use the same modifiers for both paths. Only Forever's periodic damage keeps
+// fractions through the AP, spell power and percentage steps.
+template<typename T>
+T Unit::SpellDamageBonusDoneImpl(Unit* victim, SpellInfo const* spellProto, T pdamage, DamageEffectType damagetype, SpellEffectInfo const& spellEffectInfo, Optional<float> const& donePctTotal, uint32 stack) const
+{
+    using Amount = std::conditional_t<std::is_same_v<T, float>, float, int32>;
     Optional<float> const damageMultiplier = AutoBalance::GetDamageHealingMultiplier(this);
-    auto const applyModifier = [&](uint32 value) -> uint32
+    auto const applyModifier = [&](T value) -> T
     {
         if (!value || !damageMultiplier)
             return value;
 
         double const scaled = std::clamp(static_cast<double>(value) * static_cast<double>(*damageMultiplier), 0.0, static_cast<double>(std::numeric_limits<uint32>::max()));
+        if constexpr (std::is_same_v<T, float>)
+            return float(scaled);
         return static_cast<uint32>(std::round(scaled));
     };
 
@@ -8418,10 +8490,10 @@ uint32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uin
     // For totems get damage bonus from owner
     if (GetTypeId() == TYPEID_UNIT && IsTotem())
         if (Unit* owner = GetOwner())
-            return owner->SpellDamageBonusDone(victim, spellProto, pdamage, damagetype, spellEffectInfo, donePctTotal, stack);
+            return owner->SpellDamageBonusDoneImpl(victim, spellProto, pdamage, damagetype, spellEffectInfo, donePctTotal, stack);
 
     float ApCoeffMod = 1.0f;
-    int32 DoneTotal = 0;
+    Amount DoneTotal = 0;
     float DoneTotalMod = donePctTotal ? *donePctTotal : SpellDamagePctDone(victim, spellProto, damagetype);
 
     // done scripted mod (take it from owner)
@@ -8504,7 +8576,7 @@ uint32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uin
         {
             coeff = bonus->dot_damage;
             if (bonus->ap_dot_bonus > 0)
-                DoneTotal += int32(bonus->ap_dot_bonus * stack * ApCoeffMod * APbonus);
+                DoneTotal += Amount(bonus->ap_dot_bonus * stack * ApCoeffMod * APbonus);
         }
         else
         {
@@ -8517,7 +8589,7 @@ uint32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uin
     {
         // No bonus damage for SPELL_DAMAGE_CLASS_NONE class spells by default
         if (spellProto->DmgClass == SPELL_DAMAGE_CLASS_NONE)
-            return applyModifier(uint32(std::max(pdamage * DoneTotalMod, 0.0f)));
+            return applyModifier(T(std::max(pdamage * DoneTotalMod, 0.0f)));
     }
 
     // Default calculation
@@ -8534,17 +8606,16 @@ uint32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uin
             coeff /= 100.0f;
         }
 
-        DoneTotal += int32(DoneAdvertisedBenefit * coeff * factorMod);
+        DoneTotal += Amount(DoneAdvertisedBenefit * coeff * factorMod);
     }
 
-    float tmpDamage = float(int32(pdamage) + DoneTotal) * DoneTotalMod;
+    float tmpDamage = float(Amount(pdamage) + DoneTotal) * DoneTotalMod;
 
     // apply spellmod to Done damage (flat and pct)
     if (Player* modOwner = GetSpellModOwner())
         modOwner->ApplySpellMod(spellProto->Id, damagetype == DOT ? SPELLMOD_DOT : SPELLMOD_DAMAGE, tmpDamage);
 
-    uint32 const scaledDamage = uint32(std::max(tmpDamage, 0.0f));
-    return applyModifier(scaledDamage);
+    return applyModifier(T(std::max(tmpDamage, 0.0f)));
 }
 
 float Unit::SpellDamagePctDone(Unit* victim, SpellInfo const* spellProto, DamageEffectType damagetype) const
@@ -9071,8 +9142,9 @@ float Unit::SpellCritChanceTaken(Unit const* caster, SpellInfo const* spellInfo,
     if (!periodic && !spellInfo->HasAttribute(SPELL_ATTR0_CU_CAN_CRIT))
         return 0.0f;
 
-    // Forever checks level and weapon skill on the hit, not again on periodic crit rolls.
-    bool const foreverTick = periodic && periodic->IsPeriodicDamage() && EternityRules::ForeverClasses();
+    // Forever applies the weapon skill adjustment to swings only. Spell level
+    // differences affect the hit roll, not the subsequent critical strike roll.
+    bool const forever = EternityRules::ForeverClasses() && !GetLeagueCombatBattleground(this);
     float crit_chance = doneChance;
     switch (spellInfo->DmgClass)
     {
@@ -9203,7 +9275,7 @@ float Unit::SpellCritChanceTaken(Unit const* caster, SpellInfo const* spellInfo,
                 }
 
                 // Spell crit suppression
-                if (!foreverTick && GetTypeId() == TYPEID_UNIT)
+                if (!forever && GetTypeId() == TYPEID_UNIT)
                 {
                     int32 const levelDiff = static_cast<int32>(GetLevelForTarget(caster)) - caster->GetLevel();
                     crit_chance -= levelDiff * 0.7f;
@@ -9245,7 +9317,7 @@ float Unit::SpellCritChanceTaken(Unit const* caster, SpellInfo const* spellInfo,
         }
         case SPELL_DAMAGE_CLASS_RANGED:
             if (caster)
-                crit_chance = GetUnitCriticalChanceTaken(caster, attackType, crit_chance, !foreverTick);
+                crit_chance = GetUnitCriticalChanceTaken(caster, attackType, crit_chance, !forever);
             break;
         case SPELL_DAMAGE_CLASS_NONE:
         default:
@@ -9270,7 +9342,7 @@ float Unit::SpellCritChanceTaken(Unit const* caster, SpellInfo const* spellInfo,
     // Forever uses the spell bonus for periodic damage, including bleeds and stings.
     bool const foreverTick = isPeriodic && EternityRules::ForeverClasses();
     bool const weaponBonus = !foreverTick && (spellProto->DmgClass == SPELL_DAMAGE_CLASS_MELEE || spellProto->DmgClass == SPELL_DAMAGE_CLASS_RANGED);
-    int32 crit_bonus = damage + (weaponBonus ? damage : damage / 2);
+    int32 crit_bonus = damage + (weaponBonus ? damage : EternityRules::Combat::CriticalBonus(damage));
     float crit_mod = 0.0f;
 
     if (caster)
@@ -9298,8 +9370,17 @@ float Unit::SpellCritChanceTaken(Unit const* caster, SpellInfo const* spellInfo,
     return crit_bonus;
 }
 
-/*static*/ uint32 Unit::SpellCriticalHealingBonus(Unit const* caster, SpellInfo const* spellProto, uint32 damage, Unit* victim)
+/*static*/ uint32 Unit::SpellCriticalHealingBonus(Unit const* caster, SpellInfo const* spellProto, uint32 damage, Unit* victim, bool periodic)
 {
+    if (periodic && EternityRules::ForeverClasses())
+    {
+        int32 bonus = EternityRules::Combat::CriticalBonus(damage);
+        if (Player* owner = caster ? caster->GetSpellModOwner() : nullptr)
+            owner->ApplySpellMod(spellProto->Id, SPELLMOD_CRIT_DAMAGE_BONUS, bonus);
+        damage += bonus;
+        return caster ? uint32(damage * caster->GetTotalAuraMultiplier(SPELL_AURA_MOD_CRITICAL_HEALING_AMOUNT)) : damage;
+    }
+
     // Calculate critical bonus
     int32 crit_bonus;
     switch (spellProto->DmgClass)

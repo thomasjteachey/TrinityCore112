@@ -1246,7 +1246,7 @@ class spell_ety_dru_rip : public AuraScript
 
     static constexpr uint8 MaxComboPoints = 4;
 
-    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
+    void CalculateAmount(AuraEffect const* aurEff, int32& amount, bool& canBeRecalculated)
     {
         canBeRecalculated = false;
 
@@ -1255,7 +1255,11 @@ class spell_ety_dru_rip : public AuraScript
             return;
 
         float const attackPower = druid->GetTotalAttackPowerValue(BASE_ATTACK);
-        amount += int32(attackPower * float(std::min(druid->GetComboPoints(), MaxComboPoints)) * 0.0114f);
+        float const bonus = attackPower * float(std::min(druid->GetComboPoints(), MaxComboPoints)) * 0.0114f;
+        if (EternityRules::ForeverClasses())
+            aurEff->AddPeriodicAmount(amount, bonus);
+        else
+            amount += int32(bonus);
     }
 
     void Register() override

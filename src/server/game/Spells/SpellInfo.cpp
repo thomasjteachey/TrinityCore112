@@ -438,11 +438,34 @@ bool SpellEffectInfo::IsUnitOwnedAuraEffect() const
     return IsAreaAuraEffect() || Effect == SPELL_EFFECT_APPLY_AURA;
 }
 
-int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 const* bp /*= nullptr*/, bool averageRoll /*= false*/) const
+int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 const* bp /*= nullptr*/, bool averageRoll /*= false*/, float* fraction /*= nullptr*/) const
 {
     float basePointsPerLevel = RealPointsPerLevel;
+    float levelFraction = 0.0f;
     int32 basePoints = bp ? *bp : BasePoints;
     int32 randomPoints = int32(DieSides);
+
+    // The five fractional base ticks in the converted class spells (Forever
+    // 1.60.1.71619) were rounded to whole points for 3.3.5. Keep overrides intact.
+    if (fraction && EffectIndex == EFFECT_0 && basePoints == BasePoints && randomPoints == 1)
+    {
+        switch (_spellInfo->Id)
+        {
+            case 1410000: if (basePoints == 4)  levelFraction = 0.45f; break; // Health Funnel helper spells
+            case 1410007: if (basePoints == 9)  levelFraction = 0.49f; break;
+            case 1410009: if (basePoints == 24) levelFraction = 0.40f; break;
+            case 1410020: if (basePoints == 60) levelFraction = 0.20f; break;
+            case 1316697: // Wrack
+                if (basePoints == 25 && std::abs(basePointsPerLevel - 1.7f) < 0.0001f)
+                {
+                    levelFraction = -0.8f;
+                    basePointsPerLevel = 1.75f;
+                }
+                break;
+            default:
+                break;
+        }
+    }
 
     Unit const* casterUnit = nullptr;
     if (caster)
@@ -459,7 +482,10 @@ int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 
 
         // if base level is greater than spell level, reduce by base level (eg. pilgrims foods)
         level -= int32(std::max(_spellInfo->BaseLevel, _spellInfo->SpellLevel));
-        basePoints += int32(level * basePointsPerLevel);
+        float const growth = level * basePointsPerLevel;
+        basePoints += int32(growth);
+        if (fraction)
+            levelFraction += growth - int32(growth);
     }
 
     // roll in a range <1;EffectDieSides> as of patch 3.3.3
@@ -484,7 +510,7 @@ int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 
             break;
     }
 
-    float value = float(basePoints);
+    float value = float(basePoints) + levelFraction;
 
     // random damage
     if (casterUnit)
@@ -593,6 +619,8 @@ int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 
         }
     }
 
+    if (fraction)
+        *fraction = value - int32(value);
     return int32(value);
 }
 

@@ -959,9 +959,8 @@ class spell_ety_rog_garrote : public SpellScript
 
 // 703, 8631, 8632, 8633, 11289, 11290 - Garrote
 // 1943, 8639, 8640, 11273, 11274, 11275 - Rupture
-// "causing $o1 damage over $d, increased by your Attack Power": 3.45% of it per tick for Garrote, 1.175% per combo point
-// up to 3.525% per tick for Rupture. Forever's client data does not name the shares, they are measured from its combat logs
-// (github.com/wowsims/forever, EV-0086). The share gets the same percentages as the rest of the tick.
+// ForeverCore classic_spell_rog_bleed_attack_power includes the December 7 increase.
+// Capture AP and spent points here. The tick applies current damage modifiers once.
 class spell_ety_rog_bleed_attack_power : public AuraScript
 {
     PrepareAuraScript(spell_ety_rog_bleed_attack_power);
@@ -974,13 +973,20 @@ class spell_ety_rog_bleed_attack_power : public AuraScript
         if (!caster)
             return;
 
-        float pct = 3.45f;
-        if (GetSpellInfo()->SpellFamilyFlags[0] & ETY_ROG_FLAG0_RUPTURE)
-            pct = 1.175f * std::min<int32>(caster->GetComboPoints(), 3);
-
-        int32 const share = int32(CalculatePct(caster->GetTotalAttackPowerValue(BASE_ATTACK), pct));
-        if (share > 0)
-            amount += int32(caster->SpellDamageBonusDone(GetUnitOwner(), GetSpellInfo(), uint32(share), DOT, aurEff->GetSpellEffectInfo(), GetAura()->GetDonePct()));
+        bool const rupture = (GetSpellInfo()->SpellFamilyFlags[0] & ETY_ROG_FLAG0_RUPTURE) != 0;
+        float const power = caster->GetTotalAttackPowerValue(BASE_ATTACK);
+        if (EternityRules::ForeverClasses())
+        {
+            float const factor = rupture ? 0.0118f * std::min<int32>(caster->GetComboPoints(), 3) : 0.0354f;
+            aurEff->AddPeriodicAmount(amount, power * factor);
+        }
+        else
+        {
+            float const pct = rupture ? 1.175f * std::min<int32>(caster->GetComboPoints(), 3) : 3.45f;
+            int32 const share = int32(CalculatePct(power, pct));
+            if (share > 0)
+                amount += int32(caster->SpellDamageBonusDone(GetUnitOwner(), GetSpellInfo(), uint32(share), DOT, aurEff->GetSpellEffectInfo(), GetAura()->GetDonePct()));
+        }
     }
 
     void Register() override

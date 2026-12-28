@@ -21,10 +21,15 @@ including Sul'thraze (11658), Siphon Health (18652) and Cloud of Chained Essence
 (1300240). Uncontrolled creatures have no player crit source. Do not count all
 301 as new player DoTs.
 
-With `Eternity.Rules.ForeverClasses = 1`, eligible damage and leech ticks read
-the player's current chance before target modifiers. Bleeds and stings use the
-same 50% base bonus as magic ticks. Direct hits, healing and inherited trigger
-chances retain their own paths. No client or realm data update is required.
+The same comparison now covers healing. There are 374 flagged IDs among
+3,205 damage, leech and healing rows combined. Skullforge Brand has both a
+damage and a healing effect. An inheritance bit alone cannot give Mass
+Regeneration a critical tick.
+
+With `Eternity.Rules.ForeverClasses = 1`, periodic crits use current stats.
+Bleeds, stings and periodic heals use a 50% base bonus. The old linear
+resistance setting is bypassed. Triggered spells retain their own inheritance
+path. No new configuration, client, DBC or SQL update is required.
 
 Run from this repository after changing the conversion or the Forever tables.
 Use trusted local indices from the same build as the manifest. Add `--write` to
@@ -49,20 +54,29 @@ Check combat log critical flags and proc results as well as damage.
    and partial resists from crit frequency.
 3. Check Hellfire's self tick separately from the triggered enemy hit. Ignite,
    Deep Wound and Void Plague stay ineligible even with a target crit debuff.
-4. Check that periodic heals retain their previous behavior. On Centurion and
-   Centurion Dev ordinary DoTs still do not roll and leech uses the saved chance.
+4. Apply Renew and Rejuvenation. Change crit buffs between ticks and verify
+   crit results follow current stats. Mass Regeneration stays ineligible.
+5. On Centurion and Centurion Dev ordinary DoTs still do not roll. Leech
+   and healing retain the saved chance and existing damage calculations.
 
-## Further engine differences to review
+## Combat changes and gameplay checks
 
-These findings cover the combat paths adjacent to periodic damage. They are
-separate balance changes and were left out of the crit fix.
+The formulas in `EternityCombat.h` have deterministic checks in
+`tests/game/EternityCombat.cpp`. Use the following cases to verify combat
+logs on an Eternity build. Keep gear, talents and target stats fixed except
+for the variable being tested.
 
-| Priority | Difference from ForeverCore | Focused check |
-|---|---|---|
-| High | Forever's `Unit::ClassicTickResistShare` applies one tenth of the usual resistance share to most ticks. Devouring Plague, Pyroblast and Starshards use the full share. Eternity's `CalcAbsorbResist` passes no tick context and uses the full share. | Compare Drain Life and Devouring Plague on a high-resistance target. Measure the resisted fraction over many ticks. |
-| High | Forever skips partial resists for binary spells after the hit roll. Eternity checks binary resistance at hit time in `WorldObject::MagicSpellHitResult`, then `Unit::CalcSpellResistedDamage` can roll partial resistance again. Forever also uses a curved resistance formula and can reward excess spell penetration. Eternity uses linear scaling capped at 75% and clamps negative resistance to zero. | Check landed binary hits for partial resists, then test nonbinary spells at zero, moderate and excess penetration. |
-| High | Forever's `HandlePeriodicDamageAurasTick` recalculates caster damage bonuses each tick and carries fractional damage forward. Eternity's unit auras apply bonuses in `AuraEffect::CalculateAmount` and store whole points. Ground effects have a separate path. | Change spell power mid-Corruption. Compare total damage across full casts at adjacent spell power values. |
-| Medium | Eternity still subtracts 0.7 percentage points per creature level on direct spell crit rolls. Forever has no such term. Eternity also forces Death Coil 6789, 17925 and 17926 to never crit in `SpellMgr`. The Forever flags and fixes lack that veto. | Compare direct spells against equal-level and +3 targets. Verify Death Coil's effect type and crit eligibility before removing the override. |
-| Medium | Against a creature 15 defense points above capped weapon skill, Eternity subtracts 4.8 crit points and rolls 24% glancing. Forever subtracts 3 points on swings and rolls 40% glancing. Its glancing damage also depends on skill and class. | Compare level 60 white swings against a level 63 creature with 300 weapon skill. Separate swings from specials. |
-| Medium | Forever uses the same explicit flag and current stats for periodic healing. Eternity still uses the saved chance and inheritance for heals, including Mass Regeneration. | Test Renew and Mass Regeneration with a crit buff applied after the cast. |
-| Low | Eternity rounds armor-reduced damage up. Forever rounds to nearest with a minimum of one for positive hits. | Compare low-damage swings at fixed armor. |
+| Rule | Expected result |
+|---|---|
+| Resistance | The signed share is R / (abs(R) + 8 × caster level + 19), capped at 75%. Nonbinary spells gain level resistance against higher-level creatures. Compare equal-level hits at 0 and 150 resistance. |
+| Periodic resistance | Drain Life and most DoTs use a tenth of the usual share. Devouring Plague, Pyroblast and Starshards ticks use the full share. Blizzard waves are hits. Flamestrike's cast is binary and its ground damage uses a tenth. |
+| Binary spells | Frostbolt, Earth Shock, Immolate and Hurricane should fully resist or land without partial resistance. Flame Shock and plain nukes can partially resist. |
+| Excess piercing | Against a level 60 target at zero resistance, 5 piercing on a level 60 caster gives no bonus. With 6, full-share hits can gain 10% or 20%. Check landed binary hits and Mind Flay and Insect Swarm ticks. Ordinary tenth-share ticks and Hurricane gain none. |
+| Damage scaling | Change spell power during Corruption. Check that damage changes immediately and that fractional points accumulate per target. Leech rolls the base fraction per tick. Rip, Garrote and Rupture capture AP and spent points on application, then receive current damage modifiers once. Check Soul Siphon with one to three qualifying effects. |
+| Direct spell crits | Compare landed direct spells at equal level and +3. No extra level crit penalty applies. Death Coil ranks 6789, 17925 and 17926 can crit. |
+| Weapon skill | At 300 weapon skill against 315 creature defense, white swings lose 3 crit points and glance 40% of the time. A glancing hit deals 55–75% damage for a warrior or 1–45% for a wand class. Extra weapon skill improves the damage roll. Specials skip the swing skill adjustment. |
+| Armor | With 75% mitigation a positive hit of 1 stays 1, a hit of 5 becomes 1 and a hit of 6 becomes 2. Zero stays zero. |
+
+The four Health Funnel helpers and Wrack use fractional base values recovered
+from the converted class records. Recheck their mapping and the separate
+Hurricane damage spell IDs when changing the DBC conversion.

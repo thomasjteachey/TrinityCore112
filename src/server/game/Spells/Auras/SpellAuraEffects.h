@@ -56,7 +56,7 @@ class TC_GAME_API AuraEffect
         int32 GetMiscValue() const { return GetSpellEffectInfo().MiscValue; }
         AuraType GetAuraType() const { return GetSpellEffectInfo().ApplyAuraName; }
         int32 GetAmount() const { return _amount; }
-        void SetAmount(int32 amount) { _amount = amount; m_canBeRecalculated = false; }
+        void SetAmount(int32 amount) { _amount = amount; _amountFraction = 0.0f; m_canBeRecalculated = false; }
 
         int32 GetPeriodicTimer() const { return _periodicTimer; }
         void SetPeriodicTimer(int32 periodicTimer) { _periodicTimer = periodicTimer; }
@@ -82,10 +82,14 @@ class TC_GAME_API AuraEffect
         void ResetTicks() { _ticksDone = 0; }
 
         bool IsPeriodic() const { return m_isPeriodic; }
-        bool IsPeriodicDamage() const
+        void SetPeriodicDamageMultiplier(float multiplier) { _periodicDamageMultiplier = multiplier; }
+        // CalcAmount hooks receive a const effect and an integer amount. Retain
+        // their fractional contribution until the live tick calculation.
+        void AddPeriodicAmount(int32& amount, float bonus) const
         {
-            return GetAuraType() == SPELL_AURA_PERIODIC_DAMAGE || GetAuraType() == SPELL_AURA_PERIODIC_DAMAGE_PERCENT
-                || GetAuraType() == SPELL_AURA_PERIODIC_LEECH;
+            float const extra = bonus + _amountFraction;
+            amount += int32(extra);
+            _amountFraction = extra - int32(extra);
         }
         void SetPeriodic(bool isPeriodic) { m_isPeriodic = isPeriodic; }
         bool IsAffectedOnSpell(SpellInfo const* spell) const;
@@ -119,6 +123,8 @@ class TC_GAME_API AuraEffect
         int32 _periodicTimer;
         int32 _amplitude;       // time between consecutive ticks
         uint32 _ticksDone;      // ticks counter
+        mutable float _amountFraction = 0.0f;
+        float _periodicDamageMultiplier = 1.0f;
 
         bool m_canBeRecalculated;
         bool m_isPeriodic;
@@ -299,7 +305,7 @@ class TC_GAME_API AuraEffect
         // aura effect periodic tick handlers
         void HandlePeriodicTriggerSpellAuraTick(Unit* target, Unit* caster) const;
         void HandlePeriodicTriggerSpellWithValueAuraTick(Unit* target, Unit* caster) const;
-        void HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const;
+        void HandlePeriodicDamageAurasTick(AuraApplication* application, Unit* caster) const;
         void HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) const;
         void HandlePeriodicHealthFunnelAuraTick(Unit* target, Unit* caster) const;
         void HandlePeriodicHealAurasTick(Unit* target, Unit* caster) const;

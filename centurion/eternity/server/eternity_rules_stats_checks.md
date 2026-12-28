@@ -109,20 +109,14 @@ Pet max health rises by 2 * the warlock's Stamina (before the pet's own percent 
 
 `Eternity.Rules.HunterPet.InheritOwnerExpertise = 1`: the target's dodge and parry chance against the pet drop by 0.25% per point of the hunter's Expertise (the main-hand number on the hunter's sheet). 20 Expertise: -5% dodge and -5% parry. Before: 0. Also only visible as fewer dodges and parries in the log.
 
-## B11 Resistance (`Eternity.Rules.Resistance.CapPointsPerAttackerLevel`, 0 -> 5)
+## B11 Resistance
 
-Average share resisted = 0.75 * resistance / (5 * caster level), cap 75%. Before: resistance / 300, cap 75%, whatever the caster's level.
-
-| caster level | resistance | average resisted before -> after |
-|---|---|---|
-| 60 | 75 | 25.0% -> 18.8% |
-| 60 | 150 | 50.0% -> 37.5% |
-| 60 | 225 | 75.0% -> 56.2% |
-| 60 | 300 | 75.0% -> 75.0% |
-| 63 | 225 | 75.0% -> 53.6% |
-| 63 | 315 | 75.0% -> 75.0% |
-
-This is more than the level scaling the audit notes asked for: the guide's "315 resistance for the cap against a level 63" only holds if the cap sits at 5 * level, and the core today reaches the cap at 225. So with 5 resistance is also worth a quarter less against level 60 casters than on Centurion. Setting the key to 3.75 keeps level 60 exactly as it is (cap at 225) and only adds the scaling (cap at 236 against a level 63). Owner's call; guides are the only source.
+With `Eternity.Rules.ForeverClasses = 1`, ForeverCore's resistance curve takes
+precedence over `Eternity.Rules.Resistance.CapPointsPerAttackerLevel`. A level 63
+caster facing 315 resistance has a full share of 315 / 838, about 37.6%.
+See [combat checks](eternity_periodic_crit_checks.md) for binary spells,
+periodic damage and excess penetration. The legacy scale still applies
+on realms with ForeverClasses off.
 
 ## Historical verification of the original implementation (2026-12-24)
 
