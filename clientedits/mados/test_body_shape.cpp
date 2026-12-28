@@ -10,7 +10,7 @@
 #include <array>
 #include <map>
 
-struct Soft { Body body; Mesh before; uint32_t changed = 0, squeezed = 0; };
+struct Soft { Body body; Mesh before; uint32_t changed = 0, squeezed = 0; float strayed = -1.0f; };     // strayed: how far anything but hair was moved, or hair too far
 
 // The poses the client goes by, from the model's file as the client lays it out: every array found from where it is itself.
 static std::vector<std::vector<C44Matrix>> PosesOf(const char* model) {
@@ -47,7 +47,20 @@ static Soft MakeSoft(const Mesh& source, const char* name, const char* model, bo
     if (rig.Find(M2SoftRig::KindOf(name), *body.data, *body.skin)) {
         const auto poses = PosesOf(model);
         const auto begin = std::chrono::steady_clock::now();
-        if (drape) rig.Drape(*body.data, *body.skin, poses);
+        if (drape) {
+            rig.Settle(*body.data, *body.skin, poses);
+            // Only hair is laid on the chest; from here on that is the model as it is.
+            std::vector<uint8_t> hair(mesh.vertices.size(), 0);
+            for (const M2SkinSection& section : mesh.sections) if (section.m_skinSectionId > 0 && section.m_skinSectionId < 100)
+                for (uint32_t j = section.m_vertexStart; j < uint32_t(section.m_vertexStart) + section.m_vertexCount; j++) hair[mesh.skinVertices[j]] = 1;
+            for (size_t v = 0; v < mesh.vertices.size(); v++) {
+                const C3Vector& now = body.data->m_vertices[uint32_t(v)].m_position;
+                const float moved = Length(Sub(now, source.vertices[v].m_position));
+                soft.strayed = std::max(soft.strayed, hair[v] ? moved - 0.15f * rig.m_size : moved);
+                mesh.vertices[v].m_position = soft.before.vertices[v].m_position = now;
+            }
+            rig.Drape(*body.data, *body.skin, poses);
+        }
         drapeMs = std::max(drapeMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
     }
     body.rig = M2ClothRig::Build(*body.data, *body.skin, more, &rig);
@@ -357,8 +370,57 @@ static std::map<uint32_t, Swallowed> HairThrough(Body& body, const std::vector<s
     return found;
 }
 
+// How far hair hangs before the chest as she stands, by size: the middle of what is seen from the front (yd), over the hairdos.
+static std::array<float, 5> HairGaps(Body& body, const std::vector<C44Matrix>& pose) {
+    const M2SoftRig& rig = body.rig->m_soft;
+    std::array<float, 5> mean{};
+    std::set<uint32_t> looks;
+    int counted = 0;
+    for (uint32_t s = 0; s < body.sections; s++) if (body.skin->m_skinSections[s].m_skinSectionId > 0 && body.skin->m_skinSections[s].m_skinSectionId < 100) looks.insert(body.skin->m_skinSections[s].m_skinSectionId);
+    for (uint32_t look : looks) {
+        std::array<float, 5> middle{};
+        bool hangs = true;
+        for (int step = 0; step < 5 && hangs; step++) {
+            Wearer one(body, step / 4.0f, 0.0f, false);
+            for (uint32_t s = 0; s < body.sections; s++) if (body.skin->m_skinSections[s].m_skinSectionId == look) one.visible[s] = 1;
+            one.Move(pose, C3Vector(100.0f, 200.0f, 30.0f), 0.0f, 1000, 1 / 60.0f);
+            const C44Matrix home = one.Chest();
+            Front chest(0.0f, rig.m_parts[0].tip.z), back(0.0f, rig.m_parts[0].tip.z);
+            for (uint32_t s = 0; s < body.sections; s++) {
+                const M2SkinSection& section = body.skin->m_skinSections[s];
+                if (section.m_skinSectionId && section.m_skinSectionId != look) continue;
+                for (uint32_t i = 0; i + 2 < section.m_indexCount; i += 3) {
+                    C3Vector p[3];
+                    bool grows = false;
+                    for (int k = 0; k < 3; k++) {
+                        const uint32_t j = body.skin->m_indices[section.IndexStart() + i + k];
+                        const M2Vertex& v = body.data->m_vertices[body.skin->m_vertices[j]];
+                        for (int n = 0; n < 4; n++) grows = grows || (v.m_weights.b[n] && v.m_indices.b[n] >= body.data->m_bones.m_count);
+                        p[k] = Through(Place(body, one.matrices, s, j, false), home);
+                    }
+                    if (!section.m_skinSectionId) { if (grows) chest.Add(p); continue; }
+                    if (std::max({p[0].x, p[1].x, p[2].x}) <= rig.m_parts[0].middle.x) continue;
+                    for (C3Vector& q : p) q.x = -q.x;
+                    back.Add(p);
+                }
+            }
+            std::vector<float> gap;
+            for (int c = 0; c < Front::Wide * Front::High; c++) if (chest.x[c] > -8 && back.x[c] > -8) gap.push_back(-back.x[c] - chest.x[c]);
+            hangs = gap.size() >= 60;
+            if (!hangs) break;
+            std::nth_element(gap.begin(), gap.begin() + gap.size() / 2, gap.end());
+            middle[step] = gap[gap.size() / 2];
+        }
+        for (int step = 0; step < 5 && hangs; step++) mean[step] += middle[step];
+        counted += hangs;
+    }
+    for (float& one : mean) one /= std::max(counted, 1);
+    return mean;
+}
+
 // What hangs in front of the chest gives way to it: in the poses the client goes by next to nothing of it is in the grown
-// chest that was in front of the stock one. And at size 0 the swinging copies are where they were without any of this.
+// chest that was in front of the stock one. It lies on the
+// chest at every size: no farther off a small one than the models had it, and as far off a big one as off a small one.
 static void HairChecks(const Mesh& mesh, Soft& soft, const char* name, const char* model) {
     float before = 0.0f, lost = 0.0f, deepest = 0.0f;
     const auto poses = PosesOf(model);
@@ -369,33 +431,28 @@ static void HairChecks(const Mesh& mesh, Soft& soft, const char* name, const cha
         if (look.second.lost > 0.2f) deepest = std::max(deepest, look.second.deepest);
     }
     CHECK(lost <= 0.01f * before + 1.0f);
-    // Loose hair when she sets off: the grown chest hides no larger a part of it than the stock one does.
-    float shown[2] = {0.0f, 0.0f}, hidden[2] = {0.0f, 0.0f};
-    for (const auto& look : HairThrough(soft.body, std::vector<std::vector<C44Matrix>>(60, poses[0]), 7.0f, true, 1.0f, 2, 60))
-        for (int w = 0; w < 2; w++) { shown[w] += look.second.shown[w]; hidden[w] += look.second.hidden[w]; }
-    const float whole[2] = {std::max(shown[0] + hidden[0], 1.0f), std::max(shown[1] + hidden[1], 1.0f)};
-    CHECK(hidden[1] <= 5.0f || hidden[1] / whole[1] <= hidden[0] / whole[0] + 0.01f);
     Soft bare = MakeSoft(mesh, name, model, false);
     CHECK(bare.body.rig && bare.body.rig->m_soft.m_push.empty());
-    Wearer with(soft.body, 0.0f, 0.5f, true), without(bare.body, 0.0f, 0.5f, true);
-    float moved = 0.0f;
+    // Loose hair when she sets off: neither the stock chest nor the grown one hides a larger part of it than the stock one did.
+    float shown[3] = {}, hidden[3] = {};
+    const std::vector<std::vector<C44Matrix>> standing(60, poses[0]);
+    for (const auto& look : HairThrough(soft.body, standing, 7.0f, true, 1.0f, 2, 60))
+        for (int w = 0; w < 2; w++) { shown[w] += look.second.shown[w]; hidden[w] += look.second.hidden[w]; }
+    for (const auto& look : HairThrough(bare.body, standing, 7.0f, true, 1.0f, 2, 60)) { shown[2] += look.second.shown[0]; hidden[2] += look.second.hidden[0]; }
+    float part[3];
+    for (int w = 0; w < 3; w++) part[w] = hidden[w] / std::max(shown[w] + hidden[w], 1.0f);
+    for (int w = 0; w < 2; w++) CHECK(hidden[w] <= 5.0f || part[w] <= part[2] + 0.01f);
+    CHECK(soft.strayed < 1.0e-6f);
+    const std::array<float, 5> was = HairGaps(bare.body, poses[0]), gap = HairGaps(soft.body, poses[0]);
+    CHECK(gap[0] <= was[0] + 0.0005f);
+    for (int step = 1; step < 5; step++) CHECK(fabsf(gap[step] - gap[0]) < 0.012f);
     size_t copies = 0;
-    std::vector<float> off;
-    for (uint32_t s = 0; s < soft.body.sections; s++) if (Hangs(soft.body.skin->m_skinSections[s].m_skinSectionId)) with.visible[s] = without.visible[s] = 1;
-    for (int f = 0; f < 40; f++) for (Wearer* one : {&with, &without}) one->Move(poses[f / 10 % 2 ? 3 : 4], C3Vector(100.0f + 7.0f * f / 60.0f, 200.0f, 30.0f), 0.0f, 1000 + 1000 * f / 60, 1 / 60.0f);
-    CHECK(soft.body.skin->m_skinSections.m_count == bare.body.skin->m_skinSections.m_count);
-    for (uint32_t s = soft.body.sections; s < soft.body.skin->m_skinSections.m_count; s++) {
-        const M2SkinSection& section = soft.body.skin->m_skinSections[s];
-        if (!with.visible[s] || !without.visible[s]) continue;
-        copies++;
-        for (uint32_t j = section.m_vertexStart; j < uint32_t(section.m_vertexStart) + section.m_vertexCount; j++)
-            off.push_back(Length(Sub(Place(soft.body, with.matrices, s, j, false), Place(bare.body, without.matrices, s, j, false))));
+    for (const M2ClothRig::Piece& piece : bare.body.rig->m_pieces) if (piece.kind == M2ClothRig::Hair) {
+        copies++;               // what swung still does
+        CHECK(std::any_of(soft.body.rig->m_pieces.begin(), soft.body.rig->m_pieces.end(), [&](const M2ClothRig::Piece& one) { return one.kind == piece.kind && one.geoset == piece.geoset; }));
     }
-    std::sort(off.begin(), off.end());
-    if (!off.empty()) moved = off.back();
-    CHECK(moved < 0.02f && (off.empty() || off[off.size() * 99 / 100] < 0.005f));
-    std::printf("%-30s hair before the chest %5.0f cm2, in it %.2f%%, deepest %.1f cm; %zu swinging pieces at 0 off by %.4f, 99 in 100 by %.4f\n", "", before / 5, before > 0 ? 100 * lost / before : 0.0f, deepest * 91.44f,
-        copies, moved, off.empty() ? 0.0f : off[off.size() * 99 / 100]);
+    std::printf("%-30s hair before the chest %5.0f cm2, in it %.2f%%, deepest %.1f cm; %zu swinging; off the chest %.1f cm, now %.1f %.1f %.1f %.1f %.1f; hidden setting off %.1f%%, now %.1f%% %.1f%%\n", "", before / 5,
+        before > 0 ? 100 * lost / before : 0.0f, deepest * 91.44f, copies, was[0] * 91.44f, gap[0] * 91.44f, gap[1] * 91.44f, gap[2] * 91.44f, gap[3] * 91.44f, gap[4] * 91.44f, 100 * part[2], 100 * part[0], 100 * part[1]);
     delete bare.body.rig;
 }
 
