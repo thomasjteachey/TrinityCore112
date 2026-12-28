@@ -20,7 +20,10 @@ local function Pages()
     return pages
 end
 
-function TitlesOpen(page) ToggleCharacter("PaperDollFrame") TitlesPage(page) end
+-- "Character window" under Interface > Centurion may be off in the test profile
+local wasOn
+function TitlesOpen() wasOn = CENTURION_FOREVER_PANE_ENABLED CENTURION_FOREVER_PANE_ENABLED = true ToggleCharacter("PaperDollFrame") end
+function TitlesClose() HideUIPanel(CharacterFrame) CENTURION_FOREVER_PANE_ENABLED = wasOn end
 function TitlesPage(page) Pages()[page]:Click() end
 function TitlesList(count) known = count Pages()[1]:Click() Pages()[3]:Click() end
 function TitlesMeasure(what, bar)
@@ -44,9 +47,9 @@ end
 
 MadosSelfTestScenario = {
     { "wait", 4 },
-    { "run", "TitlesOpen(1)" }, { "wait", 2 }, { "shot" }, { "wait", 1 },
+    { "run", "TitlesOpen()" }, { "wait", 2 }, { "run", "TitlesPage(1)" }, { "wait", 1 }, { "shot" }, { "wait", 1 },
     { "run", "TitlesPage(2)" }, { "wait", 1 }, { "shot" }, { "wait", 1 },
     { "run", "TitlesList(3)" }, { "wait", 1 }, { "run", "TitlesMeasure('short list', false)" }, { "shot" }, { "wait", 1 },
     { "run", "TitlesList(60)" }, { "wait", 1 }, { "run", "TitlesMeasure('long list', true)" }, { "shot" }, { "wait", 1 },
-    { "quit" },
+    { "run", "TitlesClose()" }, { "wait", 1 }, { "quit" },
 }
