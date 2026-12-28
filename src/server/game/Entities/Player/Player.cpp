@@ -73,6 +73,7 @@
 #include "EternityItemRules.h"
 #include "EternityClassStats.h"
 #include "EternityStatRules.h"
+#include "EternityTravelForm.h"
 #include "EternityWorldRules.h"
 #include "GameClient.h"
 #include "GameEventMgr.h"
@@ -97,6 +98,7 @@
 #include "LootMgr.h"
 #include "Mail.h"
 #include "MailPackets.h"
+#include "Map.h"
 #include "MapManager.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
@@ -8091,6 +8093,21 @@ void Player::SendMovieStart(uint32 movieId)
     SendDirectMessage(packet.Write());
 }
 
+void Player::ProcessPositionDataChanged(PositionFullTerrainStatus const& data)
+{
+    // Use the same floor that determined IsOutdoors(). Clear the exception on
+    // every move, including transitions to terrain without a building.
+    m_travelFormOutdoors = !data.outdoors && realm.Build == 12343 && data.areaInfo &&
+        EternityTravelForm::Allows(data.areaInfo->rootId, data.areaInfo->adtId,
+            data.areaInfo->groupId, data.areaInfo->mogpFlags);
+    Unit::ProcessPositionDataChanged(data);
+}
+
+bool Player::IsOutdoorsForSpell(uint32 spellId) const
+{
+    return IsOutdoors() || (spellId == EternityTravelForm::SpellId && m_travelFormOutdoors);
+}
+
 void Player::CheckAreaExploreAndOutdoor()
 {
     if (!IsAlive())
@@ -8100,7 +8117,7 @@ void Player::CheckAreaExploreAndOutdoor()
         return;
 
     if (sWorld->getBoolConfig(CONFIG_VMAP_INDOOR_CHECK) && !IsOutdoors())
-        RemoveAurasWithAttribute(SPELL_ATTR0_OUTDOORS_ONLY);
+        RemoveAurasWithAttribute(SPELL_ATTR0_OUTDOORS_ONLY, m_travelFormOutdoors ? EternityTravelForm::SpellId : 0);
 
     uint32 const areaId = GetAreaId();
     if (!areaId)
