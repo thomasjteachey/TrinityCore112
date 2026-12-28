@@ -1,4 +1,5 @@
 -- Gold mines, peons and several Cores on the map of the War for Tanaris, with rts-qa.ps1 and tanaris_mines_drive.sh.
+-- In less than five minutes: after that the client counts as away, and who is away leaves the battle.
 -- The mouse is a pretended cursor and the map's own handlers. Every line "CHECK ok|FAIL" in MadosSelfTestLog is one of the checks.
 local function Log(text) table.insert(MadosSelfTestLog, "MIN " .. text) end
 seterrorhandler(function(message) if #MadosSelfTestLog < 400 then Log("LUA ERROR " .. tostring(message) .. " " .. (debugstack and debugstack(2, 4, 0) or "")) end end)
@@ -66,7 +67,11 @@ function Leave(x, y, toX, toY)
     local near = {}; for id, s in pairs(War.soldiers) do if math.sqrt((s.x - x) ^ 2 + (s.y - y) ^ 2) < 150 then table.insert(near, id) end end
     War.Select(near); War.Command("M", toX, toY); War.Select({}); Log("sent away " .. #near)
 end
-function Attacked() if Until("Attacked()", function() local p = Mark("core", "O", 4); return p and p.taking == "E" end, 90) then Check("the map says which Core is under attack", true, Mark("core", "O", 4).percent) end end
+-- The computer sends its soldiers where it likes, so a GM's blows stand in for an attack on the second Core.
+function Attacked()
+    MadosQASecure("TargetUnit('Alliance Core')"); SendChatMessage(".damage 9000", "SAY")
+    if Until("Attacked()", function() local p = Mark("core", "O", 4); return p and p.taking == "E" end, 15) then Check("the map says which Core is under attack", true, Mark("core", "O", 4).percent) end
+end
 function Defend() local x = War.CoreToDefend(); Check("Defend goes there", x and math.abs(x + 8639) < 60, x); War.Select({}); War.Command("A", War.CoreToDefend()) end
 function SeeHorde() if Until("SeeHorde()", function() local p = Mark("core", "E", 2); return p and p.id and #War.enemyPeons > 0 end, 40) then local p = Mark("core", "E", 2); Check("the enemy's Core and peons, seen", true, tostring(p.percent) .. "%, " .. #War.enemyPeons) end end
 local prey
@@ -85,7 +90,7 @@ MadosSelfTestScenario = {
     {"wait", 6}, {"run", "Tell('rising')"}, {"shot", "a Core goes up"}, {"run", "Second()"}, {"run", "CenturionTanarisWar.Select({})"},
     {"run", "Zoom(9, -9330, -3015)"}, {"wait", 0.5}, {"run", "Box()"}, {"wait", 0.4}, {"shot", "a box at home"}, {"run", "Boxed()"}, {"run", "Zoom(-9, -9330, -3015)"}, {"wait", 0.5},
     {"run", "Send()"}, {"wait", 0.2}, {"shot", "sent"}, {"wait", 1.5}, {"run", "Under()"}, {"wait", 10}, {"run", "Tell('on the way')"},
-    {"run", "There()"}, {"run", "Gold()"}, {"run", "Tell('there')"}, {"run", "Leave(-8639, -2787, -9250, -3010)"}, {"wait", 15}, {"shot", "there"},
+    {"run", "There()"}, {"run", "Gold()"}, {"run", "Tell('there')"}, {"shot", "there"},
     {"run", "Attacked()"}, {"run", "Defend()"}, {"wait", 0.4}, {"shot", "under attack"}, {"wait", 0.4}, {"shot", "it blinks"},
     {"run", "SeeHorde()"}, {"wait", 1}, {"run", "Tell('the enemy')"}, {"shot", "the enemy seen"}, {"wait", 6}, {"run", "Hunt()"}, {"run", "Killed()"}, {"shot", "hunted"},
     {"run", "Zoom(-9, -7250, -3760)"}, {"run", "Leave(-7250, -3760, -8300, -3350)"}, {"run", "Remembered()"}, {"run", "Tell('end')"}, {"wait", 1}, {"shot", "remembered"}, {"quit"},
