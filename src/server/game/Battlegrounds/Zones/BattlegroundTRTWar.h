@@ -356,6 +356,8 @@ private:
     char const* NoWorkAt(Building const& core) const;
     uint8 FreeLane(TeamId team, uint8 mine) const;
     void Earn(TeamId team, float gold);
+    // What is left of a commander's gold, in percent, when their army has been paid.
+    uint8 Upkeep(uint8 commander) const;
     void KeepPeons(uint8 commander);            // the computer's
     void SendMines(Player* player, Commander& c) const;
     char const* Money() const { return _techTree ? "gold" : "supplies"; }

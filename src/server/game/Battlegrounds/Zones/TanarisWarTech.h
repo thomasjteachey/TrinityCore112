@@ -207,6 +207,10 @@ namespace TanarisWarData
     // Gold: about half a piece a second for each peon beside its Core.
     inline constexpr uint32 PEON_ENTRY[2] = { 900160, 900161 };
     inline constexpr uint32 MINE_ENTRY = 900040;
+    // A big army is paid out of what comes in: above that share of the most
+    // soldiers one can have, only so much of the gold is kept.
+    struct UpkeepRow { uint32 Army; uint8 Keeps; };
+    inline constexpr UpkeepRow UPKEEP[] = { { 80, 70 }, { 50, 85 } };
     inline constexpr float HOME_MINE_GOLD = 3000.0f;
     inline constexpr float MINE_GOLD = 2500.0f;
     inline constexpr uint8 PEONS_A_MINE = 8;

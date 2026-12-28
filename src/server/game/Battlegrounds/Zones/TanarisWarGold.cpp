@@ -233,9 +233,21 @@ void TanarisWar::Earn(TeamId team, float gold)
     float const all = gold * (1.0f + 0.5f * (heads - 1.0f));
     _earned[team][0] += all;
     uint8 const own = PresentCommanders(team);
-    for (Commander& c : _commanders)
-        if (c.Team == team && c.Present)
-            c.Supplies += all / float(own);
+    for (uint8 i = 0; i < _commanders.size(); ++i)
+        if (_commanders[i].Team == team && _commanders[i].Present)
+            _commanders[i].Supplies += all / float(own) * float(Upkeep(i)) / 100.0f;
+}
+
+uint8 TanarisWar::Upkeep(uint8 commander) const
+{
+    uint32 army = 0;
+    for (uint8 kind = 0; kind < TRT_WAR_KINDS; ++kind)
+        army += CountUnits(commander, kind, false);
+    uint32 const share = army * 100 / std::max<uint32>(1, UnitCap(commander));
+    for (UpkeepRow const& row : UPKEEP)
+        if (share > row.Army)
+            return row.Keeps;
+    return 100;
 }
 
 // ------------------------------------------------------------------- the peons

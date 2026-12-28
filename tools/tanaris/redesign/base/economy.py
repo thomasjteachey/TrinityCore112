@@ -7,6 +7,7 @@ num = lambda n: float(re.search(n + r'(?:\[\w*\])? = ([\d.]+)', H)[1])
 LOAD, DIG, REACH, WALK = num('PEON_LOAD'), num('PEON_DIG_MS') / 1000, 32 - num('MINE_RADIUS') - num('CORE_DROP'), 3.5
 TRIP = DIG + 2 * REACH / WALK + .8                      # and what is lost to a look every 0.4 s
 PEON, PEON_S, CORE, CORE_S, HALL, HALL_S, SOLDIER, SOLDIER_S, TIER, TIER_S = 50, 12, 400, 60, 150, 30, 65, 30, 300, 60
+UPKEEP = [(int(a) / 100, int(k) / 100) for a, k in re.findall(r'\{ (\d+), (\d+) \}', H[H.index('UPKEEP[]'):][:80])]
 CAP, LOSSES = 20, 4                                     # soldiers a side can have; how many fall a minute once there are eight
 
 
@@ -15,7 +16,7 @@ def play(halls_wanted, expand_at, tier_at=240, minutes=12):
     training, making, idle, rows, earned, tier, building, dead = [0., 0.], [], 0, [], 0., 0, None, 0.
     for t in range(minutes * 60):
         for i in range(len(cores)):
-            got = min(mines[i], peons[i] * LOAD / TRIP); mines[i] -= got; gold += got; earned += got
+            got = min(mines[i], peons[i] * LOAD / TRIP); mines[i] -= got; got *= next((k for a, k in UPKEEP if army > a * CAP), 1); gold += got; earned += got
             if training[i] > 0:
                 training[i] -= 1
                 if training[i] <= 0: peons[i] += 1

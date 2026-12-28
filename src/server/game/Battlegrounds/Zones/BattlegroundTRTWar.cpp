@@ -344,7 +344,8 @@ float TanarisWar::SuppliesPerSecond(uint8 commander) const
     TeamId const team = _commanders[commander].Team;
     // With mines it is what the peons have brought in lately.
     if (_techTree)
-        return std::accumulate(_earned[team].begin(), _earned[team].end(), 0.0f) / 30.0f / float(std::max<uint8>(1, PresentCommanders(team)));
+        return std::accumulate(_earned[team].begin(), _earned[team].end(), 0.0f) / 30.0f / float(std::max<uint8>(1, PresentCommanders(team))) *
+            float(Upkeep(commander)) / 100.0f;
     uint32 const wells = uint32(std::count_if(_wells.begin(), _wells.end(), [team](Well const& w) { return w.Owner == team; }));
     float const heads = float(std::max<uint8>(1, std::max(PresentCommanders(TEAM_ALLIANCE), PresentCommanders(TEAM_HORDE))));
     float const pool = float(2 + wells) * (1.0f + 0.5f * (heads - 1.0f));
@@ -636,6 +637,17 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
     lines.push_back(wells);
     for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
     {
+        std::string peons;
+        for (Peon const& peon : _peons)
+            if (Creature const* creature = peon.Team == team ? map->GetCreature(peon.Guid) : nullptr)
+                peons += Trinity::StringFormat(" {:.0f},{:.0f},{:.0f} {};", creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(),
+                    peon.WorkMs ? "digs" : !peon.Sent ? "stands" : Trinity::StringFormat("{:.1f} yd to go{}{}", creature->GetExactDist2d(&peon.Goal),
+                        peon.Load > 0.0f ? " with gold" : "", creature->isMoving() ? "" : ", still"));
+        if (!peons.empty())
+            lines.push_back(Trinity::StringFormat("{} peons:{}", team == TEAM_ALLIANCE ? "Alliance" : "Horde", peons));
+    }
+    for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
+    {
         MarchLog const& log = _marches[team];
         lines.push_back(Trinity::StringFormat("{} marches: {:.0f} yd ridden at {:.1f} yd/s, {:.0f} walked at {:.1f}, {} s stood still, {} s off the road",
             team == TEAM_ALLIANCE ? "Alliance" : "Horde", log.RideYards, log.RideMs ? log.RideYards * 1000.0f / float(log.RideMs) : 0.0f,
@@ -691,7 +703,7 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
 
 // S:<supplies or gold>:<a minute>:<melee>:<ranged>:<healers>:<in training>:
 //   <buildings that train>:<army cap>:<own Core %>:<enemy Core %>:<wells>:<being taken>
-//   :<own Cores>:<enemy Cores>
+//   :<own Cores>:<enemy Cores>:<% of its gold a commander keeps, see Upkeep>
 //   a letter a well: O own, E enemy, N nobody. The Core % is that of the one
 //   under attack, or else the weakest.
 // M: the gold mines: SendMines (TanarisWarGold.cpp)
@@ -722,14 +734,14 @@ void TanarisWar::SendStates(BattlegroundTRT& bg)
             units[kind] = CountUnits(index, kind, false);
             training += CountUnits(index, kind, true) - units[kind];
         }
-        std::string const state = Trinity::StringFormat("S:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+        std::string const state = Trinity::StringFormat("S:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
             uint32(c.Supplies), uint32(std::lround(SuppliesPerSecond(index) * 60.0f)),
             units[0], units[1], units[2], training, uint32(std::count_if(_buildings.begin(), _buildings.end(), [this, &c](Building const& building)
             {
                 return building.Team == c.Team && building.Type != BUILDING_CORE && !building.LeftMs && TrainsAt(building.Type);
             })), uint32(UnitCap(index)),
             uint32(_corePct[c.Team]), uint32(_corePct[Enemy(c.Team)]), wells, taking,
-            uint32(CoresLeft(c.Team)), uint32(CoresLeft(Enemy(c.Team))));
+            uint32(CoresLeft(c.Team)), uint32(CoresLeft(Enemy(c.Team))), _techTree ? uint32(Upkeep(index)) : 100);
         if (state != c.LastState)
         {
             SendLine(player, state);
