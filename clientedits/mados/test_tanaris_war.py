@@ -659,6 +659,28 @@ def mines_and_peons(g, lua, sent, console):
     g.Tell("OFF")
 
 
+def top_bar(g):
+    own, enemy = g.CenturionTanarisWar.ownCore, g.CenturionTanarisWar.enemyCore
+    if own is None:
+        return  # a console from before several Cores
+
+    def cores(own_pct, enemy_pct, own_count, enemy_count):
+        g.Tell(f"S:500:120:3:2:1:1:1:20:{own_pct}:{enemy_pct}:NNNNN:NNNNN:{own_count}:{enemy_count}:100")
+
+    cores(100, 100, 1, 1)
+    g.Pass(11)
+    check("one Core each", own.name.text == "Your Core" and enemy.name.text == "Enemy Core", own.name.text)
+    check("a lone Core's tooltip", "If it falls" in tip(g, own), tip(g, own))
+    cores(100, 100, 2, 3)
+    check("how many each side has", own.name.text == "Your Cores 2" and enemy.name.text == "Enemy Cores 3", enemy.name.text)
+    check("the last one decides", "last of the 2" in tip(g, own) and "all 3" in tip(g, enemy), tip(g, enemy))
+    check("nothing is under attack", own.hot <= 0, own.hot)
+    cores(64, 100, 2, 3)
+    check("the one under attack", own.value.text == "64%" and own.hot > 0 and enemy.hot <= 0, own.value.text)
+    g.Pass(11)
+    check("and quiet again", own.hot <= 0, own.hot)
+
+
 def main():
     root = Path(sys.argv[1]) / "WoW/Source/Ui/Centurion/Gameplay"
     lua = LuaRuntime(unpack_returned_tuples=True)
@@ -688,6 +710,7 @@ def main():
     first_version(g, sent)
     mines_and_peons(g, lua, sent, console)
     tech_tree(g, lua, sent)
+    top_bar(g)
     g.Tell("OFF")
     check("the console goes with the war", not console.IsShown(console))
     print(f"ok: {checks} checks")

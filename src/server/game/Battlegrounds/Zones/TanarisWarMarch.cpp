@@ -50,17 +50,32 @@ Position TanarisWar::DoorSpot(BattlegroundMap* map, Building const& building, fl
     for (auto const& reference : map->GetPlayers())
         if ((walker = reference.GetSource()))
             break;
-    Position spot;
-    for (uint8 tries = 0; tries < 10; ++tries)
+    // With room on every side: beside a wall the spot itself joins the road and
+    // whoever stands on it finds no way off.
+    auto const joins = [&](float x, float y)
+    {
+        return PathGenerator(walker).IsNavMeshConnected(G3D::Vector3(x, y, map->GetGridHeight(x, y)), to);
+    };
+    Position spot, tight;
+    bool found = false;
+    for (uint8 tries = 0; tries < 16; ++tries)
     {
         float const front = ahead + frand(0.0f, 8.0f), side = frand(-8.0f, 8.0f);
         float const x = building.Pos.GetPositionX() + std::cos(o) * front - std::sin(o) * side;
         float const y = building.Pos.GetPositionY() + std::sin(o) * front + std::cos(o) * side;
         float const z = map->GetGridHeight(x, y);
         spot = Position(x, y, z + 0.5f, o);
-        if (!walker || PathGenerator(walker).IsNavMeshConnected(G3D::Vector3(x, y, z), to))
+        if (!walker)
             return spot;
+        if (!joins(x, y))
+            continue;
+        if (joins(x + 2.0f, y) && joins(x - 2.0f, y) && joins(x, y + 2.0f) && joins(x, y - 2.0f))
+            return spot;
+        tight = spot;
+        found = true;
     }
+    if (found)
+        return tight;
     TC_LOG_WARN("bg.battleground", "TanarisWar: nothing in front of the building at {:.0f} {:.0f} joins the road.",
         building.Pos.GetPositionX(), building.Pos.GetPositionY());
     return spot;

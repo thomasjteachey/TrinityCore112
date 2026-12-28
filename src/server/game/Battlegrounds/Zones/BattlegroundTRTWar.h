@@ -99,6 +99,15 @@ constexpr uint8 TRT_WAR_NO_MINE = 0xFF;
 constexpr uint8 TRT_WAR_CAMPS = 7;
 constexpr uint8 TRT_WAR_PLACES = TRT_WAR_OBJECTIVES + TRT_WAR_CAMPS;
 
+// How the computer opens, with the tech tree: PLANS (TanarisWarPlans.h).
+enum TanarisWarPlan : uint8
+{
+    TRT_WAR_PLAN_RUSH = 0,
+    TRT_WAR_PLAN_TIMING,
+    TRT_WAR_PLAN_TURTLE,
+    TRT_WAR_PLANS
+};
+
 // What a commander, the hero of the side, can learn (TanarisWarHero.cpp). The
 // spells are 95550 and on in this order: tools/tanaris/redesign/field.
 enum TanarisWarPower : uint8
@@ -129,6 +138,8 @@ struct TanarisWarRecruit
     Position Where;
     uint32 WaitedMs = 0;
 };
+
+namespace TanarisWarData { struct Step; }
 
 class TC_GAME_API TanarisWar
 {
@@ -207,6 +218,8 @@ public:
     // commands the other side.
     void Reinforce(Player* player, bool enemy, uint8 kind, uint8 count, Position const& where);
     bool GrantExperience(Player* player, bool enemy, uint32 amount);
+    // The computer's opening on the player's side or the other.
+    void SetPlan(Player* player, bool enemy, TanarisWarPlan plan);
     // Nobody commands: the computer runs both sides and the players look on.
     void SetWatched(bool watched) { _watched = watched; }
     bool IsWatched() const { return _watched; }
@@ -225,12 +238,30 @@ private:
 
     // Soldiers the computer has sent out together. They march at the pace of
     // the slowest, fight together, and go home together when they are losing.
+    enum BuildingsHit : uint8       // which buildings a soldier turns on by itself
+    {
+        HITS_ALL = 0,
+        HITS_NONE,
+        HITS_CORE                   // Cores, and the cannons beside them
+    };
+
+    enum GroupTask : uint8
+    {
+        TASK_ATTACK = 0,            // whatever stands at its objective, or to see what does
+        TASK_DEFEND,                // while there is an alarm
+        TASK_RAID,                  // the enemy's peons, and gone again
+        TASK_SETTLE                 // stands at a free mine until its side's Core goes up
+    };
+
     struct Group
     {
         uint8 Id = 0;
-        uint8 Objective = 0;
+        GroupTask Task = TASK_ATTACK;
+        uint8 Objective = 0;        // among SITES
+        uint8 Most = 0;             // takes no more than these along; 0: all
         uint8 Sent = 0;             // how many set out
         bool Retreating = false;
+        bool Assault = false;       // after the enemy's Cores, from one to the next
         uint32 WaitMs = 0;          // how long the front has waited for the rear
         float Rear = 0.0f;          // the way the last of them has still to go
         uint32 OnTheWayMs = 0;
@@ -287,6 +318,11 @@ private:
         std::array<StandingOrder, TRT_WAR_KINDS> Orders;
         std::vector<Group> Groups;  // the computer's
         uint8 NextGroup = 1;
+        TanarisWarPlan Plan = TRT_WAR_PLAN_TIMING;
+        bool Struck = false;        // has set out for the enemy's Cores once
+        uint8 NewCore = TRT_WAR_NO_MINE;    // the mine it wants next
+        uint32 RaidMs = 0;          // until it spares a few for another raid
+        std::string Saves;          // what for, for `.rts state`
         std::string LastState;
         std::string LastBuildings;
         std::string LastTech;
@@ -340,6 +376,7 @@ private:
     {
         TeamId Owner = TEAM_NEUTRAL;
         float Gold = 0.0f;
+        uint32 Ms = 0;              // since then
     };
 
     // Works between a mine and the Core beside it. A plain creature: it does not
@@ -378,6 +415,7 @@ private:
         Position Post;              // where it is sent this moment
         bool OnLeg = false;         // Post is a leg of a march
         bool Waits = false;         // for the rest of its group
+        BuildingsHit Hits = HITS_ALL;
         uint8 Group = 0;            // of its commander's Groups, 0 for none
         ObjectGuid Target;
         Position LastPos;
@@ -435,7 +473,6 @@ private:
     void Earn(TeamId team, float gold);
     // What is left of a commander's gold, in percent, when their army has been paid.
     uint8 Upkeep(uint8 commander) const;
-    void KeepPeons(uint8 commander);            // the computer's
     void SendMines(Player* player, Commander& c) const;
     char const* Money() const { return _techTree ? "gold" : "supplies"; }
     // To that side alone.
@@ -453,8 +490,6 @@ private:
     uint8 Tier(TeamId team) const;
     std::string CannotBuild(BattlegroundMap* map, uint8 commander, BuildingType type, Position const& pos) const;
     bool PayAndBuild(BattlegroundTRT& bg, uint8 commander, BuildingType type, Position const& pos);
-    // The first soldier of that kind some building of the side can train now, or SOLDIERS_END.
-    uint8 SoldierOfKind(TeamId team, uint8 kind) const;
     // `at`: the building's number, or 0 for the one with the least to do. Why not, or nothing.
     std::string Train(uint8 commander, uint8 soldier, uint32 at = 0);
     std::string Research(uint8 commander, uint8 tech);
@@ -495,14 +530,30 @@ private:
     void UpdateBuildings(BattlegroundTRT& bg, uint32 diff);
     void UpdateUnits(BattlegroundTRT& bg, uint32 diff);
     void UpdateComputer(BattlegroundTRT& bg, uint8 commander);
+    void FollowPlan(BattlegroundTRT& bg, uint8 commander);
+    enum class Taken : uint8 { GoOn, Saves, Bought };
+    Taken TakeStep(BattlegroundTRT& bg, uint8 commander, TanarisWarData::Step const& step);
+    Taken TrainArmy(uint8 commander);
+    uint8 PickMine(uint8 commander) const;
+    bool PlaceAround(BattlegroundMap* map, uint8 commander, BuildingType type, Position const& centre, std::vector<float> const& yards, Position& place) const;
     void UpdateGroups(BattlegroundTRT& bg, uint8 commander, uint32 diff);
     void KeepPace(uint8 commander, uint32 diff);
     void UpdateSight(BattlegroundTRT& bg);
     Unit* GroupTarget(WarUnit const& unit, Player* bot) const;
-    void Send(uint8 commander, std::vector<WarUnit*> const& soldiers, uint8 objective);
+    void Send(uint8 commander, std::vector<WarUnit*> const& soldiers, uint8 objective, Position const& place);
+    // Something of that side's is being hit there.
+    void Alarm(TeamId team, Position const& at, bool core);
+    uint8 Home(TeamId team) const;              // among SITES: where its oldest Core stands
+    static uint8 MineOfPlace(uint8 place);      // the other way round than MinePlace
+    uint8 PickCore(uint8 commander) const;      // the mine whose Core is the next to go for, or where to look for one
+    Position TaskPlace(uint8 commander, Group const& group) const;
+    bool IsDone(BattlegroundMap* map, uint8 commander, Group const& group, Position const& middle) const;
     void SendHome(uint8 commander, Group& group);
+    BuildingsHit HitsOf(Group const& group) const;
+    void SetsOut(uint8 commander, Group const& group);
     float Strength(BattlegroundTRT& bg, TeamId team, TeamId seenBy, Position const& around, float radius) const;
-    int32 PickObjective(BattlegroundTRT& bg, uint8 commander, uint32 soldiers, bool withHero) const;
+    // What so many soldiers are worth sending for: fills in the group's task, objective and size.
+    bool PickTask(BattlegroundTRT& bg, uint8 commander, uint32 soldiers, bool withHero, Group& group) const;
 
     // Heroes.
     Player* HeroOf(uint8 commander) const;
@@ -532,7 +583,7 @@ private:
     void SendStates(BattlegroundTRT& bg);
     void StandDown();
 
-    Unit* PickTarget(BattlegroundTRT& bg, Unit* source, TeamId team, float range, std::vector<Player*> const& enemies) const;
+    Unit* PickTarget(BattlegroundTRT& bg, Unit* source, TeamId team, float range, std::vector<Player*> const& enemies, BuildingsHit hits = HITS_ALL) const;
     void March(WarUnit& unit, Player* bot) const;
     void SendSoldiers(BattlegroundTRT& bg);
     static char LetterOf(BuildingType type);
@@ -568,6 +619,8 @@ private:
     uint32 _computerTimer = 0;
     std::array<uint8, 2> _corePct = { { 100, 100 } };
     std::array<uint32, 2> _baseAlarmMs = { { 0, 0 } };
+    std::array<Position, 2> _alarmAt;
+    uint32 _warMs = 0;                          // since the start
     std::vector<Commander> _commanders;
     std::vector<Building> _buildings;
     std::vector<WarUnit> _units;

@@ -110,7 +110,7 @@ bool TanarisWar::IsGuarded(uint8 mine) const
 std::string TanarisWar::Clear(BattlegroundMap* map, Player* player, uint8 mine)
 {
     int32 const commander = CommanderOf(player->GetGUID());
-    if (commander < 0)
+    if (commander < 0 && !_watched)
         return "That player is not commanding.";
     if (!IsGuarded(mine))
     {
@@ -122,7 +122,7 @@ std::string TanarisWar::Clear(BattlegroundMap* map, Player* player, uint8 mine)
         return "";
     }
     Camp& camp = _camps[MINE_CAMP[mine - 2]];
-    camp.LastBlow = _commanders[commander].Team;
+    camp.LastBlow = _commanders[std::max<int32>(commander, 0)].Team;
     for (ObjectGuid const& guid : camp.Creatures)
         if (Creature* creature = map->GetCreature(guid))
             creature->KillSelf();
@@ -188,7 +188,7 @@ void TanarisWar::SetUpMines(BattlegroundTRT& bg)
             mine.Object = object->GetGUID();
         }
         for (std::array<MineSeen, TRT_WAR_OBJECTIVES>& seen : _mineSeen)
-            seen[i] = { atHome ? TeamId(i) : TEAM_NEUTRAL, mine.Gold };
+            seen[i] = { atHome ? TeamId(i) : TEAM_NEUTRAL, mine.Gold, 0 };
     }
 
     for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
@@ -231,7 +231,9 @@ void TanarisWar::UpdateMines(BattlegroundTRT& bg, uint32 diff)
         }
         for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
             if (owner == team || Sees(team, mine.Pos))
-                _mineSeen[team][i] = { owner, mine.Gold };
+                _mineSeen[team][i] = { owner, mine.Gold, 0 };
+            else
+                _mineSeen[team][i].Ms += diff;
     }
 
     for (uint32& alarm : _peonAlarmMs)
@@ -243,7 +245,7 @@ void TanarisWar::UpdateMines(BattlegroundTRT& bg, uint32 diff)
         bool const lost = !creature || !creature->IsAlive();
         if ((lost || creature->GetHealth() < _peons[i].LastHealth))
         {
-            _baseAlarmMs[team] = 8000;
+            Alarm(team, creature ? creature->GetPosition() : _peons[i].Goal, false);
             if (!_peonAlarmMs[team])
                 Tell(bg, team, "Your peons are under attack!");
             _peonAlarmMs[team] = ALARM_AGAIN_MS;
@@ -434,20 +436,6 @@ void TanarisWar::Work(BattlegroundMap* map, Peon& peon, Creature* creature, uint
     creature->SetEmoteState(EMOTE_ONESHOT_NONE);
     if (peon.Load > 0.0f)
         Dress(creature, peon.Team, true);
-}
-
-// As many as the mines can use, one at a time.
-void TanarisWar::KeepPeons(uint8 commander)
-{
-    TeamId const team = _commanders[commander].Team;
-    for (Building const* core : Cores(team))
-    {
-        uint8 const mine = MineAt(core->Pos);
-        if (mine == TRT_WAR_NO_MINE || _mines[mine].Gold <= 0.0f || !core->Queue.empty() || PeonsAt(team, mine, true) >= PEONS_A_MINE)
-            continue;
-        Train(commander, SOLDIER_PEON, core->Guid.GetCounter());
-        return;
-    }
 }
 
 // ------------------------------------------------------------- what is told of it
