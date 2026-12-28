@@ -1,3 +1,4 @@
+#include "TanarisWarCamps.h"
 #include "TanarisWarField.h"
 
 #include "BattlegroundTRT.h"
@@ -12,6 +13,7 @@
 #include "Player.h"
 #include "Random.h"
 #include "SpellDefines.h"
+#include "SpellHistory.h"
 #include "StringConvert.h"
 #include "TemporarySummon.h"
 #include "Util.h"
@@ -74,6 +76,7 @@ bool TanarisWar::Setup(BattlegroundTRT& bg)
     else
         for (uint8 well = 0; well < TRT_WAR_WELLS; ++well)
             PlantBanner(map, well);
+    SpawnCamps(bg);
 
     _active = true;
     return true;
@@ -98,6 +101,31 @@ void TanarisWar::PlayerLeft(BattlegroundTRT& bg, Player* player, ObjectGuid guid
     }
 }
 
+// For the match only.
+void TanarisWar::Teach(Player* player, uint32 spell)
+{
+    if (player->HasSpell(spell))
+        return;
+    player->AddTemporarySpell(spell);
+    WorldPacket data(SMSG_LEARNED_SPELL, 6);
+    data << uint32(spell);
+    data << uint16(0);
+    player->SendDirectMessage(&data);
+}
+
+void TanarisWar::Forget(Player* player, uint32 spell)
+{
+    if (!player->HasSpell(spell))
+        return;
+    player->RemoveTemporarySpell(spell);
+    if (player->HasSpell(spell))
+        return;
+    player->GetSpellHistory()->ResetCooldown(spell, true);
+    WorldPacket data(SMSG_REMOVED_SPELL, 4);
+    data << uint32(spell);
+    player->SendDirectMessage(&data);
+}
+
 // The rows before the spells: the console keeps the game from announcing those as learned.
 void TanarisWar::Greet(Player* player, TeamId team) const
 {
@@ -110,14 +138,8 @@ void TanarisWar::Greet(Player* player, TeamId team) const
     SendTables(player, team);
 
     for (uint8 type = 0; type < BUILDING_TYPES; ++type)
-        if (uint32 const spell = IsOffered(BuildingType(type)) ? BUILDINGS[type].Spell[team] : 0; spell && !player->HasSpell(spell))
-        {
-            player->AddTemporarySpell(spell);
-            WorldPacket data(SMSG_LEARNED_SPELL, 6);
-            data << uint32(spell);
-            data << uint16(0);
-            player->SendDirectMessage(&data);
-        }
+        if (uint32 const spell = IsOffered(BuildingType(type)) ? BUILDINGS[type].Spell[team] : 0)
+            Teach(player, spell);
 }
 
 void TanarisWar::Dismiss(Player* player)
@@ -129,16 +151,10 @@ void TanarisWar::Dismiss(Player* player)
             player->RemoveAurasDueToSpell(row.Aura);
     for (BuildingRow const& row : BUILDINGS)
         for (uint32 spell : row.Spell)
-        {
-            bool const had = spell && player->HasSpell(spell);
-            player->RemoveTemporarySpell(spell);
-            if (had && !player->HasSpell(spell))
-            {
-                WorldPacket data(SMSG_REMOVED_SPELL, 4);
-                data << uint32(spell);
-                player->SendDirectMessage(&data);
-            }
-        }
+            Forget(player, spell);
+    for (uint8 power = 0; power < TRT_WAR_POWERS; ++power)
+        Forget(player, TRT_WAR_SPELL_POWER + power);
+    player->RemoveAurasDueToSpell(TRT_WAR_SPELL_HERO);
     SendLine(player, "OFF");
 }
 
@@ -180,6 +196,8 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
             _commanders[index].LastEnemyBuildings.clear();
             _commanders[index].LastMines.clear();
             _commanders[index].LastSoldiers = { };
+            _commanders[index].LastHero.clear();
+            _commanders[index].LastCamps.clear();
         }
         return;
     }
@@ -245,6 +263,13 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
     }
     else if (parts[0] == "CMD" || parts[0] == "RALLY")
         refused = parts[0] == "CMD" ? HandleCommand(commander, parts) : HandleRally(commander, parts);
+    else if (parts[0] == "LEARN" && parts.size() == 2)
+    {
+        Optional<uint8> const power = Trinity::StringTo<uint8>(parts[1]);
+        if (!power)
+            return;
+        refused = Learn(commander, *power);
+    }
     else if (parts[0] == "CANNON" && parts.size() == 1)
     {
         if (!player->IsAlive() || player->FindMap() != bg.FindBgMap())
@@ -407,6 +432,8 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
             else
                 UpdateWells(bg, elapsed);
             UpdateSight(bg);
+            UpdateCamps(bg);
+            UpdateHeroes(bg, elapsed);
             for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
                 KeepPace(uint8(team), elapsed);
             UpdateUnits(bg, elapsed);
@@ -484,6 +511,8 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
             c.LastEnemyBuildings.clear();
             c.LastMines.clear();
             c.LastSoldiers = { };
+            c.LastHero.clear();
+            c.LastCamps.clear();
         }
         c.Commands = 0;
     }
@@ -504,6 +533,7 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
                 OutfitPeon(creature, peon.Team);
                 peon.LastHealth = creature->GetHealth();
             }
+        OutfitCamps(bg.GetBgMap());
     }
 
     // The computer runs a side only while nobody human does.
@@ -671,6 +701,23 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
             std::count(_sight[team].begin(), _sight[team].end(), 1), _sight[team].size(),
             std::count_if(enemies.begin(), enemies.end(), [&](Player* player) { return Sees(team, player->GetPosition()); }), enemies.size()));
     }
+    for (size_t i = 0; i < _commanders.size(); ++i)
+        if (Player* hero = _commanders[i].Present ? HeroOf(uint8(i)) : nullptr)
+        {
+            Hero const& h = _commanders[i].Hero;
+            lines.push_back(Trinity::StringFormat("{} hero {}: level {} +{}, powers {}{}{}{}, {} to learn, {:.0f}% of {} health at {:.0f} {:.0f}{}", _commanders[i].Team == TEAM_ALLIANCE ? "A" : "H",
+                hero->GetName(), uint32(h.Level), h.Experience, uint32(h.Ranks[0]), uint32(h.Ranks[1]), uint32(h.Ranks[2]), uint32(h.Ranks[3]), uint32(Points(h)),
+                hero->GetHealthPct(), hero->GetMaxHealth(), hero->GetPositionX(), hero->GetPositionY(),
+                hero->IsAlive() ? "" : Trinity::StringFormat(", back in {} s", MsUntilBack(hero) / 1000)));
+        }
+    for (uint8 index = 0; index < TRT_WAR_CAMPS; ++index)
+    {
+        std::string health;
+        for (ObjectGuid const& guid : _camps[index].Creatures)
+            if (Creature* creature = map->GetCreature(guid); creature && creature->IsAlive())
+                health += Trinity::StringFormat(" {:.0f}%/{}{}", creature->GetHealthPct(), creature->GetMaxHealth(), creature->IsInCombat() ? "!" : "");
+        lines.push_back(Trinity::StringFormat("camp {} {}: {}{}", uint32(index), SITES[TRT_WAR_OBJECTIVES + index].Name, _camps[index].Cleared ? "cleared" : "stands", health));
+    }
     for (Commander const& c : _commanders)
         for (Group const& group : c.Groups)
             lines.push_back(Trinity::StringFormat("{} group {}: {} of {} {} {}, {} s out, {:.0f} yd to go for the last", c.Team == TEAM_ALLIANCE ? "A" : "H",
@@ -761,6 +808,7 @@ void TanarisWar::SendStates(BattlegroundTRT& bg)
                 uint32(std::lround(std::hypot(dx, dy))));
         }
         SendLine(player, where);
+        SendHero(player, index);
     }
 
     bg.UpdateWarWorldStates();

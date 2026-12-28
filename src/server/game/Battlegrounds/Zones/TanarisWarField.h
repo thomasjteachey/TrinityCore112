@@ -6,7 +6,8 @@
 // the lines to the console), TanarisWarBase.cpp (buildings and training),
 // TanarisWarGold.cpp (mines, peons, whose Core is where), TanarisWarArmy.cpp
 // (orders and soldiers), TanarisWarComputer.cpp, TanarisWarScouting.cpp (what a
-// side can see), TanarisWarMarch.cpp (the pace).
+// side can see), TanarisWarMarch.cpp (the pace),
+// TanarisWarHero.cpp (heroes and their powers), TanarisWarCamps.cpp (neutrals).
 
 #include "TanarisWarTech.h"
 #include "Log.h"
@@ -34,7 +35,7 @@ namespace TanarisWarData
     // other by marching distance rather than on the map: the near pair is
     // 633/645 yards from its own Core, the far pair 1052/1030, the middle one
     // 1438/1420 from each.
-    inline constexpr Site SITES[TRT_WAR_OBJECTIVES] =
+    inline constexpr Site SITES[TRT_WAR_PLACES] =
     {
         { -9315.0f, -3010.0f, "the Alliance Core" },
         { -7246.0f, -3761.0f, "the Horde Core" },
@@ -42,7 +43,16 @@ namespace TanarisWarData
         { -8580.0f, -2940.0f, "the western well" },
         { -8420.0f, -3740.0f, "the central well" },
         { -8100.0f, -4020.0f, "the eastern well" },
-        { -7420.0f, -3240.0f, "the northern well" }
+        { -7420.0f, -3240.0f, "the northern well" },
+        // The camps, 80 yards and more off every road between the others: one of
+        // each size to a side, as far from its Core as the other's, and one in the middle.
+        { -9220.0f, -3320.0f, "the hyenas in the south" },
+        { -7220.0f, -3420.0f, "the hyenas in the north" },
+        { -8620.0f, -2780.0f, "the Wastewander in the west" },
+        { -7980.0f, -4140.0f, "the Wastewander in the east" },
+        { -9240.0f, -3700.0f, "the ogres in the south" },
+        { -7400.0f, -3060.0f, "the ogres in the north" },
+        { -8500.0f, -3860.0f, "the dune smasher" }
     };
 
     // The mine each side begins with, behind its Core. The others are at the wells.
@@ -137,8 +147,8 @@ struct TanarisWar::FlowFields
     static constexpr float MAX_SLOPE = 0.8f;
 
     std::vector<float> Height;
-    std::array<std::vector<uint16>, TRT_WAR_OBJECTIVES> Next;
-    std::array<std::vector<float>, TRT_WAR_OBJECTIVES> Cost;
+    std::array<std::vector<uint16>, TRT_WAR_PLACES> Next;
+    std::array<std::vector<float>, TRT_WAR_PLACES> Cost;
 
     static uint16 CellAt(float x, float y)
     {
@@ -236,7 +246,7 @@ private:
         for (int32 cell = 0; cell < NX * NY; ++cell)
             fields->Height[cell] = map->GetGridHeight(CellX(uint16(cell)), CellY(uint16(cell)));
 
-        for (uint8 objective = 0; objective < TRT_WAR_OBJECTIVES; ++objective)
+        for (uint8 objective = 0; objective < TRT_WAR_PLACES; ++objective)
             Spread(fields->Height, CellAt(SITES[objective].X, SITES[objective].Y), fields->Next[objective], fields->Cost[objective]);
         TC_LOG_INFO("bg.battleground", "TanarisWar: flow fields built, Core to Core costs {:.0f}.",
             fields->Cost[1][CellAt(SITES[0].X, SITES[0].Y)]);
@@ -260,7 +270,7 @@ struct TanarisWar::Ways
     // again when Collect says something has come.
     Way const* To(uint16 goal)
     {
-        for (uint8 objective = 0; objective < TRT_WAR_OBJECTIVES; ++objective)
+        for (uint8 objective = 0; objective < TRT_WAR_PLACES; ++objective)
             if (FlowFields::CellAt(SITES[objective].X, SITES[objective].Y) == goal)
                 return &_ground->Next[objective];
         if (auto const known = _known.find(goal); known != _known.end())

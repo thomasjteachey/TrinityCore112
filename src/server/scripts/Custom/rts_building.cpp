@@ -339,6 +339,7 @@ public:
             { "hurry",    HandleHurry,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "recruit",  HandleRecruit,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "do",       HandleDo,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "xp",       HandleXp,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
         {
@@ -506,6 +507,15 @@ public:
                 bg->War().Reinforce(player, enemy != 0, kind, std::min<uint8>(counts[kind], 20), pos);
             handler->SendSysMessage("They are on their way.");
         }
+        return true;
+    }
+
+    // Hero's experience for the player, or (1) for whoever leads the other side.
+    static bool HandleXp(ChatHandler* handler, PlayerIdentifier who, uint8 enemy, uint32 amount)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+            handler->SendSysMessage(bg->War().GrantExperience(player, enemy != 0, amount) ? "Granted." : "That player is not commanding.");
         return true;
     }
 

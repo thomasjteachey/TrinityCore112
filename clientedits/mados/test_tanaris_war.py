@@ -37,7 +37,8 @@ function GetCursorPosition() return CURSOR[1], CURSOR[2] end
 CASTING, PREVIEW, REFUSED, TARGET, FILTER = nil, nil, nil, nil, nil
 function SpellIsTargeting() return CASTING end
 function SpellStopTargeting() CASTING, PREVIEW = nil, nil end
-function CastSpellByID(id) CASTING = id; PREVIEW = { id, -9000.04, -3000, true } end
+CAST, COOLDOWNS = {}, {}
+function CastSpellByID(id) if id >= 95550 then return table.insert(CAST, id) end CASTING = id; PREVIEW = { id, -9000.04, -3000, true } end
 function CenturionPlacement(refused) if refused ~= nil then REFUSED = refused elseif PREVIEW then return unpack(PREVIEW) end end
 function UnitGUID() return TARGET end
 function UnitIsPlayer() return nil end
@@ -46,6 +47,8 @@ function UnitIsFriend() return 1 end
 function GetSpellInfo(id) return id == 95500 and "Build Barracks" or "Spell " .. id end
 function ChatFrame_AddMessageEventFilter(event, filter) FILTER = filter end
 ERR_LEARN_SPELL_S, ERR_LEARN_ABILITY_S, ERR_SPELL_UNLEARNED_S = "You have learned a new spell: %s.", "You have learned a new ability: %s.", "You have unlearned %s."
+function GetSpellCooldown(name) local c = COOLDOWNS[name]; return c and c[1] or 0, c and c[2] or 0, 1 end
+function PickupSpell(name) PICKED_UP = name end
 function GetMapInfo() return "TanarisBG" end
 function GetPlayerMapPosition(unit) return 0.4, 0.5 end
 function GetPlayerFacing() return 1 end
@@ -76,7 +79,7 @@ for name in string.gmatch([[SetAllPoints SetFrameStrata SetHitRectInsets EnableM
     SetToplevel SetClampedToScreen SetBackdrop SetBackdropColor SetBackdropBorderColor SetPushedTexture SetNormalTexture SetShadowOffset
     SetHorizontalScroll SetVerticalScroll SetScrollChild UpdateScrollChildRect SetWordWrap SetNonSpaceWrap SetGradientAlpha Raise Lower
     SetDrawLayer SetScale SetUnit SetID SetNormalFontObject SetHighlightFontObject SetFontObject SetAutoFocus AddMessage Enable Disable
-    LockHighlight UnlockHighlight SetPropagateKeyboardInput]], "%S+") do known[name] = true end
+    SetHyperlink SetCooldown LockHighlight UnlockHighlight SetPropagateKeyboardInput]], "%S+") do known[name] = true end
 local meta = { __index = function(self, key)
     if methods[key] then return methods[key] end
     if known[key] then return noop end
@@ -469,6 +472,53 @@ def map_and_army(g, lua, sent, console):
     g.Pass(0.1)
     click("RightButton", at(-9000, -3000))
     check("and back to you", sent() == ["RTS:RALLY:41"])
+
+    # the hero
+    strip = war.heroStrip
+    powers = [strip.powers[i] for i in range(1, 5)]
+    g.Tell("X:1:40:100:0:0000:0")
+    check("the hero's level", strip.bar.level.text == "Hero, level 1" and strip.bar.count.text == "40 / 100", strip.bar.count.text)
+    powers[0].Click(powers[0])
+    check("no point, nothing learned or cast", sent() == [] and len(list(g.CAST.values())) == 0)
+    g.Tell("X:2:10:150:1:0000:0")
+    check("a point lights the three", [p.lit.shown for p in powers] == [True, True, True, False])
+    powers[2].Click(powers[2])
+    check("a click learns", sent() == ["RTS:LEARN:2"])
+    g.Tell("X:2:10:150:0:0010:0")
+    powers[2].Click(powers[2])
+    check("a click casts what is known", list(g.CAST.values()) == [95552] and sent() == [])
+    powers[2].scripts.OnDragStart(powers[2])
+    check("it can be dragged off", g.PICKED_UP == "Spell 95552")
+    lua.execute("COOLDOWNS['Spell 95552'] = { 100, 60 }")
+    g.Tell("X:3:0:200:1:0010:0")
+    check("its cooldown runs", powers[2].cooldown.shown and not powers[0].cooldown.shown)
+    check("a point can go anywhere", all(p.more.shown for p in powers[:3]) and not powers[3].more.shown and powers[0].lit.shown and not powers[2].lit.shown)
+    powers[2].more.Click(powers[2].more)
+    check("which learns it", sent() == ["RTS:LEARN:2"])
+    g.Tell("X:5:0:0:0:1121:20")
+    check("fallen", strip.bar.count.text == "Back in 20 sec", strip.bar.count.text)
+    g.Pass(5.4)
+    check("the seconds run", strip.bar.count.text == "Back in 15 sec", strip.bar.count.text)
+    g.Tell("X:5:0:0:0:1121:0")
+    check("the last level needs no more", strip.bar.level.text == "Hero, level 5" and strip.bar.count.text == "")
+    powers[3].Click(powers[3])
+    check("Recall", list(g.CAST.values())[-1] == 95553)
+    for tip in powers + [powers[2].more, strip.bar]:
+        tip.scripts.OnEnter(tip)
+
+    # the camps
+    war.Select(lua.table())
+    g.Tell("N:1,-9220,-3320,1;1,-7220,-3420,1;4,-8500,-3860,0")
+    g.Pass(0.1)
+    check("the camps that stand are on the map", [m.shown for m in strip.camps.values()] == [True, True])
+    strip.camps[1].scripts.OnEnter(strip.camps[1])
+    click("RightButton", at(-7190, -3390))
+    check("a camp is attacked, at its own place", sent()[0].startswith("RTS:CMD:A:0:-7220:-3420:-:"))
+    g.Tell("N:1,-9220,-3320,1;1,-7220,-3420,0;4,-8500,-3860,0")
+    g.Pass(0.1)
+    check("a fallen one is gone", [m.shown for m in strip.camps.values()] == [True, False])
+    click("RightButton", at(-7190, -3390))
+    check("and its place only walked to", sent()[0].startswith("RTS:CMD:M:"))
 
     # the selected die
     war.Select(lua.table("04"))

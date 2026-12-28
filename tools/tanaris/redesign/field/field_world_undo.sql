@@ -1,0 +1,3 @@
+DELETE FROM creature_template WHERE entry BETWEEN 900140 AND 900152;
+DELETE FROM creature_equip_template WHERE CreatureID BETWEEN 900140 AND 900152;
+DELETE FROM spell_script_names WHERE spell_id BETWEEN 95550 AND 95555;
