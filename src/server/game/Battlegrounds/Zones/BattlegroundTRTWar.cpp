@@ -607,6 +607,7 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
         {
             Greet(player, _commanders[index].Team);
             _commanders[index].LastState.clear();
+            _commanders[index].LastBuildings.clear();
         }
         return;
     }
@@ -661,6 +662,7 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
     if (refused)
         player->GetSession()->SendNotification("%s", refused);
     _commanders[commander].LastState.clear();
+    _commanders[commander].LastBuildings.clear();
 }
 
 // -------------------------------------------------------------------- counting
@@ -840,6 +842,7 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
             Greet(player, team);
             c.Greeted = true;
             c.LastState.clear();
+            c.LastBuildings.clear();
         }
     }
 
@@ -1433,6 +1436,7 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
 //   a letter a well: O own, E enemy, N nobody
 // D:<bearing>,<yards>;... own Core, enemy Core, the wells; the bearing in
 //   hundredths of a radian, as the world counts it (0 north, counterclockwise)
+// B:<W workshop | C cannon>,<x>,<y>;... what the side has built, for the map
 void TanarisWar::SendStates(BattlegroundTRT& bg)
 {
     for (size_t i = 2; i < _commanders.size(); ++i)
@@ -1465,6 +1469,19 @@ void TanarisWar::SendStates(BattlegroundTRT& bg)
         {
             SendLine(player, state);
             c.LastState = state;
+        }
+
+        std::string built;
+        for (Building const& building : _buildings)
+            if (building.Team == c.Team && building.Type != BUILDING_CORE)
+                built += Trinity::StringFormat("{}{},{},{}", built.empty() ? "B:" : ";", building.Type == BUILDING_WORKSHOP ? 'W' : 'C',
+                    int32(building.Pos.GetPositionX()), int32(building.Pos.GetPositionY()));
+        if (built.empty())
+            built = "B:";
+        if (built != c.LastBuildings)
+        {
+            SendLine(player, built);
+            c.LastBuildings = built;
         }
 
         std::string where = "D:";

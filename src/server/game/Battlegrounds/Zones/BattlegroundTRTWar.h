@@ -148,6 +148,7 @@ private:
         uint32 AwayMs = 0;
         std::array<StandingOrder, TRT_WAR_KINDS> Orders;
         std::string LastState;
+        std::string LastBuildings;
     };
 
     struct TrainJob
