@@ -1,5 +1,5 @@
 #!/bin/bash
-# qa_run.sh <server commit> <client exe> <pack.MPQ> <out folder> <rides|buildings|gold>...   this folder's client tests, one after the other in
+# qa_run.sh <server commit> <client exe> <pack.MPQ> <out folder> <rides|siege|buildings|gold|fall>...   this folder's client tests, one after the other in
 # the shared queue. A turn that comes before the server's build is finished is given up and taken again.
 cd "$(dirname "$0")" && H=$(pwd -W) && cd ../../../.. || exit 1
 C=$1 X=$2 K=$3 O=$4; shift 4

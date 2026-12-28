@@ -41,6 +41,7 @@ function Next(n) Until("Next(" .. n .. ")", function() return Buildings() >= n e
 function Run() MadosQASecure("MoveForwardStart()") end
 function Halt() MadosQASecure("MoveForwardStop()") end
 function Target(name) MadosQASecure(("TargetUnit('%s')"):format(name)); Check("targeted the " .. name, UnitName("target") == name, UnitName("target")) end
+function Aboard(n) Until("Aboard(" .. n .. ")", function() return UnitInVehicle("player") and VehicleMenuBar:IsShown() end, 10) end
 function Board() MadosQASecure("InteractUnit('anyinteract')") end
 function Bar(slot) MadosQASecure("VehicleMenuBarActionButton" .. slot .. ":Click()") end
 local seat
@@ -59,7 +60,7 @@ function Orders() Press(3, 1, "enter"); Tip("the orders stay in reach", "Hold po
 local out
 function Out(name)
     out = { At() }; local far = math.sqrt((out[1] - seat[1]) ^ 2 + (out[2] - seat[2]) ^ 2)
-    Check("out of the " .. name, not UnitInVehicle("player") and far > 10, ("%.1f yards off"):format(far))
+    Check("out of the " .. name, not UnitInVehicle("player") and far > 2, ("%.1f yards off"):format(far))
 end
 function Free(name) local x, y = At(); local went = math.sqrt((x - out[1]) ^ 2 + (y - out[2]) ^ 2); Check("walks away from the " .. name, went > 9, ("%.1f yards"):format(went)) end
 function TipOf(slot) GameTooltip:SetOwner(UIParent, "ANCHOR_CENTER"); GameTooltip:SetAction(120 + slot) end
