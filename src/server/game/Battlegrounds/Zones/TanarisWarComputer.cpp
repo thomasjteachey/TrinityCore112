@@ -177,7 +177,8 @@ int32 TanarisWar::PickObjective(BattlegroundTRT& bg, uint8 commander, uint32 sol
             best = TRT_WAR_OBJECTIVES + camp;
             bestWay = way;
         }
-    for (uint8 well = 0; well < TRT_WAR_WELLS; ++well)
+    // With gold mines nothing is at the wells' places.
+    for (uint8 well = 0; well < TRT_WAR_WELLS && !_techTree; ++well)
     {
         uint8 const objective = 2 + well;
         if (_knownOwner[c.Team][well] == c.Team ||

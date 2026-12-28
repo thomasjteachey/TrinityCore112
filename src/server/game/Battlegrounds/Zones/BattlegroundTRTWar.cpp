@@ -259,7 +259,7 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
             case 'A': order = TRT_WAR_ORDER_ATTACK; break;
             default: return;
         }
-        GiveOrder(commander, *mask, order, *target);
+        GiveOrder(commander, *mask, order, _techTree ? MinePlace(*target) : *target);
     }
     else if (parts[0] == "CMD" || parts[0] == "RALLY")
         refused = parts[0] == "CMD" ? HandleCommand(commander, parts) : HandleRally(commander, parts);
@@ -754,7 +754,7 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
 //   a letter a well: O own, E enemy, N nobody. The Core % is that of the one
 //   under attack, or else the weakest.
 // M: the gold mines: SendMines (TanarisWarGold.cpp)
-// D:<bearing>,<yards>;... own Core, enemy Core, the wells; the bearing in
+// D:<bearing>,<yards>;... own Core, enemy Core, the wells or the mines that are not at home; the bearing in
 //   hundredths of a radian, as the world counts it (0 north, counterclockwise)
 // B, W, K and the tables at the start: SendBase and SendTables (TanarisWarBase.cpp)
 void TanarisWar::SendStates(BattlegroundTRT& bg)
@@ -803,7 +803,9 @@ void TanarisWar::SendStates(BattlegroundTRT& bg)
         for (uint8 slot = 0; slot < TRT_WAR_OBJECTIVES; ++slot)
         {
             Site const& site = SITES[slot == 0 ? uint8(c.Team) : slot == 1 ? uint8(Enemy(c.Team)) : slot];
-            float const dx = site.X - player->GetPositionX(), dy = site.Y - player->GetPositionY();
+            bool const mine = _techTree && slot >= 2;
+            float const dx = (mine ? _mines[slot].Pos.GetPositionX() : site.X) - player->GetPositionX();
+            float const dy = (mine ? _mines[slot].Pos.GetPositionY() : site.Y) - player->GetPositionY();
             where += Trinity::StringFormat("{}{},{}", slot ? ";" : "", int32(std::lround(std::atan2(dy, dx) * 100.0f)),
                 uint32(std::lround(std::hypot(dx, dy))));
         }

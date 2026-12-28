@@ -218,6 +218,8 @@ std::string TanarisWar::CannotBuild(BattlegroundMap* map, uint8 commander, Build
             return core->Team == c.Team ? "Your side has a Core at that mine already." : "The enemy has a Core at that mine.";
         if (_mines[mine].Gold <= 0.0f)
             return "There is no gold left in that mine.";
+        if (IsGuarded(mine))
+            return "The camp that guards this mine has to fall first.";
     }
 
     bool supported = row.NearOwn == 0.0f;
@@ -561,10 +563,17 @@ float TanarisWar::CounterDamage(Unit const* attacker, Unit const* target)
     return 1.0f;
 }
 
-void TanarisWar::Hurry()
+void TanarisWar::Hurry(BattlegroundMap* map)
 {
     for (Building& building : _buildings)
     {
+        // It gets the health the time would have brought it.
+        if (Creature* creature = building.LeftMs ? map->GetCreature(building.Guid) : nullptr)
+        {
+            creature->SetHealth(std::min<uint32>(creature->GetMaxHealth(), creature->GetHealth() + uint32(float(creature->GetMaxHealth()) *
+                (1.0f - HEALTH_AT_START) * float(building.LeftMs) / float(BUILDINGS[building.Type].BuildMs))));
+            building.LastHealth = creature->GetHealth();
+        }
         building.LeftMs = std::min<uint32>(building.LeftMs, 1);
         building.FitMs = std::min<uint32>(building.FitMs, 1);
         for (TrainJob& job : building.Queue)

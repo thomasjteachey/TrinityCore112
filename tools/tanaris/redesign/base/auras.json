@@ -2,70 +2,70 @@
  {
   "name": "Sharp Weapons",
   "icon": "INV_Sword_39",
-  "spell": 95550,
+  "spell": 95560,
   "about": "Your whole army deals 10% more damage and heals 10% more.",
   "icon_id": 2756
  },
  {
   "name": "Sharper Weapons",
   "icon": "INV_Sword_61",
-  "spell": 95551,
+  "spell": 95561,
   "about": "Your whole army deals 20% more damage and heals 20% more.",
   "icon_id": 2971
  },
  {
   "name": "Sharpest Weapons",
   "icon": "INV_Sword_62",
-  "spell": 95552,
+  "spell": 95562,
   "about": "Your whole army deals 30% more damage and heals 30% more.",
   "icon_id": 2622
  },
  {
   "name": "Thick Armour",
   "icon": "INV_Shield_05",
-  "spell": 95553,
+  "spell": 95563,
   "about": "Your whole army takes 8% less damage.",
   "icon_id": 413
  },
  {
   "name": "Thicker Armour",
   "icon": "INV_Shield_09",
-  "spell": 95554,
+  "spell": 95564,
   "about": "Your whole army takes 15% less damage.",
   "icon_id": 917
  },
  {
   "name": "Thickest Armour",
   "icon": "INV_Shield_10",
-  "spell": 95555,
+  "spell": 95565,
   "about": "Your whole army takes 22% less damage.",
   "icon_id": 1668
  },
  {
   "name": "Holds the Line",
   "icon": "Ability_Warrior_DefensiveStance",
-  "spell": 95556,
+  "spell": 95566,
   "about": "Deals 25% more damage to rogues and hunters.",
   "icon_id": 276
  },
  {
   "name": "Hunts Casters",
   "icon": "Ability_Rogue_Eviscerate",
-  "spell": 95557,
+  "spell": 95567,
   "about": "Deals 25% more damage to casters and healers.",
   "icon_id": 514
  },
  {
   "name": "Breaks Armour",
   "icon": "Spell_Fire_FlameBolt",
-  "spell": 95558,
+  "spell": 95568,
   "about": "Deals 25% more damage to warriors and paladins.",
   "icon_id": 185
  },
  {
   "name": "Elite",
   "icon": "INV_Crown_02",
-  "spell": 95559,
+  "spell": 95569,
   "about": "An elite soldier: twice the health, and deals and heals 60% more.",
   "icon_id": 1689
  }

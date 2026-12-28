@@ -337,6 +337,7 @@ public:
             { "build",    HandleBuild,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "train",    HandleTrain,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "hurry",    HandleHurry,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "clear",    HandleClear,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "recruit",  HandleRecruit,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "do",       HandleDo,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "xp",       HandleXp,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -486,8 +487,20 @@ public:
         Player* player = nullptr;
         if (BattlegroundTRT* bg = Find(handler, who, player))
         {
-            bg->War().Hurry();
+            bg->War().Hurry(bg->GetBgMap());
             handler->SendSysMessage("Done.");
+        }
+        return true;
+    }
+
+    // What stands at that mine (0 to 6) falls: the camp that guards it, or else the Core there.
+    static bool HandleClear(ChatHandler* handler, PlayerIdentifier who, uint8 mine)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+        {
+            std::string const why = bg->War().Clear(bg->GetBgMap(), player, mine);
+            handler->SendSysMessage(why.empty() ? "Done." : why);
         }
         return true;
     }

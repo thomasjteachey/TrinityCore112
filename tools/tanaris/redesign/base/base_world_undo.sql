@@ -13,4 +13,4 @@ DELETE FROM gameobject_template WHERE entry = 900040;
 DELETE FROM spell_script_names WHERE spell_id IN (95510, 95511);
 DELETE FROM creature_template_spell WHERE CreatureID IN (900120, 900121);
 DELETE FROM npc_spellclick_spells WHERE npc_entry IN (900120, 900121);
-DELETE FROM spell_custom_attr WHERE entry BETWEEN 95550 AND 95559;
+DELETE FROM spell_custom_attr WHERE entry BETWEEN 95560 AND 95569;

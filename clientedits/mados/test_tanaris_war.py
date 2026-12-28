@@ -159,7 +159,7 @@ def check(what, ok, got=None):
 
 def at(g, column, row):
     """The button to be seen at that place of the card."""
-    found = [f for f in g.FRAMES.values() if f.kind == "Button" and f.rim and f.IsVisible(f)
+    found = [f for f in g.FRAMES.values() if f.kind == "Button" and f.rim and f.IsVisible(f) and not f.cooldown
              and [round((v - 4) / 48) + 1 for v in (f.At(f)[0], -f.At(f)[1])] == [column, row]]
     check(f"one button at {column},{row} at most", len(found) <= 1, len(found))
     return found[0] if found else None

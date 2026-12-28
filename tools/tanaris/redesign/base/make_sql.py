@@ -14,11 +14,11 @@ for x in soldiers: x['icon_id'] = icons[x['icon'].lower()]
 json.dump(soldiers, open(os.path.join(HERE, 'soldiers.json'), 'w'), indent=1)
 # the buffs of the Forge's work and of who is strong against whom: auras.json, for add_rows.py
 auras = [dict(name=a, icon=b, spell=int(c), about=d) for a, b, c, d in re.findall(r'\{ "([\w ]+)",\s*"(\w+)",\s*BUILDING_FORGE,.*?, (\d{5}), "([^"]+)" \}', H)]
-auras += [dict(name=a, icon=b, spell=95556 + i, about=d) for i, (a, b, d) in enumerate((
+auras += [dict(name=a, icon=b, spell=95566 + i, about=d) for i, (a, b, d) in enumerate((
     ('Holds the Line', 'Ability_Warrior_DefensiveStance', 'Deals 25% more damage to rogues and hunters.'), ('Hunts Casters', 'Ability_Rogue_Eviscerate', 'Deals 25% more damage to casters and healers.'),
     ('Breaks Armour', 'Spell_Fire_FlameBolt', 'Deals 25% more damage to warriors and paladins.')))]
-auras += [dict(name='Elite', icon='INV_Crown_02', spell=95559, about='An elite soldier: twice the health, and deals and heals 60% more.')]
-assert [x['spell'] for x in auras] == list(range(95550, 95560)), auras
+auras += [dict(name='Elite', icon='INV_Crown_02', spell=95569, about='An elite soldier: twice the health, and deals and heals 60% more.')]
+assert [x['spell'] for x in auras] == list(range(95560, 95570)), auras
 for x in auras: x['icon_id'] = icons[x['icon'].lower()]
 json.dump(auras, open(os.path.join(HERE, 'auras.json'), 'w'), indent=1)
 trains = {r.split('"')[0]: [names.index(x) for x in re.findall(r'TrainsBit\(SOLDIER_(\w+)\)', r)] for r in re.split(r'\n        \{ "', H[H.index('BUILDINGS['):H.index('enum Tech ')]) if 'RULES_TECH' in r[:80]}
@@ -38,7 +38,7 @@ DELETE FROM gameobject_template WHERE entry = {6};
 DELETE FROM spell_script_names WHERE spell_id IN ({7}, {8});
 DELETE FROM creature_template_spell WHERE CreatureID IN (900120, 900121);
 DELETE FROM npc_spellclick_spells WHERE npc_entry IN (900120, 900121);
-DELETE FROM spell_custom_attr WHERE entry BETWEEN 95550 AND 95559;
+DELETE FROM spell_custom_attr WHERE entry BETWEEN 95560 AND 95569;
 '''.format(*PEON['entry'], *CORE['preview'], *CORE['display'], MINE['entry'], *CORE['spell'])
 out = ['-- War for Tanaris, base and tech: the buildings of tools/tanaris/redesign/base/buildings.py. Written by make_sql.py; run it as often as you like.',
        '-- Each creature is a copy of the Guard Cannon (900122), each shell of the workshop\'s (900001). Health is in the server\'s own table (BUILDINGS).', undo,

@@ -55,7 +55,12 @@ namespace TanarisWarData
         { -8500.0f, -3860.0f, "the dune smasher" }
     };
 
-    // The mine each side begins with, behind its Core. The others are at the wells.
+    // The mine each side begins with, behind its Core. The others are guarded:
+    // each lies 20 to 28 yards behind one of the five bigger camps (an index
+    // among the camps), on ground with room for a Core on every side.
+    inline constexpr uint8 MINE_CAMP[TRT_WAR_WELLS] = { 4, 2, 6, 3, 5 };
+    inline constexpr float GUARDED_MINE[TRT_WAR_WELLS][2] = { { -9262.0f, -3700.0f }, { -8639.0f, -2787.0f }, { -8527.0f, -3853.0f },
+        { -7966.0f, -4155.0f }, { -7387.0f, -3047.0f } };
     inline constexpr float HOME_MINE[2][2] = { { -9345.9f, -3018.3f }, { -7218.3f, -3777.0f } };
     inline constexpr char const* MINE_NAMES[TRT_WAR_OBJECTIVES] = { "the Alliance's home mine", "the Horde's home mine",
         "the southern mine", "the western mine", "the central mine", "the eastern mine", "the northern mine" };

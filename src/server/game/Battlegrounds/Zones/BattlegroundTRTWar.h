@@ -197,7 +197,9 @@ public:
     // This match has the tech tree, whatever the realm is set to. Before Setup.
     void ForceTechTree() { _techTree = true; }
     // What is being built, trained and researched is finished at the next look.
-    void Hurry();
+    void Hurry(BattlegroundMap* map);
+    // For tests: what stands at that mine falls, its camp first and then a Core there.
+    std::string Clear(BattlegroundMap* map, Player* player, uint8 mine);
     // A soldier (its row in SOLDIERS) wherever it can be trained; why not, or nothing.
     std::string TrainFor(Player* player, uint8 soldier);
     // Soldiers of a kind for nothing, at once, for the player or for whoever
@@ -408,6 +410,9 @@ private:
     // to whoever has the Core beside it, standing or going up.
     Building const* CoreAt(uint8 mine) const;
     TeamId MineOwner(uint8 mine) const;
+    // Its place among SITES, and so its flow field: the Core of the start, or the camp that guards it.
+    static uint8 MinePlace(uint8 mine);
+    bool IsGuarded(uint8 mine) const;           // that camp still stands
     uint8 MineAt(Position const& pos) const;    // the one a Core there would use, or TRT_WAR_NO_MINE
     uint8 PeonsAt(TeamId team, uint8 mine, bool inTraining = false) const;
     // Where the commander can put a Core at that mine now; false: nowhere, or not yet.

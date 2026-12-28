@@ -144,12 +144,12 @@ namespace TanarisWarData
     {
         { "Second tier", "INV_Misc_Gem_Sapphire_02", BUILDING_CORE, 1, NO_TECH, 300, 60000, 0, "Your Cores grow stronger, and your side may build a Sanctum and a Temple." },
         { "Third tier",  "INV_Misc_Gem_Diamond_02",  BUILDING_CORE, 2, TECH_CORE_2, 450, 75000, 0, "Your Cores grow stronger again, and the Forge can take its last steps." },
-        { "Sharp Weapons",    "INV_Sword_39",   BUILDING_FORGE, 1, NO_TECH,       150, 45000, 95550, "Your whole army deals 10% more damage and heals 10% more." },
-        { "Sharper Weapons",  "INV_Sword_61",   BUILDING_FORGE, 2, TECH_ARMS_1,   250, 60000, 95551, "Your whole army deals 20% more damage and heals 20% more." },
-        { "Sharpest Weapons", "INV_Sword_62",   BUILDING_FORGE, 3, TECH_ARMS_2,   350, 75000, 95552, "Your whole army deals 30% more damage and heals 30% more." },
-        { "Thick Armour",     "INV_Shield_05",  BUILDING_FORGE, 1, NO_TECH,       150, 45000, 95553, "Your whole army takes 8% less damage." },
-        { "Thicker Armour",   "INV_Shield_09",  BUILDING_FORGE, 2, TECH_ARMOUR_1, 250, 60000, 95554, "Your whole army takes 15% less damage." },
-        { "Thickest Armour",  "INV_Shield_10",  BUILDING_FORGE, 3, TECH_ARMOUR_2, 350, 75000, 95555, "Your whole army takes 22% less damage." },
+        { "Sharp Weapons",    "INV_Sword_39",   BUILDING_FORGE, 1, NO_TECH,       150, 45000, 95560, "Your whole army deals 10% more damage and heals 10% more." },
+        { "Sharper Weapons",  "INV_Sword_61",   BUILDING_FORGE, 2, TECH_ARMS_1,   250, 60000, 95561, "Your whole army deals 20% more damage and heals 20% more." },
+        { "Sharpest Weapons", "INV_Sword_62",   BUILDING_FORGE, 3, TECH_ARMS_2,   350, 75000, 95562, "Your whole army deals 30% more damage and heals 30% more." },
+        { "Thick Armour",     "INV_Shield_05",  BUILDING_FORGE, 1, NO_TECH,       150, 45000, 95563, "Your whole army takes 8% less damage." },
+        { "Thicker Armour",   "INV_Shield_09",  BUILDING_FORGE, 2, TECH_ARMOUR_1, 250, 60000, 95564, "Your whole army takes 15% less damage." },
+        { "Thickest Armour",  "INV_Shield_10",  BUILDING_FORGE, 3, TECH_ARMOUR_2, 350, 75000, 95565, "Your whole army takes 22% less damage." },
     };
 
     inline constexpr uint32 CORE_VEHICLE = 1014;            // Vehicle.dbc: one seat, and the bar of whoever sits in it
@@ -176,7 +176,7 @@ namespace TanarisWarData
         { "Second Yard", "INV_Misc_GroupNeedMore", 0, 150, 30000, "This building trains two at once." },
         { "Hall of Heroes", "INV_Crown_02", 1, 200, 40000, "This building can train its elite: one soldier worth two." },
     };
-    inline constexpr uint32 ELITE_AURA = 95559;
+    inline constexpr uint32 ELITE_AURA = 95569;
 
     // Who is strong against whom. Each soldier wears the buff that says so, and
     // the damage follows the buff (rts_building.cpp).
@@ -190,10 +190,10 @@ namespace TanarisWarData
     inline constexpr uint32 ClassBit(uint8 playerClass) { return uint32(1) << (playerClass - 1); }
     inline constexpr CounterRow COUNTERS[] =
     {
-        { ClassBit(CLASS_WARRIOR) | ClassBit(CLASS_PALADIN), ClassBit(CLASS_ROGUE) | ClassBit(CLASS_HUNTER), 95556 },
+        { ClassBit(CLASS_WARRIOR) | ClassBit(CLASS_PALADIN), ClassBit(CLASS_ROGUE) | ClassBit(CLASS_HUNTER), 95566 },
         { ClassBit(CLASS_ROGUE) | ClassBit(CLASS_HUNTER), ClassBit(CLASS_MAGE) | ClassBit(CLASS_WARLOCK) | ClassBit(CLASS_PRIEST) |
-            ClassBit(CLASS_SHAMAN) | ClassBit(CLASS_DRUID), 95557 },
-        { ClassBit(CLASS_MAGE) | ClassBit(CLASS_WARLOCK), ClassBit(CLASS_WARRIOR) | ClassBit(CLASS_PALADIN), 95558 },
+            ClassBit(CLASS_SHAMAN) | ClassBit(CLASS_DRUID), 95567 },
+        { ClassBit(CLASS_MAGE) | ClassBit(CLASS_WARLOCK), ClassBit(CLASS_WARRIOR) | ClassBit(CLASS_PALADIN), 95568 },
     };
     inline constexpr float COUNTER_DAMAGE = 1.25f;
 

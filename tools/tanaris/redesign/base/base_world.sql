@@ -14,7 +14,7 @@ DELETE FROM gameobject_template WHERE entry = 900040;
 DELETE FROM spell_script_names WHERE spell_id IN (95510, 95511);
 DELETE FROM creature_template_spell WHERE CreatureID IN (900120, 900121);
 DELETE FROM npc_spellclick_spells WHERE npc_entry IN (900120, 900121);
-DELETE FROM spell_custom_attr WHERE entry BETWEEN 95550 AND 95559;
+DELETE FROM spell_custom_attr WHERE entry BETWEEN 95560 AND 95569;
 
 CREATE TEMPORARY TABLE war_c SELECT * FROM creature_template WHERE entry = 900122;
 CREATE TEMPORARY TABLE war_a SELECT * FROM creature_template_addon WHERE entry = 900122;
@@ -109,6 +109,6 @@ INSERT INTO vehicle_seat_addon (SeatEntry, SeatOrientation, ExitParamX, ExitPara
 UPDATE war_g SET entry = 900040, displayId = 647, size = 3, name = 'Gold Mine', Data0 = 1, Data1 = 1; INSERT INTO gameobject_template SELECT * FROM war_g;
 
 -- a buff of the match is never saved with a character
-INSERT INTO spell_custom_attr (entry, attributes) VALUES (95550, 16777216), (95551, 16777216), (95552, 16777216), (95553, 16777216), (95554, 16777216), (95555, 16777216), (95556, 16777216), (95557, 16777216), (95558, 16777216), (95559, 16777216);
+INSERT INTO spell_custom_attr (entry, attributes) VALUES (95560, 16777216), (95561, 16777216), (95562, 16777216), (95563, 16777216), (95564, 16777216), (95565, 16777216), (95566, 16777216), (95567, 16777216), (95568, 16777216), (95569, 16777216);
 
 DROP TEMPORARY TABLE war_c, war_a, war_g;
