@@ -26,6 +26,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "Random.h"
+#include "SpellMgr.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -41,6 +42,13 @@ enum BattlegroundDSIMisc
     DSI_BANNER_DELAY                = 2 * IN_MILLISECONDS,
     DSI_FLAG_DROPPED_TIME           = 10 * IN_MILLISECONDS, // the flag's own values
     DSI_FLAG_RESPAWN_TIME           = 20 * IN_MILLISECONDS,
+
+    DSI_SHARKS_ARRIVE               = 3 * IN_MILLISECONDS,  // from the first stroke to the first bite
+    DSI_SHARKS_LOOK                 = 250,
+
+    // "Shark Attack": the first bite comes with it, the next ones every two seconds
+    DSI_SPELL_SHARKS                = 1323184,              // Forever's own number, on Eternity
+    DSI_SPELL_SHARKS_CENTURION      = 92311,
 
     DSI_ENTRY_FLAG                  = 633863,
     DSI_ENTRY_FLAG_DROPPED          = 633862,
@@ -211,6 +219,8 @@ void BattlegroundDSI::Reset()
     _flagState = DSI_FLAG_AT_CENTRE;
     _flagTimer = 0;
     _sinceLook = 0;
+    _sinceSharkLook = 0;
+    _swimmers.clear();
     _nearVictoryTold = false;
     m_TeamScores[TEAM_ALLIANCE] = 0;
     m_TeamScores[TEAM_HORDE] = 0;
@@ -252,6 +262,10 @@ void BattlegroundDSI::AddPlayer(Player* player)
 
 void BattlegroundDSI::RemovePlayer(Player* player, ObjectGuid guid, uint32 /*team*/)
 {
+    _swimmers.erase(guid);
+    if (player)
+        EndSharkAttack(player);
+
     if (_flagState != DSI_FLAG_CARRIED || _carrier != guid)
         return;
 
@@ -272,6 +286,7 @@ void BattlegroundDSI::PostUpdateImpl(uint32 diff)
     UpdateNodes(diff);
     UpdateFlag(diff);
     UpdatePoints(diff);
+    UpdateSharks(diff);
 }
 
 void BattlegroundDSI::UpdateNodes(uint32 diff)
@@ -375,6 +390,77 @@ void BattlegroundDSI::AddPoints(TeamId team, uint32 points)
 
     if (uint32(m_TeamScores[team]) >= limit)
         EndBattleground(team == TEAM_ALLIANCE ? ALLIANCE : HORDE);
+}
+
+// The number the realm's own client knows the sharks under.
+static uint32 GetSharkSpell()
+{
+    for (uint32 spell : { DSI_SPELL_SHARKS, DSI_SPELL_SHARKS_CENTURION })
+        if (sSpellMgr->GetSpellInfo(spell))
+            return spell;
+    return 0;
+}
+
+// In the water, and too deep to stand in it. Walking on the water or on a bridge
+// over it is not swimming, and wading at the shore is safe.
+static bool IsInDeepWater(Player const* player)
+{
+    LiquidData liquid;
+    ZLiquidStatus const status = player->GetMap()->GetLiquidStatus(player->GetPhaseMask(), player->GetPositionX(), player->GetPositionY(),
+        player->GetPositionZ(), MAP_ALL_LIQUIDS, &liquid, player->GetCollisionHeight());
+    return (status & MAP_LIQUID_STATUS_SWIMMING) && liquid.level - liquid.depth_level >= player->GetCollisionHeight();
+}
+
+void BattlegroundDSI::UpdateSharks(uint32 diff)
+{
+    _sinceSharkLook += diff;
+    if (_sinceSharkLook < DSI_SHARKS_LOOK)
+        return;
+
+    uint32 const passed = _sinceSharkLook;
+    _sinceSharkLook = 0;
+    uint32 const spell = GetSharkSpell();
+    if (!spell)
+        return;
+
+    for (auto const& [guid, info] : GetPlayers())
+    {
+        Player* player = ObjectAccessor::FindPlayer(guid);
+        if (!player || player->GetMapId() != GetMapId())
+        {
+            _swimmers.erase(guid);
+            continue;
+        }
+
+        if (!player->IsAlive() || player->IsSpectator() || player->IsGameMaster())
+        {
+            if (_swimmers.erase(guid))
+                EndSharkAttack(player);
+            continue;
+        }
+
+        if (IsInDeepWater(player))
+        {
+            uint32& time = _swimmers[guid];
+            time += passed;
+            if (time >= DSI_SHARKS_ARRIVE && !player->HasAura(spell))
+            {
+                time = DSI_SHARKS_ARRIVE - 2 * IN_MILLISECONDS;     // who cannot be hurt now is tried again at the next bite
+                TC_LOG_DEBUG("bg.battleground", "Darkspear Islands: sharks at {}, {:.0f} {:.0f} {:.1f}", player->GetName(),
+                    player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
+                player->CastSpell(player, spell, true);
+            }
+        }
+        // a leap out of the water and back in shakes nobody off: only ground under the feet does
+        else if (!player->IsFalling() && _swimmers.erase(guid))
+            EndSharkAttack(player);
+    }
+}
+
+void BattlegroundDSI::EndSharkAttack(Player* player) const
+{
+    if (uint32 const spell = GetSharkSpell())
+        player->RemoveAurasDueToSpell(spell);
 }
 
 // The spell is what the flag's own object says it is: Centurion's client knows
@@ -579,6 +665,11 @@ void BattlegroundDSI::HandleKillPlayer(Player* player, Player* killer)
 
 void BattlegroundDSI::EndBattleground(uint32 winner)
 {
+    for (auto const& [guid, time] : _swimmers)
+        if (Player* player = ObjectAccessor::FindPlayer(guid))
+            EndSharkAttack(player);
+    _swimmers.clear();
+
     // marks as every battleground of its time gives them, and the kill credit
     // the quest for a victory asks for, where the realm has them. A bot has no
     // use for either.
