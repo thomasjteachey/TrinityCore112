@@ -46,12 +46,12 @@ namespace TanarisWarData
         { "Melee fighter",  "INV_Sword_27",             TRT_WAR_MELEE,  0,              60, 10000, 95520, "Fights up close." },
         { "Ranged fighter", "Ability_Marksmanship",     TRT_WAR_RANGED, 0,              60, 10000, 95521, "Fights from range." },
         { "Healer",         "Spell_Holy_FlashHeal",     TRT_WAR_HEALER, 0,              60, 10000, 95522, "Keeps the others alive. Send it with company." },
-        { "Warrior",        "INV_Sword_27",             TRT_WAR_MELEE,  CLASS_WARRIOR,  60, 30000, 95533, "Tough, and holds the front." },
-        { "Paladin",        "Ability_ThunderBolt",      TRT_WAR_MELEE,  CLASS_PALADIN,  70, 30000, 95534, "Armoured, and helps its friends with blessings." },
-        { "Rogue",          "INV_ThrowingKnife_04",     TRT_WAR_MELEE,  CLASS_ROGUE,    55, 25000, 95535, "Quick and hard to see. Good at killing healers and casters." },
-        { "Hunter",         "INV_Weapon_Bow_07",        TRT_WAR_RANGED, CLASS_HUNTER,   65, 30000, 95536, "Shoots from far off, and brings a beast." },
-        { "Mage",           "INV_Staff_13",             TRT_WAR_RANGED, CLASS_MAGE,     75, 35000, 95537, "Heavy spells from range, and slows whoever comes near." },
-        { "Warlock",        "Spell_Nature_Drowsy",      TRT_WAR_RANGED, CLASS_WARLOCK,  75, 35000, 95538, "Curses, fear, and a demon at its side." },
+        { "Warrior",        "INV_Sword_27",             TRT_WAR_MELEE,  CLASS_WARRIOR,  60, 30000, 95533, "Tough, and holds the front. Strong against rogues and hunters." },
+        { "Paladin",        "Ability_ThunderBolt",      TRT_WAR_MELEE,  CLASS_PALADIN,  70, 30000, 95534, "Armoured, and helps its friends with blessings. Strong against rogues and hunters." },
+        { "Rogue",          "INV_ThrowingKnife_04",     TRT_WAR_MELEE,  CLASS_ROGUE,    55, 25000, 95535, "Quick and hard to see. Good at killing healers and casters. Strong against casters and healers." },
+        { "Hunter",         "INV_Weapon_Bow_07",        TRT_WAR_RANGED, CLASS_HUNTER,   65, 30000, 95536, "Shoots from far off, and brings a beast. Strong against casters and healers." },
+        { "Mage",           "INV_Staff_13",             TRT_WAR_RANGED, CLASS_MAGE,     75, 35000, 95537, "Heavy spells from range, and slows whoever comes near. Strong against warriors and paladins." },
+        { "Warlock",        "Spell_Nature_Drowsy",      TRT_WAR_RANGED, CLASS_WARLOCK,  75, 35000, 95538, "Curses, fear, and a demon at its side. Strong against warriors and paladins." },
         { "Priest",         "INV_Staff_30",             TRT_WAR_HEALER, CLASS_PRIEST,   75, 35000, 95539, "The strongest healing. Send it with company." },
         { "Shaman",         "Spell_Nature_BloodLust",   TRT_WAR_HEALER, CLASS_SHAMAN,   75, 35000, 95540, "Heals several at once, and its totems help all around." },
         { "Druid",          "Ability_Druid_Maul",       TRT_WAR_HEALER, CLASS_DRUID,    70, 35000, 95541, "Heals on the move, and is hard to catch." },
@@ -108,10 +108,17 @@ namespace TanarisWarData
             "Trains priests, shamans and druids, who keep your army alive." },
         { "Forge", "Trade_BlackSmithing", 'F', RULES_TECH, 1, 150, 30000, 1, { 900138, 900139 }, { 95508, 95509 }, 900014,
             24.0f, 20.0f, 22.0f, 2.4f, 4.0f, 0.0f, { 0, 0 },
-            "Makes the whole army stronger." },
+            "Makes your whole army stronger: sharper weapons and thicker armour, three steps of each." },
     };
 
-    enum Tech : uint8 { TECH_CORE_2 = 0, TECH_CORE_3, TECHS_END };
+    enum Tech : uint8
+    {
+        TECH_CORE_2 = 0, TECH_CORE_3,
+        TECH_ARMS_1, TECH_ARMS_2, TECH_ARMS_3,
+        TECH_ARMOUR_1, TECH_ARMOUR_2, TECH_ARMOUR_3,
+        TECHS_END
+    };
+    inline constexpr uint8 NO_TECH = 0xFF;
 
     struct TechRow
     {
@@ -119,22 +126,49 @@ namespace TanarisWarData
         char const* Icon;
         TanarisWarBuilding At;      // where it is worked on, which does nothing else meanwhile
         uint8 Tier;                 // what the Core must have reached
+        uint8 After;                // the tech it follows, or NO_TECH: the console shows the next of a row
         uint32 Cost;
         uint32 Ms;
+        uint32 Aura;                // on every soldier and commander of the side from then on, in place of the one before; 0: none
         char const* About;
     };
 
     // Techs of a side, each once a match.
     inline constexpr TechRow TECHS[TECHS_END] =
     {
-        { "Second tier", "INV_Misc_Gem_Sapphire_02", BUILDING_CORE, 1, 300, 60000, "Your Core grows stronger, and your side may build a Sanctum and a Temple." },
-        { "Third tier",  "INV_Misc_Gem_Diamond_02",  BUILDING_CORE, 2, 450, 75000, "Your Core grows stronger again." },
+        { "Second tier", "INV_Misc_Gem_Sapphire_02", BUILDING_CORE, 1, NO_TECH, 300, 60000, 0, "Your Cores grow stronger, and your side may build a Sanctum and a Temple." },
+        { "Third tier",  "INV_Misc_Gem_Diamond_02",  BUILDING_CORE, 2, TECH_CORE_2, 450, 75000, 0, "Your Cores grow stronger again, and the Forge can take its last steps." },
+        { "Sharp Weapons",    "INV_Sword_39",   BUILDING_FORGE, 1, NO_TECH,       150, 45000, 95550, "Your whole army deals 10% more damage and heals 10% more." },
+        { "Sharper Weapons",  "INV_Sword_61",   BUILDING_FORGE, 2, TECH_ARMS_1,   250, 60000, 95551, "Your whole army deals 20% more damage and heals 20% more." },
+        { "Sharpest Weapons", "INV_Sword_62",   BUILDING_FORGE, 3, TECH_ARMS_2,   350, 75000, 95552, "Your whole army deals 30% more damage and heals 30% more." },
+        { "Thick Armour",     "INV_Shield_05",  BUILDING_FORGE, 1, NO_TECH,       150, 45000, 95553, "Your whole army takes 8% less damage." },
+        { "Thicker Armour",   "INV_Shield_09",  BUILDING_FORGE, 2, TECH_ARMOUR_1, 250, 60000, 95554, "Your whole army takes 15% less damage." },
+        { "Thickest Armour",  "INV_Shield_10",  BUILDING_FORGE, 3, TECH_ARMOUR_2, 350, 75000, 95555, "Your whole army takes 22% less damage." },
     };
 
     inline constexpr uint32 CORE_VEHICLE = 1014;            // Vehicle.dbc: one seat, and the bar of whoever sits in it
     // A dozen soldiers left alone with a Core bring it down in about a minute.
     // Without the tech tree it is the row's.
     inline constexpr float CORE_HEALTH_TECH = 55.0f;
+    // Who is strong against whom. Each soldier wears the buff that says so, and
+    // the damage follows the buff (rts_building.cpp).
+    struct CounterRow
+    {
+        uint32 Classes;             // CLASSMASK of those who have it
+        uint32 Against;             // and of those it works on
+        uint32 Aura;
+    };
+
+    inline constexpr uint32 ClassBit(uint8 playerClass) { return uint32(1) << (playerClass - 1); }
+    inline constexpr CounterRow COUNTERS[] =
+    {
+        { ClassBit(CLASS_WARRIOR) | ClassBit(CLASS_PALADIN), ClassBit(CLASS_ROGUE) | ClassBit(CLASS_HUNTER), 95556 },
+        { ClassBit(CLASS_ROGUE) | ClassBit(CLASS_HUNTER), ClassBit(CLASS_MAGE) | ClassBit(CLASS_WARLOCK) | ClassBit(CLASS_PRIEST) |
+            ClassBit(CLASS_SHAMAN) | ClassBit(CLASS_DRUID), 95557 },
+        { ClassBit(CLASS_MAGE) | ClassBit(CLASS_WARLOCK), ClassBit(CLASS_WARRIOR) | ClassBit(CLASS_PALADIN), 95558 },
+    };
+    inline constexpr float COUNTER_DAMAGE = 1.25f;
+
     inline constexpr float CORE_HEALTH_PER_TIER = 0.35f;
     inline constexpr float CORE_SIZE_PER_TIER = 0.2f;
     inline constexpr float BUILDING_GAP = 4.0f;             // between the outsides of two
@@ -156,7 +190,6 @@ namespace TanarisWarData
     inline constexpr float CORE_REACH = 40.0f;              // a Core this near a mine works it
 
     inline constexpr uint8 QUEUE_CAP = 5;
-    inline constexpr uint8 NO_TECH = 0xFF;
 }
 
 #endif

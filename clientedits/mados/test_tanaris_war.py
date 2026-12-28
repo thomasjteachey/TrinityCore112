@@ -211,7 +211,7 @@ def tech_tree(g, lua, sent):
     for line in ("T:0:K:1:400:60:7:95510:4096:Core:INV_X:Beside a mine.", "T:2:C:1:150:15:8:0:0:Guard Cannon:Ability_X:It fires on enemies.", "T:3:B:1:150:30:4:95500:24:Barracks:INV_Shield_06:Trains warriors and paladins: the front.",
                  "T:5:S:2:200:40:4:95504:384:Sanctum:INV_Misc_Book_06:Mages.", "T:7:F:1:150:30:1:95508:0:Forge:Trade_BlackSmithing:Stronger.",
                  "H:3:0:60:30:Warrior:INV_Sword_27:Tough.", "H:4:0:70:30:Paladin:Ability_ThunderBolt:Armoured.", "H:7:1:75:35:Mage:INV_Staff_13:Heavy.", "H:12:3:50:12:Peon:INV_Pick_02:Digs.",
-                 "R:0:0:1:300:60:Second tier:INV_X:More.", "R:1:0:2:450:75:Third tier:INV_X:Still more.",
+                 "R:0:0:1:-:300:60:Second tier:INV_X:More.", "R:1:0:2:0:450:75:Third tier:INV_X:Still more.",
                  "S:400:120:0:0:0:0:0:20:100:100:NNNNN:NNNNN:1:1", "B:K,-9315,-3010,77", "W:", "K:1:0:77:0:0", "M:-9345,-3018,2400,O,5;-7218,-3777,3000,E,0;-9200,-3560,2500,N,0"):
         g.Tell(line)
     g.Pass(0.2)
@@ -284,11 +284,15 @@ def tech_tree(g, lua, sent):
     # a Forge without anything to teach yet is a building like the rest; the cap says so
     g.Tell("B:K,-9315,-3010,77;F,-9000,-3000,21")
     check("one Forge is enough", "has one already" in tip(g, at(g, 1, 4)))
-    g.Tell("R:2:7:1:100:40:Sharp blades:INV_X:More damage.")
+    g.Tell("R:2:7:1:-:100:40:Sharp blades:INV_X:More damage.")
     g.Tell("B:K,-9315,-3010,77;F,-9000,-3000,21")
     press(g, 1, 4)
     press(g, 2, 1)
     check("it teaches", sent() == ["RTS:TECH:2"])
+    g.Tell("R:3:7:2:2:200:40:Sharper blades:INV_X:Still more.")
+    check("what follows waits for it", at(g, 3, 1) is None and "Sharp blades" in tip(g, at(g, 2, 1)))
+    g.Tell("K:2:5:77:0:0")
+    check("and takes its place", "Sharper blades" in tip(g, at(g, 2, 1)))
     press(g, 4, 4)
 
 

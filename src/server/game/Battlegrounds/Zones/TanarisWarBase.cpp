@@ -433,6 +433,8 @@ std::string TanarisWar::Research(uint8 commander, uint8 tech)
         return "Your side has that already.";
     if (Tier(c.Team) < row.Tier)
         return Trinity::StringFormat("Your Core must reach its {} tier first.", row.Tier == 2 ? "second" : "third");
+    if (row.After != NO_TECH && !(_techs[c.Team] >> row.After & 1))
+        return Trinity::StringFormat("Your side needs {} first.", TECHS[row.After].Name);
 
     Building* where = nullptr;
     bool any = false;
@@ -483,6 +485,47 @@ void TanarisWar::UpdateResearch(BattlegroundTRT& bg, Building& building, uint32 
     }
     else
         Announce(bg, building.Team, Trinity::StringFormat("The {} has finished: {}.", building.Team == TEAM_ALLIANCE ? "Alliance" : "Horde", row.Name));
+}
+
+void TanarisWar::Equip(BattlegroundTRT& bg) const
+{
+    for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
+        for (Player* player : Fighters(bg, team))
+        {
+            for (uint8 tech = 0; tech < TECHS_END; ++tech)
+            {
+                if (!TECHS[tech].Aura)
+                    continue;
+                bool const last = std::none_of(std::begin(TECHS), std::end(TECHS), [&](TechRow const& next)
+                {
+                    return next.After == tech && (_techs[team] >> (&next - TECHS) & 1);
+                });
+                bool const wanted = last && (_techs[team] >> tech & 1);
+                if (wanted == player->HasAura(TECHS[tech].Aura))
+                    continue;
+                if (wanted)
+                    player->AddAura(TECHS[tech].Aura, player);
+                else
+                    player->RemoveAurasDueToSpell(TECHS[tech].Aura);
+            }
+            if (IsSoldier(player->GetGUID()))
+                for (CounterRow const& row : COUNTERS)
+                    if ((row.Classes & player->GetClassMask()) && !player->HasAura(row.Aura))
+                        player->AddAura(row.Aura, player);
+        }
+}
+
+float TanarisWar::CounterDamage(Unit const* attacker, Unit const* target)
+{
+    if (!attacker || !target || target->GetTypeId() != TYPEID_PLAYER)
+        return 1.0f;
+    // A hunter's beast and a warlock's demon fight as their owner does.
+    Player const* fighter = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
+    if (fighter)
+        for (CounterRow const& row : COUNTERS)
+            if ((row.Against & target->GetClassMask()) && fighter->HasAura(row.Aura))
+                return COUNTER_DAMAGE;
+    return 1.0f;
 }
 
 void TanarisWar::Hurry()
@@ -646,7 +689,8 @@ void TanarisWar::SendTables(Player* player, TeamId team) const
         for (uint8 tech = 0; tech < TECHS_END; ++tech)
         {
             TechRow const& row = TECHS[tech];
-            SendLine(player, Trinity::StringFormat("R:{}:{}:{}:{}:{}:{}:{}:{}", uint32(tech), uint32(row.At), uint32(row.Tier), row.Cost, row.Ms / 1000,
+            SendLine(player, Trinity::StringFormat("R:{}:{}:{}:{}:{}:{}:{}:{}:{}", uint32(tech), uint32(row.At), uint32(row.Tier),
+                row.After == NO_TECH ? "-" : Trinity::StringFormat("{}", uint32(row.After)), row.Cost, row.Ms / 1000,
                 row.Name, row.Icon, row.About));
         }
 }

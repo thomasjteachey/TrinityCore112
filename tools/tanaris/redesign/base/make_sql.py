@@ -6,12 +6,20 @@ info = json.load(open(os.path.join(HERE, 'models.json'))); last = lambda f: f(n 
 # the soldiers by class and who trains them, out of the server's own table; add_rows.py makes their buttons from soldiers.json
 H = open(os.path.join(HERE, *[os.pardir] * 4, 'src/server/game/Battlegrounds/Zones/TanarisWarTech.h')).read(); names = re.search(r'enum Soldier : uint8\s*\{(.*?)\}', H, re.S)[1]; names = re.findall(r'SOLDIER_(\w+)', names)
 rows = re.findall(r'\{ "([\w ]+)",\s*"(\w+)",\s*(?:TRT_WAR|KIND)_\w+,\s*\w+,\s*(\d+),\s*(\d+),\s*(\d+), "([^"]+)" \}', H); assert len(rows) == len(names) == 13, (len(rows), names)
-soldiers = [dict(name=r[0], icon=r[1], spell=int(r[4]), cost=int(r[2]), about=r[5]) for r in rows]; 
+soldiers = [dict(name=r[0], icon=r[1], spell=int(r[4]), cost=int(r[2]), about=r[5]) for r in rows]
 import sys, struct; sys.path.insert(0, os.environ.get('ETERNITY_TOOLS', r'C:\Projects\Gamedev\wow\servers\tc-lplus\centurion\eternity\tools') + r'\art'); import chain
 d = chain.Chain().read('DBFilesClient\\SpellIcon.dbc'); n, _, size, _ = struct.unpack_from('<4I', d, 4); text = d[20 + n * size:]; icons = {}
 for i in range(n): a, o = struct.unpack_from('<2I', d, 20 + i * size); icons.setdefault(text[o:text.index(b'\0', o)].decode().split('\\')[-1].lower(), a)
 for x in soldiers: x['icon_id'] = icons[x['icon'].lower()]
 json.dump(soldiers, open(os.path.join(HERE, 'soldiers.json'), 'w'), indent=1)
+# the buffs of the Forge's work and of who is strong against whom: auras.json, for add_rows.py
+auras = [dict(name=a, icon=b, spell=int(c), about=d) for a, b, c, d in re.findall(r'\{ "([\w ]+)",\s*"(\w+)",\s*BUILDING_FORGE,.*?, (\d{5}), "([^"]+)" \}', H)]
+auras += [dict(name=a, icon=b, spell=95556 + i, about=d) for i, (a, b, d) in enumerate((
+    ('Holds the Line', 'Ability_Warrior_DefensiveStance', 'Deals 25% more damage to rogues and hunters.'), ('Hunts Casters', 'Ability_Rogue_Eviscerate', 'Deals 25% more damage to casters and healers.'),
+    ('Breaks Armour', 'Spell_Fire_FlameBolt', 'Deals 25% more damage to warriors and paladins.')))]
+assert [x['spell'] for x in auras] == list(range(95550, 95559)), auras
+for x in auras: x['icon_id'] = icons[x['icon'].lower()]
+json.dump(auras, open(os.path.join(HERE, 'auras.json'), 'w'), indent=1)
 trains = {r.split('"')[0]: [names.index(x) for x in re.findall(r'TrainsBit\(SOLDIER_(\w+)\)', r)] for r in re.split(r'\n        \{ "', H[H.index('BUILDINGS['):H.index('enum Tech ')]) if 'RULES_TECH' in r[:80]}
 bar = {i: trains[b['key']] for i, b in enumerate(BUILDINGS)}; assert all(bool(bar[i]) == ('seat' in b) for i, b in enumerate(BUILDINGS)), bar
 n = len(BUILDINGS)
@@ -29,6 +37,7 @@ DELETE FROM gameobject_template WHERE entry = {6};
 DELETE FROM spell_script_names WHERE spell_id IN ({7}, {8});
 DELETE FROM creature_template_spell WHERE CreatureID IN (900120, 900121);
 DELETE FROM npc_spellclick_spells WHERE npc_entry IN (900120, 900121);
+DELETE FROM spell_custom_attr WHERE entry BETWEEN 95550 AND 95558;
 '''.format(*PEON['entry'], *CORE['preview'], *CORE['display'], MINE['entry'], *CORE['spell'])
 out = ['-- War for Tanaris, base and tech: the buildings of tools/tanaris/redesign/base/buildings.py. Written by make_sql.py; run it as often as you like.',
        '-- Each creature is a copy of the Guard Cannon (900122), each shell of the workshop\'s (900001). Health is in the server\'s own table (BUILDINGS).', undo,
@@ -58,5 +67,6 @@ for side in (0, 1):
     out += ["UPDATE war_c SET entry = %d, modelid1 = %d, name = 'Peon', type = 7, unit_flags = 0, speed_walk = 1.4, speed_run = 1.14286, BaseAttackTime = 2000, flags_extra = 66, mechanic_immune_mask = 0, AIName = 'NullCreatureAI', ScriptName = ''; INSERT INTO creature_template SELECT * FROM war_c;" % (PEON['entry'][side], PEON['look'][side])]
 out += ['INSERT INTO vehicle_seat_addon (SeatEntry, SeatOrientation, ExitParamX, ExitParamY, ExitParamZ, ExitParamO, ExitParamValue) VALUES (%d, 0, %d, 0, 1, 0, 1);' % (CORE['seat'], CORE['front']),
         "UPDATE war_g SET entry = %d, displayId = %d, size = %d, name = 'Gold Mine', Data0 = 1, Data1 = 1; INSERT INTO gameobject_template SELECT * FROM war_g;" % (MINE['entry'], MINE['display'], MINE['size']), '']
+out += ['-- a buff of the match is never saved with a character', 'INSERT INTO spell_custom_attr (entry, attributes) VALUES %s;' % ', '.join('(%d, 16777216)' % x['spell'] for x in auras), '']
 out += ['DROP TEMPORARY TABLE war_c, war_a, war_g;', '']
 open(os.path.join(HERE, 'base_world.sql'), 'w', newline='\n').write('\n'.join(out)); open(os.path.join(HERE, 'base_world_undo.sql'), 'w', newline='\n').write('-- Takes base_world.sql back.\n' + undo)

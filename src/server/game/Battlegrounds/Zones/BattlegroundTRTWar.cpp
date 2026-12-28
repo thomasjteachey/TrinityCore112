@@ -124,6 +124,9 @@ void TanarisWar::Dismiss(Player* player)
 {
     if (IsVirtual(player))
         return;
+    for (TechRow const& row : TECHS)
+        if (row.Aura)
+            player->RemoveAurasDueToSpell(row.Aura);
     for (BuildingRow const& row : BUILDINGS)
         for (uint32 spell : row.Spell)
         {
@@ -367,6 +370,8 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
     {
         UpdateMountSpeed(bg);
         UpdateCommanders(bg, _secondTimer);
+        if (_techTree)
+            Equip(bg);
         _secondTimer = 0;
         second = true;
     }

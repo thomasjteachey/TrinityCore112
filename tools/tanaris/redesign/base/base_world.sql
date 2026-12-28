@@ -14,6 +14,7 @@ DELETE FROM gameobject_template WHERE entry = 900040;
 DELETE FROM spell_script_names WHERE spell_id IN (95510, 95511);
 DELETE FROM creature_template_spell WHERE CreatureID IN (900120, 900121);
 DELETE FROM npc_spellclick_spells WHERE npc_entry IN (900120, 900121);
+DELETE FROM spell_custom_attr WHERE entry BETWEEN 95550 AND 95558;
 
 CREATE TEMPORARY TABLE war_c SELECT * FROM creature_template WHERE entry = 900122;
 CREATE TEMPORARY TABLE war_a SELECT * FROM creature_template_addon WHERE entry = 900122;
@@ -106,5 +107,8 @@ UPDATE war_c SET entry = 900160, modelid1 = 585, name = 'Peon', type = 7, unit_f
 UPDATE war_c SET entry = 900161, modelid1 = 10038, name = 'Peon', type = 7, unit_flags = 0, speed_walk = 1.4, speed_run = 1.14286, BaseAttackTime = 2000, flags_extra = 66, mechanic_immune_mask = 0, AIName = 'NullCreatureAI', ScriptName = ''; INSERT INTO creature_template SELECT * FROM war_c;
 INSERT INTO vehicle_seat_addon (SeatEntry, SeatOrientation, ExitParamX, ExitParamY, ExitParamZ, ExitParamO, ExitParamValue) VALUES (90014, 0, 16, 0, 1, 0, 1);
 UPDATE war_g SET entry = 900040, displayId = 647, size = 3, name = 'Gold Mine', Data0 = 1, Data1 = 1; INSERT INTO gameobject_template SELECT * FROM war_g;
+
+-- a buff of the match is never saved with a character
+INSERT INTO spell_custom_attr (entry, attributes) VALUES (95550, 16777216), (95551, 16777216), (95552, 16777216), (95553, 16777216), (95554, 16777216), (95555, 16777216), (95556, 16777216), (95557, 16777216), (95558, 16777216);
 
 DROP TEMPORARY TABLE war_c, war_a, war_g;

@@ -146,6 +146,9 @@ public:
     // What a soldier does this moment; false for a bot that is not one.
     bool GetOrders(Player* bot, BattlegroundBotOrders& orders) const;
 
+    // How much more an attacker's buff makes its damage to that target: 1 for none.
+    static float CounterDamage(Unit const* attacker, Unit const* target);
+
     // Whether a side can see that spot (TanarisWarScouting.cpp).
     bool Sees(TeamId team, Position const& pos) const;
 
@@ -345,6 +348,8 @@ private:
     void OutfitPeon(Creature* creature, TeamId team) const;
     void Work(BattlegroundMap* map, Peon& peon, Creature* creature, uint32 diff);
     bool Walk(Peon& peon, Creature* creature, Position const& to, uint32 diff) const;
+    // The Forge's work and the counters, as buffs on whoever they are for.
+    void Equip(BattlegroundTRT& bg) const;
     char const* NoWorkAt(Building const& core) const;
     uint8 FreeLane(TeamId team, uint8 mine) const;
     void Earn(TeamId team, float gold);

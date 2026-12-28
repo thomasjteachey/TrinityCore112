@@ -28,7 +28,7 @@
   "icon": "INV_Sword_27",
   "spell": 95533,
   "cost": 60,
-  "about": "Tough, and holds the front.",
+  "about": "Tough, and holds the front. Strong against rogues and hunters.",
   "icon_id": 1462
  },
  {
@@ -36,7 +36,7 @@
   "icon": "Ability_ThunderBolt",
   "spell": 95534,
   "cost": 70,
-  "about": "Armoured, and helps its friends with blessings.",
+  "about": "Armoured, and helps its friends with blessings. Strong against rogues and hunters.",
   "icon_id": 25
  },
  {
@@ -44,7 +44,7 @@
   "icon": "INV_ThrowingKnife_04",
   "spell": 95535,
   "cost": 55,
-  "about": "Quick and hard to see. Good at killing healers and casters.",
+  "about": "Quick and hard to see. Good at killing healers and casters. Strong against casters and healers.",
   "icon_id": 1834
  },
  {
@@ -52,7 +52,7 @@
   "icon": "INV_Weapon_Bow_07",
   "spell": 95536,
   "cost": 65,
-  "about": "Shoots from far off, and brings a beast.",
+  "about": "Shoots from far off, and brings a beast. Strong against casters and healers.",
   "icon_id": 2831
  },
  {
@@ -60,7 +60,7 @@
   "icon": "INV_Staff_13",
   "spell": 95537,
   "cost": 75,
-  "about": "Heavy spells from range, and slows whoever comes near.",
+  "about": "Heavy spells from range, and slows whoever comes near. Strong against warriors and paladins.",
   "icon_id": 2832
  },
  {
@@ -68,7 +68,7 @@
   "icon": "Spell_Nature_Drowsy",
   "spell": 95538,
   "cost": 75,
-  "about": "Curses, fear, and a demon at its side.",
+  "about": "Curses, fear, and a demon at its side. Strong against warriors and paladins.",
   "icon_id": 155
  },
  {
