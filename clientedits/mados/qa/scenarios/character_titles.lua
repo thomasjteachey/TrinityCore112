@@ -42,7 +42,7 @@ function TitlesMeasure(what, bar)
         ("%.1f units"):format(CenturionForeverCharacterPane:GetTop() - icon:GetTop() + 3 - 42))
 end
 
-MadosSelfTestSteps = {
+MadosSelfTestScenario = {
     { "wait", 4 },
     { "run", "TitlesOpen(1)" }, { "wait", 2 }, { "shot" }, { "wait", 1 },
     { "run", "TitlesPage(2)" }, { "wait", 1 }, { "shot" }, { "wait", 1 },

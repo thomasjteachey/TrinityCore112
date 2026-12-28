@@ -89,6 +89,14 @@ keeps the stock controls. The QA build's `MadosQAPad(leftX, leftY, rightX, right
 needed), `MadosQAPad()` unplugs it, and `MadosQAPadState()` tells which unit is moved, its facing and the camera's.
 With a pet out, Wraith Possession (89786) takes the pet instead of the wraith, so the scenario dismisses it first.
 
+## The Goblin Workshop is solid (2026-12-27)
+
+`tanaris_workshop.lua` on Madosprobe with `tanaris_workshop_drive.sh`: `-Map 1 -Place '-7100,-3770,9,0'
+-Sql scenarios\tanaris_workshop_setup.sql -TimeoutSeconds 100`, then run `scenarios\tanaris_workshop_cleanup.sql`
+through `~/wq.sh`. It builds a workshop on flat sand in a War for Tanaris, runs at its front wall, in through the gate
+and sideways inside, and checks where the character stops. About 80 s. Without the shell's row in patch-W the character
+comes out behind the building.
+
 ## Centurion options (2026-12-24)
 
 `centurion_options.lua`, any character and place. It opens every page under Interface > Game >

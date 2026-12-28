@@ -179,6 +179,12 @@ A building is two co-located spawns sharing one converted model:
    model with zero render geometry and the full collision mesh (the stock
    FakeCollision construction). Registered as its own GO display; the GO
    template wears that display. Solid to players, draws nothing.
+   **Mados clients:** `patch-W` carries `GameObjectDisplayInfo.dbc` and wins over
+   every other archive, so the shell's row has to be in patch-W's copy, not only in
+   the servers' tables. Without it the building looks right and is walk-through:
+   the workshop's row 11001 did not come along to Mados and was missing until
+   patch-W 1.00010 (2026-12-27). Test with
+   `clientedits/mados/qa/scenarios/tanaris_workshop.lua`.
 2. **Creature twin — every pixel, the kill target.** Full conversion at exact
    scale 1.0 (nothing to z-fight against), `npc_rts_building` AI (never
    retaliates, drops combat 5 s after the last hit), CombatReach ≈ footprint

@@ -25,6 +25,11 @@ $runs = @(
  @{n='auto_shot'; s='auto_shot'; a=@('-Character','Madoshunt','-Place',$far)}
  @{n='swing_timer'; s='swing_timer'; a=@('-Place',$dummy)}
  @{n='ragdoll'; s='ragdoll'; a=@('-Place','1936.4,1571.2,83.4,0')}
+ @{n='dead_chat'; s='dead_chat'; a=@('-Place','-13207,275,160,0'); sql='dead_chat_setup'; down='ragdoll_player_cleanup'}
+ @{n='mail_refresh'; s='mail_refresh'; a=@('-Map','1','-Place','-7153.0,-3826.9,9.2,4.22'); sql='mail_refresh_setup'; down='mail_refresh_cleanup'}
+ @{n='swing_anim'; s='swing_anim'; a=@('-Place',$dummy)}
+ # x: only when named with -Only
+ @{n='second_moon'; x=$true; s='second_moon'; a=@('-Map','603','-Place','2409.2,39.7,431.0,2.356'); sql='second_moon_setup'; down='second_moon_cleanup'}
  @{n='body_shape_create'; s='body_shape'; a=@(); glue='body_shape_create'}
  @{n='body_shape_female'; s='body_shape'; a=@('-Character','Madosshape','-Map','1','-Place','-1777.2,-198.8,-9.0,0.8')}
  @{n='body_shape_male'; s='body_shape'; a=@('-Map','1','-Place','-1777.2,-198.8,-9.0,0.8')}
@@ -32,7 +37,7 @@ $runs = @(
  @{n='appearance_change'; s='body_shape'; a=@(); glue='appearance_change'}
  @{n='appearance_barber'; s='body_shape'; a=@(); sql='appearance_barber'; glue='appearance_barber'}
 )
-if ($Only) { $Only = $Only -split ','; $runs = $runs | Where-Object { $Only -contains $_.n } }
+if ($Only) { $Only = $Only -split ','; $runs = $runs | Where-Object { $Only -contains $_.n } } else { $runs = $runs | Where-Object { -not $_.x } }
 $plink = 'C:\Program Files\PuTTY\plink.exe'
 # The addon's log keeps growing across runs: only what this run added counts.
 function Get-SavedLog { $f = Get-ChildItem 'C:\Projects\Gamedev\wow\clients\centurion-qa\WTF\Account' -Recurse -Filter MadosSelfTest.lua -ErrorAction SilentlyContinue | Select-Object -First 1; if ($f) { @(Get-Content $f.FullName).Count } else { 0 } }
@@ -47,7 +52,15 @@ foreach ($r in $runs) {
     if ($r.sql) { $args2 += @('-Sql', "$Scen\$($r.sql).sql") }
     if ($r.glue) { $args2 += @('-GlueScript', "$Scen\$($r.glue).lua") }
     $out = & pwsh -NoProfile -File "$PSScriptRoot\run_qa.ps1" @args2 2>&1 | Out-String
-    if ($r.down) { Get-Content "$Scen\$($r.down).sql" -Raw | & $plink -agent -batch brokilodeluxe@192.168.1.226 '~/wq.sh world' | Out-Null }
+    if ($r.down) {
+        # The cleanups leave a character alone that is still online: the realm keeps it for a minute after the client quits.
+        for ($i = 0; $i -lt 15; $i++) {
+            $on = "SELECT COUNT(*) FROM centuriondevcharacters.characters WHERE name IN ('Madosprobe','Madoshunt','Madosshape') AND online = 1;" | & $plink -agent -batch brokilodeluxe@192.168.1.226 '~/wq.sh world' | Out-String
+            if ($on -match '\|\s*0\s*\|') { break }
+            Start-Sleep -Seconds 8
+        }
+        Get-Content "$Scen\$($r.down).sql" -Raw | & $plink -agent -batch brokilodeluxe@192.168.1.226 '~/wq.sh world' | Out-Null
+    }
     $dir = if ($out -match 'run: (.+?) \(') { $Matches[1] }
     $log = if ($dir) { Join-Path $dir 'MadosSelfTestLog.lua' }
     if ($r.glue -and $dir) { $log = Join-Path $dir 'DevClientAutomation.log'; $before = 0 }
