@@ -22,12 +22,15 @@
  */
 
 #include "ScriptMgr.h"
+#include "Bag.h"
 #include "CellImpl.h"
 #include "DBCStructure.h"
 #include "EternityClassRules.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
+#include "Item.h"
+#include "LootMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "Random.h"
@@ -39,6 +42,7 @@
 #include "TemporarySummon.h"
 #include "Timer.h"
 #include "Unit.h"
+#include "WorldSession.h"
 #include <algorithm>
 #include <deque>
 #include <vector>
@@ -1234,6 +1238,156 @@ class spell_ety_mage_ice_barrier : public AuraScript
     }
 };
 
+/*
+ * Comprehension (skill line 3012): mages decipher the untranslated scrolls creatures drop
+ * Forever's button opens a list to pick a scroll from. 3.3.5 has no such window, so the button takes the first scroll in the
+ * bags that the mage's skill allows and starts the five second cast of that scroll's own Comprehend Scroll spell.
+ */
+namespace
+{
+    constexpr uint32 ETY_SKILL_COMPREHENSION = 3012;
+
+    // skill a scroll asks for (item_template.RequiredSkillRank) and the hidden spell that deciphers it. Each spell raises the
+    // skill up to its own limit (SkillLineAbility.dbc: 30, 75, 200, 300).
+    struct EtyScrollStep
+    {
+        uint32 Rank;
+        uint32 SpellId;
+    };
+
+    constexpr EtyScrollStep EtyScrollSteps[] =
+    {
+        {   1, 1309973 },
+        {  15, 1309965 },
+        {  50, 1310029 },
+        { 175, 1310030 }
+    };
+
+    // 0 when the item is no untranslated scroll
+    uint32 EtyDecipherSpell(Item const* item)
+    {
+        ItemTemplate const* proto = item->GetTemplate();
+        if (proto->RequiredSkill != ETY_SKILL_COMPREHENSION || !LootTemplates_Item.HaveLootFor(proto->ItemId))
+            return 0;
+
+        for (EtyScrollStep const& step : EtyScrollSteps)
+            if (step.Rank == proto->RequiredSkillRank)
+                return step.SpellId;
+        return 0;
+    }
+
+    // the first scroll the mage can decipher; tooHard says that there are only scrolls beyond the mage's skill
+    Item* EtyFindScroll(Player const* player, bool& tooHard)
+    {
+        tooHard = false;
+        auto fits = [player, &tooHard](Item* item)
+        {
+            if (!item || !EtyDecipherSpell(item))
+                return false;
+            if (player->CanUseItem(item) == EQUIP_ERR_OK)
+                return true;
+            tooHard = true;
+            return false;
+        };
+
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+            if (Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot); fits(item))
+                return item;
+
+        for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+            if (Bag* bag = player->GetBagByPos(bagSlot))
+                for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+                    if (Item* item = bag->GetItemByPos(uint8(slot)); fits(item))
+                        return item;
+        return nullptr;
+    }
+}
+
+// 1296017 - Comprehend Scroll (the button)
+class spell_ety_mage_comprehend_scroll : public SpellScript
+{
+    PrepareSpellScript(spell_ety_mage_comprehend_scroll);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        for (EtyScrollStep const& step : EtyScrollSteps)
+            if (!ValidateSpellInfo({ step.SpellId }))
+                return false;
+        return true;
+    }
+
+    SpellCastResult CheckCast()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        if (!player)
+            return SPELL_FAILED_BAD_TARGETS;
+
+        bool tooHard = false;
+        if (EtyFindScroll(player, tooHard))
+            return SPELL_CAST_OK;
+        if (tooHard)
+            return SPELL_FAILED_LOW_CASTLEVEL;
+
+        player->GetSession()->SendNotification("You have no untranslated scroll.");
+        return SPELL_FAILED_DONT_REPORT;
+    }
+
+    void HandleAfterCast()
+    {
+        // once this spell is out of the way, or it would count as the cast in progress
+        Player* player = GetCaster()->ToPlayer();
+        player->m_Events.AddEventAtOffset([player]()
+        {
+            bool tooHard = false;
+            if (player->IsInWorld())
+                if (Item* scroll = EtyFindScroll(player, tooHard))
+                    player->CastSpell(scroll, EtyDecipherSpell(scroll), false);
+        }, 1ms);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_ety_mage_comprehend_scroll::CheckCast);
+        AfterCast += SpellCastFn(spell_ety_mage_comprehend_scroll::HandleAfterCast);
+    }
+};
+
+// 1309973, 1309965, 1310029, 1310030 - Comprehend Scroll (the cast on a scroll)
+class spell_ety_mage_decipher_scroll : public SpellScript
+{
+    PrepareSpellScript(spell_ety_mage_decipher_scroll);
+
+    SpellCastResult CheckCast()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Item* scroll = GetExplTargetItem();
+        if (!player || !scroll || scroll->GetOwnerGUID() != player->GetGUID() || EtyDecipherSpell(scroll) != GetSpellInfo()->Id)
+            return SPELL_FAILED_BAD_TARGETS;
+        return player->CanUseItem(scroll) == EQUIP_ERR_OK ? SPELL_CAST_OK : SPELL_FAILED_LOW_CASTLEVEL;
+    }
+
+    void HandleAfterCast()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Item* scroll = GetExplTargetItem();
+        if (!player || !scroll)
+            return;
+
+        // the scroll goes first: its place in the bags is the room for what it says
+        uint32 const entry = scroll->GetEntry();
+        uint32 count = 1;
+        player->DestroyItemCount(scroll, count, true);
+        player->AutoStoreLoot(entry, LootTemplates_Item, true);
+        player->UpdateCraftSkill(GetSpellInfo()->Id);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_ety_mage_decipher_scroll::CheckCast);
+        AfterCast += SpellCastFn(spell_ety_mage_decipher_scroll::HandleAfterCast);
+    }
+};
+
 // Rules that reach every hit a mage deals, which no spell script can: they act on the Forever realm only.
 //  - Fire Power (11124 and its ranks): "Increases the damage done by your Fire spells by $s1% per your Fire effects on the
 //    target, up to a maximum increase of ${$m1*4}%. Effects which mix multiple schools of magic do not qualify."
@@ -1323,6 +1477,8 @@ void AddSC_eternity_mage_spell_scripts()
     RegisterSpellScript(spell_ety_mage_arcane_concentration);
     RegisterSpellScript(spell_ety_mage_frostbite);
     RegisterSpellScript(spell_ety_mage_ice_barrier);
+    RegisterSpellScript(spell_ety_mage_comprehend_scroll);
+    RegisterSpellScript(spell_ety_mage_decipher_scroll);
 
     new unit_ety_mage();
 }
