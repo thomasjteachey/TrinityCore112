@@ -56,6 +56,8 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace
@@ -312,6 +314,7 @@ public:
             { "watch",    HandleWatch,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "supplies", HandleSupplies, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "workshop", HandleWorkshop, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "recruit",  HandleRecruit,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "do",       HandleDo,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
@@ -415,6 +418,24 @@ public:
             if (!why)
                 bg->War().BuildWorkshop(*bg, player, pos);
             handler->SendSysMessage(why ? why : "Built.");
+        }
+        return true;
+    }
+
+    // Soldiers at once and for nothing, so many yards ahead of the player: melee,
+    // ranged and healers, for the player or (1) for the other side.
+    static bool HandleRecruit(ChatHandler* handler, PlayerIdentifier who, uint8 enemy, uint8 melee, uint8 ranged, uint8 healers, float yards)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+        {
+            Position pos = player->GetPosition();
+            pos.m_positionX += std::cos(player->GetOrientation()) * yards;
+            pos.m_positionY += std::sin(player->GetOrientation()) * yards;
+            std::array<uint8, TRT_WAR_KINDS> const counts = { { melee, ranged, healers } };
+            for (uint8 kind = 0; kind < TRT_WAR_KINDS; ++kind)
+                bg->War().Reinforce(player, enemy != 0, kind, std::min<uint8>(counts[kind], 20), pos);
+            handler->SendSysMessage("They are on their way.");
         }
         return true;
     }

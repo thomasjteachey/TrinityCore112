@@ -67,9 +67,13 @@ enum TanarisWarKind : uint8
 
 enum TanarisWarOrder : uint8
 {
-    TRT_WAR_ORDER_HOLD = 0,
-    TRT_WAR_ORDER_FOLLOW,
-    TRT_WAR_ORDER_ATTACK
+    TRT_WAR_ORDER_HOLD = 0,     // never leaves its spot, fights what comes in reach
+    TRT_WAR_ORDER_FOLLOW,       // stays with its commander
+    TRT_WAR_ORDER_ATTACK,       // attack-move: marches there, fights what it meets
+    TRT_WAR_ORDER_MOVE,         // goes there without fighting, then stops
+    TRT_WAR_ORDER_TARGET,       // hunts one enemy down, then stops
+    TRT_WAR_ORDER_STOP,         // guards where it stands, and comes back to it
+    TRT_WAR_ORDER_PATROL        // attack-moves to and fro
 };
 
 // What an attack order names: the two Cores, then the wells.
@@ -123,17 +127,22 @@ public:
     // Whether a side can see that spot (TanarisWarScouting.cpp).
     bool Sees(TeamId team, Position const& pos) const;
 
-    // "TRAIN:<kind>", "ORDER:<kind mask>:<H|F|A>:<objective>", "CANNON", "SYNC"
+    // "TRAIN:<kind>", "ORDER:<kind mask>:<H|F|A>:<objective>", "CANNON", "SYNC",
+    // "CMD:..." and "RALLY:..." (HandleCommand, HandleRally)
     void HandleRequest(BattlegroundTRT& bg, Player* player, std::string_view request);
 
     // For the .rts commands.
     std::vector<std::string> Describe(BattlegroundTRT& bg) const;
     bool GrantSupplies(Player* player, float amount);
+    // Soldiers of a kind for nothing, at once, for the player or for whoever
+    // commands the other side.
+    void Reinforce(Player* player, bool enemy, uint8 kind, uint8 count, Position const& where);
     // Nobody commands: the computer runs both sides and the players look on.
     void SetWatched(bool watched) { _watched = watched; }
     bool IsWatched() const { return _watched; }
 
     struct FlowFields;
+    struct Ways;
 
 private:
     enum BuildingType : uint8 { BUILDING_CORE, BUILDING_WORKSHOP, BUILDING_CANNON };
@@ -142,6 +151,17 @@ private:
     {
         TanarisWarOrder Order = TRT_WAR_ORDER_HOLD;
         uint8 Objective = 0;
+    };
+
+    // What one soldier has been told. The place is its own spot in the formation.
+    struct UnitOrder
+    {
+        TanarisWarOrder Order = TRT_WAR_ORDER_STOP;
+        Position Place;             // Stop, Hold: where it stands
+        Position Back;              // Patrol: the other end
+        uint16 Cell = 0;            // the flow field to follow, by its goal
+        uint8 Objective = 0xFF;     // Attack: the objective this is, if it is one
+        ObjectGuid Target;
     };
 
     struct Commander
@@ -155,6 +175,10 @@ private:
         std::array<StandingOrder, TRT_WAR_KINDS> Orders;
         std::string LastState;
         std::string LastBuildings;
+        std::string LastEnemyBuildings;
+        std::array<std::string, 3> LastSoldiers;
+        std::vector<std::pair<uint32, Position>> Rallies;   // by building (its spawn's counter)
+        uint32 Commands = 0;        // this second
     };
 
     struct TrainJob
@@ -179,13 +203,17 @@ private:
     struct WarUnit
     {
         ObjectGuid Guid;
+        uint16 Id = 0;              // what the consoles call it
         uint8 Kind = 0;
         TeamId Team = TEAM_ALLIANCE;
         uint8 Commander = 0;
-        uint8 Slot = 0;             // its place in the formation
+        uint8 Slot = 0;             // its place behind the commander and in a column
         bool Hired = true;          // gone for good when it falls
-        StandingOrder Orders;
-        Position Anchor;            // where Hold keeps it
+        UnitOrder Current;
+        std::vector<UnitOrder> Queue;
+        bool Hurry = false;         // walks, whatever happens around it
+        bool Ride = false;          // far to go: worth a mount
+        uint32 IdleMs = 0;          // stands still near its goal
         Position Post;              // where it is sent this moment
         bool OnLeg = false;         // Post is a leg of a march
         ObjectGuid Target;
@@ -213,7 +241,20 @@ private:
     bool PayAndBuild(BattlegroundTRT& bg, uint8 commander, BuildingType type, Position const& pos);
     // At that workshop; without one, at the side's workshop with the least to do (the computer, which has no body).
     char const* Train(uint8 commander, uint8 kind, Building* at = nullptr);
+    // Orders. A squad's standing order, for whoever joins it later too:
     void GiveOrder(uint8 commander, uint8 kindMask, TanarisWarOrder order, uint8 objective);
+    // or one for these soldiers. Its Place is where the player clicked: each gets
+    // its own spot around it. Queued: once they have done what they are doing.
+    void Command(uint8 commander, std::vector<uint16> const& soldiers, UnitOrder order, bool queued);
+    char const* HandleCommand(uint8 commander, std::vector<std::string_view> const& parts);
+    char const* HandleRally(uint8 commander, std::vector<std::string_view> const& parts);
+    bool GroundAt(float x, float y, Position& place, uint16& cell) const;
+    std::vector<Position> Formation(std::vector<WarUnit const*> const& units, UnitOrder const& order) const;
+    Position ClearOfBuildings(Position place) const;
+    void Obey(WarUnit& unit, StandingOrder const& standing) const;
+    static void Begin(WarUnit& unit, UnitOrder const& order);
+    static void NextOrder(WarUnit& unit);
+    static bool IsThere(WarUnit& unit, Player* bot, uint32 diff);
 
     int32 CommanderOf(ObjectGuid guid) const;
     std::vector<Player*> Fighters(BattlegroundTRT& bg, TeamId team) const;
@@ -233,7 +274,9 @@ private:
     void StandDown();
 
     Unit* PickTarget(BattlegroundTRT& bg, Unit* source, TeamId team, float range, std::vector<Player*> const& enemies) const;
-    void March(WarUnit& unit, Player* bot, uint8 objective) const;
+    void March(WarUnit& unit, Player* bot) const;
+    void SendSoldiers(BattlegroundTRT& bg);
+    static char LetterOf(BuildingType type);
     void Muster(Player* bot, uint8 kind, uint8 commander, bool hired);
     void Shoot(Creature* source, Unit* target, float damagePerLevel) const;
 
@@ -247,6 +290,8 @@ private:
     bool _watched = false;
     uint8 _level = 60;
     uint8 _nextSlot = 0;
+    uint16 _nextId = 0;
+    bool _ordersFresh = false;          // somebody waits to be sent off
     uint8 _armySize = 20;
     uint32 _nextRecruit = 1;
     uint32 _secondTimer = 0;
@@ -261,6 +306,7 @@ private:
     std::vector<ObjectGuid> _fallen;
     std::array<Well, TRT_WAR_WELLS> _wells;
     std::shared_ptr<FlowFields const> _fields;
+    std::shared_ptr<Ways> _ways;
 };
 
 #endif

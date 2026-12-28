@@ -10149,6 +10149,27 @@ PvpValues PvpCore::CollectValues(Player const* player)
                 if (orders.Retreat)
                     return context;
                 battlegroundOrdersTarget = true;
+                // Sent far off, it rides there; the meal a hurt bot would sit
+                // down to first can wait. A warlock whose demon is gone calls it
+                // before it rides, as anywhere else.
+                Pet const* pet = player->GetPet();
+                if (orders.Ride && !player->IsInCombat() &&
+                    (player->GetClass() != CLASS_WARLOCK || (pet && pet->IsAlive()) || IsPetParkedByMount(player)))
+                {
+                    if (player->IsMounted())
+                        return context;
+                    if (SpellDecision const mount = SelectMountSpell(player, "far to go"); mount.spellId)
+                    {
+                        context.actionName = mount.actionName;
+                        context.reason = mount.reason;
+                        context.spellId = mount.spellId;
+                        context.targetMode = mount.targetMode;
+                        context.targetGuid = mount.targetGuid;
+                        context.selfCast = true;
+                        context.shouldExecute = true;
+                        return context;
+                    }
+                }
             }
         }
 

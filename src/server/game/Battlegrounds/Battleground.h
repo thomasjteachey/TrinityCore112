@@ -151,6 +151,7 @@ struct BattlegroundBotOrders
     Position Post;              // where to be: walk there, hold there
     ObjectGuid Target;          // what to fight at the post, empty for nothing
     bool Retreat = false;       // going home: do not stop to fight
+    bool Ride = false;          // far to go and nothing to fight: mount up, hurt or not
     uint32 RecallSpell = 0;     // cast this on itself now (safe to channel), 0 for none
 };
 

@@ -39,6 +39,7 @@ bool TanarisWar::Setup(BattlegroundTRT& bg)
 {
     BattlegroundMap* map = bg.GetBgMap();
     _fields = FlowFields::Get(map);
+    _ways = std::make_shared<Ways>(_fields);
     _armySize = uint8(std::clamp(sConfigMgr->GetIntDefault("Centurion.TanarisWar.ArmySize", 20), 1, 40));
     // Its bots are hired, not dealt in to fill empty seats.
     bg.SetBotFillRefused(true);
@@ -156,6 +157,8 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
             Greet(player, _commanders[index].Team);
             _commanders[index].LastState.clear();
             _commanders[index].LastBuildings.clear();
+            _commanders[index].LastEnemyBuildings.clear();
+            _commanders[index].LastSoldiers = { };
         }
         return;
     }
@@ -209,6 +212,8 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
         }
         GiveOrder(commander, *mask, order, *target);
     }
+    else if (parts[0] == "CMD" || parts[0] == "RALLY")
+        refused = parts[0] == "CMD" ? HandleCommand(commander, parts) : HandleRally(commander, parts);
     else if (parts[0] == "CANNON" && parts.size() == 1)
     {
         if (!player->IsAlive() || player->FindMap() != bg.FindBgMap())
@@ -341,6 +346,13 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
 
     if (bg.GetStatus() == STATUS_IN_PROGRESS)
     {
+        // An order just given, or the way to its goal just worked out: off they go.
+        if (_ways->Collect() || _ordersFresh)
+        {
+            _ordersFresh = false;
+            UpdateUnits(bg, 0);
+        }
+
         _thinkTimer += diff;
         if (_thinkTimer >= THINK_MS)
         {
@@ -351,6 +363,7 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
                 return;
             UpdateWells(bg, elapsed);
             UpdateUnits(bg, elapsed);
+            SendSoldiers(bg);
         }
 
         _computerTimer += diff;
@@ -405,7 +418,10 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
             c.Greeted = true;
             c.LastState.clear();
             c.LastBuildings.clear();
+            c.LastEnemyBuildings.clear();
+            c.LastSoldiers = { };
         }
+        c.Commands = 0;
     }
 
     // Until the start, everything standing takes the match's level.
@@ -449,11 +465,7 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
             if (unit.Commander == i)
             {
                 unit.Commander = heir;
-                unit.Orders = _commanders[heir].Orders[unit.Kind];
-                unit.Anchor = unit.LastPos;
-                unit.Post = unit.LastPos;
-                unit.OnLeg = false;
-                unit.Target.Clear();
+                Obey(unit, _commanders[heir].Orders[unit.Kind]);
             }
         for (TanarisWarRecruit& recruit : _recruits)
             if (recruit.Commander == i)
@@ -565,9 +577,10 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
         if (Player* bot = ObjectAccessor::GetPlayer(map, unit.Guid))
         {
             Unit* target = unit.Target.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(*bot, unit.Target);
-            lines.push_back(Trinity::StringFormat("{} {} {} (class {} level {}) {:.0f}% at {:.0f} {:.0f} {:.1f}, post {:.0f} yd off{}{}{}{}",
-                unit.Team == TEAM_ALLIANCE ? "A" : "H", UNITS[unit.Kind].Name, bot->GetName(), uint32(bot->GetClass()), uint32(bot->GetLevel()),
-                bot->GetHealthPct(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetExactDist2d(&unit.Post),
+            lines.push_back(Trinity::StringFormat("{} #{} of {}, {} {} (class {} level {}) {:.0f}% at {:.0f} {:.0f} {:.1f}, order {} at {:.0f} {:.0f} +{}, post {:.0f} yd off{}{}{}{}",
+                unit.Team == TEAM_ALLIANCE ? "A" : "H", unit.Id, unit.Commander, UNITS[unit.Kind].Name, bot->GetName(), uint32(bot->GetClass()), uint32(bot->GetLevel()),
+                bot->GetHealthPct(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                uint32(unit.Current.Order), unit.Current.Place.GetPositionX(), unit.Current.Place.GetPositionY(), unit.Queue.size(), bot->GetExactDist2d(&unit.Post),
                 bot->isMoving() ? " moving" : "", bot->IsMounted() ? " mounted" : "", bot->IsAlive() ? "" : " dead",
                 target ? " fighting " + std::string(target->GetName()) : std::string()));
         }
@@ -581,7 +594,8 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
 //   a letter a well: O own, E enemy, N nobody
 // D:<bearing>,<yards>;... own Core, enemy Core, the wells; the bearing in
 //   hundredths of a radian, as the world counts it (0 north, counterclockwise)
-// B:<W workshop | C cannon>,<x>,<y>;... what the side has built, for the map
+// B:<W workshop | C cannon>,<x>,<y>,<its id>[,<rally x>,<rally y>];... what the
+//   side has built, for the map
 void TanarisWar::SendStates(BattlegroundTRT& bg)
 {
     for (size_t i = 2; i < _commanders.size(); ++i)
@@ -619,8 +633,14 @@ void TanarisWar::SendStates(BattlegroundTRT& bg)
         std::string built;
         for (Building const& building : _buildings)
             if (building.Team == c.Team && building.Type != BUILDING_CORE)
-                built += Trinity::StringFormat("{}{},{},{}", built.empty() ? "B:" : ";", building.Type == BUILDING_WORKSHOP ? 'W' : 'C',
-                    int32(building.Pos.GetPositionX()), int32(building.Pos.GetPositionY()));
+            {
+                uint32 const id = building.Guid.GetCounter();
+                built += Trinity::StringFormat("{}{},{},{},{}", built.empty() ? "B:" : ";", LetterOf(building.Type),
+                    int32(building.Pos.GetPositionX()), int32(building.Pos.GetPositionY()), id);
+                for (auto const& [of, where] : c.Rallies)
+                    if (of == id)
+                        built += Trinity::StringFormat(",{},{}", int32(where.GetPositionX()), int32(where.GetPositionY()));
+            }
         if (built.empty())
             built = "B:";
         if (built != c.LastBuildings)
