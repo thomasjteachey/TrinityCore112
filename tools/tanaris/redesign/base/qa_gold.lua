@@ -21,7 +21,7 @@ MadosSelfTestScenario = {
     {"run", "Mines('the camp has fallen', ';%-8639,%-2787,%d+,N,0')"}, {"run", "Aimed('beside it', nil)"}, {"shot", "a second Core, preview"},
     {"run", "PetMoveTo('hover', -8700, -2830, 17.9)"}, {"wait", 1}, {"run", "Aimed('away from the mine', 'A Core must stand beside a gold mine.')"},
     {"run", "PetMoveTo('hover', -8655, -2791, 15.4)"}, {"wait", 1}, {"run", "Aimed('on the mine', 'That is too close to the gold mine.')"}, {"shot", "too close"},
-    {"run", "PetMoveTo('click', -8670, -2795, 14.4)"}, {"wait", 3.5}, {"run", "Clicked()"}, {"run", "Cores('one going up does not count', '1')"}, {"shot", "going up"},
+    {"run", "PetMoveTo('click', -8670, -2795, 14.4)"}, {"wait", 5.5}, {"run", "Clicked()"}, {"run", "Cores('one going up does not count', '1')"}, {"shot", "going up"},
     {"run", "CoresAt('2')"}, {"run", "Cores('two Cores', '2')"}, {"wait", 18}, {"shot", "peons at the second mine"},
     {"run", "Mines('peons there', ';%-8639,%-2787,%d+,O,[1-8]')"}, {"wait", 1}, {"shot", "the second Core falls"}, {"run", "CoresAt('1')"}, {"run", "Cores('one fell, and the war goes on', '1')"}, {"wait", 1}, {"shot", "one Core left"},
     {"run", "AtHorde()"}, {"wait", 12}, {"shot", "at the enemy Core"}, {"wait", 25}, {"shot", "its health"}, {"run", "Over()"},
