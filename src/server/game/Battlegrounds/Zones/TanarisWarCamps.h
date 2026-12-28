@@ -2,8 +2,9 @@
 #define TANARIS_WAR_CAMPS_H
 
 // The neutral camps of the War for Tanaris: who stands in each, what they take
-// and what they give. Where they are: SITES in TanarisWarField.h. How tough each
-// creature is: its creature_template row (tools/tanaris/redesign/field).
+// and how much a hero learns there. They pay nothing: gold comes from mines.
+// Where they are: SITES in TanarisWarField.h. How tough each creature is: its
+// creature_template row (tools/tanaris/redesign/field).
 
 #include "BattlegroundTRTWar.h"
 
@@ -23,14 +24,13 @@ namespace TanarisWarData
         uint8 Size;                     // 1 small to 4 giant, for the console
         std::array<uint32, 5> Creatures;
         uint8 Needs;                    // so many fighters, the hero among them
-        uint32 Supplies;
         uint32 Experience;
     };
 
-    inline constexpr CampRow SMALL_CAMP = { 1, { CAMP_RABID_HYENA, CAMP_HYENA, CAMP_HYENA, CAMP_HYENA, 0 }, 4, 40, 100 };
-    inline constexpr CampRow MIDDLE_CAMP = { 2, { CAMP_BANDIT, CAMP_THIEF, CAMP_ROGUE, CAMP_SHADOW_MAGE, 0 }, 6, 80, 120 };
-    inline constexpr CampRow LARGE_CAMP = { 3, { CAMP_ENFORCER, CAMP_OGRE, CAMP_OGRE, CAMP_BRUTE, CAMP_OGRE_WARLOCK }, 8, 120, 200 };
-    inline constexpr CampRow GIANT_CAMP = { 4, { CAMP_DUNE_SMASHER, 0, 0, 0, 0 }, 12, 200, 250 };
+    inline constexpr CampRow SMALL_CAMP = { 1, { CAMP_RABID_HYENA, CAMP_HYENA, CAMP_HYENA, CAMP_HYENA, 0 }, 4, 100 };
+    inline constexpr CampRow MIDDLE_CAMP = { 2, { CAMP_BANDIT, CAMP_THIEF, CAMP_ROGUE, CAMP_SHADOW_MAGE, 0 }, 6, 120 };
+    inline constexpr CampRow LARGE_CAMP = { 3, { CAMP_ENFORCER, CAMP_OGRE, CAMP_OGRE, CAMP_BRUTE, CAMP_OGRE_WARLOCK }, 8, 200 };
+    inline constexpr CampRow GIANT_CAMP = { 4, { CAMP_DUNE_SMASHER, 0, 0, 0, 0 }, 12, 250 };
 
     // In the order of their SITES: each side's own at its team's place in a pair.
     inline constexpr CampRow CAMPS[TRT_WAR_CAMPS] = { SMALL_CAMP, SMALL_CAMP, MIDDLE_CAMP, MIDDLE_CAMP, LARGE_CAMP, LARGE_CAMP, GIANT_CAMP };
