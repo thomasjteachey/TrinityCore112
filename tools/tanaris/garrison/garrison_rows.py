@@ -22,7 +22,8 @@ SPELLS = [  # id, SpellIcon row, name, what the button says
 ROW = {4: 256, 5: 0, 16: 0, 28: 1, 40: 0, 46: 1, 71: 3, 74: 0, 86: 1, 110: 0, 113: 0, 131: 0}
 
 
-VEHICLE = [int(x, 16) for x in '''3e8 4008e002 0 3f860419 0 0 15f90 0 0 0 0 0 0 0 0 3f800000 3fc00000 0 38d1b717 38d1b717 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'''.split()]
+# Without flag 0x80000: it fades a vehicle, with its rider, when the camera is nearer than the model is big. This one is a building.
+VEHICLE = [int(x, 16) for x in '''3e8 4000e002 0 3f860419 0 0 15f90 0 0 0 0 0 0 0 0 3f800000 3fc00000 0 38d1b717 38d1b717 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'''.split()]
 VEHICLE_SEAT = [int(x, 16) for x in '''15f90 6200000b 0 0 0 0 0 40e00000 419a51ec 0 0 3f800000 40800000 25 26 ffffffff 5b 5b 5b 0 40e00000 419a51ec 0 0 3f800000 40800000 25 26 27 0 0 0 ffffffff ffffffff ffffffff ffffffff ffffffff ffffffff ffffffff 0 0 1 0 0 0 10 0 0 0 0 0 0 0 0 0 0 0 0'''.split()]
 VEHICLE_SEAT[3:6] = struct.unpack('<3I', struct.pack('<3f', *SEAT))
 
