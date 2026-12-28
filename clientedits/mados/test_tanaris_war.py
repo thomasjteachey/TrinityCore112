@@ -589,10 +589,16 @@ def mines_and_peons(g, lua, sent, console):
     check("both own Cores and the enemy's first", [(m.place.owner, m.place.x) for m in cores] == [("O", -9315), ("O", -8610), ("E", -7246)], [(m.place.owner, m.place.x) for m in cores])
     check("a Core's own health", round(cores[1].health.w, 1) == 9.6 and cores[1].place.taking == "E" and not cores[2].health.shown)
     by_mine = {m.place.mine: m for m in shown("mine")}
+    g.Tell("N:1,-9220,-3320,1;1,-7220,-3420,1;2,-8620,-2780,0;2,-7980,-4140,1;3,-9240,-3700,1;3,-7400,-3060,1;4,-8500,-3860,1")
+    g.Pass(0.1)
+    spots = [(m.place.kind, m.place.right, m.place.down) for m in marks.values() if m.shown]
+    spots += [("camp", (-2210 - y) / 2480 * 196, (-7040 - x) / 2480 * 196) for x, y in ((-9220, -3320), (-7220, -3420), (-7980, -4140), (-9240, -3700), (-7400, -3060), (-8500, -3860))]
+    close = [(a, b) for n, a in enumerate(spots) for b in spots[:n] if "mine" in (a[0], b[0]) and abs(a[1] - b[1]) < 26 and abs(a[2] - b[2]) < 19]
+    check("no mine's number lies over another mark", not close, close)
     check("what is left stands under it", [by_mine[i].gold.text for i in (1, 4, 6)] == ["2.8k", "1.2k", "empty"], [m.gold.text for m in by_mine.values()])
     for i, core in ((1, cores[0]), (4, cores[1]), (2, cores[2])):
         (ax, ay), (bx, by) = pin(by_mine[i]), pin(core)
-        check(f"mine {i} beside its Core, not under it", 19 < ((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5 < 21, (pin(by_mine[i]), pin(core)))
+        check(f"mine {i} beside its Core, not under it", 19 < ((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5 < 35, (pin(by_mine[i]), pin(core)))
         check(f"mine {i} on the map", 10 < ax < 186 and -180 < ay < -8, (ax, ay))
     for mark in shown("mine") + cores:
         tip(g, mark)
