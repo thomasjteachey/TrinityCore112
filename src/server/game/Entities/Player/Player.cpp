@@ -69,6 +69,7 @@
 #include "Duration.h"
 #include "Errors.h"
 #include "Formulas.h"
+#include "EternityClassRules.h"
 #include "EternityItemRules.h"
 #include "EternityStatRules.h"
 #include "EternityWorldRules.h"
@@ -28756,6 +28757,13 @@ void Player::AtEnterCombat()
 {
     Unit::AtEnterCombat();
     Legacy::OnEnterCombat(this);                            // "The Quick and the Dead" ends with the first fight
+    // Forever has an enter-combat proc event that Wrath doesn't encode.
+    // Gold-plated and Stoneform Shoulders each arm one physical hit.
+    if (EternityRules::ForeverClasses())
+        for (uint32 spellId : { 1291906u, 1298230u })
+            if (AuraEffect const* effect = GetAuraEffect(spellId, EFFECT_0))
+                CastSpell(this, effect->GetSpellInfo()->GetEffect(EFFECT_0).TriggerSpell, true);
+
     // A new fight, so the damage apportioning starts over. Reset on ENTERING
     // rather than leaving: a player who dies never leaves combat cleanly, and
     // the counters have to still describe the fight that killed them.

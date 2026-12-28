@@ -4,7 +4,7 @@
 - If playerbot behavior changes are requested, apply them in the active/source code location used by this repository build, not in the reference mirror.
 - Do **not** add new per-battleground gameplay or movement special cases; prefer generic playerbot pathing fixes that work across battlegrounds.
 - Do **not** run builds unless the user explicitly asks for one.
-- Even when asked, **check who is online first**. A build ends in a worldserver
+- Even when asked, **check who is online first**. A realm build ends in a worldserver
   restart, which disconnects everyone on the realm — unless it is run as
   `jenkinsbuild.sh <realm> --build-only` (compiles, restarts nothing; still
   loads the box, so players see lag). `--deploy-only` installs the job's last
@@ -13,16 +13,46 @@
   `acct3`), say who is on and **ask before triggering the build** — batching
   several commits into one later build is usually the right answer. Playerbot
   accounts do not count as logged-in players for this rule. Check with:
-  `sqlq.sh <realm>characters "SELECT name, account FROM characters WHERE online = 1"`,
-  resolving account ids against `auth.account.username`.
+  `~/wow/bin/sqlq.sh <realm>characters "SELECT name, account FROM characters WHERE online = 1"`,
+  resolving account IDs against `legionnaireauth.account.username` for all
+  three current realms. Mados shares the Jenkins slot with realm jobs.
+  The Mados job compiles only and never restarts a realm.
+
+## Integrating work from concurrent sessions
+
+| Work | Repository and shared branch | Local checkout |
+|---|---|---|
+| Centurion, Centurion Dev and Eternity server | `TrinityCore112` → `origin/CENTURION` | `C:\Projects\Gamedev\wow\servers\tc-lplus` |
+| Mados client code and UI | private `centurion-mados` → `origin/main` | `C:\Projects\Gamedev\wow\clients\centurion-remastered-source\live-pack-test-src` |
+| Launcher and packaging scripts | `centurionlauncher` → `origin/main` | `C:\Projects\Gamedev\wow\tools\centurionlauncher` |
+
+- Check `git remote -v`, `git status -sb` and `git worktree list`. Fetch the
+  intended branch before editing. The server remote's default branch is
+  `master`, but the shared realm branch is `CENTURION`. Local checkouts can
+  lag by hundreds of commits. Start isolated work from the fetched target.
+- Unless the user requests a different workflow, commit only the completed
+  task, fetch again, merge the latest target and review overlapping edits.
+  Preserve concurrent changes even when the merge applies cleanly. Rerun
+  affected checks. Respect required PRs. For direct integration use a normal
+  push, e.g. `git push origin HEAD:refs/heads/CENTURION` for the server.
+  If the branch moved, fetch, merge and test again. Never force-push or
+  reset another session's worktree.
+- Fetch after integration. Verify both the previous shared tip and the task
+  commit with `git merge-base --is-ancestor <sha> origin/<branch>`. For a
+  squashed PR verify the merged result. Report the remote branch and commit
+  or the blocker. Keep unfinished work out of shared branches.
+- Merge, build, public mirroring and deployment are separate operations.
+  For shared packages, record the published checksum before editing and
+  compare again immediately before publishing. If it changed, reapply the
+  edits to the new package, validate and check for concurrent changes again.
 
 ---
 
 # Deployment reference
 
-Verified 2026-08-12 by direct inspection. Claims that are inferred
-rather than checked say so. If something here contradicts what you
-observe on the server, trust the server and fix this file.
+Current realm configuration, launcher packages and Jenkins targets checked
+2026-12-28. Older data and incident notes below are historical. Verify current
+state on the server and update these instructions if it differs.
 
 ## 1. Connections
 
@@ -55,14 +85,10 @@ Quoted heredocs (`<<'EOF'`) are safe but `cat >` is safer still.
 mysql --defaults-file=/home/brokilodeluxe/itemforge/my.cnf -N -B -e "SELECT 1"
 ```
 
-Schemas:
-
-| schema | purpose |
-|---|---|
-| `lplusworld` | **PROD** world DB |
-| `lplusdevworld` | dev world DB |
-| `dbc` | DBC mirrors, `<table>_lplus` (30 of them) + `itemset_legionnaire` |
-| `helper` | stored procs (`sp_ScaleItemToIlvl_*`), `helper.forge_item` registry |
+Use the active world and character schemas in section 2. The shared login
+schema is `legionnaireauth`. `dbc` contains legacy mirrors and `helper` holds
+Item Forge procedures and the `forge_item` registry. `lplusworld` and
+`lplusdevworld` are legacy databases.
 
 **Do not use `mysql -B` (tab-separated) to read tables containing text.** Spell
 descriptions and area names contain tabs/newlines and silently shift columns.
@@ -75,52 +101,52 @@ explicitly (`SELECT table_name AS t`).
 
 ## 2. Servers
 
-| service | world DB | data/dbc |
-|---|---|---|
-| `legionnaireplusworld.service` | `lplusworld` | `~/wow/servers/tc-legionnaireplus/data/dbc` |
-| `legionnaireplusdevworld.service` | `lplusdevworld` | `~/wow/servers/tc-lplus-dev/data/dbc` |
+| Jenkins target | Service | World and character schemas | DBC directory |
+|---|---|---|---|
+| `centurion` | `centurionworld.service` | `centurionworld`, `centurioncharacters` | `~/wow/servers/tc-centurion/data/dbc/` |
+| `centuriondev` | `centuriondevworld.service` | `centuriondevworld`, `centuriondevcharacters` | `~/wow/servers/tc-centuriondev/data/dbc/` |
+| `eternity` | `eternityworld.service` | `eternityworld`, `eternitycharacters` | `~/wow/servers/tc-eternity/data/dbc/` |
 
-- Passwordless sudo exists **only** for `legionnaireplusdevworld.service`.
-  Prod restarts are the user's to run.
-- **SOAP is disabled on prod** (`SOAP.Enabled = 0`), so there is no remote
-  console. GM commands must be typed in game.
+- The three realms use loopback SOAP. Use `~/wow/bin/soapcmd.sh <target> <command>`.
+  Commands requiring a player selection must be typed in game.
+- Use `~/wow/bin/jenkinsbuild.sh <target> status` to check the job and its
+  last build stamp. Confirm the exact revision before an authorized deploy.
+  Only Eternity supports `--branch` for a server build. Direct production
+  restarts remain the owner's responsibility.
 - `Spell.dbc` and other DBCs are read once at startup and are **not**
   runtime-reloadable. A new spell needs a worldserver restart.
-- `item_template` is **not** reloadable, despite what this file said until
-  2026-09-17. `cs_reload.cpp` only registers `item_template_locale`, and the
-  single `LoadItemTemplates()` caller is `World::SetInitialWorldSettings`
-  (`World.cpp:1945`), so an item row edit needs a worldserver restart.
+- An `item_template` row edit needs a worldserver restart. Only the locale
+  table has a reload command in `cs_reload.cpp`. The server calls
+  `LoadItemTemplates()` during initialization in `World.cpp`.
 
-Source tree (Windows): `C:\Projects\Gamedev\wow\servers\tc-lplus`, branch
-`LEGIONNAIRE_PLUS`. No compiler in the agent sandbox — C++ changes must go
-through Jenkins.
+Server C++ builds go through Jenkins. See section 4 for Mados client releases.
 
 ---
 
-## 3. DBC architecture — the part that causes most bugs
+## 3. DBC architecture
 
-Each DBC exists in up to **five** places:
+Trace the requested realm from its actual server DBC through the published
+Mados packages and the client's active mounts. A SQL mirror, the forge copy,
+and `centurion\dbc` can each differ from both the server and client.
+Centurion and Centurion Dev share the base client packages. Eternity mounts
+additional archives that can replace entire tables, including player models,
+spells and talents. Check section 4 before changing a package.
 
-1. `dbc.<table>_lplus` — MySQL mirror
-2. `~/itemforge/dbc/` — the forge's copy (what the forge reads and writes)
-3. `~/wow/servers/tc-legionnaireplus/data/dbc/` — PROD server
-4. `~/wow/servers/tc-lplus-dev/data/dbc/` — dev server
-5. inside the client patches (two streams — see §4)
+### Historical realm data and tools
 
-### THERE ARE TWO REALMS. A DBC FIX IS NOT DONE UNTIL BOTH ARE UPDATED.
+The following mirror and generator notes describe older realms. Check the
+target and copy destinations before running any writer. Keep the frozen
+3.3.5 client archives untouched.
 
-Everything above is written for Legionnaire+. **Barracks+ is a first-class realm
-with its own copy of every one of these surfaces**, and it is the one that gets
-forgotten. A change applied to only some surfaces produces the worst failure mode
-in this project: the data looks correct wherever you check, and is still wrong in
-game. Work the full grid, both columns:
+Legionnaire+ and Barracks+ were retired from the launcher when they merged
+into Centurion. For changes to legacy realm data, check both sets of copies:
 
 | surface | Legionnaire+ | Barracks+ |
 |---|---|---|
 | MySQL mirror | `dbc.<table>_lplus` | `dbc.<table>_bplus` |
 | local working copy (Windows) | `centurion\dbc\` (shared, see §4) | `centurion\dbc\` (shared, see §4) |
 | PROD server binary | `~/wow/servers/tc-legionnaireplus/data/dbc/` | `~/wow/servers/tc-barracksplus/data/dbc/` |
-| client patch (+ `.version` bump) | `patch-enUS-8` | `patch-enUS-A` |
+| frozen client archive | `patch-enUS-8` | `patch-enUS-A` |
 | world DB | `lplusworld` | `bplusworld` |
 | service | `legionnaireplusworld.service` | `barracksplusworld.service` |
 
@@ -131,11 +157,9 @@ binary. For B+ WorldStateUI changes, patch and verify the current B+ server
 binary, local B+ reference, and `patch-enUS-A` independently until that mirror
 is created.
 
-Patch→realm mapping is defined in `FileMap` in
-`C:\Projects\Gamedev\wow\tools\centurionlauncher\src\common\constants.ts` — that
-file is the authority. Do **not** infer it from file sizes, and do not read
-`/var/www/html/downloads/patches/index.php` as a manifest (it is a generic
-directory lister whose `$ignore_file_list` is files to *hide*).
+For Mados use the launcher mappings in section 4. The legacy `FileMap` and
+the directory lister at `/var/www/html/downloads/patches/index.php` cannot
+identify which Mados packages apply to a realm.
 
 Two rules that follow from this, both learned the hard way:
 
@@ -208,14 +232,12 @@ cd ~/itemforge/app/itemforge
   --defaults ~/itemforge/my.cnf --out /tmp/Spell.dbc
 ```
 
-232 SQL columns → 234 binary fields (two `bigint` columns each pack into two
-32-bit fields). Verified: all existing rows regenerate **byte-identically**, so
-a full rebuild from the mirror is safe. Deploy the result to all three
-`data/dbc` dirs, then into both patch streams.
+The legacy generator maps 232 SQL columns to 234 binary fields. Compare the
+generated result against each intended realm's current binary, including IDs
+and changed fields. Preserve realm-specific rows. Use the Mados package process
+below for player-visible changes.
 
----
-
-## 4. Client patches — TWO STREAMS, and load order
+## 4. Mados client updates and load order
 
 ### The old 3.3.5 client is frozen (owner, 2026-12-24)
 
@@ -240,31 +262,99 @@ Players run the Mados client (`WowClient64.exe`). The launcher updates it from
 - Delete nothing. The files under `patches/`, the legacy full-client ZIP and the
   launcher's fallback to `WoW.exe` stay until the owner says otherwise.
 
-What this section says below about publishing to `patches/` is kept as a record
-of how the old client was fed. Server binaries and SQL mirrors are unchanged,
-and the Item Forge still writes its own test stream.
+The Item Forge test stream is separate. Old MPQ procedures are retained at
+the end of this section for historical reference only.
 
 ### Client release builds come from Jenkins (owner, 2026-12-24)
 
 A `WowClient64.exe` meant for players is built on the Jenkins box, never on a PC:
 
-1. Push the finished work to `main` of the private `centurion-mados` repository.
+1. Fetch the private `centurion-mados` repository and verify `origin/main`
+   contains all intended commits. Record the exact tip for this release.
 2. By hand, from a clone that contains `origin/main`, run
    `Tools/publish-public/publish.sh` to check, then again with `--push`. It copies
    all of `main` to the public `centurion-mados-public`, not only your commits, so
    nothing secret, unfinished or taken from the game may be on `main`. Never commit
-   to the public repository directly, and do not automate this step.
+   to the public repository directly, and do not automate this step. The script
+   fetches each time. Check the private and public revisions it reports. If the
+   private tip advances, review the additional changes before releasing.
 3. On the server, `~/wow/bin/jenkinsbuild.sh mados`, then
    `~/wow/bin/jenkinsbuild.sh mados status`. The job shares the realm build slot,
    so a realm build waits for it.
-4. Take the exe from the build page and check that the commit subject in
-   `build-info.txt` is yours. Skipping step 2 builds the old code without an error.
+4. Compare the Jenkins revision and `build-info.txt` against the public
+   revision from step 2. A concurrent change may be the last commit. Checking
+   the subject alone can miss a stale build. Verify the intended changes
+   before taking the executable from the build page.
 
 Jenkins builds only the public `main` and publishes nothing: the runtime publish
 stays a separate step. Test builds of feature branches and self-test builds are
 still made on the PC.
 
-### The two streams
+### Mados Remastered launcher releases
+
+Starting with launcher 1.2.39, Mados checks independent packages in
+`/var/www/html/downloads/mados/patches/`. Each package has a ZIP, a SHA-256
+file and a `.version`. Keep older versioned directories intact for older
+launchers. Ordinary MPQ and runtime edits no longer require a launcher build.
+Start each edit from that package's published Mados ZIP.
+The regular Centurion `patch-enUS-A.MPQ` contains legacy FrameXML overrides
+and breaks Mados when entering the world. In-place edits of the Mados archive
+have also produced invalid file references even when the edited Spell.dbc
+round-tripped successfully. Rebuild from a clean Mados archive when that happens.
+
+Use `python3 ~/wow/tools/mados-release/publish-mados-patch.py` with one
+`--mpq /path/to/patch-name.MPQ` per changed archive. The tool validates the
+archives, writes the ZIPs and checksums, and bumps their versions last.
+Use `--check-only` for a preview. For Spell.dbc, check `patch-enUS-A`,
+`patch-enUS-B` and `patch-W` independently. All three carried the table at
+the switch. SkillLineAbility.dbc was in A. For Eternity check its own
+packages as well. Use the published package checksum to identify the exact
+source. The legacy procedure below does not apply to Mados.
+
+Use `--runtime /path/to/runtime.zip` for the game runtime or
+`--extras /path/to/extras.zip` for doublejump and the minimap add-on.
+The launcher repository's `scripts/package-mados-release.py` prepares both ZIPs.
+Only launcher code changes and changes to the package list require a
+launcher release. Use `~/wow/tools/mados-release/activate-mados-release.py`
+with `--mpq-reader ~/itemforge/app/mpqpy/mpqread.py` for that release. The
+gate checks file tables, CharBaseInfo.dbc and stock FrameXML/GlueXML
+overrides before switching the launcher ZIP and version. Smoke-test through
+entering the world.
+
+### Check what Mados loads
+
+- Launcher 1.2.45 on both Windows channels checks shared packages and the
+  selected realm's packages. In launcher `origin/main` see `REALMS` in
+  `src/common/constants.ts`, `mpqPaths` in `src/main/modules/madosPatches.ts`
+  and `syncRealmPacks` in `src/main/modules/madosRelease.ts`.
+- Check the running `WowClient64.exe` path. In that install compare
+  `.launcher/mados-install.json` with `/var/www/html/downloads/mados/patches/versions.json`
+  and each published `.sha256`. Check the actual files, since QA installs
+  and other worktrees can use different revisions.
+- On launch, Eternity's `CenturionOptions/Realms/eternity.MPQ` and
+  `eternity-world.MPQ` are linked or copied to `Data/patch-{.MPQ` and
+  `Data/patch-}.MPQ` respectively. The launcher clears unused realm slots
+  on other realms. Never edit the slots in place. Their contents may be
+  hard-linked to the installed packages.
+- Use `tools/mpqpy/mpqread.py` to inspect the actual archives, including
+  `Data/enUS`, the realm slots and `CenturionOptions/ModelProfiles`.
+  Check `CenturionOptions/LiveGraphics.enabled` and `ActiveTestPacks.txt`
+  against `WoW/Source/CenturionGraphicsPacks.cpp` and `CenturionPackRefresh.cpp`
+  in the matching Mados revision. Directory order alone cannot determine
+  the effective model. HD players use `patch-V.MPQ` and `all.MPQ`, plus
+  `players.MPQ` when HD creatures are off. SD players use `original.MPQ`
+  with HD creatures or `stock.MPQ` without.
+- Private Mados commit `bebec4f` applies HD player rows over Eternity's tables
+  on startup and live swaps. Verify that the running build includes the fix
+  before relying on it. For a male Night Elf follow display 55 from
+  `CreatureDisplayInfo` to `CreatureModelData` and check `CharSections`.
+  The current profiles use model 55 for SD and 100107 for HD.
+- `~/publish_patch.py` is stale. Do not run it.
+
+### Historical 3.3.5 archive notes only
+
+These steps document old archives and do not authorize a release. Never
+publish to the frozen `/var/www/html/downloads/patches/` tree.
 
 | path | served as | notes |
 |---|---|---|
@@ -278,9 +368,9 @@ single biggest trap in the whole setup: the test stream carries full copies of
 SpellVisual tables, and **T outranks 8**, so anything published only to the live
 patch is invisible until the test patch is refreshed too.
 
-> Publish DBC changes to **both** streams, or refresh/remove the test patch.
+> This was the legacy arrangement. Both player-facing 3.3.5 streams are frozen.
 
-### Load order (client precedence — higher wins)
+#### Historical 3.3.5 load order
 
 `_priority()` in `recolor.py`: `patch-<digit>` → `10 + digit`;
 `patch-<letter>` → `20 + (letter - 'a' + 1)`.
@@ -307,10 +397,7 @@ SpellVisualEffectName. Two consequences:
   `patch-enUS-8` (HD off), and into F's own copies inside `hd-creatures.zip`
   (HD on — F shadows enUS-8). Same for spell-visual rows vs `patch-H`.
 
-Client dir: `C:\Projects\Gamedev\wow\clients\centurion\Data\enUS\`
-(locale patches) and `...\Data\` (art patches).
-
-### Publish recipe (what `write_into_patch` does, replicated by hand)
+#### Historical archive recipe (what `write_into_patch` does, replicated by hand)
 
 1. Extract the inner `.MPQ` from the `.zip`
 2. **`smpq -d <mpq> 'DBFilesClient\Name.dbc'` FIRST**, then
@@ -333,18 +420,6 @@ Client dir: `C:\Projects\Gamedev\wow\clients\centurion\Data\enUS\`
 > `smpq -d` printing `No space left on device` is StormLib hash-table
 > compaction noise — **the delete succeeded**. Don't chase it.
 
-### Diagnose what the client ACTUALLY loads before believing a value is wrong
-
-Read the real client with `tools/mpqpy/mpqread.py` — `MPQ(path).extract(
-'DBFilesClient\\Spell.dbc')` — over every `Data\patch*.MPQ` and
-`Data\enUS\patch*.MPQ` in `C:\Projects\Gamedev\wow\clients\centurion\`. The
-highest-sorting archive containing the file wins, and that is the only copy that
-matters. `.launcher\cached\<patch>\<version>\` also shows exactly which version
-the client installed, which settles "did my publish reach them" instantly.
-
-`~/publish_patch.py` is **STALE — do not run it.** It promotes a pre-refactor
-test zip and would republish old data.
-
 ### The local DBC copy is `centurion\dbc\` (in this repo) — a REFERENCE that goes stale
 
 The old `wow\data\dbc\{bplus,lplus}` folders were deleted 2026-09-30. Before the
@@ -360,8 +435,8 @@ whole folder**: some rows (e.g. Vehicle/VehicleSeat, which dbcgen cannot build)
 may exist only locally. Compare id sets per file and skip any file with
 local-only ids.
 
-Art lives in `patch-Y` (base) and `patch-Z` (**registry items only** — user's
-explicit rule). Data lives in `patch-enUS-8` (+ the test `patch-enUS-T`).
+Legacy art used `patch-Y` (base) and `patch-Z` (**registry items only**).
+Legacy data used `patch-enUS-8` and the test `patch-enUS-T`.
 
 `smpq` error 87 = the WoW client is holding the archive open. Repeated writes
 leave orphaned blocks; `compact()` reclaims them.
@@ -422,7 +497,9 @@ will pick up consumables like 28273 Bloodthistle that share the aura pair.
 
 ---
 
-## 7. Current state of in-flight work
+## 7. Historical project notes
+
+Recheck the relevant realm before treating any old deployment or pending restart as current.
 
 ### Goblin Workshop (incomplete)
 
@@ -436,7 +513,7 @@ will pick up consumables like 28273 Bloodthistle that share the aura pair.
 | client display rows (CDI 40000-40002, CMD 4000-4002, GODI 11000/11001, Vehicle/VehicleSeat) | stock lineage in `patch-enUS-8` v1.00242 AND F lineage inside `hd-creatures.zip` v1.00004 (2026-08-16); pulled out of `patch-Y` (v1.00014) after the HD-off incident (§4). Any future row must again go to BOTH |
 
 
-## 8. Open items
+## 8. Historical items to recheck
 
 - `dbc.spellicon_lplus` backslash corruption (§3)
 - Forge's `dbc/ItemDisplayInfo.dbc` and `Item.dbc` are dated Aug 9 while the

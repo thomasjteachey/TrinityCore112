@@ -603,26 +603,160 @@ class spell_ety_item_slammed : public SpellScript
     }
 };
 
+// 1315878 - Flamebreak Talisman. Only its second Agility bonus is conditional.
+class spell_ety_item_flamebreak : public AuraScript
+{
+    PrepareAuraScript(spell_ety_item_flamebreak);
+
+    void CalculateBonus(AuraEffect const* /*effect*/, int32& amount, bool& canBeRecalculated)
+    {
+        // Forever says "nearby" without a radius. Check within 10 yards on use.
+        canBeRecalculated = false;
+        if (!GetUnitOwner() || !EtyFindNearestCreature(GetUnitOwner(), 10.0f, [](Creature const* creature)
+            { return creature->IsAlive() && creature->GetCreatureType() == CREATURE_TYPE_ELEMENTAL; }))
+            amount = 0;
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_ety_item_flamebreak::CalculateBonus, EFFECT_1, SPELL_AURA_MOD_STAT);
+    }
+};
+
+// 1302874 - Mysticbloom Seed. The heal and self-stun work everywhere.
+class spell_ety_item_mysticbloom : public SpellScript
+{
+    PrepareSpellScript(spell_ety_item_mysticbloom);
+
+    void HandleStamina(SpellEffIndex index)
+    {
+        if (!EternityRules::IsInAreaGroup(GetCaster(), EternityRules::AREA_GROUP_FOREST))
+            PreventHitDefaultEffect(index);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_ety_item_mysticbloom::HandleStamina, EFFECT_2, SPELL_EFFECT_FORCE_CAST);
+    }
+};
+
+// 1292252 - Worgenbane and 1296664 - Irresistible Scent.
+class spell_ety_item_creature_target : public SpellScript
+{
+    PrepareSpellScript(spell_ety_item_creature_target);
+
+    SpellCastResult CheckTarget()
+    {
+        Unit const* target = GetExplTargetUnit();
+        bool const charm = GetSpellInfo()->Id == 1296664;
+        uint32 const kind = charm ? EternityRules::CREATURE_KIND_FURBOLG : EternityRules::CREATURE_KIND_WORGEN;
+        if (!target || !(EternityRules::GetCreatureKinds(target) & kind))
+            return SPELL_FAILED_BAD_TARGETS;
+        if (charm && target->IsInCombat())
+            return SPELL_FAILED_TARGET_AFFECTING_COMBAT;
+        return SPELL_CAST_OK;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_ety_item_creature_target::CheckTarget);
+    }
+};
+
+// 1293306 - Grim Fetish
+class spell_ety_item_grim_fetish : public SpellScript
+{
+    PrepareSpellScript(spell_ety_item_grim_fetish);
+
+    void Filter(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject* object)
+        {
+            return !(EternityRules::GetCreatureKinds(object->ToUnit()) & EternityRules::CREATURE_KIND_SWINE);
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_ety_item_grim_fetish::Filter, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
+
+// 1294617 - Theka's Last Breath already slows and transforms every victim.
+class spell_ety_item_theka : public SpellScript
+{
+    PrepareSpellScript(spell_ety_item_theka);
+
+    bool Validate(SpellInfo const* /*info*/) override { return ValidateSpellInfo({ 1294626 }); }
+
+    void Stun()
+    {
+        Unit* target = GetHitUnit();
+        if (target && (EternityRules::GetCreatureKinds(target) & EternityRules::CREATURE_KIND_QIRAJI_SILITHID))
+            GetCaster()->CastSpell(target, 1294626, true);
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_ety_item_theka::Stun);
+    }
+};
+
+// 1291097 - Damage Sigmoid. Only a depleted shield bursts. A timeout,
+// manual cancellation or removal with capacity left does not deal damage.
+class spell_ety_item_damage_sigmoid : public AuraScript
+{
+    PrepareAuraScript(spell_ety_item_damage_sigmoid);
+
+    bool Validate(SpellInfo const* /*info*/) override { return ValidateSpellInfo({ 1291099 }); }
+
+    void Burst(AuraEffect const* effect, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() == AURA_REMOVE_BY_ENEMY_SPELL && effect->GetAmount() <= 0)
+            GetTarget()->CastSpell(GetTarget(), 1291099, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_item_damage_sigmoid::Burst, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 1314412 - Renewing Flame. The shield's school mask selects Fire hits.
+class spell_ety_item_renewing_flame : public AuraScript
+{
+    PrepareAuraScript(spell_ety_item_renewing_flame);
+
+    void Heal(AuraEffect* /*effect*/, DamageInfo& /*damage*/, uint32& absorbed)
+    {
+        if (!absorbed)
+            return;
+        Unit* owner = GetTarget();
+        HealInfo heal(owner, owner, absorbed, GetSpellInfo(), GetSpellInfo()->GetSchoolMask());
+        owner->HealBySpell(heal);
+    }
+
+    void Register() override
+    {
+        AfterEffectAbsorb += AuraEffectAbsorbFn(spell_ety_item_renewing_flame::Heal, EFFECT_0);
+    }
+};
+
 // 1309283 - !deepS (Inverted Stopwatch)
 // "Increases movement speed while walking backwards by 200% for $d1."
 class spell_ety_item_inverted_stopwatch : public AuraScript
 {
     PrepareAuraScript(spell_ety_item_inverted_stopwatch);
 
-    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    void UpdateSpeed(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
-        GetTarget()->SetSpeedRate(MOVE_RUN_BACK, 3.0f);
-    }
-
-    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-    {
-        GetTarget()->SetSpeedRate(MOVE_RUN_BACK, 1.0f);
+        GetTarget()->UpdateSpeed(MOVE_RUN_BACK);
     }
 
     void Register() override
     {
-        AfterEffectApply += AuraEffectApplyFn(spell_ety_item_inverted_stopwatch::HandleApply, EFFECT_1, SPELL_AURA_MOD_INCREASE_SPEED, AURA_EFFECT_HANDLE_REAL);
-        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_item_inverted_stopwatch::HandleRemove, EFFECT_1, SPELL_AURA_MOD_INCREASE_SPEED, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectApply += AuraEffectApplyFn(spell_ety_item_inverted_stopwatch::UpdateSpeed, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_item_inverted_stopwatch::UpdateSpeed, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -1383,6 +1517,13 @@ void AddSC_eternity_item_use_spell_scripts()
     RegisterSpellScript(spell_ety_item_wastewanderer);
     RegisterSpellScript(spell_ety_item_slammed);
     RegisterSpellScript(spell_ety_item_inverted_stopwatch);
+    RegisterSpellScript(spell_ety_item_mysticbloom);
+    RegisterSpellScript(spell_ety_item_flamebreak);
+    RegisterSpellScript(spell_ety_item_creature_target);
+    RegisterSpellScript(spell_ety_item_grim_fetish);
+    RegisterSpellScript(spell_ety_item_theka);
+    RegisterSpellScript(spell_ety_item_damage_sigmoid);
+    RegisterSpellScript(spell_ety_item_renewing_flame);
     RegisterSpellScript(spell_ety_item_poultryizer);
     RegisterSpellScript(spell_ety_item_corpse);
     RegisterSpellScript(spell_ety_item_loot_a_rang);

@@ -17,6 +17,7 @@
 
 #include "SpellMgr.h"
 #include "EternityClassRules.h"
+#include "EternityItemRules.h"
 #include "BattlefieldMgr.h"
 #include "BattlegroundMgr.h"
 #include "Chat.h"
@@ -5287,6 +5288,49 @@ void SpellMgr::LoadSpellInfoCorrections()
     {
         spellInfo->RangeEntry = sSpellRangeStore.LookupEntry(5); // 40yd
     });
+
+    if (EternityRules::ForeverClasses())
+    {
+        // Ordinary effect immunity filters out knockbacks during target selection.
+        // Keep a marker and spend it only when a knockback actually lands.
+        ApplySpellFix({ EternityRules::HangingThread }, [](SpellInfo* spellInfo)
+        {
+            SpellEffectInfo& shield = spellInfo->_GetEffect(EFFECT_0);
+            if (shield.ApplyAuraName == SPELL_AURA_EFFECT_IMMUNITY && shield.MiscValue == SPELL_EFFECT_KNOCK_BACK)
+                shield.ApplyAuraName = SPELL_AURA_DUMMY;
+        });
+
+        // These auras depend on movement, or on periods of stillness within
+        // their lifetime. Wrath treats the imported bit as immediate removal.
+        ApplySpellFix({ EternityRules::InvertedStopwatch, 1294477, 1250889 }, [](SpellInfo* spellInfo)
+        {
+            spellInfo->AuraInterruptFlags &= ~AURA_INTERRUPT_FLAG_MOVE;
+        });
+
+        // Forever's backwards-speed aura (527) has no Wrath equivalent.
+        // Its companion run aura would also double forward speed.
+        ApplySpellFix({ EternityRules::InvertedStopwatch }, [](SpellInfo* spellInfo)
+        {
+            spellInfo->_GetEffect(EFFECT_1).ApplyAuraName = SPELL_AURA_DUMMY;
+        });
+
+        // Theka's secondary stun otherwise reapplies the area transform
+        // around the caster once for every qualifying target.
+        ApplySpellFix({ 1294626 }, [](SpellInfo* spellInfo)
+        {
+            spellInfo->_GetEffect(EFFECT_1).Effect = SPELL_EFFECT_NONE;
+            spellInfo->_GetEffect(EFFECT_1).ApplyAuraName = SPELL_AURA_NONE;
+        });
+
+        // Engineering bombs promise a break on any subsequent damage. The
+        // normal damage interrupt excludes the spell's own impact.
+        ApplySpellFix({ 1269161, 1269192, 1269216, 1269268, 1269272, 1269278, 1269330, 1269334 }, [](SpellInfo* spellInfo)
+        {
+            spellInfo->AuraInterruptFlags |= AURA_INTERRUPT_FLAG_TAKE_DAMAGE;
+            spellInfo->ProcFlags = 0;
+            spellInfo->ProcCharges = 0;
+        });
+    }
 
     // Intimidating Shout / Demoralizing Shout / Demoralizing Roar / Psychic Scream (Classic ranks)
     // should not miss hit checks (still can be resisted)

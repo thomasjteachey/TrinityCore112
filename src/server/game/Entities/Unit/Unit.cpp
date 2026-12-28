@@ -18,6 +18,7 @@
 #include "Unit.h"
 #include "DeathThrow.h"
 #include "EternityClassRules.h"
+#include "EternityItemRules.h"
 #include "AutoBalance/AutoBalanceCreature.h"
 #include <algorithm>
 #include <array>
@@ -10694,9 +10695,12 @@ void Unit::UpdateSpeed(UnitMoveType mtype)
 
     switch (mtype)
     {
+        case MOVE_RUN_BACK:
+            if (EternityRules::ForeverClasses() && HasAuraEffect(EternityRules::InvertedStopwatch, EFFECT_1))
+                main_speed_mod = 200;
+            break;
         // Only apply debuffs
         case MOVE_FLIGHT_BACK:
-        case MOVE_RUN_BACK:
         case MOVE_SWIM_BACK:
             break;
         case MOVE_WALK:
@@ -14988,6 +14992,14 @@ void Unit::UpdateObjectVisibility(bool forced)
 
 void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
 {
+    // Both knockback effects and scripted pushes such as Magnetic
+    // Displacement reach here. Do not spend the shield on an immunity query.
+    if ((speedXY != 0.0f || speedZ != 0.0f) && EternityRules::HasHangingThread(this))
+    {
+        RemoveAurasDueToSpell(EternityRules::HangingThread);
+        return;
+    }
+
     // Socketless playerbot sessions (virtual/transient) own a GameClient, so
     // IsMovedByServer() reports false for them, but there is no real client to
     // execute the SMSG_MOVE_KNOCK_BACK packet: it would vanish into the null
