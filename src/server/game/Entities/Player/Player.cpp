@@ -27,6 +27,7 @@
 #include "AccountCollections.h"
 #include "Miscellaneous/BattlegroundSpoils.h"
 #include "Miscellaneous/BodyShape.h"
+#include "Miscellaneous/EyeColor.h"
 #include "Miscellaneous/CharacterScreen.h"
 #include "Miscellaneous/AllStar.h"
 #include "Miscellaneous/CooldownStash.h"
@@ -1000,6 +1001,7 @@ bool Player::Create(ObjectGuid::LowType guidlow, CharacterCreateInfo* createInfo
     SetHairColorId(createInfo->HairColor);
     SetFacialStyle(createInfo->FacialHair);
     SetBodyShape(BodyShape::Allowed(createInfo->OutfitId, createInfo->Race));
+    SetEyeColor(EyeColor::Allowed(createInfo->Eyes, createInfo->Race, createInfo->Class));
     SetRestState((GetSession()->IsARecruiter() || GetSession()->GetRecruiterId() != 0) ? REST_STATE_RAF_LINKED : REST_STATE_NOT_RAF_LINKED);
     SetNativeGender(Gender(createInfo->Gender));
     SetArenaFaction(0);
@@ -2161,7 +2163,7 @@ bool Player::BuildEnumData(PreparedQueryResult result, WorldPacket* data)
         customizeFlags = CHAR_CUSTOMIZE_FLAG_RACE;
 
     // The body shape rides in bits the client gives no meaning (Miscellaneous/BodyShape.h).
-    *data << uint32(customizeFlags | uint32(BodyShape::Get(guid)) << 24);
+    *data << uint32(customizeFlags | (uint32(BodyShape::Get(guid)) << 24) | (uint32(EyeColor::Get(guid)) << 8));
 
     // First login
     *data << uint8(atLoginFlags & AT_LOGIN_FIRST ? 1 : 0);
@@ -5460,6 +5462,7 @@ void Player::DeleteFromDB(ObjectGuid playerguid, uint32 accountId, bool updateRe
         trans->Append(stmt);
 
         BodyShape::Set(guid, 0, trans);
+        EyeColor::Set(guid, 0, trans);
 
         stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_PLAYER_ACCOUNT_DATA);
         stmt->setUInt32(0, guid);
@@ -5940,7 +5943,7 @@ Corpse* Player::CreateCorpse()
 
     _corpseLocation.WorldRelocate(*this);
 
-    _cfb1 = (GetBodyShape() | (GetRace() << 8) | (GetNativeGender() << 16) | (GetSkinId() << 24));
+    _cfb1 = (GetAppearanceByte() | (GetRace() << 8) | (GetNativeGender() << 16) | (GetSkinId() << 24));
     _cfb2 = (GetFaceId() | (GetHairStyleId() << 8) | (GetHairColorId() << 16) | (GetFacialStyle() << 24));
 
     corpse->SetUInt32Value(CORPSE_FIELD_BYTES_1, _cfb1);
@@ -20314,6 +20317,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     SetHairColorId(fields[12].GetUInt8());
     SetFacialStyle(fields[13].GetUInt8());
     SetBodyShape(BodyShape::Get(guid.GetCounter()));
+    SetEyeColor(EyeColor::Allowed(EyeColor::Get(guid.GetCounter()), fields[3].GetUInt8(), fields[4].GetUInt8()));
     SetBankBagSlotCount(fields[14].GetUInt8());
     SetRestState(fields[15].GetUInt8());
     SetNativeGender(Gender(fields[5].GetUInt8()));

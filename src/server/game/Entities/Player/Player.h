@@ -1201,8 +1201,11 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void SetHairColorId(uint8 hairColor) { SetByteValue(PLAYER_BYTES, PLAYER_BYTES_OFFSET_HAIR_COLOR_ID, hairColor); }
         uint8 GetFacialStyle() const { return GetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_FACIAL_STYLE); }
         void SetFacialStyle(uint8 facialStyle) { SetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_FACIAL_STYLE, facialStyle); }
-        uint8 GetBodyShape() const { return GetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_BODY_SHAPE); }
-        void SetBodyShape(uint8 step) { SetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_BODY_SHAPE, step); }
+        uint8 GetAppearanceByte() const { return GetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_BODY_SHAPE); }
+        uint8 GetBodyShape() const { return GetAppearanceByte() & 7; }
+        uint8 GetEyeColor() const { return GetAppearanceByte() >> 3; }
+        void SetEyeColor(uint8 color) { SetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_BODY_SHAPE, GetBodyShape() | (color << 3)); }
+        void SetBodyShape(uint8 step) { SetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_BODY_SHAPE, (step & 7) | (GetEyeColor() << 3)); }
 
         void setDeathState(DeathState s) override;                   // overwrite Unit::setDeathState
 

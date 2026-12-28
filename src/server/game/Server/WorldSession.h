@@ -409,6 +409,7 @@ class CharacterCreateInfo
         uint8 HairStyle  = 0;
         uint8 HairColor  = 0;
         uint8 FacialHair = 0;
+        uint8 Eyes       = 0;
         uint8 OutfitId   = 0;           // the body shape, see Miscellaneous/BodyShape.h
         bool TournamentMode = false;    // create a tournament (Legionnaire+) character, see TournamentMode.h
 
@@ -437,6 +438,7 @@ struct CharacterCustomizeInfo : public CharacterRenameInfo
         uint8 HairStyle  = 0;
         uint8 HairColor  = 0;
         uint8 FacialHair = 0;
+        Optional<uint8> Eyes;
         Optional<uint8> BodyShape;      // not sent by every client, see Miscellaneous/BodyShape.h
 };
 

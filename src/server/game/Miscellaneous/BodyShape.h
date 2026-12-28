@@ -27,8 +27,8 @@
 //
 // CMSG_CHAR_CREATE carries it in the outfit byte, which nothing else uses and older clients send as 0. The paid changes
 // carry it as one more byte behind the stock fields. The character list sends it in bits 24-27 of the customize flags, and
-// everyone near sees it in the second byte of PLAYER_BYTES_2, which 3.3.5a leaves empty. A corpse has it in the first byte
-// of CORPSE_FIELD_BYTES_1, empty in 3.3.5a too, and is saved with it.
+// everyone near sees it in the low three bits of the second byte of PLAYER_BYTES_2. The other five bits hold eye
+// color (EyeColor.h). The first byte of CORPSE_FIELD_BYTES_1 carries both values and is saved with the corpse.
 //
 // Kept in the characters table `character_body_shape`, which only has rows for the shapes that are not 0. A realm without
 // the table has no shapes. World thread only.
