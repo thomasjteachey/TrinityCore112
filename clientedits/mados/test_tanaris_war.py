@@ -186,7 +186,7 @@ def tech_tree(g, lua, sent):
     g.Tell("ON:0:90216:200:150:60:60:60:1")
     for line in ("T:2:C:1:150:15:8:0:0:Guard Cannon:Ability_X:It fires on enemies.", "T:3:B:1:150:30:4:95500:24:Barracks:INV_Shield_06:Trains warriors and paladins: the front.",
                  "T:5:S:2:200:40:4:95504:384:Sanctum:INV_Misc_Book_06:Mages.", "T:7:F:1:150:30:1:95508:0:Forge:Trade_BlackSmithing:Stronger.",
-                 "U:3:0:60:30:Warrior:INV_Sword_27:Tough.", "U:4:0:70:30:Paladin:Ability_ThunderBolt:Armoured.", "U:7:1:75:35:Mage:INV_Staff_13:Heavy.",
+                 "H:3:0:60:30:Warrior:INV_Sword_27:Tough.", "H:4:0:70:30:Paladin:Ability_ThunderBolt:Armoured.", "H:7:1:75:35:Mage:INV_Staff_13:Heavy.",
                  "R:0:0:1:300:60:Second tier:INV_X:More.", "R:1:0:2:450:75:Third tier:INV_X:Still more.",
                  "S:400:120:0:0:0:0:0:20:100:100:NNNNN:NNNNN", "B:", "K:1:0:77:0:0"):
         g.Tell(line)
@@ -210,12 +210,14 @@ def tech_tree(g, lua, sent):
     at(g, 4, 4).Click(at(g, 4, 4))
     check("back to the orders", at(g, 4, 2) is not None and at(g, 4, 4) is None)
     # its page while it goes up, then at work
-    g.Tell("B:B,-9000,-3000,11,40,-,0,0,0,1;C,-9100,-3010,12,100,-,0,0,0,1")
+    g.Tell("B:B,-9000,-3000,11;C,-9100,-3010,12")
+    g.Tell("W:11,40,-,0,0,0")
     at(g, 3, 3).Click(at(g, 3, 3))
     check("not finished", "still being built" in tip(g, at(g, 2, 1)))
     at(g, 2, 1).Click(at(g, 2, 1))
     check("trains nobody yet", sent() == [])
-    g.Tell("B:B,-9000,-3000,11,100,3.4,50,0,0,1;B,-9200,-3000,13,100,-,0,0,0,1")
+    g.Tell("B:B,-9000,-3000,11;B,-9200,-3000,13")
+    g.Tell("W:11,100,3.4,50,0,0")
     at(g, 3, 1).Click(at(g, 3, 1))
     check("a paladin at this one", sent() == ["RTS:TRAIN:4:11"])
     at(g, 1, 1).Click(at(g, 1, 1))

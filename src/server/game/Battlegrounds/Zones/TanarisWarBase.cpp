@@ -432,6 +432,18 @@ void TanarisWar::UpdateResearch(BattlegroundTRT& bg, Building& building, Creatur
         Announce(bg, building.Team, Trinity::StringFormat("The {} has finished: {}.", building.Team == TEAM_ALLIANCE ? "Alliance" : "Horde", row.Name));
 }
 
+void TanarisWar::Hurry()
+{
+    for (Building& building : _buildings)
+    {
+        building.LeftMs = std::min<uint32>(building.LeftMs, 1);
+        if (!building.Queue.empty())
+            building.TrainMs = SOLDIERS[building.Queue.front().Soldier].TrainMs;
+        if (building.Tech != NO_TECH)
+            building.TechMs = TECHS[building.Tech].Ms;
+    }
+}
+
 void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
 {
     BattlegroundMap* map = bg.GetBgMap();
@@ -548,7 +560,7 @@ void TanarisWar::SendTables(Player* player, TeamId team) const
         if (soldiers & TrainsBit(soldier))
         {
             SoldierRow const& row = SOLDIERS[soldier];
-            SendLine(player, Trinity::StringFormat("U:{}:{}:{}:{}:{}:{}:{}", uint32(soldier), uint32(row.Kind), row.Cost, row.TrainMs / 1000,
+            SendLine(player, Trinity::StringFormat("H:{}:{}:{}:{}:{}:{}:{}", uint32(soldier), uint32(row.Kind), row.Cost, row.TrainMs / 1000,
                 row.Name, row.Icon, row.About));
         }
     if (_techTree)
@@ -560,39 +572,44 @@ void TanarisWar::SendTables(Player* player, TeamId team) const
         }
 }
 
-// What the side has built, and what goes on in it, when that has changed.
+// B: what the side has built, for the map and the pages. W: what goes on in each.
+// K: its Core. Each only when it has changed.
 void TanarisWar::SendBase(Player* player, Commander& c) const
 {
-    std::string built, core;
+    std::string built, work, core;
     for (Building const& building : _buildings)
     {
         if (building.Team != c.Team)
             continue;
+        uint32 const id = building.Guid.GetCounter();
         uint32 const percent = building.Tech == NO_TECH ? 0 : building.TechMs * 100 / TECHS[building.Tech].Ms;
         uint32 const tech = building.Tech == NO_TECH ? 0 : building.Tech + 1;
         if (building.Type == BUILDING_CORE)
         {
-            core = Trinity::StringFormat("K:{}:{}:{}:{}:{}", uint32(Tier(c.Team)), _techs[c.Team], building.Guid.GetCounter(), tech, percent);
+            core = Trinity::StringFormat("K:{}:{}:{}:{}:{}", uint32(Tier(c.Team)), _techs[c.Team], id, tech, percent);
             continue;
         }
         BuildingRow const& row = BUILDINGS[building.Type];
+        built += Trinity::StringFormat("{}{},{},{},{}", built.empty() ? "" : ";", row.Letter, int32(building.Pos.GetPositionX()),
+            int32(building.Pos.GetPositionY()), id);
+        if (!building.LeftMs && building.Queue.empty() && !tech)
+            continue;
         std::string queue;
         for (TrainJob const& job : building.Queue)
             queue += Trinity::StringFormat("{}{}", queue.empty() ? "" : ".", uint32(job.Soldier));
-        built += Trinity::StringFormat("{}{},{},{},{},{},{},{},{},{},{}", built.empty() ? "" : ";", row.Letter,
-            int32(building.Pos.GetPositionX()), int32(building.Pos.GetPositionY()), building.Guid.GetCounter(),
-            building.LeftMs ? 100 - building.LeftMs * 100 / row.BuildMs : 100, queue.empty() ? "-" : queue,
-            building.Queue.empty() ? 0 : building.TrainMs * 100 / SOLDIERS[building.Queue.front().Soldier].TrainMs, tech, percent, uint32(building.Commander == uint8(&c - _commanders.data())));
+        work += Trinity::StringFormat("{}{},{},{},{},{},{}", work.empty() ? "" : ";", id, building.LeftMs ? 100 - building.LeftMs * 100 / row.BuildMs : 100,
+            queue.empty() ? "-" : queue, building.Queue.empty() ? 0 : building.TrainMs * 100 / SOLDIERS[building.Queue.front().Soldier].TrainMs, tech, percent);
     }
-    built = "B:" + built;
-    if (built != c.LastBuildings)
+    auto const send = [player](std::string const& line, std::string& last)
     {
-        SendLine(player, built);
-        c.LastBuildings = built;
-    }
-    if (_techTree && core != c.LastTech)
+        if (line != last)
+            SendLine(player, line);
+        last = line;
+    };
+    send("B:" + built, c.LastBuildings);
+    if (_techTree)
     {
-        SendLine(player, core);
-        c.LastTech = core;
+        send("W:" + work, c.LastWork);
+        send(core, c.LastTech);
     }
 }

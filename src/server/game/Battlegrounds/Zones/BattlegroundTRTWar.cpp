@@ -39,7 +39,7 @@ bool TanarisWar::Setup(BattlegroundTRT& bg)
 {
     BattlegroundMap* map = bg.GetBgMap();
     _fields = FlowFields::Get(map);
-    _techTree = sConfigMgr->GetBoolDefault("Centurion.TanarisWar.TechTree", false);
+    _techTree = _techTree || sConfigMgr->GetBoolDefault("Centurion.TanarisWar.TechTree", false);
     _armySize = uint8(std::clamp(sConfigMgr->GetIntDefault("Centurion.TanarisWar.ArmySize", 20), 1, 40));
     // Its bots are hired, not dealt in to fill empty seats.
     bg.SetBotFillRefused(true);
@@ -167,6 +167,7 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
             _commanders[index].LastState.clear();
             _commanders[index].LastBuildings.clear();
             _commanders[index].LastTech.clear();
+            _commanders[index].LastWork.clear();
         }
         return;
     }
@@ -244,6 +245,7 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
     _commanders[commander].LastState.clear();
     _commanders[commander].LastBuildings.clear();
     _commanders[commander].LastTech.clear();
+    _commanders[commander].LastWork.clear();
 }
 
 // -------------------------------------------------------------------- counting
@@ -426,6 +428,7 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
             c.LastState.clear();
             c.LastBuildings.clear();
             c.LastTech.clear();
+            c.LastWork.clear();
         }
     }
 
@@ -605,7 +608,7 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
 //   a letter a well: O own, E enemy, N nobody
 // D:<bearing>,<yards>;... own Core, enemy Core, the wells; the bearing in
 //   hundredths of a radian, as the world counts it (0 north, counterclockwise)
-// B, K and the tables at the start: SendBase and SendTables (TanarisWarBase.cpp)
+// B, W, K and the tables at the start: SendBase and SendTables (TanarisWarBase.cpp)
 void TanarisWar::SendStates(BattlegroundTRT& bg)
 {
     for (size_t i = 2; i < _commanders.size(); ++i)

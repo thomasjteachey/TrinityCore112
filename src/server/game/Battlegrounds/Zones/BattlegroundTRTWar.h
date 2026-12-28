@@ -143,6 +143,10 @@ public:
     // For the .rts commands.
     std::vector<std::string> Describe(BattlegroundTRT& bg) const;
     bool GrantSupplies(Player* player, float amount);
+    // This match has the tech tree, whatever the realm is set to. Before Setup.
+    void ForceTechTree() { _techTree = true; }
+    // What is being built, trained and researched is finished at the next look.
+    void Hurry();
     // Nobody commands: the computer runs both sides and the players look on.
     void SetWatched(bool watched) { _watched = watched; }
     bool IsWatched() const { return _watched; }
@@ -170,6 +174,7 @@ private:
         std::string LastState;
         std::string LastBuildings;
         std::string LastTech;
+        std::string LastWork;
     };
 
     struct TrainJob

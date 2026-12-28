@@ -312,6 +312,7 @@ public:
             { "supplies", HandleSupplies, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "workshop", HandleWorkshop, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "build",    HandleBuild,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "hurry",    HandleHurry,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "do",       HandleDo,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
@@ -330,8 +331,9 @@ public:
         return bg;
     }
 
-    // Against the computer, on the Alliance side, after ten seconds.
-    static bool HandleStart(ChatHandler* handler, PlayerIdentifier who)
+    // Against the computer, on the Alliance side, after ten seconds. "tree" plays
+    // it with the tech tree, whatever the realm is set to.
+    static bool HandleStart(ChatHandler* handler, PlayerIdentifier who, Optional<EXACT_SEQUENCE("tree")> tree)
     {
         Player* player = who.GetConnectedPlayer();
         if (!TanarisWar::IsEnabled() || !player || player->InBattleground() || player->InBattlegroundQueue() || player->IsBeingTeleported() || !player->IsAlive())
@@ -352,6 +354,8 @@ public:
         bg->SetMinPlayersPerTeam(0);
         bg->SetMinPlayers(0);
         bg->StartBattleground();
+        if (tree)
+            static_cast<BattlegroundTRT*>(bg)->War().ForceTechTree();
 
         BattlegroundQueueTypeId const queueType = BattlegroundMgr::BGQueueTypeId(bg->GetTypeID(), bg->GetArenaType());
         uint32 const queueSlot = player->AddBattlegroundQueueId(queueType);
@@ -405,23 +409,41 @@ public:
     // So many yards ahead of the player, its gate toward them.
     static bool HandleWorkshop(ChatHandler* handler, PlayerIdentifier who, float yards)
     {
-        return HandleBuild(handler, who, BUILDING_WORKSHOP, yards);
+        return HandleBuild(handler, who, BUILDING_WORKSHOP, yards, {});
     }
 
     // The same for any building: its number is its row in BUILDINGS (TanarisWarTech.h).
-    static bool HandleBuild(ChatHandler* handler, PlayerIdentifier who, uint8 type, float yards)
+    // With a bearing in degrees it goes up there, and the player is turned to it.
+    static bool HandleBuild(ChatHandler* handler, PlayerIdentifier who, uint8 type, float yards, Optional<float> degrees)
     {
         Player* player = nullptr;
         BattlegroundTRT* bg = Find(handler, who, player);
         if (!bg || type >= BUILDING_TYPES)
             return true;
         Position pos = player->GetPosition();
-        pos.m_positionX += std::cos(player->GetOrientation()) * yards;
-        pos.m_positionY += std::sin(player->GetOrientation()) * yards;
+        float const angle = degrees ? *degrees * float(M_PI) / 180.0f : player->GetOrientation();
+        pos.m_positionX += std::cos(angle) * yards;
+        pos.m_positionY += std::sin(angle) * yards;
         std::string const why = bg->War().CannotBuild(*bg, player, TanarisWarBuilding(type), pos);
         if (why.empty())
+        {
             bg->War().Build(*bg, player, TanarisWarBuilding(type), pos);
+            if (degrees)
+                player->NearTeleportTo(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), angle);
+        }
         handler->SendSysMessage(why.empty() ? "Built." : why);
+        return true;
+    }
+
+    // Whatever is being built, trained or researched, on both sides, is done now.
+    static bool HandleHurry(ChatHandler* handler, PlayerIdentifier who)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+        {
+            bg->War().Hurry();
+            handler->SendSysMessage("Done.");
+        }
         return true;
     }
 
