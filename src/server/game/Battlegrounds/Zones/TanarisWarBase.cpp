@@ -343,18 +343,13 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
             TrainJob const job = building.Queue.front();
             if (building.TrainMs >= UNITS[job.Kind].TrainMs)
             {
-                // A few yards apart, so they do not stand in one another.
-                float const o = building.Pos.GetOrientation();
-                float const ahead = WORKSHOP_GATE + frand(0.0f, 8.0f);
-                float const side = frand(-8.0f, 8.0f);
-                float const x = building.Pos.GetPositionX() + std::cos(o) * ahead - std::sin(o) * side;
-                float const y = building.Pos.GetPositionY() + std::sin(o) * ahead + std::cos(o) * side;
+
                 TanarisWarRecruit recruit;
                 recruit.Id = _nextRecruit++;
                 recruit.Kind = job.Kind;
                 recruit.Team = building.Team;
                 recruit.Commander = job.Commander;
-                recruit.Where = Position(x, y, map->GetGridHeight(x, y) + 0.5f, o);
+                recruit.Where = DoorSpot(map, building, WORKSHOP_GATE);
                 _recruits.push_back(recruit);
                 building.TrainMs = 0;
                 building.Queue.erase(building.Queue.begin());

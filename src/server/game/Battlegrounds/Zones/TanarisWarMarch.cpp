@@ -2,7 +2,11 @@
 
 #include "BattlegroundTRT.h"
 #include "Config.h"
+#include "GameObject.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
+#include "PathGenerator.h"
+#include "Random.h"
 
 // ------------------------------------------------------------------- marching
 
@@ -31,6 +35,31 @@ float TanarisWar::LegLength(Player const* bot)
 float TanarisWar::NextLegAt(Player const* bot)
 {
     return std::max(30.0f, bot->GetSpeed(MOVE_RUN) * 2.5f);
+}
+
+// Where a hire appears: in front of the door, a few yards from the others, on
+// ground that joins the road. A ledge beside the door may not, and whoever
+// started there would never leave it.
+Position TanarisWar::DoorSpot(BattlegroundMap* map, Building const& building, float ahead) const
+{
+    float const o = building.Pos.GetOrientation();
+    Position const road = RallyPoint(building.Team);
+    G3D::Vector3 const to(road.GetPositionX(), road.GetPositionY(), map->GetGridHeight(road.GetPositionX(), road.GetPositionY()));
+    GameObject* door = map->GetGameObject(building.Guid);
+    Position spot;
+    for (uint8 tries = 0; tries < 10; ++tries)
+    {
+        float const front = ahead + frand(0.0f, 8.0f), side = frand(-8.0f, 8.0f);
+        float const x = building.Pos.GetPositionX() + std::cos(o) * front - std::sin(o) * side;
+        float const y = building.Pos.GetPositionY() + std::sin(o) * front + std::cos(o) * side;
+        float const z = map->GetGridHeight(x, y);
+        spot = Position(x, y, z + 0.5f, o);
+        if (!door || PathGenerator(door).IsNavMeshConnected(G3D::Vector3(x, y, z), to))
+            return spot;
+    }
+    TC_LOG_WARN("bg.battleground", "TanarisWar: nothing in front of the building at {:.0f} {:.0f} joins the road.",
+        building.Pos.GetPositionX(), building.Pos.GetPositionY());
+    return spot;
 }
 
 // How the marches go, for `.rts state`. Called before LastPos moves on.

@@ -310,6 +310,7 @@ private:
     float Strength(BattlegroundTRT& bg, TeamId team, TeamId seenBy, Position const& around, float radius) const;
     int32 PickObjective(BattlegroundTRT& bg, uint8 commander, uint32 soldiers) const;
     Position RallyPoint(TeamId team) const;
+    Position DoorSpot(BattlegroundMap* map, Building const& building, float ahead) const;
     float WayTo(uint8 objective, Position const& from) const;
     void SendStates(BattlegroundTRT& bg);
     void StandDown();
