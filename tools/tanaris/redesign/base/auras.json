@@ -61,5 +61,12 @@
   "spell": 95558,
   "about": "Deals 25% more damage to warriors and paladins.",
   "icon_id": 185
+ },
+ {
+  "name": "Elite",
+  "icon": "INV_Crown_02",
+  "spell": 95559,
+  "about": "An elite soldier: twice the health, and deals and heals 60% more.",
+  "icon_id": 1689
  }
 ]

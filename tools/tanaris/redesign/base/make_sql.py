@@ -5,7 +5,7 @@ from buildings import BUILDINGS, CORE, PEON, MINE, display, shell_display, shell
 info = json.load(open(os.path.join(HERE, 'models.json'))); last = lambda f: f(n - 1, 1)
 # the soldiers by class and who trains them, out of the server's own table; add_rows.py makes their buttons from soldiers.json
 H = open(os.path.join(HERE, *[os.pardir] * 4, 'src/server/game/Battlegrounds/Zones/TanarisWarTech.h')).read(); names = re.search(r'enum Soldier : uint8\s*\{(.*?)\}', H, re.S)[1]; names = re.findall(r'SOLDIER_(\w+)', names)
-rows = re.findall(r'\{ "([\w ]+)",\s*"(\w+)",\s*(?:TRT_WAR|KIND)_\w+,\s*\w+,\s*(\d+),\s*(\d+),\s*(\d+), "([^"]+)" \}', H); assert len(rows) == len(names) == 13, (len(rows), names)
+rows = re.findall(r'\{ "([\w ]+)",\s*"(\w+)",\s*(?:TRT_WAR|KIND)_\w+,\s*\w+,\s*(\d+),\s*(\d+),\s*(\d+), "([^"]+)"(?:, true)? \}', H); assert len(rows) == len(names) == 17, (len(rows), names)
 soldiers = [dict(name=r[0], icon=r[1], spell=int(r[4]), cost=int(r[2]), about=r[5]) for r in rows]
 import sys, struct; sys.path.insert(0, os.environ.get('ETERNITY_TOOLS', r'C:\Projects\Gamedev\wow\servers\tc-lplus\centurion\eternity\tools') + r'\art'); import chain
 d = chain.Chain().read('DBFilesClient\\SpellIcon.dbc'); n, _, size, _ = struct.unpack_from('<4I', d, 4); text = d[20 + n * size:]; icons = {}
@@ -17,7 +17,8 @@ auras = [dict(name=a, icon=b, spell=int(c), about=d) for a, b, c, d in re.findal
 auras += [dict(name=a, icon=b, spell=95556 + i, about=d) for i, (a, b, d) in enumerate((
     ('Holds the Line', 'Ability_Warrior_DefensiveStance', 'Deals 25% more damage to rogues and hunters.'), ('Hunts Casters', 'Ability_Rogue_Eviscerate', 'Deals 25% more damage to casters and healers.'),
     ('Breaks Armour', 'Spell_Fire_FlameBolt', 'Deals 25% more damage to warriors and paladins.')))]
-assert [x['spell'] for x in auras] == list(range(95550, 95559)), auras
+auras += [dict(name='Elite', icon='INV_Crown_02', spell=95559, about='An elite soldier: twice the health, and deals and heals 60% more.')]
+assert [x['spell'] for x in auras] == list(range(95550, 95560)), auras
 for x in auras: x['icon_id'] = icons[x['icon'].lower()]
 json.dump(auras, open(os.path.join(HERE, 'auras.json'), 'w'), indent=1)
 trains = {r.split('"')[0]: [names.index(x) for x in re.findall(r'TrainsBit\(SOLDIER_(\w+)\)', r)] for r in re.split(r'\n        \{ "', H[H.index('BUILDINGS['):H.index('enum Tech ')]) if 'RULES_TECH' in r[:80]}
@@ -31,13 +32,13 @@ DELETE FROM spell_script_names WHERE spell_id BETWEEN {6} AND {7} OR spell_id BE
 DELETE FROM creature_template_spell WHERE CreatureID BETWEEN {0} AND {1};
 DELETE FROM npc_spellclick_spells WHERE npc_entry BETWEEN {0} AND {1};
 DELETE FROM vehicle_seat_addon WHERE SeatEntry BETWEEN {10} AND {11};
-'''.format(creature(0, 0), last(creature), display(0, 0), last(display), shell(0), shell(n - 1), spell(0, 0), last(spell), hire(3), hire(12), seat(0), CORE['seat']) + '''DELETE FROM creature_template WHERE entry IN ({0}, {1}, {2}, {3});
+'''.format(creature(0, 0), last(creature), display(0, 0), last(display), shell(0), shell(n - 1), spell(0, 0), last(spell), hire(3), hire(16), seat(0), CORE['seat']) + '''DELETE FROM creature_template WHERE entry IN ({0}, {1}, {2}, {3});
 DELETE FROM creature_model_info WHERE DisplayID IN ({4}, {5});
 DELETE FROM gameobject_template WHERE entry = {6};
 DELETE FROM spell_script_names WHERE spell_id IN ({7}, {8});
 DELETE FROM creature_template_spell WHERE CreatureID IN (900120, 900121);
 DELETE FROM npc_spellclick_spells WHERE npc_entry IN (900120, 900121);
-DELETE FROM spell_custom_attr WHERE entry BETWEEN 95550 AND 95558;
+DELETE FROM spell_custom_attr WHERE entry BETWEEN 95550 AND 95559;
 '''.format(*PEON['entry'], *CORE['preview'], *CORE['display'], MINE['entry'], *CORE['spell'])
 out = ['-- War for Tanaris, base and tech: the buildings of tools/tanaris/redesign/base/buildings.py. Written by make_sql.py; run it as often as you like.',
        '-- Each creature is a copy of the Guard Cannon (900122), each shell of the workshop\'s (900001). Health is in the server\'s own table (BUILDINGS).', undo,
@@ -55,7 +56,7 @@ for i, b in enumerate(BUILDINGS):
                     'INSERT INTO creature_template_spell (CreatureID, `Index`, Spell) VALUES %s;' % ', '.join('(%d, %d, %d)' % (c, k, hire(x)) for k, x in enumerate(bar[i]))]
     if 'seat' in b: out += ['INSERT INTO vehicle_seat_addon (SeatEntry, SeatOrientation, ExitParamX, ExitParamY, ExitParamZ, ExitParamO, ExitParamValue) VALUES (%d, 0, %d, 0, 1, 0, 1);' % (seat(i), info['War' + b['key'] + 'A']['front'] + 3)]
     out += ["UPDATE war_g SET entry = %d, displayId = %d, name = '%s (BG shell)'; INSERT INTO gameobject_template SELECT * FROM war_g;" % (shell(i), shell_display(i), b['key']), '']
-out += ["INSERT INTO spell_script_names (spell_id, ScriptName) VALUES %s;" % ', '.join("(%d, 'spell_rts_hire')" % hire(x) for x in range(3, 13))]
+out += ["INSERT INTO spell_script_names (spell_id, ScriptName) VALUES %s;" % ', '.join("(%d, 'spell_rts_hire')" % hire(x) for x in range(3, 17))]
 out += ['', '-- the Core one builds beside a gold mine, the peons and the mines']
 for side in (0, 1):
     out += ['INSERT INTO npc_spellclick_spells (npc_entry, spell_id, cast_flags, user_type) VALUES (%d, 46598, 1, 1);' % (900120 + side),

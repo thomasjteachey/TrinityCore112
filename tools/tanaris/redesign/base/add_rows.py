@@ -62,9 +62,9 @@ def dbc(folder, out=None):
         if x['spell'] == hire(k): T['Spell'].put(95520, hire(k), f133=x['icon_id'], f136=('Train ' if x['name'] == 'Peon' else 'Hire ') + x['name'], f170='Costs %d gold. %s' % (x['cost'], x['about']))
     # Buffs, of Strength of Wrynn (73828: health, damage and healing in percent). Gone when their wearer leaves the map.
     for x in json.load(open(AURAS)):
-        by = int(re.search(r'(\d+)%', x['about'])[1]); every = 127; kind = 'arms' if 'heals' in x['about'] else 'armour' if 'takes' in x['about'] else 'counter'
+        by = int(re.search(r'(\d+)%', x['about'])[1]); every = 127; elite = x['name'] == 'Elite'; kind = 'arms' if elite or 'heals' in x['about'] else 'armour' if 'takes' in x['about'] else 'counter'
         a = {'arms': (79, 136), 'armour': (87, 0), 'counter': (4, 0)}[kind]; points = (-by if kind == 'armour' else 0 if kind == 'counter' else by) - 1
-        T['Spell'].put(73828, x['spell'], f32=0x80000, f71=6, f72=6 if a[1] else 0, f73=0, f80=points & 0xFFFFFFFF, f81=points & 0xFFFFFFFF if a[1] else 0, f82=0, f95=a[0], f96=a[1], f97=0,
+        T['Spell'].put(73828, x['spell'], f32=0x80000, f71=6, f72=6 if a[1] else 0, f73=6 if elite else 0, f80=points & 0xFFFFFFFF, f81=points & 0xFFFFFFFF if a[1] else 0, f82=99 if elite else 0, f95=a[0], f96=a[1], f97=133 if elite else 0,
                        f110=0 if kind == 'counter' else every, f111=every if a[1] else 0, f112=0, f131=0, f132=0, f133=x['icon_id'], f134=0, f136=x['name'], f170=x['about'], f187=x['about'])
     for n, t in T.items(): t.save(os.path.join(out, n + '.dbc')); print('%-22s %6d rows, now %d' % (n, before[n], len(t.rows)))
 

@@ -219,6 +219,14 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
             return;
         refused = Research(commander, *tech);
     }
+    else if (parts[0] == "FIT" && parts.size() == 3)
+    {
+        Optional<uint32> const at = Trinity::StringTo<uint32>(parts[1]);
+        Optional<uint8> const addOn = Trinity::StringTo<uint8>(parts[2]);
+        if (!at || !addOn)
+            return;
+        refused = Fit(commander, *at, *addOn);
+    }
     else if (parts[0] == "ORDER" && parts.size() == 4 && parts[2].size() == 1)
     {
         Optional<uint8> const mask = Trinity::StringTo<uint8>(parts[1]);

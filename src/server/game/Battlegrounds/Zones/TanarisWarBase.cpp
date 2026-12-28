@@ -304,7 +304,9 @@ uint8 TanarisWar::SoldierOfKind(TeamId team, uint8 kind) const
     uint32 can = 0;
     for (Building const& building : _buildings)
         if (building.Team == team && !building.LeftMs)
-            can |= TrainsAt(building.Type);
+            for (uint8 soldier = 0; soldier < SOLDIERS_END; ++soldier)
+                if (!SOLDIERS[soldier].Elite || (building.AddOn == ADDON_ELITE && !building.FitMs))
+                    can |= TrainsAt(building.Type) & TrainsBit(soldier);
     // Of several, the one the side has least of: _nextRecruit only breaks the tie.
     uint8 best = SOLDIERS_END;
     for (uint8 step = 0; step < SOLDIERS_END; ++step)
@@ -324,7 +326,7 @@ std::string TanarisWar::Train(uint8 commander, uint8 soldier, uint32 at)
     SoldierRow const& row = SOLDIERS[soldier];
 
     Building* best = nullptr;
-    bool any = false, going = false;
+    bool any = false, going = false, plain = false;
     char const* noPeon = nullptr;
     // The one with the least to do; a peon goes to the Core that has the fewest.
     auto const busy = [this, soldier](Building const& building)
@@ -338,6 +340,8 @@ std::string TanarisWar::Train(uint8 commander, uint8 soldier, uint32 at)
         any = true;
         if (building.LeftMs)
             going = true;
+        else if (row.Elite && (building.AddOn != ADDON_ELITE || building.FitMs))
+            plain = true;
         else if (char const* why = soldier == SOLDIER_PEON ? NoWorkAt(building) : nullptr)
             noPeon = why;
         else if (building.Queue.size() < QUEUE_CAP && (!best || busy(building) < busy(*best)))
@@ -352,6 +356,8 @@ std::string TanarisWar::Train(uint8 commander, uint8 soldier, uint32 at)
     }
     if (!best && noPeon)
         return noPeon;
+    if (!best && plain)
+        return Trinity::StringFormat("{}: that building needs the {} first.", row.Name, ADDONS[ADDON_ELITE].Name);
     if (!best)
         return going ? "That building is not finished yet." : "Five are waiting there already.";
     if (c.Supplies < float(row.Cost))
@@ -458,6 +464,30 @@ std::string TanarisWar::Research(uint8 commander, uint8 tech)
     return "";
 }
 
+// An add-on for that building of theirs.
+std::string TanarisWar::Fit(uint8 commander, uint32 at, uint8 addOn)
+{
+    Commander& c = _commanders[commander];
+    auto const building = std::find_if(_buildings.begin(), _buildings.end(), [&](Building const& b) { return b.Team == c.Team && b.Guid.GetCounter() == at; });
+    if (!_techTree || addOn == ADDON_NONE || addOn >= ADDONS_END || building == _buildings.end() || building->Type == BUILDING_CORE || !TrainsAt(building->Type))
+        return "That can't be added there.";
+    AddOnRow const& row = ADDONS[addOn];
+    uint8 const tier = BUILDINGS[building->Type].Tier + row.TierAbove;
+    if (building->LeftMs)
+        return "That building is not finished yet.";
+    if (building->AddOn != ADDON_NONE)
+        return Trinity::StringFormat("That building has its add-on already: {}.", ADDONS[building->AddOn].Name);
+    if (Tier(c.Team) < tier)
+        return Trinity::StringFormat("Your Core must reach its {} tier first.", tier == 2 ? "second" : "third");
+    if (c.Supplies < float(row.Cost))
+        return Trinity::StringFormat("Not enough {}.", Money());
+    c.Supplies -= float(row.Cost);
+    building->Commander = commander;
+    building->AddOn = addOn;
+    building->FitMs = row.Ms;
+    return "";
+}
+
 void TanarisWar::UpdateResearch(BattlegroundTRT& bg, Building& building, uint32 diff)
 {
     if (building.Tech == NO_TECH)
@@ -508,6 +538,9 @@ void TanarisWar::Equip(BattlegroundTRT& bg) const
                 else
                     player->RemoveAurasDueToSpell(TECHS[tech].Aura);
             }
+            if (std::any_of(_units.begin(), _units.end(), [player](WarUnit const& unit) { return unit.Elite && unit.Guid == player->GetGUID(); }) &&
+                !player->HasAura(ELITE_AURA) && player->AddAura(ELITE_AURA, player))
+                player->SetFullHealth();
             if (IsSoldier(player->GetGUID()))
                 for (CounterRow const& row : COUNTERS)
                     if ((row.Classes & player->GetClassMask()) && !player->HasAura(row.Aura))
@@ -533,8 +566,9 @@ void TanarisWar::Hurry()
     for (Building& building : _buildings)
     {
         building.LeftMs = std::min<uint32>(building.LeftMs, 1);
-        if (!building.Queue.empty())
-            building.TrainMs = SOLDIERS[building.Queue.front().Soldier].TrainMs;
+        building.FitMs = std::min<uint32>(building.FitMs, 1);
+        for (TrainJob& job : building.Queue)
+            job.Ms = SOLDIERS[job.Soldier].TrainMs;
         if (building.Tech != NO_TECH)
             building.TechMs = TECHS[building.Tech].Ms;
     }
@@ -571,6 +605,8 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
                 _commanders[job.Commander].Supplies += float(SOLDIERS[job.Soldier].Cost);
             if (lost.Tech != NO_TECH)
                 _commanders[lost.TechCommander].Supplies += float(TECHS[lost.Tech].Cost);
+            if (lost.FitMs)
+                _commanders[lost.Commander].Supplies += float(ADDONS[lost.AddOn].Cost);
             Announce(bg, Enemy(lost.Team), Trinity::StringFormat("The {} has lost a {}!",
                 lost.Team == TEAM_ALLIANCE ? "Alliance" : "Horde", BUILDINGS[lost.Type].Name), &lost.Pos);
             if (creature && lost.Type == BUILDING_CORE)
@@ -620,16 +656,21 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
                 }
         }
 
-        if (!building.Queue.empty())
+        if (building.FitMs)
+            building.FitMs -= std::min(building.FitMs, diff);
+        else
         {
-            building.TrainMs += diff;
-            TrainJob const job = building.Queue.front();
-            if (building.TrainMs >= SOLDIERS[job.Soldier].TrainMs)
-            {
-                HireOut(map, building, job);
-                building.TrainMs = 0;
-                building.Queue.erase(building.Queue.begin());
-            }
+            size_t const atOnce = std::min<size_t>(building.Queue.size(), building.AddOn == ADDON_YARD ? 2 : 1);
+            for (size_t n = 0; n < atOnce; ++n)
+                building.Queue[n].Ms += diff;
+            // At most one at a time leaves by the door.
+            for (size_t n = 0; n < atOnce; ++n)
+                if (building.Queue[n].Ms >= SOLDIERS[building.Queue[n].Soldier].TrainMs)
+                {
+                    HireOut(map, building, building.Queue[n]);
+                    building.Queue.erase(building.Queue.begin() + n);
+                    break;
+                }
         }
         ++i;
     }
@@ -682,8 +723,14 @@ void TanarisWar::SendTables(Player* player, TeamId team) const
         if (soldiers & TrainsBit(soldier))
         {
             SoldierRow const& row = SOLDIERS[soldier];
-            SendLine(player, Trinity::StringFormat("H:{}:{}:{}:{}:{}:{}:{}", uint32(soldier), uint32(row.Kind), row.Cost, row.TrainMs / 1000,
+            SendLine(player, Trinity::StringFormat("H:{}:{}:{}:{}:{}:{}:{}:{}", uint32(soldier), uint32(row.Kind), row.Cost, row.TrainMs / 1000, row.Elite ? 1 : 0,
                 row.Name, row.Icon, row.About));
+        }
+    if (_techTree)
+        for (uint8 addOn = ADDON_NONE + 1; addOn < ADDONS_END; ++addOn)
+        {
+            AddOnRow const& row = ADDONS[addOn];
+            SendLine(player, Trinity::StringFormat("A:{}:{}:{}:{}:{}:{}:{}", uint32(addOn), uint32(row.TierAbove), row.Cost, row.Ms / 1000, row.Name, row.Icon, row.About));
         }
     if (_techTree)
         for (uint8 tech = 0; tech < TECHS_END; ++tech)
@@ -721,13 +768,14 @@ void TanarisWar::SendBase(Player* player, Commander& c) const
         for (auto const& [of, where] : c.Rallies)
             if (of == id)
                 built += Trinity::StringFormat(",{},{}", int32(where.GetPositionX()), int32(where.GetPositionY()));
-        if (!building.LeftMs && building.Queue.empty() && !tech)
+        if (!building.LeftMs && building.Queue.empty() && !tech && !building.AddOn)
             continue;
         std::string queue;
         for (TrainJob const& job : building.Queue)
             queue += Trinity::StringFormat("{}{}", queue.empty() ? "" : ".", uint32(job.Soldier));
-        work += Trinity::StringFormat("{}{},{},{},{},{},{}", work.empty() ? "" : ";", id, building.LeftMs ? 100 - building.LeftMs * 100 / row.BuildMs : 100,
-            queue.empty() ? "-" : queue, building.Queue.empty() ? 0 : building.TrainMs * 100 / SOLDIERS[building.Queue.front().Soldier].TrainMs, tech, percent);
+        work += Trinity::StringFormat("{}{},{},{},{},{},{},{},{}", work.empty() ? "" : ";", id, building.LeftMs ? 100 - building.LeftMs * 100 / row.BuildMs : 100,
+            queue.empty() ? "-" : queue, building.Queue.empty() ? 0 : std::min<uint32>(100, building.Queue.front().Ms * 100 / SOLDIERS[building.Queue.front().Soldier].TrainMs), tech, percent,
+            uint32(building.AddOn), building.FitMs ? 100 - building.FitMs * 100 / ADDONS[building.AddOn].Ms : 100);
     }
     auto const send = [player](std::string const& line, std::string& last)
     {

@@ -24,6 +24,7 @@ namespace TanarisWarData
         SOLDIER_WARRIOR, SOLDIER_PALADIN, SOLDIER_ROGUE, SOLDIER_HUNTER, SOLDIER_MAGE, SOLDIER_WARLOCK,
         SOLDIER_PRIEST, SOLDIER_SHAMAN, SOLDIER_DRUID,
         SOLDIER_PEON,                                           // no soldier: it digs for gold
+        SOLDIER_CHAMPION, SOLDIER_HUNTMASTER, SOLDIER_ARCHMAGE, SOLDIER_HIGH_PRIEST,    // one of each building, for its add-on
         SOLDIERS_END
     };
 
@@ -39,6 +40,7 @@ namespace TanarisWarData
         uint32 TrainMs;
         uint32 Spell;           // its button on the bar of the building that trains it
         char const* About;
+        bool Elite = false;     // only from a building with the add-on for it; it wears ELITE_AURA
     };
 
     inline constexpr SoldierRow SOLDIERS[SOLDIERS_END] =
@@ -56,6 +58,10 @@ namespace TanarisWarData
         { "Shaman",         "Spell_Nature_BloodLust",   TRT_WAR_HEALER, CLASS_SHAMAN,   75, 35000, 95540, "Heals several at once, and its totems help all around." },
         { "Druid",          "Ability_Druid_Maul",       TRT_WAR_HEALER, CLASS_DRUID,    70, 35000, 95541, "Heals on the move, and is hard to catch." },
         { "Peon",           "INV_Pick_02",              KIND_PEON,      0,              50, 12000, 95542, "Carries gold from the mine to this Core. Up to eight can work at one mine." },
+        { "Champion",       "Ability_Warrior_BattleShout", TRT_WAR_MELEE,  CLASS_WARRIOR, 160, 45000, 95543, "An elite warrior: twice the health, and hits 60% harder. Strong against rogues and hunters.", true },
+        { "Huntmaster",     "Ability_Hunter_MasterMarksman", TRT_WAR_RANGED, CLASS_HUNTER, 160, 45000, 95544, "An elite hunter: twice the health, and shoots 60% harder. Strong against casters and healers.", true },
+        { "Archmage",       "Spell_Fire_Incinerate",    TRT_WAR_RANGED, CLASS_MAGE,    180, 50000, 95545, "An elite mage: twice the health, and spells 60% stronger. Strong against warriors and paladins.", true },
+        { "High Priest",    "Spell_Holy_InnerFire",     TRT_WAR_HEALER, CLASS_PRIEST,  180, 50000, 95546, "An elite priest: twice the health, and heals 60% more.", true },
     };
 
     constexpr uint32 TrainsBit(uint8 soldier) { return uint32(1) << soldier; }
@@ -95,16 +101,16 @@ namespace TanarisWarData
             10.0f, 5.0f, 8.0f, 0.0f, 2.5f, 120.0f, { 0, 0 },
             "Built right in front of you. It fires on enemies who come near. It must stand near something your side holds." },
         { "Barracks", "INV_Shield_06", 'B', RULES_TECH, 1, 150, 30000, 4, { 900130, 900131 }, { 95500, 95501 }, 900010,
-            30.0f, 26.0f, 27.0f, 7.7f, 4.0f, 0.0f, { 0, TrainsBit(SOLDIER_WARRIOR) | TrainsBit(SOLDIER_PALADIN) },
+            30.0f, 26.0f, 27.0f, 7.7f, 4.0f, 0.0f, { 0, TrainsBit(SOLDIER_WARRIOR) | TrainsBit(SOLDIER_PALADIN) | TrainsBit(SOLDIER_CHAMPION) },
             "Trains warriors and paladins: the front of your army." },
         { "Lodge", "INV_Weapon_Bow_05", 'L', RULES_TECH, 1, 150, 30000, 4, { 900132, 900133 }, { 95502, 95503 }, 900011,
-            24.0f, 19.0f, 22.0f, 1.8f, 3.0f, 0.0f, { 0, TrainsBit(SOLDIER_ROGUE) | TrainsBit(SOLDIER_HUNTER) },
+            24.0f, 19.0f, 22.0f, 1.8f, 3.0f, 0.0f, { 0, TrainsBit(SOLDIER_ROGUE) | TrainsBit(SOLDIER_HUNTER) | TrainsBit(SOLDIER_HUNTMASTER) },
             "Trains rogues and hunters: quick, and good at raiding the enemy's peons." },
         { "Sanctum", "INV_Misc_Book_06", 'S', RULES_TECH, 2, 200, 40000, 4, { 900134, 900135 }, { 95504, 95505 }, 900012,
-            24.0f, 27.0f, 30.0f, 0.7f, 3.0f, 0.0f, { 0, TrainsBit(SOLDIER_MAGE) | TrainsBit(SOLDIER_WARLOCK) },
+            24.0f, 27.0f, 30.0f, 0.7f, 3.0f, 0.0f, { 0, TrainsBit(SOLDIER_MAGE) | TrainsBit(SOLDIER_WARLOCK) | TrainsBit(SOLDIER_ARCHMAGE) },
             "Trains mages and warlocks: the heaviest damage from range." },
         { "Temple", "Spell_Holy_HealingAura", 'T', RULES_TECH, 2, 200, 40000, 4, { 900136, 900137 }, { 95506, 95507 }, 900013,
-            24.0f, 20.0f, 22.0f, 2.4f, 4.0f, 0.0f, { 0, TrainsBit(SOLDIER_PRIEST) | TrainsBit(SOLDIER_SHAMAN) | TrainsBit(SOLDIER_DRUID) },
+            24.0f, 20.0f, 22.0f, 2.4f, 4.0f, 0.0f, { 0, TrainsBit(SOLDIER_PRIEST) | TrainsBit(SOLDIER_SHAMAN) | TrainsBit(SOLDIER_DRUID) | TrainsBit(SOLDIER_HIGH_PRIEST) },
             "Trains priests, shamans and druids, who keep your army alive." },
         { "Forge", "Trade_BlackSmithing", 'F', RULES_TECH, 1, 150, 30000, 1, { 900138, 900139 }, { 95508, 95509 }, 900014,
             24.0f, 20.0f, 22.0f, 2.4f, 4.0f, 0.0f, { 0, 0 },
@@ -150,6 +156,28 @@ namespace TanarisWarData
     // A dozen soldiers left alone with a Core bring it down in about a minute.
     // Without the tech tree it is the row's.
     inline constexpr float CORE_HEALTH_TECH = 55.0f;
+    // A building that trains soldiers takes one of these, for good. While it is
+    // being fitted nothing is trained there.
+    enum AddOn : uint8 { ADDON_NONE = 0, ADDON_YARD, ADDON_ELITE, ADDONS_END };
+
+    struct AddOnRow
+    {
+        char const* Name;
+        char const* Icon;
+        uint8 TierAbove;            // what the Core must have reached, above what the building itself needs
+        uint32 Cost;
+        uint32 Ms;
+        char const* About;
+    };
+
+    inline constexpr AddOnRow ADDONS[ADDONS_END] =
+    {
+        { "", "", 0, 0, 0, "" },
+        { "Second Yard", "INV_Misc_GroupNeedMore", 0, 150, 30000, "This building trains two at once." },
+        { "Hall of Heroes", "INV_Crown_02", 1, 200, 40000, "This building can train its elite: one soldier worth two." },
+    };
+    inline constexpr uint32 ELITE_AURA = 95559;
+
     // Who is strong against whom. Each soldier wears the buff that says so, and
     // the damage follows the buff (rts_building.cpp).
     struct CounterRow

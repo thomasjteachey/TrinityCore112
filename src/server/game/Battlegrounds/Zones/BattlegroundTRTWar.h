@@ -233,6 +233,7 @@ private:
     {
         uint8 Soldier = 0;
         uint8 Commander = 0;
+        uint32 Ms = 0;
     };
 
     struct Building
@@ -244,7 +245,8 @@ private:
         Position Pos;
         uint32 LeftMs = 0;          // until it stands; till then it does nothing
         std::vector<TrainJob> Queue;
-        uint32 TrainMs = 0;
+        uint8 AddOn = 0;            // AddOn, TanarisWarTech.h
+        uint32 FitMs = 0;           // until it is there
         uint8 Tech = 0xFF;          // what is being researched in it, a row in TECHS
         uint8 TechCommander = 0;
         uint32 TechMs = 0;
@@ -293,6 +295,7 @@ private:
         uint8 Commander = 0;
         uint8 Slot = 0;             // its place behind the commander and in a column
         bool Hired = true;          // gone for good when it falls
+        bool Elite = false;
         UnitOrder Current;
         std::vector<UnitOrder> Queue;
         bool Hurry = false;         // walks, whatever happens around it
@@ -376,6 +379,7 @@ private:
     // `at`: the building's number, or 0 for the one with the least to do. Why not, or nothing.
     std::string Train(uint8 commander, uint8 soldier, uint32 at = 0);
     std::string Research(uint8 commander, uint8 tech);
+    std::string Fit(uint8 commander, uint32 at, uint8 addOn);
     void UpdateResearch(BattlegroundTRT& bg, Building& building, uint32 diff);
     void HireOut(BattlegroundMap* map, Building const& building, TrainJob const& job);
     void SendTables(Player* player, TeamId team) const;
