@@ -2,7 +2,8 @@
 # check_compile.sh <slug> [files...]   does it compile with the server's own compiler? Seconds, no build, nothing installed.
 # Sends the given .cpp and .h (default: what differs from origin/CENTURION under src/) to a folder of your slug's on the
 # server and runs the compiler's syntax check on each .cpp, with the CenturionDev build's own command line. Run it from the
-# repository's root, in Git Bash. Your files are found before the build tree's; a header that is not sent is CENTURION's.
+# repository's root, in Git Bash. Your files are found before the build tree's; a header that is not sent is CENTURION's,
+# and so is what it includes from its own folder: name BattlegroundTRT.h as well when BattlegroundTRTWar.h changed.
 set -e
 SLUG=${1:?slug}; shift || true
 [[ $SLUG =~ ^[a-z0-9-]+$ ]] || { echo "slug: a-z, 0-9, -"; exit 2; }
@@ -18,7 +19,7 @@ root = sys.argv[1]
 tree = '/var/lib/jenkins/workspace/CENTURION/CENTURIONDEV-TC/CENTURIONDEV-TC-pipeline/'
 rows = {r['file'].split('/src/server/', 1)[-1]: r for r in json.load(open(tree + 'build/compile_commands.json')) if '/src/server/' in r['file']}
 sent = [os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs]
-own = sorted({os.path.dirname(f) for f in sent if f.endswith('.h')})
+own = sorted({os.path.dirname(f) for f in sent if f.endswith('.h')}) + [os.path.join(root, 'src/server', d) for d in ('game', 'scripts')]
 def check(path):
     name = path.split('/src/server/', 1)[1]
     row = rows.get(name) or next((r for n, r in sorted(rows.items()) if os.path.dirname(n) == os.path.dirname(name)), None)

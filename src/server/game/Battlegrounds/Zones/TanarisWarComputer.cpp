@@ -35,23 +35,34 @@ void TanarisWar::UpdateComputer(BattlegroundTRT& bg, uint8 commander)
     Site const& away = SITES[Enemy(team)];
     float const toField = std::atan2(away.Y - home.Y, away.X - home.X);
 
-    if (!CountBuildings(team, BUILDING_WORKSHOP))
+    // What it lacks of these, in this order.
+    BuildingType wantedBuilding = BUILDING_TYPES;
+    if (!_techTree)
+        wantedBuilding = CountBuildings(team, BUILDING_WORKSHOP) ? BUILDING_TYPES : BUILDING_WORKSHOP;
+    else
     {
-        if (c.Supplies < float(WORKSHOP_COST))
-            return;
+        Research(commander, Tier(team) == 1 ? TECH_CORE_2 : TECH_CORE_3);
+        for (BuildingType type : { BUILDING_BARRACKS, BUILDING_LODGE, BUILDING_TEMPLE, BUILDING_SANCTUM })
+            if (Tier(team) >= BUILDINGS[type].Tier && !CountBuildings(team, type))
+            {
+                wantedBuilding = type;
+                break;
+            }
+    }
+    if (wantedBuilding != BUILDING_TYPES && c.Supplies >= float(BUILDINGS[wantedBuilding].Cost))
+    {
         // Around the Core, the enemy's side of it first.
         for (float radius : { 75.0f, 100.0f, 130.0f })
             for (uint8 i = 0; i < 12; ++i)
             {
                 float const angle = toField + float((i + 1) / 2) * (i % 2 ? 1.0f : -1.0f) * float(M_PI) / 6.0f;
                 Position spot(home.X + std::cos(angle) * radius, home.Y + std::sin(angle) * radius, 0.0f, toField);
-                if (CannotBuildWorkshop(map, commander, spot))
+                if (!CannotBuild(map, commander, wantedBuilding, spot).empty())
                     continue;
-                PayAndBuild(bg, commander, BUILDING_WORKSHOP, spot);
+                PayAndBuild(bg, commander, wantedBuilding, spot);
                 return;
             }
-        TC_LOG_ERROR("bg.battleground", "TanarisWar: the computer found nowhere for a workshop.");
-        return;
+        TC_LOG_ERROR("bg.battleground", "TanarisWar: the computer found nowhere for a {}.", BUILDINGS[wantedBuilding].Name);
     }
 
     std::array<uint32, TRT_WAR_KINDS> have;
@@ -62,26 +73,27 @@ void TanarisWar::UpdateComputer(BattlegroundTRT& bg, uint8 commander)
         army += CountUnits(commander, kind, false);
     }
 
-    // Two melee and two ranged to a healer; it hires whichever it is shortest of.
+    // Two melee and two ranged to a healer; it hires whichever it is shortest of,
+    // of those its buildings can train.
     constexpr float SHARE[TRT_WAR_KINDS] = { 2.0f, 2.0f, 1.0f };
-    uint8 wanted = 0;
-    for (uint8 kind = 1; kind < TRT_WAR_KINDS; ++kind)
-        if (float(have[kind] + 1) / SHARE[kind] < float(have[wanted] + 1) / SHARE[wanted])
+    uint8 wanted = TRT_WAR_KINDS;
+    for (uint8 kind = 0; kind < TRT_WAR_KINDS; ++kind)
+        if (SoldierOfKind(team, kind) != SOLDIERS_END && (wanted == TRT_WAR_KINDS || float(have[kind] + 1) / SHARE[kind] < float(have[wanted] + 1) / SHARE[wanted]))
             wanted = kind;
     size_t queued = 0;
     for (Building const& building : _buildings)
         if (building.Team == team)
             queued += building.Queue.size();
-    if (queued < 3)
-        Train(commander, wanted);
+    if (queued < 3 && wanted != TRT_WAR_KINDS)
+        Train(commander, SoldierOfKind(team, wanted));
 
     // A pair of cannons at the Core once there is an army to spare the money.
-    if (army >= uint32(_armySize) * 3 / 10 && c.Supplies >= float(CANNON_COST) && CountBuildings(team, BUILDING_CANNON) < 2)
+    if (army >= uint32(_armySize) * 3 / 10 && c.Supplies >= float(BUILDINGS[BUILDING_CANNON].Cost) && CountBuildings(team, BUILDING_CANNON) < 2)
         for (uint8 i = 0; i < 12; ++i)
         {
             float const angle = toField + float((i + 1) / 2) * (i % 2 ? 1.0f : -1.0f) * float(M_PI) / 6.0f;
             Position spot(home.X + std::cos(angle) * 28.0f, home.Y + std::sin(angle) * 28.0f, 0.0f, angle);
-            if (CannotBuildCannon(map, commander, spot))
+            if (!CannotBuild(map, commander, BUILDING_CANNON, spot).empty())
                 continue;
             PayAndBuild(bg, commander, BUILDING_CANNON, spot);
             break;

@@ -7,7 +7,7 @@
 // TanarisWarArmy.cpp (orders and soldiers), TanarisWarComputer.cpp,
 // TanarisWarScouting.cpp (what a side can see).
 
-#include "BattlegroundTRTWar.h"
+#include "TanarisWarTech.h"
 #include "Log.h"
 #include "Map.h"
 #include "Player.h"
@@ -45,33 +45,17 @@ namespace TanarisWarData
     struct UnitType
     {
         char const* Name;
-        uint32 Cost;
-        uint32 TrainMs;
         float Sight;            // how far off it picks a fight
     };
 
     inline constexpr UnitType UNITS[TRT_WAR_KINDS] =
     {
-        { "Melee",  60, 10000, 30.0f },
-        { "Ranged", 60, 10000, 40.0f },
-        { "Healer", 60, 10000, 40.0f }
+        { "Melee",  30.0f },
+        { "Ranged", 40.0f },
+        { "Healer", 40.0f }
     };
 
     inline constexpr float START_SUPPLIES = 500.0f;     // a workshop and a first squad
-    inline constexpr uint32 WORKSHOP_COST = 200;
-    inline constexpr uint32 CANNON_COST = 150;
-    inline constexpr uint8 TEAM_WORKSHOP_CAP = 4;
-    inline constexpr uint8 TEAM_CANNON_CAP = 8;
-    inline constexpr uint8 QUEUE_CAP = 5;
-
-    inline constexpr float WORKSHOP_GATE = 42.0f;      // the gate, ahead of its centre
-    inline constexpr float WORKSHOP_WALLS = 28.0f;     // how far out its walls stand
-    inline constexpr float WORKSHOP_UNDERSIDE = 2.0f;  // its base reaches this far below its position
-    inline constexpr float WORKSHOP_MAX_RISE = 4.0f;   // from the lowest to the highest ground under it
-    inline constexpr float WORKSHOP_CLEARANCE = 60.0f;
-    inline constexpr float WORKSHOP_CORE_KEEPOUT = 150.0f;
-    inline constexpr float CANNON_CLEARANCE = 10.0f;
-    inline constexpr float CANNON_REACH = 120.0f;      // of a building or well its side holds
 
     inline constexpr float CANNON_RANGE = 45.0f;
     inline constexpr uint32 CANNON_SHOT_MS = 2000;
