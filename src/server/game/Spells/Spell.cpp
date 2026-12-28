@@ -85,6 +85,7 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <map>
 
 extern SpellEffectHandlerFn SpellEffectHandlers[TOTAL_SPELL_EFFECTS];
 
@@ -4653,6 +4654,9 @@ void Spell::finish(bool ok)
     if (!m_caster)
         return;
 
+    if (m_sentHealPrediction)
+        SendHealPrediction(0);
+
     Unit* unitCaster = m_caster->ToUnit();
     if (!unitCaster)
         return;
@@ -5000,6 +5004,97 @@ void Spell::SendMountResult(MountResult result)
     caster->SendDirectMessage(packet.Write());
 }
 
+// The 3.3.5 spell-start packet has no heal amount. Use the same server-only
+// addon whisper as the shield feed, scoped to observers of this cast. A line
+// without a recipient reschedules (pushback) or ends (zero) the whole cast.
+void Spell::SendHealPrediction(int32 remaining, Unit const* recipient, uint32 amount) const
+{
+    if (!m_caster->IsInWorld())
+        return;
+
+    std::string message = Trinity::StringFormat("CCGAME\tHP:{:016X}:{}:{}", m_caster->GetGUID().GetRawValue(), m_cast_count, remaining);
+    if (recipient)
+    {
+        uint64 blocked = 0;
+        for (AuraEffect const* effect : recipient->GetAuraEffectsByType(SPELL_AURA_SCHOOL_HEAL_ABSORB))
+            if (effect->GetAmount() > 0)
+                blocked += effect->GetAmount();
+
+        message += Trinity::StringFormat(":{:016X}:{}:{}", recipient->GetGUID().GetRawValue(), amount, blocked);
+    }
+
+    WorldPacket data;
+    ChatHandler::BuildChatPacket(data, CHAT_MSG_WHISPER, LANG_ADDON, ObjectGuid::Empty, ObjectGuid::Empty, message, 0);
+    m_caster->SendMessageToSet(&data, true);
+}
+
+void Spell::StartHealPrediction()
+{
+    if (m_timer <= 0 || GetCurrentContainer() != CURRENT_GENERIC_SPELL || !m_spellInfo->HasEffect(SPELL_EFFECT_HEAL))
+        return;
+
+    Unit* caster = m_caster->ToUnit();
+    if (!caster)
+        return;
+
+    // Never register modifiers against an outer cast or run the actual target
+    // selection/effect scripts early. Smart bounces are decided at impact.
+    if (Player* owner = caster->GetSpellModOwner())
+        if (owner->m_spellModTakingSpell)
+            return;
+
+    std::map<Unit*, uint32> heals;
+    for (SpellEffectInfo const& effect : m_spellInfo->GetEffects())
+    {
+        if (!effect.IsEffect(SPELL_EFFECT_HEAL))
+            continue;
+
+        Unit* target = m_targets.GetUnitTarget();
+        if (effect.TargetA.GetTarget() == TARGET_UNIT_CASTER || effect.TargetA.GetTarget() == TARGET_UNIT_CASTER_AREA_PARTY)
+            target = caster;
+        else if (effect.TargetA.GetTarget() == TARGET_UNIT_PET)
+            target = caster->GetGuardianPet();
+
+        if (!target)
+            continue;
+
+        int32 base = effect.CalcValue(caster, &m_spellValue->EffectBasePoints[effect.EffectIndex], /*averageRoll=*/true);
+        if (base < 0)
+            continue;
+
+        auto predict = [&](Unit* unit)
+        {
+            if (!unit->IsAlive())
+                return;
+
+            uint32 amount = caster->SpellHealingBonusDone(unit, m_spellInfo, base, HEAL, effect, {});
+            heals[unit] += unit->SpellHealingBonusTaken(caster, m_spellInfo, amount, HEAL);
+        };
+
+        // Prayer of Healing can be centered on the caster or a selected ally.
+        if (effect.TargetA.GetTarget() == TARGET_UNIT_CASTER_AREA_PARTY ||
+            effect.TargetB.GetTarget() == TARGET_UNIT_LASTTARGET_AREA_PARTY ||
+            effect.TargetB.GetTarget() == TARGET_UNIT_DEST_AREA_ALLY)
+        {
+            std::list<Unit*> members;
+            target->GetPartyMembers(members);
+            float const radius = effect.CalcRadius(caster) * m_spellValue->RadiusMod;
+            for (Unit* member : members)
+                if (target->IsWithinDistInMap(member, radius))
+                    predict(member);
+        }
+        else if (!effect.IsTargetingArea())
+            predict(target);
+    }
+
+    for (auto const& [unit, amount] : heals)
+        if (amount)
+        {
+            SendHealPrediction(m_timer, unit, amount);
+            m_sentHealPrediction = true;
+        }
+}
+
 void Spell::SendSpellStart()
 {
     if (!IsNeedSendToClient())
@@ -5065,6 +5160,7 @@ void Spell::SendSpellStart()
     }
 
     m_caster->SendMessageToSet(packet.Write(), true);
+    StartHealPrediction();
 }
 
 void Spell::SendSpellGo()
@@ -8483,6 +8579,8 @@ void Spell::Delayed() // only called in DealDamage()
     data << uint32(delaytime);
 
     playerCaster->SendMessageToSet(&data, true);
+    if (m_sentHealPrediction)
+        SendHealPrediction(m_timer);
 }
 
 void Spell::DelayedChannel()
