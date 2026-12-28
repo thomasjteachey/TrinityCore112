@@ -57,6 +57,6 @@ MadosSelfTestScenario = {
     {"run", "Level(3)"}, {"wait", 1}, {"run", "Press(3)"}, {"wait", 1.5}, {"run", "Known(3)"}, {"run", "Tip(3)"}, {"shot", "all three"}, {"run", "Untip()"},
     {"run", "Cast(3)"}, {"wait", 0.5}, {"run", "Aim(-9225, -3330, 19)"}, {"wait", 0.5}, {"shot", "aiming"}, {"run", "Fire(-9225, -3330, 19)"}, {"wait", 1}, {"shot", "the warning"}, {"wait", 1.4}, {"shot", "shells"}, {"wait", 0.5}, {"shot", "more shells"}, {"run", "Cooling(3)"},
     {"run", "Level(4)"}, {"wait", 1}, {"shot", "a second rank"}, {"run", "More(1)"}, {"wait", 1.5}, {"run", "Ranked(1)"},
-    {"run", "Level(5)"}, {"wait", 1}, {"shot", "level 5"}, {"run", "Known(4)"}, {"run", "Where('before')"}, {"run", "Cast(4)"}, {"wait", 3}, {"shot", "Recall"}, {"wait", 5}, {"run", "Where('after')"}, {"shot", "at the Core"}, {"run", "Health()"},
+    {"run", "Level(5)"}, {"wait", 1}, {"shot", "level 5"}, {"run", "Known(4)"}, {"run", "Where('before')"}, {"run", "Cast(4)"}, {"wait", 3}, {"shot", "Recall"}, {"wait", 5}, {"run", "Where('after')"}, {"shot", "at the Core"}, {"wait", 16}, {"shot", "they stay"}, {"run", "Health()"},
     {"quit"},
 }
