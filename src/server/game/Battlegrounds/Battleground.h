@@ -151,6 +151,7 @@ struct BattlegroundBotOrders
     Position Post;              // where to be: walk there, hold there
     ObjectGuid Target;          // what to fight at the post, empty for nothing
     bool Retreat = false;       // going home: do not stop to fight
+    bool Ride = false;          // far to go and nothing to fight: mount up, hurt or not
     uint32 RecallSpell = 0;     // cast this on itself now (safe to channel), 0 for none
 };
 
@@ -1014,6 +1015,15 @@ class TC_GAME_API Battleground
         // through GetLeagueCombatBattleground.
         virtual bool UsesLeagueCombat() const { return false; }
         virtual uint8 GetLeagueCombatLevel() const { return 0; }
+
+        // True for a match a test runs with nobody in it (`.rts watch`): the bots
+        // then do not close it for want of a person.
+        virtual bool RunsWithoutPeople() const { return false; }
+
+        // Yards a second that anybody on a mount rides here at the least, whatever
+        // the mount; 0 leaves mounts as they are. Unit::UpdateSpeed reads it, so
+        // whoever changes the answer calls that for those in the saddle.
+        virtual float GetMountedRunSpeed() const { return 0.0f; }
 
         // False where champions come back on their own timers, not on the spirit
         // guides' waves (Summoner's Rift): a released ghost is not queued at a

@@ -5,7 +5,7 @@
 // places and the flow field. Parts: BattlegroundTRTWar.cpp (the match, wells,
 // the lines to the console), TanarisWarBase.cpp (buildings and training),
 // TanarisWarArmy.cpp (orders and soldiers), TanarisWarComputer.cpp,
-// TanarisWarScouting.cpp (what a side can see).
+// TanarisWarScouting.cpp (what a side can see), TanarisWarMarch.cpp (the pace).
 
 #include "TanarisWarTech.h"
 #include "Log.h"
@@ -15,9 +15,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <future>
 #include <limits>
 #include <mutex>
 #include <queue>
+#include <unordered_map>
 
 namespace TanarisWarData
 {
@@ -64,11 +66,36 @@ namespace TanarisWarData
     inline constexpr float WELL_RADIUS = 25.0f;
     inline constexpr uint32 WELL_TAKE_MS = 10000;
 
+    // The computer's army: where it gathers, how many go where, and when they
+    // have had enough.
+    inline constexpr float RALLY_YARDS = 170.0f;       // along the road from its Core
+    inline constexpr float RALLY_NEAR = 35.0f;         // counted as gathered this close to it
+    inline constexpr uint8 GROUP_FREE_WELL = 3;
+    inline constexpr uint8 GROUP_ENEMY_WELL = 5;
+    inline constexpr uint8 GROUP_CORE_TENTHS = 6;      // of a full army
+    inline constexpr float GROUP_ODDS = 1.3f;          // so many to each enemy it knows of there
+    inline constexpr float GROUP_LOSING = 0.6f;        // weaker than this against the enemy: home
+    inline constexpr float GROUP_FIGHT_RADIUS = 80.0f;
+    inline constexpr float GROUP_SPREAD = 45.0f;       // the front this far ahead waits
+    inline constexpr float GROUP_CLOSED_UP = 25.0f;    // and goes on when the rear is this close
+    inline constexpr uint32 GROUP_PATIENCE_MS = 15000; // then whoever is behind is left behind
+    inline constexpr float GROUP_NO_MORE_WAITING = 200.0f; // of the way to go
+
+    // How far a side sees from what it has.
+    inline constexpr float SIGHT_SOLDIER = 100.0f;
+    inline constexpr float SIGHT_BUILDING = 120.0f;
+    inline constexpr float SIGHT_WELL = 120.0f;
+
     inline constexpr uint32 THINK_MS = 400;
     inline constexpr uint32 COMPUTER_MS = 3000;
     inline constexpr uint32 AWAY_MS = 60000;           // then the units change hands
     inline constexpr float CHASE_LEASH = 45.0f;
     inline constexpr float FOLLOW_LEASH = 45.0f;
+    inline constexpr float HOLD_REACH[TRT_WAR_KINDS] = { 6.0f, 30.0f, 30.0f };  // of a soldier that keeps its spot
+    inline constexpr float RANK_SPACING = 4.0f;        // between two soldiers in a formation
+    inline constexpr float RIDE_FROM = 80.0f;          // a way this long is worth a mount
+    inline constexpr size_t ORDER_QUEUE_CAP = 10;
+    inline constexpr uint32 COMMANDS_A_SECOND = 25;
     inline constexpr uint32 BODY_MS = 5000;            // a dead soldier lies this long
     inline constexpr uint32 RECRUIT_MS = 45000;        // no bot by then: the money back
 
@@ -116,6 +143,7 @@ struct TanarisWar::FlowFields
 
     static float CellX(uint16 cell) { return MIN_X + float(cell / NY) * CELL; }
     static float CellY(uint16 cell) { return MIN_Y + float(cell % NY) * CELL; }
+    static float Apart(uint16 a, uint16 b) { return std::hypot(CellX(a) - CellX(b), CellY(a) - CellY(b)); }
 
     static std::shared_ptr<FlowFields const> Get(Map* map)
     {
@@ -153,6 +181,47 @@ struct TanarisWar::FlowFields
         return best;
     }
 
+    // Fills `next` (and `cost`) with the way to one goal from everywhere.
+    static void Spread(std::vector<float> const& height, uint16 goal, std::vector<uint16>& next, std::vector<float>& cost)
+    {
+        next.assign(NX * NY, NONE);
+        cost.assign(NX * NY, std::numeric_limits<float>::infinity());
+
+        using Step = std::pair<float, uint16>;
+        std::priority_queue<Step, std::vector<Step>, std::greater<Step>> open;
+        cost[goal] = 0.0f;
+        open.emplace(0.0f, goal);
+        while (!open.empty())
+        {
+            Step const step = open.top();
+            open.pop();
+            uint16 const at = step.second;
+            if (step.first > cost[at])
+                continue;
+            int32 const ci = at / NY, cj = at % NY;
+            for (int32 di = -1; di <= 1; ++di)
+                for (int32 dj = -1; dj <= 1; ++dj)
+                {
+                    int32 const i = ci + di, j = cj + dj;
+                    if ((!di && !dj) || i < 0 || j < 0 || i >= NX || j >= NY)
+                        continue;
+                    uint16 const to = uint16(i * NY + j);
+                    if (height[to] <= INVALID_HEIGHT || height[at] <= INVALID_HEIGHT)
+                        continue;
+                    float const run = CELL * (di && dj ? float(M_SQRT2) : 1.0f);
+                    float const slope = std::fabs(height[to] - height[at]) / run;
+                    if (slope > MAX_SLOPE)
+                        continue;
+                    float const total = step.first + run * (1.0f + 3.0f * slope);
+                    if (total >= cost[to])
+                        continue;
+                    cost[to] = total;
+                    next[to] = at;
+                    open.emplace(total, to);
+                }
+        }
+    }
+
 private:
     static std::shared_ptr<FlowFields const> Build(Map* map)
     {
@@ -162,51 +231,78 @@ private:
             fields->Height[cell] = map->GetGridHeight(CellX(uint16(cell)), CellY(uint16(cell)));
 
         for (uint8 objective = 0; objective < TRT_WAR_OBJECTIVES; ++objective)
-        {
-            std::vector<uint16>& next = fields->Next[objective];
-            std::vector<float>& cost = fields->Cost[objective];
-            next.assign(NX * NY, NONE);
-            cost.assign(NX * NY, std::numeric_limits<float>::infinity());
-
-            using Step = std::pair<float, uint16>;
-            std::priority_queue<Step, std::vector<Step>, std::greater<Step>> open;
-            uint16 const goal = CellAt(SITES[objective].X, SITES[objective].Y);
-            cost[goal] = 0.0f;
-            open.emplace(0.0f, goal);
-            while (!open.empty())
-            {
-                Step const step = open.top();
-                open.pop();
-                uint16 const at = step.second;
-                if (step.first > cost[at])
-                    continue;
-                int32 const ci = at / NY, cj = at % NY;
-                for (int32 di = -1; di <= 1; ++di)
-                    for (int32 dj = -1; dj <= 1; ++dj)
-                    {
-                        int32 const i = ci + di, j = cj + dj;
-                        if ((!di && !dj) || i < 0 || j < 0 || i >= NX || j >= NY)
-                            continue;
-                        uint16 const to = uint16(i * NY + j);
-                        if (fields->Height[to] <= INVALID_HEIGHT || fields->Height[at] <= INVALID_HEIGHT)
-                            continue;
-                        float const run = CELL * (di && dj ? float(M_SQRT2) : 1.0f);
-                        float const slope = std::fabs(fields->Height[to] - fields->Height[at]) / run;
-                        if (slope > MAX_SLOPE)
-                            continue;
-                        float const total = step.first + run * (1.0f + 3.0f * slope);
-                        if (total >= cost[to])
-                            continue;
-                        cost[to] = total;
-                        next[to] = at;
-                        open.emplace(total, to);
-                    }
-            }
-        }
+            Spread(fields->Height, CellAt(SITES[objective].X, SITES[objective].Y), fields->Next[objective], fields->Cost[objective]);
         TC_LOG_INFO("bg.battleground", "TanarisWar: flow fields built, Core to Core costs {:.0f}.",
             fields->Cost[1][CellAt(SITES[0].X, SITES[0].Y)]);
         return fields;
     }
+};
+
+// The ways to wherever soldiers have been sent, by the goal's cell. One takes a
+// few milliseconds to work out, so another thread does it and the soldiers set
+// off a moment later. The world thread's alone but for that work.
+struct TanarisWar::Ways
+{
+    using Way = std::vector<uint16>;
+
+    static constexpr size_t KEPT = 48;
+    static constexpr size_t AT_ONCE = 2;
+
+    explicit Ways(std::shared_ptr<FlowFields const> ground) : _ground(std::move(ground)) { }
+
+    // The next cell from every cell, or null while it is being worked out: ask
+    // again when Collect says something has come.
+    Way const* To(uint16 goal)
+    {
+        for (uint8 objective = 0; objective < TRT_WAR_OBJECTIVES; ++objective)
+            if (FlowFields::CellAt(SITES[objective].X, SITES[objective].Y) == goal)
+                return &_ground->Next[objective];
+        if (auto const known = _known.find(goal); known != _known.end())
+        {
+            known->second.Used = ++_clock;
+            return known->second.Next.get();
+        }
+        if (_coming.size() < AT_ONCE && !_coming.count(goal))
+            _coming[goal] = std::async(std::launch::async, [ground = _ground, goal]
+            {
+                Way next;
+                std::vector<float> cost;
+                FlowFields::Spread(ground->Height, goal, next, cost);
+                return next;
+            });
+        return nullptr;
+    }
+
+    bool Collect()
+    {
+        bool any = false;
+        for (auto itr = _coming.begin(); itr != _coming.end();)
+        {
+            if (itr->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            {
+                ++itr;
+                continue;
+            }
+            if (_known.size() >= KEPT)
+                _known.erase(std::min_element(_known.begin(), _known.end(), [](auto const& a, auto const& b) { return a.second.Used < b.second.Used; }));
+            _known[itr->first] = { std::make_unique<Way>(itr->second.get()), ++_clock };
+            itr = _coming.erase(itr);
+            any = true;
+        }
+        return any;
+    }
+
+private:
+    struct Known
+    {
+        std::unique_ptr<Way> Next;
+        uint32 Used = 0;
+    };
+
+    std::shared_ptr<FlowFields const> _ground;
+    std::unordered_map<uint16, Known> _known;
+    std::unordered_map<uint16, std::future<Way>> _coming;
+    uint32 _clock = 0;
 };
 
 #endif

@@ -1091,6 +1091,9 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
 
     constexpr float PLAYERBOT_BG_PATH_CALCULATION_LENGTH_LIMIT = 2400.0f;
     constexpr float PLAYERBOT_BG_MOVEMENT_SEGMENT_DISTANCE = 80.0f;
+    // A segment lasts at least this long whatever the speed: a rider of the War
+    // for Tanaris covers 80 yards in two and a half seconds.
+    constexpr float PLAYERBOT_BG_MOVEMENT_SEGMENT_SECONDS = 5.0f;
 
     bool BuildNavPathSegmentDestination(Player const* player, Movement::PointsArray const& points, float orientation, Position& segmentDestination)
     {
@@ -1101,6 +1104,8 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         G3D::Vector3 lastRoutePoint = previous;
         float traversedDistance = 0.0f;
         bool haveRoutePoint = false;
+        float const segmentDistance = std::max(PLAYERBOT_BG_MOVEMENT_SEGMENT_DISTANCE,
+            player->GetSpeed(MOVE_RUN) * PLAYERBOT_BG_MOVEMENT_SEGMENT_SECONDS);
 
         for (std::size_t i = 1; i < points.size(); ++i)
         {
@@ -1113,7 +1118,7 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
                 continue;
             }
 
-            if (traversedDistance + segmentLength >= PLAYERBOT_BG_MOVEMENT_SEGMENT_DISTANCE)
+            if (traversedDistance + segmentLength >= segmentDistance)
             {
                 // Keep the endpoint on a real Detour route vertex. Interpolating
                 // XYZ between corners is unsafe on vertically stacked maps: the
@@ -6179,7 +6184,7 @@ namespace playerbot
 
             // A match bot leaves it to the grace period below: its only person may
             // be reconnecting.
-            if (!playerbot::PlayerbotObcCloneManager::IsActiveClone(player) &&
+            if (!battleground->RunsWithoutPeople() && !playerbot::PlayerbotObcCloneManager::IsActiveClone(player) &&
                 !HasAnyRealHumanInterestInBattleground(battleground->GetTypeID()))
             {
                 battleground->EndBattleground(PVP_TEAM_NEUTRAL);
@@ -6248,9 +6253,10 @@ namespace playerbot
         // shutdown treats any non-virtual session as human, so these matches can
         // persist indefinitely after real humans leave.
         uint64 const battlegroundInstanceKey = BuildBattlegroundInstanceKey(battleground);
+        bool const wantsPeople = !battleground->RunsWithoutPeople();
         // Not for match bots: Battleground::Update ends their match itself, once its
         // last person has had the time to reconnect.
-        if (!playerbot::PlayerbotObcCloneManager::IsActiveClone(player) &&
+        if (wantsPeople && !playerbot::PlayerbotObcCloneManager::IsActiveClone(player) &&
             !HasAnyRealHumanInterestInBattleground(battleground->GetTypeID()))
         {
             battleground->EndBattleground(PVP_TEAM_NEUTRAL);
@@ -6261,7 +6267,7 @@ namespace playerbot
             return true;
         }
 
-        if (!BattlegroundHasAnyRealHumanPlayers(player))
+        if (wantsPeople && !BattlegroundHasAnyRealHumanPlayers(player))
         {
             uint32 const nowMs = GameTime::GetGameTimeMS();
             uint32& noHumanSinceMs = playerbot::LockedGetOrCreate(g_BattlegroundNoHumanSinceMsByInstance, battlegroundInstanceKey);

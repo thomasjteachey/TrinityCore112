@@ -56,6 +56,8 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace
@@ -315,6 +317,7 @@ public:
             { "build",    HandleBuild,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "train",    HandleTrain,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "hurry",    HandleHurry,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "recruit",  HandleRecruit,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "do",       HandleDo,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
@@ -355,6 +358,13 @@ public:
         bg->SetCustomGameBotOnlyPreparation(true);
         bg->SetMinPlayersPerTeam(0);
         bg->SetMinPlayers(0);
+        // Given a bot of the world, the computer plays itself: no client needed.
+        // The bot only stands there for the other commands to name.
+        if (player->GetSession()->IsVirtualSession())
+        {
+            static_cast<BattlegroundTRT*>(bg)->War().SetWatched(true);
+            player->SetGameMaster(true);
+        }
         bg->StartBattleground();
         if (tree)
             static_cast<BattlegroundTRT*>(bg)->War().ForceTechTree();
@@ -457,6 +467,24 @@ public:
         {
             bg->War().Hurry();
             handler->SendSysMessage("Done.");
+        }
+        return true;
+    }
+
+    // Soldiers at once and for nothing, so many yards ahead of the player: melee,
+    // ranged and healers, for the player or (1) for the other side.
+    static bool HandleRecruit(ChatHandler* handler, PlayerIdentifier who, uint8 enemy, uint8 melee, uint8 ranged, uint8 healers, float yards)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+        {
+            Position pos = player->GetPosition();
+            pos.m_positionX += std::cos(player->GetOrientation()) * yards;
+            pos.m_positionY += std::sin(player->GetOrientation()) * yards;
+            std::array<uint8, TRT_WAR_KINDS> const counts = { { melee, ranged, healers } };
+            for (uint8 kind = 0; kind < TRT_WAR_KINDS; ++kind)
+                bg->War().Reinforce(player, enemy != 0, kind, std::min<uint8>(counts[kind], 20), pos);
+            handler->SendSysMessage("They are on their way.");
         }
         return true;
     }

@@ -122,6 +122,8 @@ public:
     bool HandlePlayerUnderMap(Player* player) override;
     void EndBattleground(uint32 winner) override;
     bool GetBotOrders(Player* bot, BattlegroundBotOrders& orders) override;
+    float GetMountedRunSpeed() const override { return _war.MountSpeed(); }
+    bool RunsWithoutPeople() const override { return _war.IsWatched(); }
 
     // The RTS layer; IsActive() is false in a plain deathmatch.
     TanarisWar& War() { return _war; }

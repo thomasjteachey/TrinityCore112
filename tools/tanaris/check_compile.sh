@@ -19,7 +19,9 @@ root = sys.argv[1]
 tree = '/var/lib/jenkins/workspace/CENTURION/CENTURIONDEV-TC/CENTURIONDEV-TC-pipeline/'
 rows = {r['file'].split('/src/server/', 1)[-1]: r for r in json.load(open(tree + 'build/compile_commands.json')) if '/src/server/' in r['file']}
 sent = [os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs]
-own = sorted({os.path.dirname(f) for f in sent if f.endswith('.h')}) + [os.path.join(root, 'src/server', d) for d in ('game', 'scripts')]
+own = sorted({os.path.dirname(f) for f in sent if f.endswith('.h')})
+# and the folders above them: a header may be included as "Battlegrounds/Zones/X.h"
+own += sorted({root + '/src/server/' + '/'.join(f.split('/src/server/', 1)[1].split('/')[:n]) for f in sent if f.endswith('.h') for n in range(1, f.split('/src/server/', 1)[1].count('/'))} - set(own))
 def check(path):
     name = path.split('/src/server/', 1)[1]
     row = rows.get(name) or next((r for n, r in sorted(rows.items()) if os.path.dirname(n) == os.path.dirname(name)), None)

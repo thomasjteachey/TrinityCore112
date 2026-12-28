@@ -40,6 +40,7 @@ bool TanarisWar::Setup(BattlegroundTRT& bg)
     BattlegroundMap* map = bg.GetBgMap();
     _fields = FlowFields::Get(map);
     _techTree = _techTree || sConfigMgr->GetBoolDefault("Centurion.TanarisWar.TechTree", false);
+    _ways = std::make_shared<Ways>(_fields);
     _armySize = uint8(std::clamp(sConfigMgr->GetIntDefault("Centurion.TanarisWar.ArmySize", 20), 1, 40));
     // Its bots are hired, not dealt in to fill empty seats.
     bg.SetBotFillRefused(true);
@@ -144,7 +145,7 @@ void TanarisWar::SendLine(Player* player, std::string const& line)
     player->SendDirectMessage(&data);
 }
 
-void TanarisWar::Announce(BattlegroundTRT& bg, TeamId team, std::string const& text) const
+void TanarisWar::Announce(BattlegroundTRT& bg, TeamId team, std::string const& text, Position const* where) const
 {
     ChatMsg const type = team == TEAM_ALLIANCE ? CHAT_MSG_BG_SYSTEM_ALLIANCE
         : team == TEAM_HORDE ? CHAT_MSG_BG_SYSTEM_HORDE : CHAT_MSG_BG_SYSTEM_NEUTRAL;
@@ -152,7 +153,8 @@ void TanarisWar::Announce(BattlegroundTRT& bg, TeamId team, std::string const& t
     ChatHandler::BuildChatPacket(data, type, LANG_UNIVERSAL, ObjectGuid::Empty, ObjectGuid::Empty, text, 0);
     for (auto const& entry : bg.GetPlayers())
         if (Player* player = ObjectAccessor::FindPlayer(entry.first))
-            player->SendDirectMessage(&data);
+            if (!where || Sees(player->GetBGTeam() == HORDE ? TEAM_HORDE : TEAM_ALLIANCE, *where))
+                player->SendDirectMessage(&data);
 }
 
 void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_view request)
@@ -168,6 +170,8 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
             _commanders[index].LastBuildings.clear();
             _commanders[index].LastTech.clear();
             _commanders[index].LastWork.clear();
+            _commanders[index].LastEnemyBuildings.clear();
+            _commanders[index].LastSoldiers = { };
         }
         return;
     }
@@ -223,6 +227,8 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
         }
         GiveOrder(commander, *mask, order, *target);
     }
+    else if (parts[0] == "CMD" || parts[0] == "RALLY")
+        refused = parts[0] == "CMD" ? HandleCommand(commander, parts) : HandleRally(commander, parts);
     else if (parts[0] == "CANNON" && parts.size() == 1)
     {
         if (!player->IsAlive() || player->FindMap() != bg.FindBgMap())
@@ -343,6 +349,7 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
             _over = true;
             StandDown();
         }
+        UpdateMountSpeed(bg);
         return;
     }
 
@@ -350,6 +357,7 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
     _secondTimer += diff;
     if (_secondTimer >= 1000)
     {
+        UpdateMountSpeed(bg);
         UpdateCommanders(bg, _secondTimer);
         _secondTimer = 0;
         second = true;
@@ -357,6 +365,13 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
 
     if (bg.GetStatus() == STATUS_IN_PROGRESS)
     {
+        // An order just given, or the way to its goal just worked out: off they go.
+        if (_ways->Collect() || _ordersFresh)
+        {
+            _ordersFresh = false;
+            UpdateUnits(bg, 0);
+        }
+
         _thinkTimer += diff;
         if (_thinkTimer >= THINK_MS)
         {
@@ -366,8 +381,21 @@ void TanarisWar::Update(BattlegroundTRT& bg, uint32 diff)
             if (_over)
                 return;
             UpdateWells(bg, elapsed);
+            UpdateSight(bg);
+            for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
+                KeepPace(uint8(team), elapsed);
             UpdateUnits(bg, elapsed);
+            SendSoldiers(bg);
         }
+
+        if (second)
+            for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
+            {
+                if (_commanders[team].Present)
+                    UpdateGroups(bg, uint8(team), 1000);
+                else
+                    _commanders[team].Groups.clear();
+            }
 
         _computerTimer += diff;
         if (_computerTimer >= COMPUTER_MS)
@@ -424,7 +452,10 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
             c.LastBuildings.clear();
             c.LastTech.clear();
             c.LastWork.clear();
+            c.LastEnemyBuildings.clear();
+            c.LastSoldiers = { };
         }
+        c.Commands = 0;
     }
 
     // Until the start, everything standing takes the match's level.
@@ -468,11 +499,8 @@ void TanarisWar::UpdateCommanders(BattlegroundTRT& bg, uint32 diff)
             if (unit.Commander == i)
             {
                 unit.Commander = heir;
-                unit.Orders = _commanders[heir].Orders[unit.Kind];
-                unit.Anchor = unit.LastPos;
-                unit.Post = unit.LastPos;
-                unit.OnLeg = false;
-                unit.Target.Clear();
+                Obey(unit, _commanders[heir].Orders[unit.Kind]);
+                unit.Group = 0;
             }
         for (TanarisWarRecruit& recruit : _recruits)
             if (recruit.Commander == i)
@@ -538,7 +566,9 @@ void TanarisWar::UpdateWells(BattlegroundTRT& bg, uint32 diff)
         w.Taking = TEAM_NEUTRAL;
         w.TakingMs = 0;
         PlantBanner(bg.GetBgMap(), well);
-        Announce(bg, team, Trinity::StringFormat("The {} has taken {}!", team == TEAM_ALLIANCE ? "Alliance" : "Horde", site.Name));
+        // Whoever held it was still looking on.
+        Position const where(site.X, site.Y);
+        Announce(bg, team, Trinity::StringFormat("The {} has taken {}!", team == TEAM_ALLIANCE ? "Alliance" : "Horde", site.Name), &where);
     }
 }
 
@@ -566,6 +596,13 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
         wells += Trinity::StringFormat(" {}={}{}", SITES[2 + i].Name, _wells[i].Owner == TEAM_ALLIANCE ? "Alliance" : _wells[i].Owner == TEAM_HORDE ? "Horde" : "nobody",
             _wells[i].TakingMs ? " (being taken)" : "");
     lines.push_back(wells);
+    for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
+    {
+        MarchLog const& log = _marches[team];
+        lines.push_back(Trinity::StringFormat("{} marches: {:.0f} yd ridden at {:.1f} yd/s, {:.0f} walked at {:.1f}, {} s stood still, {} s off the road",
+            team == TEAM_ALLIANCE ? "Alliance" : "Horde", log.RideYards, log.RideMs ? log.RideYards * 1000.0f / float(log.RideMs) : 0.0f,
+            log.WalkYards, log.WalkMs ? log.WalkYards * 1000.0f / float(log.WalkMs) : 0.0f, log.StoodMs / 1000, log.LostMs / 1000));
+    }
     for (size_t i = 0; i < _commanders.size(); ++i)
     {
         Commander const& c = _commanders[i];
@@ -573,7 +610,22 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
             c.Team == TEAM_ALLIANCE ? "Alliance" : "Horde", c.Guid.IsEmpty() ? "computer" : c.Guid.ToString(), c.Present ? "" : " (absent)",
             c.Supplies, SuppliesPerSecond(uint8(i)), uint32(CountUnits(uint8(i), 0, false)), uint32(CountUnits(uint8(i), 1, false)),
             uint32(CountUnits(uint8(i), 2, false)), uint32(c.Orders[0].Order), uint32(c.Orders[0].Objective)));
+        if (Player const* player = c.Present ? ObjectAccessor::FindPlayer(c.Guid) : nullptr)
+            lines.push_back(Trinity::StringFormat("commander {} stands at {:.1f} {:.1f} {:.1f}, runs {:.1f} yd/s{}", i, player->GetPositionX(),
+                player->GetPositionY(), player->GetPositionZ(), player->GetSpeed(MOVE_RUN), player->IsMounted() ? ", mounted" : ""));
     }
+    for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
+    {
+        std::vector<Player*> const enemies = Fighters(bg, Enemy(team));
+        lines.push_back(Trinity::StringFormat("{} sees {} of {} cells, {} of {} enemies", team == TEAM_ALLIANCE ? "Alliance" : "Horde",
+            std::count(_sight[team].begin(), _sight[team].end(), 1), _sight[team].size(),
+            std::count_if(enemies.begin(), enemies.end(), [&](Player* player) { return Sees(team, player->GetPosition()); }), enemies.size()));
+    }
+    for (Commander const& c : _commanders)
+        for (Group const& group : c.Groups)
+            lines.push_back(Trinity::StringFormat("{} group {}: {} of {} {} {}, {} s out, {:.0f} yd to go for the last", c.Team == TEAM_ALLIANCE ? "A" : "H",
+                uint32(group.Id), std::count_if(_units.begin(), _units.end(), [&](WarUnit const& unit) { return unit.Team == c.Team && unit.Group == group.Id && !unit.DeadMs; }),
+                uint32(group.Sent), group.Retreating ? "falling back from" : "against", SITES[group.Objective].Name, group.OnTheWayMs / 1000, group.Rear));
     for (Building const& building : _buildings)
         if (Creature* creature = map->GetCreature(building.Guid))
             lines.push_back(Trinity::StringFormat("{} {} {:.0f}% at {:.0f} {:.0f} {:.0f}, training {}{}{}", building.Team == TEAM_ALLIANCE ? "A" : "H",
@@ -587,9 +639,10 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
         if (Player* bot = ObjectAccessor::GetPlayer(map, unit.Guid))
         {
             Unit* target = unit.Target.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(*bot, unit.Target);
-            lines.push_back(Trinity::StringFormat("{} {} {} (class {} level {}) {:.0f}% at {:.0f} {:.0f} {:.1f}, post {:.0f} yd off{}{}{}{}",
-                unit.Team == TEAM_ALLIANCE ? "A" : "H", UNITS[unit.Kind].Name, bot->GetName(), uint32(bot->GetClass()), uint32(bot->GetLevel()),
-                bot->GetHealthPct(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetExactDist2d(&unit.Post),
+            lines.push_back(Trinity::StringFormat("{} #{} of {}, {} {} (class {} level {}) {:.0f}% at {:.0f} {:.0f} {:.1f}, order {} at {:.0f} {:.0f} +{}, post {:.0f} yd off{}{}{}{}",
+                unit.Team == TEAM_ALLIANCE ? "A" : "H", unit.Id, unit.Commander, UNITS[unit.Kind].Name, bot->GetName(), uint32(bot->GetClass()), uint32(bot->GetLevel()),
+                bot->GetHealthPct(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                uint32(unit.Current.Order), unit.Current.Place.GetPositionX(), unit.Current.Place.GetPositionY(), unit.Queue.size(), bot->GetExactDist2d(&unit.Post),
                 bot->isMoving() ? " moving" : "", bot->IsMounted() ? " mounted" : "", bot->IsAlive() ? "" : " dead",
                 target ? " fighting " + std::string(target->GetName()) : std::string()));
         }
@@ -615,10 +668,10 @@ void TanarisWar::SendStates(BattlegroundTRT& bg)
 
         auto side = [&c](TeamId owner) { return owner == TEAM_NEUTRAL ? 'N' : owner == c.Team ? 'O' : 'E'; };
         std::string wells, taking;
-        for (Well const& w : _wells)
+        for (uint8 well = 0; well < TRT_WAR_WELLS; ++well)
         {
-            wells += side(w.Owner);
-            taking += side(w.Taking);
+            wells += side(_knownOwner[c.Team][well]);
+            taking += side(Sees(c.Team, Position(SITES[2 + well].X, SITES[2 + well].Y)) ? _wells[well].Taking : TEAM_NEUTRAL);
         }
         uint8 const index = uint8(i);
         uint32 training = 0;

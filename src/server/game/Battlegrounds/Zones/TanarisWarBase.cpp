@@ -375,12 +375,6 @@ std::string TanarisWar::TrainFor(Player* player, uint8 soldier)
 // Trained: a bot is asked for, to appear at the building's door.
 void TanarisWar::HireOut(BattlegroundMap* map, Building const& building, TrainJob const& job)
 {
-    // A few yards apart, so they do not stand in one another.
-    float const o = building.Pos.GetOrientation();
-    float const ahead = BUILDINGS[building.Type].Front + frand(0.0f, 8.0f);
-    float const side = frand(-8.0f, 8.0f);
-    float const x = building.Pos.GetPositionX() + std::cos(o) * ahead - std::sin(o) * side;
-    float const y = building.Pos.GetPositionY() + std::sin(o) * ahead + std::cos(o) * side;
     TanarisWarRecruit recruit;
     recruit.Id = _nextRecruit++;
     recruit.Soldier = job.Soldier;
@@ -388,7 +382,7 @@ void TanarisWar::HireOut(BattlegroundMap* map, Building const& building, TrainJo
     recruit.Class = SOLDIERS[job.Soldier].Class;
     recruit.Team = building.Team;
     recruit.Commander = job.Commander;
-    recruit.Where = Position(x, y, map->GetGridHeight(x, y) + 0.5f, o);
+    recruit.Where = DoorSpot(map, building, BUILDINGS[building.Type].Front);
     _recruits.push_back(recruit);
 }
 
@@ -495,7 +489,7 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
             if (lost.Tech != NO_TECH)
                 _commanders[lost.TechCommander].Supplies += float(TECHS[lost.Tech].Cost);
             Announce(bg, Enemy(lost.Team), Trinity::StringFormat("The {} has lost a {}!",
-                lost.Team == TEAM_ALLIANCE ? "Alliance" : "Horde", BUILDINGS[lost.Type].Name));
+                lost.Team == TEAM_ALLIANCE ? "Alliance" : "Horde", BUILDINGS[lost.Type].Name), &lost.Pos);
             _buildings.erase(_buildings.begin() + i);
             continue;
         }
@@ -615,6 +609,9 @@ void TanarisWar::SendBase(Player* player, Commander& c) const
         BuildingRow const& row = BUILDINGS[building.Type];
         built += Trinity::StringFormat("{}{},{},{},{}", built.empty() ? "" : ";", row.Letter, int32(building.Pos.GetPositionX()),
             int32(building.Pos.GetPositionY()), id);
+        for (auto const& [of, where] : c.Rallies)
+            if (of == id)
+                built += Trinity::StringFormat(",{},{}", int32(where.GetPositionX()), int32(where.GetPositionY()));
         if (!building.LeftMs && building.Queue.empty() && !tech)
             continue;
         std::string queue;

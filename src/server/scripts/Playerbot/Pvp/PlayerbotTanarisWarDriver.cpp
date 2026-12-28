@@ -257,7 +257,7 @@ void EnlistRosterBots(BattlegroundTRT* bg)
     {
         Player* bot = ObjectAccessor::FindPlayer(entry.first);
         if (bot && bot->GetSession() && bot->GetSession()->IsVirtualSession() && bot->FindMap() == bg->FindBgMap() &&
-            !bot->IsBeingTeleported() && !bg->IsCustomGameSpectator(bot) && !bg->War().IsSoldier(entry.first))
+            !bot->IsBeingTeleported() && !bg->IsCustomGameSpectator(bot) && !bot->IsGameMaster() && !bg->War().IsSoldier(entry.first))
             bg->War().Enlist(bot, KindOf(bot));
     }
 }

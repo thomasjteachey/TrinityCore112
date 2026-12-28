@@ -54,6 +54,18 @@ function UnitIsUnit(a, b) return a == b end
 function UnitIsDeadOrGhost() return nil end
 function IsInInstance() return 1, "pvp" end
 function debugstack() return "" end
+BOUND, RAN = {}, {}
+GROUND, GROUND_CLICK = false, nil
+function CenturionGroundOrder(on)
+    if on ~= nil then GROUND = on; return end
+    if GROUND_CLICK then local c = GROUND_CLICK; GROUND_CLICK, GROUND = nil, false; return false, c[1], c[2] end
+    return GROUND
+end
+function SetOverrideBindingClick(owner, priority, key, name) assert(_G[name], name); BOUND[key] = name end
+function ClearOverrideBindings() wipe(BOUND) end
+function GetBindingAction(key, override) if override and BOUND[key] then return "CLICK "..BOUND[key]..":LeftButton" end return key == "S" and "MOVEBACKWARD" or "" end
+function RunBinding(command, state) table.insert(RAN, command .. " " .. tostring(state)) end
+CLASS_ICON_TCOORDS = setmetatable({}, { __index = function() return { 0, 0.25, 0, 0.25 } end })
 RAID_CLASS_COLORS = setmetatable({}, { __index = function() return { r = 1, g = 1, b = 1 } end })
 
 local methods = {}
@@ -102,6 +114,7 @@ function methods:GetFrameLevel() return self.level end
 function methods:GetEffectiveScale() return 1 end
 function methods:ClearAllPoints() self.points = {} end
 function methods:SetPoint(...) table.insert(self.points, { ... }) end
+function methods:IsMouseOver() return MOUSE_OVER == self end
 function methods:GetLeft() return self.left or 0 end
 function methods:GetTop() return self.top or 0 end
 function methods:GetBottom() return self:GetTop() - self.h end
@@ -268,6 +281,173 @@ def tech_tree(g, lua, sent):
     press(g, 4, 4)
 
 
+def map_and_army(g, lua, sent, console):
+    war = g.CenturionTanarisWar
+    # Five soldiers: 01 warrior, 02 priest (healer) and 03 hunter by the Core, 04 rogue fighting at the central well, 0A mage half dead.
+    def digits(value, n):
+        out = ""
+        for _ in range(n):
+            out, value = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[value % 36] + out, value // 36
+        return out
+
+    def figure(who, x, y, kind, cls, health, order=""):
+        return who + digits((x + 9600) // 2, 2) + digits((y + 4700) // 2, 2) + digits(kind * 12 + cls, 1) + digits(round(health * 35), 1) + order
+
+    army = [figure("01", -9250, -3010, 0, 1, 1, "F"), figure("02", -9250, -3050, 2, 5, 1, "F"), figure("03", -9210, -3010, 1, 3, 1, "F"),
+            figure("04", -8420, -3740, 0, 4, 0.8, "a"), figure("0A", -9210, -3050, 1, 8, 0.5, "F")]
+    g.Tell("U:12:" + "".join(army[:3]))
+    g.Tell("U:22:" + "".join(army[3:]))
+    check("both parts of the army arrive", len(list(war.soldiers.keys())) == 5)
+    s = war.soldiers["04"]
+    check("a soldier is read", (s.x, s.y, s.kind, s["class"], s.order, s.fights) == (-8420, -3740, 1, 4, "A", True), dict(s))
+    g.Tell("V:11:" + figure("YA", -9100, -3000, 0, 2, 1))
+    g.Tell("E:11:" + figure("0C", -8400, -3700, 0, 1, 1) + figure("YB", -7300, -3700, 0, 9, 1))
+    g.Tell("G:C,-7300,-3500,77")
+    g.Pass(0.2)
+
+    # the mouse on the map: the map's top left corner is the cursor's 0, 0
+    hole = console.map.hole
+    lua.execute("MAP = CenturionTanarisWarFrame.map.hole; MAP.left, MAP.top = 0, 0")
+
+    def at(x, y):
+        """the cursor's place over that spot of the world, unzoomed"""
+        return ((-2210 - y) / 2480 * 196, -(-7040 - x) / 2480 * 196)
+
+    def drag(button, a, b):
+        g.CURSOR[1], g.CURSOR[2] = a
+        hole.scripts.OnMouseDown(hole, button)
+        g.CURSOR[1], g.CURSOR[2] = b
+        g.Pass(0.05)
+        hole.scripts.OnMouseUp(hole, button)
+
+    def click(button, spot):
+        drag(button, spot, spot)
+
+    def picked():
+        return sorted(war.selection.keys())
+
+    click("RightButton", at(-8800, -3300))
+    order = sent()
+    check("nobody selected: the whole army moves", len(order) == 1 and order[0].startswith("RTS:CMD:M:0:-8800:-3300:-:") and order[0].endswith(":010203040A"), order)
+    a, b = at(-9190, -2990), at(-9270, -3070)
+    drag("LeftButton", a, b)
+    check("the box takes the four by the Core", picked() == ["01", "02", "03", "0A"], picked())
+    click("RightButton", at(-9000, -3300))
+    check("they alone move", sent()[0].endswith(":0102030A"))
+    lua.execute("SHIFT = 1")
+    click("LeftButton", at(-8420, -3740))
+    check("Shift adds one", len(picked()) == 5)
+    click("RightButton", at(-9000, -3300))
+    check("Shift queues", sent()[0].startswith("RTS:CMD:M:1:"))
+    lua.execute("SHIFT = nil")
+    click("LeftButton", at(-8420, -3740))
+    check("a click takes one", picked() == ["04"])
+    click("RightButton", at(-8400, -3700))
+    check("a right-click on an enemy attacks it", sent() == ["RTS:CMD:T:0:-8400:-3700:e0C:04"])
+    click("RightButton", at(-7300, -3500))
+    check("and on an enemy building", sent() == ["RTS:CMD:T:0:-7300:-3500:b77:04"])
+    click("RightButton", at(-7246, -3761))
+    check("and on the enemy Core", sent()[0].startswith("RTS:CMD:T:0:-7246:-3761:k:"))
+    click("RightButton", at(-7420, -3240))
+    check("a well that is not ours is attacked", sent()[0].startswith("RTS:CMD:A:0:-7420:-3240:-:"))
+    click("RightButton", at(-9200, -3560))
+    check("our own is walked to", sent()[0].startswith("RTS:CMD:M:0:-9200:-3560:-:"))
+    drag("LeftButton", (100, -20), (140, -50))
+    check("an empty box changes nothing", picked() == ["04"])
+
+    # A, then a click
+    war.SetMode("A")
+    check("nothing is sent yet", sent() == [])
+    click("LeftButton", at(-8000, -3300))
+    check("A and a click attack-move", sent()[0].startswith("RTS:CMD:A:0:-8000:-3300:-:"))
+    click("LeftButton", at(-8000, -3300))
+    check("only once: the next click clears the selection", sent() == [] and picked() == [])
+
+    # and on the ground in the world
+    war.SetMode("A")
+    check("the reticle is out", g.GROUND is True)
+    lua.execute("GROUND_CLICK = { -8150, -3100 }")
+    g.Pass(0.1)
+    check("a click on the ground attack-moves", sent()[0].startswith("RTS:CMD:A:0:-8150:-3100:-:") and not war.mode)
+    war.SetMode("A")
+    lua.execute("GROUND_CLICK = { -8402, -3702 }")
+    g.Pass(0.1)
+    check("beside an enemy it goes for that one", ":e0C:" in sent()[0])
+    war.SetMode("P")
+    click("LeftButton", at(-8000, -3300))
+    check("a click on the map takes the reticle back", sent()[0].startswith("RTS:CMD:P:") and g.GROUND is False)
+    war.SetMode("M")
+    lua.execute("GROUND = false")
+    g.Pass(0.1)
+    check("Escape ends it", not war.mode and sent() == [])
+
+    # keys: only with the cursor on the console, and a key held before that keeps its own release
+    check("no keys taken", len(list(g.BOUND.keys())) == 0)
+    lua.execute("MOUSE_OVER = CenturionTanarisWarFrame.map")
+    g.Pass(0.2)
+    check("keys taken over the map", g.BOUND["S"] is not None and g.BOUND["CTRL-1"] is not None)
+    lua.execute('_G[BOUND.S].scripts.OnClick(_G[BOUND.S], "LeftButton", nil)')
+    check("S held to walk backwards is let go of", list(g.RAN.values()) == ["MOVEBACKWARD up"] and sent() == [])
+    lua.execute('for _, down in ipairs({ 1, 0 }) do _G[BOUND.S].scripts.OnClick(_G[BOUND.S], "LeftButton", down == 1 and 1 or nil) end')
+    check("S stops them, once", sent() == ["RTS:CMD:S:0:0:0:-:010203040A"] and len(list(g.RAN.values())) == 1)
+    lua.execute("MOUSE_OVER = nil")
+    g.Pass(0.2)
+    check("and given back", len(list(g.BOUND.keys())) == 0)
+    lua.execute("CLEAR = ClearOverrideBindings; ClearOverrideBindings = function() end; MOUSE_OVER = CenturionTanarisWarFrame.map")
+    g.Pass(0.2)
+    lua.execute("MOUSE_OVER = nil")
+    g.Pass(0.2)
+    lua.execute("ClearOverrideBindings = CLEAR")
+    g.Pass(0.2)
+    check("refused in a fight, they are given back after it", len(list(g.BOUND.keys())) == 0)
+
+    # groups
+    drag("LeftButton", a, b)
+    war.SetGroup(3)
+    war.Select(lua.table())
+    war.SelectGroup(3)
+    check("a control group", picked() == ["01", "02", "03", "0A"])
+
+    # zoom: what is under the cursor stays there
+    spot = at(-9250, -3010)
+    g.CURSOR[1], g.CURSOR[2] = spot
+    for _ in range(4):
+        hole.scripts.OnMouseWheel(hole, 1)
+    g.Pass(0.1)
+    click("LeftButton", spot)
+    check("zoomed in on a soldier it is still under the cursor", picked() == ["01"], picked())
+    click("LeftButton", (spot[0] + 12, spot[1]))
+    check("and its neighbour a few pixels on is told apart", picked() == ["02"], picked())
+    for _ in range(9):
+        hole.scripts.OnMouseWheel(hole, -1)
+
+    # rally point
+    g.Tell("B:W,-9000,-3000,41;C,-9100,-3010,42")
+    click("LeftButton", at(-9000, -3000))
+    check("a workshop is picked", war.building == "41", war.building)
+    click("RightButton", at(-8800, -3300))
+    check("its rally point", sent() == ["RTS:RALLY:41:-8800:-3300"])
+    g.Tell("B:W,-9000,-3000,41,-8800,-3300;C,-9100,-3010,42")
+    g.Pass(0.1)
+    click("RightButton", at(-9000, -3000))
+    check("and back to you", sent() == ["RTS:RALLY:41"])
+
+    # the selected die
+    war.Select(lua.table("04"))
+    g.Tell("U:11:" + "".join(army[:3]))
+    click("RightButton", at(-8800, -3300))
+    check("the fallen's order is not the others'", sent() == [])
+    war.Select(lua.table())
+    click("RightButton", at(-8800, -3300))
+    check("chosen anew, all go", sent()[0].endswith(":010203"))
+    lua.execute("BIG = {} for i = 1, 40 do table.insert(BIG, string.format('%02d', i)) end")
+    g.Tell("U:12:" + "".join(figure(f"{i:02d}", -9250 + i, -3010, 0, 1, 1, "F") for i in range(1, 25)))
+    g.Tell("U:22:" + "".join(figure(f"{i:02d}", -9250 + i, -3010, 0, 1, 1, "F") for i in range(25, 41)))
+    click("RightButton", at(-8800, -3300))
+    check("forty soldiers fit into one message", len(sent()[0]) < 245)
+    g.Pass(1)
+
+
 def main():
     root = Path(sys.argv[1]) / "WoW/Source/Ui/Centurion/Gameplay"
     lua = LuaRuntime(unpack_returned_tuples=True)
@@ -293,14 +473,7 @@ def main():
     g.Pass(1.2)
     check("the war's console shows", console.IsShown(console))
     sent()
-    # the marks still march the squads as they did
-    marks = console.marks
-    marks[2].Click(marks[2])
-    check("the enemy Core's mark", sent() == ["RTS:ORDER:7:A:1"])
-    marks[3].Click(marks[3])
-    check("the first well's mark", sent() == ["RTS:ORDER:7:A:2"])
-    g.Pass(0.5)
-    check("the ring stands on the ordered well", marks[3].ring.IsShown(marks[3].ring) and not marks[2].ring.IsShown(marks[2].ring))
+    map_and_army(g, lua, sent, console)
     first_version(g, sent)
     tech_tree(g, lua, sent)
     g.Tell("OFF")
