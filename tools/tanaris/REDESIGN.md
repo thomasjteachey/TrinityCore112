@@ -10,9 +10,11 @@ What the owner has said, in their words where it matters:
 - The console should "look kinda like wc3" (done: `CENTURION_TanarisWar.lua`; our own art, never Blizzard's or the map's copied).
 - Buildings must not go "on weird steep slopes", and a placement preview is red wherever the place is invalid (done for the
   workshop; every new building must do both).
-- **"you should have to go inside a goblin workshop to train units, it shouldn't be global"** (27 Dec): soldiers are hired in
-  person, at the building you stand in. Done for the workshop (`WorkshopAround`, the 13th field of `RTS:S`); every building that
-  trains must do the same. What is queued goes on without you. The computer, which has no body, is exempt.
+- **"you should have to go inside a goblin workshop to train units, it shouldn't be global"**, and not with greyed buttons: "build it
+  into the actual thing. like the way we used to have it is a vehicle so it had a mount spot and we could train from there (although
+  you weren't allowed to rotate it)" (27 Dec). Every building that trains is boarded with a right-click and hires from its own bar:
+  `npc_spellclick_spells`, Vehicle 1000 / seat 90000, `creature_template_spell`, `spell_rts_hire`; data in `tools/tanaris/garrison/`.
+  Nothing hires from the console. What is queued goes on without you. The computer, which has no body, is exempt.
 - General taste: few mechanics that explain themselves, no second system for one job, nothing generic to unstick bots.
 
 ## The design

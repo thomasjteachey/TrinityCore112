@@ -190,12 +190,8 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
         Optional<uint8> const kind = Trinity::StringTo<uint8>(parts[1]);
         if (!kind || *kind >= TRT_WAR_KINDS)
             return;
-        // Soldiers are hired in person: whoever wants one stands in the workshop.
-        TeamId const team = _commanders[commander].Team;
-        if (Building* at = WorkshopAround(bg, team, player))
-            refused = Train(commander, *kind, at);
-        else
-            refused = CountBuildings(team, BUILDING_WORKSHOP) ? "Go inside one of your workshops to hire soldiers." : "You need a Goblin Workshop first.";
+        // A console from before the workshops had a bar of their own.
+        refused = "Get into one of your workshops: soldiers are hired there.";
     }
     else if (parts[0] == "ORDER" && parts.size() == 4 && parts[2].size() == 1)
     {
@@ -581,8 +577,7 @@ std::vector<std::string> TanarisWar::Describe(BattlegroundTRT& bg) const
 // ------------------------------------------------------------- the war panel
 
 // S:<supplies>:<a minute>:<melee>:<ranged>:<healers>:<in training>:
-//   <workshops>:<army cap>:<own Core %>:<enemy Core %>:<wells>:<being taken>:
-//   <1 inside a workshop, where soldiers are hired | 0>
+//   <workshops>:<army cap>:<own Core %>:<enemy Core %>:<wells>:<being taken>
 //   a letter a well: O own, E enemy, N nobody
 // D:<bearing>,<yards>;... own Core, enemy Core, the wells; the bearing in
 //   hundredths of a radian, as the world counts it (0 north, counterclockwise)
@@ -611,11 +606,10 @@ void TanarisWar::SendStates(BattlegroundTRT& bg)
             units[kind] = CountUnits(index, kind, false);
             training += CountUnits(index, kind, true) - units[kind];
         }
-        std::string const state = Trinity::StringFormat("S:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+        std::string const state = Trinity::StringFormat("S:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
             uint32(c.Supplies), uint32(std::lround(SuppliesPerSecond(index) * 60.0f)),
             units[0], units[1], units[2], training, uint32(CountBuildings(c.Team, BUILDING_WORKSHOP)), uint32(UnitCap(index)),
-            uint32(_corePct[c.Team]), uint32(_corePct[Enemy(c.Team)]), wells, taking,
-            WorkshopAround(bg, c.Team, player) ? 1 : 0);
+            uint32(_corePct[c.Team]), uint32(_corePct[Enemy(c.Team)]), wells, taking);
         if (state != c.LastState)
         {
             SendLine(player, state);

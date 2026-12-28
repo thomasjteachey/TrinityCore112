@@ -52,6 +52,7 @@
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "ThreatManager.h"
+#include "Vehicle.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -263,6 +264,28 @@ class spell_rts_workshop : public SpellScript
     }
 };
 
+// 95520-95522 Hire Melee Fighter, Ranged Fighter, Healer: the workshop's own bar,
+// cast by the workshop for the commander in its seat.
+class spell_rts_hire : public SpellScript
+{
+    PrepareSpellScript(spell_rts_hire);
+
+    void HandleHire(SpellEffIndex /*effIndex*/)
+    {
+        Creature* workshop = GetCaster()->ToCreature();
+        Vehicle* seats = workshop ? workshop->GetVehicleKit() : nullptr;
+        Unit* rider = seats ? seats->GetPassenger(0) : nullptr;
+        Player* player = rider ? rider->ToPlayer() : nullptr;
+        if (BattlegroundTRT* bg = WarOf(player))
+            bg->War().Hire(*bg, player, workshop, uint8(GetSpellInfo()->Id - TRT_WAR_SPELL_HIRE));
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_rts_hire::HandleHire, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 // CCGAMEREQ "RTS:<request>": the war panel.
 void HandleWarRequest(Player* sender, std::string_view argument)
 {
@@ -414,5 +437,6 @@ void AddSC_rts_building()
     new rts_commandscript();
     new npc_rts_building();
     RegisterSpellScript(spell_rts_workshop);
+    RegisterSpellScript(spell_rts_hire);
     AddonRequestRoutes::Register("RTS", &HandleWarRequest);
 }

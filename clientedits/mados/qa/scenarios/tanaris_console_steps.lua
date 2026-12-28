@@ -41,14 +41,15 @@ function Until(what, condition)
         return
     end end
 end
--- Hiring: only inside a workshop. The state's 6th field is what is in training, the 13th whether we stand in one.
-function Hire(...) told = nil; for _, kind in ipairs({...}) do Press(kind, 3) end end
-function Hired(what, inside, training)
-    local at, _, x, y, z = field[13], MadosQAPadState(); GameTooltip:Hide(); Press(1, 3, "enter")
-    local tip = {}; for i = 1, GameTooltip:NumLines() do tip[i] = _G["GameTooltipTextLeft" .. i]:GetText() end
-    local asks = table.concat(tip, " "):find("Go inside one of your workshops", 1, true) ~= nil
-    Log(("CHECK %s %s (inside %s, in training %s, tooltip says go inside %s, told %s, at %s %s %s)"):format(
-        at == inside and tonumber(field[6]) == training and asks == (inside == "0") and "ok" or "FAIL", what, tostring(at), tostring(field[6]), tostring(asks), tostring(told), tostring(x), tostring(y), tostring(z)))
+-- The workshop is a vehicle: right-click climbs in, its own bar hires, and it cannot be turned.
+function Bar(slot) MadosQASecure("VehicleMenuBarActionButton" .. slot .. ":Click()") end
+function Seat(what, riding, training)
+    local _, x, y, z = 0, select(2, MadosQAPadState()); local names = {}
+    for slot = 1, 6 do local _, id = GetActionInfo(120 + slot); names[slot] = id and GetSpellInfo(id) or "-" end
+    local is = UnitInVehicle("player") and true or false
+    Log(("CHECK %s %s (in the workshop %s, vehicle bar %s, facing %.3f, in training %s, told %s, at %s %s %s, bar %s)"):format(
+        is == riding and (not training or tonumber(field[6]) == training) and "ok" or "FAIL", what, tostring(is), tostring(VehicleMenuBar:IsShown()), GetPlayerFacing() or -1,
+        tostring(field[6]), tostring(told), tostring(x), tostring(y), tostring(z), table.concat(names, " / ")))
 end
 function OnFlat() Until("OnFlat()", function() local _, _, _, x = MadosQAPadState(); return x and x > -8450 and x < -8250 end) end
 function Built() Until("Built()", function() MadosQASecure("TargetUnit('Goblin Workshop')"); return UnitName("target") == "Goblin Workshop" end) end
@@ -68,10 +69,14 @@ MadosSelfTestScenario = {
     {"run", "PetMoveTo('hover', -8365, -3038, 9.4)"}, {"wait", 1}, {"run", "Aimed('slope', 'The ground there is too steep.')"}, {"shot", "slope"},
     {"run", "PetMoveTo('hover', -8285, -2990, 8.7)"}, {"wait", 1}, {"run", "Aimed('far', 'Out of range.')"}, {"shot", "far"},
     {"run", "PetMoveTo('hover', -8337, -3010, 8.7)"}, {"wait", 1}, {"run", "Aimed('level sand again', nil)"}, {"run", "PetMoveTo('aim')"}, {"run", "PetMoveTo('hover')"},
-    {"run", "Built()"}, {"wait", 3}, {"run", "Hire(1)"}, {"wait", 3}, {"run", "Hired('outside the workshop', '0', 0)"}, {"shot", "outside"},
-    {"run", "GameTooltip:Hide() MadosQASecure('MoveForwardStart()')"}, {"wait", 6}, {"run", "MadosQASecure('MoveForwardStop()')"}, {"wait", 2},
-    {"run", "Hire(1, 1, 2, 3)"}, {"wait", 2}, {"run", "Hired('inside the workshop', '1', 4)"}, {"shot", "inside"},
-    {"wait", 25}, {"run", "Press(1, 3, 'enter')"}, {"shot", "army, tooltip"},
+    {"run", "Built()"}, {"wait", 3}, {"shot", "outside"},
+    {"run", "MadosQASecure('InteractUnit(\"target\")')"}, {"wait", 4}, {"run", "Seat('climbed in', true, 0)"}, {"shot", "climbed in"},
+    {"run", "Bar(1)"}, {"wait", 1}, {"run", "Bar(1)"}, {"wait", 1}, {"run", "Bar(2)"}, {"wait", 1}, {"run", "Bar(3)"}, {"wait", 2}, {"run", "Seat('hired four', true, 4)"},
+    {"run", "MadosQASecure('TurnLeftStart()')"}, {"wait", 2}, {"run", "MadosQASecure('TurnLeftStop()')"}, {"wait", 1}, {"run", "Seat('tried to turn', true)"},
+    {"run", "MadosQASecure('MoveForwardStart()')"}, {"wait", 2}, {"run", "MadosQASecure('MoveForwardStop()')"}, {"wait", 1}, {"run", "Seat('tried to walk', true)"},
+    {"run", "GameTooltip:SetOwner(UIParent, 'ANCHOR_CENTER') GameTooltip:SetAction(121)"}, {"wait", 1}, {"shot", "hired"}, {"run", "GameTooltip:Hide()"},
+    {"run", "MadosQASecure('VehicleExit()')"}, {"wait", 4}, {"run", "Seat('climbed out', false)"}, {"shot", "climbed out"},
+    {"wait", 25}, {"run", "Press(1, 3, 'enter')"}, {"shot", "army, workshop tooltip"},
     {"run", "GameTooltip:Hide()"}, {"run", "Press(2, 1)"}, {"run", "Press(3, 2)"}, {"wait", 1}, {"shot", "attack: choose"},
     {"run", "CenturionTanarisWarFrame.marks[3]:Click()"}, {"wait", 8}, {"run", "Press(4, 1)"}, {"wait", 1}, {"shot", "sent"},
     {"wait", 14}, {"run", "Con('gadgetzan')"}, {"shot", "gadgetzan"},

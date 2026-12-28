@@ -66,11 +66,6 @@ namespace TanarisWarData
 
     inline constexpr float WORKSHOP_GATE = 42.0f;      // the gate, ahead of its centre
     inline constexpr float WORKSHOP_WALLS = 28.0f;     // how far out its walls stand
-    // Its hall, from its centre: ahead to the ramp, back, to either side, and up to under the roof.
-    inline constexpr float WORKSHOP_HALL_AHEAD = 16.0f;
-    inline constexpr float WORKSHOP_HALL_BACK = 20.0f;
-    inline constexpr float WORKSHOP_HALL_SIDE = 20.0f;
-    inline constexpr float WORKSHOP_HALL_HEIGHT = 13.0f;
     inline constexpr float WORKSHOP_UNDERSIDE = 2.0f;  // its base reaches this far below its position
     inline constexpr float WORKSHOP_MAX_RISE = 4.0f;   // from the lowest to the highest ground under it
     inline constexpr float WORKSHOP_CLEARANCE = 60.0f;

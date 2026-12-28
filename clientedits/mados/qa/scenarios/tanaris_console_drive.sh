@@ -11,5 +11,5 @@ at() { while [ $((SECONDS - T)) -lt $1 ]; do sleep 1; done; }
 for i in $(seq 1 60); do gm "rts state $WHO" | grep -q "status 3" && break; sleep 1; done
 T=$SECONDS   # the scenario follows these: a look at a slope by the Core, then level sand (TrtFlat, tanaris_workshop_setup.sql)
 say "reload game_tele"; say "rts supplies $WHO 1500"; at 15; say "tele name $WHO TrtFlat"
-at 45; say "rts workshop $WHO 45"   # the scenario walks in and hires
-at 105; say "rts state $WHO"; say "tele name $WHO TrtGadget"
+at 45; say "rts workshop $WHO 45"   # the scenario climbs in and hires
+at 115; say "rts state $WHO"; say "tele name $WHO TrtGadget"

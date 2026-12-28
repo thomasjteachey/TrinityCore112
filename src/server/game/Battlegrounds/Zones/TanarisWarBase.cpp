@@ -234,25 +234,20 @@ void TanarisWar::BuildWorkshop(BattlegroundTRT& bg, Player* player, Position con
         player->GetSession()->SendNotification("The workshop could not be built.");
 }
 
-TanarisWar::Building* TanarisWar::WorkshopAround(BattlegroundTRT& bg, TeamId team, Player const* player)
+// The garrisoned commander pressed one of the workshop's own buttons: the workshop
+// is a vehicle whose seat gives its bar and nothing else (npc_rts_building).
+void TanarisWar::Hire(BattlegroundTRT& bg, Player* player, Creature const* workshop, uint8 kind)
 {
-    if (!player->IsAlive() || player->FindMap() != bg.FindBgMap())
-        return nullptr;
+    int32 const commander = CommanderOf(player->GetGUID());
+    if (commander < 0 || kind >= TRT_WAR_KINDS || bg.GetStatus() != STATUS_IN_PROGRESS)
+        return;
     for (Building& building : _buildings)
-    {
-        if (building.Type != BUILDING_WORKSHOP || building.Team != team)
-            continue;
-        float const dx = player->GetPositionX() - building.Pos.GetPositionX();
-        float const dy = player->GetPositionY() - building.Pos.GetPositionY();
-        float const o = building.Pos.GetOrientation();
-        float const ahead = dx * std::cos(o) + dy * std::sin(o);
-        float const side = dy * std::cos(o) - dx * std::sin(o);
-        float const up = player->GetPositionZ() - building.Pos.GetPositionZ();
-        if (ahead <= WORKSHOP_HALL_AHEAD && ahead >= -WORKSHOP_HALL_BACK && std::fabs(side) <= WORKSHOP_HALL_SIDE &&
-            up >= -WORKSHOP_UNDERSIDE && up <= WORKSHOP_HALL_HEIGHT)
-            return &building;
-    }
-    return nullptr;
+        if (building.Guid == workshop->GetGUID() && building.Team == _commanders[commander].Team)
+        {
+            if (char const* refused = Train(uint8(commander), kind, &building))
+                player->GetSession()->SendNotification("%s", refused);
+            return;
+        }
 }
 
 char const* TanarisWar::Train(uint8 commander, uint8 kind, Building* at)

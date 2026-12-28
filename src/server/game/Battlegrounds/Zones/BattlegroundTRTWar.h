@@ -52,6 +52,7 @@ enum TanarisWarCreatures
 enum TanarisWarSpells
 {
     TRT_WAR_SPELL_WORKSHOP = 90216, // Summon Goblin Workshop
+    TRT_WAR_SPELL_HIRE = 95520,     // on the workshop's own bar: melee, 95521 ranged, 95522 healer
     TRT_WAR_SPELL_SHOT     = 94144  // "Turret Shot", Fireball's missile
 };
 
@@ -102,6 +103,8 @@ public:
     // Why the player cannot build a workshop there, or nullptr when they can.
     char const* CannotBuildWorkshop(BattlegroundTRT& bg, Player* player, Position const& pos) const;
     void BuildWorkshop(BattlegroundTRT& bg, Player* player, Position const& pos);
+    // From the bar of the workshop the player sits in.
+    void Hire(BattlegroundTRT& bg, Player* player, Creature const* workshop, uint8 kind);
 
     // The bots' side of it (PlayerbotTanarisWarDriver), all on the world thread.
     std::vector<TanarisWarRecruit> const& Recruits() const { return _recruits; }
@@ -208,8 +211,6 @@ private:
     char const* CannotBuildWorkshop(BattlegroundMap* map, uint8 commander, Position const& pos) const;
     char const* CannotBuildCannon(BattlegroundMap* map, uint8 commander, Position const& pos) const;
     bool PayAndBuild(BattlegroundTRT& bg, uint8 commander, BuildingType type, Position const& pos);
-    // The side's workshop the player stands in, or null.
-    Building* WorkshopAround(BattlegroundTRT& bg, TeamId team, Player const* player);
     // At that workshop; without one, at the side's workshop with the least to do (the computer, which has no body).
     char const* Train(uint8 commander, uint8 kind, Building* at = nullptr);
     void GiveOrder(uint8 commander, uint8 kindMask, TanarisWarOrder order, uint8 objective);
