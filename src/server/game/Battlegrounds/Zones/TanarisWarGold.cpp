@@ -110,7 +110,7 @@ bool TanarisWar::IsGuarded(uint8 mine) const
 std::string TanarisWar::Clear(BattlegroundMap* map, Player* player, uint8 mine)
 {
     int32 const commander = CommanderOf(player->GetGUID());
-    if (commander < 0)
+    if (commander < 0 && !_watched)
         return "That player is not commanding.";
     if (!IsGuarded(mine))
     {
@@ -122,7 +122,7 @@ std::string TanarisWar::Clear(BattlegroundMap* map, Player* player, uint8 mine)
         return "";
     }
     Camp& camp = _camps[MINE_CAMP[mine - 2]];
-    camp.LastBlow = _commanders[commander].Team;
+    camp.LastBlow = _commanders[std::max<int32>(commander, 0)].Team;
     for (ObjectGuid const& guid : camp.Creatures)
         if (Creature* creature = map->GetCreature(guid))
             creature->KillSelf();
