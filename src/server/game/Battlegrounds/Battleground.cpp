@@ -27,6 +27,7 @@
 #include "CreatureTextMgr.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
+#include "EternityWorldRules.h"
 #include "Formulas.h"
 #include "GameTime.h"
 #include "GridNotifiersImpl.h"
@@ -1874,6 +1875,7 @@ void Battleground::EndBattleground(uint32 winner)
                     player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_WIN_BG, player->GetMapId());
 
                     AwardSpoilsChest(player, true);
+                    EternityRules::GiveBattlegroundMarks(player, GetTypeID(true), true);
                 }
                 if (!RiftProgression::BankMoney(player, winner_money))
                     player->ModifyMoney(winner_money);
@@ -1896,6 +1898,7 @@ void Battleground::EndBattleground(uint32 winner)
                     if (!AllStar::DeferMatchReward(player, loser_honor, false))
                         player->RewardHonor(nullptr, 1, loser_honor);
                     AwardSpoilsChest(player, false);
+                    EternityRules::GiveBattlegroundMarks(player, GetTypeID(true), false);
                 }
                 if (!RiftProgression::BankMoney(player, loser_money))
                     player->ModifyMoney(loser_money);

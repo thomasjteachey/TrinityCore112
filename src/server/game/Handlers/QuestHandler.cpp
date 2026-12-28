@@ -21,6 +21,7 @@
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "DatabaseEnv.h"
+#include "EternityRaceRules.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GossipDef.h"
@@ -96,6 +97,8 @@ void WorldSession::HandleQuestgiverHelloOpcode(WorldPacket& recvData)
     if (uint32 pause = creature->GetMovementTemplate().GetInteractionPauseTimer())
         creature->PauseMovement(pause);
     creature->SetHomePosition(creature->GetPosition());
+
+    EternityRules::CreditTalk(_player, creature);
 
     _player->PlayerTalkClass->ClearMenus();
     if (creature->AI()->OnGossipHello(_player))

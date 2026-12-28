@@ -43,9 +43,11 @@
 #include "CreatureAIImpl.h"
 #include "CreatureGroups.h"
 #include "Errors.h"
+#include "EternityRaceRules.h"
 #include "EternityRageRules.h"
 #include "Formulas.h"
 #include "EternityStatRules.h"
+#include "EternityWorldRules.h"
 #include "GameClient.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
@@ -5658,6 +5660,10 @@ void Unit::RemoveAurasWithInterruptFlags(uint32 flag, uint32 except, bool skipMo
             if ((flag & AURA_INTERRUPT_FLAG_TAKE_DAMAGE) && VioletHoldClassBoons::HoldsThroughDamage(aura))
                 continue;
 
+            // Eternity's Skyborne: Walk on Air outlasts the push it starts with.
+            if ((flag & AURA_INTERRUPT_FLAG_LANDING) && EternityRules::HoldsThroughLanding(aura))
+                continue;
+
             if ((HasAura(81439) || HasAura(89783)) && aura->HasEffectType(SPELL_AURA_MOD_STEALTH))
             {
                 uint32 const protectedFlags = AURA_INTERRUPT_FLAG_HITBYSPELL | AURA_INTERRUPT_FLAG_TAKE_DAMAGE |
@@ -8563,6 +8569,8 @@ float Unit::SpellDamagePctDone(Unit* victim, SpellInfo const* spellProto, Damage
     if (GetTypeId() == TYPEID_UNIT && !IsPet())
         DoneTotalMod *= ToCreature()->GetSpellDamageMod(ToCreature()->GetCreatureTemplate()->rank);
 
+    DoneTotalMod *= EternityRules::GetEnemyDamageMod(this, victim);     // Eternity only: enemies hit players harder
+
     float maxModDamagePercentSchool = 0.0f;
     if (GetTypeId() == TYPEID_PLAYER)
     {
@@ -10016,6 +10024,8 @@ uint32 Unit::MeleeDamageBonusDone(Unit* victim, uint32 pdamage, WeaponAttackType
 
     if (!spellProto)
         EternityRules::ApplyAutoAttackMods(this, DoneTotalMod);     // Eternity only: Forever's auto-attack damage aura
+
+    DoneTotalMod *= EternityRules::GetEnemyDamageMod(this, victim);     // Eternity only: enemies hit players harder
 
     DoneTotalMod *= GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_DAMAGE_DONE_VERSUS, creatureTypeMask);
 
@@ -13509,6 +13519,8 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
             if (uint32 lootid = creature->GetCreatureTemplate()->lootid)
                 loot->FillLoot(lootid, LootTemplates_Creature, looter, false, false, creature->GetLootMode());
 
+            EternityRules::OnCreatureLootMade(creature); // Eternity.Rules.DailyBossLoot
+
             if (creature->GetLootMode() > 0)
                 loot->generateMoneyLoot(creature->GetCreatureTemplate()->mingold, creature->GetCreatureTemplate()->maxgold);
 
@@ -15045,6 +15057,9 @@ uint32 Unit::GetModelForForm(ShapeshiftForm form, uint32 spellId) const
 
     if (Player const* player = ToPlayer())
     {
+        if (uint32 display = EternityRules::GetSkyborneFormDisplay(player, form))
+            return display;
+
         switch (form)
         {
             case FORM_CAT:

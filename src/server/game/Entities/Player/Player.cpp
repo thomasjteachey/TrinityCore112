@@ -70,6 +70,7 @@
 #include "Formulas.h"
 #include "EternityItemRules.h"
 #include "EternityStatRules.h"
+#include "EternityWorldRules.h"
 #include "GameClient.h"
 #include "GameEventMgr.h"
 #include "GameObjectAI.h"
@@ -1563,6 +1564,9 @@ void Player::Update(uint32 p_time)
         return;
 
     RecordHealthHistory();
+
+    // Eternity (Eternity.Rules.Camping): the rest of a player sitting or crafting at a camp fire
+    EternityRules::UpdateCamping(this, p_time);
 
     // undelivered mail
     if (m_nextMailDelivereTime && m_nextMailDelivereTime <= GameTime::GetGameTime())
@@ -17933,13 +17937,13 @@ void Player::AddQuestAndCheckCompletion(Quest const* quest, Object* questGiver)
         sScriptMgr->OnQuestAccept(this, item, quest);
 
         // There are two cases where the source item is not destroyed when the quest is accepted:
-        // - It is required to finish the quest, and is an unique item
+        // - It is required to finish the quest, unique or not: Forever's items carry no count (95816 and 95819, the Advertising License Application)
         // - It is the same item present in the source item field (item that would be given on quest accept)
         bool destroyItem = true;
 
         for (int i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
         {
-            if (quest->RequiredItemId[i] == item->GetEntry() && item->GetTemplate()->MaxCount > 0)
+            if (quest->RequiredItemId[i] == item->GetEntry())
             {
                 destroyItem = false;
                 break;
@@ -18088,6 +18092,9 @@ void Player::AddQuest(Quest const* quest, Object* questGiver)
     }
 
     sScriptMgr->OnQuestStatusChange(this, quest_id);
+
+    // Eternity (Eternity.Rules.QuestCriteria): what the quest asks for may be so already
+    EternityRules::OnQuestTaken(this, quest);
 }
 
 void Player::CompleteQuest(uint32 quest_id)
@@ -27283,6 +27290,10 @@ bool Player::IsDailyQuestDone(uint32 quest_id)
                 break;
             }
         }
+
+        // the quests behind Eternity's once-a-day boss loot take no slot
+        if (!found && EternityRules::DailyBossLoot())
+            found = m_DFQuests.find(quest_id) != m_DFQuests.end();
     }
 
     return found;
@@ -29743,6 +29754,7 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
 
         SendNewItem(newitem, count, false, false, true);
         DireMaulBeads::OnItemLooted(this, item->itemid);
+        EternityRules::OnLootItem(this, item->itemid, GetLootGUID()); // Eternity.Rules.DailyBossLoot
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_ITEM, item->itemid, item->count);
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_TYPE, loot->loot_type, item->count);
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_EPIC_ITEM, item->itemid, item->count);
@@ -30072,6 +30084,8 @@ void Player::UpdateAchievementCriteria(AchievementCriteriaTypes type, uint32 mis
 {
     if (Battleground const* bg = GetBattleground(); bg && bg->IsCustomGame())
         return;
+    // Eternity (Eternity.Rules.QuestCriteria): quest objectives that ask for a skill, a duel, a battleground ...
+    EternityRules::OnQuestCriteria(this, type, miscValue1);
     m_achievementMgr->UpdateAchievementCriteria(type, miscValue1, miscValue2, ref);
 }
 
