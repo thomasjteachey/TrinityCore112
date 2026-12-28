@@ -169,7 +169,9 @@ static void CheckRig(const Body& body) {
                 const M2Vertex& vertex = body.data->m_vertices[body.skin->m_vertices[j]];
                 uint32_t sum = 0;
                 for (uint32_t k = 0; k < 4; k++) {
-                    sum += vertex.m_weights.b[k];
+                    // Claude SOFT: what gives way to a chest is on top of the weights that add up.
+                    const uint32_t named = vertex.m_weights.b[k] ? body.data->m_boneCombos[copy.m_boneComboIndex + body.skin->m_bones[j].b[k]] : 0;
+                    sum += named >= body.data->m_bones.m_count && named < rig.m_firstSlot ? 0 : vertex.m_weights.b[k];
                     if (vertex.m_weights.b[k]) {
                         bones = bones && k < copy.m_boneInfluences && body.skin->m_bones[j].b[k] < copy.m_boneCount
                             && body.data->m_boneCombos[copy.m_boneComboIndex + body.skin->m_bones[j].b[k]] < slots;

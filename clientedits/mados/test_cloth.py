@@ -24,7 +24,7 @@ CLIPS = [0, 5, 38]          # Stand, Run, Jump
 
 
 def build(root, scratch):
-    sources = [Path(__file__).with_name("test_cloth.cpp"), root / "Engine/Source/Model2/M2Cloth.cpp", root / "Engine/Source/Model2/M2ClothRig.cpp"]
+    sources = [Path(__file__).with_name("test_cloth.cpp"), root / "Engine/Source/Model2/M2Cloth.cpp", root / "Engine/Source/Model2/M2ClothRig.cpp", root / "Engine/Source/Model2/M2Soft.cpp"]
     sources += [root / "Engine/Source/Tempest" / (name + ".cpp") for name in MATHS]
     sources = [source for source in sources if source.exists()]
     rsp = scratch / "test_cloth.rsp"
