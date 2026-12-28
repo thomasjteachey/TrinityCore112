@@ -107,7 +107,7 @@ static BattlegroundDSINodeInfo const DSINodes[DSI_NODES_COUNT] =
     { { -106.547f, 2136.82f,  5.829f, 4.5553f }, { -112.10f, 2105.31f,  5.66f, 4.5553f }, 637677, 30840, { { 310244, 310243 }, { 310246, 310245 }, { 310242, 310241 } } }
 };
 
-static Position const DSIFlagPlace = { -233.073f, 1932.83f, 2.285f, 0.2443f };
+static Position const DSIFlagPlace = { -233.073f, 1932.83f, 2.285f, 1.8151f };    // a quarter turn from Forever's 0.2443
 static Position const DSIDoorAlliance = { 69.932f, 1970.07f, 43.195f, 3.1416f };
 static Position const DSIDoorHorde = { -533.283f, 1897.81f, 43.8f, 0.0175f };
 
