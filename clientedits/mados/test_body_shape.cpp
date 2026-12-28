@@ -148,6 +148,39 @@ static float Pointed(const Body& body, const std::vector<C44Matrix>& m) {
     return most;
 }
 
+// The body's front on its middle line, by height, at a size: how far forward it is without and with the part.
+static std::vector<std::array<float, 3>> Profile(Body& body, const std::vector<C44Matrix>& pose) {
+    const M2SoftRig& rig = body.rig->m_soft;
+    const M2SoftRig::Part& part = rig.m_parts[0];
+    std::vector<std::array<float, 3>> rows;
+    for (int i = -24; i <= 24; i++) rows.push_back({part.tip.z + 0.01f * i, -9.0f, -9.0f});
+    for (int size = 0; size < 2; size++) {
+        Doll doll(body, float(size));
+        doll.Look(C3Vector(), 0.0f, 0.0f);
+        doll.Step(pose, C3Vector(), 0.0f, 1000);
+        for (uint32_t s = 0; s < body.sections; s++) {
+            const M2SkinSection& section = body.skin->m_skinSections[s];
+            if (section.m_skinSectionId != 0 && section.m_skinSectionId != 1301 && section.m_skinSectionId != 1101) continue;
+            for (uint32_t i = 0; i + 2 < section.m_indexCount; i += 3) {
+                C3Vector p[3];
+                float x[2], z[2];
+                int found = 0;
+                for (int k = 0; k < 3; k++) p[k] = Place(body, doll.matrices, s, body.skin->m_indices[section.IndexStart() + i + k], false);
+                for (int k = 0; k < 3 && found < 2; k++) {
+                    const C3Vector &a = p[k], &b = p[(k + 1) % 3];
+                    if ((a.y >= 0.0f) == (b.y >= 0.0f)) continue;
+                    const float at = a.y / (a.y - b.y);
+                    x[found] = a.x + (b.x - a.x) * at; z[found++] = a.z + (b.z - a.z) * at;
+                }
+                if (found < 2) continue;
+                for (auto& row : rows) if (row[0] >= std::min(z[0], z[1]) && row[0] <= std::max(z[0], z[1]) && z[0] != z[1])
+                    row[1 + size] = std::max(row[1 + size], x[0] + (x[1] - x[0]) * (row[0] - z[0]) / (z[1] - z[0]));
+            }
+        }
+    }
+    return rows;
+}
+
 static void SoftModels(int count, char** arg) {
     for (const char* no : {"Character\\Gnome\\Female\\GnomeFemale.M2", "Creature\\HumanMaleKid\\HumanMaleKid.m2", "Creature\\HumanFemaleKid\\HumanFemaleKid.m2",
             "Character\\Goblin\\Female\\GoblinFemale.M2", "Item\\ObjectComponents\\Head\\x.m2", ""}) { run = no; CHECK(M2SoftRig::KindOf(no) == M2SoftRig::None); }
@@ -213,6 +246,17 @@ static void SoftModels(int count, char** arg) {
             }
             CHECK(left > 20 && right > 20 && thighs < 0.002f);
         }
+        // A squat body's sticks out instead of hanging: at the full size its front, 0.05 and more above the lowest full row,
+        // is no farther back than that row (a dwarf's was a low edge with the waist left behind).
+        if (kind == M2SoftRig::Bulge && rig.m_bulk > rig.m_size) {
+            float row = -9.0f, above = -9.0f;
+            for (const auto& at : Profile(body, std::vector<C44Matrix>(body.data->m_bones.m_count, Yaw(0.0f)))) {
+                const float up = at[0] - rig.m_parts[0].tip.z;
+                if (fabsf(up) < 0.015f) row = std::max(row, at[2]);
+                if (up > 0.05f && up < 0.085f) above = std::max(above, at[2]);
+            }
+            CHECK(row > 0.0f && above > row - 0.005f);
+        }
         CHECK(others < 1.0e-5f);            // exactly the model as it is
         CHECK(squeezed < 0.012f);
         CHECK(clicks < 1.0e-4f);            // what is clicked is what is drawn
@@ -243,6 +287,29 @@ static void SoftModels(int count, char** arg) {
             rig.m_parts[0].tip.x / rig.m_size, rig.m_parts[0].tip.y / rig.m_size, rig.m_parts[0].tip.z / rig.m_size, soft.changed, soft.squeezed, others, squeezed, grown[1], grown[2], smooth[1], strides, most[0], most[1], most[2], pointed[0], pointed[1]);
         delete body.rig;
     }
+}
+
+static int Profiles(int count, char** arg) {
+    Mesh mesh;
+    if (count < 3 || !ReadModel(arg[0], arg[1], mesh)) return 2;
+    Soft soft = MakeSoft(mesh, arg[2]);
+    Body& body = soft.body;
+    std::vector<C44Matrix> pose(body.data->m_bones.m_count, Yaw(0.0f));
+    const M2SoftRig& rig = body.rig->m_soft;
+    std::printf("size %.3f bulk %.3f tip %.3f %.3f\n", rig.m_size, rig.m_bulk, rig.m_parts[0].tip.x, rig.m_parts[0].tip.z);
+    for (const auto& row : Profile(body, pose)) std::printf("z %+.2f  %6.3f %6.3f\n", row[0] - rig.m_parts[0].tip.z, row[1], row[2]);
+    Doll full(body, 1.0f), none(body, 0.0f);
+    for (Doll* one : {&full, &none}) { one->Look(C3Vector(), 0.0f, 0.0f); one->Step(pose, C3Vector(), 0.0f, 1000); }
+    std::set<uint32_t> seen;
+    for (uint32_t s = 0; s < body.sections; s++) {
+        const M2SkinSection& section = body.skin->m_skinSections[s];
+        for (uint32_t j = section.m_vertexStart; j < uint32_t(section.m_vertexStart) + section.m_vertexCount; j++) {
+            const C3Vector a = Place(body, none.matrices, s, j, false), b = Place(body, full.matrices, s, j, false);
+            if (Length(Sub(a, b)) > 0.002f && a.y >= -0.005f && seen.insert(body.skin->m_vertices[j]).second)
+                std::printf("v geoset %4u  %6.3f %6.3f %6.3f  ->  %+.3f %+.3f %+.3f\n", section.m_skinSectionId, a.x, a.y, a.z - rig.m_parts[0].tip.z, b.x - a.x, b.y - a.y, b.z - a.z);
+        }
+    }
+    return 0;
 }
 
 static int Picture(int count, char** arg) {
@@ -313,6 +380,7 @@ static int Picture(int count, char** arg) {
 
 int main(int argc, char** argv) {
     if (argc > 1 && !std::strcmp(argv[1], "picture")) return Picture(argc - 2, argv + 2);
+    if (argc > 1 && !std::strcmp(argv[1], "profile")) return Profiles(argc - 2, argv + 2);
     if (argc > 1 && !std::strcmp(argv[1], "models")) SoftModels(argc - 2, argv + 2);
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
