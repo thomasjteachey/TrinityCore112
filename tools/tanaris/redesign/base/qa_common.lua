@@ -8,10 +8,13 @@ local function Check(what, ok, got) Log(("CHECK %s %s (%s)"):format(ok and "ok" 
 local War, last, seen = CenturionTanarisWar, {}, {}
 local lines = CreateFrame("Frame"); lines:RegisterEvent("CHAT_MSG_ADDON"); lines:RegisterEvent("CHAT_MSG_SYSTEM"); lines:RegisterEvent("UI_ERROR_MESSAGE")
 lines:SetScript("OnEvent", function(_, event, prefix, message)
+    if event == "UPDATE_BATTLEFIELD_STATUS" then return end
     if event ~= "CHAT_MSG_ADDON" then return Log(event .. " " .. tostring(prefix)) end
     local what = prefix == "CCGAME" and message:match("^RTS:(%u+)")
     if what then last[what] = message; seen[what] = (seen[what] or 0) + 1; if seen[what] <= 9 and what ~= "D" and what ~= "P" then Log(message) end end
 end)
+local won; lines:RegisterEvent("UPDATE_BATTLEFIELD_STATUS"); lines:HookScript("OnEvent", function() won = won or GetBattlefieldWinner() end)
+function Winner() return won end
 local waits = {}
 local function Until(what, condition, most)
     if condition() then return true end
