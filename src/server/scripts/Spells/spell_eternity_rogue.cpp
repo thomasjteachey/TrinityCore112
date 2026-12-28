@@ -959,8 +959,9 @@ class spell_ety_rog_garrote : public SpellScript
 
 // 703, 8631, 8632, 8633, 11289, 11290 - Garrote
 // 1943, 8639, 8640, 11273, 11274, 11275 - Rupture
-// "causing $o1 damage over $d, increased by your Attack Power": 3% of it per tick for Garrote, 1% per combo point up
-// to 3% per tick for Rupture. The share gets the same percentages as the rest of the tick.
+// "causing $o1 damage over $d, increased by your Attack Power": 3.45% of it per tick for Garrote, 1.175% per combo point
+// up to 3.525% per tick for Rupture. Forever's client data does not name the shares, they are measured from its combat logs
+// (github.com/wowsims/forever, EV-0086). The share gets the same percentages as the rest of the tick.
 class spell_ety_rog_bleed_attack_power : public AuraScript
 {
     PrepareAuraScript(spell_ety_rog_bleed_attack_power);
@@ -973,9 +974,9 @@ class spell_ety_rog_bleed_attack_power : public AuraScript
         if (!caster)
             return;
 
-        int32 pct = 3;
+        float pct = 3.45f;
         if (GetSpellInfo()->SpellFamilyFlags[0] & ETY_ROG_FLAG0_RUPTURE)
-            pct = std::min<int32>(caster->GetComboPoints(), 3);
+            pct = 1.175f * std::min<int32>(caster->GetComboPoints(), 3);
 
         int32 const share = int32(CalculatePct(caster->GetTotalAttackPowerValue(BASE_ATTACK), pct));
         if (share > 0)

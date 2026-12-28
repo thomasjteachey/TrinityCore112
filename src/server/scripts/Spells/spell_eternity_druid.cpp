@@ -1236,8 +1236,9 @@ class spell_ety_dru_wild_growth_aura : public AuraScript
 
 // 1079, 9492, 9493, 9752, 9894, 9896 - Rip
 // "Damage increases per combo point and by your Attack Power". The row has the
-// combo point part only. Attack power: 1% a tick for each combo point, up to
-// four (the rule of patch 1.12, which this sentence comes from).
+// combo point part only. Attack power: 1.14% a tick for each combo point, up to
+// four, measured from Forever's combat logs on every rank
+// (github.com/wowsims/forever, EV-0031 to EV-0036 and EV-0210).
 // After ForeverCore's classic_spell_dru_rip.
 class spell_ety_dru_rip : public AuraScript
 {
@@ -1254,7 +1255,7 @@ class spell_ety_dru_rip : public AuraScript
             return;
 
         float const attackPower = druid->GetTotalAttackPowerValue(BASE_ATTACK);
-        amount += int32(attackPower * float(std::min(druid->GetComboPoints(), MaxComboPoints)) / 100.0f);
+        amount += int32(attackPower * float(std::min(druid->GetComboPoints(), MaxComboPoints)) * 0.0114f);
     }
 
     void Register() override
