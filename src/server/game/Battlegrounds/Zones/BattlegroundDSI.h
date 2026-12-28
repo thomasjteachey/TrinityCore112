@@ -33,7 +33,8 @@
 // Not published and therefore taken from its two models: points for held bases
 // and the ten seconds at a banner (Arathi Basin), points for a flag (Eye of the
 // Storm). The bases have no graveyard on the map; the two that are drawn on it,
-// one behind each side's keep, are used instead. Honor for points as in every
+// one behind each side's keep, are used instead. A buff lies on the road to every
+// base, as in Arathi Basin. Honor for points as in every
 // battleground with bases; no reputation, none is known.
 
 enum BattlegroundDSINodes : uint8
@@ -61,7 +62,9 @@ enum BattlegroundDSIObjects
     DSI_OBJECT_AURA_ALLIANCE        = DSI_STATES_COUNT,
     DSI_OBJECT_AURA_HORDE,
     DSI_OBJECT_AURA_CONTESTED,
-    DSI_OBJECTS_PER_NODE,
+    DSI_OBJECT_POST,                                        // what the banners hang on; always there
+    DSI_OBJECT_BUFFS,                                       // speed, restoration, berserk: Buff_Entries' order, HandleTriggerBuff counts on it
+    DSI_OBJECTS_PER_NODE            = DSI_OBJECT_BUFFS + 3,
 
     DSI_OBJECT_FLAG                 = DSI_NODES_COUNT * DSI_OBJECTS_PER_NODE,
     DSI_OBJECT_DOOR_ALLIANCE,
