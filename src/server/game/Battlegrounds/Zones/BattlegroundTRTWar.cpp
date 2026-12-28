@@ -70,10 +70,9 @@ namespace
     constexpr uint8 QUEUE_CAP = 5;
 
     constexpr float WORKSHOP_GATE = 42.0f;      // the gate, ahead of its centre
-    constexpr float WORKSHOP_RADIUS = 20.0f;
     constexpr float WORKSHOP_WALLS = 28.0f;     // how far out its walls stand
     constexpr float WORKSHOP_UNDERSIDE = 2.0f;  // its base reaches this far below its position
-    constexpr float WORKSHOP_MAX_SINK = 6.0f;
+    constexpr float WORKSHOP_MAX_RISE = 4.0f;   // from the lowest to the highest ground under it
     constexpr float WORKSHOP_CLEARANCE = 60.0f;
     constexpr float WORKSHOP_CORE_KEEPOUT = 150.0f;
     constexpr float CANNON_CLEARANCE = 10.0f;
@@ -438,7 +437,7 @@ void TanarisWar::PlantBanner(BattlegroundMap* map, uint8 well)
 
 // ----------------------------------------------------------- build, train, order
 
-char const* TanarisWar::BadGround(BattlegroundMap* map, Position const& pos, float radius, float maxStep) const
+char const* TanarisWar::BadGround(BattlegroundMap* map, Position const& pos, float radius, float maxRise) const
 {
     if (pos.GetPositionX() < FlowFields::MIN_X || pos.GetPositionX() > FlowFields::MIN_X + FlowFields::CELL * (FlowFields::NX - 1) ||
         pos.GetPositionY() < FlowFields::MIN_Y || pos.GetPositionY() > FlowFields::MIN_Y + FlowFields::CELL * (FlowFields::NY - 1))
@@ -449,14 +448,20 @@ char const* TanarisWar::BadGround(BattlegroundMap* map, Position const& pos, flo
         return "Nothing could reach a building there.";
     if (map->IsInWater(PHASEMASK_NORMAL, pos.GetPositionX(), pos.GetPositionY(), z))
         return "You can't build in the water.";
-    for (uint8 i = 0; i < 8; ++i)
-    {
-        float const angle = float(i) * float(M_PI) / 4.0f;
-        float const edge = map->GetGridHeight(pos.GetPositionX() + std::cos(angle) * radius, pos.GetPositionY() + std::sin(angle) * radius);
-        if (std::fabs(edge - z) > maxStep)
-            return "The ground there is too steep.";
-    }
-    return nullptr;
+
+    // All the ground it covers, not only its rim: a hump or a gully in the
+    // middle is as bad as a slope.
+    float low = z, high = z;
+    for (uint8 ring = 1; ring <= 3; ++ring)
+        for (uint8 i = 0; i < 12; ++i)
+        {
+            float const angle = float(i) * float(M_PI) / 6.0f;
+            float const out = radius * float(ring) / 3.0f;
+            float const ground = map->GetGridHeight(pos.GetPositionX() + std::cos(angle) * out, pos.GetPositionY() + std::sin(angle) * out);
+            low = std::min(low, ground);
+            high = std::max(high, ground);
+        }
+    return high - low > maxRise ? "The ground there is too steep." : nullptr;
 }
 
 // How far into a slope the workshop must stand for its base to meet the ground
@@ -492,9 +497,7 @@ char const* TanarisWar::CannotBuildWorkshop(BattlegroundMap* map, uint8 commande
     for (uint8 well = 0; well < TRT_WAR_WELLS; ++well)
         if (Dist2d(pos, SITES[2 + well].X, SITES[2 + well].Y) < WORKSHOP_CLEARANCE)
             return "That is too close to an oil well.";
-    if (char const* why = BadGround(map, pos, WORKSHOP_RADIUS, 7.0f))
-        return why;
-    return WorkshopSink(map, pos) > WORKSHOP_MAX_SINK ? "The ground there is too steep." : nullptr;
+    return BadGround(map, pos, WORKSHOP_WALLS, WORKSHOP_MAX_RISE);
 }
 
 char const* TanarisWar::CannotBuildCannon(BattlegroundMap* map, uint8 commander, Position const& pos) const
@@ -635,6 +638,20 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
         return;
     }
 
+    std::vector<std::string_view> const parts = Trinity::Tokenize(request, ':', true);
+    if (parts[0] == "CHECK" && parts.size() == 3)
+    {
+        // The workshop's preview is over this spot, in tenths of a yard: the
+        // answer is why it cannot stand there, or nothing when it can.
+        Optional<int32> const x = Trinity::StringTo<int32>(parts[1]);
+        Optional<int32> const y = Trinity::StringTo<int32>(parts[2]);
+        if (!x || !y || player->FindMap() != bg.FindBgMap())
+            return;
+        char const* why = CannotBuildWorkshop(bg, player, Position(float(*x) / 10.0f, float(*y) / 10.0f, 0.0f));
+        SendLine(player, std::string("P:") + (why ? why : ""));
+        return;
+    }
+
     int32 const index = CommanderOf(player->GetGUID());
     if (index < 0)
         return;
@@ -645,7 +662,6 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
         return;
     }
 
-    std::vector<std::string_view> const parts = Trinity::Tokenize(request, ':', true);
     char const* refused = nullptr;
     if (parts[0] == "TRAIN" && parts.size() == 2)
     {

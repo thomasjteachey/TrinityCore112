@@ -200,7 +200,7 @@ private:
     Creature* SpawnBuilding(BattlegroundTRT& bg, BuildingType type, TeamId team, uint8 commander, Position const& pos);
     void Outfit(Creature* creature, TeamId team) const;
     void PlantBanner(BattlegroundMap* map, uint8 well);
-    char const* BadGround(BattlegroundMap* map, Position const& pos, float radius, float maxStep) const;
+    char const* BadGround(BattlegroundMap* map, Position const& pos, float radius, float maxRise) const;
     float WorkshopSink(BattlegroundMap* map, Position const& pos) const;
     char const* CannotBuildWorkshop(BattlegroundMap* map, uint8 commander, Position const& pos) const;
     char const* CannotBuildCannon(BattlegroundMap* map, uint8 commander, Position const& pos) const;
