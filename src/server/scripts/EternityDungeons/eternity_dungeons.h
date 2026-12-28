@@ -19,6 +19,7 @@
 #define ETERNITY_DUNGEONS_H
 
 #include "InstanceScript.h"
+#include "Position.h"
 #include <span>
 #include <vector>
 
