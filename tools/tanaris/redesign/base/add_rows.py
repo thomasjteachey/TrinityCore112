@@ -41,6 +41,7 @@ def dbc(folder, out=None):
     T = {n: Table(os.path.join(folder, n + '.dbc')) for n in ('CreatureModelData', 'CreatureDisplayInfo', 'GameObjectDisplayInfo', 'Spell')}; before = {n: len(t.rows) for n, t in T.items()}
     # the shell's row is missing from some of our archives: the Wall of Faith's serves as well, every field of it but name and box is empty
     go = T['GameObjectDisplayInfo']; shell = 11001 if 11001 in go.at else 11030; assert not any(go.at[shell][2:12] + go.at[shell][18:]), go.at[shell]
+    T['Spell'].at[90216][46] = 14           # 60 yards, not 30: the whole building stands ahead of whoever places it, walls and gate
     for i, b in enumerate(BUILDINGS):
         for side in (0, 1):
             m = info['War' + b['key'] + 'AH'[side]]
