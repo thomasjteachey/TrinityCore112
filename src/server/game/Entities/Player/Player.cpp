@@ -9140,7 +9140,9 @@ void Player::UpdateArea(uint32 newArea)
 
     // previously this was in UpdateZone (but after UpdateArea) so nothing will break
     pvpInfo.IsInNoPvPArea = false;
-    if ((area && area->IsSanctuary()) || isGurubashiSanctuary)    // in sanctuary
+    // No battleground has a sanctuary in it: Tanaris (1620) stands on a copy of
+    // the zone, whose Gadgetzan is one in the open world.
+    if (!InBattleground() && ((area && area->IsSanctuary()) || isGurubashiSanctuary))    // in sanctuary
     {
         SetPvpFlag(UNIT_BYTE2_FLAG_SANCTUARY);
         pvpInfo.IsInNoPvPArea = true;
