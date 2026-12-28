@@ -1,0 +1,56 @@
+# War for Tanaris, the redesign: plan and rules for everybody working on it
+
+The owner (2026-12-27) wants this RTS "to be like wc3", with "the same strategic complexity as wc3 or sc2". Units stay
+**playerbots**. Three sessions build it at once; the coordinator is the session "RTS with Goblin Workshop DLL".
+
+What the owner has said, in their words where it matters:
+- "lasso the map frame or something and command my units and attack move them"
+- "a more advanced tech tree and a reason to build multiple unit production centers"
+- **"i don't want a shorter field. just make mounts move faster if rush distance is the worry"**: the Cores stay put.
+- The console should "look kinda like wc3" (done: `CENTURION_TanarisWar.lua`; our own art, never Blizzard's or the map's copied).
+- Buildings must not go "on weird steep slopes", and a placement preview is red wherever the place is invalid (done for the
+  workshop; every new building must do both).
+- General taste: few mechanics that explain themselves, no second system for one job, nothing generic to unstick bots.
+
+## The design
+**Backbone Warcraft 3:** armies of about 20 bots a side, each soldier matters. From StarCraft: expansions (wells), scouting,
+building add-ons. From Sacrifice: you are on the field yourself, as the hero. All numbers are first guesses to tune.
+
+| Part | Who | What |
+|---|---|---|
+| 1 Map control | control | Drag on the map to lasso, Shift adds. Right-click moves, or attacks an enemy or objective. A + click attack-moves. Hold, stop, patrol, control groups (Ctrl+1-9 to set, a click on their tab to select), queued orders with Shift, rally point per building. The map zooms. Portraits of the selected soldiers. The same orders by clicking the ground in the world. |
+| 2 Base and tech | base | The Core upgrades twice (tiers 2, 3). Barracks (tier 1: warriors, paladins), Lodge (1: rogues, hunters), Sanctum (2: mages, warlocks), Temple (2: priests, shamans, druids), Goblin Workshop (2: bot-driven siege, good against buildings), Forge (1: upgrades for the whole army). Training takes 25-40 s, each building trains only its own classes and takes ONE add-on: two at once, or its elite unit. Counters between the classes. Upkeep: a big army earns less. Wells slowly run dry. |
+| 3 Marching | field | Mounts about twice as fast for everybody in this mode (you, your soldiers, the enemy), out of fights: Core to Core (2,860 yards by road) in about 90 s instead of 205. Bots must still keep to the road. |
+| 4 Computer | field | Groups gather at a rally point, march at the slowest one's pace and retreat together. Then openings: rush (first squad at about 2:30), timing attack (tier 2 and one upgrade at 6-8 min), turtle (cannons, tier 3). |
+| 5 Scouting and hero | field | You see on the map only what your side can see. Neutral camps whose fall gives the hero levels and powers. |
+| 6 Overhead camera | control, last | A camera over the battle with the same lasso and clicks in the world. |
+
+## Whose file is whose
+Server, `src/server/game/Battlegrounds/Zones/`: `TanarisWarArmy.cpp` control; `TanarisWarBase.cpp` base; `TanarisWarComputer.cpp`
+and new `TanarisWarScouting.cpp`, `TanarisWarHero.cpp` field. Shared, small targeted edits: `BattlegroundTRTWar.cpp/.h`,
+`TanarisWarField.h`, `scripts/Custom/rts_building.cpp`. New `RTS:` verbs: a function in your own file, one line in `HandleRequest`.
+Client (centurion-mados, `WoW/Source/Ui/Centurion/Gameplay/Realm/Modules/`): the map block and the order buttons are control's
+(moving the map to a file of its own, `CENTURION_TanarisWarMap.lua`, is control's first commit); the hire and build buttons,
+building cards and tooltips are base's; top bar and hero display are field's. One line per message in the header comment of
+`CENTURION_TanarisWar.lua` is the protocol's only documentation: keep it true.
+Meeting points: `bool TanarisWar::Sees(TeamId, Position const&) const` (field writes it, first as `return true`; control asks it
+before sending an enemy's position); every WarUnit has its own order (control), and the computer orders through the same
+functions a player's clicks reach (field); base says which class a building trains, the bot fleet seats it.
+
+## Rules
+1. Own worktrees: the server one the app made for you (put it on `origin/tanaris-redesign` first), and for the client
+   `git -C C:\Projects\Gamedev\wow\clients\centurion-remastered-source\live-pack-test-src worktree add ..\war-<you>-src -b war-<you> origin/tanaris-redesign`.
+2. Both repositories: work on your own branch `war-<you>`; when a piece compiles, works and leaves the mode playable, rebase onto
+   `origin/tanaris-redesign` and push it there. **Never push to CENTURION, to the client's `main` or to the public client repository,
+   never build or deploy a realm, never publish a client or a pack.** The coordinator releases, on the owner's word.
+3. Database rows, art and pack files: files in `tools/tanaris/redesign/<you>/` (idempotent SQL, with its undo), not run on
+   `centurionworld` or `centuriondevworld`. The coordinator puts them on the test realm. Take ids nothing uses in any of our worlds.
+4. Compile check without a build: `tools/tanaris/check_compile.sh <you>` (seconds). Client Lua: load it in a Lua first.
+5. The PC has 16 GB and one client queue for everybody. Client builds only through `D:\mados-forever\mf-build.ps1`, test runs only
+   through the queue scripts, never a second copy. Put several changes in one build. No subagents unless you cannot do without.
+   Never touch the owner's own game (`clients\centurion\WowClient64.exe`).
+6. Tests: a private test realm (coordinator sets it up and tells you how to use it). Extend `.rts` commands and the scenarios in
+   `clientedits/mados/qa/scenarios/tanaris_*` rather than playing long matches. Say plainly what has not been seen in the game.
+7. When a part is done, or you are blocked, or a decision is the owner's: end your turn with a short plain report (what a player
+   notices, what is tested, what is not). The coordinator reads it.
+8. Before ending a turn stop what you started in the background. No wakeups, loops or cron jobs. No sessions of your own.
