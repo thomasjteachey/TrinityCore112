@@ -49,8 +49,8 @@ namespace TanarisWarData
               { STEP_TECH, 1, TECH_CORE_2 }, { STEP_SOLDIERS, 40 }, { STEP_BUILD, 1, BUILDING_FORGE }, { STEP_BUILD, 1, BUILDING_TEMPLE }, { STEP_TECH, 1, TECH_ARMS_1 },
               { STEP_SOLDIERS, 60 } } },
         { "turtle", 80, TECH_CORE_3, 15 * 60000, true, 8 * 60000,
-            { { STEP_BUILD, 1, BUILDING_BARRACKS }, { STEP_PEONS, 8 }, { STEP_SOLDIERS, 20 }, { STEP_CANNONS, 1 }, { STEP_BUILD, 1, BUILDING_LODGE },
-              { STEP_SOLDIERS, 35 }, { STEP_CORES, 2 }, { STEP_PEONS, 16 }, { STEP_TECH, 1, TECH_CORE_2 }, { STEP_CANNONS, 2 }, { STEP_BUILD, 1, BUILDING_TEMPLE },
+            { { STEP_BUILD, 1, BUILDING_BARRACKS }, { STEP_PEONS, 8 }, { STEP_BUILD, 1, BUILDING_LODGE }, { STEP_SOLDIERS, 20 }, { STEP_CANNONS, 1 },
+              { STEP_SOLDIERS, 40 }, { STEP_CORES, 2 }, { STEP_PEONS, 16 }, { STEP_TECH, 1, TECH_CORE_2 }, { STEP_CANNONS, 2 }, { STEP_BUILD, 1, BUILDING_TEMPLE },
               { STEP_SOLDIERS, 50 }, { STEP_BUILD, 1, BUILDING_SANCTUM }, { STEP_TECH, 1, TECH_CORE_3 } } }
     };
 
@@ -69,7 +69,7 @@ namespace TanarisWarData
     inline constexpr uint32 RAID_EVERY_MS = 180000;
     inline constexpr uint32 RAID_LONGEST_MS = 240000;
     inline constexpr uint8 SETTLERS_LEAST = 3;          // who stand at a free mine until the Core goes up
-    inline constexpr uint8 SETTLERS_MOST = 6;
+    inline constexpr uint8 SETTLERS_MOST = 4;
     inline constexpr float ALARM_HELP = 250.0f;         // whoever is this near what is attacked counts as there
 }
 

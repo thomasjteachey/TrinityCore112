@@ -443,7 +443,8 @@ bool TanarisWar::PickTask(BattlegroundTRT& bg, uint8 commander, uint32 soldiers,
     if (underWay(TASK_ATTACK, targetPlace))
         forCore = GROUP_ENEMY_WELL;
     // The great camp lies half way: with enough for the Core there is enough for it.
-    if (soldiers >= forCore && (!opening || plan.Tech == NO_TECH || (_techs[c.Team] >> plan.Tech & 1)))
+    bool const ready = !opening || plan.Tech == NO_TECH || (_techs[c.Team] >> plan.Tech & 1);
+    if (soldiers >= forCore && ready)
         return take(TASK_ATTACK, (!opening || plan.Camps) && WantsCamp(c, CAMP_GIANT, soldiers, withHero) ? uint8(TRT_WAR_OBJECTIVES + CAMP_GIANT) : targetPlace);
     if (opening && !plan.Camps)
         return false;
@@ -479,12 +480,17 @@ bool TanarisWar::PickTask(BattlegroundTRT& bg, uint8 commander, uint32 soldiers,
 
     if (_techTree)
     {
+        // Enough for the enemy's Cores, only not together: nobody goes elsewhere now.
+        uint32 army = 0, settlers = 0;
+        for (uint8 kind = 0; kind < TRT_WAR_KINDS; ++kind)
+            army += CountUnits(commander, kind, false);
+        for (Group const& other : c.Groups)
+            settlers += other.Task == TASK_SETTLE ? other.Sent : 0;
+        if (ready && army >= forCore + settlers)
+            return false;
         if (best >= 0)
             return take(TASK_ATTACK, uint8(best));
         // Peons it knows of, where it sees nobody it could not deal with.
-        uint32 army = 0;
-        for (uint8 kind = 0; kind < TRT_WAR_KINDS; ++kind)
-            army += CountUnits(commander, kind, false);
         if (soldiers < RAID_SIZE || army < RAID_ARMY || c.RaidMs || _warMs < plan.RaidsFromMs || underWay(TASK_RAID))
             return false;
         for (uint8 mine = 0; mine < TRT_WAR_OBJECTIVES; ++mine)
