@@ -51,9 +51,41 @@
 #include <sstream>
 #include <limits>
 #include <cmath>
+#include <cstring>
 
 namespace
 {
+    // Forever also recognizes timed buffs with no rank chain. The caller
+    // has already excluded linked triggers and different spell families.
+    bool IsUnchainedBuffRank(SpellInfo const& left, SpellInfo const& right)
+    {
+        if (left.IsRanked() || right.IsRanked() || left.SpellFamilyName == SPELLFAMILY_GENERIC
+            || left.SpellFamilyFlags != right.SpellFamilyFlags || left.IsPassive() || right.IsPassive()
+            || !left.IsPositive() || !right.IsPositive() || left.GetDuration() <= 0 || right.GetDuration() <= 0
+            || left.HasAttribute(SPELL_ATTR0_CU_ENCHANT_PROC) || right.HasAttribute(SPELL_ATTR0_CU_ENCHANT_PROC))
+            return false;
+
+        auto const locale = sWorld->GetDefaultDbcLocale();
+        char const* name = left.SpellName[locale];
+        char const* other = right.SpellName[locale];
+        if (!name || !*name || !other || std::strcmp(name, other))
+            return false;
+
+        // Compare the common prefix, ignoring only trailing empty slots.
+        bool matched = false;
+        for (int i = MAX_SPELL_EFFECTS - 1; i >= 0; --i)
+        {
+            SpellEffectInfo const& a = left.GetEffects()[i];
+            SpellEffectInfo const& b = right.GetEffects()[i];
+            if (!matched && (!a.IsEffect() || !b.IsEffect()))
+                continue;
+            if (a.Effect != b.Effect || a.ApplyAuraName != b.ApplyAuraName)
+                return false;
+            matched = true;
+        }
+        return matched;
+    }
+
     bool IsCrowdControlAura(AuraType auraType)
     {
         switch (auraType)
@@ -2134,7 +2166,8 @@ bool Aura::CanStackWith(Aura const* existingAura) const
     //  * The minimap tracking list will only show a check mark next to the last skill activated
     //    Sometimes this bugs out and doesn't switch the check mark. It has no effect on the actual tracking though.
     //  * The minimap dots are yellow for both resources
-    if (m_spellInfo->HasAura(SPELL_AURA_TRACK_RESOURCES) && existingSpellInfo->HasAura(SPELL_AURA_TRACK_RESOURCES))
+    if (m_spellInfo->HasAura(SPELL_AURA_TRACK_RESOURCES) && existingSpellInfo->HasAura(SPELL_AURA_TRACK_RESOURCES)
+        && !EternityRules::ForeverClasses())
         return sWorld->getBoolConfig(CONFIG_ALLOW_TRACK_BOTH_RESOURCES);
 
     Unit* caster = GetCaster();
@@ -2211,6 +2244,11 @@ bool Aura::CanStackWith(Aura const* existingAura) const
             {
                 switch (spellEffectInfo.ApplyAuraName)
                 {
+                    // Forever includes percent damage in the same non-area check.
+                    case SPELL_AURA_PERIODIC_DAMAGE_PERCENT:
+                        if (!EternityRules::ForeverClasses())
+                            continue;
+                        [[fallthrough]];
                     // DOT or HOT from different casters will stack
                     case SPELL_AURA_PERIODIC_DAMAGE:
                     case SPELL_AURA_PERIODIC_DUMMY:
@@ -2265,6 +2303,9 @@ bool Aura::CanStackWith(Aura const* existingAura) const
         // same spell with same caster should not stack
         return false;
     }
+
+    if (sameCaster && EternityRules::ForeverClasses() && IsUnchainedBuffRank(*m_spellInfo, *existingSpellInfo))
+        return false;
 
     return true;
 }

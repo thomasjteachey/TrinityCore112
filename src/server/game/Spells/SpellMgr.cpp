@@ -1510,7 +1510,11 @@ void SpellMgr::LoadSpellGroupStackRules()
 
         std::unordered_set<uint32> auraTypes;
 
-        // we have to 'guess' what effect this group corresponds to
+        // Forever counts each primary stat once, keeping unrelated effects
+        // of multi-effect elixirs. Do not infer this from the most common aura.
+        if (group_id == 1400920 && EternityRules::ForeverClasses())
+            auraTypes.insert(SPELL_AURA_MOD_STAT);
+        else
         {
             std::unordered_multiset<uint32 /*auraName*/> frequencyContainer;
 

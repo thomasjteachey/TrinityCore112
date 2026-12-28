@@ -1662,6 +1662,7 @@ bool SpellInfo::IsAuraExclusiveBySpecificPerCasterWith(SpellInfo const* spellInf
     {
         case SPELL_SPECIFIC_SEAL:
         case SPELL_SPECIFIC_HAND:
+        case SPELL_SPECIFIC_BLESSING:
         case SPELL_SPECIFIC_AURA:
         case SPELL_SPECIFIC_STING:
         case SPELL_SPECIFIC_CURSE:
@@ -2352,7 +2353,8 @@ void SpellInfo::_LoadSpellSpecific()
                         case 8096: // Intellect
                         case 8115: // Agility
                         case 8091: // Armor
-                            return SPELL_SPECIFIC_SCROLL;
+                            // Forever groups scrolls by stat, not as one category.
+                            return EternityRules::ForeverClasses() ? SPELL_SPECIFIC_NORMAL : SPELL_SPECIFIC_SCROLL;
                         default:
                             break;
                     }
@@ -2386,11 +2388,11 @@ void SpellInfo::_LoadSpellSpecific()
                     )
                     return SPELL_SPECIFIC_MAGE_POLYMORPH;
                 // family flags 18(Molten), 25(Frost/Ice), 28(Mage)
-                if (SpellIconID == 1711 || SpellIconID == 181)
+                if ((SpellIconID == 1711 || SpellIconID == 181) && (!EternityRules::ForeverClasses() || (IsPositive() && !IsChanneled())))
                     return SPELL_SPECIFIC_MAGE_ARMOR;
 
                 // Arcane brillance and Arcane intelect (normal check fails because of flags difference)
-                if (SpellFamilyFlags[0] & 0x400)
+                if ((SpellFamilyFlags[0] & 0x400) && (!EternityRules::ForeverClasses() || HasAura(SPELL_AURA_MOD_STAT)))
                     return SPELL_SPECIFIC_MAGE_ARCANE_BRILLANCE;
 
                 break;
@@ -2409,7 +2411,7 @@ void SpellInfo::_LoadSpellSpecific()
                     return SPELL_SPECIFIC_WARLOCK_ARMOR;
 
                 //seed of corruption and corruption
-                if (SpellFamilyFlags[1] & 0x10 || SpellFamilyFlags[0] & 0x2)
+                if (!EternityRules::ForeverClasses() && (SpellFamilyFlags[1] & 0x10 || SpellFamilyFlags[0] & 0x2))
                     return SPELL_SPECIFIC_WARLOCK_CORRUPTION;
                 break;
             }
@@ -2446,8 +2448,20 @@ void SpellInfo::_LoadSpellSpecific()
                     return SPELL_SPECIFIC_SEAL;
                 }
 
+                // A per-caster spell kind leaves group priority free for the
+                // stronger-rank and greater/normal blessing rules across casters.
+                if (EternityRules::ForeverClasses() && (SpellFamilyFlags[0] & 0x10000100) && HasEffect(SPELL_EFFECT_APPLY_AURA))
+                    return SPELL_SPECIFIC_BLESSING;
+
                 if (Id == 1044 || Id == 1022 || Id == 5599 || Id == 10278 || Id == 6940 || Id == 20729 || Id == 81277)
                     return SPELL_SPECIFIC_HAND;
+
+                // Forever's judgement debuffs share flags with self-targeted
+                // proc buffs. Only their enemy-targeted auras are judgements.
+                if (EternityRules::ForeverClasses() && (SpellFamilyFlags[0] & 0x20180000))
+                    for (SpellEffectInfo const& effect : GetEffects())
+                        if (effect.IsEffect(SPELL_EFFECT_APPLY_AURA) && effect.TargetA.GetTarget() == TARGET_UNIT_TARGET_ENEMY)
+                            return SPELL_SPECIFIC_JUDGEMENT;
 
                 // Judgement of Wisdom, Judgement of Light, Judgement of Justice, Judgement of Righteousness
                 if (
@@ -2499,8 +2513,12 @@ void SpellInfo::_LoadSpellSpecific()
                         if (Id == 30645) // Gas Cloud Tracking
                             return SPELL_SPECIFIC_NORMAL;
                         [[fallthrough]];
-                    case SPELL_AURA_TRACK_RESOURCES:
                     case SPELL_AURA_TRACK_STEALTHED:
+                        return SPELL_SPECIFIC_TRACKER;
+                    case SPELL_AURA_TRACK_RESOURCES:
+                        // Find Treasure is independent of the selected tracker.
+                        if (EternityRules::ForeverClasses() && effect.MiscValue == 6)
+                            return SPELL_SPECIFIC_NORMAL;
                         return SPELL_SPECIFIC_TRACKER;
                     default:
                         break;

@@ -599,8 +599,16 @@ int32 AuraEffect::CalculateAmount(Unit* caster)
     }
 
     GetBase()->CallScriptEffectCalcAmountHandlers(this, amount, m_canBeRecalculated);
-    _amountFraction *= GetBase()->GetStackAmount();
-    amount *= GetBase()->GetStackAmount();
+    // Forever's SuppressPointsStacking is per effect, absent from Wrath.
+    // Ritual Dagger grants a fixed stat amount. Power Overwhelming's cost
+    // reduction lives on a linked helper and stays at -100% at every stack.
+    bool const fixedAmount = (GetId() == 370877 && GetAuraType() == SPELL_AURA_MOD_STAT)
+        || (GetId() == 1604007 && GetAuraType() == SPELL_AURA_MOD_POWER_COST_SCHOOL_PCT);
+    if (!fixedAmount || !EternityRules::ForeverClasses())
+    {
+        _amountFraction *= GetBase()->GetStackAmount();
+        amount *= GetBase()->GetStackAmount();
+    }
     return amount;
 }
 

@@ -16807,14 +16807,17 @@ bool Unit::IsHighestExclusiveAuraEffect(SpellInfo const* spellInfo, AuraType aur
         if (sSpellMgr->CheckSpellGroupStackRules(spellInfo, existingAurEff->GetSpellInfo()) == SPELL_GROUP_STACK_RULE_EXCLUSIVE_HIGHEST)
         {
             int32 diff = abs(effectAmount) - abs(existingAurEff->GetAmount());
-            if (spellInfo->GetRank() < existingAurEff->m_spellInfo->GetRank() && spellInfo->SpellIconID == existingAurEff->m_spellInfo->SpellIconID)
-            {
+            // Forever compares actual potency, even across ranks or different spells.
+            bool const forever = EternityRules::ForeverClasses();
+            if (!forever && spellInfo->GetRank() < existingAurEff->m_spellInfo->GetRank() && spellInfo->SpellIconID == existingAurEff->m_spellInfo->SpellIconID)
                 return false;
-            }
 
             if (!diff)
                 for (int32 i = 0; i < MAX_SPELL_EFFECTS; ++i)
                     diff += int32((auraEffectMask & (1 << i)) >> i) - int32((existingAurEff->GetBase()->GetEffectMask() & (1 << i)) >> i);
+
+            if (forever && diff < 0)
+                return false;
 
             if (diff > 0)
             {

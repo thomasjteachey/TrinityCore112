@@ -7287,7 +7287,12 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1 /*= nullptr*/, uint
         }
 
         // check if target already has the same type, but more powerful aura
-        if (!nonAuraEffectMask && (approximateAuraEffectMask & (1 << spellEffectInfo.EffectIndex)) && !m_spellInfo->IsTargetingArea())
+        // Forever's Attributes4 bits mean Aura Never Bounces (e.g. Sunder Armor)
+        // and Aura Bounce Fails Spell, respectively. Keep the Wrath check elsewhere.
+        bool const forever = EternityRules::ForeverClasses();
+        if (!(forever && m_spellInfo->HasAttribute(SPELL_ATTR4_NOT_CHECK_SELFCAST_POWER))
+            && (!nonAuraEffectMask || (forever && m_spellInfo->HasAttribute(SPELL_ATTR4_UNK29)))
+            && (approximateAuraEffectMask & (1 << spellEffectInfo.EffectIndex)) && !m_spellInfo->IsTargetingArea())
         {
             Unit* target;
             if (spellEffectInfo.TargetA.GetTarget() == TARGET_UNIT_CASTER)
