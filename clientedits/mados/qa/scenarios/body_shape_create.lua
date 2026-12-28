@@ -50,6 +50,22 @@ end
 local function Press(button, times)
     for _ = 1, times do button:Click() end
 end
+-- 40 clicks miss one of the five sizes about once in 1500 runs. The row has to follow each of them.
+local function Randomize(kind, label)
+    local seen, sizes, wrong = {}, 0, nil
+    for _ = 1, 40 do
+        CharCreateRandomizeButton:Click()
+        local k, s, most = GetCharBodyShape()
+        if k ~= kind or s < 0 or s > most or CharacterCustomizationButtonFrame6Text:GetText() ~= label:format(s)
+            or (left:IsEnabled() == 1) ~= (s > 0) or (right:IsEnabled() == 1) ~= (s < most) then
+            wrong = ("%s %s, '%s'"):format(tostring(k), tostring(s), CharacterCustomizationButtonFrame6Text:GetText() or "")
+        end
+        if not seen[s] then seen[s], sizes = true, sizes + 1 end
+        wait(0)
+    end
+    Check(not wrong, "the row follows Randomize " .. (wrong or ""))
+    Check(sizes == 5, ("Randomize gave %d of the 5 sizes"):format(sizes))
+end
 local function Find()
     for index = 1, GetNumCharacters() do
         local name = GetCharacterInfo(index)
@@ -83,13 +99,15 @@ local script = coroutine.create(function()
     Expect("CHEST", 4, "stops at the largest")
     Check(right:IsEnabled() ~= 1, "no further up")
     Shoot("woman 4")
-    CharacterCreate_Randomize()
-    wait(1)
-    Expect("CHEST", 4, "Randomize leaves it")
+    Randomize("CHEST", "Chest Size: %d")
+    Shoot(("woman randomized, %d"):format(select(2, GetCharBodyShape())))
+    Press(right, 4)
     CharacterCreateGenderButtonMale:Click()
     wait(3)
     Expect("BULGE", 0, "a man has his own")
     Shoot("man 0")
+    Randomize("BULGE", "Bulge: %d")
+    Shoot(("man randomized, %d"):format(select(2, GetCharBodyShape())))
     Press(right, 4)
     Expect("BULGE", 4, "up to the largest")
     Shoot("man 4")
@@ -114,6 +132,9 @@ local script = coroutine.create(function()
     Expect("BULGE", 0, "and the troll's is gone too")
     Race("GNOME")
     Check(GetCharBodyShape() == nil and not row:IsShown(), "gnomes have none")
+    CharCreateRandomizeButton:Click()
+    wait(1)
+    Check(GetCharBodyShape() == nil and not row:IsShown(), "nor after Randomize")
     Shoot("gnome")
     Race("ORC")
     CharacterCreateGenderButtonFemale:Click()
