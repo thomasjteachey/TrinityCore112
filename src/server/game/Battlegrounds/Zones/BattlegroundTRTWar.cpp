@@ -71,6 +71,9 @@ namespace
 
     constexpr float WORKSHOP_GATE = 42.0f;      // the gate, ahead of its centre
     constexpr float WORKSHOP_RADIUS = 20.0f;
+    constexpr float WORKSHOP_WALLS = 28.0f;     // how far out its walls stand
+    constexpr float WORKSHOP_UNDERSIDE = 2.0f;  // its base reaches this far below its position
+    constexpr float WORKSHOP_MAX_SINK = 6.0f;
     constexpr float WORKSHOP_CLEARANCE = 60.0f;
     constexpr float WORKSHOP_CORE_KEEPOUT = 150.0f;
     constexpr float CANNON_CLEARANCE = 10.0f;
@@ -456,6 +459,22 @@ char const* TanarisWar::BadGround(BattlegroundMap* map, Position const& pos, flo
     return nullptr;
 }
 
+// How far into a slope the workshop must stand for its base to meet the ground
+// all the way round. Set at the height of its centre, the downhill side hung in
+// the air and one could walk in under it.
+float TanarisWar::WorkshopSink(BattlegroundMap* map, Position const& pos) const
+{
+    float const base = map->GetGridHeight(pos.GetPositionX(), pos.GetPositionY()) - WORKSHOP_UNDERSIDE;
+    float sink = 0.0f;
+    for (uint8 i = 0; i < 12; ++i)
+    {
+        float const angle = float(i) * float(M_PI) / 6.0f;
+        sink = std::max(sink, base - map->GetGridHeight(pos.GetPositionX() + std::cos(angle) * WORKSHOP_WALLS,
+            pos.GetPositionY() + std::sin(angle) * WORKSHOP_WALLS));
+    }
+    return sink;
+}
+
 char const* TanarisWar::CannotBuildWorkshop(BattlegroundMap* map, uint8 commander, Position const& pos) const
 {
     Commander const& c = _commanders[commander];
@@ -473,7 +492,9 @@ char const* TanarisWar::CannotBuildWorkshop(BattlegroundMap* map, uint8 commande
     for (uint8 well = 0; well < TRT_WAR_WELLS; ++well)
         if (Dist2d(pos, SITES[2 + well].X, SITES[2 + well].Y) < WORKSHOP_CLEARANCE)
             return "That is too close to an oil well.";
-    return BadGround(map, pos, WORKSHOP_RADIUS, 7.0f);
+    if (char const* why = BadGround(map, pos, WORKSHOP_RADIUS, 7.0f))
+        return why;
+    return WorkshopSink(map, pos) > WORKSHOP_MAX_SINK ? "The ground there is too steep." : nullptr;
 }
 
 char const* TanarisWar::CannotBuildCannon(BattlegroundMap* map, uint8 commander, Position const& pos) const
@@ -515,6 +536,8 @@ bool TanarisWar::PayAndBuild(BattlegroundTRT& bg, uint8 commander, BuildingType 
     BattlegroundMap* map = bg.GetBgMap();
     Position ground = pos;
     ground.m_positionZ = map->GetGridHeight(pos.GetPositionX(), pos.GetPositionY());
+    if (type == BUILDING_WORKSHOP)
+        ground.m_positionZ -= WorkshopSink(map, ground);
     TeamId const team = _commanders[commander].Team;
     Creature* creature = SpawnBuilding(bg, type, team, commander, ground);
     if (!creature)
