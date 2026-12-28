@@ -116,6 +116,8 @@ public:
     // that stands in a building's creature (0: none).
     static TanarisWarBuilding BuildingOf(uint32 spellId);
     static uint32 ShellOf(uint32 creatureEntry);
+    // From the bar of the building the player sits in: the soldier that button is.
+    void Hire(BattlegroundTRT& bg, Player* player, Creature const* building, uint32 spellId);
     // Why the player cannot build that there, or nothing when they can.
     std::string CannotBuild(BattlegroundTRT& bg, Player* player, TanarisWarBuilding type, Position const& pos) const;
     void Build(BattlegroundTRT& bg, Player* player, TanarisWarBuilding type, Position const& pos);
@@ -147,6 +149,8 @@ public:
     void ForceTechTree() { _techTree = true; }
     // What is being built, trained and researched is finished at the next look.
     void Hurry();
+    // A soldier (its row in SOLDIERS) wherever it can be trained; why not, or nothing.
+    std::string TrainFor(Player* player, uint8 soldier);
     // Nobody commands: the computer runs both sides and the players look on.
     void SetWatched(bool watched) { _watched = watched; }
     bool IsWatched() const { return _watched; }

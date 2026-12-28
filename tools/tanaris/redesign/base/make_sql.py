@@ -1,25 +1,45 @@
 """Writes base_world.sql and base_world_undo.sql: the buildings' creatures, their shells and their spells' script.   python make_sql.py"""
-import json, os
+import json, os, re
 HERE = os.path.dirname(os.path.abspath(__file__))
-from buildings import BUILDINGS, display, shell_display, shell, creature, spell
-info = json.load(open(os.path.join(HERE, 'models.json'))); n = len(BUILDINGS); last = lambda f: f(n - 1, 1)
+from buildings import BUILDINGS, display, shell_display, shell, creature, spell, vehicle, seat, hire
+info = json.load(open(os.path.join(HERE, 'models.json'))); last = lambda f: f(n - 1, 1)
+# the soldiers by class and who trains them, out of the server's own table; add_rows.py makes their buttons from soldiers.json
+H = open(os.path.join(HERE, *[os.pardir] * 4, 'src/server/game/Battlegrounds/Zones/TanarisWarTech.h')).read(); names = re.search(r'enum Soldier : uint8\s*\{(.*?)\}', H, re.S)[1]; names = re.findall(r'SOLDIER_(\w+)', names)
+rows = re.findall(r'\{ "([\w ]+)",\s*"(\w+)",\s*TRT_WAR_\w+,\s*\w+,\s*(\d+),\s*(\d+),\s*(\d+), "([^"]+)" \}', H); assert len(rows) == len(names) == 12, (len(rows), names)
+soldiers = [dict(name=r[0], icon=r[1], spell=int(r[4]), cost=int(r[2]), about=r[5]) for r in rows]; 
+import sys, struct; sys.path.insert(0, os.environ.get('ETERNITY_TOOLS', r'C:\Projects\Gamedev\wow\servers\tc-lplus\centurion\eternity\tools') + r'\art'); import chain
+d = chain.Chain().read('DBFilesClient\\SpellIcon.dbc'); n, _, size, _ = struct.unpack_from('<4I', d, 4); text = d[20 + n * size:]; icons = {}
+for i in range(n): a, o = struct.unpack_from('<2I', d, 20 + i * size); icons.setdefault(text[o:text.index(b'\0', o)].decode().split('\\')[-1].lower(), a)
+for x in soldiers: x['icon_id'] = icons[x['icon'].lower()]
+json.dump(soldiers, open(os.path.join(HERE, 'soldiers.json'), 'w'), indent=1)
+trains = {r.split('"')[0]: [names.index(x) for x in re.findall(r'TrainsBit\(SOLDIER_(\w+)\)', r)] for r in re.split(r'\n        \{ "', H[H.index('BUILDINGS['):H.index('enum Tech ')]) if 'RULES_TECH' in r[:80]}
+bar = {i: trains[b['key']] for i, b in enumerate(BUILDINGS)}; assert all(bool(bar[i]) == ('seat' in b) for i, b in enumerate(BUILDINGS)), bar
+n = len(BUILDINGS)
 undo = '''DELETE FROM creature_template WHERE entry BETWEEN {0} AND {1};
 DELETE FROM creature_template_addon WHERE entry BETWEEN {0} AND {1};
 DELETE FROM creature_model_info WHERE DisplayID BETWEEN {2} AND {3};
 DELETE FROM gameobject_template WHERE entry BETWEEN {4} AND {5};
-DELETE FROM spell_script_names WHERE spell_id BETWEEN {6} AND {7};
-'''.format(creature(0, 0), last(creature), display(0, 0), last(display), shell(0), shell(n - 1), spell(0, 0), last(spell))
+DELETE FROM spell_script_names WHERE spell_id BETWEEN {6} AND {7} OR spell_id BETWEEN {8} AND {9};
+DELETE FROM creature_template_spell WHERE CreatureID BETWEEN {0} AND {1};
+DELETE FROM npc_spellclick_spells WHERE npc_entry BETWEEN {0} AND {1};
+DELETE FROM vehicle_seat_addon WHERE SeatEntry BETWEEN {10} AND {11};
+'''.format(creature(0, 0), last(creature), display(0, 0), last(display), shell(0), shell(n - 1), spell(0, 0), last(spell), hire(3), hire(11), seat(0), seat(n - 1))
 out = ['-- War for Tanaris, base and tech: the buildings of tools/tanaris/redesign/base/buildings.py. Written by make_sql.py; run it as often as you like.',
        '-- Each creature is a copy of the Guard Cannon (900122), each shell of the workshop\'s (900001). Health is in the server\'s own table (BUILDINGS).', undo,
        'CREATE TEMPORARY TABLE war_c SELECT * FROM creature_template WHERE entry = 900122;', 'CREATE TEMPORARY TABLE war_a SELECT * FROM creature_template_addon WHERE entry = 900122;',
        'CREATE TEMPORARY TABLE war_g SELECT * FROM gameobject_template WHERE entry = 900001;', '']
 for i, b in enumerate(BUILDINGS):
     for side in (0, 1):
-        r = info['War' + b['key'] + 'AH'[side]]['radius']; c = creature(i, side)
-        out += ["UPDATE war_c SET entry = %d, modelid1 = %d, name = '%s', scale = 1, HealthModifier = 1; INSERT INTO creature_template SELECT * FROM war_c;" % (c, display(i, side), b['key']),
+        r = info['War' + b['key'] + 'AH'[side]]['radius']; c = creature(i, side); boards = 'seat' in b
+        out += ["UPDATE war_c SET entry = %d, modelid1 = %d, name = '%s', scale = 1, HealthModifier = 1, VehicleId = %d, npcflag = %d; INSERT INTO creature_template SELECT * FROM war_c;" % (c, display(i, side), b['key'], vehicle(i) if boards else 0, 1 << 24 if boards else 0),
                 'UPDATE war_a SET entry = %d; INSERT INTO creature_template_addon SELECT * FROM war_a;' % c,
                 'INSERT INTO creature_model_info (DisplayID, BoundingRadius, CombatReach, Gender, DisplayID_Other_Gender) VALUES (%d, %d, %d, 2, 0);' % (display(i, side), r - 4, r + 2),
                 "INSERT INTO spell_script_names (spell_id, ScriptName) VALUES (%d, 'spell_rts_workshop');" % spell(i, side)]
+        if boards:
+            out += ['INSERT INTO npc_spellclick_spells (npc_entry, spell_id, cast_flags, user_type) VALUES (%d, 46598, 1, 1);' % c,
+                    'INSERT INTO creature_template_spell (CreatureID, `Index`, Spell) VALUES %s;' % ', '.join('(%d, %d, %d)' % (c, k, hire(x)) for k, x in enumerate(bar[i]))]
+    if 'seat' in b: out += ['INSERT INTO vehicle_seat_addon (SeatEntry, SeatOrientation, ExitParamX, ExitParamY, ExitParamZ, ExitParamO, ExitParamValue) VALUES (%d, 0, %d, 0, 1, 0, 1);' % (seat(i), info['War' + b['key'] + 'A']['front'] + 3)]
     out += ["UPDATE war_g SET entry = %d, displayId = %d, name = '%s (BG shell)'; INSERT INTO gameobject_template SELECT * FROM war_g;" % (shell(i), shell_display(i), b['key']), '']
+out += ["INSERT INTO spell_script_names (spell_id, ScriptName) VALUES %s;" % ', '.join("(%d, 'spell_rts_hire')" % hire(x) for x in range(3, 12))]
 out += ['DROP TEMPORARY TABLE war_c, war_a, war_g;', '']
 open(os.path.join(HERE, 'base_world.sql'), 'w', newline='\n').write('\n'.join(out)); open(os.path.join(HERE, 'base_world_undo.sql'), 'w', newline='\n').write('-- Takes base_world.sql back.\n' + undo)

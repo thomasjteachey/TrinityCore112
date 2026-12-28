@@ -42,6 +42,12 @@ def read(path, keep):
     return mats, V, N, U, T, len(closed)
 
 
+def seated(m2):
+    """The model with one attachment, 0, at its origin: a vehicle's seat is measured from it."""
+    at = len(m2); assert struct.unpack_from('<4I', m2, 240) == (0, 0, 0, 0); m2 = bytearray(m2) + struct.pack('<IHH3f2H4I', 0, 0, 0, 0, 0, 0, 0, 0xFFFF, 0, 0, 0, 0) + struct.pack('<2H', 0, 0)
+    struct.pack_into('<4I', m2, 240, 1, at, 1, at + 40); return bytes(m2)
+
+
 def place(b, V, N):
     a = math.radians(b['turn']); c, s = math.cos(a), math.sin(a); R = np.array(((c, -s, 0), (s, c, 0), (0, 0, 1))); mid = np.array((*b['centre'], -b.get('lift', 0)))
     return [tuple(map(float, v)) for v in (np.array(V) - mid) @ R.T * b['scale']], [tuple(map(float, n)) for n in np.array(N) @ R.T]
@@ -85,7 +91,7 @@ def main(out):
             if 'drop' in b: lo, hi = np.array(b['drop']); P = np.array(V); T = [t for t in T if (P[list(t[:3])] < lo).any() or (P[list(t[:3])] > hi).any()]
             for m in mats if side == 0 else (): m['tex'] = b.get('swap', {}).get(m['tex'], m['tex'])
             name = 'War' + b['key'] + 'AH'[side]; m2, skin, st = wmo2m2.convert(mats, V, N, U, T, name)
-            open(os.path.join(dest, name + '.m2'), 'wb').write(m2); open(os.path.join(dest, name + '00.skin'), 'wb').write(skin)
+            open(os.path.join(dest, name + '.m2'), 'wb').write(seated(m2)); open(os.path.join(dest, name + '00.skin'), 'wb').write(skin)
             if side == 0:
                 col = 'War' + b['key'] + 'Col'; m2, skin, cs = wmo2m2.convert(mats, V, N, U, T, col, True); open(os.path.join(dest, col + '.m2'), 'wb').write(m2); open(os.path.join(dest, col + '00.skin'), 'wb').write(skin)
             P = np.array(V); used = sorted({k for t in T for k in t[:3]}); P = P[used]; low = P[P[:, 2] < 4]                          # what stands on the ground

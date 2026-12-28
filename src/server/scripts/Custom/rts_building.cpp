@@ -263,20 +263,21 @@ class spell_rts_workshop : public SpellScript
     }
 };
 
-// 95520-95522 Hire Melee Fighter, Ranged Fighter, Healer: the workshop's own bar,
-// cast by the workshop for the commander in its seat.
+// 95520-95522 Hire Melee Fighter, Ranged Fighter, Healer on the workshop's own bar,
+// 95533-95541 Hire Warrior to Hire Druid on the other buildings': cast by the
+// building for the commander in its seat.
 class spell_rts_hire : public SpellScript
 {
     PrepareSpellScript(spell_rts_hire);
 
     void HandleHire(SpellEffIndex /*effIndex*/)
     {
-        Creature* workshop = GetCaster()->ToCreature();
-        Vehicle* seats = workshop ? workshop->GetVehicleKit() : nullptr;
+        Creature* building = GetCaster()->ToCreature();
+        Vehicle* seats = building ? building->GetVehicleKit() : nullptr;
         Unit* rider = seats ? seats->GetPassenger(0) : nullptr;
         Player* player = rider ? rider->ToPlayer() : nullptr;
         if (BattlegroundTRT* bg = WarOf(player))
-            bg->War().Hire(*bg, player, workshop, uint8(GetSpellInfo()->Id - TRT_WAR_SPELL_HIRE));
+            bg->War().Hire(*bg, player, building, GetSpellInfo()->Id);
     }
 
     void Register() override
@@ -312,6 +313,7 @@ public:
             { "supplies", HandleSupplies, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "workshop", HandleWorkshop, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "build",    HandleBuild,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "train",    HandleTrain,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "hurry",    HandleHurry,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "do",       HandleDo,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
@@ -435,6 +437,18 @@ public:
         return true;
     }
 
+    // A soldier, by its row in SOLDIERS (TanarisWarTech.h), without climbing in.
+    static bool HandleTrain(ChatHandler* handler, PlayerIdentifier who, uint8 soldier)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+        {
+            std::string const why = bg->War().TrainFor(player, soldier);
+            handler->SendSysMessage(why.empty() ? "In training." : why);
+        }
+        return true;
+    }
+
     // Whatever is being built, trained or researched, on both sides, is done now.
     static bool HandleHurry(ChatHandler* handler, PlayerIdentifier who)
     {
@@ -447,7 +461,7 @@ public:
         return true;
     }
 
-    // What the war panel would send: "TRAIN:0", "TECH:0", "ORDER:7:A:1", "CANNON".
+    // What the war panel would send: "TECH:0", "ORDER:7:A:1", "CANNON".
     static bool HandleDo(ChatHandler* handler, PlayerIdentifier who, std::string_view request)
     {
         Player* player = nullptr;

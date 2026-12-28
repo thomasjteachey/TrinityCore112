@@ -1,0 +1,98 @@
+[
+ {
+  "name": "Melee fighter",
+  "icon": "INV_Sword_27",
+  "spell": 95520,
+  "cost": 60,
+  "about": "Fights up close.",
+  "icon_id": 1462
+ },
+ {
+  "name": "Ranged fighter",
+  "icon": "Ability_Marksmanship",
+  "spell": 95521,
+  "cost": 60,
+  "about": "Fights from range.",
+  "icon_id": 126
+ },
+ {
+  "name": "Healer",
+  "icon": "Spell_Holy_FlashHeal",
+  "spell": 95522,
+  "cost": 60,
+  "about": "Keeps the others alive. Send it with company.",
+  "icon_id": 242
+ },
+ {
+  "name": "Warrior",
+  "icon": "INV_Sword_27",
+  "spell": 95533,
+  "cost": 60,
+  "about": "Tough, and holds the front.",
+  "icon_id": 1462
+ },
+ {
+  "name": "Paladin",
+  "icon": "Ability_ThunderBolt",
+  "spell": 95534,
+  "cost": 70,
+  "about": "Armoured, and helps its friends with blessings.",
+  "icon_id": 25
+ },
+ {
+  "name": "Rogue",
+  "icon": "INV_ThrowingKnife_04",
+  "spell": 95535,
+  "cost": 55,
+  "about": "Quick and hard to see. Good at killing healers and casters.",
+  "icon_id": 1834
+ },
+ {
+  "name": "Hunter",
+  "icon": "INV_Weapon_Bow_07",
+  "spell": 95536,
+  "cost": 65,
+  "about": "Shoots from far off, and brings a beast.",
+  "icon_id": 2831
+ },
+ {
+  "name": "Mage",
+  "icon": "INV_Staff_13",
+  "spell": 95537,
+  "cost": 75,
+  "about": "Heavy spells from range, and slows whoever comes near.",
+  "icon_id": 2832
+ },
+ {
+  "name": "Warlock",
+  "icon": "Spell_Nature_Drowsy",
+  "spell": 95538,
+  "cost": 75,
+  "about": "Curses, fear, and a demon at its side.",
+  "icon_id": 155
+ },
+ {
+  "name": "Priest",
+  "icon": "INV_Staff_30",
+  "spell": 95539,
+  "cost": 75,
+  "about": "The strongest healing. Send it with company.",
+  "icon_id": 1523
+ },
+ {
+  "name": "Shaman",
+  "icon": "Spell_Nature_BloodLust",
+  "spell": 95540,
+  "cost": 75,
+  "about": "Heals several at once, and its totems help all around.",
+  "icon_id": 38
+ },
+ {
+  "name": "Druid",
+  "icon": "Ability_Druid_Maul",
+  "spell": 95541,
+  "cost": 70,
+  "about": "Heals on the move, and is hard to catch.",
+  "icon_id": 261
+ }
+]

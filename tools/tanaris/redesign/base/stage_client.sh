@@ -9,7 +9,7 @@ python - "$O/tables" <<'P'
 import os, sys
 sys.path.insert(0, os.environ.get('ETERNITY_TOOLS', r'C:\Projects\Gamedev\wow\servers\tc-lplus\centurion\eternity\tools') + r'\art')
 import chain; c = chain.Chain()
-for t in ('CreatureModelData', 'CreatureDisplayInfo', 'GameObjectDisplayInfo', 'Spell'): open(os.path.join(sys.argv[1], t + '.dbc'), 'wb').write(c.read('DBFilesClient\\%s.dbc' % t))
+for t in ('CreatureModelData', 'CreatureDisplayInfo', 'GameObjectDisplayInfo', 'Spell', 'Vehicle', 'VehicleSeat'): open(os.path.join(sys.argv[1], t + '.dbc'), 'wb').write(c.read('DBFilesClient\\%s.dbc' % t))
 P
 python "$H/add_rows.py" dbc "$O/tables" "$O/pack/DBFilesClient"; cp -r "$O/World" "$O/pack/"
 S=plink; command -v plink > /dev/null || S="/c/Program Files/PuTTY/plink.exe"; W='~/rts-check/base-pack'; T=brokilodeluxe@192.168.1.226

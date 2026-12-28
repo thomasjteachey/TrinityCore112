@@ -197,14 +197,9 @@ void TanarisWar::HandleRequest(BattlegroundTRT& bg, Player* player, std::string_
     }
 
     std::string refused;
-    if (parts[0] == "TRAIN" && (parts.size() == 2 || parts.size() == 3))
-    {
-        Optional<uint8> const soldier = Trinity::StringTo<uint8>(parts[1]);
-        Optional<uint32> const at = parts.size() == 3 ? Trinity::StringTo<uint32>(parts[2]) : Optional<uint32>(0);
-        if (!soldier || !at)
-            return;
-        refused = Train(commander, *soldier, *at);
-    }
+    if (parts[0] == "TRAIN")
+        // A console from before the buildings had a bar of their own.
+        refused = "Get into one of your buildings: soldiers are hired there.";
     else if (parts[0] == "TECH" && parts.size() == 2)
     {
         Optional<uint8> const tech = Trinity::StringTo<uint8>(parts[1]);

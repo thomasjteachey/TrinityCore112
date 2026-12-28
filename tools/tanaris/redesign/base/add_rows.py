@@ -8,9 +8,10 @@ lineage. Rows made before are replaced, never doubled. A changed file is written
 files are hard links to CenturionDev's.
 """
 import json, os, struct, sys
-HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, '..', '..')]
-from buildings import BUILDINGS, model_data, display, shell_display, creature, spell
-INFO = os.path.join(HERE, 'models.json')
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, '..', '..'), os.path.join(HERE, '..', '..', 'garrison')]
+import garrison_rows
+from buildings import BUILDINGS, model_data, display, shell_display, creature, spell, vehicle, seat, hire
+INFO = os.path.join(HERE, 'models.json'); SOLDIERS = os.path.join(HERE, 'soldiers.json')
 f2i = lambda f: struct.unpack('<I', struct.pack('<f', f))[0]
 
 
@@ -38,7 +39,8 @@ def box(first, b): return {'f%d' % (first + i): f2i(x) for i, x in enumerate(b[0
 
 def dbc(folder, out=None):
     info = json.load(open(INFO)); out = out or folder; os.makedirs(out, exist_ok=True)
-    T = {n: Table(os.path.join(folder, n + '.dbc')) for n in ('CreatureModelData', 'CreatureDisplayInfo', 'GameObjectDisplayInfo', 'Spell')}; before = {n: len(t.rows) for n, t in T.items()}
+    garrison_rows.main(folder, out)         # the workshop's seat and its three buttons; ours are copies of those
+    at = lambda n: os.path.join(out if n in ('Spell', 'Vehicle', 'VehicleSeat') else folder, n + '.dbc'); T = {n: Table(at(n)) for n in ('CreatureModelData', 'CreatureDisplayInfo', 'GameObjectDisplayInfo', 'Spell', 'Vehicle', 'VehicleSeat')}; before = {n: len(t.rows) for n, t in T.items()}
     # the shell's row is missing from some of our archives: the Wall of Faith's serves as well, every field of it but name and box is empty
     go = T['GameObjectDisplayInfo']; shell = 11001 if 11001 in go.at else 11030; assert not any(go.at[shell][2:12] + go.at[shell][18:]), go.at[shell]
     T['Spell'].at[90216][46] = 14           # 60 yards, not 30: the whole building stands ahead of whoever places it, walls and gate
@@ -49,6 +51,10 @@ def dbc(folder, out=None):
             T['CreatureDisplayInfo'].put(40000, display(i, side), f1=model_data(i, side))
             T['Spell'].put(90216, spell(i, side), f110=creature(i, side), f133=b['icon'], f136='Build ' + b['key'], f170='Builds the %s on level ground where you point, its door toward you. %s' % (b['key'], b['about']))
         go.put(shell, shell_display(i), f1='World\\TanarisBG\\War%sCol.mdx' % b['key'], **box(12, info['War' + b['key'] + 'A']['box']))
+        if 'seat' in b:
+            T['VehicleSeat'].put(90000, seat(i), **{'f%d' % (3 + k): f2i(x) for k, x in enumerate(b['seat'])}); T['Vehicle'].put(1000, vehicle(i), f6=seat(i))
+    for k, x in enumerate(json.load(open(SOLDIERS))):
+        if x['spell'] == hire(k): T['Spell'].put(95520, hire(k), f133=x['icon_id'], f136='Hire ' + x['name'], f170='Costs %d supplies. %s' % (x['cost'], x['about']))
     for n, t in T.items(): t.save(os.path.join(out, n + '.dbc')); print('%-22s %6d rows, now %d' % (n, before[n], len(t.rows)))
 
 

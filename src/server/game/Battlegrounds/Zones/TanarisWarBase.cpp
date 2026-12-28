@@ -349,6 +349,29 @@ std::string TanarisWar::Train(uint8 commander, uint8 soldier, uint32 at)
     return "";
 }
 
+// The garrisoned commander pressed one of the building's own buttons: it is a
+// vehicle whose seat gives its bar and nothing else (npc_rts_building).
+void TanarisWar::Hire(BattlegroundTRT& bg, Player* player, Creature const* building, uint32 spellId)
+{
+    int32 const commander = CommanderOf(player->GetGUID());
+    if (commander < 0 || bg.GetStatus() != STATUS_IN_PROGRESS || building->GetFaction() != FACTION_OF[_commanders[commander].Team])
+        return;
+    for (uint8 soldier = 0; soldier < SOLDIERS_END; ++soldier)
+        if (SOLDIERS[soldier].Spell == spellId)
+        {
+            std::string const refused = Train(uint8(commander), soldier, building->GetGUID().GetCounter());
+            if (!refused.empty())
+                player->GetSession()->SendNotification("%s", refused.c_str());
+            return;
+        }
+}
+
+std::string TanarisWar::TrainFor(Player* player, uint8 soldier)
+{
+    int32 const commander = CommanderOf(player->GetGUID());
+    return commander < 0 ? "That player is not commanding." : Train(uint8(commander), soldier);
+}
+
 // Trained: a bot is asked for, to appear at the building's door.
 void TanarisWar::HireOut(BattlegroundMap* map, Building const& building, TrainJob const& job)
 {
