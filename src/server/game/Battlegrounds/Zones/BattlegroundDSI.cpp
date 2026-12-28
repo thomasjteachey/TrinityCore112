@@ -25,6 +25,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "Random.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -45,6 +46,8 @@ enum BattlegroundDSIMisc
     DSI_ENTRY_FLAG_DROPPED          = 633862,
     DSI_ENTRY_DOOR_ALLIANCE         = 661005,
     DSI_ENTRY_DOOR_HORDE            = 661004,
+
+    DSI_DISPLAY_NEUTRAL_BANNER      = 6271,                 // Arathi Basin's grey cloth
 
     DSI_ITEM_MARK_OF_HONOR          = 274895,
     DSI_CREDIT_VICTORY              = 275188,
@@ -90,17 +93,18 @@ enum BattlegroundDSINodeText : uint8
 struct BattlegroundDSINodeInfo
 {
     Position Where;
-    uint32 NeutralBanner;                                   // Forever's own object
+    Position Buff;
+    uint32 NeutralBanner;                                   // Forever's own object: the bare post
     uint32 WorldState;                                      // Forever's own state for the base. 3.3.5's map wants one per look: this * 10 + the look
     uint32 Texts[3][PVP_TEAMS_COUNT];                       // Forever's `broadcast_text` ids, by BattlegroundDSINodeText and team
 };
 
 static BattlegroundDSINodeInfo const DSINodes[DSI_NODES_COUNT] =
 {
-    { { -352.947f, 2121.09f, 46.232f, 1.4312f }, 637673, 30837, { { 310233, 310228 }, { 310231, 310229 }, { 310232, 310230 } } },
-    { { -349.616f, 1738.68f,  5.656f, 1.7802f }, 637674, 30838, { { 310239, 310240 }, { 310235, 310234 }, { 310236, 310238 } } },
-    { { -113.207f, 1745.93f, 46.269f, 1.3614f }, 637675, 30839, { { 310252, 310251 }, { 310248, 310247 }, { 310250, 310249 } } },
-    { { -106.547f, 2136.82f,  5.829f, 4.5553f }, 637677, 30840, { { 310244, 310243 }, { 310246, 310245 }, { 310242, 310241 } } }
+    { { -352.947f, 2121.09f, 46.232f, 1.4312f }, { -355.21f, 2095.19f, 44.71f, 1.4312f }, 637673, 30837, { { 310233, 310228 }, { 310231, 310229 }, { 310232, 310230 } } },
+    { { -349.616f, 1738.68f,  5.656f, 1.7802f }, { -352.23f, 1768.57f,  5.66f, 1.7802f }, 637674, 30838, { { 310239, 310240 }, { 310235, 310234 }, { 310236, 310238 } } },
+    { { -113.207f, 1745.93f, 46.269f, 1.3614f }, { -113.21f, 1771.93f, 44.63f, 1.3614f }, 637675, 30839, { { 310252, 310251 }, { 310248, 310247 }, { 310250, 310249 } } },
+    { { -106.547f, 2136.82f,  5.829f, 4.5553f }, { -112.10f, 2105.31f,  5.66f, 4.5553f }, 637677, 30840, { { 310244, 310243 }, { 310246, 310245 }, { 310242, 310241 } } }
 };
 
 static Position const DSIFlagPlace = { -233.073f, 1932.83f, 2.285f, 0.2443f };
@@ -108,7 +112,7 @@ static Position const DSIDoorAlliance = { 69.932f, 1970.07f, 43.195f, 3.1416f };
 static Position const DSIDoorHorde = { -533.283f, 1897.81f, 43.8f, 0.0175f };
 
 // Arathi Basin's banners and glows; index as BattlegroundDSINodeState and BattlegroundDSIObjects
-static uint32 const DSIBannerEntries[DSI_OBJECTS_PER_NODE] = { 0, 180059, 180061, 180058, 180060, 180100, 180101, 180102 };
+static uint32 const DSIBannerEntries[DSI_OBJECT_POST] = { 0, 180059, 180061, 180058, 180060, 180100, 180101, 180102 };
 
 // Arathi Basin's points for one to four bases, Eye of the Storm's for a flag
 static uint32 const DSITickIntervals[DSI_NODES_COUNT + 1] = { 0, 12000, 9000, 6000, 3000 };
@@ -133,6 +137,7 @@ BattlegroundDSI::BattlegroundDSI()
 {
     BgObjects.resize(DSI_OBJECT_MAX);
     BgCreatures.resize(DSI_CREATURE_MAX);
+    m_BuffChange = true;
 }
 
 bool BattlegroundDSI::SetupBattleground()
@@ -145,12 +150,27 @@ bool BattlegroundDSI::SetupBattleground()
     };
 
     for (uint8 node = 0; node < DSI_NODES_COUNT; ++node)
-        for (uint8 i = 0; i < DSI_OBJECTS_PER_NODE; ++i)
-            if (!add(node * DSI_OBJECTS_PER_NODE + i, i ? DSIBannerEntries[i] : DSINodes[node].NeutralBanner, DSINodes[node].Where, RESPAWN_ONE_DAY))
+    {
+        uint32 const first = node * DSI_OBJECTS_PER_NODE;
+        for (uint8 i = 0; i <= DSI_OBJECT_POST; ++i)
+            if (!add(first + i, i && i < DSI_OBJECT_POST ? DSIBannerEntries[i] : DSINodes[node].NeutralBanner, DSINodes[node].Where,
+                i == DSI_OBJECT_POST ? RESPAWN_IMMEDIATELY : RESPAWN_ONE_DAY))
             {
                 TC_LOG_ERROR("sql.sql", "BattlegroundDSI: Failed to spawn the banners of base {}. The battleground was not created.", node);
                 return false;
             }
+
+        // Forever's object is only a post, and every other banner only a cloth: the
+        // post stays, and the object to click on while nobody has the base is a cloth too
+        if (GameObject* post = GetBGObject(first + DSI_OBJECT_POST))
+            post->SetFlag(GO_FLAG_NOT_SELECTABLE);
+        if (GameObject* neutral = GetBGObject(first + DSI_STATE_NEUTRAL))
+            neutral->SetDisplayId(DSI_DISPLAY_NEUTRAL_BANNER);
+
+        for (uint8 i = 0; i < std::size(Buff_Entries); ++i)
+            if (!add(first + DSI_OBJECT_BUFFS + i, Buff_Entries[i], DSINodes[node].Buff, RESPAWN_ONE_DAY))
+                TC_LOG_ERROR("sql.sql", "BattlegroundDSI: Failed to spawn a buff of base {}.", node);
+    }
 
     if (!add(DSI_OBJECT_FLAG, DSI_ENTRY_FLAG, DSIFlagPlace, RESPAWN_ONE_DAY)
         || !add(DSI_OBJECT_DOOR_ALLIANCE, DSI_ENTRY_DOOR_ALLIANCE, DSIDoorAlliance, RESPAWN_IMMEDIATELY)
@@ -159,6 +179,11 @@ bool BattlegroundDSI::SetupBattleground()
         TC_LOG_ERROR("sql.sql", "BattlegroundDSI: Failed to spawn the flag or a door. The battleground was not created.");
         return false;
     }
+
+    // the match opens them, not a player's click
+    for (uint32 type : { DSI_OBJECT_DOOR_ALLIANCE, DSI_OBJECT_DOOR_HORDE })
+        if (GameObject* door = GetBGObject(type))
+            door->SetFlag(GO_FLAG_NOT_SELECTABLE);
 
     for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
     {
@@ -194,7 +219,7 @@ void BattlegroundDSI::Reset()
 void BattlegroundDSI::StartingEventCloseDoors()
 {
     for (uint32 i = 0; i < DSI_OBJECT_FLAG; ++i)
-        SpawnBGObject(i, RESPAWN_ONE_DAY);
+        SpawnBGObject(i, i % DSI_OBJECTS_PER_NODE == DSI_OBJECT_POST ? RESPAWN_IMMEDIATELY : RESPAWN_ONE_DAY);
     SpawnBGObject(DSI_OBJECT_FLAG, RESPAWN_ONE_DAY);
 
     for (uint32 door : { DSI_OBJECT_DOOR_ALLIANCE, DSI_OBJECT_DOOR_HORDE })
@@ -207,7 +232,10 @@ void BattlegroundDSI::StartingEventCloseDoors()
 void BattlegroundDSI::StartingEventOpenDoors()
 {
     for (uint8 node = 0; node < DSI_NODES_COUNT; ++node)
+    {
         ShowBanner(node, true);
+        SpawnBGObject(node * DSI_OBJECTS_PER_NODE + DSI_OBJECT_BUFFS + urand(0, std::size(Buff_Entries) - 1), RESPAWN_IMMEDIATELY);
+    }
     SpawnBGObject(DSI_OBJECT_FLAG, RESPAWN_IMMEDIATELY);
 
     DoorOpen(DSI_OBJECT_DOOR_ALLIANCE);

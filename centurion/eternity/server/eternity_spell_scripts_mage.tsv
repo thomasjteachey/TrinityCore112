@@ -106,3 +106,8 @@ spell_id	ScriptName	note
 10177	spell_ety_mage_frost_ward	Frost Ward (Improved Frost Ward negates) rank 4
 28609	spell_ety_mage_frost_ward	Frost Ward (Improved Frost Ward negates) rank 5
 11129	spell_ety_mage_combustion	Combustion (every Fire hit adds, takes the place of the stock spell_mage_combustion: remove that binding)
+1296017	spell_ety_mage_comprehend_scroll	Comprehend Scroll (the button: starts the cast on the first scroll in the bags)
+1309973	spell_ety_mage_decipher_scroll	Comprehend Scroll, scrolls of skill 1
+1309965	spell_ety_mage_decipher_scroll	Comprehend Scroll, scrolls of skill 15
+1310029	spell_ety_mage_decipher_scroll	Comprehend Scroll, scrolls of skill 50
+1310030	spell_ety_mage_decipher_scroll	Comprehend Scroll, scrolls of skill 175

@@ -1777,7 +1777,15 @@ namespace ShadowPriestWraith
         player->RemoveAurasDueToSpell(SPELL_PRIEST_SHADOW_WRAITH_UNSTOPPABLE);
         ApplyUnstoppable(player, false);
 
-        if (player->IsAlive())
+        // A dead player's own client must not be unrooted here, or it could walk the
+        // corpse; its next movement packet tells everyone the root is gone. A bot
+        // sends no such packet. One that died with its wraith out kept the root on
+        // every client around it, and a client does not play a path for a rooted
+        // unit: it puts the unit at the path's end. The bot came back to life and
+        // jumped from point to point until something else rooted and freed it.
+        WorldSession const* session = player->GetSession();
+        bool const serverDriven = session && (session->IsVirtualSession() || session->IsTransientPlayerSession());
+        if (player->IsAlive() || serverDriven)
             player->SetControlled(false, UNIT_STATE_ROOT);
         else
             player->ClearUnitState(UNIT_STATE_ROOT);
