@@ -2,10 +2,10 @@
 
 #include "BattlegroundTRT.h"
 #include "Config.h"
-#include "GameObject.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "PathGenerator.h"
+#include "Player.h"
 #include "Random.h"
 
 // ------------------------------------------------------------------- marching
@@ -45,7 +45,11 @@ Position TanarisWar::DoorSpot(BattlegroundMap* map, Building const& building, fl
     float const o = building.Pos.GetOrientation();
     Position const road = RallyPoint(building.Team);
     G3D::Vector3 const to(road.GetPositionX(), road.GetPositionY(), map->GetGridHeight(road.GetPositionX(), road.GetPositionY()));
-    GameObject* door = map->GetGameObject(building.Guid);
+    // Asked for a player, because the ways of a creature may differ.
+    Player const* walker = nullptr;
+    for (auto const& reference : map->GetPlayers())
+        if ((walker = reference.GetSource()))
+            break;
     Position spot;
     for (uint8 tries = 0; tries < 10; ++tries)
     {
@@ -54,7 +58,7 @@ Position TanarisWar::DoorSpot(BattlegroundMap* map, Building const& building, fl
         float const y = building.Pos.GetPositionY() + std::sin(o) * front + std::cos(o) * side;
         float const z = map->GetGridHeight(x, y);
         spot = Position(x, y, z + 0.5f, o);
-        if (!door || PathGenerator(door).IsNavMeshConnected(G3D::Vector3(x, y, z), to))
+        if (!walker || PathGenerator(walker).IsNavMeshConnected(G3D::Vector3(x, y, z), to))
             return spot;
     }
     TC_LOG_WARN("bg.battleground", "TanarisWar: nothing in front of the building at {:.0f} {:.0f} joins the road.",

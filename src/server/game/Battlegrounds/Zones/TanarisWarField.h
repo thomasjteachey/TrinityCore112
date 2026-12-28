@@ -95,6 +95,7 @@ namespace TanarisWarData
     inline constexpr float GROUP_SPREAD = 45.0f;       // the front this far ahead waits
     inline constexpr float GROUP_CLOSED_UP = 25.0f;    // and goes on when the rear is this close
     inline constexpr uint32 GROUP_PATIENCE_MS = 15000; // then whoever is behind is left behind
+    inline constexpr float GROUP_NO_MORE_WAITING = 200.0f; // of the way to go
 
     // How far a side sees from what it has.
     inline constexpr float SIGHT_SOLDIER = 100.0f;

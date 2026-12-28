@@ -343,17 +343,30 @@ void TanarisWar::KeepPace(uint8 commander, uint32 diff)
             continue;
         std::vector<std::pair<float, WarUnit*>> marching;
         float front = std::numeric_limits<float>::max();
+        bool fighting = false;
         group.Rear = 0.0f;
         for (WarUnit& unit : _units)
-            if (unit.Commander == commander && unit.Group == group.Id && !unit.DeadMs && unit.Target.IsEmpty())
+        {
+            if (unit.Commander != commander || unit.Group != group.Id || unit.DeadMs)
+                continue;
+            if (!unit.Target.IsEmpty())
+                fighting = true;
+            else
             {
                 float const way = WayTo(group.Objective, unit.LastPos);
                 marching.emplace_back(way, &unit);
                 group.Rear = std::max(group.Rear, way);
                 front = std::min(front, way);
             }
-        if (marching.empty())
+        }
+        // Once some of them fight, or the goal is near, everybody comes up.
+        if (marching.empty() || fighting || front < GROUP_NO_MORE_WAITING)
+        {
+            for (auto const& entry : marching)
+                entry.second->Waits = false;
+            group.WaitMs = 0;
             continue;
+        }
 
         bool const waited = std::any_of(marching.begin(), marching.end(), [](auto const& entry) { return entry.second->Waits; });
         bool const strung = group.Rear - front > (waited ? closedUp : spread);
