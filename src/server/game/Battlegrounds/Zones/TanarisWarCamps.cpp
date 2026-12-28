@@ -97,13 +97,8 @@ void TanarisWar::UpdateCamps(BattlegroundTRT& bg)
             if (TeamId const team = camp.LastBlow; team != TEAM_NEUTRAL)
             {
                 camp.KnownCleared[team] = true;
-                float const share = float(CAMPS[index].Supplies) / float(std::max<uint8>(1, PresentCommanders(team)));
-                for (Commander& c : _commanders)
-                    if (c.Present && c.Team == team)
-                        c.Supplies += share;
                 GainExperience(bg, team, where, CAMPS[index].Experience);
-                Announce(bg, team, Trinity::StringFormat("The {} has killed {}: {} supplies.", team == TEAM_ALLIANCE ? "Alliance" : "Horde",
-                    site.Name, CAMPS[index].Supplies), &where);
+                Announce(bg, team, Trinity::StringFormat("The {} has killed {}.", team == TEAM_ALLIANCE ? "Alliance" : "Horde", site.Name), &where);
                 TC_LOG_DEBUG("bg.battleground", "TanarisWar: the {} has killed {} after {} s.", team == TEAM_ALLIANCE ? "Alliance" : "Horde",
                     site.Name, bg.GetStartTime() / 1000);
             }
