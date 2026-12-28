@@ -457,7 +457,7 @@ void TanarisWar::SendSoldiers(BattlegroundTRT& bg)
 // ------------------------------------------------------------------ fighting
 
 // The nearest enemy fighter in reach; with none, the nearest peon, then the nearest structure.
-Unit* TanarisWar::PickTarget(BattlegroundTRT& bg, Unit* source, TeamId team, float range, std::vector<Player*> const& enemies, bool buildings) const
+Unit* TanarisWar::PickTarget(BattlegroundTRT& bg, Unit* source, TeamId team, float range, std::vector<Player*> const& enemies, BuildingsHit hits) const
 {
     Unit* best = nullptr;
     float bestDistance = range;
@@ -480,10 +480,10 @@ Unit* TanarisWar::PickTarget(BattlegroundTRT& bg, Unit* source, TeamId team, flo
         if (peon.Team != team)
             if (Creature* creature = map->GetCreature(peon.Guid); creature && creature->IsAlive() && source->GetExactDist2d(creature) <= range + 5.0f)
                 consider(creature);
-    if (best || !buildings)
+    if (best || hits == HITS_NONE)
         return best;
     for (Building const& building : _buildings)
-        if (building.Team != team && source->GetExactDist2d(&building.Pos) <= range + 50.0f)
+        if (building.Team != team && (hits == HITS_ALL || building.Type == BUILDING_CORE || building.Type == BUILDING_CANNON) && source->GetExactDist2d(&building.Pos) <= range + 50.0f)
             if (Creature* creature = map->GetCreature(building.Guid); creature && creature->IsAlive())
                 consider(creature);
     return best;
@@ -762,7 +762,7 @@ void TanarisWar::UpdateUnits(BattlegroundTRT& bg, uint32 diff)
             // A structure lets a soldier look up: it turns on whoever comes at it.
             else if (!target || target->GetTypeId() != TYPEID_PLAYER)
             {
-                if (Unit* found = PickTarget(bg, bot, unit.Team, reach, enemiesOf[unit.Team], !unit.Raids); found && (!target || found->GetTypeId() == TYPEID_PLAYER))
+                if (Unit* found = PickTarget(bg, bot, unit.Team, reach, enemiesOf[unit.Team], unit.Hits); found && (!target || found->GetTypeId() == TYPEID_PLAYER))
                     target = found;
                 if (!target)
                     target = PickCampTarget(map, unit, bot, reach);

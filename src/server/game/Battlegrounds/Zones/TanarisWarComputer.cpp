@@ -557,7 +557,7 @@ void TanarisWar::SendHome(uint8 commander, Group& group)
         if (unit.Commander == commander && unit.Group == group.Id)
         {
             unit.Waits = false;
-            unit.Raids = false;
+            unit.Hits = HITS_ALL;
             ids.push_back(unit.Id);
         }
     UnitOrder order;
@@ -660,7 +660,7 @@ void TanarisWar::UpdateGroups(BattlegroundTRT& bg, uint8 commander, uint32 diff)
             SetsOut(commander, group);
         }
         for (WarUnit* unit : members)
-            unit->Raids = group.Task == TASK_RAID;
+            unit->Hits = HitsOf(group);
         Send(commander, members, group.Objective, TaskPlace(commander, group));
         ++i;
     }
@@ -677,7 +677,7 @@ void TanarisWar::UpdateGroups(BattlegroundTRT& bg, uint8 commander, uint32 diff)
         if (unit.Group)
             continue;
         unit.Waits = false;
-        unit.Raids = false;
+        unit.Hits = HITS_ALL;
         if (alarm)
         {
             defenders.push_back(&unit);
@@ -733,12 +733,21 @@ void TanarisWar::UpdateGroups(BattlegroundTRT& bg, uint8 commander, uint32 diff)
     for (WarUnit* unit : gathered)
     {
         unit->Group = group.Id;
-        unit->Raids = group.Task == TASK_RAID;
+        unit->Hits = HitsOf(group);
     }
     SetsOut(commander, group);
     Send(commander, gathered, group.Objective, TaskPlace(commander, group));
     TC_LOG_DEBUG("bg.battleground", "TanarisWar: {} group {} of {} sets out for {}, task {}.", team == TEAM_ALLIANCE ? "Alliance" : "Horde",
         uint32(group.Id), uint32(group.Sent), SITES[group.Objective].Name, uint32(group.Task));
+}
+
+// A raid is after peons. An assault breaks the Core it came for and what shoots
+// at it there, and does not stop at the first barracks on the way.
+TanarisWar::BuildingsHit TanarisWar::HitsOf(Group const& group) const
+{
+    if (group.Task == TASK_RAID)
+        return HITS_NONE;
+    return _techTree && group.Task == TASK_ATTACK && MineOfPlace(group.Objective) != TRT_WAR_NO_MINE ? HITS_CORE : HITS_ALL;
 }
 
 void TanarisWar::SetsOut(uint8 commander, Group const& group)

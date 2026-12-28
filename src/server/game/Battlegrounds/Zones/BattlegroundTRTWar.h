@@ -238,6 +238,13 @@ private:
 
     // Soldiers the computer has sent out together. They march at the pace of
     // the slowest, fight together, and go home together when they are losing.
+    enum BuildingsHit : uint8       // which buildings a soldier turns on by itself
+    {
+        HITS_ALL = 0,
+        HITS_NONE,
+        HITS_CORE                   // Cores, and the cannons beside them
+    };
+
     enum GroupTask : uint8
     {
         TASK_ATTACK = 0,            // whatever stands at its objective, or to see what does
@@ -404,7 +411,7 @@ private:
         Position Post;              // where it is sent this moment
         bool OnLeg = false;         // Post is a leg of a march
         bool Waits = false;         // for the rest of its group
-        bool Raids = false;         // leaves buildings alone
+        BuildingsHit Hits = HITS_ALL;
         uint8 Group = 0;            // of its commander's Groups, 0 for none
         ObjectGuid Target;
         Position LastPos;
@@ -537,6 +544,7 @@ private:
     Position TaskPlace(uint8 commander, Group const& group) const;
     bool IsDone(BattlegroundMap* map, uint8 commander, Group const& group, Position const& middle) const;
     void SendHome(uint8 commander, Group& group);
+    BuildingsHit HitsOf(Group const& group) const;
     void SetsOut(uint8 commander, Group const& group);
     float Strength(BattlegroundTRT& bg, TeamId team, TeamId seenBy, Position const& around, float radius) const;
     // What so many soldiers are worth sending for: fills in the group's task, objective and size.
@@ -570,7 +578,7 @@ private:
     void SendStates(BattlegroundTRT& bg);
     void StandDown();
 
-    Unit* PickTarget(BattlegroundTRT& bg, Unit* source, TeamId team, float range, std::vector<Player*> const& enemies, bool buildings = true) const;
+    Unit* PickTarget(BattlegroundTRT& bg, Unit* source, TeamId team, float range, std::vector<Player*> const& enemies, BuildingsHit hits = HITS_ALL) const;
     void March(WarUnit& unit, Player* bot) const;
     void SendSoldiers(BattlegroundTRT& bg);
     static char LetterOf(BuildingType type);
