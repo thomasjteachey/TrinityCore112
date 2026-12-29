@@ -80,6 +80,10 @@ namespace playerbot::Forever
     // spellInfo itself when nothing replaces it.
     SpellInfo const* EffectiveSpell(Player const* player, SpellInfo const* spellInfo);
 
+    // Preview a known rank with its replacement, spell modifiers and haste.
+    // Keep the original base time on realms without Forever classes.
+    int32 CastTimeMs(Player const* player, SpellInfo const* spellInfo);
+
     // Only takes magic, curses, poison or disease off. Shield Slam also strips
     // a buff on Forever, but it is an attack first: it needs nothing to strip
     // and does not wait for the bots' shared dispel pause.

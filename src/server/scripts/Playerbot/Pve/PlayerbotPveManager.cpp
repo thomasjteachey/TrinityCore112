@@ -22213,6 +22213,18 @@ namespace playerbot
 
             PveBotState& pvpState = LockedGetOrCreate(g_PveBotStateByGuid, player->GetGUID().GetRawValue());
             PveTimePoint const mailNow = PveClock::now();
+
+            // PvP-only bots skip both EnsureFirstLoginKit and the talent tick.
+            // Spend banked Forever points before entering a match, where
+            // LearnTalent normally refuses them.
+            if (cfg.talentsEnabled && player->GetFreeTalentPoints() && playerbot::Forever::Active() &&
+                mailNow >= pvpState.nextTalentCheckAt && player->IsAlive() && !player->IsInCombat() &&
+                !player->InBattleground() && !player->InArena() && !player->duel)
+            {
+                pvpState.nextTalentCheckAt = mailNow + std::chrono::seconds(60);
+                SpendPendingTalentPoints(player);
+            }
+
             if (mailNow >= pvpState.nextMailCheckAt)
             {
                 pvpState.nextMailCheckAt = mailNow + std::chrono::minutes(3);

@@ -371,6 +371,8 @@ class TC_GAME_API Spell
         void SendPetCastResult(SpellCastResult result);
         void SendMountResult(MountResult result);
         void SendSpellStart();
+        void StartHealPrediction();
+        void SendHealPrediction(int32 remaining, Unit const* recipient = nullptr, uint32 amount = 0) const;
         void SendSpellGo();
         void SendSpellCooldown();
         void SendLogExecute();
@@ -716,6 +718,7 @@ class TC_GAME_API Spell
         // -------------------------------------------
 
         uint32 m_spellState;
+        bool m_sentHealPrediction = false;
         int32 m_timer;
 
         SpellEvent* _spellEvent;

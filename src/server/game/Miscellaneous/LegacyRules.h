@@ -8,7 +8,8 @@
  * The rules are Forever's, read from its client data:
  *  - A rank costs one Legacy Point in every tree.
  *  - A character can spend what the account has earned, but never more than the
- *    cap (Forever's TraitCurrency.SourcedMax, 16).
+ *    cap (Forever's TraitCurrency.SourcedMax, 16). Tournament characters
+ *    can always spend up to the cap, independently of the account.
  *  - A node behind a gate needs that many points already spent in the same tree
  *    in nodes with a LOWER gate. Forever's data names all the real nodes of the
  *    tree as the counted group; at the moment of buying the first node behind a
@@ -107,22 +108,22 @@ namespace Legacy::Rules
     }
 
     // The most a character may have spent.
-    inline std::uint32_t SpendLimit(std::uint32_t earned, std::uint32_t cap)
+    constexpr std::uint32_t SpendLimit(std::uint32_t earned, std::uint32_t cap, bool tournament = false)
     {
-        return std::min(earned, cap);
+        return tournament ? cap : std::min(earned, cap);
     }
 
     // What a character can still spend.
-    inline std::uint32_t Available(std::uint32_t earned, std::uint32_t cap, std::uint32_t spent)
+    constexpr std::uint32_t Available(std::uint32_t earned, std::uint32_t cap, std::uint32_t spent, bool tournament = false)
     {
-        std::uint32_t const limit = SpendLimit(earned, cap);
+        std::uint32_t const limit = SpendLimit(earned, cap, tournament);
         return spent < limit ? limit - spent : 0;
     }
 
     // Is this whole build allowed? The check is on the result, not on the steps
     // that led to it, so a commit that buys and refunds in one go is judged once.
     inline Result Validate(NodeMap const& nodes, std::vector<Edge> const& edges, RankMap const& ranks,
-        std::uint32_t earned, std::uint32_t cap)
+        std::uint32_t earned, std::uint32_t cap, bool tournament = false)
     {
         for (auto const& [nodeId, rank] : ranks)
         {
@@ -140,7 +141,7 @@ namespace Legacy::Rules
                 return RESULT_NOT_PURCHASABLE;
         }
 
-        if (Spent(ranks) > SpendLimit(earned, cap))
+        if (Spent(ranks) > SpendLimit(earned, cap, tournament))
             return RESULT_NOT_ENOUGH;
 
         for (auto const& [nodeId, rank] : ranks)

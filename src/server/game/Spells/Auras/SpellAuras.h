@@ -45,8 +45,11 @@ class UnitAura;
 class TC_GAME_API AuraApplication
 {
     friend class Unit;
+    friend class AuraEffect;
 
     private:
+        // Multiple targets of a ground effect must not share fractional damage.
+        float _tickRemainder[MAX_SPELL_EFFECTS] = {};
         Unit* const _target;
         Aura* const _base;
         AuraRemoveMode _removeMode;                    // Store info for know remove aura reason

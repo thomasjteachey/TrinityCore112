@@ -1082,12 +1082,21 @@ struct EtyWarlSoulSiphon
             return;
 
         int32 amount = base;
+        int32 bonus = 0;
         if (AuraEffect const* talent = caster->GetAuraEffectOfRankedSpell(SPELL_ETY_WARL_SOUL_SIPHON_R1, EFFECT_0))
         {
             int32 perEffect = talent->GetAmount();
-            AddPct(amount, std::min<int32>(int32(CountEffects(caster, target)) * perEffect, perEffect * 3));
+            bonus = std::min<int32>(int32(CountEffects(caster, target)) * perEffect, perEffect * 3);
         }
 
+        if (EternityRules::ForeverClasses())
+        {
+            // Apply Soul Siphon to the live spell power contribution as well as the base.
+            aurEff->SetPeriodicDamageMultiplier(1.0f + bonus / 100.0f);
+            return;
+        }
+
+        AddPct(amount, bonus);
         if (aurEff->GetAmount() != amount)
             aurEff->SetAmount(amount);
     }

@@ -1201,8 +1201,11 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void SetHairColorId(uint8 hairColor) { SetByteValue(PLAYER_BYTES, PLAYER_BYTES_OFFSET_HAIR_COLOR_ID, hairColor); }
         uint8 GetFacialStyle() const { return GetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_FACIAL_STYLE); }
         void SetFacialStyle(uint8 facialStyle) { SetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_FACIAL_STYLE, facialStyle); }
-        uint8 GetBodyShape() const { return GetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_BODY_SHAPE); }
-        void SetBodyShape(uint8 step) { SetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_BODY_SHAPE, step); }
+        uint8 GetAppearanceByte() const { return GetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_BODY_SHAPE); }
+        uint8 GetBodyShape() const { return GetAppearanceByte() & 7; }
+        uint8 GetEyeColor() const { return GetAppearanceByte() >> 3; }
+        void SetEyeColor(uint8 color) { SetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_BODY_SHAPE, GetBodyShape() | (color << 3)); }
+        void SetBodyShape(uint8 step) { SetByteValue(PLAYER_BYTES_2, PLAYER_BYTES_2_OFFSET_BODY_SHAPE, (step & 7) | (GetEyeColor() << 3)); }
 
         void setDeathState(DeathState s) override;                   // overwrite Unit::setDeathState
 
@@ -2044,6 +2047,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
 
         bool UpdatePosition(float x, float y, float z, float orientation, bool teleport = false) override;
         bool UpdatePosition(Position const& pos, bool teleport = false) override { return UpdatePosition(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), pos.GetOrientation(), teleport); }
+        void ProcessPositionDataChanged(PositionFullTerrainStatus const& data) override;
         void ProcessTerrainStatusUpdate(ZLiquidStatus oldLiquidStatus, Optional<LiquidData> const& newLiquidData) override;
         void AtEnterCombat() override;
         void AtExitCombat() override;
@@ -2161,6 +2165,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void ProcessDelayedOperations();
 
         void CheckAreaExploreAndOutdoor(void);
+        bool IsOutdoorsForSpell(uint32 spellId) const;
 
         static uint32 TeamForRace(uint8 race);
         uint32 GetTeam() const { return m_team; }
@@ -2662,6 +2667,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         uint32 m_regenTimerCount;
         uint32 m_foodEmoteTimerCount;
         float m_powerFraction[MAX_POWERS];
+        float m_healthFraction = 0.0f;
         uint32 m_contestedPvPTimer;
 
         /*********************************************************/
@@ -3001,6 +3007,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         uint8 m_fishingSteps;
 
         bool m_needsZoneUpdate;
+        bool m_travelFormOutdoors = false;
         bool m_attackStopPendingOnTauntEnd;
 
         TimeTracker m_groupUpdateTimer;

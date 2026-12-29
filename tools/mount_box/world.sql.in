@@ -1,0 +1,63 @@
+-- Random Mount. Run once per realm with the matching DBCs, using mysql in
+-- batch mode (stop on error). Do not run against Centurion Dev.
+CREATE TEMPORARY TABLE box_mounts (
+    id INT UNSIGNED PRIMARY KEY,
+    title VARCHAR(100) NOT NULL,
+    icon INT UNSIGNED NOT NULL
+);
+INSERT INTO box_mounts VALUES
+@MOUNTS@;
+
+CREATE TEMPORARY TABLE box_check (
+    ok TINYINT NOT NULL CHECK (ok = 1)
+);
+START TRANSACTION;
+INSERT INTO box_check SELECT DATABASE() IN ('centurionworld', 'eternityworld');
+INSERT INTO box_check SELECT COUNT(*) = 1 FROM item_template
+    WHERE entry = 200032 AND name = 'Random Mount';
+INSERT INTO box_check SELECT COUNT(*) > 0 AND MIN(GroupId = 1 AND Chance = 0
+    AND Reference = 0 AND QuestRequired = 0 AND LootMode = 1 AND MinCount = 1 AND MaxCount = 1)
+    FROM item_loot_template WHERE Entry = 200032;
+
+-- Accept an exact rerun, but fail before writing if any reserved ID is in use.
+INSERT INTO box_check
+SELECT COUNT(*) = 0 FROM box_mounts b
+LEFT JOIN item_template i ON i.entry = b.id
+LEFT JOIN creature_template c ON c.entry = b.id
+LEFT JOIN creature_model_info m ON m.DisplayID = b.id
+WHERE (i.entry IS NOT NULL OR c.entry IS NOT NULL OR m.DisplayID IS NOT NULL)
+  AND NOT COALESCE(i.name = b.title AND i.class = 15 AND i.subclass = 5 AND i.displayid = b.icon
+      AND i.spellid_1 = 55884 AND i.spellcharges_1 = -1 AND i.spelltrigger_1 = 0
+      AND i.spellid_2 = b.id AND i.spelltrigger_2 = 6
+      AND i.AllowableRace = -1 AND i.AllowableClass = -1 AND i.RequiredSkill = 0 AND i.RequiredLevel = 0
+      AND c.name = b.title AND c.modelid1 = b.id AND c.modelid2 = 0 AND c.modelid3 = 0 AND c.modelid4 = 0
+      AND m.DisplayID = b.id AND m.DisplayID_Other_Gender = 0, 0);
+
+INSERT INTO creature_model_info (DisplayID, BoundingRadius, CombatReach, Gender)
+SELECT b.id, 0.6, 1.5, 2 FROM box_mounts b
+LEFT JOIN creature_model_info m ON m.DisplayID = b.id WHERE m.DisplayID IS NULL;
+
+INSERT INTO creature_template
+    (entry, modelid1, name, minlevel, maxlevel, faction, BaseAttackTime, RangeAttackTime, unit_class, unit_flags2, type)
+SELECT b.id, b.id, b.title, 10, 10, 35, 2000, 2000, 1, 2048, 1 FROM box_mounts b
+LEFT JOIN creature_template c ON c.entry = b.id WHERE c.entry IS NULL;
+
+-- Match the unrestricted, consumable learn items already in the box.
+INSERT INTO item_template
+    (entry, class, subclass, name, displayid, Quality, SellPrice, ItemLevel, Material, delay,
+     spellid_1, spellcharges_1, spellcategory_1, spellcategorycooldown_1,
+     spellid_2, spelltrigger_2, spellcooldown_2, spellcategorycooldown_2, description)
+SELECT b.id, 15, 5, b.title, b.icon, 4, 1000, 40, 4, 0, 55884, -1, 330, 3000, b.id, 6, 0, 0,
+       'Teaches you how to summon this mount.  This is a very fast mount.'
+FROM box_mounts b LEFT JOIN item_template i ON i.entry = b.id WHERE i.entry IS NULL;
+
+INSERT INTO item_loot_template (Entry, Item, Chance, GroupId, Comment)
+SELECT 200032, b.id, 0, 1, CONCAT('Random Mount - ', b.title)
+FROM box_mounts b LEFT JOIN item_loot_template l ON l.Entry = 200032 AND l.Item = b.id
+WHERE l.Item IS NULL;
+
+UPDATE item_template SET description = CONCAT('Pool: ',
+    (SELECT COUNT(*) FROM item_loot_template WHERE Entry = 200032))
+WHERE entry = 200032 AND description REGEXP '^Pool: [0-9]+$';
+COMMIT;
+DROP TEMPORARY TABLE box_check, box_mounts;

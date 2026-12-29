@@ -44,3 +44,27 @@ UPDATE creature_template SET AIName = '', ScriptName = 'npc_ety_hun_hawk' WHERE 
 -- Improved Aspect of the Monkey: the pet has the dodge while the hunter has the talent; spell_ety_hun_monkey_pet gives the amount.
 DELETE FROM spell_pet_auras WHERE spell IN (19549, 19550, 19551);
 INSERT INTO spell_pet_auras (spell, effectId, pet, aura) VALUES (19549, 1, 0, 1411001), (19550, 1, 0, 1411001), (19551, 1, 0, 1411001);
+
+-- Teleport: Gurubashi has the Mage family, but every tournament character gets it.
+-- Run after the class conversion so resets restore it and migration preserves
+-- learned copies, including world characters' rewards from quest 60002.
+DELETE FROM eternity_old_class_spell WHERE spell = 91001;
+INSERT INTO playercreateinfo_spell_custom_tournament (racemask, classmask, Spell, Note)
+VALUES (0, 0, 91001, 'ALL: Teleport: Gurubashi')
+ON DUPLICATE KEY UPDATE Spell = 91001;
+
+-- Talent 3440 grants Forever's Cat leap alongside the existing Feral Charge.
+-- The core restores dependent spells at login and removes them with the talent.
+INSERT INTO spell_learn_spell (entry, SpellID, Active)
+VALUES (1238122, 414924, 1)
+ON DUPLICATE KEY UPDATE Active = 1;
+
+-- The class conversion removes Centurion's direct weapon coats. Restore the
+-- level-60 applications for tournament rogues on creation, login and reset.
+-- Deadly V is 25351 (enchant 2630), distinct from recipe 25347 and proc 25349.
+INSERT IGNORE INTO playercreateinfo_spell_custom_tournament (racemask, classmask, Spell, Note) VALUES
+    (0, 8, 11202, 'Eternity: Crippling Poison II'),
+    (0, 8, 11340, 'Eternity: Instant Poison VI'),
+    (0, 8, 11399, 'Eternity: Mind-numbing Poison III'),
+    (0, 8, 13227, 'Eternity: Wound Poison IV'),
+    (0, 8, 25351, 'Eternity: Deadly Poison V');

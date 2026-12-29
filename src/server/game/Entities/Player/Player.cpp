@@ -27,6 +27,7 @@
 #include "AccountCollections.h"
 #include "Miscellaneous/BattlegroundSpoils.h"
 #include "Miscellaneous/BodyShape.h"
+#include "Miscellaneous/EyeColor.h"
 #include "Miscellaneous/CharacterScreen.h"
 #include "Miscellaneous/AllStar.h"
 #include "Miscellaneous/CooldownStash.h"
@@ -68,8 +69,11 @@
 #include "Duration.h"
 #include "Errors.h"
 #include "Formulas.h"
+#include "EternityClassRules.h"
 #include "EternityItemRules.h"
+#include "EternityClassStats.h"
 #include "EternityStatRules.h"
+#include "EternityTravelForm.h"
 #include "EternityWorldRules.h"
 #include "GameClient.h"
 #include "GameEventMgr.h"
@@ -94,6 +98,7 @@
 #include "LootMgr.h"
 #include "Mail.h"
 #include "MailPackets.h"
+#include "Map.h"
 #include "MapManager.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
@@ -1000,6 +1005,7 @@ bool Player::Create(ObjectGuid::LowType guidlow, CharacterCreateInfo* createInfo
     SetHairColorId(createInfo->HairColor);
     SetFacialStyle(createInfo->FacialHair);
     SetBodyShape(BodyShape::Allowed(createInfo->OutfitId, createInfo->Race));
+    SetEyeColor(EyeColor::Allowed(createInfo->Eyes, createInfo->Race, createInfo->Class));
     SetRestState((GetSession()->IsARecruiter() || GetSession()->GetRecruiterId() != 0) ? REST_STATE_RAF_LINKED : REST_STATE_NOT_RAF_LINKED);
     SetNativeGender(Gender(createInfo->Gender));
     SetArenaFaction(0);
@@ -2161,7 +2167,7 @@ bool Player::BuildEnumData(PreparedQueryResult result, WorldPacket* data)
         customizeFlags = CHAR_CUSTOMIZE_FLAG_RACE;
 
     // The body shape rides in bits the client gives no meaning (Miscellaneous/BodyShape.h).
-    *data << uint32(customizeFlags | uint32(BodyShape::Get(guid)) << 24);
+    *data << uint32(customizeFlags | (uint32(BodyShape::Get(guid)) << 24) | (uint32(EyeColor::Get(guid)) << 8));
 
     // First login
     *data << uint8(atLoginFlags & AT_LOGIN_FIRST ? 1 : 0);
@@ -2893,7 +2899,7 @@ void Player::Regenerate(Powers power)
         bool recentCast = IsUnderLastManaUseEffect();
         float ManaIncreaseRate = sWorld->getRate(RATE_POWER_MANA);
 
-        if (GetLevel() < 15)
+        if (GetLevel() < 15 && !EternityRules::UsesForeverClassStats())
             ManaIncreaseRate = sWorld->getRate(RATE_POWER_MANA) * (2.066f - (GetLevel() * 0.066f));
 
         if (recentCast) // Trinity Updates Mana in intervals of 2s, which is correct
@@ -3010,11 +3016,14 @@ void Player::RegenerateHealth()
     uint32 maxValue = GetMaxHealth();
 
     if (curValue >= maxValue)
+    {
+        m_healthFraction = 0.0f;
         return;
+    }
 
     float HealthIncreaseRate = sWorld->getRate(RATE_HEALTH);
 
-    if (GetLevel() < 15)
+    if (GetLevel() < 15 && !EternityRules::UsesForeverClassStats())
         HealthIncreaseRate = sWorld->getRate(RATE_HEALTH) * (2.066f - (GetLevel() * 0.066f));
 
     float addValue = 0.0f;
@@ -3046,7 +3055,10 @@ void Player::RegenerateHealth()
     if (addValue < 0.0f)
         addValue = 0.0f;
 
-    ModifyHealth(int32(addValue));
+    int32 const gain = EternityRules::UsesForeverClassStats()
+        ? EternityRules::HealthGain(addValue, maxValue - curValue, m_healthFraction)
+        : int32(addValue);
+    ModifyHealth(gain);
 }
 
 void Player::ResetAllPowers()
@@ -5460,6 +5472,7 @@ void Player::DeleteFromDB(ObjectGuid playerguid, uint32 accountId, bool updateRe
         trans->Append(stmt);
 
         BodyShape::Set(guid, 0, trans);
+        EyeColor::Set(guid, 0, trans);
 
         stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_PLAYER_ACCOUNT_DATA);
         stmt->setUInt32(0, guid);
@@ -5940,7 +5953,7 @@ Corpse* Player::CreateCorpse()
 
     _corpseLocation.WorldRelocate(*this);
 
-    _cfb1 = (GetBodyShape() | (GetRace() << 8) | (GetNativeGender() << 16) | (GetSkinId() << 24));
+    _cfb1 = (GetAppearanceByte() | (GetRace() << 8) | (GetNativeGender() << 16) | (GetSkinId() << 24));
     _cfb2 = (GetFaceId() | (GetHairStyleId() << 8) | (GetHairColorId() << 16) | (GetFacialStyle() << 24));
 
     corpse->SetUInt32Value(CORPSE_FIELD_BYTES_1, _cfb1);
@@ -6893,6 +6906,11 @@ void Player::GetDodgeFromAgility(float& diminishing, float& nondiminishing) cons
     default:
         nondiminishing = 0.0f;
     }
+    if (EternityRules::UsesForeverClassStats())
+    {
+        nondiminishing = EternityRules::ForeverStats(GetClass()).DodgeFromAgility(GetStat(STAT_AGILITY), GetLevel(), valLevel1);
+        return;
+    }
     float classrate = valLevel1 * float(60.0f - GetLevel()) / 59.0f + valLevel60 * float(GetLevel() - 1.0f) / 59.0f;
     nondiminishing = GetStat(STAT_AGILITY) / classrate;
 }
@@ -6929,9 +6947,12 @@ float Player::GetSpellCritFromIntellect() const
     const uint32 pclass = GetClass();
     if (pclass >= MAX_CLASSES)
         return 0.0f;
-    // Eternity: per class and level from gtChanceToSpellCrit.dbc, on the same base (off unless its conf says so)
+    // Keep Forever's per-level table for the Intellect contribution.
     if (float pctPerPoint = 0.0f; EternityRules::SpellCritPerIntellect(uint8(pclass), GetLevel(), pctPerPoint))
-        return crit_data[pclass].base + GetStat(STAT_INTELLECT) * pctPerPoint;
+    {
+        float const base = EternityRules::UsesForeverClassStats() ? EternityRules::ForeverStats(GetClass()).SpellCrit : crit_data[pclass].base;
+        return base + GetStat(STAT_INTELLECT) * pctPerPoint;
+    }
     const float crit_ratio = crit_data[pclass].rate0 + crit_data[pclass].rate1 * GetLevel();
     return (crit_data[pclass].base + (GetStat(STAT_INTELLECT) / crit_ratio));
 }
@@ -6973,6 +6994,13 @@ float Player::GetExpertiseDodgeOrParryReduction(WeaponAttackType attType) const
 
 float Player::OCTRegenHPPerSpirit() const
 {
+    if (EternityRules::UsesForeverClassStats())
+    {
+        PlayerLevelInfo dwarf{};
+        sObjectMgr->GetPlayerLevelInfo(RACE_DWARF, GetClass(), GetLevel(), &dwarf);
+        return EternityRules::ForeverStats(GetClass()).HealthPerTick(GetStat(STAT_SPIRIT), dwarf.stats[STAT_SPIRIT]);
+    }
+
     uint8 level = GetLevel();
     uint32 pclass = GetClass();
 
@@ -8065,6 +8093,21 @@ void Player::SendMovieStart(uint32 movieId)
     SendDirectMessage(packet.Write());
 }
 
+void Player::ProcessPositionDataChanged(PositionFullTerrainStatus const& data)
+{
+    // Use the same floor that determined IsOutdoors(). Clear the exception on
+    // every move, including transitions to terrain without a building.
+    m_travelFormOutdoors = !data.outdoors && realm.Build == 12343 && data.areaInfo &&
+        EternityTravelForm::Allows(data.areaInfo->rootId, data.areaInfo->adtId,
+            data.areaInfo->groupId, data.areaInfo->mogpFlags);
+    Unit::ProcessPositionDataChanged(data);
+}
+
+bool Player::IsOutdoorsForSpell(uint32 spellId) const
+{
+    return IsOutdoors() || (spellId == EternityTravelForm::SpellId && m_travelFormOutdoors);
+}
+
 void Player::CheckAreaExploreAndOutdoor()
 {
     if (!IsAlive())
@@ -8074,7 +8117,7 @@ void Player::CheckAreaExploreAndOutdoor()
         return;
 
     if (sWorld->getBoolConfig(CONFIG_VMAP_INDOOR_CHECK) && !IsOutdoors())
-        RemoveAurasWithAttribute(SPELL_ATTR0_OUTDOORS_ONLY);
+        RemoveAurasWithAttribute(SPELL_ATTR0_OUTDOORS_ONLY, m_travelFormOutdoors ? EternityTravelForm::SpellId : 0);
 
     uint32 const areaId = GetAreaId();
     if (!areaId)
@@ -20314,6 +20357,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     SetHairColorId(fields[12].GetUInt8());
     SetFacialStyle(fields[13].GetUInt8());
     SetBodyShape(BodyShape::Get(guid.GetCounter()));
+    SetEyeColor(EyeColor::Allowed(EyeColor::Get(guid.GetCounter()), fields[3].GetUInt8(), fields[4].GetUInt8()));
     SetBankBagSlotCount(fields[14].GetUInt8());
     SetRestState(fields[15].GetUInt8());
     SetNativeGender(Gender(fields[5].GetUInt8()));
@@ -28752,6 +28796,13 @@ void Player::AtEnterCombat()
 {
     Unit::AtEnterCombat();
     Legacy::OnEnterCombat(this);                            // "The Quick and the Dead" ends with the first fight
+    // Forever has an enter-combat proc event that Wrath doesn't encode.
+    // Gold-plated and Stoneform Shoulders each arm one physical hit.
+    if (EternityRules::ForeverClasses())
+        for (uint32 spellId : { 1291906u, 1298230u })
+            if (AuraEffect const* effect = GetAuraEffect(spellId, EFFECT_0))
+                CastSpell(this, effect->GetSpellInfo()->GetEffect(EFFECT_0).TriggerSpell, true);
+
     // A new fight, so the damage apportioning starts over. Reset on ENTERING
     // rather than leaving: a player who dies never leaves combat cleanly, and
     // the counters have to still describe the fight that killed them.

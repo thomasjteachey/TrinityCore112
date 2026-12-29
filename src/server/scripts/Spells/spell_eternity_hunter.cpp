@@ -22,8 +22,8 @@
  */
 
 #include "ScriptMgr.h"
-#include "CreatureData.h"
 #include "EternityClassRules.h"
+#include "EternityCombat.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Pet.h"
@@ -69,7 +69,7 @@ enum EternityHunterSpells
     SPELL_ETY_HUN_RAPID_RECUPERATION_R2     = 1400061,
     SPELL_ETY_HUN_RAPID_RECUPERATION_BUFF   = 1242512,  // Rapid Recuperation
     SPELL_ETY_HUN_SUMMON_HAWK_R1            = 1293241,  // Summon Hawk (Rank 1): effect 2 holds how many hawks may be out
-    SPELL_ETY_HUN_SUMMON_HAWK_CREATURE      = 1293248,  // Summon Hawk (the hawk that stays)
+    SPELL_ETY_HUN_SUMMON_HAWK_CREATURE      = EternityRules::Combat::SummonHawkSpell,
     SPELL_ETY_HUN_LACERATING_STRIKES_BLEED  = 1310536,  // Lacerating Strikes
     SPELL_ETY_HUN_EXPOSE_PREY_STATE         = 1310726,  // Expose Prey ("Mongoose Bite activated.")
     SPELL_ETY_HUN_MONKEY_PET                = 1411001   // Improved Aspect of the Monkey (the pet's dodge, a row of this realm)
@@ -87,7 +87,7 @@ enum EternityHunterFamilyFlags : uint32
 // keeps it in a fourth effect, which a 3.3.5 row has no place for.
 constexpr float SummonHawkRangedAttackPowerPct = 4.0f;
 
-constexpr uint32 NPC_ETY_HUN_HAWK = 264850;
+constexpr uint32 NPC_ETY_HUN_HAWK = EternityRules::Combat::SummonedHawk;
 
 // Aspect of the Viper: Forever's energize spell (415424) gives 1% of base mana; "Mana gained is based on the speed of your
 // weapon" makes that 1% for each second of the weapon's speed, as in the 3.3.5 script of the older aspect.
@@ -752,10 +752,10 @@ class spell_ety_hun_summon_hawk_creature : public SpellScript
             if (!hawk->IsAlive() || std::find(hawks.begin(), hawks.end(), hawk) != hawks.end())
                 continue;
 
-            // the creature row's damage multiplier: Guardian::InitStatsForLevel takes the level's base damage only
-            float const multiplier = hawk->GetCreatureTemplate()->ModDamage;
-            hawk->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, hawk->GetWeaponDamageRange(BASE_ATTACK, MINDAMAGE) * multiplier);
-            hawk->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, hawk->GetWeaponDamageRange(BASE_ATTACK, MAXDAMAGE) * multiplier);
+            // Replace the 3.3.5 weapon range. Guardian adds attack power and talent modifiers itself.
+            auto const range = EternityRules::Combat::HawkWeaponDamage(hawk->GetLevel());
+            hawk->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, range.Low);
+            hawk->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, range.High);
             hawk->UpdateDamagePhysical(BASE_ATTACK);
 
             // Ferocity and Unleashed Fury: "your pets and hawks". The hunter's talents change these two passives.
@@ -790,6 +790,15 @@ struct npc_ety_hun_hawk : public ScriptedAI
     {
         ScriptedAI::InitializeAI();
         me->SetReactState(REACT_DEFENSIVE);
+    }
+
+    void AttackStart(Unit* target) override
+    {
+        ScriptedAI::AttackStart(target);
+        // Unit::Attack skips engagement for player-controlled guardians. Without it,
+        // JustAppeared replaces the hawk's initial chase with a follow order.
+        if (target && me->GetVictim() == target)
+            me->EngageWithTarget(target);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override

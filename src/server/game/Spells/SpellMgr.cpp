@@ -17,6 +17,9 @@
 
 #include "SpellMgr.h"
 #include "EternityClassRules.h"
+#include "EternityCombat.h"
+#include "EternityPeriodicCrit.h"
+#include "EternityItemRules.h"
 #include "BattlefieldMgr.h"
 #include "BattlegroundMgr.h"
 #include "Chat.h"
@@ -1507,7 +1510,11 @@ void SpellMgr::LoadSpellGroupStackRules()
 
         std::unordered_set<uint32> auraTypes;
 
-        // we have to 'guess' what effect this group corresponds to
+        // Forever counts each primary stat once, keeping unrelated effects
+        // of multi-effect elixirs. Do not infer this from the most common aura.
+        if (group_id == 1400920 && EternityRules::ForeverClasses())
+            auraTypes.insert(SPELL_AURA_MOD_STAT);
+        else
         {
             std::unordered_multiset<uint32 /*auraName*/> frequencyContainer;
 
@@ -2951,6 +2958,9 @@ void SpellMgr::LoadSpellInfoCustomAttributes()
             }
         }
 
+        if (EternityRules::ForeverClasses())
+            EternityRules::Combat::ClassifyDamageSpell(*spellInfo);
+
         // Remove normal school mask to properly calculate damage
         if ((spellInfo->SchoolMask & SPELL_SCHOOL_MASK_NORMAL) && (spellInfo->SchoolMask & SPELL_SCHOOL_MASK_MAGIC))
         {
@@ -3973,6 +3983,15 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->RangeEntry = sSpellRangeStore.LookupEntry(13);
     });
 
+    // Explosive Trap Effect (Ranks 1-3): Forever's data aims the blast at a list of
+    // targets that only its own servers have. Without that list it hits everyone in
+    // reach, the hunter who laid the trap and their friends included.
+    ApplySpellFix({ 13812, 14314, 14315 }, [](SpellInfo* spellInfo)
+    {
+        if (spellInfo->GetEffect(EFFECT_0).TargetB.GetTarget() == TARGET_UNIT_SRC_AREA_ENTRY)
+            spellInfo->_GetEffect(EFFECT_0).TargetB = SpellImplicitTargetInfo(TARGET_UNIT_SRC_AREA_ENEMY);
+    });
+
     // Wrath of the Plaguebringer
     ApplySpellFix({ 29214, 54836 }, [](SpellInfo* spellInfo)
     {
@@ -4182,6 +4201,8 @@ void SpellMgr::LoadSpellInfoCorrections()
         71839  // Drain Life - Bryntroll Heroic
     }, [](SpellInfo* spellInfo)
     {
+        if (EternityRules::ForeverClasses() && (spellInfo->Id == 6789 || spellInfo->Id == 17925 || spellInfo->Id == 17926))
+            return;
         spellInfo->AttributesEx2 |= SPELL_ATTR2_CANT_CRIT;
     });
 
@@ -5279,6 +5300,49 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->RangeEntry = sSpellRangeStore.LookupEntry(5); // 40yd
     });
 
+    if (EternityRules::ForeverClasses())
+    {
+        // Ordinary effect immunity filters out knockbacks during target selection.
+        // Keep a marker and spend it only when a knockback actually lands.
+        ApplySpellFix({ EternityRules::HangingThread }, [](SpellInfo* spellInfo)
+        {
+            SpellEffectInfo& shield = spellInfo->_GetEffect(EFFECT_0);
+            if (shield.ApplyAuraName == SPELL_AURA_EFFECT_IMMUNITY && shield.MiscValue == SPELL_EFFECT_KNOCK_BACK)
+                shield.ApplyAuraName = SPELL_AURA_DUMMY;
+        });
+
+        // These auras depend on movement, or on periods of stillness within
+        // their lifetime. Wrath treats the imported bit as immediate removal.
+        ApplySpellFix({ EternityRules::InvertedStopwatch, 1294477, 1250889 }, [](SpellInfo* spellInfo)
+        {
+            spellInfo->AuraInterruptFlags &= ~AURA_INTERRUPT_FLAG_MOVE;
+        });
+
+        // Forever's backwards-speed aura (527) has no Wrath equivalent.
+        // Its companion run aura would also double forward speed.
+        ApplySpellFix({ EternityRules::InvertedStopwatch }, [](SpellInfo* spellInfo)
+        {
+            spellInfo->_GetEffect(EFFECT_1).ApplyAuraName = SPELL_AURA_DUMMY;
+        });
+
+        // Theka's secondary stun otherwise reapplies the area transform
+        // around the caster once for every qualifying target.
+        ApplySpellFix({ 1294626 }, [](SpellInfo* spellInfo)
+        {
+            spellInfo->_GetEffect(EFFECT_1).Effect = SPELL_EFFECT_NONE;
+            spellInfo->_GetEffect(EFFECT_1).ApplyAuraName = SPELL_AURA_NONE;
+        });
+
+        // Engineering bombs promise a break on any subsequent damage. The
+        // normal damage interrupt excludes the spell's own impact.
+        ApplySpellFix({ 1269161, 1269192, 1269216, 1269268, 1269272, 1269278, 1269330, 1269334 }, [](SpellInfo* spellInfo)
+        {
+            spellInfo->AuraInterruptFlags |= AURA_INTERRUPT_FLAG_TAKE_DAMAGE;
+            spellInfo->ProcFlags = 0;
+            spellInfo->ProcCharges = 0;
+        });
+    }
+
     // Intimidating Shout / Demoralizing Shout / Demoralizing Roar / Psychic Scream (Classic ranks)
     // should not miss hit checks (still can be resisted)
     if (!EternityRules::ForeverClasses())    // Centurion's rule; Forever's data stands on a realm with its classes
@@ -5462,7 +5526,10 @@ void SpellMgr::LoadSpellInfoCorrections()
         }
 
         // allows those to calculate proper crit chance, that needs to be passed on to triggered spell
-        if (spellInfo->HasAttribute(SPELL_ATTR4_INHERIT_CRIT_FROM_AURA) && spellInfo->DmgClass == SPELL_DAMAGE_CLASS_NONE)
+        // The old conversion also put the inheritance bit on ordinary ticks
+        // (Lightwell Renew). Keep their original damage class on Eternity.
+        if (spellInfo->HasAttribute(SPELL_ATTR4_INHERIT_CRIT_FROM_AURA) && spellInfo->DmgClass == SPELL_DAMAGE_CLASS_NONE &&
+            !(EternityRules::ForeverClasses() && EternityRules::PeriodicCanCrit(spellInfo->Id)))
             spellInfo->DmgClass = SPELL_DAMAGE_CLASS_MAGIC;
     }
 

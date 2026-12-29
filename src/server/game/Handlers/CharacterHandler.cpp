@@ -42,6 +42,7 @@
 #include "Map.h"
 #include "Metric.h"
 #include "Miscellaneous/BodyShape.h"
+#include "Miscellaneous/EyeColor.h"
 #include "Miscellaneous/CharacterScreen.h"
 #include "Miscellaneous/RaceChange.h"
 #include "Miscellaneous/Surnames.h"
@@ -375,6 +376,8 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
              >> createInfo->HairColor
              >> createInfo->FacialHair
              >> createInfo->OutfitId;
+    if (recvData.rpos() < recvData.size())
+        createInfo->Eyes = recvData.read<uint8>();
 
     // The tournament-mode checkbox on the character-create screen. Glue cannot
     // add a field to CMSG_CHAR_CREATE - the client hard-codes the outfit byte and
@@ -791,6 +794,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
                                                                   // Player created, save it now
 
             newChar->SaveToDB(characterTransaction, true);
+            EyeColor::Set(newChar->GetGUID().GetCounter(), newChar->GetEyeColor(), characterTransaction);
             BodyShape::Set(newChar->GetGUID().GetCounter(), newChar->GetBodyShape(), characterTransaction);
             createInfo->CharCount += 1;
 
@@ -1697,6 +1701,9 @@ void WorldSession::HandleAlterAppearance(WorldPacket& recvData)
 
     uint32 Hair, Color, FacialHair, SkinColor;
     recvData >> Hair >> Color >> FacialHair >> SkinColor;
+    uint8 const eyes = recvData.rpos() < recvData.size() ? recvData.read<uint8>() : _player->GetEyeColor();
+    if (eyes != EyeColor::Allowed(eyes, _player->GetRace(), _player->GetClass()))
+        return;
 
     BarberShopStyleEntry const* bs_hair = sBarberShopStyleStore.LookupEntry(Hair);
 
@@ -1740,6 +1747,15 @@ void WorldSession::HandleAlterAppearance(WorldPacket& recvData)
     {
         SendBarberShopResult(BARBER_SHOP_RESULT_NO_MONEY);
         return;
+    }
+
+    // Eye changes are free. The existing chair and price checks still apply.
+    if (eyes != _player->GetEyeColor())
+    {
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        EyeColor::Set(_player->GetGUID().GetCounter(), eyes, trans);
+        CharacterDatabase.CommitTransaction(trans);
+        _player->SetEyeColor(eyes);
     }
 
     SendBarberShopResult(BARBER_SHOP_RESULT_SUCCESS);
@@ -1804,6 +1820,8 @@ void WorldSession::HandleCharCustomize(WorldPacket& recvData)
 
     if (recvData.rpos() < recvData.size())
         customizeInfo->BodyShape = recvData.read<uint8>();
+    if (recvData.rpos() < recvData.size())
+        customizeInfo->Eyes = recvData.read<uint8>();
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_CUSTOMIZE_INFO);
     stmt->setUInt32(0, customizeInfo->Guid.GetCounter());
@@ -1896,6 +1914,8 @@ void WorldSession::HandleCharCustomizeCallback(std::shared_ptr<CharacterCustomiz
 
     /// Customize
     Player::Customize(customizeInfo.get(), trans);
+    if (customizeInfo->Eyes)
+        EyeColor::Set(lowGuid, EyeColor::Allowed(*customizeInfo->Eyes, plrRace, plrClass), trans);
     if (customizeInfo->BodyShape)
         BodyShape::Set(lowGuid, BodyShape::Allowed(*customizeInfo->BodyShape, plrRace), trans);
 
@@ -2074,6 +2094,8 @@ void WorldSession::HandleCharFactionOrRaceChange(WorldPacket& recvData)
 
     if (recvData.rpos() < recvData.size())
         factionChangeInfo->BodyShape = recvData.read<uint8>();
+    if (recvData.rpos() < recvData.size())
+        factionChangeInfo->Eyes = recvData.read<uint8>();
 
     factionChangeInfo->FactionChange = (recvData.GetOpcode() == CMSG_CHAR_FACTION_CHANGE);
 
@@ -2228,6 +2250,8 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
 
     // Customize
     Player::Customize(factionChangeInfo.get(), trans);
+    if (factionChangeInfo->Eyes || oldRace != factionChangeInfo->Race)
+        EyeColor::Set(lowGuid, EyeColor::Allowed(factionChangeInfo->Eyes.value_or(0), factionChangeInfo->Race, playerClass), trans);
     if (factionChangeInfo->BodyShape)
         BodyShape::Set(factionChangeInfo->Guid.GetCounter(), BodyShape::Allowed(*factionChangeInfo->BodyShape, factionChangeInfo->Race), trans);
 

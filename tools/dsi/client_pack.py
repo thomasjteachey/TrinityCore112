@@ -6,6 +6,7 @@ patch-W, which is above every archive that has them.
 import os, shutil, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import apply_rows, json
+import terrain_layers
 from apply_rows import ETERNITY
 sys.path.insert(0, os.path.join(ETERNITY, 'art'))
 import chain
@@ -16,6 +17,9 @@ TRS = 'textures\\Minimap\\md5translate_centurion.trs'
 def main(stage, out):
     if os.path.isdir(out): shutil.rmtree(out)
     shutil.copytree(stage, out); c = chain.Chain(); order = [a[0] for a in c.arch]; W = order.index('patch-W.MPQ'); db = os.path.join(out, 'DBFilesClient'); os.makedirs(db)
+    # Include the original layers in the shared package. Run terrain_layers.py
+    # independently on the Eternity world stage, which has its own model paths.
+    terrain_layers.main(os.path.join(out, 'World', 'Maps', '2997'))
     def over(path):
         w = c.where(path); assert w and order.index(w) <= W, '%s is won by %s, above patch-W' % (path, w); return w
     for t in json.load(open(os.path.join(HERE, 'rows.json'), encoding='utf-8')):

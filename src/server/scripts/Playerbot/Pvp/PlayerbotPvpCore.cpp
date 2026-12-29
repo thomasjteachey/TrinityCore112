@@ -1470,6 +1470,7 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
         ObjectGuid targetGuid = ObjectGuid::Empty;
         uint32 itemEntry = 0;
         char const* triggerName = nullptr;
+        int32 maxCastTimeMs = -1;
     };
 
     struct PrioritizedSpellDecision
@@ -1793,7 +1794,7 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
         }
 
     if (knownByPlayer && player->HasUnitState(UNIT_STATE_JUMPING) && player->HasAura(DoubleJump::SPELL_TALENT) &&
-        (spellInfo->CalcCastTime() > 0 || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell()))
+        (playerbot::Forever::CastTimeMs(player, spellInfo) > 0 || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell()))
         return false;
 
     // A spell whose equipped-item requirement isn't met (Shield Slam without
@@ -1945,7 +1946,7 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
 
     if (playerbot::PvpCore::ShouldSeekLightwell(player))
     {
-        if (spellInfo->CalcCastTime() > 0 || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell())
+        if (playerbot::Forever::CastTimeMs(player, spellInfo) > 0 || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell())
             return false;
 
         for (SpellEffectInfo const& effect : spellInfo->GetEffects())
@@ -7124,6 +7125,22 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
         return SelectHighestPriorityCastableDecision(candidates, player, target, nullptr);
     }
 
+    // CalcCastTime() alone is the base time. Improved Corruption and temporary
+    // effects modify the rank the bot will actually cast.
+    bool IsInstantCorruption(Player const* player, uint32 spellId)
+    {
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(ResolveKnownPlayerSpellInChain(player, spellId));
+        if (!info)
+            return false;
+
+        if (playerbot::Forever::Active())
+            info = playerbot::Forever::EffectiveSpell(player, info);
+
+        int32 castTime = static_cast<int32>(info->CalcCastTime());
+        player->ModSpellCastTime(info, castTime);
+        return castTime <= 0;
+    }
+
     SpellDecision SelectWarlockSpell(Player const* player, Unit const* target, ClassicProfileSelection const& profileSelection)
     {
         SpellDecision decision;
@@ -7239,7 +7256,8 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
         { "warlock immolate", "apply immolate to enable conflagrate", 25309, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, isDestructionWarlock && target && IsSpellReady(player, 18871), 33.8f,
         { "warlock shadowburn", "instant execute pressure on the kill target", 18871, playerbot::PvpClassSpellContext::TargetMode::Enemy });
-    AddDecisionCandidate(candidates, !isDestructionWarlock && !HasAuraFromSpellChain(target, 11672) && IsSpellReady(player, 11672), 34.0f,
+    AddDecisionCandidate(candidates, !isDestructionWarlock && !HasAuraFromSpellChain(target, 11672) &&
+        IsSpellReady(player, 11672) && IsInstantCorruption(player, 11672), 34.0f,
         { "warlock corruption", "maintain corruption dot", 11672, playerbot::PvpClassSpellContext::TargetMode::Enemy });
     AddDecisionCandidate(candidates, (target->HealthBelowPct(20) || (closePressure && IsMeleeClass(target))) && IsSpellReady(player, 17926), 33.0f,
         { "warlock death coil", "peel melee or finish low enemy target", 17926, playerbot::PvpClassSpellContext::TargetMode::Enemy });
@@ -8440,7 +8458,7 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
             return false;
 
         // It has to go off at a run.
-        if (spellInfo->CalcCastTime() > 0 || spellInfo->IsChanneled())
+        if (playerbot::Forever::CastTimeMs(player, spellInfo) > 0 || spellInfo->IsChanneled())
             return false;
 
         if (playerbot::PvpCore::IsBattlegroundFlagCarrier(player) && playerbot::PvpCore::SpellWouldBreakFlagCarry(knownSpellId))
@@ -10582,6 +10600,7 @@ PvpValues PvpCore::CollectValues(Player const* player)
         context.targetMode = decision.targetMode;
         context.selfCast = context.targetMode == PvpClassSpellContext::TargetMode::Self;
         context.itemEntry = decision.itemEntry;
+        context.maxCastTimeMs = decision.maxCastTimeMs;
         context.targetGuid = hasValidTarget ? activeTargetGuid : ObjectGuid::Empty;
         context.allyTargetGuid = hasValidAllyTarget ? selectedAllyGuid : ObjectGuid::Empty;
         if (!decision.targetGuid.IsEmpty())
@@ -10741,7 +10760,7 @@ PvpValues PvpCore::CollectValues(Player const* player)
                     context.selfCast = false;
                 }
                 else if (maxRange > 0.0f &&
-                    spellInfo->CalcCastTime() > 0 &&
+                    playerbot::Forever::CastTimeMs(player, spellInfo) > 0 &&
                     distance > std::max(1.0f, maxRange - 2.0f))
                 {
                     // Hard-cast edge guard: repeated casts at the absolute spell
@@ -10868,6 +10887,7 @@ PvpValues PvpCore::CollectValues(Player const* player)
                     context.actionName = "fallback wand";
                     context.reason = "low mana fallback to wand pressure";
                     context.spellId = kWandShootSpellId;
+                    context.maxCastTimeMs = -1;
                     context.targetMode = PvpClassSpellContext::TargetMode::Enemy;
                     context.targetGuid = fallbackTarget->GetGUID();
                     context.selfCast = false;

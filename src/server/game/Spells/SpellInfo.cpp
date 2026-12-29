@@ -438,11 +438,34 @@ bool SpellEffectInfo::IsUnitOwnedAuraEffect() const
     return IsAreaAuraEffect() || Effect == SPELL_EFFECT_APPLY_AURA;
 }
 
-int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 const* bp /*= nullptr*/) const
+int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 const* bp /*= nullptr*/, bool averageRoll /*= false*/, float* fraction /*= nullptr*/) const
 {
     float basePointsPerLevel = RealPointsPerLevel;
+    float levelFraction = 0.0f;
     int32 basePoints = bp ? *bp : BasePoints;
     int32 randomPoints = int32(DieSides);
+
+    // The five fractional base ticks in the converted class spells (Forever
+    // 1.60.1.71619) were rounded to whole points for 3.3.5. Keep overrides intact.
+    if (fraction && EffectIndex == EFFECT_0 && basePoints == BasePoints && randomPoints == 1)
+    {
+        switch (_spellInfo->Id)
+        {
+            case 1410000: if (basePoints == 4)  levelFraction = 0.45f; break; // Health Funnel helper spells
+            case 1410007: if (basePoints == 9)  levelFraction = 0.49f; break;
+            case 1410009: if (basePoints == 24) levelFraction = 0.40f; break;
+            case 1410020: if (basePoints == 60) levelFraction = 0.20f; break;
+            case 1316697: // Wrack
+                if (basePoints == 25 && std::abs(basePointsPerLevel - 1.7f) < 0.0001f)
+                {
+                    levelFraction = -0.8f;
+                    basePointsPerLevel = 1.75f;
+                }
+                break;
+            default:
+                break;
+        }
+    }
 
     Unit const* casterUnit = nullptr;
     if (caster)
@@ -459,7 +482,10 @@ int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 
 
         // if base level is greater than spell level, reduce by base level (eg. pilgrims foods)
         level -= int32(std::max(_spellInfo->BaseLevel, _spellInfo->SpellLevel));
-        basePoints += int32(level * basePointsPerLevel);
+        float const growth = level * basePointsPerLevel;
+        basePoints += int32(growth);
+        if (fraction)
+            levelFraction += growth - int32(growth);
     }
 
     // roll in a range <1;EffectDieSides> as of patch 3.3.3
@@ -468,6 +494,13 @@ int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 
         case 0: break;
         case 1: basePoints += 1; break;                     // range 1..1
         default:
+            // A cast preview must not advance the combat RNG.
+            if (averageRoll)
+            {
+                basePoints += (int64(randomPoints) + 1) / 2;
+                break;
+            }
+
             // range can have positive (1..rand) and negative (rand..1) values, so order its for irand
             int32 randvalue = (randomPoints >= 1)
                 ? irand(1, randomPoints)
@@ -477,7 +510,7 @@ int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 
             break;
     }
 
-    float value = float(basePoints);
+    float value = float(basePoints) + levelFraction;
 
     // random damage
     if (casterUnit)
@@ -586,6 +619,8 @@ int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 
         }
     }
 
+    if (fraction)
+        *fraction = value - int32(value);
     return int32(value);
 }
 
@@ -1627,6 +1662,7 @@ bool SpellInfo::IsAuraExclusiveBySpecificPerCasterWith(SpellInfo const* spellInf
     {
         case SPELL_SPECIFIC_SEAL:
         case SPELL_SPECIFIC_HAND:
+        case SPELL_SPECIFIC_BLESSING:
         case SPELL_SPECIFIC_AURA:
         case SPELL_SPECIFIC_STING:
         case SPELL_SPECIFIC_CURSE:
@@ -2317,7 +2353,8 @@ void SpellInfo::_LoadSpellSpecific()
                         case 8096: // Intellect
                         case 8115: // Agility
                         case 8091: // Armor
-                            return SPELL_SPECIFIC_SCROLL;
+                            // Forever groups scrolls by stat, not as one category.
+                            return EternityRules::ForeverClasses() ? SPELL_SPECIFIC_NORMAL : SPELL_SPECIFIC_SCROLL;
                         default:
                             break;
                     }
@@ -2351,11 +2388,11 @@ void SpellInfo::_LoadSpellSpecific()
                     )
                     return SPELL_SPECIFIC_MAGE_POLYMORPH;
                 // family flags 18(Molten), 25(Frost/Ice), 28(Mage)
-                if (SpellIconID == 1711 || SpellIconID == 181)
+                if ((SpellIconID == 1711 || SpellIconID == 181) && (!EternityRules::ForeverClasses() || (IsPositive() && !IsChanneled())))
                     return SPELL_SPECIFIC_MAGE_ARMOR;
 
                 // Arcane brillance and Arcane intelect (normal check fails because of flags difference)
-                if (SpellFamilyFlags[0] & 0x400)
+                if ((SpellFamilyFlags[0] & 0x400) && (!EternityRules::ForeverClasses() || HasAura(SPELL_AURA_MOD_STAT)))
                     return SPELL_SPECIFIC_MAGE_ARCANE_BRILLANCE;
 
                 break;
@@ -2374,7 +2411,7 @@ void SpellInfo::_LoadSpellSpecific()
                     return SPELL_SPECIFIC_WARLOCK_ARMOR;
 
                 //seed of corruption and corruption
-                if (SpellFamilyFlags[1] & 0x10 || SpellFamilyFlags[0] & 0x2)
+                if (!EternityRules::ForeverClasses() && (SpellFamilyFlags[1] & 0x10 || SpellFamilyFlags[0] & 0x2))
                     return SPELL_SPECIFIC_WARLOCK_CORRUPTION;
                 break;
             }
@@ -2411,8 +2448,20 @@ void SpellInfo::_LoadSpellSpecific()
                     return SPELL_SPECIFIC_SEAL;
                 }
 
+                // A per-caster spell kind leaves group priority free for the
+                // stronger-rank and greater/normal blessing rules across casters.
+                if (EternityRules::ForeverClasses() && (SpellFamilyFlags[0] & 0x10000100) && HasEffect(SPELL_EFFECT_APPLY_AURA))
+                    return SPELL_SPECIFIC_BLESSING;
+
                 if (Id == 1044 || Id == 1022 || Id == 5599 || Id == 10278 || Id == 6940 || Id == 20729 || Id == 81277)
                     return SPELL_SPECIFIC_HAND;
+
+                // Forever's judgement debuffs share flags with self-targeted
+                // proc buffs. Only their enemy-targeted auras are judgements.
+                if (EternityRules::ForeverClasses() && (SpellFamilyFlags[0] & 0x20180000))
+                    for (SpellEffectInfo const& effect : GetEffects())
+                        if (effect.IsEffect(SPELL_EFFECT_APPLY_AURA) && effect.TargetA.GetTarget() == TARGET_UNIT_TARGET_ENEMY)
+                            return SPELL_SPECIFIC_JUDGEMENT;
 
                 // Judgement of Wisdom, Judgement of Light, Judgement of Justice, Judgement of Righteousness
                 if (
@@ -2464,8 +2513,12 @@ void SpellInfo::_LoadSpellSpecific()
                         if (Id == 30645) // Gas Cloud Tracking
                             return SPELL_SPECIFIC_NORMAL;
                         [[fallthrough]];
-                    case SPELL_AURA_TRACK_RESOURCES:
                     case SPELL_AURA_TRACK_STEALTHED:
+                        return SPELL_SPECIFIC_TRACKER;
+                    case SPELL_AURA_TRACK_RESOURCES:
+                        // Find Treasure is independent of the selected tracker.
+                        if (EternityRules::ForeverClasses() && effect.MiscValue == 6)
+                            return SPELL_SPECIFIC_NORMAL;
                         return SPELL_SPECIFIC_TRACKER;
                     default:
                         break;

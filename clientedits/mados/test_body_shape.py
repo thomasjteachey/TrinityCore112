@@ -2,6 +2,9 @@
 
 Claude SOFT: builds test_body_shape.cpp against the client's own M2SoftRig and CM2Soft (Engine/Source/Model2) with MSVC and
 checks every playable race's model in the folder (the ones test_cloth.py uses). No client needed.
+Also that hair, braids, horns and a cape's clasp lie on a grown chest and not in it, in the poses the client goes by.
+test_body_shape.exe hair <model> <skin> <name in the game> <file of test_cloth.poses> measures it by hairdo, still and
+running, with the hair loose and not.
 --picture  <model.M2> <out.png> <geosets, comma separated>: that model as a plain dummy at 0, half and full, two views.
 --stand    the pictures in the pose of its Stand animation, which can tip the body a good deal, not as it was modelled.
 """

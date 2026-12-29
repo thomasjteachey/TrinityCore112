@@ -25,6 +25,8 @@
 #include "DBCStores.h"
 #include "DoubleJump.h"
 #include "EternityClassRules.h"
+#include "EternityCombat.h"
+#include "EternityPeriodicCrit.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "Log.h"
@@ -486,7 +488,10 @@ void AuraEffect::GetApplicationList(Container& applicationContainer) const
 int32 AuraEffect::CalculateAmount(Unit* caster)
 {
     // default amount calculation
-    int32 amount = GetSpellEffectInfo().CalcValue(caster, &m_baseAmount);
+    bool const liveDamage = (GetAuraType() == SPELL_AURA_PERIODIC_DAMAGE || GetAuraType() == SPELL_AURA_PERIODIC_LEECH)
+        && EternityRules::ForeverClasses();
+    _amountFraction = 0.0f;
+    int32 amount = GetSpellEffectInfo().CalcValue(caster, &m_baseAmount, false, liveDamage ? &_amountFraction : nullptr);
 
     // check item enchant aura cast
     if (!amount && caster)
@@ -570,7 +575,7 @@ int32 AuraEffect::CalculateAmount(Unit* caster)
         {
             case SPELL_AURA_PERIODIC_DAMAGE:
             case SPELL_AURA_PERIODIC_LEECH:
-                if (GetBase()->GetType() == UNIT_AURA_TYPE)
+                if (!liveDamage && GetBase()->GetType() == UNIT_AURA_TYPE)
                     amount = caster->SpellDamageBonusDone(GetBase()->GetUnitOwner(), GetSpellInfo(), amount, DOT, GetSpellEffectInfo(), GetBase()->GetDonePct());
                 break;
             case SPELL_AURA_PERIODIC_HEAL:
@@ -594,7 +599,16 @@ int32 AuraEffect::CalculateAmount(Unit* caster)
     }
 
     GetBase()->CallScriptEffectCalcAmountHandlers(this, amount, m_canBeRecalculated);
-    amount *= GetBase()->GetStackAmount();
+    // Forever's SuppressPointsStacking is per effect, absent from Wrath.
+    // Ritual Dagger grants a fixed stat amount. Power Overwhelming's cost
+    // reduction lives on a linked helper and stays at -100% at every stack.
+    bool const fixedAmount = (GetId() == 370877 && GetAuraType() == SPELL_AURA_MOD_STAT)
+        || (GetId() == 1604007 && GetAuraType() == SPELL_AURA_MOD_POWER_COST_SCHOOL_PCT);
+    if (!fixedAmount || !EternityRules::ForeverClasses())
+    {
+        _amountFraction *= GetBase()->GetStackAmount();
+        amount *= GetBase()->GetStackAmount();
+    }
     return amount;
 }
 
@@ -903,7 +917,23 @@ void AuraEffect::Update(uint32 diff, Unit* caster)
 
 float AuraEffect::GetCritChanceFor(Unit const* caster, Unit const* target) const
 {
-    return target->SpellCritChanceTaken(caster, GetSpellInfo(), GetSpellInfo()->GetSchoolMask(), GetBase()->GetCritChance(), GetSpellInfo()->GetAttackType(), true);
+    SpellInfo const* spell = GetSpellInfo();
+    float chance = GetBase()->GetCritChance();
+    if (EternityRules::ForeverClasses())
+    {
+        // Forever rolls from current stats. Check eligibility before target bonuses, even
+        // when the caster has zero crit. Leave the saved chance for triggered spells alone.
+        if (!caster || spell->HasAttribute(SPELL_ATTR2_CANT_CRIT) || !EternityRules::PeriodicCanCrit(spell->Id))
+            return 0.0f;
+
+        Player const* owner = caster->GetSpellModOwner();
+        if (!owner)
+            return 0.0f;
+
+        chance = owner->SpellCritChanceDone(spell, spell->GetSchoolMask(), spell->GetAttackType(), true);
+    }
+
+    return target->SpellCritChanceTaken(caster, spell, spell->GetSchoolMask(), chance, spell->GetAttackType(), this);
 }
 
 bool AuraEffect::IsAffectedOnSpell(SpellInfo const* spell) const
@@ -963,7 +993,7 @@ void AuraEffect::PeriodicTick(AuraApplication* aurApp, Unit* caster) const
             break;
         case SPELL_AURA_PERIODIC_DAMAGE:
         case SPELL_AURA_PERIODIC_DAMAGE_PERCENT:
-            HandlePeriodicDamageAurasTick(target, caster);
+            HandlePeriodicDamageAurasTick(aurApp, caster);
             break;
         case SPELL_AURA_PERIODIC_LEECH:
             HandlePeriodicHealthLeechAuraTick(target, caster);
@@ -5419,8 +5449,9 @@ void AuraEffect::HandlePeriodicTriggerSpellWithValueAuraTick(Unit* target, Unit*
         TC_LOG_ERROR("spells.aura.effect.nospell","AuraEffect::HandlePeriodicTriggerSpellWithValueAuraTick: Spell {} has non-existent spell {} in EffectTriggered[{}] and is therefore not triggered.", GetId(), triggerSpellId, GetEffIndex());
 }
 
-void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
+void AuraEffect::HandlePeriodicDamageAurasTick(AuraApplication* application, Unit* caster) const
 {
+    Unit* target = application->GetTarget();
     if (!target->IsAlive())
         return;
 
@@ -5432,7 +5463,9 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
 
     // Consecrate ticks can miss and will not show up in the combat log
     // dynobj auras must always have a caster
+    bool const forever = EternityRules::ForeverClasses();
     if (GetSpellEffectInfo().IsEffect(SPELL_EFFECT_PERSISTENT_AREA_AURA) &&
+        !(forever && EternityRules::Combat::Flamestrike(GetId())) &&
         ASSERT_NOTNULL(caster)->SpellHitResult(target, GetSpellInfo(), false) != SPELL_MISS_NONE)
         return;
 
@@ -5446,8 +5479,16 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
 
     if (GetAuraType() == SPELL_AURA_PERIODIC_DAMAGE)
     {
-        // leave only target depending bonuses, rest is handled in calculate amount
-        if (GetBase()->GetType() == DYNOBJ_AURA_TYPE)
+        if (forever)
+        {
+            float exact = float(damage);
+            if (int32(damage) == GetAmount())
+                exact += _amountFraction;
+            if (caster)
+                exact = caster->PeriodicDamageBonusDone(target, GetSpellInfo(), exact, GetSpellEffectInfo(), GetBase()->GetStackAmount());
+            damage = EternityRules::Combat::WholeTick(exact * _periodicDamageMultiplier, application->_tickRemainder[GetEffIndex()]);
+        }
+        else if (GetBase()->GetType() == DYNOBJ_AURA_TYPE)
             damage = caster->SpellDamageBonusDone(target, GetSpellInfo(), damage, DOT, GetSpellEffectInfo(), { }, GetBase()->GetStackAmount());
 
         switch (GetSpellInfo()->SpellFamilyName)
@@ -5487,11 +5528,9 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
     // been.
     damage = T2UnitHooks::ApplySanctifiedCore(this, caster, target, damage);
 
-    // Eternity: Forever's damage over time can be a critical strike where the spell says so (Aura::CanPeriodicTickCrit; every other
-    // aura has a saved chance of 0). Off everywhere else.
-    bool const crit = caster && EternityRules::ForeverClasses() && GetBase()->GetCritChance() > 0.0f && roll_chance_f(GetCritChanceFor(caster, target));
+    bool const crit = forever && roll_chance_f(GetCritChanceFor(caster, target));
     if (crit)
-        damage = Unit::SpellCriticalDamageBonus(caster, m_spellInfo, damage, target);
+        damage = Unit::SpellCriticalDamageBonus(caster, m_spellInfo, damage, target, true);
 
     // Calculate armor mitigation
     if (Unit::IsDamageReducedByArmor(GetSpellInfo()->GetSchoolMask(), GetSpellInfo()))
@@ -5575,8 +5614,20 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
     // Script Hook For HandlePeriodicDamageAurasTick -- Allow scripts to change the Damage pre class mitigation calculations
     sScriptMgr->ModifyPeriodicDamageAurasTick(target, caster, damage);
 
-    // dynobj auras must always have a caster
-    if (GetBase()->GetType() == DYNOBJ_AURA_TYPE)
+    // Forever rolls the leech base fraction independently each tick.
+    if (EternityRules::ForeverClasses())
+    {
+        if (int32(damage) == GetAmount() && _amountFraction > 0.0f)
+        {
+            damage += uint32(_amountFraction);
+            if (rand_norm() < _amountFraction - uint32(_amountFraction))
+                ++damage;
+        }
+        if (caster)
+            damage = uint32(caster->PeriodicDamageBonusDone(target, GetSpellInfo(), float(damage), GetSpellEffectInfo(), GetBase()->GetStackAmount())
+                * _periodicDamageMultiplier);
+    }
+    else if (GetBase()->GetType() == DYNOBJ_AURA_TYPE)
         damage = ASSERT_NOTNULL(caster)->SpellDamageBonusDone(target, GetSpellInfo(), damage, DOT, GetSpellEffectInfo(), { }, GetBase()->GetStackAmount());
     if (uint32 const bonus = DoubleJump::GetDamageBonusPct(caster, target))
         AddPct(damage, bonus);
@@ -5584,7 +5635,7 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
 
     bool crit = roll_chance_f(GetCritChanceFor(caster, target));
     if (crit)
-        damage = Unit::SpellCriticalDamageBonus(caster, m_spellInfo, damage, target);
+        damage = Unit::SpellCriticalDamageBonus(caster, m_spellInfo, damage, target, true);
 
     // Calculate armor mitigation
     if (Unit::IsDamageReducedByArmor(GetSpellInfo()->GetSchoolMask(), GetSpellInfo()))
@@ -5615,7 +5666,8 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
 
     // SendSpellNonMeleeDamageLog expects non-absorbed/non-resisted damage
     if (caster)
-        caster->SendSpellNonMeleeDamageLog(target, GetId(), damage, GetSpellInfo()->GetSchoolMask(), absorb, resist, true, 0, crit);
+        caster->SendSpellNonMeleeDamageLog(target, GetId(), EternityRules::ForeverClasses() ? damageInfo.GetDamage() + absorb + resist : damage,
+            GetSpellInfo()->GetSchoolMask(), absorb, resist, true, 0, crit);
     damage = damageInfo.GetDamage();
 
     // Set trigger flag
@@ -5721,7 +5773,7 @@ void AuraEffect::HandlePeriodicHealAurasTick(Unit* target, Unit* caster) const
 
     bool crit = roll_chance_f(GetCritChanceFor(caster, target));
     if (crit)
-        damage = Unit::SpellCriticalHealingBonus(caster, m_spellInfo, damage, target);
+        damage = Unit::SpellCriticalHealingBonus(caster, m_spellInfo, damage, target, true);
 
     TC_LOG_DEBUG("spells.aura.effect", "PeriodicTick: {} heal of {} for {} health inflicted by {}",
         GetCasterGUID().ToString(), target->GetGUID().ToString(), damage, GetId());

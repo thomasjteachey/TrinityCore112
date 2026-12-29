@@ -959,8 +959,8 @@ class spell_ety_rog_garrote : public SpellScript
 
 // 703, 8631, 8632, 8633, 11289, 11290 - Garrote
 // 1943, 8639, 8640, 11273, 11274, 11275 - Rupture
-// "causing $o1 damage over $d, increased by your Attack Power": 3% of it per tick for Garrote, 1% per combo point up
-// to 3% per tick for Rupture. The share gets the same percentages as the rest of the tick.
+// ForeverCore classic_spell_rog_bleed_attack_power includes the December 7 increase.
+// Capture AP and spent points here. The tick applies current damage modifiers once.
 class spell_ety_rog_bleed_attack_power : public AuraScript
 {
     PrepareAuraScript(spell_ety_rog_bleed_attack_power);
@@ -973,13 +973,20 @@ class spell_ety_rog_bleed_attack_power : public AuraScript
         if (!caster)
             return;
 
-        int32 pct = 3;
-        if (GetSpellInfo()->SpellFamilyFlags[0] & ETY_ROG_FLAG0_RUPTURE)
-            pct = std::min<int32>(caster->GetComboPoints(), 3);
-
-        int32 const share = int32(CalculatePct(caster->GetTotalAttackPowerValue(BASE_ATTACK), pct));
-        if (share > 0)
-            amount += int32(caster->SpellDamageBonusDone(GetUnitOwner(), GetSpellInfo(), uint32(share), DOT, aurEff->GetSpellEffectInfo(), GetAura()->GetDonePct()));
+        bool const rupture = (GetSpellInfo()->SpellFamilyFlags[0] & ETY_ROG_FLAG0_RUPTURE) != 0;
+        float const power = caster->GetTotalAttackPowerValue(BASE_ATTACK);
+        if (EternityRules::ForeverClasses())
+        {
+            float const factor = rupture ? 0.0118f * std::min<int32>(caster->GetComboPoints(), 3) : 0.0354f;
+            aurEff->AddPeriodicAmount(amount, power * factor);
+        }
+        else
+        {
+            float const pct = rupture ? 1.175f * std::min<int32>(caster->GetComboPoints(), 3) : 3.45f;
+            int32 const share = int32(CalculatePct(power, pct));
+            if (share > 0)
+                amount += int32(caster->SpellDamageBonusDone(GetUnitOwner(), GetSpellInfo(), uint32(share), DOT, aurEff->GetSpellEffectInfo(), GetAura()->GetDonePct()));
+        }
     }
 
     void Register() override

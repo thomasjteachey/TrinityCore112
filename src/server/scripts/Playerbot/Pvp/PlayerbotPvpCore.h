@@ -257,6 +257,9 @@ struct PvpClassSpellContext
     // be cast, cast times included.
     bool flagCarrierHolding = false;
     uint32 itemEntry = 0;
+    // -1 allows a normal cast. A proc-dependent pick can require an instant
+    // (0) or a shortened cast, even if the proc expires before execution.
+    int32 maxCastTimeMs = -1;
 };
 
 struct BattlegroundLifecycleContext

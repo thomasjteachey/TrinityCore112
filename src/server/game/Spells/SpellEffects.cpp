@@ -559,7 +559,8 @@ void Spell::EffectSchoolDMG()
                     float multiple = ap / 410 + effectInfo->DamageMultiplier;
                     int32 energy = -(unitCaster->ModifyPower(POWER_ENERGY, -30));
                     damage += int32(energy * multiple);
-                    damage += int32(CalculatePct(unitCaster->ToPlayer()->GetComboPoints() * ap, 3)); // classic: 3% AP per combo point
+                    // classic: 3% AP per combo point; Forever: 3.7%, measured from its combat logs (wowsims/forever, EV-0032 to EV-0036)
+                    damage += int32(CalculatePct(unitCaster->ToPlayer()->GetComboPoints() * ap, EternityRules::ForeverClasses() ? 3.7f : 3.0f));
                 }
                 // Wrath
                 else if (m_spellInfo->SpellFamilyFlags[0] & 0x00000001)
@@ -632,7 +633,8 @@ void Spell::EffectSchoolDMG()
                         if (uint32 combo = player->GetComboPoints())
                         {
                             float ap = unitCaster->GetTotalAttackPowerValue(BASE_ATTACK);
-                            damage += std::lroundf(ap * combo * 0.03f); // classic: 3% AP per combo point
+                            // classic: 3% AP per combo point; Forever: 3.23%, measured from its combat logs (wowsims/forever, EV-0086)
+                            damage += std::lroundf(ap * combo * (EternityRules::ForeverClasses() ? 0.0323f : 0.03f));
 
                             // Eviscerate and Envenom Bonus Damage (item set effect)
                             if (unitCaster->HasAura(37169))
@@ -5034,8 +5036,9 @@ void Spell::EffectKnockBack()
     if (unitTarget->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED))
         return;
 
-    // Instantly interrupt non melee spells being cast
-    if (unitTarget->IsNonMeleeSpellCast(true))
+    // The thread also prevents this interrupt. Spend it in KnockbackFrom
+    // only after validating speed and destination.
+    if (unitTarget->IsNonMeleeSpellCast(true) && !EternityRules::HasHangingThread(unitTarget))
         unitTarget->InterruptNonMeleeSpells(true);
 
     float ratio = 0.1f;

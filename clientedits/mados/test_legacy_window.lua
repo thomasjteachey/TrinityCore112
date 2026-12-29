@@ -56,7 +56,9 @@ defs(5)
 check(not L.IsActive() and lastSent() == "LEGACY:DEFS", "a block with a record missing is asked for again, not shown")
 defs(4)
 local function status(earned, level, ranks, more)
-	hear("STATE " .. earned .. " 0 50 0 " .. level .. " 55 0 1")
+	local spent = 0
+	for rank in (ranks or ""):gmatch(":(%d+)") do spent = spent + tonumber(rank) end
+	hear("STATE " .. earned .. " " .. (math.min(50, earned) - spent) .. " 50 " .. spent .. " " .. level .. " 55 0 1")
 	if ranks then hear("RANKS " .. ranks) end
 	for _, line in ipairs(more or {}) do hear(line) end
 	hear("STATEEND")
@@ -279,6 +281,24 @@ check(anchor() == TalentMicroButton and select(2, CenturionLegacyMicroButton:Get
 TalentMicroButton:SetParent(MainMenuBarArtFrame)
 UpdateMicroButtons()
 check(anchor() == CenturionLegacyMicroButton, "and goes back after")
+
+-- Tournament allowance, including a relog with everything spent and a return to world mode.
+HideUIPanel(CenturionLegacyFrame)
+CenturionLegacyFrame.page = nil
+hear("STATE 0 16 16 0 0 55 0 1")
+hear("STATEEND")
+check(L.GetEarned() == 0 and L.GetTrack() == 0 and L.GetAvailable() == 16, "tournament points leave account progress alone")
+check(L.IsUnlocked() and CenturionLegacyMicroButton:IsEnabled(), "tournament unlocks Legacy on a new account")
+CenturionLegacy_Toggle()
+check(UI.Trees:IsVisible() and L.Purchase(1) and L.GetAvailable() == 15, "tournament opens on perks and spends points")
+L.Undo()
+hear("STATE 0 0 2 2 0 55 0 1")
+hear("RANKS 1:2")
+hear("STATEEND")
+check(L.IsUnlocked() and L.GetAvailable() == 0 and L.Refund(1) and L.GetAvailable() == 1,
+	"a fully spent tournament allowance stays unlocked and refundable")
+status(0, 0)
+check(not L.IsUnlocked() and not L.HasChanges() and not CenturionLegacyFrame:IsShown(), "world mode removes the tournament allowance")
 
 hear("OFF")
 check(not bindingList():find("LEGACY"), "a character the system leaves out has no key binding for it either")

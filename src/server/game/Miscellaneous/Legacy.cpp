@@ -134,7 +134,7 @@ namespace
         bool Enable = false;
         uint32 PointCap = 16;
         bool HardcoreChallenges = true;
-        bool TournamentCharacters = false;
+        bool TournamentChallenges = false;
         uint32 TrackSource = TRACK_SOURCE_POINTS;
     };
 
@@ -188,14 +188,13 @@ namespace
         if (!player || !Data.Loaded || !Config.Enable)
             return nullptr;
 
-        PlayerState* state = player->LegacyState.get();
-        if (!state)
-            return nullptr;
+        return player->LegacyState.get();
+    }
 
-        if (!Config.TournamentCharacters && player->HasTournamentModeFlag())
-            return nullptr;
-
-        return state;
+    // A level-60 tournament kit must not automatically earn account-wide class challenges.
+    bool CanEarnChallenges(Player const* player)
+    {
+        return Config.TournamentChallenges || !player->HasTournamentModeFlag();
     }
 
     NodeDef const* NodeOfPerk(Perk perk)
@@ -307,7 +306,7 @@ namespace
 
         std::vector<std::string> lines;
         lines.push_back(Trinity::StringFormat("STATE {} {} {} {} {} {} {} {}", state.EarnedPoints,
-            Rules::Available(state.EarnedPoints, Config.PointCap, spent), Config.PointCap, spent,
+            Rules::Available(state.EarnedPoints, Config.PointCap, spent, player->HasTournamentModeFlag()), Config.PointCap, spent,
             level, TrackMaxLevel(), inLevel, next));
 
         std::vector<std::string> items;
@@ -446,7 +445,8 @@ namespace
                 after.erase(node);
         }
 
-        Rules::Result const verdict = Rules::Validate(Data.RuleNodes, Data.RuleEdges, after, state.EarnedPoints, Config.PointCap);
+        Rules::Result const verdict = Rules::Validate(Data.RuleNodes, Data.RuleEdges, after, state.EarnedPoints,
+            Config.PointCap, player->HasTournamentModeFlag());
         if (verdict != Rules::RESULT_OK)
             return verdict;
 
@@ -702,7 +702,7 @@ void LoadConfig()
     loaded.Enable = sConfigMgr->GetBoolDefault("Eternity.Legacy.Enable", false);
     loaded.PointCap = uint32(std::max(0, sConfigMgr->GetIntDefault("Eternity.Legacy.PointCap", 16)));
     loaded.HardcoreChallenges = sConfigMgr->GetBoolDefault("Eternity.Legacy.HardcoreChallenges", true);
-    loaded.TournamentCharacters = sConfigMgr->GetBoolDefault("Eternity.Legacy.TournamentCharacters", false);
+    loaded.TournamentChallenges = sConfigMgr->GetBoolDefault("Eternity.Legacy.TournamentCharacters", false);
     loaded.TrackSource = uint32(std::max(0, sConfigMgr->GetIntDefault("Eternity.Legacy.Track.Source", 0)));
     Config = loaded;
 }
@@ -987,7 +987,8 @@ void LoadPlayer(Player* player)
     RecomputeDerived(*state);
 
     // A build the data no longer allows (a challenge switched off, a tree changed) is handed back whole.
-    if (Rules::Validate(Data.RuleNodes, Data.RuleEdges, state->Ranks, state->EarnedPoints, Config.PointCap) != Rules::RESULT_OK)
+    if (Rules::Validate(Data.RuleNodes, Data.RuleEdges, state->Ranks, state->EarnedPoints,
+        Config.PointCap, player->HasTournamentModeFlag()) != Rules::RESULT_OK)
     {
         TC_LOG_INFO("entities.player", "Legacy: {} ({}) held a build that is no longer valid; its points were refunded.",
             player->GetName(), player->GetGUID().ToString());
@@ -1007,20 +1008,41 @@ void OnLogin(Player* player)
 
     if (!Active(player))
     {
-        // a tournament character: nothing of the system stays on it
         ApplyBuild(player, *state, false);
         return;
     }
 
     // A challenge this character holds that the account does not know yet
     // (earned while the system was off, or granted by hand).
-    for (auto const& [achievement, challenge] : Data.Challenges)
-        if (!state->Earned.count(achievement) && player->HasAchieved(achievement))
-            OnAchievementCompleted(player, sAchievementStore.LookupEntry(achievement));
+    if (CanEarnChallenges(player))
+        for (auto const& [achievement, challenge] : Data.Challenges)
+            if (!state->Earned.count(achievement) && player->HasAchieved(achievement))
+                OnAchievementCompleted(player, sAchievementStore.LookupEntry(achievement));
 
     ApplyBuild(player, *state, false);
     SendDefinitions(player);
     SendState(player, *state);
+}
+
+bool OnTournamentModeChanged(Player* player)
+{
+    PlayerState* state = Active(player);
+    if (!state)
+        return true;
+
+    // Match login validation on return to world mode. Keep affordable builds and
+    // use the normal refund checks so removing Talented cannot wipe a spec.
+    if (!player->HasTournamentModeFlag() && Rules::Spent(state->Ranks) > Rules::SpendLimit(state->EarnedPoints, Config.PointCap))
+    {
+        Rules::RankMap refunds;
+        for (auto const& [node, rank] : state->Ranks)
+            refunds[node] = 0;
+        if (TryCommit(player, *state, refunds) != Rules::RESULT_OK)
+            return false;
+    }
+
+    SendState(player, *state);
+    return true;
 }
 
 void RefreshAuras(Player* player)
@@ -1133,7 +1155,7 @@ bool CanProgressCriteria(Player const* player, AchievementEntry const* achieveme
         return true;
 
     PlayerState const* state = Active(player);
-    if (!state)
+    if (!state || !CanEarnChallenges(player))
         return false;
 
     Challenge const& challenge = itr->second;
@@ -1184,7 +1206,7 @@ void OnAchievementCompleted(Player* player, AchievementEntry const* achievement)
         return;
 
     PlayerState* state = Active(player);
-    if (!state || state->Earned.count(achievement->ID))
+    if (!state || !CanEarnChallenges(player) || state->Earned.count(achievement->ID))
         return;
 
     EarnedChallenge earned;

@@ -27,6 +27,7 @@
 #include "Miscellaneous/BotUpdatePolicy.h"
 #include "Miscellaneous/AllStar.h"
 #include "Miscellaneous/BodyShape.h"
+#include "Miscellaneous/EyeColor.h"
 #include "Miscellaneous/CharacterScreen.h"
 #include "Miscellaneous/CooldownStash.h"
 #include "Miscellaneous/VioletHoldBars.h"
@@ -2303,6 +2304,7 @@ void World::SetInitialWorldSettings()
 
     TC_LOG_INFO("server.loading", "Loading Character Body Shapes...");
     BodyShape::Load();
+    EyeColor::Load();
 
     // After the character cache: a surname only decorates a name already in it.
     TC_LOG_INFO("server.loading", "Loading Character Surnames...");
