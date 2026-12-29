@@ -792,6 +792,15 @@ struct npc_ety_hun_hawk : public ScriptedAI
         me->SetReactState(REACT_DEFENSIVE);
     }
 
+    void AttackStart(Unit* target) override
+    {
+        ScriptedAI::AttackStart(target);
+        // Unit::Attack skips engagement for player-controlled guardians. Without it,
+        // JustAppeared replaces the hawk's initial chase with a follow order.
+        if (target && me->GetVictim() == target)
+            me->EngageWithTarget(target);
+    }
+
     void EnterEvadeMode(EvadeReason /*why*/) override
     {
         if (!me->IsAlive())
