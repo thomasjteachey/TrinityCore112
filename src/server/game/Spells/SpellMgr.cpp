@@ -5374,6 +5374,37 @@ void SpellMgr::LoadSpellInfoCorrections()
 
     if (EternityRules::ForeverClasses())
     {
+        // Unit::Kill recognizes Spirit of Redemption by this priest family bit.
+        ApplySpellFix({ 20711 }, [](SpellInfo* spellInfo)
+        {
+            if (spellInfo->SpellFamilyName == SPELLFAMILY_PRIEST && spellInfo->GetEffect(EFFECT_0).IsAura(SPELL_AURA_DUMMY))
+                spellInfo->SpellFamilyFlags[2] |= 0x200;
+        });
+
+        // Barrage's first modifier already covers Multi-Shot, Aimed Shot and
+        // Volley's triggered damage. The extra unfiltered periodic modifier
+        // grants every hunter DoT 15% at every rank, including Serpent Sting.
+        ApplySpellFix({ 19461, 19462, 24691 }, [](SpellInfo* spellInfo)
+        {
+            SpellEffectInfo& periodic = spellInfo->_GetEffect(EFFECT_1);
+            if (spellInfo->SpellFamilyName == SPELLFAMILY_HUNTER && periodic.IsAura(SPELL_AURA_ADD_PCT_MODIFIER)
+                && periodic.MiscValue == SPELLMOD_DOT && !periodic.SpellClassMask)
+            {
+                periodic.Effect = SPELL_EFFECT_NONE;
+                periodic.ApplyAuraName = SPELL_AURA_NONE;
+            }
+        });
+
+        // Libram of Holy Alacrity. The imported mask also matches Divine
+        // Light. Family word 3 bit 10 identifies just the nine Holy Light ranks.
+        ApplySpellFix({ 449982 }, [](SpellInfo* spellInfo)
+        {
+            SpellEffectInfo& castTime = spellInfo->_GetEffect(EFFECT_0);
+            if (spellInfo->SpellFamilyName == SPELLFAMILY_PALADIN && castTime.IsAura(SPELL_AURA_ADD_FLAT_MODIFIER)
+                && castTime.MiscValue == SPELLMOD_CASTING_TIME && castTime.SpellClassMask.IsEqual(0x80000000))
+                castTime.SpellClassMask.Set(0, 0, 0x400);
+        });
+
         // Both Avoidance spells already carry -50%. The hawk casts its own;
         // Felguards learn the hidden level-one spell from pet skill 761.
         constexpr uint32 FelguardAvoidance = 427743;

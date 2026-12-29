@@ -38,6 +38,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "Unit.h"
 #include "Util.h"
 #include <algorithm>
@@ -337,6 +338,57 @@ class spell_ety_item_versus_chance : public AuraScript
     {
         DoCheckProc += AuraCheckProcFn(spell_ety_item_versus_chance::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_ety_item_versus_chance::HandleSecondProc, EFFECT_1, SPELL_AURA_DUMMY);
+    }
+};
+
+// Seed of Renewal marks the victim with 443678. Forever's summon (443631)
+// and party heal (443464) aren't client spells here. Keep the mark's
+// duration, dispels and caster ownership, and log the heal under the item.
+class spell_ety_item_seed_of_renewal : public AuraScript
+{
+    PrepareAuraScript(spell_ety_item_seed_of_renewal);
+
+    static void Pulse(TempSummon* blossom)
+    {
+        Unit* owner = blossom->GetSummonerUnit();
+        SpellInfo const* seed = sSpellMgr->GetSpellInfo(443278);
+        if (!owner || !seed || !blossom->IsInWorld())
+            return;
+
+        // 443464 has a 0.022 healing coefficient and radius index 9.
+        uint32 const amount = uint32(std::max(0.0f, 24.0f + 0.022f * owner->SpellBaseHealingBonusDone(SPELL_SCHOOL_MASK_NATURE)));
+        std::list<Unit*> party;
+        owner->GetPartyMembers(party);
+        for (Unit* member : party)
+        {
+            if (!blossom->IsWithinDistInMap(member, 20.0f, true, false, false) || !blossom->IsWithinLOSInMap(member))
+                continue;
+
+            uint32 const taken = member->SpellHealingBonusTaken(owner, seed, amount, DOT);
+            HealInfo heal(owner, member, taken, seed, SPELL_SCHOOL_MASK_NATURE);
+            owner->HealBySpell(heal);
+        }
+    }
+
+    void Grow(AuraEffect const* /*effect*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* caster = GetCaster();
+        if (!caster || GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_DEATH || !GetTarget()->ToCreature())
+            return;
+
+        // 443631 duration index 3. The summon's own event queue expires
+        // with it, and each tick resolves the current party and positions.
+        if (TempSummon* blossom = caster->SummonCreature(221104, GetTarget()->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 60s))
+        {
+            blossom->SetReactState(REACT_PASSIVE);
+            for (auto offset = 2s; offset <= 60s; offset += 2s)
+                blossom->m_Events.AddEventAtOffset([blossom]() { Pulse(blossom); }, offset);
+        }
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_item_seed_of_renewal::Grow, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -1495,6 +1547,7 @@ void AddSC_eternity_item_spell_scripts()
     RegisterSpellScript(spell_ety_item_versus_duration);
     RegisterSpellScript(spell_ety_item_versus_chance);
     RegisterSpellScript(spell_ety_item_versus_only);
+    RegisterSpellScript(spell_ety_item_seed_of_renewal);
     RegisterSpellScript(spell_ety_item_versus_amount);
     RegisterSpellScript(spell_ety_item_versus_cloud);
     RegisterSpellScript(spell_ety_item_aura_while);

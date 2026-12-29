@@ -124,9 +124,16 @@ INSERT IGNORE INTO eternity_spell_versus
     (spell, multiplier, type_mask, kind_mask, `condition`, arg, extra_spell, extra_always, nearest_ally)
 VALUES (443278, 1, 67, 0, 0, 0, 0, 0, 0);
 
+-- Forever summon 443631 uses entry 221104. Use the existing Wild Flower
+-- display, untargetable and immune to players and NPCs, without a spawn.
+INSERT IGNORE INTO creature_template
+    (entry, modelid1, name, faction, unit_class, unit_flags, type, BaseAttackTime, RangeAttackTime)
+VALUES (221104, 24890, 'Healing Blossom', 35, 1, 33555200, 10, 2000, 2000);
+
 INSERT IGNORE INTO spell_script_names (spell_id, ScriptName) VALUES
     (1250889, 'spell_ety_item_predatory_senses'),
     (443278, 'spell_ety_item_versus_only'),
+    (443678, 'spell_ety_item_seed_of_renewal'),
     (1249118, 'spell_ety_item_combat_heal'),
     (1294064, 'spell_ety_item_combat_heal'),
     (370391, 'spell_ety_item_failsafe_phylactery'),
@@ -184,6 +191,12 @@ UPDATE spell_proc SET SpellTypeMask = 2 WHERE SpellId IN (1294064, 1297370, 1308
 
 -- Libram of Holy Alacrity listens for the Holy Shock cast, including its
 -- hostile version. The buff's own spell modifier selects the next Holy Light.
+-- The one-charge buff has no DBC proc flags. Consume it on a completed
+-- positive magic cast only if its cast-time modifier was actually applied.
+INSERT IGNORE INTO spell_proc
+    (SpellId, SpellFamilyName, SpellFamilyMask2, ProcFlags, SpellPhaseMask, AttributesMask, Charges) VALUES
+    (449982, 10, 1024, 16384, 1, 8, 1);
+
 -- Debt Collection requires a full resist. The two combat-entry buffs spend
 -- their charge only on physical damage.
 INSERT IGNORE INTO spell_proc

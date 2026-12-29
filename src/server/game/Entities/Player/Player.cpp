@@ -4955,6 +4955,11 @@ void Player::RemoveSpell(uint32 spell_id, bool disabled, bool learn_low_rank)
         SetCanTitanGrip(false);
     }
 
+    // Centurion's Parry talent teaches passive 18848. Removing a taught
+    // spell does not undo EffectParry, including on a switch of active spec.
+    if (spell_id == 18848 && GetClass() == CLASS_SHAMAN && !EternityRules::ForeverClasses())
+        SetCanParry(HasSpell(3127) || HasSpell(3124));
+
     if (spell_id == 674 && m_canDualWield)
         SetCanDualWield(false);
 
