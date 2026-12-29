@@ -157,7 +157,19 @@ def check(before_landers=False):
         profiles[key] = role, (a, h), honor[rewards]
     require(profiles.keys() == set(product(CLASSES.values(), range(3))), "Missing talent trees")
     shared = set(map(int, re.search(r"SharedItems = \{([\d,\s]+)\}", source)[1].split(",")))
-    require(INSIGNIAS <= shared <= premier | INSIGNIAS, "Unexpected shared items")
+
+    def pairs(name):
+        body = source.split(f"RewardPair {name}[] =")[1].split("};")[0]
+        return [tuple(map(int, pair)) for pair in re.findall(r"\{ (\d+), (\d+) \}", body)]
+
+    honor_pairs = pairs("HonorPairs")
+    ranks = pairs("RankPairs")
+    rewards_by_id = {e: row for row in honor_pairs + ranks for e in row}
+    require(len(rewards_by_id) == 2 * (len(honor_pairs) + len(ranks)), "Duplicate reward")
+    require(rewards_by_id[19514] == (19514, 19510), "Protector's Band / Legionnaire's Band")
+    require(premier <= rewards_by_id.keys(), "Missing Rank 14 counterpart")
+    require({a for a, h in ranks} | {272589} == RANK_EXTRAS, "Missing rank rewards")
+    require(INSIGNIAS | {272699} <= shared <= premier | INSIGNIAS | {272699}, "Unexpected shared items")
     builds = (ROOT / "src/server/scripts/Custom/BramBuilds.inc").read_text()
     check_talents(builds, spells)
     choices = [(CLASSES[c], int(t)) for c, t in re.findall(r"\{\s*CLASS_(\w+),\s*(\d),\s*\{", builds)]
@@ -178,22 +190,42 @@ def check(before_landers=False):
     require(len(arsenal) == 44, "Missing Rank 14 items")
     for world, twin, kind in arsenal:
         require(dbc[world][6] == dbc[twin][6] == kind, f"Premier item {world}/{twin}")
+    speeds = dict(query(f"SELECT entry, delay FROM item_template WHERE entry IN ({','.join(map(str, premier))})"))
+    for a, h in honor_pairs:
+        if a in premier or h in premier:
+            require(a in premier and h in premier and speeds[a] == speeds[h] and dbc[a][1:3] == dbc[h][1:3],
+                    f"Premier weapon type or speed changed {a}/{h}")
     for vendor, column in ((920216, 1), (921216, 0)):
         offers = query(f"SELECT item,ExtendedCost FROM npc_vendor WHERE entry={vendor}")
         if offers:
             require({tuple(row) for row in offers} == {(r[column], 0) for r in arsenal}, f"Vendor {vendor}")
-    require(shared - INSIGNIAS <= {w for w, twin, _ in arsenal if w == twin},
+    require(shared & premier <= {w for w, twin, _ in arsenal if w == twin},
             "Shared weapon has a tournament twin")
+    # These mirrored pieces exist in the realm data outside the vendor lists.
+    extras = {h for a, h in ranks} | {272699}
+    shared.update(extras)
+    mirrors = query(f"""SELECT i.entry,i.InventoryType,i.AllowableClass,i.itemset,{hit},i.displayid
+        FROM item_template i LEFT JOIN item_tournament_link l ON l.world_entry=i.entry
+        WHERE i.entry IN ({','.join(map(str, extras))}) AND l.tournament_entry IS NULL
+        AND i.class=4 AND i.RequiredLevel<=60 AND i.RequiredHonorRank=0 AND i.BuyPrice=0
+        AND i.AllowableRace=-1 AND (i.FlagsExtra & 3)=0 AND i.RequiredSkill=0 AND i.RequiredSpell=0
+        AND i.RequiredReputationFaction=0 AND i.HolidayId=0 AND i.ItemLimitCategory=0 AND i.duration=0""")
+    require({row[0] for row in mirrors} == extras, "Missing or restricted mirrored rewards")
+    for e, kind, classes, bonus, rating, display in mirrors:
+        require(dbc[e][5:7] == (display, kind), f"Mirrored reward {e} display or slot")
+        for mode in (920, 921):
+            stock[mode, e] = e, kind, classes, bonus, rating
+    allowed.update(extras)
     data = (ROOT / "src/server/scripts/Custom/BramLoadouts.inc").read_text()
     kits, choices, alternatives = [
         [list(map(int, re.findall(r"\d+", line))) for line in section.splitlines() if line.startswith("    {")]
         for section in data.split("constexpr ")[1:]]
     expected = set(product(CLASSES.values(), range(3), range(2), range(1, 8), range(2)))
     unique = {row[0] for row in query("SELECT entry FROM item_template WHERE maxcount=1 OR (Flags & 524288)<>0")}
-    honor_items = premier | INSIGNIAS | BATTLEGROUNDS | RANK_EXTRAS | {
+    honor_items = premier | INSIGNIAS | extras | BATTLEGROUNDS | RANK_EXTRAS | {
         22651, 22672, 22673, 22748, 22753, 20057, 20059, 20060, 20175, 20194, 20212,
         271907, 271908, 271917, 271940, 271945, 271948, 271953, 271955,
-        272063, 272072, 272095, 272097, 272099, 272103, 272105}
+        272063, 272064, 272072, 272095, 272097, 272099, 272103, 272105}
     for (c, t), (_, _, rewards) in profiles.items():
         a, h = SETS[c if c in SETS else (c, t)][2:]
         for side, bonus in enumerate((a, h)):
@@ -254,32 +286,45 @@ def check(before_landers=False):
                     check_enchant(entry, plan[i], dbc, spells, enchants)
 
     swapped = set()
+
+    def flavored(c, t, flavor, mask, kit, start=0):
+        result = kit.copy()
+        sets = [list(map(int, ids.split(","))) for ids in profiles[c, t][2]]
+        for index, e in enumerate(kit):
+            if not e or not mask & 2:
+                continue
+            slot = index + start
+            if slot in (0, 2, 4, 6, 7, 9) and e in (sets[0][slot], sets[1][slot]):
+                result[index] = sets[flavor][slot]
+                if e != result[index]:
+                    swapped.add(result[index])
+            elif e in rewards_by_id:
+                result[index] = rewards_by_id[e][flavor]
+            else:
+                require(e not in honor_items or e in (19108, 19324, 19325), f"Unpaired reward {e}")
+            other = result[index]
+            if e != other:
+                require(dbc[e][1:3] == dbc[other][1:3], f"Changed type {e}/{other}")
+                for mode in (920, 921):
+                    require(stock[mode, other][4] == stock[mode, e][4], f"Hit changed {e}/{other}")
+                    if e not in (20057, 20212, 20059, 20194, 20060, 20175):  # AB sets have faction IDs
+                        require(stock[mode, other][3] == stock[mode, e][3], f"Set changed {e}/{other}")
+        verify(c, t, flavor, mask, result, start)
+
     for c, t, side, mask, lean, *ids in choices:
         expected.remove((c, t, side, mask, lean))
         require(len(ids) == 6, "Hit targets")
         for index in set(ids):
-            kit = kits[index]
-            verify(c, t, side, mask, kit)
-            if mask & 2:
-                rewards = profiles[c, t][2]
-                native = list(map(int, rewards[side].split(",")))
-                opposite = list(map(int, rewards[1-side].split(",")))
-                changed = kit.copy()
-                for slot in (0, 2, 4, 6, 7, 9):
-                    if kit[slot] == native[slot]:
-                        changed[slot] = opposite[slot]
-                        swapped.add(changed[slot])
-                        for mode in (920, 921):
-                            require(stock[mode, changed[slot]][3:] == stock[mode, kit[slot]][3:],
-                                    f"Rank 13 bonus or hit changed {c}/{t}/{slot}")
-                verify(c, t, side, mask, changed)
+            for flavor in (0, 1):
+                flavored(c, t, flavor, mask, kits[index])
     require(len(swapped) == 180, f"Only {len(swapped)} Rank 13 pieces exercised")
     print("Verified both Rank 13 choices across all 180 pieces, including hit and set bonuses.")
     require(not expected, f"Missing options {expected}")
     for c, t, side, mask, first, off, slot in alternatives:
-        verify(c, t, side, mask, [first, off] if slot == 15 else [first], slot)
+        for flavor in (0, 1):
+            flavored(c, t, flavor, mask, [first, off] if slot == 15 else [first], slot)
     print(f"Passed 27 talent builds, {len(choices)} choices x 6 hit targets and {len(alternatives)} "
-          "training alternatives in both modes.")
+          "training alternatives in both factions and modes.")
 
 
 if __name__ == "__main__":

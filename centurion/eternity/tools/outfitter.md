@@ -26,27 +26,31 @@ The event vendor table contained no gear at review time.
 
 ## Loadouts
 
-Bram's level 60 picker offers one battleground preset per tree. Once the player
-spends a point, a fourth choice keeps their talents and uses the first highest
-tree in the active group. The second page has independent raid, honor (including
-battlegrounds) and dungeon switches, plus damage or healing versus stamina.
-Pick at least one source. The game shows gear hit rating after accounting for
-talents, and requires confirmation before changing talents or gear. Displaced
-equipment is destroyed. Put anything worth keeping in bags first. Repeated
-visits reuse matching items, with each instance reserved for just one slot.
+Bram's level 60 window shows all three battleground presets. It opens on
+the first highest tree in the active group, or the first tree with no points
+spent. Selecting a tab previews that spec. **Respec** replaces only the active
+talents and refreshes the hit target. **Equip BiS** equips the previewed spec
+using the character's current talents to calculate hit. Each action requires
+separate confirmation. Replaced equipment is permanently destroyed. Bag items
+worth keeping first. A matching item may be reused from a bag or another slot.
 
-Mados renders gossip IDs 9202150 through 9202162 on NPC 920215 as the outfitter
-window. Older clients get the same server choices in ordinary gossip with the
-server's confirmation prompt. Picker actions 1-3 keep talents, 4-6 respec.
-The next page carries 7 source masks (raid 1, honor 2, dungeon 4), then the same
-7 with stamina priority, then Back and Switch Armor. Pages 1-6 use Alliance
-armor, 7-12 use Horde armor. The first visit defaults to the character's
-faction. With honor enabled, switching replaces only the six Rank 13 set slots
-that actually won the gear comparison. Hit, set bonuses, weapons and insignias
-stay the same. The Horde Warlock boots have one more Intellect and the Horde
-Feral helm one more Strength in this stock. Unavailable options retain their index.
-Only the active talent group changes. The server rechecks eligibility, training,
-item templates, enchants and talent prerequisites before committing a swap.
+Raids, honor (including battlegrounds) and dungeons are independent switches.
+Enable at least one for gear. Pick damage or healing versus stamina. With honor
+enabled, the faction switch selects all paired rewards, including rank armor,
+bracers, belts, cloaks, jewelry, insignias and weapons. Bram applies the choice
+after weapon training fallbacks and before tournament item conversion.
+Neutral and PvE items stay the same. The additional 30 Horde belts and bracers
+and the Alliance cape use existing templates in both modes without vendor edits.
+The Horde Warlock boots have one more Intellect and the Horde Feral helm one
+more Strength in this stock.
+
+Mados opens the outfitter for NPC 920215 on gossip IDs 9202171 through 9202176.
+The first three IDs select the Alliance version of each tree, the last three
+select Horde. The initial faction matches the character. Rows 1-3 preview
+trees, row 4 respecs, rows 5-11 equip by source mask (raid 1, honor 2, dungeon 4)
+and rows 12-18 prioritize stamina. Row 19 switches faction and row 20 exits.
+Unavailable rows retain their index. Older clients see ordinary gossip and
+the server confirmation prompts.
 
 ### Player builds
 
@@ -99,18 +103,17 @@ white swings and situational effects. A training fallback can change final hit.
 Eternity shamans receive both two-handed axe and mace skills on creation or
 login. Enhancement always takes one of those weapon types. Spirit Weapons
 enables parry while active. Mutilate uses two real Premier daggers when honor
-is enabled. Bram applies Stealth to rogue and Feral cloaks and a Steel Weapon
-Chain to off-hand weapons when the permanent enchant slot is empty.
+is enabled. Off-hand weapons use Steel Weapon Chain.
 
 ## Enchanted sets and Landers
 
-Bram fills empty permanent slots on new and reused gear, including sets issued
-before enchants were added. He preserves existing permanent enchants and
-temporary weapon imbues. The presets cover head and legs, neck, shoulders,
-chest, feet, wrists, hands, cloak, melee weapons, shields, held off-hands and
-hunter scopes. The active tree selects physical stats, healing or a spell school.
-Bram checks enchant targets before moving items. Choosing another spec leaves
-any previous enchants on shared gear intact.
+Equip BiS fills empty permanent slots on new and reused items. It replaces
+existing cloak enchants with Stealth for rogues and Feral druids and replaces
+the old +15 Agility off-hand weapon enchant with Steel Weapon Chain.
+Other permanent enchants and temporary imbues stay intact. The selected
+profile supplies enchants for head and legs, neck, shoulders, chest, feet,
+wrists, hands, cloak, melee weapons, shields, held off-hands and hunter scopes.
+Bram checks enchant targets before moving items.
 
 Both Landers vendors offer 86 level 60 scrolls from the 180 permanent Enchanting
 recipes in Forever 1.60.1.71619 with hotfixes (SkillLineAbility 333 and SpellEffect 53).
@@ -155,8 +158,8 @@ Strength on a two-hander.
 In both modes, check that Rika Steelhand beside Bram offers all 44 Premier items
 at no cost. Her two permanent phase spawns are independent of Bram. Tournament
 characters get the linked Grand Marshal copies and the shared High Warlord items.
-Then talk to Bram Ironfit beside Chromie. Verify three presets and the
-gear-only choice after spending a point. Toggle all seven source combinations
+Then talk to Bram Ironfit beside Chromie. Verify three tabs and separate actions even with no
+points spent. Toggle all seven source combinations
 and both focuses. Check that disabling every source disables Equip. For
 Mutilate check two Premier daggers with honor enabled and two PvE daggers
 with it off. Test a shaman with no prior two-handed training. Check axes and
@@ -165,7 +168,11 @@ talent parry on respec. Check the weapon proficiencies again after login.
 Try a character without fist weapon training and one without dual wield.
 Cancel each warning and check that talents, gear, bags and enchants are unchanged.
 On a disposable character, try a preset from an empty spec. Check all 51 points,
-its signature ability, and the matching gear after relog. Switch to a different
+its signature ability and unchanged gear after relog. Equip a different
+spec's set without changing those points. Check both factions with honor
+enabled, including the insignia, Premier weapons and Protector's Band versus
+Legionnaire's Band. Re-equip Feral with +5 Agility on a matching cloak and
+check for Stealth. Switch to a different
 preset with the same armor, then one with different armor. Check the inactive
 talent groups and try gear alone with a custom build. Confirm that a blocked
 gear swap leaves the active talents intact.
