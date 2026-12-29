@@ -3478,6 +3478,12 @@ uint32 Unit::CalculateDamage(WeaponAttackType attType, bool normalized, bool add
     if (minDamage > maxDamage)
         std::swap(minDamage, maxDamage);
 
+    // Forever rolls inside the fractional range before rounding. Truncating
+    // both endpoints can turn the lowest-level hawk's entire roll into a 4.
+    if (attType == BASE_ATTACK && GetEntry() == EternityRules::Combat::SummonedHawk && IsGuardian()
+        && GetUInt32Value(UNIT_CREATED_BY_SPELL) == EternityRules::Combat::SummonHawkSpell && EternityRules::ForeverClasses())
+        return uint32(frand(minDamage, maxDamage) + 0.5f);
+
     return urand(uint32(minDamage), uint32(maxDamage));
 }
 

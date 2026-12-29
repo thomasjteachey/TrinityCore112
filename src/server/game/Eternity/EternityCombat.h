@@ -3,6 +3,7 @@
 
 #include "SharedDefines.h"
 #include <algorithm>
+#include <iterator>
 
 class SpellInfo;
 class Unit;
@@ -24,6 +25,32 @@ namespace EternityRules::Combat
     }
 
     struct Range { float Low, High; };
+
+    constexpr uint32 SummonedHawk = 264850;
+    constexpr uint32 SummonHawkSpell = 1293248;
+
+    // Forever ExpectedStat.CreatureAutoAttackDps, levels 1-60, expansion -2.
+    // The hawk has no content tuning and its class modifier is 1. Forever's
+    // Guardian::InitStatsForLevel uses this value directly as weapon damage.
+    inline constexpr float HawkBaseDamage[] =
+    {
+        0.924446404f, 1.38895679f, 1.95490074f, 2.70093012f, 3.60762f, 4.80482864f,
+        6.22028637f, 7.22887325f, 8.28680515f, 9.14348602f, 10.319438f, 11.8030262f,
+        12.8552828f, 14.1699495f, 15.425766f, 16.304533f, 17.4766312f, 18.3035526f,
+        19.4186382f, 20.5234356f, 21.2944965f, 22.3183804f, 23.0719719f, 24.0629368f,
+        24.9941597f, 25.7821808f, 26.8175888f, 27.5953808f, 28.5862103f, 29.6325054f,
+        30.3787651f, 31.3011303f, 32.0870743f, 33.0130386f, 33.9067726f, 34.7332458f,
+        35.822834f, 36.7512245f, 37.9072113f, 39.1026993f, 40.9710579f, 43.5431404f,
+        46.448967f, 50.2964859f, 52.791008f, 53.8745041f, 55.2256203f, 56.3150215f,
+        57.6356239f, 59.0420456f, 60.191967f, 61.6621666f, 62.8428993f, 64.2751312f,
+        65.6194458f, 66.9153824f, 68.3276749f, 69.6379242f, 71.0582199f, 72.5434952f,
+    };
+
+    constexpr Range HawkWeaponDamage(uint8 level)
+    {
+        float const base = HawkBaseDamage[std::clamp<std::size_t>(level, 1, std::size(HawkBaseDamage)) - 1];
+        return { base, base * 1.5f };
+    }
 
     constexpr Range GlancingFactor(int32 difference, bool wandUser)
     {

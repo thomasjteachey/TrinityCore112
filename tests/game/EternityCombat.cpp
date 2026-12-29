@@ -7,6 +7,15 @@ namespace
 
     constexpr bool Near(float a, float b) { return a - b < 0.00001f && b - a < 0.00001f; }
 
+    static_assert(std::size(HawkBaseDamage) == 60);
+    static_assert(HawkWeaponDamage(0).Low == HawkWeaponDamage(1).Low);
+    static_assert(Near(HawkWeaponDamage(1).Low, 0.92445f));
+    static_assert(Near(HawkWeaponDamage(20).High, 30.785153f));
+    static_assert(Near(HawkWeaponDamage(40).Low, 39.102699f));
+    static_assert(Near(HawkWeaponDamage(60).Low, 72.543495f));
+    static_assert(Near(HawkWeaponDamage(60).High, 108.81524f));
+    static_assert(HawkWeaponDamage(61).High == HawkWeaponDamage(60).High);
+
     static_assert(Near(SwingCritAdjustment(300, 300, 315, false), -3.0f));
     static_assert(Near(SwingCritAdjustment(305, 300, 315, false), -3.0f));
     static_assert(Near(SwingCritAdjustment(305, 300, 300, false), 0.2f));
