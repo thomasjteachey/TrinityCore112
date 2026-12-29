@@ -35,11 +35,16 @@ talents, and requires confirmation before changing talents or gear. Displaced
 equipment is destroyed. Put anything worth keeping in bags first. Repeated
 visits reuse matching items, with each instance reserved for just one slot.
 
-Mados renders gossip IDs 9202150 through 9202156 on NPC 920215 as the outfitter
+Mados renders gossip IDs 9202150 through 9202162 on NPC 920215 as the outfitter
 window. Older clients get the same server choices in ordinary gossip with the
 server's confirmation prompt. Picker actions 1-3 keep talents, 4-6 respec.
 The next page carries 7 source masks (raid 1, honor 2, dungeon 4), then the same
-7 with stamina priority, then Back. Unavailable options retain their index.
+7 with stamina priority, then Back and Switch Armor. Pages 1-6 use Alliance
+armor, 7-12 use Horde armor. The first visit defaults to the character's
+faction. With honor enabled, switching replaces only the six Rank 13 set slots
+that actually won the gear comparison. Hit, set bonuses, weapons and insignias
+stay the same. The Horde Warlock boots have one more Intellect and the Horde
+Feral helm one more Strength in this stock. Unavailable options retain their index.
 Only the active talent group changes. The server rechecks eligibility, training,
 item templates, enchants and talent prerequisites before committing a swap.
 

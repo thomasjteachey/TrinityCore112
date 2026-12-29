@@ -368,7 +368,8 @@ uint32 HitTarget(Profile const& profile, TalentRanks const& ranks)
     return 10 * (cap - std::min(cap, bonus));
 }
 
-bool MakeOutfit(Player const* player, Profile const& profile, uint32 option, uint32 target, Outfit& gear, uint32& hit)
+bool MakeOutfit(Player const* player, Profile const& profile, uint32 option, uint32 target, bool hordeArmor,
+    Outfit& gear, uint32& hit)
 {
     bool const horde = player->GetTeam() == HORDE;
     uint32 const sources = (option - 1) % 7 + 1;
@@ -383,6 +384,18 @@ bool MakeOutfit(Player const* player, Profile const& profile, uint32 option, uin
     if (selection == std::end(Selections))
         return false;
     gear = Kits[selection->ByHit[target / 10]];
+
+    // Swap only actual six-piece Premier set members, before resolving tournament
+    // copies. Weapons, insignias, accessories and PvE replacements stay unchanged.
+    if (hordeArmor != horde && (sources & 2))
+    {
+        Outfit const& native = horde ? profile.Honor.Horde : profile.Honor.Alliance;
+        Outfit const& other = horde ? profile.Honor.Alliance : profile.Honor.Horde;
+        for (uint8 slot : { EQUIPMENT_SLOT_HEAD, EQUIPMENT_SLOT_SHOULDERS, EQUIPMENT_SLOT_CHEST,
+            EQUIPMENT_SLOT_LEGS, EQUIPMENT_SLOT_FEET, EQUIPMENT_SLOT_HANDS })
+            if (gear[slot] == native[slot])
+                gear[slot] = other[slot];
+    }
 
     // Use the highest ranked trained replacement in an allowed source. Never grant skills.
     auto usable = [&](uint32 first, uint32 second)
@@ -750,6 +763,7 @@ struct npc_ety_outfitter : ScriptedAI
     static constexpr uint32 Back = 100;
     static constexpr uint32 Exit = 101;
     static constexpr uint32 Unavailable = 102;
+    static constexpr uint32 SwitchArmor = 103;
 
     explicit npc_ety_outfitter(Creature* creature) : ScriptedAI(creature) { }
 
@@ -787,10 +801,10 @@ struct npc_ety_outfitter : ScriptedAI
         return true;
     }
 
-    void ShowOptions(Player* player, Profile const& profile, uint32 choice, uint32 target)
+    void ShowOptions(Player* player, Profile const& profile, uint32 choice, uint32 target, bool hordeArmor)
     {
         ClearGossipMenuFor(player);
-        InitGossipMenuFor(player, Picker + choice);
+        InitGossipMenuFor(player, Picker + choice + (hordeArmor ? 6 : 0));
         static constexpr char const* pools[] = {
             "Raids", "Honor", "Raids + Honor", "Dungeons", "Raids + Dungeons", "Honor + Dungeons", "All sources"
         };
@@ -801,7 +815,7 @@ struct npc_ety_outfitter : ScriptedAI
             label += option > 7 ? " / Stamina" : healing ? " / Healing" : " / Damage";
             Outfit gear;
             uint32 hit;
-            if (!MakeOutfit(player, profile, option, target, gear, hit))
+            if (!MakeOutfit(player, profile, option, target, hordeArmor, gear, hit))
             {
                 AddGossipItemFor(player, GOSSIP_ICON_CHAT, label + " / Unavailable", player->GetActiveSpec(), Unavailable);
                 continue;
@@ -812,19 +826,23 @@ struct npc_ety_outfitter : ScriptedAI
                 label += " / Hit capped by talents";
             else
                 label += " / Hit " + std::to_string(hit) + " of " + std::to_string(target);
+            if (((option - 1) % 7 + 1) & 2)
+                label += hordeArmor ? " / Horde R13" : " / Alliance R13";
             std::string warning = choice > 3 ? "Replace active talents and equip " : "Keep talents and equip ";
             warning += std::string(profile.Name) + " gear? " + label +
                 ". Replaced equipment, including a displaced off-hand, will be permanently destroyed. Bag anything you want to keep first.";
             AddGossipItemFor(player, GOSSIP_ICON_TABARD, label, player->GetActiveSpec(), option, warning, 0, false);
         }
         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Back", player->GetActiveSpec(), Back);
+        AddGossipItemFor(player, GOSSIP_ICON_TABARD, hordeArmor ? "Use Alliance Rank 13 armor" : "Use Horde Rank 13 armor",
+            player->GetActiveSpec(), SwitchArmor);
         SendGossipMenuFor(player, 1, me->GetGUID());
     }
 
     bool OnGossipSelect(Player* player, uint32 menu, uint32 index) override
     {
         auto const& current = player->PlayerTalkClass->GetGossipMenu();
-        if (menu != current.GetMenuId() || menu < Picker || menu > Picker + 6 || !current.GetItem(index))
+        if (menu != current.GetMenuId() || menu < Picker || menu > Picker + 12 || !current.GetItem(index))
             return true;
 
         uint32 const action = GetGossipActionFor(player, index);
@@ -844,7 +862,8 @@ struct npc_ety_outfitter : ScriptedAI
             return true;
         }
 
-        uint32 const choice = menu == Picker ? action : menu - Picker;
+        bool const hordeArmor = menu == Picker ? player->GetTeam() == HORDE : menu > Picker + 6;
+        uint32 const choice = menu == Picker ? action : (menu - Picker - 1) % 6 + 1;
         bool const respec = choice > 3;
         TalentPlan plan;
         Profile const* profile = nullptr;
@@ -859,16 +878,16 @@ struct npc_ety_outfitter : ScriptedAI
             else if (Profile const* active = ActiveProfile(player); active && choice == 1u + active->Tree)
                 profile = active;
         }
-        if (!profile || (menu != Picker && (action < 1 || action > 14)))
+        if (!profile || (menu != Picker && action != SwitchArmor && (action < 1 || action > 14)))
         {
             CloseGossipMenuFor(player);
             player->GetSession()->SendNotification("This choice is unavailable. Check your weapon training and try again.");
             return true;
         }
         uint32 const target = HitTarget(*profile, respec ? plan.Ranks : CurrentTalents(player).Ranks);
-        if (menu == Picker)
+        if (menu == Picker || action == SwitchArmor)
         {
-            ShowOptions(player, *profile, choice, target);
+            ShowOptions(player, *profile, choice, target, action == SwitchArmor ? !hordeArmor : hordeArmor);
             return true;
         }
 
@@ -878,7 +897,7 @@ struct npc_ety_outfitter : ScriptedAI
             return true;
         Outfit gear;
         uint32 hit;
-        std::string result = MakeOutfit(player, *profile, action, target, gear, hit) ?
+        std::string result = MakeOutfit(player, *profile, action, target, hordeArmor, gear, hit) ?
             EquipOutfit(player, *profile, gear, respec ? &plan : nullptr) : "An outfit item is missing. No gear was changed.";
         player->GetSession()->SendNotification("%s", result.c_str());
         return true;

@@ -253,11 +253,28 @@ def check(before_landers=False):
                 if i in plan:
                     check_enchant(entry, plan[i], dbc, spells, enchants)
 
+    swapped = set()
     for c, t, side, mask, lean, *ids in choices:
         expected.remove((c, t, side, mask, lean))
         require(len(ids) == 6, "Hit targets")
         for index in set(ids):
-            verify(c, t, side, mask, kits[index])
+            kit = kits[index]
+            verify(c, t, side, mask, kit)
+            if mask & 2:
+                rewards = profiles[c, t][2]
+                native = list(map(int, rewards[side].split(",")))
+                opposite = list(map(int, rewards[1-side].split(",")))
+                changed = kit.copy()
+                for slot in (0, 2, 4, 6, 7, 9):
+                    if kit[slot] == native[slot]:
+                        changed[slot] = opposite[slot]
+                        swapped.add(changed[slot])
+                        for mode in (920, 921):
+                            require(stock[mode, changed[slot]][3:] == stock[mode, kit[slot]][3:],
+                                    f"Rank 13 bonus or hit changed {c}/{t}/{slot}")
+                verify(c, t, side, mask, changed)
+    require(len(swapped) == 180, f"Only {len(swapped)} Rank 13 pieces exercised")
+    print("Verified both Rank 13 choices across all 180 pieces, including hit and set bonuses.")
     require(not expected, f"Missing options {expected}")
     for c, t, side, mask, first, off, slot in alternatives:
         verify(c, t, side, mask, [first, off] if slot == 15 else [first], slot)
