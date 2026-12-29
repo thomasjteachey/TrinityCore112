@@ -5302,6 +5302,15 @@ void SpellMgr::LoadSpellInfoCorrections()
 
     if (EternityRules::ForeverClasses())
     {
+        // The imported hawk aura already reduces creature AoE by 50%, but
+        // a zero mask matches no school in Unit::CalculateAOEAvoidance.
+        ApplySpellFix({ EternityRules::Combat::HawkAvoidance }, [](SpellInfo* spellInfo)
+        {
+            SpellEffectInfo& avoidance = spellInfo->_GetEffect(EFFECT_0);
+            if (avoidance.ApplyAuraName == SPELL_AURA_MOD_CREATURE_AOE_DAMAGE_AVOIDANCE && !avoidance.MiscValue)
+                avoidance.MiscValue = SPELL_SCHOOL_MASK_ALL;
+        });
+
         // Minor Agility requires a cloak, but the imported class is weapon.
         ApplySpellFix({ 13419 }, [](SpellInfo* spellInfo)
         {

@@ -28,6 +28,7 @@ namespace EternityRules::Combat
 
     constexpr uint32 SummonedHawk = 264850;
     constexpr uint32 SummonHawkSpell = 1293248;
+    constexpr uint32 HawkAvoidance = 415431;
 
     // Forever ExpectedStat.CreatureAutoAttackDps, levels 1-60, expansion -2.
     // The hawk has no content tuning and its class modifier is 1. Forever's

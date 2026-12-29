@@ -722,7 +722,7 @@ class spell_ety_hun_summon_hawk_creature : public SpellScript
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo({ SPELL_ETY_HUN_SUMMON_HAWK_R1, SPELL_ETY_HUN_SUMMON_HAWK_CREATURE,
-            SPELL_ETY_HUN_PET_PASSIVE_DAMAGE, SPELL_ETY_HUN_PET_PASSIVE_CRIT });
+            SPELL_ETY_HUN_PET_PASSIVE_DAMAGE, SPELL_ETY_HUN_PET_PASSIVE_CRIT, EternityRules::Combat::HawkAvoidance });
     }
 
     void HandleDummy(SpellEffIndex /*effIndex*/)
@@ -757,6 +757,9 @@ class spell_ety_hun_summon_hawk_creature : public SpellScript
             hawk->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, range.Low);
             hawk->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, range.High);
             hawk->UpdateDamagePhysical(BASE_ATTACK);
+
+            // npc_ety_hun_hawk replaces SmartAI, so its database reset cast never runs.
+            hawk->CastSpell(hawk, EternityRules::Combat::HawkAvoidance, true);
 
             // Ferocity and Unleashed Fury: "your pets and hawks". The hunter's talents change these two passives.
             hawk->CastSpell(hawk, SPELL_ETY_HUN_PET_PASSIVE_DAMAGE, true);
