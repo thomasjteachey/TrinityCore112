@@ -26,65 +26,76 @@ The event vendor table contained no gear at review time.
 
 ## Loadouts
 
-Bram offers two equipment choices for every level 60 spec. Gear alone uses the
-first highest tab in the active spec after at least one point has been spent.
-Each of the three talent presets also offers both choices.
+Bram's level 60 picker offers one battleground preset per tree. Once the player
+spends a point, a fourth choice keeps their talents and uses the first highest
+tree in the active group. The second page has independent raid, honor (including
+battlegrounds) and dungeon switches, plus damage or healing versus stamina.
+Pick at least one source. The game shows gear hit rating after accounting for
+talents, and requires confirmation before changing talents or gear. Displaced
+equipment is destroyed. Put anything worth keeping in bags first. Repeated
+visits reuse matching items, with each instance reserved for just one slot.
 
-### Raids included
+Mados renders gossip IDs 9202150 through 9202156 on NPC 920215 as the outfitter
+window. Older clients get the same server choices in ordinary gossip with the
+server's confirmation prompt. Picker actions 1-3 keep talents, 4-6 respec.
+The next page carries 7 source masks (raid 1, honor 2, dungeon 4), then the same
+7 with stamina priority, then Back. Unavailable options retain their index.
+Only the active talent group changes. The server rechecks eligibility, training,
+item templates, enchants and talent prerequisites before committing a swap.
 
-The December 29, 2026 snapshot uses the **PvP BiS** checklists on the Alliance
-and Horde tabs of [Wowcalc's Forever PvP guides](https://wowcalc.net/en/forever/guides/pvp-gear).
-These are the PvP picks across all sources, including raids. They can split
-Premier sets and have different raw hit ratings between factions. The old
-optimizer's 50 and 40 rating targets no longer determine the picks.
+### Player builds
 
-- [Warrior](https://wowcalc.net/en/forever/guides/pvp-gear/warrior),
-  [Paladin](https://wowcalc.net/en/forever/guides/pvp-gear/paladin),
-  [Hunter](https://wowcalc.net/en/forever/guides/pvp-gear/hunter),
-  [Rogue](https://wowcalc.net/en/forever/guides/pvp-gear/rogue),
-  [Priest](https://wowcalc.net/en/forever/guides/pvp-gear/priest),
-  [Shaman](https://wowcalc.net/en/forever/guides/pvp-gear/shaman),
-  [Mage](https://wowcalc.net/en/forever/guides/pvp-gear/mage),
-  [Warlock](https://wowcalc.net/en/forever/guides/pvp-gear/warlock) and
-  [Druid](https://wowcalc.net/en/forever/guides/pvp-gear/druid) cover 23 ranked specs.
-- For the unranked Retribution and Feral trees, use the guide's eight epic PvP
-  pieces with Behemoth Bones and retain the other Eternity accessories and weapons.
-  The two shield sets follow the gearing priorities for
-  [Protection Warrior](https://wowcalc.net/en/forever/guides/classes/warrior/protection)
-  and [Protection Paladin](https://wowcalc.net/en/forever/guides/classes/paladin/protection).
-  These four are local choices.
-- Keep the prior relics where the sheets omit them. Use the stocked equivalent
-  of unavailable Legionnaire belts and bracers with the same stats. Horde
-  Discipline uses the Frostwolf Advisor's Pendant in place of Gemshard Heart.
-  Assassination takes Secare'alas off-hand for Mutilate, and Arms takes a
-  Rank 14 two-hander for Two-Handed Weapon Specialization.
+See the [27-tree comparison](bram-pvp-sample.md) for the player records and
+differences between K/D and win rate. These are leaderboard snapshots and
+current talents. A character's prior matches can have used different talents.
+For damage builds, take the highest K/D among valid builds with at least
+100 battlegrounds, 20 WSG games and 60% overall wins. Require full Improved
+Tactical Mastery for Arms, full Improved Berserker Rage for Fury and Shifting
+Power for Feral. Mutilate is a custom 31/8/12 with 5/5 Opportunity and
+3/3 Puncturing Wounds. Only its Assassination points follow the K/D leader.
+Subtlety uses Hemorrhage with its dagger multiplier, Preparation and Death Mark.
 
-### Honor and battlegrounds only
+For protection and healer presets, score 65% on win rates and 35% on similarity
+to successful builds. Weight WSG 60% and overall 40%, adding 15 wins and
+15 losses to each record to shrink small samples toward 50%. Similarity is the
+point-weighted share of peers with the same ranks among characters scoring at
+least 60% on that win measure. Bram's 51-point presets live in BramBuilds.inc.
+The leveling order and builds used by bots remain separate.
 
-Grant six epic Premier pieces, matching rank belt and wrists, the faction
-insignia, an Arathi Basin talisman, and rank or battleground accessories and
-weapons. Eligible sources include Alterac Valley, Warsong Gulch, Arathi Basin
-and Darkspear Islands. The Wand of Biting Cold comes from the Alterac Valley
-victory quest. Leave the relic slot untouched for Paladins, Shamans and Druids.
-The restriction applies to the items Bram supplies. Both choices still include
-the usual enchants and cost nothing.
+### Gear scoring and regeneration
 
-Both options respect current training. Weapon fallbacks also use only PvP
-rewards. Warriors and Rogues without bow, gun or crossbow training keep
-their ranged slot. Zero off-hand still clears the slot for a two-hander.
-Bram never grants weapon skills. The change requires only a server update.
+The guide arrays in custom_eternity_outfitter.cpp provide faction references
+and candidate preferences from the [Forever PvP gear sheets](https://wowcalc.net/en/forever/guides/pvp-gear)
+and Eternity's stocked substitutes. The selections are estimates. The optimizer
+models stats, weapon damage, Premier thresholds at 2/3/6 pieces and guide picks.
+It does not simulate every proc, opponent or swap. The role determines the
+weights for attack power, Agility, Strength, critical strike, defense, spell
+power, Intellect and mana recovery. Stamina weight increases from 1.25 to 3.
+Honor enables the faction escape trinket. A missing relic leaves the slot alone.
 
-At level 60 Bram also offers three free presets per class, even with no points
-spent. The menu shows the point split and the signature talent. Each preset
-replaces only the active talent group and equips the corresponding enchanted
-PvP set. Players should put gear they want to keep in their bags before
-confirming. Switching back does not recover destroyed gear.
+Run `python centurion/eternity/tools/bram_gear.py items.xml db.json` at the
+repository root. Use the WoWSims Forever snapshot above and MySQL --xml --raw
+output from the following read-only query in eternityworld.
 
-The presets share the Forever PvP builds in `src/server/game/Eternity/EternityPvpBuilds.h`.
-These are defaults based on battleground builds, adapted for the realm. The
-first 31 points go into the advertised tree and the last 20 into other trees.
-Run `python3 tools/playerbot/check_forever_talents.py ~/wow/servers/tc-eternity/data/dbc`
-to replay all 51 points in each build against the realm data.
+```sql
+SELECT DISTINCT i.* FROM npc_vendor v JOIN item_template i ON i.entry=v.item
+WHERE v.entry BETWEEN 921000 AND 921999 AND i.class IN (2,4) ORDER BY i.entry;
+```
+
+The generator restricts items to approved stock, phase-one dungeon or raid drops
+and reviewed faction PvP gear. It pairs hands, rings and trinkets before keeping
+the best partial set at each hit total and Premier count. It generates options
+at 0 to 50 rating in steps of 10. Each point below the target costs 18 score
+and each excess point costs 5. Healing has no hit requirement. Target 5% for
+physical specials and 4% for offensive spells at equal level, subtracting
+applicable unconditional talent hit. The estimate excludes off-hand-only hit,
+white swings and situational effects. A training fallback can change final hit.
+
+Eternity shamans receive both two-handed axe and mace skills on creation or
+login. Enhancement always takes one of those weapon types. Spirit Weapons
+enables parry while active. Mutilate uses two real Premier daggers when honor
+is enabled. Bram applies Stealth to rogue and Feral cloaks and a Steel Weapon
+Chain to off-hand weapons when the permanent enchant slot is empty.
 
 ## Enchanted sets and Landers
 
@@ -123,7 +134,7 @@ server/eternity_forever_vendors.sql, server/eternity_premier_weapons.sql,
 server/eternity_outfitter.sql, server/eternity_landers.sql and
 server/eternity_landers_60.sql before startup.
 Paths are relative to centurion/eternity. The spawn uses both permanent phase bits
-and an entry inside the tournament interaction allowlist. No client patch is needed.
+and an entry inside the tournament interaction allowlist. The dedicated window ships in the Mados runtime.
 
 When adding scrolls for the first time, back up item_template, npc_vendor and
 creature_template. Apply server/eternity_landers.sql once and then
@@ -139,11 +150,13 @@ Strength on a two-hander.
 In both modes, check that Rika Steelhand beside Bram offers all 44 Premier items
 at no cost. Her two permanent phase spawns are independent of Bram. Tournament
 characters get the linked Grand Marshal copies and the shared High Warlord items.
-Then talk to Bram Ironfit beside Chromie. Verify both pools for each of the
-three presets, both gear-only choices after spending a point, and "Keep my current gear".
-Try both options on an Assassination Rogue. Check two daggers and Behemoth
-Bones with raids included, then two PvP daggers and the Arathi Basin talisman
-with honor gear. Confirm that the honor choice leaves an equipped relic alone.
+Then talk to Bram Ironfit beside Chromie. Verify three presets and the
+gear-only choice after spending a point. Toggle all seven source combinations
+and both focuses. Check that disabling every source disables Equip. For
+Mutilate check two Premier daggers with honor enabled and two PvE daggers
+with it off. Test a shaman with no prior two-handed training. Check axes and
+maces before visiting Bram, parry after taking Spirit Weapons, and loss of
+talent parry on respec. Check the weapon proficiencies again after login.
 Try a character without fist weapon training and one without dual wield.
 Cancel each warning and check that talents, gear, bags and enchants are unchanged.
 On a disposable character, try a preset from an empty spec. Check all 51 points,

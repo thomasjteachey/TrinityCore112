@@ -1,5 +1,6 @@
 // Eternity only. Bram offers level 60 PvP presets and enchanted gear.
 #include "ScriptMgr.h"
+#include "Bag.h"
 #include "Creature.h"
 #include "DBCStores.h"
 #include "EternityClassRules.h"
@@ -53,7 +54,7 @@ struct FactionOutfits
     Outfit Horde;
 };
 
-// World IDs in EquipmentSlots order, Alliance then Horde. Zero ranged means
+// Scoring references for bram_gear.py, in EquipmentSlots order. Zero ranged means
 // preserve that slot. Zero off-hand clears it for a two-handed weapon.
 // Head, neck, shoulders, 0, chest, waist, legs, feet, wrists, hands, rings (2),
 // insignia, trinket, back, main hand, off hand, ranged/relic, 0.
@@ -229,6 +230,9 @@ constexpr Profile Profiles[] =
         { 273414, 19096, 272103, 0, 273413, 273398, 273416, 273418, 273397, 272097, 272068, 275984, 274444, 17064, 272063, 272083, 272686, 272429, 0 } },
 };
 
+using PlayerBuild = EternityRules::Pvp::TalentBuild;
+#include "BramBuilds.inc"
+
 using TalentRanks = std::map<uint32, uint8>;
 
 struct TalentAllocation
@@ -239,14 +243,15 @@ struct TalentAllocation
 
 struct TalentPlan : TalentAllocation
 {
+    uint32 Signature = 0;
     std::vector<uint32> Spells;
 };
 
 // Replay the cumulative steps against this realm's DBCs before offering a
-// reset. The 31st point is the signature talent of the advertised tree.
+// reset. The capstone can occur anywhere in the tab-ordered allocation.
 bool PlanTalents(Profile const& profile, TalentPlan& plan)
 {
-    for (auto const& build : EternityRules::Pvp::TalentBuilds())
+    for (auto const& build : PlayerBuilds)
     {
         if (build.classId != profile.Class || build.tree != profile.Tree)
             continue;
@@ -270,13 +275,14 @@ bool PlanTalents(Profile const& profile, TalentPlan& plan)
             {
                 uint32 spell = talent->SpellRank[held];
                 TalentSpellPos const* rank = GetTalentSpellPos(spell);
-                if (!rank || rank->talent_id != talent->ID || rank->rank != held || !sSpellMgr->GetSpellInfo(spell) ||
-                    (plan.Spells.size() < 31) != (tab->OrderIndex == profile.Tree))
+                if (!rank || rank->talent_id != talent->ID || rank->rank != held || !sSpellMgr->GetSpellInfo(spell))
                     return false;
+                if (tab->OrderIndex == profile.Tree && talent->TierID == 6 && !plan.Signature)
+                    plan.Signature = spell;
                 plan.Spells.push_back(spell);
             }
         }
-        return plan.Spells.size() == 51;
+        return plan.Signature && plan.Spells.size() == 51;
     }
     return false;
 }
@@ -320,145 +326,111 @@ bool Trained(Player const* player, uint32 entry)
     return proto && (!proto->GetSkill() || player->GetSkillValue(proto->GetSkill()));
 }
 
-// Fallbacks are also PvP rewards, even when used by the raid-inclusive set.
-// Never teach a proficiency or substitute a PvE item into the honor option.
-void ChooseWeapons(Player const* player, Profile const& profile, Outfit& gear)
-{
-    uint32& main = gear[EQUIPMENT_SLOT_MAINHAND];
-    uint32& off = gear[EQUIPMENT_SLOT_OFFHAND];
-    uint32& ranged = gear[EQUIPMENT_SLOT_RANGED];
-    bool const horde = player->GetTeam() == HORDE;
-    auto twoHand = [&](uint32 weapon)
-    {
-        main = weapon;
-        off = 0;
-    };
-    switch (profile.Class)
-    {
-        case CLASS_WARRIOR:
-            if (profile.Tree == 0 && !Trained(player, main))
-            {
-                uint32 axe = horde ? 272593 : 272840;
-                twoHand(Trained(player, axe) ? axe : (horde ? 272601 : 272848));
-            }
-            else if (profile.Tree == 1)
-            {
-                if (!Trained(player, main))
-                    main = horde ? 272600 : 272847;
-                if (!player->CanDualWield())
-                    off = horde ? 272591 : 272838;
-                else if (!Trained(player, off))
-                {
-                    uint32 sword = horde ? 272684 : 272859;
-                    off = Trained(player, sword) ? sword : 19324;
-                }
-            }
-            break;
-        case CLASS_PALADIN:
-            if (profile.Tree == 2 && !Trained(player, main))
-                twoHand(horde ? 272601 : 272848);
-            break;
-        case CLASS_HUNTER:
-            if (!Trained(player, main))
-                twoHand(horde ? 272603 : 272850);
-            break;
-        case CLASS_ROGUE:
-            if (!Trained(player, off))
-                off = horde ? 19542 : 19546;
-            break;
-        case CLASS_SHAMAN:
-            if (profile.Tree == 1)
-            {
-                if (!Trained(player, main) || (off && (!player->CanDualWield() || !Trained(player, off))))
-                {
-                    uint32 axe = horde ? 272593 : 272840;
-                    uint32 maul = horde ? 272601 : 272848;
-                    if (Trained(player, axe))
-                        twoHand(axe);
-                    else if (Trained(player, maul))
-                        twoHand(maul);
-                    else
-                        twoHand(horde ? 272603 : 272850);
-                }
-            }
-            else if (!Trained(player, main))
-            {
-                main = horde ? 272681 : 272857;
-                if (!off)
-                    off = horde ? 278469 : 278468;
-            }
-            break;
-        case CLASS_PRIEST:
-        case CLASS_DRUID:
-            if (!Trained(player, main))
-            {
-                main = horde ? 272681 : 272857;
-                if (!off)
-                    off = profile.Class == CLASS_PRIEST ? (horde ? 272686 : 278157) : (horde ? 272685 : 278158);
-            }
-            break;
-        case CLASS_MAGE:
-        case CLASS_WARLOCK:
-            if (!Trained(player, main))
-            {
-                uint32 dagger = horde ? 272683 : 272856;
-                if (Trained(player, dagger))
-                {
-                    main = dagger;
-                    off = horde ? 272685 : 278158;
-                }
-                else
-                    twoHand(horde ? 272603 : 272850);
-            }
-            break;
-        default:
-            break;
-    }
-
-    if ((profile.Class == CLASS_WARRIOR || profile.Class == CLASS_HUNTER || profile.Class == CLASS_ROGUE) &&
-        !Trained(player, ranged))
-    {
-        for (uint32 entry : { horde ? 272594u : 272841u, horde ? 272599u : 272846u, horde ? 272595u : 272842u })
-            if (Trained(player, entry))
-            {
-                ranged = entry;
-                return;
-            }
-        // A warrior or rogue with thrown training alone keeps their ranged slot.
-        if (profile.Class != CLASS_HUNTER)
-            ranged = 0;
-    }
-}
-
 // Only the faction insignias and these High Warlord weapons are sold under
 // the same physical entry in both modes. All other entries must have a twin.
-constexpr std::array<uint32, 20> SharedItems = {
-    272591, 272593, 272594, 272595, 272596, 272598, 272599, 272600, 272601, 272603, 272604, 272681,
+constexpr std::array<uint32, 24> SharedItems = {
+    272452, 272591, 272592, 272593, 272594, 272595, 272596, 272597, 272598, 272599, 272600, 272601,
+    272602, 272603, 272604, 272681,
     272682, 272683, 272684, 272685, 272686, 274444, 274445, 278469
 };
 
-bool MakeOutfit(Player const* player, Profile const& profile, bool honorOnly, Outfit& gear)
+// Source mask bits are raids (1), honor/BGs (2) and dungeons (4).
+struct Selection
+{
+    uint8 Class, Tree, Horde, Sources, Stamina;
+    std::array<uint16, 6> ByHit;
+};
+
+struct Alternative
+{
+    uint8 Class, Tree, Horde, Source;
+    uint32 First, Second;
+    uint8 Slot;
+};
+
+#include "BramLoadouts.inc"
+
+uint32 HitTarget(Profile const& profile, TalentRanks const& ranks)
+{
+    if (&profile.Enchant == &Healing)
+        return 0;
+    auto points = [&](uint32 firstRank) -> uint32
+    {
+        TalentSpellPos const* pos = GetTalentSpellPos(firstRank);
+        auto it = pos ? ranks.find(pos->talent_id) : ranks.end();
+        return it == ranks.end() ? 0 : it->second;
+    };
+    // Same-level PvP specials, not dual-wield white swings. Exclude off-hand-only bonuses.
+    uint32 const cap = (&profile.Enchant == &Strength || &profile.Enchant == &Agility ||
+        &profile.Enchant == &Defense) ? 5 : 4;
+    uint32 bonus = points(20189) + points(19290) + points(13705) + points(16179) +
+        2 * points(16819) + 2 * points(29438) + points(18174) + points(15260);
+    return 10 * (cap - std::min(cap, bonus));
+}
+
+bool MakeOutfit(Player const* player, Profile const& profile, uint32 option, uint32 target, Outfit& gear, uint32& hit)
 {
     bool const horde = player->GetTeam() == HORDE;
-    if (honorOnly)
-        gear = horde ? profile.Honor.Horde : profile.Honor.Alliance;
-    else
-        gear = horde ? profile.Horde : profile.Alliance;
-    ChooseWeapons(player, profile, gear);
-
-    if (Tournament::IsTournamentCharacter(player))
-        for (uint32& entry : gear)
-            if (entry && std::find(SharedItems.begin(), SharedItems.end(), entry) == SharedItems.end())
-            {
-                entry = Tournament::GetTournamentItem(entry);
-                if (!entry)
-                    return false;
-            }
-    // Item::CreateItem aborts the server for an unknown template.
-    return std::all_of(gear.begin(), gear.end(), [](uint32 entry)
+    uint32 const sources = (option - 1) % 7 + 1;
+    auto matches = [&](auto const& row)
     {
-        return !entry || sObjectMgr->GetItemTemplate(entry);
+        return row.Class == profile.Class && row.Tree == profile.Tree && row.Horde == horde;
+    };
+    auto selection = std::find_if(std::begin(Selections), std::end(Selections), [&](Selection const& row)
+    {
+        return matches(row) && row.Sources == sources && row.Stamina == (option > 7);
     });
+    if (selection == std::end(Selections))
+        return false;
+    gear = Kits[selection->ByHit[target / 10]];
+
+    // Use the highest ranked trained replacement in an allowed source. Never grant skills.
+    auto usable = [&](uint32 first, uint32 second)
+    {
+        if (!first || !Trained(player, first))
+            return false;
+        if (!second)
+            return true;
+        ItemTemplate const* off = sObjectMgr->GetItemTemplate(second);
+        return off && Trained(player, second) && (off->Class != ITEM_CLASS_WEAPON || player->CanDualWield());
+    };
+    for (uint8 slot : { EQUIPMENT_SLOT_MAINHAND, EQUIPMENT_SLOT_RANGED })
+    {
+        bool const hands = slot == EQUIPMENT_SLOT_MAINHAND;
+        if (!gear[slot] || usable(gear[slot], hands ? gear[EQUIPMENT_SLOT_OFFHAND] : 0))
+            continue;
+        auto replacement = std::find_if(std::begin(Alternatives), std::end(Alternatives), [&](Alternative const& row)
+        {
+            return matches(row) && (row.Source & sources) && row.Slot == slot && usable(row.First, row.Second);
+        });
+        if (replacement == std::end(Alternatives))
+        {
+            if (hands || profile.Class == CLASS_HUNTER)
+                return false;
+            gear[slot] = 0;
+            continue;
+        }
+        gear[slot] = replacement->First;
+        if (hands)
+            gear[EQUIPMENT_SLOT_OFFHAND] = replacement->Second;
+    }
+
+    bool const tournament = Tournament::IsTournamentCharacter(player);
+    hit = 0;
+    for (uint32& entry : gear)
+    {
+        if (!entry)
+            continue;
+        if (tournament && std::find(SharedItems.begin(), SharedItems.end(), entry) == SharedItems.end())
+            entry = Tournament::GetTournamentItem(entry);
+        ItemTemplate const* item = sObjectMgr->GetItemTemplate(entry);
+        if (!item)
+            return false;
+        for (uint32 n = 0; n < item->StatsCount; ++n)
+            if (item->ItemStat[n].ItemStatType == ITEM_MOD_HIT_RATING)
+                hit += item->ItemStat[n].ItemStatValue;
+    }
+    return true;
 }
 
 struct Change
@@ -469,16 +441,31 @@ struct Change
     std::unique_ptr<Item> Created;
 };
 
-// GetItemByEntry searches bags first. Prefer the worn copy (and its enchants)
-// when a ring, trinket or weapon moves to the other slot.
-Item* FindOutfitItem(Player* player, uint32 entry)
+// Reserve each instance once. A matching item already in its destination
+// stays there, even if a talent reset requires detaching both hands.
+Item* FindOutfitItem(Player* player, Outfit const& gear, uint8 target, std::vector<Change> const& changes)
 {
-    for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
-        if (Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
-            if (item->GetEntry() == entry)
-                return item;
-
-    return player->GetItemByEntry(entry);
+    uint32 const entry = gear[target];
+    auto available = [&](Item* item)
+    {
+        return item && item->GetEntry() == entry && std::none_of(changes.begin(), changes.end(),
+            [&](Change const& other) { return other.Next == item; });
+    };
+    if (Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, target); available(item))
+        return item;
+    for (uint8 slot = EQUIPMENT_SLOT_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    {
+        if (slot < EQUIPMENT_SLOT_END && gear[slot] == entry)
+            continue;
+        if (Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot); available(item))
+            return item;
+    }
+    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+        if (Bag* container = player->GetBagByPos(bag))
+            for (uint32 slot = 0; slot < container->GetBagSize(); ++slot)
+                if (Item* item = container->GetItemByPos(slot); available(item))
+                    return item;
+    return nullptr;
 }
 
 uint32 EnchantSpell(Profile const& profile, uint8 slot, ItemTemplate const& item)
@@ -494,14 +481,17 @@ uint32 EnchantSpell(Profile const& profile, uint8 slot, ItemTemplate const& item
         case EQUIPMENT_SLOT_FEET:      return 1328948; // Speed
         case EQUIPMENT_SLOT_WRISTS:    return ench.Wrists;
         case EQUIPMENT_SLOT_HANDS:     return ench.Hands;
-        case EQUIPMENT_SLOT_BACK:      return ench.Cloak;
+        case EQUIPMENT_SLOT_BACK:
+            if (profile.Class == CLASS_ROGUE || (profile.Class == CLASS_DRUID && profile.Tree == 1))
+                return 25083; // Stealth
+            return ench.Cloak;
         case EQUIPMENT_SLOT_MAINHAND:  return item.InventoryType == INVTYPE_2HWEAPON ? ench.TwoHand : ench.OneHand;
         case EQUIPMENT_SLOT_OFFHAND:
             if (item.InventoryType == INVTYPE_SHIELD)
                 return 1219581; // Excellent Stamina
             if (item.InventoryType == INVTYPE_HOLDABLE)
                 return 1219577; // Superior Intellect
-            return ench.OneHand;
+            return 7220; // Steel Weapon Chain
         case EQUIPMENT_SLOT_RANGED:
             return profile.Class == CLASS_HUNTER ? 1307050 : 0; // SAF-T Ultra Precision Scope
         default:
@@ -615,10 +605,10 @@ std::string EquipOutfit(Player* player, Profile const& profile, Outfit const& ge
         Change change{ pos, old, nullptr, {} };
         if (entry)
         {
-            change.Next = FindOutfitItem(player, entry);
+            change.Next = FindOutfitItem(player, gear, slot, changes);
             if (!change.Next)
             {
-                if (player->GetItemCount(entry, true))
+                if (player->GetItemCount(entry, true) > player->GetItemCount(entry))
                     return "Move " + sObjectMgr->GetItemTemplate(entry)->Name1 + " from your bank into your bags first.";
                 change.Created.reset(Item::CreateItem(entry, 1, player));
                 change.Next = change.Created.get();
@@ -754,10 +744,12 @@ struct npc_ety_landers : ScriptedAI
 
 struct npc_ety_outfitter : ScriptedAI
 {
-    static constexpr uint32 KeepGear = GOSSIP_ACTION_INFO_DEF + 3;
-    static constexpr uint32 Preset = KeepGear + 1;
-    static constexpr uint32 HonorGear = Preset + 3;
-    static constexpr uint32 HonorPreset = HonorGear + 3;
+    // Mados renders these menus as a picker and a source/focus panel. Other
+    // clients can use the same options and confirmation through standard gossip.
+    static constexpr uint32 Picker = 9202150;
+    static constexpr uint32 Back = 100;
+    static constexpr uint32 Exit = 101;
+    static constexpr uint32 Unavailable = 102;
 
     explicit npc_ety_outfitter(Creature* creature) : ScriptedAI(creature) { }
 
@@ -772,100 +764,121 @@ struct npc_ety_outfitter : ScriptedAI
             return true;
         }
 
+        InitGossipMenuFor(player, Picker);
+        uint32 const active = player->GetActiveSpec();
         if (Profile const* profile = ActiveProfile(player))
-        {
-            std::string name = std::string("Keep my talents and equip ") + profile->Name;
-            char const* warning = "Bram will permanently destroy any equipped gear he replaces, including an off-hand removed for a two-handed weapon. "
-                "Move gear you want to keep into your bags first. Continue?";
-            AddGossipItemFor(player, GOSSIP_ICON_CHAT, name + " gear (raids included, free)",
-                GOSSIP_SENDER_MAIN, uint32(GOSSIP_ACTION_INFO_DEF) + profile->Tree, warning, 0, false);
-            AddGossipItemFor(player, GOSSIP_ICON_CHAT, name + " gear (honor and battlegrounds only, free)",
-                GOSSIP_SENDER_MAIN, HonorGear + profile->Tree, warning, 0, false);
-        }
+            AddGossipItemFor(player, GOSSIP_ICON_TABARD, std::string("Keep talents - ") + profile->Name,
+                active, 1 + profile->Tree);
 
-        uint32 const budget = player->CalculateTalentsPoints();
         for (Profile const& profile : Profiles)
         {
-            if (profile.Class != player->GetClass() || budget != 51)
-                continue;
-
             TalentPlan plan;
-            if (!PlanTalents(profile, plan))
+            if (profile.Class != player->GetClass() || player->CalculateTalentsPoints() != 51 || !PlanTalents(profile, plan))
                 continue;
-
-            auto const& points = plan.Points;
-            std::string name = std::string(profile.Name) + " (" + std::to_string(points[0]) + "/" +
-                std::to_string(points[1]) + "/" + std::to_string(points[2]) + ")";
-            char const* signature = sSpellMgr->GetSpellInfo(plan.Spells[30])->SpellName[LOCALE_enUS];
-            if (signature && *signature)
-                name += std::string(" - ") + signature;
-
-            for (bool honorOnly : { false, true })
-            {
-                std::string pool = honorOnly ? "honor and battlegrounds only" : "raids included";
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Respec to " + name + " and equip gear (" + pool + ", free)",
-                    player->GetActiveSpec(), (honorOnly ? HonorPreset : Preset) + profile.Tree,
-                    std::string("Replace your active talents with ") + profile.Name + " and equip enchanted gear (" + pool + ")? "
-                    "Replaced gear, including any displaced off-hand, will be permanently destroyed. "
-                    "Move gear you want to keep into your bags first.", 0, false);
-            }
+            auto const& p = plan.Points;
+            std::string label = std::string(profile.Name) + " (" + std::to_string(p[0]) + "/" +
+                std::to_string(p[1]) + "/" + std::to_string(p[2]) + ")";
+            if (char const* name = sSpellMgr->GetSpellInfo(plan.Signature)->SpellName[LOCALE_enUS]; name && *name)
+                label += std::string(" - ") + name;
+            AddGossipItemFor(player, GOSSIP_ICON_TRAINER, label, active, 4 + profile.Tree);
         }
-
-        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Keep my current gear.", GOSSIP_SENDER_MAIN, KeepGear);
+        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Never mind.", active, Exit);
         SendGossipMenuFor(player, 1, me->GetGUID());
         return true;
     }
 
-    bool OnGossipSelect(Player* player, uint32, uint32 index) override
+    void ShowOptions(Player* player, Profile const& profile, uint32 choice, uint32 target)
     {
-        uint32 action = GetGossipActionFor(player, index);
-        uint32 sender = GetGossipSenderFor(player, index);
-        CloseGossipMenuFor(player);
-        if (action == KeepGear)
+        ClearGossipMenuFor(player);
+        InitGossipMenuFor(player, Picker + choice);
+        static constexpr char const* pools[] = {
+            "Raids", "Honor", "Raids + Honor", "Dungeons", "Raids + Dungeons", "Honor + Dungeons", "All sources"
+        };
+        bool const healing = &profile.Enchant == &Healing;
+        for (uint32 option = 1; option <= 14; ++option)
+        {
+            std::string label = pools[(option - 1) % 7];
+            label += option > 7 ? " / Stamina" : healing ? " / Healing" : " / Damage";
+            Outfit gear;
+            uint32 hit;
+            if (!MakeOutfit(player, profile, option, target, gear, hit))
+            {
+                AddGossipItemFor(player, GOSSIP_ICON_CHAT, label + " / Unavailable", player->GetActiveSpec(), Unavailable);
+                continue;
+            }
+            if (healing)
+                label += " / Healing priority";
+            else if (!target)
+                label += " / Hit capped by talents";
+            else
+                label += " / Hit " + std::to_string(hit) + " of " + std::to_string(target);
+            std::string warning = choice > 3 ? "Replace active talents and equip " : "Keep talents and equip ";
+            warning += std::string(profile.Name) + " gear? " + label +
+                ". Replaced equipment, including a displaced off-hand, will be permanently destroyed. Bag anything you want to keep first.";
+            AddGossipItemFor(player, GOSSIP_ICON_TABARD, label, player->GetActiveSpec(), option, warning, 0, false);
+        }
+        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Back", player->GetActiveSpec(), Back);
+        SendGossipMenuFor(player, 1, me->GetGUID());
+    }
+
+    bool OnGossipSelect(Player* player, uint32 menu, uint32 index) override
+    {
+        auto const& current = player->PlayerTalkClass->GetGossipMenu();
+        if (menu != current.GetMenuId() || menu < Picker || menu > Picker + 6 || !current.GetItem(index))
             return true;
 
+        uint32 const action = GetGossipActionFor(player, index);
+        if (action == Back)
+            return OnGossipHello(player);
+        if (action == Exit)
+        {
+            CloseGossipMenuFor(player);
+            return true;
+        }
         if (!EternityRules::ForeverClasses() || player->GetLevel() != 60 || !player->IsAlive() ||
             player->IsInCombat() || player->GetTradeData() || player->IsNonMeleeSpellCast(false) ||
             player->InBattleground() || player->InArena() || player->HasAllStarPersona())
         {
+            CloseGossipMenuFor(player);
             player->GetSession()->SendNotification("Talk to me again when you are ready and out of combat.");
             return true;
         }
 
+        uint32 const choice = menu == Picker ? action : menu - Picker;
+        bool const respec = choice > 3;
         TalentPlan plan;
-        bool const honorOnly = action >= HonorGear;
-        uint32 const presetBase = honorOnly ? HonorPreset : Preset;
-        uint32 const gearBase = honorOnly ? HonorGear : uint32(GOSSIP_ACTION_INFO_DEF);
-        bool const respec = action >= presetBase && action < presetBase + 3;
         Profile const* profile = nullptr;
-        if (respec)
+        if (GetGossipSenderFor(player, index) == player->GetActiveSpec())
         {
-            if (Tournament::RefuseTalentChangeInMatch(player, "change talents"))
-                return true;
-
-            // A pending confirmation must never overwrite a different group.
-            if (sender == player->GetActiveSpec() && player->CalculateTalentsPoints() == 51)
+            if (respec && player->CalculateTalentsPoints() == 51)
+            {
                 for (Profile const& candidate : Profiles)
-                    if (candidate.Class == player->GetClass() && action == presetBase + candidate.Tree && PlanTalents(candidate, plan))
-                    {
+                    if (candidate.Class == player->GetClass() && choice == 4u + candidate.Tree && PlanTalents(candidate, plan))
                         profile = &candidate;
-                        break;
-                    }
+            }
+            else if (Profile const* active = ActiveProfile(player); active && choice == 1u + active->Tree)
+                profile = active;
         }
-        else if (Profile const* current = ActiveProfile(player))
+        if (!profile || (menu != Picker && (action < 1 || action > 14)))
         {
-            if (action == gearBase + current->Tree)
-                profile = current;
+            CloseGossipMenuFor(player);
+            player->GetSession()->SendNotification("This choice is unavailable. Check your weapon training and try again.");
+            return true;
         }
-
-        if (!profile)
+        uint32 const target = HitTarget(*profile, respec ? plan.Ranks : CurrentTalents(player).Ranks);
+        if (menu == Picker)
         {
-            player->GetSession()->SendNotification("This choice is no longer available. Talk to me again.");
+            ShowOptions(player, *profile, choice, target);
             return true;
         }
 
+        CloseGossipMenuFor(player);
+        ClearGossipMenuFor(player);
+        if (respec && Tournament::RefuseTalentChangeInMatch(player, "change talents"))
+            return true;
         Outfit gear;
-        std::string result = MakeOutfit(player, *profile, honorOnly, gear) ?
+        uint32 hit;
+        std::string result = MakeOutfit(player, *profile, action, target, gear, hit) ?
             EquipOutfit(player, *profile, gear, respec ? &plan : nullptr) : "An outfit item is missing. No gear was changed.";
         player->GetSession()->SendNotification("%s", result.c_str());
         return true;

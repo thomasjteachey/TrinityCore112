@@ -21,8 +21,8 @@
 #include "SharedDefines.h"
 #include <vector>
 
-// Shared by Bram Ironfit and the Forever PvP talent spender. The outfitter
-// is available even when the server is built without playerbots.
+// Bram uses the step format below with his own player builds. The incremental
+// level-by-level builds in TalentBuilds() are for Forever playerbots.
 namespace EternityRules::Pvp
 {
     struct BuildStep

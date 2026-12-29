@@ -4958,7 +4958,7 @@ void Player::RemoveSpell(uint32 spell_id, bool disabled, bool learn_low_rank)
     if (spell_id == 674 && m_canDualWield)
         SetCanDualWield(false);
 
-    if (spell_id == 16269)
+    if (spell_id == 16269 && !EternityRules::ForeverClasses())
     {
         // Keyed on the SKILL, not the spell: this hardcode zeroes two
         // skills that are not its own node's, and ActivateSpec runs it on
@@ -27070,6 +27070,15 @@ void Player::LearnDefaultSkills()
             continue;
 
         LearnDefaultSkill(skillId, itr->Rank);
+    }
+
+    // Forever grants both proficiencies to every shaman. Creation, login
+    // and spell reset all come through here, before inventory validation.
+    if (EternityRules::ForeverClasses() && GetClass() == CLASS_SHAMAN)
+    {
+        for (uint32 skill : { SKILL_2H_AXES, SKILL_2H_MACES })
+            if (!HasSkill(skill))
+                LearnDefaultSkill(skill, 0);
     }
 
     // Barracks+: factionless realm language bootstrap.

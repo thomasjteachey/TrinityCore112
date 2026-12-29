@@ -408,7 +408,19 @@ class spell_ety_sha_spirit_weapons : public AuraScript
     {
         // the weapons are not there yet when the talent is applied at login
         if (Player* player = GetTarget()->ToPlayer())
+        {
+            // Forever's 16268 has three aura effects but no SPELL_EFFECT_PARRY.
+            if (player->GetClass() == CLASS_SHAMAN)
+                player->SetCanParry(true);
             player->m_Events.AddEventAtOffset([player]() { SyncSpiritWeapons(player); }, Milliseconds(1));
+        }
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        // Keep a separately learned Parry if the character has one.
+        if (Player* player = GetTarget()->ToPlayer(); player && player->GetClass() == CLASS_SHAMAN)
+            player->SetCanParry(player->HasSpell(3127) || player->HasSpell(3124) || player->HasSpell(18848));
     }
 
     bool CheckProc(ProcEventInfo& /*eventInfo*/)
@@ -422,6 +434,7 @@ class spell_ety_sha_spirit_weapons : public AuraScript
     void Register() override
     {
         AfterEffectApply += AuraEffectApplyFn(spell_ety_sha_spirit_weapons::HandleApply, EFFECT_0, SPELL_AURA_MOD_THREAT, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_ety_sha_spirit_weapons::HandleRemove, EFFECT_0, SPELL_AURA_MOD_THREAT, AURA_EFFECT_HANDLE_REAL);
         DoCheckProc += AuraCheckProcFn(spell_ety_sha_spirit_weapons::CheckProc);
     }
 };
