@@ -23,12 +23,6 @@
 
 namespace
 {
-struct Armor
-{
-    std::array<uint32, 6> Alliance;
-    std::array<uint32, 6> Horde;
-};
-
 // Forever spell IDs. Resolve the actual permanent enchant from the realm DBC.
 struct Enchants
 {
@@ -51,65 +45,188 @@ constexpr Enchants Frost    = { 22844, 1249057, 1220624, 25074, 20014, 22749, 12
 constexpr Enchants Shadow   = { 22844, 1249057, 1220624, 25073, 20014, 22749, 1248607 };
 constexpr Enchants Nature   = { 22844, 1249057, 1220624, 1248645, 20014, 22749, 1248607 };
 
+using Outfit = std::array<uint32, EQUIPMENT_SLOT_END>;
+
+struct FactionOutfits
+{
+    Outfit Alliance;
+    Outfit Horde;
+};
+
+// World IDs in EquipmentSlots order, Alliance then Horde. Zero ranged means
+// preserve that slot. Zero off-hand clears it for a two-handed weapon.
+// Head, neck, shoulders, 0, chest, waist, legs, feet, wrists, hands, rings (2),
+// insignia, trinket, back, main hand, off hand, ranged/relic, 0.
+
+// Rank rewards and battleground rewards only. See the source checks in check_outfitter.py.
+constexpr FactionOutfits HonorArmsWarrior = {
+    { 272787, 19097, 272789, 0, 272786, 272791, 272788, 272792, 272790, 272793, 19325, 19514, 274445, 20071, 20073, 272851, 0, 272841, 0 },
+    { 272507, 19095, 272509, 0, 272506, 272791, 272508, 272510, 272790, 272513, 19325, 19510, 274444, 20072, 20068, 272604, 0, 272594, 0 }
+};
+constexpr FactionOutfits HonorFuryWarrior = {
+    { 272787, 19097, 272789, 0, 272786, 272791, 272788, 272792, 272790, 272793, 19325, 19514, 274445, 20071, 20073, 272847, 272859, 272841, 0 },
+    { 272507, 19095, 272509, 0, 272506, 272791, 272508, 272510, 272790, 272513, 19325, 19510, 274444, 20072, 20068, 272600, 272684, 272594, 0 }
+};
+constexpr FactionOutfits HonorProtectionWarrior = {
+    { 272787, 19097, 272789, 0, 272786, 272791, 272788, 272792, 272790, 272793, 19325, 19514, 274445, 20071, 272589, 272847, 272838, 272841, 0 },
+    { 272507, 19095, 272509, 0, 272506, 272791, 272508, 272510, 272790, 272513, 19325, 19510, 274444, 20072, 272589, 272600, 272591, 272594, 0 }
+};
+constexpr FactionOutfits HonorHolyPaladin = {
+    { 273332, 19098, 273334, 0, 273331, 273328, 273333, 273330, 273327, 273329, 19522, 271913, 274445, 20071, 19530, 272857, 278468, 0, 0 },
+    { 274253, 19096, 274255, 0, 274252, 273328, 274254, 274251, 273327, 274250, 19518, 272068, 274444, 20072, 19526, 272681, 278469, 0, 0 }
+};
+constexpr FactionOutfits HonorProtectionPaladin = {
+    { 272783, 19097, 272785, 0, 272782, 272779, 272784, 272781, 272778, 272780, 19325, 19514, 274445, 20071, 272589, 272857, 272838, 0, 0 },
+    { 274239, 19095, 274241, 0, 274238, 272779, 274240, 274237, 272778, 274236, 19325, 19510, 274444, 20072, 272589, 272681, 272591, 0, 0 }
+};
+constexpr FactionOutfits HonorRetributionPaladin = {
+    { 272783, 19097, 272785, 0, 272782, 272779, 272784, 272781, 272778, 272780, 19325, 19514, 274445, 20071, 20073, 272848, 0, 0, 0 },
+    { 274239, 19095, 274241, 0, 274238, 272779, 274240, 274237, 272778, 274236, 19325, 19510, 274444, 20072, 20068, 272601, 0, 0, 0 }
+};
+constexpr FactionOutfits HonorHunter = {
+    { 272774, 19097, 272777, 0, 272775, 272773, 272776, 272771, 272770, 272772, 19325, 19514, 274445, 20071, 20073, 272840, 0, 272842, 0 },
+    { 272531, 19095, 272533, 0, 272530, 272773, 272532, 272534, 272770, 272536, 19325, 19510, 274444, 20072, 20068, 272593, 0, 272595, 0 }
+};
+constexpr FactionOutfits HonorRogue = {
+    { 272764, 19097, 272766, 0, 272762, 272767, 272765, 272755, 272769, 272763, 19325, 19514, 274445, 20071, 20073, 272843, 19546, 272841, 0 },
+    { 272526, 19095, 272527, 0, 272528, 272767, 272529, 272523, 272769, 272525, 19325, 19510, 274444, 20072, 20068, 272596, 19542, 272594, 0 }
+};
+constexpr FactionOutfits HonorHealingPriest = {
+    { 273421, 19098, 273423, 0, 273424, 273428, 273422, 273426, 273425, 273427, 19522, 271913, 274445, 20071, 19530, 272857, 278157, 19108, 0 },
+    { 273434, 19096, 273433, 0, 273435, 273428, 273436, 273429, 273425, 273431, 19518, 272068, 274444, 20072, 19526, 272681, 272686, 19108, 0 }
+};
+constexpr FactionOutfits HonorShadowPriest = {
+    { 272818, 19098, 272820, 0, 272821, 272825, 272819, 272823, 272822, 272824, 19522, 271913, 274445, 20071, 19086, 272856, 278158, 19108, 0 },
+    { 272575, 19096, 272574, 0, 272576, 272825, 272577, 272570, 272822, 272572, 19518, 272068, 274444, 20072, 19085, 272683, 272685, 19108, 0 }
+};
+constexpr FactionOutfits HonorElementalShaman = {
+    { 274203, 19098, 274205, 0, 274202, 274200, 274204, 274198, 274201, 274199, 19522, 271913, 274445, 20071, 19086, 272856, 278468, 0, 0 },
+    { 273341, 19096, 273343, 0, 273340, 274200, 273342, 273336, 274201, 273337, 19518, 272068, 274444, 20072, 19085, 272683, 278469, 0, 0 }
+};
+constexpr FactionOutfits HonorEnhancementShaman = {
+    { 274188, 19097, 274190, 0, 274187, 274185, 274189, 274183, 274186, 274184, 19325, 19514, 274445, 20071, 20073, 272840, 0, 0, 0 },
+    { 272543, 19095, 272545, 0, 272542, 274185, 272544, 272538, 274186, 272539, 19325, 19510, 274444, 20072, 20068, 272593, 0, 0, 0 }
+};
+constexpr FactionOutfits HonorRestorationShaman = {
+    { 274211, 19098, 274213, 0, 274210, 274208, 274212, 274206, 274209, 274207, 19522, 271913, 274445, 20071, 19530, 272857, 278468, 0, 0 },
+    { 273349, 19096, 273351, 0, 273348, 274208, 273350, 273344, 274209, 273345, 19518, 272068, 274444, 20072, 19526, 272681, 278469, 0, 0 }
+};
+constexpr FactionOutfits HonorMage = {
+    { 272750, 19098, 272753, 0, 272752, 272748, 272751, 272746, 272747, 272749, 19522, 271913, 274445, 20071, 19086, 272856, 278158, 19108, 0 },
+    { 272498, 19096, 272501, 0, 272500, 272748, 272499, 272504, 272747, 272505, 19518, 272068, 274444, 20072, 19085, 272683, 272685, 19108, 0 }
+};
+constexpr FactionOutfits HonorWarlock = {
+    { 272802, 19098, 272804, 0, 272805, 272809, 272803, 272807, 272806, 272808, 19522, 271913, 274445, 20071, 19086, 272856, 278158, 19108, 0 },
+    { 272559, 19096, 272558, 0, 272560, 272809, 272561, 272554, 272806, 272556, 19518, 272068, 274444, 20072, 19085, 272683, 272685, 19108, 0 }
+};
+constexpr FactionOutfits HonorBalanceDruid = {
+    { 273394, 19098, 273392, 0, 273395, 273390, 273393, 273396, 273389, 273391, 19522, 271913, 274445, 20071, 19086, 272850, 0, 0, 0 },
+    { 273406, 19096, 273407, 0, 273405, 273390, 273408, 273410, 273389, 273411, 19518, 272068, 274444, 20072, 19085, 272603, 0, 0, 0 }
+};
+constexpr FactionOutfits HonorFeralDruid = {
+    { 272760, 19097, 272758, 0, 272761, 272756, 272759, 272768, 272754, 272757, 19325, 19514, 274445, 20071, 20073, 272848, 0, 0, 0 },
+    { 272515, 19095, 272516, 0, 272514, 272756, 272517, 272519, 272754, 272520, 19325, 19510, 274444, 20072, 20068, 272601, 0, 0, 0 }
+};
+constexpr FactionOutfits HonorRestorationDruid = {
+    { 273402, 19098, 273400, 0, 273403, 273398, 273401, 273404, 273397, 273399, 19522, 271913, 274445, 20071, 19530, 272857, 278157, 0, 0 },
+    { 273414, 19096, 273415, 0, 273413, 273398, 273416, 273418, 273397, 273419, 19518, 272068, 274444, 20072, 19526, 272681, 272686, 0, 0 }
+};
+
 struct Profile
 {
     uint8 Class;
     uint8 Tree;
     char const* Name;
     Enchants const& Enchant;
-    Armor const& Set;
-    // Neck, waist, wrists, rings, second trinket, cloak, main, off, ranged.
-    std::array<uint32, 10> Gear;
+    FactionOutfits const& Honor;
+    Outfit Alliance;
+    Outfit Horde;
 };
 
-// Premier armor in head, shoulders, chest, legs, feet, hands order.
-// Each row keeps the Alliance and Horde appearances of the same bonus family.
-constexpr Armor Set384 = { { 272787, 272789, 272786, 272788, 272792, 272793 }, { 272507, 272509, 272506, 272508, 272510, 272513 } };
-constexpr Armor Set402 = { { 273332, 273334, 273331, 273333, 273330, 273329 }, { 274253, 274255, 274252, 274254, 274251, 274250 } };
-constexpr Armor Set2087 = { { 272783, 272785, 272782, 272784, 272781, 272780 }, { 274239, 274241, 274238, 274240, 274237, 274236 } };
-constexpr Armor Set395 = { { 272774, 272777, 272775, 272776, 272771, 272772 }, { 272531, 272533, 272530, 272532, 272534, 272536 } };
-constexpr Armor Set394 = { { 272764, 272766, 272762, 272765, 272755, 272763 }, { 272526, 272527, 272528, 272529, 272523, 272525 } };
-constexpr Armor Set2074 = { { 273421, 273423, 273424, 273422, 273426, 273427 }, { 273434, 273433, 273435, 273436, 273429, 273431 } };
-constexpr Armor Set389 = { { 272818, 272820, 272821, 272819, 272823, 272824 }, { 272575, 272574, 272576, 272577, 272570, 272572 } };
-constexpr Armor Set2097 = { { 274203, 274205, 274202, 274204, 274198, 274199 }, { 273341, 273343, 273340, 273342, 273336, 273337 } };
-constexpr Armor Set2089 = { { 274188, 274190, 274187, 274189, 274183, 274184 }, { 272543, 272545, 272542, 272544, 272538, 272539 } };
-constexpr Armor Set2093 = { { 274211, 274213, 274210, 274212, 274206, 274207 }, { 273349, 273351, 273348, 273350, 273344, 273345 } };
-constexpr Armor Set388 = { { 272750, 272753, 272752, 272751, 272746, 272749 }, { 272498, 272501, 272500, 272499, 272504, 272505 } };
-constexpr Armor Set392 = { { 272802, 272804, 272805, 272803, 272807, 272808 }, { 272559, 272558, 272560, 272561, 272554, 272556 } };
-constexpr Armor Set2078 = { { 273394, 273392, 273395, 273393, 273396, 273391 }, { 273406, 273407, 273405, 273408, 273410, 273411 } };
-constexpr Armor Set397 = { { 272760, 272758, 272761, 272759, 272768, 272757 }, { 272515, 272516, 272514, 272517, 272519, 272520 } };
-constexpr Armor Set2077 = { { 273402, 273400, 273403, 273401, 273404, 273399 }, { 273414, 273415, 273413, 273416, 273418, 273419 } };
-
-// Active talent tab, set and world entries. The other trinket is the faction insignia.
+// Wowcalc Forever PvP BiS, 2026-12-29. See outfitter.md for coverage and substitutions.
 constexpr Profile Profiles[] =
 {
-    { CLASS_WARRIOR, 0, "Arms", Strength, Set384, { 18205, 278944, 278948, 278311, 275981, 278939, 18204, 278478, 0, 278260 } },
-    { CLASS_WARRIOR, 1, "Fury", Strength, Set384, { 18205, 278944, 278948, 278311, 275981, 278939, 18204, 278555, 278447, 278260 } },
-    { CLASS_WARRIOR, 2, "Protection", Defense, Set384, { 278980, 278944, 278549, 278269, 275981, 278208, 278550, 278555, 278992, 278260 } },
-    { CLASS_PALADIN, 0, "Holy", Healing, Set402, { 278913, 278268, 278978, 278498, 280213, 19024, 280205, 278985, 279262, 272436 } },
-    { CLASS_PALADIN, 1, "Protection", Defense, Set2087, { 278980, 278944, 278507, 278269, 275981, 278208, 278550, 278555, 278658, 272434 } },
-    { CLASS_PALADIN, 2, "Retribution", Strength, Set2087, { 278980, 278944, 278685, 278311, 280212, 278939, 18204, 278478, 0, 272435 } },
-    { CLASS_HUNTER,  0, "Beast Mastery", Agility, Set395, { 279498, 278951, 278499, 278433, 278426, 278939, 278215, 278669, 0, 278666 } },
-    { CLASS_HUNTER,  1, "Marksmanship", Agility, Set395, { 279498, 278951, 278499, 278433, 278426, 278939, 278962, 278669, 0, 278957 } },
-    { CLASS_HUNTER,  2, "Survival", Agility, Set395, { 278980, 278951, 278499, 278433, 278945, 278939, 278215, 278669, 0, 278666 } },
-    { CLASS_ROGUE,   0, "Assassination", Agility, Set394, { 278980, 272767, 278948, 278945, 278433, 278939, 18204, 278670, 278461, 228165 } },
-    { CLASS_ROGUE,   1, "Combat", Agility, Set394, { 278980, 278965, 278948, 278945, 278433, 278939, 278215, 278555, 278447, 278260 } },
-    { CLASS_ROGUE,   2, "Subtlety", Agility, Set394, { 278980, 272767, 278948, 278945, 278433, 278939, 18204, 278670, 278461, 228165 } },
-    { CLASS_PRIEST,  0, "Discipline", Healing, Set2074, { 278913, 278272, 278505, 278498, 275983, 19024, 280205, 278223, 19312, 278305 } },
-    { CLASS_PRIEST,  1, "Holy", Healing, Set2074, { 278913, 278272, 278505, 278498, 275983, 19024, 280205, 278223, 19312, 278305 } },
-    { CLASS_PRIEST,  2, "Shadow", Shadow, Set389, { 278495, 18405, 278210, 275982, 278981, 272438, 278539, 278229, 0, 278226 } },
-    { CLASS_SHAMAN,  0, "Elemental", Nature, Set2097, { 278546, 278320, 279494, 275982, 278981, 272438, 278539, 278668, 278658, 23199 } },
-    { CLASS_SHAMAN,  1, "Enhancement", Strength, Set2089, { 278980, 279497, 278948, 278433, 278311, 278939, 18204, 278427, 0, 22395 } },
-    { CLASS_SHAMAN,  2, "Restoration", Healing, Set2093, { 278913, 278392, 278978, 278498, 280213, 19024, 280205, 278223, 279262, 272431 } },
-    { CLASS_MAGE,    0, "Arcane", Arcane, Set388, { 278495, 18405, 280208, 279499, 278981, 272438, 278539, 22383, 17067, 278226 } },
-    { CLASS_MAGE,    1, "Fire", Fire, Set388, { 278546, 18405, 279047, 275982, 278981, 272438, 278539, 22383, 19311, 278226 } },
-    { CLASS_MAGE,    2, "Frost", Frost, Set388, { 278495, 18405, 278928, 275982, 278981, 272438, 278539, 22383, 17067, 278226 } },
-    { CLASS_WARLOCK, 0, "Affliction", Shadow, Set392, { 278546, 278659, 280208, 275982, 278981, 272438, 278539, 22383, 19309, 278226 } },
-    { CLASS_WARLOCK, 1, "Demonology", Shadow, Set392, { 278546, 272809, 278210, 275982, 278981, 272438, 278539, 22383, 17067, 278226 } },
-    { CLASS_WARLOCK, 2, "Destruction", Fire, Set392, { 278495, 18405, 280208, 275982, 278981, 272438, 278539, 22383, 17067, 278226 } },
-    { CLASS_DRUID,   0, "Balance", Arcane, Set2078, { 278546, 278204, 278542, 275982, 278981, 272438, 278539, 278671, 0, 278460 } },
-    { CLASS_DRUID,   1, "Feral", Agility, Set397, { 18205, 278965, 278948, 278311, 275981, 278939, 18204, 278477, 0, 278969 } },
-    { CLASS_DRUID,   2, "Restoration", Healing, Set2077, { 278913, 14553, 278505, 278498, 275983, 19024, 280205, 278223, 19312, 272429 } },
+    { CLASS_WARRIOR, 0, "Arms", Strength, HonorArmsWarrior,
+        { 272787, 278271, 20057, 0, 272786, 279497, 272788, 273947, 272790, 278390, 271908, 13373, 274445, 280065, 278412, 272851, 0, 272841, 0 },
+        { 272507, 19095, 20212, 0, 272506, 279497, 272508, 273947, 272790, 278390, 278311, 275981, 274444, 280065, 278412, 272604, 0, 272594, 0 } },
+    { CLASS_WARRIOR, 1, "Fury", Strength, HonorFuryWarrior,
+        { 272787, 278271, 278297, 0, 272786, 278303, 272788, 273947, 272790, 271940, 271908, 13373, 274445, 280065, 278412, 272843, 272845, 272841, 0 },
+        { 272507, 19095, 278297, 0, 272506, 278303, 272508, 273947, 272790, 272095, 278311, 19325, 274444, 280065, 278412, 272596, 272598, 272594, 0 } },
+    { CLASS_WARRIOR, 2, "Protection", Defense, HonorProtectionWarrior,
+        { 272787, 278323, 272789, 0, 272786, 278513, 272788, 272792, 278445, 272793, 278269, 275984, 274445, 278208, 278550, 278555, 278992, 278260, 0 },
+        { 272507, 278323, 272509, 0, 272506, 278513, 272508, 272510, 278445, 272513, 278269, 275984, 274444, 278208, 278550, 278555, 278992, 278260, 0 } },
+    { CLASS_PALADIN, 0, "Holy", Healing, HonorHolyPaladin,
+        { 273332, 271917, 272957, 0, 273331, 278295, 273333, 273330, 273327, 271945, 271913, 275984, 274445, 18472, 271907, 272857, 278157, 272436, 0 },
+        { 274253, 19096, 272958, 0, 274252, 278295, 274254, 274251, 273327, 272097, 272068, 275984, 274444, 18472, 272063, 272681, 272686, 272436, 0 } },
+    { CLASS_PALADIN, 1, "Protection", Defense, HonorProtectionPaladin,
+        { 272783, 278538, 272785, 0, 272782, 278240, 272784, 272781, 278507, 272780, 278269, 275984, 274445, 278208, 278550, 272857, 278658, 272434, 0 },
+        { 274239, 278538, 274241, 0, 274238, 278240, 274240, 274237, 278507, 274236, 278269, 275984, 274444, 278208, 278550, 272681, 278658, 272434, 0 } },
+    { CLASS_PALADIN, 2, "Retribution", Strength, HonorRetributionPaladin,
+        { 272783, 278980, 272785, 0, 272782, 272779, 272784, 272781, 272778, 272780, 278311, 280212, 274445, 280065, 18204, 278478, 0, 272435, 0 },
+        { 274239, 278980, 274241, 0, 274238, 272779, 274240, 274237, 272778, 274236, 278311, 280212, 274444, 280065, 18204, 278478, 0, 272435, 0 } },
+    { CLASS_HUNTER, 0, "Beast Mastery", Agility, HonorHunter,
+        { 272774, 271917, 271955, 0, 272775, 22207, 272776, 272771, 272770, 279257, 271908, 13373, 274445, 280065, 20073, 278669, 0, 272842, 0 },
+        { 272531, 19095, 272105, 0, 272530, 22207, 272532, 272534, 272770, 279257, 275981, 278426, 274444, 280065, 20068, 278669, 0, 272595, 0 } },
+    { CLASS_HUNTER, 1, "Marksmanship", Agility, HonorHunter,
+        { 272774, 271917, 271955, 0, 272775, 22207, 272776, 272771, 272770, 279257, 271908, 13373, 274445, 280065, 278215, 278669, 0, 272842, 0 },
+        { 272531, 19095, 272105, 0, 272530, 22207, 272532, 272534, 272770, 279257, 278426, 275981, 274444, 280065, 278215, 278669, 0, 272595, 0 } },
+    { CLASS_HUNTER, 2, "Survival", Agility, HonorHunter,
+        { 272774, 271917, 271955, 0, 272775, 272773, 272776, 272771, 272770, 271948, 271908, 13373, 274445, 280065, 20073, 278669, 0, 272842, 0 },
+        { 272531, 19095, 272105, 0, 272530, 272773, 272532, 272534, 272770, 272099, 275981, 278426, 274444, 280065, 20068, 278669, 0, 272595, 0 } },
+    { CLASS_ROGUE, 0, "Assassination", Agility, HonorRogue,
+        { 272764, 278271, 20059, 0, 272762, 20045, 272765, 278930, 272769, 271948, 271908, 13373, 274445, 280065, 20073, 272843, 278461, 272841, 0 },
+        { 272526, 19095, 20194, 0, 272528, 20190, 272529, 278930, 272769, 272099, 275981, 275976, 274444, 280065, 20068, 272596, 278461, 272594, 0 } },
+    { CLASS_ROGUE, 1, "Combat", Agility, HonorRogue,
+        { 272764, 278271, 20059, 0, 272762, 20045, 272765, 278930, 272769, 271948, 271908, 13373, 274445, 280065, 20073, 272843, 272845, 272841, 0 },
+        { 272526, 19095, 20194, 0, 272528, 20190, 272529, 278930, 272769, 272099, 275981, 275976, 274444, 280065, 20068, 272596, 272598, 272594, 0 } },
+    { CLASS_ROGUE, 2, "Subtlety", Agility, HonorRogue,
+        { 272764, 278271, 20059, 0, 272762, 20045, 272765, 278930, 272769, 271948, 271908, 13373, 274445, 280065, 20073, 272843, 272845, 272841, 0 },
+        { 272526, 19095, 20194, 0, 272528, 20190, 272529, 278930, 272769, 272099, 275981, 275976, 274444, 280065, 20068, 272596, 272598, 272594, 0 } },
+    { CLASS_PRIEST, 0, "Discipline", Healing, HonorHealingPriest,
+        { 273421, 271917, 271953, 0, 273424, 273428, 273422, 273426, 273425, 271945, 271913, 275984, 274445, 280074, 271907, 278664, 0, 278226, 0 },
+        { 273434, 19096, 272103, 0, 273435, 273428, 273436, 273429, 273425, 272097, 278519, 280213, 274444, 280074, 272063, 272683, 278405, 278226, 0 } },
+    { CLASS_PRIEST, 1, "Holy", Healing, HonorHealingPriest,
+        { 273421, 271917, 271953, 0, 273424, 273428, 273422, 273426, 273425, 271945, 271913, 275984, 274445, 280074, 271907, 271928, 278157, 278226, 0 },
+        { 273434, 19096, 272103, 0, 273435, 273428, 273436, 273429, 273425, 272097, 272068, 275984, 274444, 280074, 272063, 272083, 272686, 278226, 0 } },
+    { CLASS_PRIEST, 2, "Shadow", Shadow, HonorShadowPriest,
+        { 273421, 271917, 271953, 0, 273424, 273428, 273422, 273426, 273425, 271945, 271913, 275984, 274445, 17064, 271907, 271928, 278157, 278226, 0 },
+        { 273434, 19096, 272103, 0, 273435, 273428, 273436, 273429, 273425, 272097, 272068, 275984, 274444, 17064, 272063, 272083, 272686, 278226, 0 } },
+    { CLASS_SHAMAN, 0, "Elemental", Nature, HonorElementalShaman,
+        { 274203, 271917, 272957, 0, 274202, 18405, 274204, 274198, 274201, 274199, 275982, 275977, 274445, 12930, 17078, 279260, 0, 23199, 0 },
+        { 273341, 272072, 272958, 0, 273340, 18405, 273342, 273336, 274201, 273337, 275982, 275977, 274444, 12930, 19085, 20214, 19315, 23199, 0 } },
+    { CLASS_SHAMAN, 1, "Enhancement", Strength, HonorEnhancementShaman,
+        { 274188, 271917, 20060, 0, 274187, 279497, 274189, 274183, 274186, 278390, 271908, 13373, 274445, 280065, 278215, 272843, 272845, 22395, 0 },
+        { 272543, 19095, 20175, 0, 272542, 279497, 272544, 272538, 274186, 278390, 278311, 275981, 274444, 280065, 278215, 272596, 272598, 22395, 0 } },
+    { CLASS_SHAMAN, 2, "Restoration", Healing, HonorRestorationShaman,
+        { 274211, 271917, 272957, 0, 274210, 278295, 274212, 274206, 274209, 271945, 271913, 275984, 274445, 280074, 271907, 271928, 278157, 272431, 0 },
+        { 273349, 19096, 272958, 0, 273348, 278295, 273350, 273344, 274209, 272097, 272068, 275984, 274444, 280074, 272063, 272083, 272686, 272431, 0 } },
+    { CLASS_MAGE, 0, "Arcane", Arcane, HonorMage,
+        { 272750, 271917, 271953, 0, 272752, 272748, 272751, 272746, 272747, 271945, 271913, 275984, 274445, 12930, 271907, 278664, 0, 278226, 0 },
+        { 272498, 19096, 272103, 0, 272500, 272748, 272499, 272504, 272747, 272097, 272068, 275984, 274444, 12930, 272063, 272083, 272686, 278226, 0 } },
+    { CLASS_MAGE, 1, "Fire", Fire, HonorMage,
+        { 272750, 271917, 271953, 0, 272752, 272748, 272751, 272746, 272747, 271945, 271913, 275984, 274445, 12930, 271907, 278664, 0, 278226, 0 },
+        { 272498, 19096, 272103, 0, 272500, 272748, 272499, 272504, 272747, 272097, 272068, 275984, 274444, 12930, 272063, 272083, 272686, 278226, 0 } },
+    { CLASS_MAGE, 2, "Frost", Frost, HonorMage,
+        { 272750, 271917, 271953, 0, 272752, 272748, 272751, 272746, 272747, 271945, 271913, 275984, 274445, 12930, 17078, 278664, 0, 278226, 0 },
+        { 272498, 19096, 272103, 0, 272500, 272748, 272499, 272504, 272747, 272097, 272068, 275984, 274444, 12930, 17078, 272683, 272685, 278226, 0 } },
+    { CLASS_WARLOCK, 0, "Affliction", Shadow, HonorWarlock,
+        { 272802, 271917, 271953, 0, 272805, 272809, 272803, 272807, 272806, 271945, 271913, 275984, 274445, 12930, 17078, 271928, 278158, 278226, 0 },
+        { 272559, 278546, 272103, 0, 272560, 272809, 272561, 272554, 272806, 272097, 272068, 275984, 274444, 12930, 17078, 272083, 17067, 278226, 0 } },
+    { CLASS_WARLOCK, 1, "Demonology", Shadow, HonorWarlock,
+        { 272802, 271917, 271953, 0, 272805, 272809, 272803, 272807, 272806, 271945, 271913, 275984, 274445, 12930, 17078, 278664, 0, 278226, 0 },
+        { 272559, 278546, 272103, 0, 272560, 272809, 272561, 272554, 272806, 272097, 17045, 278519, 274444, 12930, 17078, 272683, 272685, 278226, 0 } },
+    { CLASS_WARLOCK, 2, "Destruction", Fire, HonorWarlock,
+        { 272802, 271917, 271953, 0, 272805, 272809, 272803, 272807, 272806, 271945, 271913, 275984, 274445, 12930, 17078, 278664, 0, 278226, 0 },
+        { 272559, 278546, 272103, 0, 272560, 272809, 272561, 272554, 272806, 272097, 17045, 280213, 274444, 12930, 17078, 272683, 272685, 278226, 0 } },
+    { CLASS_DRUID, 0, "Balance", Arcane, HonorBalanceDruid,
+        { 273394, 271917, 271953, 0, 273395, 18504, 273393, 273396, 273389, 271945, 271913, 275984, 274445, 12930, 17078, 272858, 0, 278460, 0 },
+        { 273406, 19096, 272103, 0, 273405, 18504, 273408, 273410, 273389, 272097, 272068, 275984, 274444, 12930, 17078, 272682, 0, 278460, 0 } },
+    { CLASS_DRUID, 1, "Feral", Agility, HonorFeralDruid,
+        { 272760, 18205, 272758, 0, 272761, 272756, 272759, 272768, 272754, 272757, 278311, 275981, 274445, 280065, 18204, 278477, 0, 278969, 0 },
+        { 272515, 18205, 272516, 0, 272514, 272756, 272517, 272519, 272754, 272520, 278311, 275981, 274444, 280065, 18204, 278477, 0, 278969, 0 } },
+    { CLASS_DRUID, 2, "Restoration", Healing, HonorRestorationDruid,
+        { 273402, 271917, 271953, 0, 273403, 273398, 273401, 273404, 273397, 271945, 271913, 275984, 274445, 17064, 271907, 271928, 278157, 272429, 0 },
+        { 273414, 19096, 272103, 0, 273413, 273398, 273416, 273418, 273397, 272097, 272068, 275984, 274444, 17064, 272063, 272083, 272686, 272429, 0 } },
 };
 
 using TalentRanks = std::map<uint32, uint8>;
@@ -197,83 +314,141 @@ Profile const* ActiveProfile(Player const* player)
     return nullptr;
 }
 
-using Outfit = std::array<uint32, EQUIPMENT_SLOT_END>;
-
 bool Trained(Player const* player, uint32 entry)
 {
     ItemTemplate const* proto = sObjectMgr->GetItemTemplate(entry);
     return proto && (!proto->GetSkill() || player->GetSkillValue(proto->GetSkill()));
 }
 
-// Keep the outfit usable before a world character has visited all
-// weapon masters. Never grant skills or bypass the core's equip checks.
-void ChooseWeapons(Player const* player, Outfit& gear)
+// Fallbacks are also PvP rewards, even when used by the raid-inclusive set.
+// Never teach a proficiency or substitute a PvE item into the honor option.
+void ChooseWeapons(Player const* player, Profile const& profile, Outfit& gear)
 {
     uint32& main = gear[EQUIPMENT_SLOT_MAINHAND];
     uint32& off = gear[EQUIPMENT_SLOT_OFFHAND];
     uint32& ranged = gear[EQUIPMENT_SLOT_RANGED];
-    switch (player->GetClass())
+    bool const horde = player->GetTeam() == HORDE;
+    auto twoHand = [&](uint32 weapon)
+    {
+        main = weapon;
+        off = 0;
+    };
+    switch (profile.Class)
     {
         case CLASS_WARRIOR:
-            if (off == 278447 && !player->CanDualWield())
-                off = 278992;
-            else if (off == 278447 && !Trained(player, off))
-                off = 280207;
+            if (profile.Tree == 0 && !Trained(player, main))
+            {
+                uint32 axe = horde ? 272593 : 272840;
+                twoHand(Trained(player, axe) ? axe : (horde ? 272601 : 272848));
+            }
+            else if (profile.Tree == 1)
+            {
+                if (!Trained(player, main))
+                    main = horde ? 272600 : 272847;
+                if (!player->CanDualWield())
+                    off = horde ? 272591 : 272838;
+                else if (!Trained(player, off))
+                {
+                    uint32 sword = horde ? 272684 : 272859;
+                    off = Trained(player, sword) ? sword : 19324;
+                }
+            }
+            break;
+        case CLASS_PALADIN:
+            if (profile.Tree == 2 && !Trained(player, main))
+                twoHand(horde ? 272601 : 272848);
             break;
         case CLASS_HUNTER:
             if (!Trained(player, main))
-                main = 278477;
+                twoHand(horde ? 272603 : 272850);
             break;
         case CLASS_ROGUE:
-            if (!Trained(player, main) || !Trained(player, off))
-            {
-                main = 278670;
-                off = 278461;
-            }
+            if (!Trained(player, off))
+                off = horde ? 19542 : 19546;
             break;
         case CLASS_SHAMAN:
-            if (!Trained(player, main))
-                main = !off ? 278477 : (main == 278223 ? 278551 : 2243);
+            if (profile.Tree == 1)
+            {
+                if (!Trained(player, main) || (off && (!player->CanDualWield() || !Trained(player, off))))
+                {
+                    uint32 axe = horde ? 272593 : 272840;
+                    uint32 maul = horde ? 272601 : 272848;
+                    if (Trained(player, axe))
+                        twoHand(axe);
+                    else if (Trained(player, maul))
+                        twoHand(maul);
+                    else
+                        twoHand(horde ? 272603 : 272850);
+                }
+            }
+            else if (!Trained(player, main))
+            {
+                main = horde ? 272681 : 272857;
+                if (!off)
+                    off = horde ? 278469 : 278468;
+            }
             break;
         case CLASS_PRIEST:
         case CLASS_DRUID:
             if (!Trained(player, main))
-                main = 278551;
+            {
+                main = horde ? 272681 : 272857;
+                if (!off)
+                    off = profile.Class == CLASS_PRIEST ? (horde ? 272686 : 278157) : (horde ? 272685 : 278158);
+            }
             break;
         case CLASS_MAGE:
         case CLASS_WARLOCK:
             if (!Trained(player, main))
             {
-                main = 278229;
-                off = 0;
+                uint32 dagger = horde ? 272683 : 272856;
+                if (Trained(player, dagger))
+                {
+                    main = dagger;
+                    off = horde ? 272685 : 278158;
+                }
+                else
+                    twoHand(horde ? 272603 : 272850);
             }
             break;
         default:
             break;
     }
 
-    if (!Trained(player, ranged) && (player->GetClass() == CLASS_WARRIOR || player->GetClass() == CLASS_HUNTER))
-        for (uint32 entry : { 278666u, 279273u, 278957u })
+    if ((profile.Class == CLASS_WARRIOR || profile.Class == CLASS_HUNTER || profile.Class == CLASS_ROGUE) &&
+        !Trained(player, ranged))
+    {
+        for (uint32 entry : { horde ? 272594u : 272841u, horde ? 272599u : 272846u, horde ? 272595u : 272842u })
             if (Trained(player, entry))
             {
                 ranged = entry;
-                break;
+                return;
             }
+        // A warrior or rogue with thrown training alone keeps their ranged slot.
+        if (profile.Class != CLASS_HUNTER)
+            ranged = 0;
+    }
 }
 
-bool MakeOutfit(Player const* player, Profile const& profile, Outfit& gear)
+// Only the faction insignias and these High Warlord weapons are sold under
+// the same physical entry in both modes. All other entries must have a twin.
+constexpr std::array<uint32, 20> SharedItems = {
+    272591, 272593, 272594, 272595, 272596, 272598, 272599, 272600, 272601, 272603, 272604, 272681,
+    272682, 272683, 272684, 272685, 272686, 274444, 274445, 278469
+};
+
+bool MakeOutfit(Player const* player, Profile const& profile, bool honorOnly, Outfit& gear)
 {
     bool const horde = player->GetTeam() == HORDE;
-    auto const& a = horde ? profile.Set.Horde : profile.Set.Alliance;
-    auto const& g = profile.Gear;
-    gear = { a[0], g[0], a[1], 0, a[2], g[1], a[3], a[4], g[2], a[5],
-        g[3], g[4], horde ? 274444u : 274445u, g[5], g[6], g[7], g[8], g[9], 0 };
-    ChooseWeapons(player, gear);
+    if (honorOnly)
+        gear = horde ? profile.Honor.Horde : profile.Honor.Alliance;
+    else
+        gear = horde ? profile.Horde : profile.Alliance;
+    ChooseWeapons(player, profile, gear);
 
-    // The greater insignias are the same physical entries in both shops.
     if (Tournament::IsTournamentCharacter(player))
         for (uint32& entry : gear)
-            if (entry && entry != 274444 && entry != 274445)
+            if (entry && std::find(SharedItems.begin(), SharedItems.end(), entry) == SharedItems.end())
             {
                 entry = Tournament::GetTournamentItem(entry);
                 if (!entry)
@@ -419,7 +594,7 @@ std::string EquipOutfit(Player* player, Profile const& profile, Outfit const& ge
     constexpr char const* invalidEnchant = "A set enchant is unavailable. No gear was changed.";
     for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
     {
-        if (slot == EQUIPMENT_SLOT_BODY || slot == EQUIPMENT_SLOT_TABARD)
+        if (slot == EQUIPMENT_SLOT_BODY || slot == EQUIPMENT_SLOT_TABARD || (slot == EQUIPMENT_SLOT_RANGED && !gear[slot]))
             continue;
 
         uint32 entry = gear[slot];
@@ -581,6 +756,8 @@ struct npc_ety_outfitter : ScriptedAI
 {
     static constexpr uint32 KeepGear = GOSSIP_ACTION_INFO_DEF + 3;
     static constexpr uint32 Preset = KeepGear + 1;
+    static constexpr uint32 HonorGear = Preset + 3;
+    static constexpr uint32 HonorPreset = HonorGear + 3;
 
     explicit npc_ety_outfitter(Creature* creature) : ScriptedAI(creature) { }
 
@@ -596,10 +773,15 @@ struct npc_ety_outfitter : ScriptedAI
         }
 
         if (Profile const* profile = ActiveProfile(player))
-            AddGossipItemFor(player, GOSSIP_ICON_CHAT, std::string("Keep my talents and equip ") + profile->Name + " PvP BiS (free)",
-                GOSSIP_SENDER_MAIN, uint32(GOSSIP_ACTION_INFO_DEF) + profile->Tree,
-                "Bram will permanently destroy any equipped gear he replaces, including an off-hand removed for a two-handed weapon. "
-                "Move gear you want to keep into your bags first. Continue?", 0, false);
+        {
+            std::string name = std::string("Keep my talents and equip ") + profile->Name;
+            char const* warning = "Bram will permanently destroy any equipped gear he replaces, including an off-hand removed for a two-handed weapon. "
+                "Move gear you want to keep into your bags first. Continue?";
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, name + " gear (raids included, free)",
+                GOSSIP_SENDER_MAIN, uint32(GOSSIP_ACTION_INFO_DEF) + profile->Tree, warning, 0, false);
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, name + " gear (honor and battlegrounds only, free)",
+                GOSSIP_SENDER_MAIN, HonorGear + profile->Tree, warning, 0, false);
+        }
 
         uint32 const budget = player->CalculateTalentsPoints();
         for (Profile const& profile : Profiles)
@@ -618,11 +800,15 @@ struct npc_ety_outfitter : ScriptedAI
             if (signature && *signature)
                 name += std::string(" - ") + signature;
 
-            AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Respec to " + name + " and equip PvP BiS (free)",
-                player->GetActiveSpec(), Preset + profile.Tree,
-                std::string("Replace your active talents with ") + profile.Name + " and equip enchanted PvP BiS? "
-                "Replaced gear, including any displaced off-hand, will be permanently destroyed. "
-                "Move gear you want to keep into your bags first.", 0, false);
+            for (bool honorOnly : { false, true })
+            {
+                std::string pool = honorOnly ? "honor and battlegrounds only" : "raids included";
+                AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Respec to " + name + " and equip gear (" + pool + ", free)",
+                    player->GetActiveSpec(), (honorOnly ? HonorPreset : Preset) + profile.Tree,
+                    std::string("Replace your active talents with ") + profile.Name + " and equip enchanted gear (" + pool + ")? "
+                    "Replaced gear, including any displaced off-hand, will be permanently destroyed. "
+                    "Move gear you want to keep into your bags first.", 0, false);
+            }
         }
 
         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Keep my current gear.", GOSSIP_SENDER_MAIN, KeepGear);
@@ -647,7 +833,10 @@ struct npc_ety_outfitter : ScriptedAI
         }
 
         TalentPlan plan;
-        bool const respec = action >= Preset;
+        bool const honorOnly = action >= HonorGear;
+        uint32 const presetBase = honorOnly ? HonorPreset : Preset;
+        uint32 const gearBase = honorOnly ? HonorGear : uint32(GOSSIP_ACTION_INFO_DEF);
+        bool const respec = action >= presetBase && action < presetBase + 3;
         Profile const* profile = nullptr;
         if (respec)
         {
@@ -657,7 +846,7 @@ struct npc_ety_outfitter : ScriptedAI
             // A pending confirmation must never overwrite a different group.
             if (sender == player->GetActiveSpec() && player->CalculateTalentsPoints() == 51)
                 for (Profile const& candidate : Profiles)
-                    if (candidate.Class == player->GetClass() && action == Preset + candidate.Tree && PlanTalents(candidate, plan))
+                    if (candidate.Class == player->GetClass() && action == presetBase + candidate.Tree && PlanTalents(candidate, plan))
                     {
                         profile = &candidate;
                         break;
@@ -665,7 +854,7 @@ struct npc_ety_outfitter : ScriptedAI
         }
         else if (Profile const* current = ActiveProfile(player))
         {
-            if (action == uint32(GOSSIP_ACTION_INFO_DEF) + current->Tree)
+            if (action == gearBase + current->Tree)
                 profile = current;
         }
 
@@ -676,7 +865,7 @@ struct npc_ety_outfitter : ScriptedAI
         }
 
         Outfit gear;
-        std::string result = MakeOutfit(player, *profile, gear) ?
+        std::string result = MakeOutfit(player, *profile, honorOnly, gear) ?
             EquipOutfit(player, *profile, gear, respec ? &plan : nullptr) : "An outfit item is missing. No gear was changed.";
         player->GetSession()->SendNotification("%s", result.c_str());
         return true;

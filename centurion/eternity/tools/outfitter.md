@@ -26,13 +26,53 @@ The event vendor table contained no gear at review time.
 
 ## Loadouts
 
-Each profile favors the full Premier epic set and a faction PvP escape trinket.
-The other slots use Eternity item stats, equip spells, PvP stat weights and weapon
-roles, targeting 50 hit rating for physical attackers and 40 for offensive casters.
-Healers favor healing and mana. The presets are a tuning choice for level 60 PvP.
-Weapon alternatives respect existing training. Bram never grants weapon skills.
-For gear alone Bram uses the first highest tab of the active spec. This option
-appears once the player spends a point.
+Bram offers two equipment choices for every level 60 spec. Gear alone uses the
+first highest tab in the active spec after at least one point has been spent.
+Each of the three talent presets also offers both choices.
+
+### Raids included
+
+The December 29, 2026 snapshot uses the **PvP BiS** checklists on the Alliance
+and Horde tabs of [Wowcalc's Forever PvP guides](https://wowcalc.net/en/forever/guides/pvp-gear).
+These are the PvP picks across all sources, including raids. They can split
+Premier sets and have different raw hit ratings between factions. The old
+optimizer's 50 and 40 rating targets no longer determine the picks.
+
+- [Warrior](https://wowcalc.net/en/forever/guides/pvp-gear/warrior),
+  [Paladin](https://wowcalc.net/en/forever/guides/pvp-gear/paladin),
+  [Hunter](https://wowcalc.net/en/forever/guides/pvp-gear/hunter),
+  [Rogue](https://wowcalc.net/en/forever/guides/pvp-gear/rogue),
+  [Priest](https://wowcalc.net/en/forever/guides/pvp-gear/priest),
+  [Shaman](https://wowcalc.net/en/forever/guides/pvp-gear/shaman),
+  [Mage](https://wowcalc.net/en/forever/guides/pvp-gear/mage),
+  [Warlock](https://wowcalc.net/en/forever/guides/pvp-gear/warlock) and
+  [Druid](https://wowcalc.net/en/forever/guides/pvp-gear/druid) cover 23 ranked specs.
+- For the unranked Retribution and Feral trees, use the guide's eight epic PvP
+  pieces with Behemoth Bones and retain the other Eternity accessories and weapons.
+  The two shield sets follow the gearing priorities for
+  [Protection Warrior](https://wowcalc.net/en/forever/guides/classes/warrior/protection)
+  and [Protection Paladin](https://wowcalc.net/en/forever/guides/classes/paladin/protection).
+  These four are local choices.
+- Keep the prior relics where the sheets omit them. Use the stocked equivalent
+  of unavailable Legionnaire belts and bracers with the same stats. Horde
+  Discipline uses the Frostwolf Advisor's Pendant in place of Gemshard Heart.
+  Assassination takes Secare'alas off-hand for Mutilate, and Arms takes a
+  Rank 14 two-hander for Two-Handed Weapon Specialization.
+
+### Honor and battlegrounds only
+
+Grant six epic Premier pieces, matching rank belt and wrists, the faction
+insignia, an Arathi Basin talisman, and rank or battleground accessories and
+weapons. Eligible sources include Alterac Valley, Warsong Gulch, Arathi Basin
+and Darkspear Islands. The Wand of Biting Cold comes from the Alterac Valley
+victory quest. Leave the relic slot untouched for Paladins, Shamans and Druids.
+The restriction applies to the items Bram supplies. Both choices still include
+the usual enchants and cost nothing.
+
+Both options respect current training. Weapon fallbacks also use only PvP
+rewards. Warriors and Rogues without bow, gun or crossbow training keep
+their ranged slot. Zero off-hand still clears the slot for a two-hander.
+Bram never grants weapon skills. The change requires only a server update.
 
 At level 60 Bram also offers three free presets per class, even with no points
 spent. The menu shows the point split and the signature talent. Each preset
@@ -99,8 +139,12 @@ Strength on a two-hander.
 In both modes, check that Rika Steelhand beside Bram offers all 44 Premier items
 at no cost. Her two permanent phase spawns are independent of Bram. Tournament
 characters get the linked Grand Marshal copies and the shared High Warlord items.
-Then talk to Bram Ironfit beside Chromie. Verify three presets for your class,
-the gear-only option if you have spent points, and "Keep my current gear".
+Then talk to Bram Ironfit beside Chromie. Verify both pools for each of the
+three presets, both gear-only choices after spending a point, and "Keep my current gear".
+Try both options on an Assassination Rogue. Check two daggers and Behemoth
+Bones with raids included, then two PvP daggers and the Arathi Basin talisman
+with honor gear. Confirm that the honor choice leaves an equipped relic alone.
+Try a character without fist weapon training and one without dual wield.
 Cancel each warning and check that talents, gear, bags and enchants are unchanged.
 On a disposable character, try a preset from an empty spec. Check all 51 points,
 its signature ability, and the matching gear after relog. Switch to a different

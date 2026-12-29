@@ -13,9 +13,30 @@ ROOT = Path(__file__).resolve().parents[4]
 CLASSES = dict(zip("WARRIOR PALADIN HUNTER ROGUE PRIEST SHAMAN MAGE WARLOCK DRUID".split(),
                    (1, 2, 3, 4, 5, 7, 8, 9, 11)))
 HEALERS = {(2, 0), (5, 0), (5, 1), (7, 2), (11, 2)}
-# Armor, then Profile::Gear, then the shared insignia.
-KINDS = ({1}, {3}, {5, 20}, {7}, {8}, {10}, {2}, {6}, {9}, {11}, {11}, {12},
-         {16}, {13, 17, 21}, {13, 14, 22, 23}, {15, 25, 26, 28}, {12})
+# EquipmentSlots order. A zero ranged entry leaves that slot alone.
+KINDS = ({1}, {2}, {3}, set(), {5, 20}, {6}, {7}, {8}, {9}, {10}, {11}, {11}, {12}, {12},
+         {16}, {13, 17, 21}, {13, 14, 22, 23}, {15, 25, 26, 28}, set())
+
+# Non-Premier rewards accepted by the honor option, including training fallbacks.
+BATTLEGROUNDS = {
+    19095, 19096, 19097, 19098, 19085, 19086, 19108, 19324, 19325,  # Alterac Valley
+    19510, 19514, 19518, 19522, 19526, 19530, 19542, 19546,       # Warsong Gulch
+    20068, 20071, 20072, 20073,                                   # Arathi Basin
+    271913, 272068,                                               # Darkspear Islands
+}
+# Rank 3 cape and the rank 8 belt/wrists outside the six-piece sets.
+RANK_EXTRAS = {
+    272589, 272747, 272748, 272754, 272756, 272767, 272769, 272770, 272773, 272778, 272779,
+    272790, 272791, 272806, 272809, 272822, 272825, 273327, 273328, 273389, 273390, 273397,
+    273398, 273425, 273428, 274185, 274186, 274200, 274201, 274208, 274209,
+}
+INSIGNIAS = {274444, 274445}
+# Raw item rating for the reviewed Wowcalc sheets and realm substitutions.
+# These are regression checks, not universal hit caps. Talent hit is separate.
+HIT = {(1, 0): (23, 41), (1, 1): (15, 33), (1, 2): (21, 21), (2, 1): (39, 39), (2, 2): (50, 50),
+       (3, 0): (15, 40), (3, 1): (15, 40), (3, 2): (15, 40), (4, 0): (13, 33), (4, 1): (0, 20),
+       (4, 2): (0, 20), (7, 1): (13, 31), (11, 1): (28, 28)}
+SIX_PIECE = {(1, 2), (2, 1), (2, 2), (11, 1)}
 
 
 def check_scrolls(dbc, spells, enchants, before_landers):
@@ -91,11 +112,17 @@ def check(before_landers=False):
     check_scrolls(dbc, spells, enchants, before_landers)
     presets = {role: tuple(map(int, keys.split(","))) for role, keys in
                re.findall(r"constexpr Enchants (\w+) += \{ ([\d, ]+) \};", source)}
-    armor = {int(n): (list(map(int, a.split(","))), list(map(int, h.split(","))))
-             for n, a, h in re.findall(r"constexpr Armor Set(\d+) = \{ \{ ([\d, ]+) \}, \{ ([\d, ]+) \} \};", source)}
-    profiles = {(CLASSES[c], int(t)): (int(n), list(map(int, g.split(","))), role)
-                for c, t, role, n, g in re.findall(r'CLASS_(\w+), +(\d), "[^"]+", (\w+), Set(\d+), \{ ([\d, ]+) \}', source)}
+    pair = r"\{\s*\{ ([\d, ]+) \},\s*\{ ([\d, ]+) \}\s*\}"
+    honor = {name: (a, h) for name, a, h in re.findall(r"constexpr FactionOutfits (\w+) = " + pair, source)}
+    profiles = {}
+    for c, t, role, rewards, a, h in re.findall(
+            r'CLASS_(\w+), (\d), "[^"]+", (\w+), (\w+),\s*\{ ([\d, ]+) \},\s*\{ ([\d, ]+) \}', source):
+        key = CLASSES[c], int(t)
+        require(key not in profiles, f"Duplicate profile {key}")
+        profiles[key] = role, (a, h), honor[rewards]
     require(profiles.keys() == set(product(CLASSES.values(), range(3))), "Missing talent trees")
+    shared = set(map(int, re.search(r"SharedItems = \{([\d,\s]+)\}", source)[1].split(",")))
+    require(INSIGNIAS <= shared <= premier | INSIGNIAS, "Unexpected shared items")
     builds = (ROOT / "src/server/game/Eternity/EternityPvpBuilds.h").read_text()
     choices = [(CLASSES[c], int(t)) for c, t in re.findall(r"\{\s*CLASS_(\w+),\s*(\d),\s*\{", builds)]
     require(sorted(choices) == sorted(profiles), "Each outfit needs exactly one matching PvP build")
@@ -119,51 +146,86 @@ def check(before_landers=False):
         offers = query(f"SELECT item,ExtendedCost FROM npc_vendor WHERE entry={vendor}")
         if offers:
             require({tuple(row) for row in offers} == {(r[column], 0) for r in arsenal}, f"Vendor {vendor}")
-    weapons = source.split("void ChooseWeapons")[1].split("bool MakeOutfit")[0]
-    for e in map(int, re.findall(r"\b(\d{4,6})u?\b", weapons)):
-        require(e in allowed and all((mode, e) in stock for mode in (920, 921)), f"Fallback {e}")
+    require(shared - INSIGNIAS <= {w for w, twin, _ in arsenal if w == twin},
+            "Shared weapon has a tournament twin")
+    weapons = source.split("void ChooseWeapons")[1].split("// Only the faction")[0]
+    fallback_ids = set(map(int, re.findall(r"\b(\d{4,6})u?\b", weapons)))
+    require(fallback_ids <= premier | BATTLEGROUNDS, "Non-PvP weapon fallback")
+    for e, mode in product(fallback_ids, (920, 921)):
+        require(e in allowed and (mode, e) in stock, f"Fallback {e}")
+        require((stock[mode, e][0] == e) == (mode == 921 or e in shared), f"Fallback mapping {e}")
 
-    for (c, t), horde, mode in product(profiles, (0, 1), (920, 921)):
-        key, gear, role = profiles[c, t]
+    # Include every training fallback, even when the default item is a different weapon type.
+    fallback = {
+        1: {272593, 272840, 272601, 272848, 272600, 272847, 272591, 272838, 272684, 272859, 19324},
+        2: {272601, 272848},
+        3: {272603, 272850, 272594, 272841, 272599, 272846, 272595, 272842},
+        4: {19542, 19546},
+        5: {272681, 272857, 272686, 278157},
+        7: {272593, 272840, 272601, 272848, 272603, 272850, 272681, 272857, 278469, 278468},
+        8: {272683, 272856, 272603, 272850, 272685, 278158},
+        11: {272681, 272857, 272685, 278158},
+    }
+    fallback[9] = fallback[8]
+    require(fallback_ids == set.union(*fallback.values()), "Review changed weapon fallbacks")
+    for (c, t), horde, mode, limited in product(profiles, (0, 1), (920, 921), (False, True)):
+        role, mixed, rewards = profiles[c, t]
+        kit = list(map(int, (rewards if limited else mixed)[horde].split(",")))
+        require(len(kit) == 19 and kit[3] == kit[18] == 0, f"Layout {c}/{t}")
+        require(len(set(kit) - {0}) == sum(bool(e) for e in kit), f"Duplicate item {kit}")
+        require(kit[12] == (274444 if horde else 274445), f"Insignia {c}/{t}")
+        require(bool(kit[17]) != (limited and c in (2, 7, 11)), f"Ranged/relic {c}/{t}")
         require((role == "Healing") == ((c, t) in HEALERS), f"Healing enchants {c}/{t}")
         arcanum, neck, wrists, hands, cloak, one, two = presets[role]
-        plan = {0: arcanum, 1: 22599, 2: 20025, 3: arcanum, 4: 1328948, 5: hands,
-                6: neck, 8: wrists, 12: cloak}
+        plan = {0: arcanum, 1: neck, 2: 22599, 4: 20025, 6: arcanum, 7: 1328948, 8: wrists,
+                9: hands, 14: cloak}
         if c == 3:
-            plan[15] = 1307050
-        pair = SETS[c if c in SETS else (c, t)][2:]
-        pieces = armor[key][horde]
-        require(key == pair[0] and set(pieces) == set(sets[pair[horde]][18:35]) - {0}, f"Set {key}")
-        kit = pieces + gear + [274444 if horde else 274445]
-        require(len(set(kit)) == len(kit) == 17, f"Duplicate item {kit}")
+            plan[17] = 1307050
+        # Wowcalc uses the healing priest set on its mixed Shadow sheet.
+        set_key = c if c in SETS else (c, 0 if c == 5 and not limited else t)
+        alliance, other = SETS[set_key][2:]
+        pieces = set(sets[other if horde else alliance][18:35]) - {0}
+        expected = 4
+        if limited or (c, t) in SIX_PIECE:
+            expected = 6
+        elif c in (1, 4):
+            expected = 3
+        elif (c, t) == (7, 0):
+            expected = 5
+        require(len(pieces.intersection(kit)) == expected, f"Premier pieces {c}/{t}/{horde}/{limited}")
         total = 0
         for i, e in enumerate(kit):
-            if not e and i == 14:
+            if not e and i in (3, 16, 17, 18):
                 continue
-            require(e in allowed, f"Unavailable {e}")
+            require(e in allowed and (mode, e) in stock, f"Unavailable {e} in {mode}")
             entry, kind, mask, bonus, rating = stock[mode, e]
-            require((entry == e) == (mode == 921 or i == 16), f"Mode {mode}, item {entry}")
+            require((entry == e) == (mode == 921 or e in shared), f"Mode {mode}, item {entry}")
             require(mask & (1 << (c - 1)) and kind in KINDS[i] and dbc[entry][6] == kind, f"Slot {i}, item {entry}")
-            require(i >= 6 or bonus == key, f"Broken set {entry}")
-            if i == 13:
+            if limited:
+                require(e in pieces | RANK_EXTRAS | INSIGNIAS | premier | BATTLEGROUNDS, f"Non-PvP item {e}")
+            if e in pieces:
+                require(bonus == alliance, f"Broken set {entry}")
+            if i == 15:
                 plan[i] = two if kind == 17 else one
-            if i == 14:
+            if i == 16:
                 plan[i] = {14: 1219581, 23: 1219577}.get(kind, one)
             if i in plan:
                 check_enchant(entry, plan[i], dbc, spells, enchants)
             total += rating
-        # Alternate weapons from ChooseWeapons, including both shaman one-hand roles.
-        fallback = {1: (278992, 280207), 3: (278477, 278666, 279273, 278957),
-                    4: (278670, 278461), 5: (278551,), 7: ((2243,), (278477,), (278551,))[t],
-                    8: (278229,), 9: (278229,), 11: (278551,)}
-        for e in fallback.get(c, ()):
+        for e in fallback[c]:
             entry, kind = stock[mode, e][:2]
-            key = {14: 1219581, 15: 1307050, 17: two, 26: 1307050}.get(kind, one)
-            check_enchant(entry, key, dbc, spells, enchants)
-        require((stock[mode, kit[13]][1] == 17) == (kit[14] == 0), f"Hands {kit}")
-        physical = c in (1, 3, 4) or (c, t) in ((2, 1), (2, 2), (7, 1), (11, 1))
-        require((c, t) in HEALERS or total >= (50 if physical else 40), f"Hit {c}/{t}: {total}")
-    print("Passed 27 specs x 2 factions x 2 modes, including enchants, stock, bonuses and hit targets.")
+            spell = {14: 1219581, 15: 1307050, 17: two, 23: 1219577, 26: 1307050}.get(kind, one)
+            check_enchant(entry, spell, dbc, spells, enchants)
+        require((stock[mode, kit[15]][1] == 17) == (kit[16] == 0), f"Hands {kit}")
+        if (c, t) in ((1, 2), (2, 1)):
+            require(dbc[kit[16]][6] == 14, "Protection needs a shield")
+        if (c, t) == (4, 0):
+            require(all(dbc[e][2] == 15 for e in kit[15:17]), "Mutilate needs two daggers")
+        if c == 3:
+            require(dbc[kit[17]][2] in (2, 3, 18), "Hunter needs a bow, gun or crossbow")
+        if not limited:
+            require(total == HIT.get((c, t), (0, 0))[horde], f"Hit changed {c}/{t}: {total}")
+    print("Passed 27 specs x 2 factions x 2 modes x 2 gear pools, including enchants, stock and PvP sources.")
 
 
 if __name__ == "__main__":
