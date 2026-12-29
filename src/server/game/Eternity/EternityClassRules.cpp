@@ -175,6 +175,15 @@ bool EternityRules::ForeverClasses()
     return GetKeys().ForeverClasses;
 }
 
+void EternityRules::RefreshLoneWolf(Player* hunter)
+{
+    if (!hunter || hunter->GetClass() != CLASS_HUNTER || !ForeverClasses())
+        return;
+
+    if (AuraEffect* damage = hunter->GetAuraEffect(415370, EFFECT_0))
+        damage->RecalculateAmount(hunter);
+}
+
 bool EternityRules::CenturionHealPushbackImmunity()
 {
     return GetKeys().HealPushbackImmunity;

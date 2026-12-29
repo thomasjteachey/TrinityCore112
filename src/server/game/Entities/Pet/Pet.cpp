@@ -19,6 +19,7 @@
 #include "Common.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
+#include "EternityClassRules.h"
 #include "Formulas.h"
 #include "Group.h"
 #include "InstanceScript.h"
@@ -76,6 +77,9 @@ void Pet::AddToWorld()
         ///- Register the pet for guid lookup
         GetMap()->GetObjectsStore().Insert<Pet>(GetGUID(), this);
         Unit::AddToWorld();
+        // Called and loaded pets are assigned before GetPet() can find them.
+        if (GetOwner()->GetPetGUID() == GetGUID())
+            EternityRules::RefreshLoneWolf(GetOwner());
         AIM_Initialize();
         if (ZoneScript* zoneScript = GetZoneScript() ? GetZoneScript() : GetInstanceScript())
             zoneScript->OnCreatureCreate(this);
@@ -631,6 +635,9 @@ void Pet::DeleteFromDB(ObjectGuid::LowType guidlow)
 void Pet::setDeathState(DeathState s)                       // overwrite virtual Creature::setDeathState and Unit::setDeathState
 {
     Creature::setDeathState(s);
+    if (IsInWorld() && GetOwner()->GetPetGUID() == GetGUID())
+        EternityRules::RefreshLoneWolf(GetOwner());
+
     if (getDeathState() == CORPSE)
     {
         if (getPetType() == HUNTER_PET)

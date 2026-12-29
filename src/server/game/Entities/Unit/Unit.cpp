@@ -7931,6 +7931,11 @@ void Unit::SetMinion(Minion *minion, bool apply)
             }
         }
     }
+    // Tamed pets are already in the world. Other pets refresh in Pet::AddToWorld.
+    // On removal the pet slot is already clear, even if the corpse still exists.
+    if (minion->IsPet() && (!apply || minion->IsInWorld()))
+        EternityRules::RefreshLoneWolf(ToPlayer());
+
     UpdatePetCombatState();
 }
 

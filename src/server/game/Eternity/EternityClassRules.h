@@ -46,6 +46,9 @@ namespace EternityRules
     // True on a realm that runs Forever's classes.
     TC_GAME_API bool ForeverClasses();
 
+    // Re-evaluate the hunter's passive when the active pet changes.
+    TC_GAME_API void RefreshLoneWolf(Player* hunter);
+
     // What kind of exclusive spell a spell is (a SpellSpecificType: seal,
     // judgement, hand ...), from the world table eternity_spell_specific
     // (spell, specific). False when the realm does not run Forever's classes

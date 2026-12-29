@@ -382,8 +382,8 @@ class spell_ety_hun_heart_of_the_lion : public AuraScript
 
 // 415370 - Lone Wolf
 // "You deal $s2% increased damage with all attacks while you do not have an active pet."
-// The damage is the row's own effect; it is held at zero while a pet is active. No script hook fires when a pet comes
-// or goes, so the amount is brought up to date on the hunter's attacks (spell_proc row).
+// Pet changes recalculate this effect immediately. Keep the existing attack
+// proc as a fallback without marking the amount as fixed.
 class spell_ety_hun_lone_wolf : public AuraScript
 {
     PrepareAuraScript(spell_ety_hun_lone_wolf);
@@ -398,11 +398,7 @@ class spell_ety_hun_lone_wolf : public AuraScript
     bool CheckProc(ProcEventInfo& /*eventInfo*/)
     {
         if (AuraEffect* damage = GetEffect(EFFECT_0))
-        {
-            int32 amount = damage->CalculateAmount(GetCaster());
-            if (amount != damage->GetAmount())
-                damage->ChangeAmount(amount);
-        }
+            damage->RecalculateAmount();
 
         // nothing procs: the check is the whole work
         return false;
