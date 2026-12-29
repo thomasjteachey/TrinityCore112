@@ -4358,12 +4358,9 @@ Unit* ResolveTarget(Player* player, playerbot::PvpClassSpellContext const& conte
     }
 }
 
-void FaceTargetForInstantCast(Player* player, Unit* target, SpellInfo const* spellInfo)
+void FaceTargetForInstantCast(Player* player, Unit* target)
 {
-    if (!player || !target || !spellInfo)
-        return;
-
-    if (spellInfo->CalcCastTime() > 0)
+    if (!player || !target)
         return;
 
     // SetFacingToObject launches a zero-distance facing spline. Do not let an
@@ -5316,6 +5313,12 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
     int32 effectiveCastTimeMs = static_cast<int32>(spellInfo->CalcCastTime());
     player->ModSpellCastTime(spellInfo, effectiveCastTimeMs);
 
+    if (context.maxCastTimeMs >= 0 && effectiveCastTimeMs > context.maxCastTimeMs)
+    {
+        failureReason = "cast_time_bonus_expired";
+        return false;
+    }
+
     // The effect making Corruption instant may have expired since selection.
     if (effectiveCastTimeMs > 0 && player->GetClass() == CLASS_WARLOCK && IsSpellInFirstRankChain(spellInfo, 172))
     {
@@ -5435,11 +5438,12 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
     // (TARGET_DEST_CASTER_FRONT_LEAP). For virtual bot sessions, casting only
     // on a unit target can leave relocation unresolved; provide an explicit
     // front destination to mirror client cast payload semantics.
-    bool const isInstantCast = spellInfo->CalcCastTime() == 0 && !isHunterStationaryCastTimeAction;
+    bool const isInstantCast = (playerbot::Forever::Active() ? effectiveCastTimeMs <= 0 : spellInfo->CalcCastTime() == 0) &&
+        !isHunterStationaryCastTimeAction;
     if (context.targetMode == playerbot::PvpClassSpellContext::TargetMode::Enemy && isInstantCast &&
         !context.preserveFlagObjectiveMovement && !sideDispelKeepsFacing)
     {
-        FaceTargetForInstantCast(player, target, spellInfo);
+        FaceTargetForInstantCast(player, target);
 
         if (spellInfo->IsAutoRepeatRangedSpell())
         {
@@ -6583,7 +6587,7 @@ bool PvpClassActions::Execute(Player* player, PvpClassSpellContext const& contex
         bool const hasEscapeOrder = player->isMoving() ||
             (motionMaster && motionMaster->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE) ||
             (player->movespline && player->movespline->Initialized() && !player->movespline->Finalized());
-        allowInstantSpellWhileEscaping = hasEscapeOrder && spellInfo && spellInfo->CalcCastTime() <= 0 && !spellInfo->IsChanneled() &&
+        allowInstantSpellWhileEscaping = hasEscapeOrder && spellInfo && playerbot::Forever::CastTimeMs(player, spellInfo) == 0 && !spellInfo->IsChanneled() &&
             IsSpellReadyAtCurrentPosition(player, target, spellInfo, context.targetMode);
     }
 
@@ -6651,7 +6655,8 @@ bool PvpClassActions::Execute(Player* player, PvpClassSpellContext const& contex
             bool const breaksCarry = context.preserveFlagCarrierMovement && PvpCore::SpellWouldBreakFlagCarry(resolvedSpellId);
             // A flag run's own move (Blink, a form, a slow on a chaser) was
             // chosen FOR the run: it may leap, and it may turn to fire behind.
-            bool const flagRunManeuver = context.flagManeuver && spellInfo && spellInfo->CalcCastTime() <= 0 &&
+            bool const instant = spellInfo && playerbot::Forever::CastTimeMs(player, spellInfo) == 0;
+            bool const flagRunManeuver = context.flagManeuver && instant &&
                 !spellInfo->IsChanneled() && !breaksCarry &&
                 IsSpellReadyAtCurrentPosition(player, target, spellInfo, context.targetMode);
             // A carrier waiting in its own flag room stops to cast anything that
@@ -6660,7 +6665,7 @@ bool PvpClassActions::Execute(Player* player, PvpClassSpellContext const& contex
                 !breaksCarry && !stopsForRecovery &&
                 IsSpellReadyAtCurrentPosition(player, target, spellInfo, context.targetMode);
             allowInstantSpell = flagRunManeuver || holdingCarrierCast ||
-                (spellInfo && spellInfo->CalcCastTime() <= 0 && !spellInfo->IsChanneled() &&
+                (instant && !spellInfo->IsChanneled() &&
                 !spellInfo->IsAutoRepeatRangedSpell() && !stopsForHunterShot && !stopsForRecovery && !repositionsCaster &&
                 resolvedSpellId != kRacialNightElfShadowmeldSpellId &&
                 (!context.preserveFlagCarrierMovement || !PvpCore::SpellWouldBreakFlagCarry(resolvedSpellId)) &&

@@ -26,25 +26,25 @@
         bool Knows(uint32 spellId) const { return playerbot::Forever::KnownRank(_player, spellId) != 0; }
         bool Ready(uint32 spellId) const { return IsSpellReady(_player, spellId); }
 
-        void Enemy(bool condition, float priority, char const* name, char const* reason, uint32 spellId, Unit const* target = nullptr)
+        void Enemy(bool condition, float priority, char const* name, char const* reason, uint32 spellId, Unit const* target = nullptr, int32 maxCastTimeMs = -1)
         {
             if (!target)
                 target = _enemy;
             if (condition && target && Ready(spellId) && Possible(spellId, target))
-                Add(priority, { name, reason, spellId, ForeverTargetMode::Enemy, target->GetGUID() });
+                Add(priority, { name, reason, spellId, ForeverTargetMode::Enemy, target->GetGUID() }, maxCastTimeMs);
         }
 
-        void Self(bool condition, float priority, char const* name, char const* reason, uint32 spellId)
+        void Self(bool condition, float priority, char const* name, char const* reason, uint32 spellId, int32 maxCastTimeMs = -1)
         {
             if (condition && Ready(spellId) && Possible(spellId, nullptr))
-                Add(priority, { name, reason, spellId, ForeverTargetMode::Self, _player->GetGUID() });
+                Add(priority, { name, reason, spellId, ForeverTargetMode::Self, _player->GetGUID() }, maxCastTimeMs);
         }
 
         // An ally, which may be the bot itself.
-        void Ally(Unit const* target, float priority, char const* name, char const* reason, uint32 spellId)
+        void Ally(Unit const* target, float priority, char const* name, char const* reason, uint32 spellId, int32 maxCastTimeMs = -1)
         {
             if (target && Ready(spellId))
-                Add(priority, { name, reason, spellId, target == _player ? ForeverTargetMode::Self : ForeverTargetMode::Ally, target->GetGUID() });
+                Add(priority, { name, reason, spellId, target == _player ? ForeverTargetMode::Self : ForeverTargetMode::Ally, target->GetGUID() }, maxCastTimeMs);
         }
 
         // A spell of the bot's own that lands on its pet.
@@ -102,8 +102,17 @@
                 (spellInfo->EquippedItemClass < 0 || _player->HasItemFitToSpellRequirements(spellInfo));
         }
 
-        void Add(float priority, SpellDecision const& decision)
+        void Add(float priority, SpellDecision decision, int32 maxCastTimeMs = -1)
         {
+            // Reject before ranking. Even an uncastable first choice can be
+            // returned as the movement fallback when every candidate fails.
+            if (maxCastTimeMs >= 0)
+            {
+                SpellInfo const* rank = sSpellMgr->GetSpellInfo(playerbot::Forever::KnownRank(_player, decision.spellId));
+                if (!rank || playerbot::Forever::CastTimeMs(_player, rank) > maxCastTimeMs)
+                    return;
+                decision.maxCastTimeMs = maxCastTimeMs;
+            }
             AddDecisionCandidate(_candidates, true, priority, decision);
         }
 
@@ -337,6 +346,10 @@
             "warrior bloodrage", "start the rage engine", 2687);
         pick.Enemy(inMelee && enemy->HealthBelowPct(20) && !defensive, 50.0f, "warrior execute", "finish a wounded enemy", 5308);
         pick.Enemy(inMelee, 49.8f, "warrior victory rush", "free strike and heal after a kill", 402927);
+        // Bloodthrill also enables Overpower. After switching to Pummel,
+        // return to Battle Stance before the opening expires.
+        pick.Self(tree == 0 && berserker && inMelee && !castingTarget && player->GetComboPoints(enemy) && pick.Ready(7384),
+            50.6f, "warrior battle stance", "use an overpower opening", 2457);
         pick.Enemy(inMelee && battle, 49.0f, "warrior overpower", "punish a dodge", 7384);
         pick.Enemy(inMelee && !defensive && ForeverIsPlayer(enemy) && ForeverNeedsAura(enemy, 1715, ObjectGuid::Empty, 2000) &&
             !enemy->HasAuraWithMechanic(1 << MECHANIC_SNARE), 48.5f, "warrior hamstring", "keep a player in reach", 1715);
@@ -348,7 +361,7 @@
             pick.Enemy(inMelee && defensive, 48.8f, "warrior revenge", "counterattack after a block, dodge or parry", 6572);
             pick.Enemy(inMelee && shield, 48.6f, "warrior shield slam", "threat and damage", 23922);
             Unit const* stunTarget = ForeverIsPlayer(enemy) ? SelectUnstunDREnemyTarget(player, enemy, 5.0f, 12809) : enemy;
-            pick.Enemy(stunTarget && player->IsWithinMeleeRange(stunTarget), 47.5f, "warrior concussion blow", "stun the target", 12809, stunTarget);
+            pick.Enemy(stunTarget && player->IsWithinMeleeRange(stunTarget), stunTarget == castingTarget ? 59.7f : 47.5f, "warrior concussion blow", "stun the target", 12809, stunTarget);
             pick.Enemy(inMelee && ForeverAuraStacks(enemy, 7386) < 5, 46.0f, "warrior sunder armor", "stack threat and armor reduction", 7386);
             pick.Enemy(inMelee && ForeverNeedsAura(enemy, 7386, ObjectGuid::Empty, 8000), 47.2f, "warrior sunder armor", "keep sunder armor up", 7386);
             pick.Self(inMelee && !ForeverIsPlayer(enemy) && !HasAuraFromSpellChain(enemy, 1160), 45.0f, "warrior demoralizing shout", "weaken the attackers", 1160);
@@ -357,21 +370,23 @@
         {
             pick.Self(inMelee && lasts, 49.5f, "warrior death wish", "burst in melee", 12328);
             pick.Self(inMelee && berserker && lasts && ForeverIsPlayer(enemy), 49.4f, "warrior recklessness", "burst against a player", 1719);
-            pick.Self(inMelee && lasts && rage < 700, 49.2f, "warrior reckless swings", "more rage from the next swings", 1329555);
-            pick.Enemy(inMelee, 46.0f, "warrior bloodthirst", "primary strike", 23881);
+            pick.Self(inMelee && lasts && rage < 700 && !player->HasAura(1329555), 49.2f, "warrior reckless swings", "more rage from the next swings", 1329555);
+            pick.Enemy(inMelee, enemies >= 2 ? 46.0f : 47.8f, "warrior bloodthirst", "primary strike", 23881);
         }
         else
         {
             pick.Self(inMelee && battle && enemies >= 2, 47.5f, "warrior sweeping strikes", "cleave the next attacks", 12292);
             pick.Enemy(inMelee, 46.5f, "warrior spearing strike", "free strike that builds rage", 1310222);
-            pick.Enemy(inMelee, 46.0f, "warrior mortal strike", "primary strike", 12294);
+            bool const needsWounds = ForeverIsPlayer(enemy) && ForeverNeedsAura(enemy, 12294, self, 2000);
+            pick.Enemy(inMelee, needsWounds ? 47.9f : 46.0f, "warrior mortal strike", "keep healing reduced", 12294);
         }
 
         // Rend for arms, and for everybody until the build's own strike comes at 40.
         bool const hasMainStrike = pick.Knows(12294) || pick.Knows(23881) || pick.Knows(23922);
         pick.Enemy(inMelee && !berserker && lasts && (!hasMainStrike || !(fury || protection)) && ForeverNeedsAura(enemy, 772, self), 47.0f,
             "warrior rend", "bleed the target", 772);
-        pick.Enemy(inMelee && !protection && (!fury || !pick.Knows(23881)), 45.0f, "warrior slam", "heavy strike between swings", 1240193);
+        pick.Enemy(inMelee && !protection && (!fury || !pick.Knows(23881)), 45.0f, "warrior slam", "heavy strike between swings",
+            1240193, nullptr, ForeverIsPlayer(enemy) && (player->isMoving() || enemy->isMoving()) ? 0 : -1);
         pick.Enemy(inMelee && berserker, enemies >= 2 ? 46.8f : 45.5f, "warrior whirlwind", "strike everything around", 1680);
         pick.Self(!berserker && inMelee && (enemies >= 3 || (protection && !HasAuraFromSpellChain(enemy, 6343))), enemies >= 3 ? 46.8f : 46.9f,
             "warrior thunder clap", "damage and slow the attackers", 6343);
@@ -424,14 +439,26 @@
 
             pick.Ally(dying, 62.0f, "paladin lay on hands", "full heal on a dying ally", 633);
             pick.Self(combat && critical && !player->HasAura(20216), 58.5f, "paladin divine favor", "make the next heal critical", 20216);
-            pick.Ally(shockable && !shockable->HasAura(1310909, self) && combat ? shockable : nullptr, holy ? 57.0f : 47.0f,
+            // The three Vigil auras are separate from the cast ranks. Finish
+            // the combination on the marked ally even if triage has shifted.
+            auto hasVigil = [self](Unit const* unit)
+            {
+                return unit->HasAura(1310909, self) || unit->HasAura(1311593, self) || unit->HasAura(1311597, self);
+            };
+            Unit const* vigil = shockable && hasVigil(shockable) ? shockable : nullptr;
+            if (!vigil && combat && pick.Knows(1310911) && pick.Ready(1311606))
+                ForeverVisitGroup(player, 20.0f, [&](Player const* member)
+                {
+                    if (!vigil && hasVigil(member) && player->IsWithinLOSInMap(member))
+                        vigil = member;
+                });
+            pick.Ally(combat ? shockable : nullptr, shockable && shockable->HealthBelowPct(35) ? 58.2f : 57.0f,
                 "paladin holy shock", "instant heal", 1311606);
-            pick.Ally(shockable && shockable->HasAura(1310909, self) ? shockable : nullptr, 58.0f,
-                "paladin holy shock", "set off light's vigil for the party", 1311606);
-            pick.Ally(combat && wounded && !HasAnyAura(wounded, { 1310909 }) && player->IsWithinDistInMap(wounded, 20.0f) && pick.Ready(1311606) ? wounded : nullptr,
+            pick.Ally(vigil, 58.0f, "paladin holy shock", "set off light's vigil for the party", 1311606);
+            pick.Ally(combat && !vigil && shockable && !shockable->HealthBelowPct(35) ? shockable : nullptr,
                 57.5f, "paladin light's vigil", "prepare the party heal", 1310911);
             pick.Self(combat && critical && CountNearbyEnemies(player, 30.0f) >= 1, 56.5f, "paladin voice of truth", "heal without being interrupted", 1310897);
-            pick.Ally(critical && player->HasAura(437063) ? critical : nullptr, 56.2f, "paladin holy light", "fast big heal after infusion of light", 635);
+            pick.Ally(critical && player->HasAura(437063) ? critical : nullptr, 56.2f, "paladin holy light", "fast big heal after infusion of light", 635, 1500);
             pick.Ally(critical, 56.0f, quickHealName, "heal an ally in danger", quickHeal);
             // Nobody in danger: the big heal is the cheaper one for its size.
             pick.Ally(wounded && mana > 30.0f && !ForeverUnderMeleePressure(player) ? wounded : nullptr, 50.0f, "paladin holy light", "large heal", 635);
@@ -499,14 +526,25 @@
             pick.Enemy(ForeverIsPlayer(target) && target->HealthBelowPct(50) && !holy, 55.2f, "paladin hammer of justice", "stun the kill target", 853);
             pick.Enemy(distantCaster && distantCaster != target, 52.5f, "paladin repentance", "stop another caster", 20066, distantCaster);
 
-            // Forever's Judgement leaves the seal on, so one seal per build.
+            // Judgement leaves the seal on. Unsealed Wrath replays up to
+            // three stored swings only after a hit with a different seal.
             uint32 seal = 20154; // Righteousness 1
             if (protection && shield && pick.Knows(1311649))
                 seal = 1311649;  // Fury 10
             else if (holy && pick.Knows(20166))
                 seal = 20166;    // Wisdom
             else if (!holy && !protection && pick.Knows(20375))
-                seal = 20375;    // Command, a talent
+            {
+                seal = 20375;
+                if (player->HasAura(1310735) && pick.Knows(20154) && mana > 20.0f)
+                {
+                    // Stay switched until the swing actually consumes the echo.
+                    uint32 const command = ForeverAuraStacks(player, 1311703);
+                    uint32 const righteousness = ForeverAuraStacks(player, 1311704);
+                    if (command >= 3 || (righteousness && righteousness < 3))
+                        seal = 20154;
+                }
+            }
             pick.Self(!HasAuraFromSpellChain(player, seal), holy ? 46.8f : 57.0f,
                 seal == 1311649 ? "paladin seal of fury" : (seal == 20166 ? "paladin seal of wisdom" : (seal == 20375 ? "paladin seal of command" : "paladin seal of righteousness")),
                 "keep the seal up", seal);
@@ -524,9 +562,13 @@
                 pick.Self(shield && inMelee && !HasAuraFromSpellChain(player, 20925), 52.2f, "paladin holy shield", "block and strike back", 20925);
             }
             // The hammer and Holy Strike share their cooldown.
-            bool const hammer = pick.Knows(407632) && (protection || enemies >= 2);
-            pick.Enemy(hammer, 51.8f - strikes, "paladin hammer of the righteous", "strike the target and those around it", 407632);
-            pick.Enemy(!hammer, 51.8f - strikes, "paladin holy strike", "main strike", 679);
+            // Shieldsworn grants spell block through Holy Strike. Hammer
+            // shares its cooldown and cannot activate that effect.
+            bool const shieldsworn = shield && player->HasAura(1328544) && pick.Knows(679);
+            bool const hammer = pick.Knows(407632) && (shieldsworn ? enemies >= 3 && player->HasAura(1328551) :
+                (protection || enemies >= 2));
+            pick.Enemy(!breakable && hammer, 51.8f - strikes, "paladin hammer of the righteous", "strike the target and those around it", 407632);
+            pick.Enemy(!breakable && !hammer, 51.8f - strikes, "paladin holy strike", "main strike", 679);
             pick.Self(!holy && mana > (enemies >= 2 ? 25.0f : 60.0f) && (enemies >= 2 || (protection && inMelee)), 51.5f,
                 "paladin consecration", "burn the ground under the attackers", 26573);
             pick.Enemy(holy && !breakable && mana > 60.0f && player->IsWithinDistInMap(target, 20.0f), 40.5f, "paladin holy shock", "damage with nobody to heal", 1311606);
@@ -588,11 +630,13 @@
         pick.Self(trapFor && !player->IsInCombat(), 35.75f, trap == 1499 ? "hunter freezing trap" : "hunter frost trap", "trap after feigning", trap);
 
         pick.Self(player->HealthBelowPct(35) && ForeverUnderMeleePressure(player), 35.0f, "hunter deterrence", "dodge and parry under melee pressure", 19263);
-        pick.Pet(tree == 0 && petFights && lasts, 34.8f, "hunter bestial wrath", "enrage the pet", 19574);
+        bool const petAttacking = petFights && !HasBreakableCrowdControl(player, pet->GetVictim());
+        pick.Pet(tree == 0 && petAttacking && ForeverLastsAWhile(player, pet->GetVictim()), 34.8f, "hunter bestial wrath", "enrage the pet", 19574);
 
         // Melee strikes.
         pick.Enemy(meleeTarget, 34.5f, "hunter counterattack", "root after a parry", 19306, meleeTarget);
-        pick.Enemy(meleeTarget, 34.0f, "hunter mongoose bite", "strike after a dodge", 1495, meleeTarget);
+        pick.Enemy(meleeTarget, survival && player->HasAura(1310726) ? 34.7f : 34.0f,
+            "hunter mongoose bite", "use a dodge or expose prey opening", 1495, meleeTarget);
         pick.Enemy(meleeTarget, 27.0f, "hunter strider kick", "kick and move faster", 1317257, meleeTarget);
         pick.Enemy(meleeTarget && ForeverLastsAWhile(player, meleeTarget) && ForeverNeedsAura(meleeTarget, 24118, self), survival ? 26.5f : 20.4f,
             "hunter lacerate", "bleed in melee", 24118, meleeTarget);
@@ -606,14 +650,16 @@
         pick.Self(!HasAuraFromSpellChain(player, aspect), 29.0f, viper ? "hunter aspect of the viper" :
             (aspect == 469145 ? "hunter aspect of the falcon" : (aspect == 13165 ? "hunter aspect of the hawk" : "hunter heart of the lion")),
             viper ? "recover mana" : "maintain an aspect", aspect);
-        pick.Enemy((lasts || target->GetClass() == CLASS_ROGUE) && !HasAuraFromSpellChain(target, 1130), 28.8f, "hunter mark", "mark the kill target", 1130);
-        pick.Pet(petFights, 28.5f, "hunter intimidation", "stun through the pet", 19577);
+        pick.Enemy(!breakable && (survival || lasts || target->GetClass() == CLASS_ROGUE) && !HasAuraFromSpellChain(target, 1130),
+            survival ? 30.0f : 28.8f, "hunter mark", "mark the kill target for expose prey", 1130);
+        pick.Pet(petAttacking && !pet->GetVictim()->HasAuraWithMechanic(1 << MECHANIC_STUN),
+            28.5f, "hunter intimidation", "stun through the pet", 19577);
         pick.Self(!HasAuraFromSpellChain(player, 1299346), 27.5f, "hunter trueshot aura", "maintain the aura", 1299346);
 
         pick.Self(!petState.hasLivingPet && !deadPet && petState.canCallPet &&
             !playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kHunterCallPetSpellId), 26.0f,
             "hunter call pet", "bring the pet out", kHunterCallPetSpellId);
-        pick.Self(deadPet && !playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kHunterRevivePetSpellId), 25.0f,
+        pick.Self(deadPet && !ForeverUnderMeleePressure(player) && !playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kHunterRevivePetSpellId), 25.0f,
             "hunter revive pet", "revive the pet", kHunterRevivePetSpellId);
 
         // Control.
@@ -631,7 +677,10 @@
             "hunter viper sting", "drain a caster's mana", 3034);
         pick.Enemy(canShoot && !stung && lasts, 19.75f, "hunter serpent sting", "damage over time", 1978);
         pick.Enemy(canShoot && lasts && ForeverNeedsAura(target, 3674, self), 19.6f, "hunter black arrow", "slow and damage over time", 3674);
-        pick.Enemy(freeCast && lasts, 18.5f, "hunter sniper shot", "long shot while nothing is close", 1310687);
+        // Four seconds is too long to plant while an unimpeded player
+        // closes the gap. Aimed Shot and the instant shots stay available.
+        pick.Enemy(freeCast && lasts && (!ForeverIsPlayer(target) || targetHeld || !target->isMoving()),
+            18.5f, "hunter sniper shot", "long shot on a held or stationary target", 1310687);
         // Aimed Shot and Multi-Shot share a cooldown: aim when free to, else fire at once.
         pick.Enemy(freeCast && ForeverEnemyCount(player, 35.0f) < 3, 18.0f, "hunter aimed shot", "aim while nothing is close", 19434);
         pick.Enemy(canShoot, 17.8f, "hunter multi-shot", "instant shot at several enemies", 2643);
@@ -684,20 +733,28 @@
         // Cooldowns.
         pick.Self(inMelee && lasts && energy < 60, 45.7f, "rogue adrenaline rush", "burst in melee", 13750);
         pick.Self(inMelee && (enemies >= 2 || (isPlayer && lasts)), 45.6f, "rogue blade flurry", "attack faster and cleave", 13877);
-        pick.Self(inMelee && combo >= 5 && lasts, 44.9f, "rogue cold blood", "make the next strike critical", 14177);
+        // Kidney Shot, Slice and Dice and Rupture spend the points without
+        // using Cold Blood. Pair it with Eviscerate before another builder.
+        bool const burst = inMelee && combo >= 4 && pick.Ready(2098) && CanAffordSpellPowerCost(player, 2098);
+        bool const coldBlood = player->HasAura(14177);
+        pick.Self(burst && !coldBlood && (combo == 5 || target->HealthBelowPct(35)), 44.9f,
+            "rogue cold blood", "guarantee a critical eviscerate", 14177);
+        pick.Enemy(burst && coldBlood, 44.85f, "rogue eviscerate", "spend cold blood on the finisher", 2098);
 
         // Finishers.
         pick.Enemy(inMelee, 44.8f, "rogue riposte", "strike and disarm after a parry", 14251);
-        pick.Enemy(isPlayer && combo >= 4 && inMelee, 44.0f, "rogue kidney shot", "stun a player", 408);
-        pick.Enemy(combo >= 4 && lasts && !HasAuraFromSpellChain(target, 1316709, self), 43.7f, "rogue death mark", "store the damage of the next strikes", 1316709);
-        pick.Enemy(combo >= 1 && (combo >= 2 || !lasts) && lasts && inMelee && ForeverNeedsAura(player, 5171, ObjectGuid::Empty, 2000), 43.5f,
+        pick.Enemy(isPlayer && combo >= 4 && inMelee && !target->HasAuraWithMechanic(1 << MECHANIC_STUN), 44.0f, "rogue kidney shot", "stun a player", 408);
+        bool const marked = HasAuraFromSpellChain(target, 1316709, self);
+        pick.Enemy(combo >= 4 && lasts && !marked, 43.7f, "rogue death mark", "store the damage of the next strikes", 1316709);
+        pick.Enemy(combo >= 2 && lasts && inMelee && ForeverNeedsAura(player, 5171, ObjectGuid::Empty, 2000), 43.5f,
             "rogue slice and dice", "keep attacking faster", 5171);
-        pick.Enemy(!combatRogue && combo >= 4 && lasts && ForeverNeedsAura(target, 1943, self, 2000), 43.3f, "rogue rupture", "bleed finisher", 1943);
+        pick.Enemy(!combatRogue && combo >= (marked ? 2 : 4) && lasts && ForeverNeedsAura(target, 1943, self, 2000),
+            marked ? 43.8f : 43.3f, "rogue rupture", "bleeds count twice toward death mark", 1943);
         pick.Enemy(combo >= 5, 43.0f, "rogue eviscerate", "combo finisher", 2098);
         pick.Enemy(combo >= 3 && target->HealthBelowPct(35), 42.9f, "rogue eviscerate", "finish a wounded target", 2098);
 
         // Builders. Shank comes first: it hands out energy.
-        pick.Enemy(inMelee && offHand && (energy < 75 || !HasAuraFromSpellChain(player, 1310703)), 42.5f, "rogue shank", "off-hand strike that restores energy", 1329283);
+        pick.Enemy(inMelee && offHand && (energy < 75 || (pick.Knows(1329328) && !player->HasAura(1310703))), 42.5f, "rogue shank", "off-hand strike that restores energy", 1329283);
         pick.Enemy(inMelee && target->GetVictim() == player, 21.5f, "rogue ghostly strike", "strike and dodge", 14278);
         pick.Enemy(dagger && ForeverHoldsDagger(player, OFF_ATTACK), 21.0f, "rogue mutilate", "strike with both daggers", 399956);
 
@@ -784,9 +841,16 @@
             char const* const bigName = bigHeal == 2060 ? "priest greater heal" : (bigHeal == 2054 ? "priest heal" : "priest lesser heal");
 
             pick.Ally(combat ? dying : nullptr, 50.5f, "priest contingency plan", "ward an ally close to death", 1277462);
-            pick.Self(combat && critical && !HasAnyAura(player, { 14751 }), 50.0f, "priest inner focus", "free, stronger next heal", 14751);
+            // Shield first so it doesn't take Inner Focus away from a heal
+            // that can critically strike.
+            bool const focused = player->HasAura(14751);
             pick.Ally(shieldTarget && !HasAuraFromSpellChain(shieldTarget, 17) ? shieldTarget : nullptr, 49.5f, "priest power word shield", "absorb damage on an ally", 17);
+            pick.Self(combat && critical && !focused, 49.4f, "priest inner focus", "free, stronger next heal", 14751);
+            pick.Ally(focused ? critical : nullptr, 49.6f, quickName, "spend inner focus on a direct heal", quickHeal);
+            pick.Ally(critical && critical != player && player->HealthBelowPct(60) && pick.Knows(1328569) ? critical : nullptr,
+                49.1f, "priest flash heal", "heal both targets with holy binding", 2061);
             pick.Ally(wounded, 49.0f, "priest penance", "fast heal", 402174);
+            pick.Ally(dying, 48.9f, quickName, "stabilize before group healing", quickHeal);
             pick.Self(healer && ForeverHurtGroupMembers(player, 30.0f, 70.0f) >= 3 && !pressured, 48.5f, "priest prayer of healing", "heal the whole group", 596);
             pick.Self(combat && tree == 1 && CountNearbyFriendlyPlayers(player, 10.0f, false, false) >= 2, 48.2f, "priest lightwell", "place a lightwell for the group", 724);
             pick.Ally(combat ? hurt : nullptr, 48.0f, "priest prayer of mending", "heal that jumps on damage", 401859);
@@ -794,8 +858,8 @@
             pick.Ally(wounded && pressured ? wounded : nullptr, 46.4f, quickName, "quick heal under pressure", quickHeal);
             pick.Ally(wounded, 46.2f, bigName, "efficient heal", bigHeal);
             pick.Ally(hurt && !HasAuraFromSpellChain(hurt, 139, self) ? hurt : nullptr, 45.8f, "priest renew", "heal over time", 139);
-            if (combat && pick.Ready(10060))
-                pick.Ally(SelectFriendlyCasterTarget(player, 30.0f, 100.0f), 30.0f, "priest power infusion", "boost a caster and itself", 10060);
+            if (combat && pick.Ready(10060) && !player->HasAura(10060))
+                pick.Ally(SelectFriendlyCasterTarget(player, 30.0f, 100.0f), wounded ? 48.8f : 30.0f, "priest power infusion", "boost a caster and itself", 10060);
             pick.Self(!shadow && ForeverEnemyCount(player, 9.0f) >= 3 && mana > 40.0f, 20.0f, "priest holy nova", "damage around and heal the group", 15237);
         }
 
@@ -843,7 +907,8 @@
             pick.Enemy(damage && target->HealthBelowPct(ForeverIsPlayer(target) ? 12 : 8), 41.5f, "priest shadow word death", "finish the target", 1309595);
             pick.Enemy(damage && mana < 50.0f && lasts, 40.0f, "priest shadowfiend", "recover mana", 401977);
             pick.Enemy(damage && ForeverIsPlayer(target) && !player->IsWithinMeleeRange(target), 39.0f, "priest chastise", "hold a player in place", 1277331);
-            pick.Self(shadow && player->HealthBelowPct(70) && pressured && !player->HasAura(kPriestWeakenedSoulSpellId), 37.0f, "priest power word shield", "absorb melee damage", 17);
+            pick.Self(shadow && !shadowHeals && player->HealthBelowPct(70) && pressured &&
+                !player->HasAura(kPriestWeakenedSoulSpellId) && !HasAuraFromSpellChain(player, 17), 37.0f, "priest power word shield", "absorb melee damage", 17);
             pick.Enemy(shadow && damage && lasts && ForeverNeedsAura(target, 15286, self), 24.0f, "priest vampiric embrace", "heal through shadow damage", 15286);
             pick.Enemy(maySpend && damage && lasts && ForeverNeedsAura(target, 589, self), 23.8f, "priest shadow word pain", "damage over time", 589);
             pick.Enemy(maySpend && damage && lasts && ForeverNeedsAura(target, 2944, self), 23.6f, "priest devouring plague", "damage over time that heals", 2944);
@@ -888,10 +953,12 @@
                 const_cast<Player*>(player)->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
             return {};
         }
-        SpellInfo const* ghostWolf = pick.Knows(2645) ? sSpellMgr->GetSpellInfo(2645) : nullptr;
-        bool const instantWolf = ghostWolf && playerbot::Forever::EffectiveSpell(player, ghostWolf)->CalcCastTime() <= 0;
-        pick.Self(enhancement && hostile && instantWolf && !player->IsWithinDistInMap(target, 25.0f) && IsEffectivelyOutdoors(player), 59.6f,
-            "shaman ghost wolf", "run to a distant target", 2645);
+        // Improved Ghost Wolf replaces the outdoors-only spell and removes
+        // the cast time through a separate modifier at rank two.
+        if (enhancement && hostile && !player->IsWithinDistInMap(target, 25.0f) && pick.Ready(2645))
+            if (SpellInfo const* wolf = sSpellMgr->GetSpellInfo(playerbot::Forever::KnownRank(player, 2645)))
+                pick.Self(!playerbot::Forever::EffectiveSpell(player, wolf)->HasAttribute(SPELL_ATTR0_OUTDOORS_ONLY) ||
+                    IsEffectivelyOutdoors(player), 59.6f, "shaman ghost wolf", "run to a distant target", 2645, 0);
 
         // Healing.
         float const healRange = GetConfiguredHealRange();
@@ -905,9 +972,14 @@
             Unit const* wounded = SelectFriendlyHealthTarget(player, healRange, 75.0f);
             Unit const* hurt = SelectFriendlyHealthTarget(player, healRange, 88.0f);
             pick.Self(combat && dying && !player->HasAura(16188), 59.5f, "shaman nature's swiftness", "prepare an instant heal", 16188);
-            pick.Ally(dying && player->HasAura(16188) ? dying : nullptr, 59.4f, "shaman healing wave", "instant heal", 331);
-            pick.Ally(hurt && ForeverNeedsAura(hurt, 408521, self) ? hurt : nullptr, 58.8f, "shaman riptide", "heal over time that strengthens chain heal", 408521);
-            pick.Ally(wounded && ForeverHurtGroupMembers(player, healRange, 85.0f) >= 2 ? wounded : nullptr, 58.5f, "shaman chain heal", "heal several allies", 1064);
+            pick.Ally(dying && player->HasAura(16188) ? dying : nullptr, 59.4f, "shaman healing wave", "instant heal", 331, 0);
+            // Riptide is periodic only. Stabilize a dying ally first, and
+            // start Chain Heal on our Riptide target for the healing bonus.
+            pick.Ally(dying, 59.0f, quickName, "stabilize a dying ally", quickHeal);
+            bool const groupHeal = wounded && ForeverHurtGroupMembers(player, healRange, 85.0f) >= 2;
+            Unit const* tide = groupHeal ? wounded : hurt;
+            pick.Ally(tide && ForeverNeedsAura(tide, 408521, self) ? tide : nullptr, 58.8f, "shaman riptide", "prime chain heal", 408521);
+            pick.Ally(groupHeal ? wounded : nullptr, 58.5f, "shaman chain heal", "heal several allies", 1064);
             pick.Ally(critical, 58.0f, quickName, "quick heal on an ally in danger", quickHeal);
             pick.Ally(wounded && pressured ? wounded : nullptr, 57.6f, quickName, "quick heal under pressure", quickHeal);
             pick.Ally(wounded, 57.4f, "shaman healing wave", "large heal", 331);
@@ -942,6 +1014,10 @@
         uint32 const shield = !enhancement && pick.Knows(408510) ? 408510 : 324;
         pick.Self(!HasElementalShield(player) && !HasAuraFromSpellChain(player, 324) && !HasAuraFromSpellChain(player, 408510), combat ? 51.8f : 57.2f, shield == 408510 ? "shaman water shield" : "shaman lightning shield", "maintain a shield", shield);
 
+        // Mana Tide replaces Mana Spring. Waiting for an empty water
+        // slot can lock out the cooldown for the rest of the fight.
+        pick.Self(combat && mana < 50.0f, 56.8f, "shaman mana tide totem", "restore mana", 16190);
+
         // Totems, once the fight has come to where the shaman stands.
         bool const totemTime = combat && hostile && player->IsWithinDistInMap(target, enhancement ? 8.0f : 30.0f);
         if (totemTime)
@@ -963,7 +1039,6 @@
             }
             if (!HasActiveWaterTotem(player))
             {
-                pick.Self(mana < 50.0f, 56.8f, "shaman mana tide totem", "restore mana", 16190);
                 if (against && pick.Ready(8166) && SelectFriendlyDispelTarget(player, DISPEL_POISON, 20.0f))
                     pick.Self(true, 54.0f, "shaman poison cleansing totem", "cure poison around", 8166);
                 pick.Self(worthIt && player->HealthBelowPct(70) && !restoration, 52.2f, "shaman healing stream totem", "steady healing", 5394);
@@ -997,9 +1072,9 @@
             if (enhancement)
             {
                 pick.Self(inMelee && lasts, 57.5f, "shaman rage of the farseer", "attack faster", 425336);
-                pick.Enemy(!breakable && ForeverAuraStacks(player, 408505) >= 5, 57.1f, "shaman lightning bolt", "instant bolt from maelstrom weapon", 403);
+                pick.Enemy(!breakable && ForeverAuraStacks(player, 408505) >= 5, 57.1f, "shaman lightning bolt", "instant bolt from maelstrom weapon", 403, nullptr, 0);
                 pick.Enemy(!breakable, 56.5f, "shaman stormstrike", "main strike", 17364);
-                pick.Enemy(ForeverIsPlayer(target) && !inMelee && !IsRootedOrSnared(target), 55.8f, "shaman frost shock", "slow the target", 8056);
+                pick.Enemy(!breakable && ForeverIsPlayer(target) && !inMelee && !IsRootedOrSnared(target), 55.8f, "shaman frost shock", "slow the target", 8056);
                 pick.Enemy(!breakable && flameShock && mana > 40.0f, 55.5f, "shaman flame shock", "burn the target", 8050);
                 pick.Enemy(!breakable && (mana > 30.0f || target->HealthBelowPct(20)), 55.0f, "shaman earth shock", "shock on cooldown", 8042);
                 // A first bolt while a creature is still far off.
@@ -1008,9 +1083,18 @@
             }
             else
             {
-                pick.Self(!restoration && lasts && combat, 57.8f, "shaman lightning mastery", "faster lightning", 16166);
+                bool const mastery = player->HasAura(16166);
+                pick.Self(!breakable && !restoration && lasts && combat && !mastery && mana > 20.0f &&
+                    player->IsWithinDistInMap(target, 30.0f), 57.8f, "shaman lightning mastery", "faster lightning", 16166);
+                // Use the cooldown-free Chain Lightning on groups and the
+                // shortened bolt against one opponent during Mastery.
+                if (!breakable && mastery && !restoration)
+                {
+                    pick.Enemy(ForeverEnemyCount(player, 30.0f) >= 2, 56.6f, "shaman chain lightning", "chain during lightning mastery", 421);
+                    pick.Enemy(true, 56.5f, "shaman lightning bolt", "fast bolt during lightning mastery", 403);
+                }
                 pick.Enemy(!breakable && flameShock && maySpend, restoration ? 25.0f : 55.5f, "shaman flame shock", "burn the target", 8050);
-                pick.Enemy(ForeverIsPlayer(target) && IsMeleeClass(target) && !IsRootedOrSnared(target), 55.0f, "shaman frost shock", "slow a melee attacker", 8056);
+                pick.Enemy(!breakable && ForeverIsPlayer(target) && IsMeleeClass(target) && !IsRootedOrSnared(target), 55.0f, "shaman frost shock", "slow a melee attacker", 8056);
                 pick.Enemy(!breakable && maySpend && !(restoration && !alone) && (mana > 40.0f || ForeverEnemyCount(player, 35.0f) >= 2), 50.0f,
                     "shaman chain lightning", "burst on cooldown", 421);
                 pick.Enemy(!breakable && maySpend && target->HealthBelowPct(15), 49.5f, "shaman earth shock", "instant finish", 8042);
@@ -1036,10 +1120,13 @@
 
         // Survival.
         pick.Self(IsMageBlinkableControl(player), 61.0f, "mage blink", "escape stun or root", 1953);
-        pick.Self(player->HealthBelowPct(25) && combat, 60.0f, "mage ice block", "emergency immunity", 11958);
-        pick.Self(player->HealthBelowPct(25) && combat && pick.Knows(11958) && !pick.Ready(11958), 59.0f, "mage cold snap", "bring ice block back", 12472);
+        bool const canBlock = combat && player->HealthBelowPct(25) && !player->HasAura(11958);
+        pick.Self(canBlock, 60.0f, "mage ice block", "emergency immunity", 11958);
+        pick.Self(canBlock && pick.Knows(11958) && !pick.Ready(11958), 59.0f, "mage cold snap", "bring ice block back", 12472);
         pick.Self(!HasAuraFromSpellChain(player, 11426) && (combat || hostile), 46.0f, "mage ice barrier", "keep the barrier up", 11426);
-        pick.Enemy(close, 45.5f, "mage frost nova", "freeze a melee attacker", 122);
+        bool const frozen = hostile && (target->HasAuraWithMechanic(1 << MECHANIC_FREEZE) ||
+            target->HasAuraState(AURA_STATE_FROZEN) || HasAuraFromSpellChain(target, 122));
+        pick.Enemy(close && !frozen, 45.5f, "mage frost nova", "freeze a melee attacker", 122);
         pick.Self(close, 45.0f, "mage blink", "get out of melee", 1953);
         if (pick.Ready(2139))
             if (Unit const* casting = SelectEnemyCastingTarget(player, 30.0f, target))
@@ -1068,7 +1155,6 @@
             bool const lasts = ForeverLastsAWhile(player, target);
             bool const inRange = player->IsWithinDistInMap(target, 30.0f);
             uint32 const around = ForeverEnemyCount(player, 9.0f);
-            bool const frozen = target->HasAuraWithMechanic(1 << MECHANIC_FREEZE) || target->HasAuraState(AURA_STATE_FROZEN) || HasAuraFromSpellChain(target, 122);
 
             if (pick.Ready(118) && !AnyEnemyPolymorphed(player, 40.0f))
             {
@@ -1093,9 +1179,14 @@
             {
                 // Instants and procs.
                 pick.Enemy(arcane && HasAuraFromSpellChain(player, 400589), 36.0f, "mage arcane missiles", "missile barrage", 5143);
-                pick.Enemy(player->HasAura(12043) && !arcane, 35.8f, "mage pyroblast", "instant pyroblast", 11366);
-                pick.Enemy(ForeverAuraStacks(player, 400625) >= 2, 35.6f, "mage pyroblast", "fast pyroblast after critical strikes", 11366);
-                pick.Enemy(frozen || player->HasAura(400669) || target->HealthBelowPct(10), 35.4f, "mage ice lance", "strike a frozen target", 1312002);
+                // Arcane learns Pyroblast from its secondary tree. Spend
+                // Presence of Mind before another spell takes the charge.
+                pick.Enemy(player->HasAura(12043), 41.5f, "mage pyroblast", "instant pyroblast", 11366, nullptr, 0);
+                // Heating Up gives 25% per stack, up to three. Even at full
+                // stacks it is a short cast, so avoid it under melee pressure.
+                pick.Enemy(!pressured && ForeverAuraStacks(player, 400625) >= 3, 35.6f,
+                    "mage pyroblast", "short pyroblast at full heating up", 11366, nullptr, 1500);
+                pick.Enemy(frozen || player->HasAura(400669) || target->HealthBelowPct(10), 39.5f, "mage ice lance", "strike a frozen target", 1312002);
                 pick.Enemy(fire || player->isMoving() || target->HealthBelowPct(20) || close, 30.0f, "mage fire blast", "instant damage", 2136);
 
                 // Before the fight nobody interrupts the six second cast.
@@ -1104,7 +1195,11 @@
                 // Arcane Blast gets dearer with every cast: four, then missiles.
                 pick.Enemy(arcane && ForeverAuraStacks(player, 400573) < 4 && mana > 30.0f, 28.5f, "mage arcane blast", "build up arcane blast", 400574);
                 pick.Enemy(arcane && !close, 28.0f, "mage arcane missiles", "arcane filler", 5143);
-                pick.Enemy(fire && (close || target->HealthBelowPct(15)), 27.5f, "mage scorch", "quick fire damage", 2948);
+                Aura const* vulnerability = fire ? target->GetAura(22959, player->GetGUID()) : nullptr;
+                bool const improveScorch = fire && lasts && HasAnyAura(player, { 11095, 12872, 12873 }) &&
+                    (!vulnerability || vulnerability->GetStackAmount() < 5 || vulnerability->GetDuration() < 4000);
+                pick.Enemy(fire && (improveScorch || close || target->HealthBelowPct(15)), 27.5f,
+                    "mage scorch", "build fire vulnerability or finish quickly", 2948);
                 pick.Enemy(tree == 2, 27.0f, "mage frostbolt", "main nuke", 116);
                 pick.Enemy(true, 26.5f, "mage fireball", "main nuke", 133);
                 pick.Enemy(true, 26.0f, "mage frostbolt", "nuke of the other school", 116);
@@ -1168,12 +1263,14 @@
         bool const needsPet = !livingPet && !IsPetParkedByMount(player);
         bool const domination = player->HasAura(18708);
         // Ten seconds of summoning with a player close is an invitation.
-        bool const summonAllowed = needsPet && (domination || (!player->IsInCombat() && !HasNearbyHostilePlayer(player, 60.0f, true)));
+        bool const safeSummon = needsPet && !player->IsInCombat() && !HasNearbyHostilePlayer(player, 60.0f, true);
         uint32 const demon = needsPet ? ForeverWarlockDemon(player) : 0;
         char const* const demonName = demon == 688 ? "warlock summon imp" : (demon == 697 ? "warlock summon voidwalker" :
             (demon == 712 ? "warlock summon succubus" : "warlock summon felhunter"));
 
-        pick.Self(summonAllowed && demon, 52.0f, demonName, "bring a demon out", demon);
+        // Fel Domination with Master Summoner leaves a half-second cast.
+        // Do not turn that opportunity into a full summon under attack.
+        pick.Self((safeSummon || domination) && demon, 52.0f, demonName, "bring a demon out", demon, safeSummon ? -1 : 500);
         if (!hostile)
             return pick.Pick();
 
@@ -1202,8 +1299,8 @@
             if (Unit const* feared = SelectWarlockFearTarget(player, 20.0f)) // players only
                 pick.Enemy(true, 53.0f, "warlock fear", "fear an enemy", 5782, feared);
         pick.Self(CountNearbyEnemies(player, 9.0f) >= 2, 52.8f, "warlock howl of terror", "fear the enemies around", 5484);
-        pick.Self(needsPet && demon && !domination, 52.2f, "warlock fel domination", "summon the next demon at once", 18708);
-        pick.Pet(!player->HasAura(25228), 45.0f, "warlock soul link", "share damage with the demon", 19028);
+        pick.Self(needsPet && demon && !domination && !safeSummon, 52.2f, "warlock fel domination", "shorten the combat summon", 18708);
+        pick.Pet(livingPet && !player->HasAura(25228), 45.0f, "warlock soul link", "share damage with the demon", 19028);
 
         // Mana before the next round of casts.
         pick.Self(mana < 25.0f && player->GetHealthPct() > 50.0f, 37.0f, "warlock life tap", "turn health into mana", 1454);
@@ -1212,12 +1309,15 @@
         // Curses and Banes are two slots on Forever: one of each.
         auto curse = [&](bool condition, float priority, char const* name, char const* reason, uint32 spellId)
         {
-            pick.Enemy(condition && !breakable && ForeverNeedsAura(target, spellId, ObjectGuid::Empty) &&
+            bool const bane = spellId == 980 || spellId == 603;
+            pick.Enemy(condition && !breakable && ForeverNeedsAura(target, spellId, bane ? self : ObjectGuid::Empty) &&
                 !playerbot::PvpClassActions::IsWarlockCurseTargetCooldownActive(player, target, spellId), priority, name, reason, spellId);
         };
         bool const tongues = isPlayer && target->GetPowerType() == POWER_MANA && ShouldUseCurseOfTongues(target) && pick.Knows(1714);
         bool const exhaustion = isPlayer && !tongues && IsMeleeClass(target) && pick.Knows(18223);
         curse(tongues, 36.0f, "warlock curse of tongues", "slow a caster", 1714);
+        pick.Self(exhaustion && !breakable && pick.Ready(18223) && ForeverNeedsAura(target, 18223, ObjectGuid::Empty) &&
+            !player->HasAura(18288) && !playerbot::PvpClassActions::IsWarlockCurseTargetCooldownActive(player, target, 18223), 35.95f, "warlock amplify curse", "strengthen the slow", 18288);
         curse(exhaustion, 35.9f, "warlock curse of exhaustion", "slow a melee attacker", 18223);
         curse(!tongues && !exhaustion && lasts, 35.8f, "warlock curse of the elements", "more magic damage", 440892);
 
@@ -1225,20 +1325,30 @@
         pick.Enemy(havocTarget && ForeverNeedsAura(havocTarget, 1225228, self) &&
             !playerbot::PvpClassActions::IsWarlockCurseTargetCooldownActive(player, havocTarget, 1225228), 35.7f,
             "warlock bane of havoc", "damage a second enemy as well", 1225228, havocTarget);
-        bool const agony = lasts && ForeverNeedsAura(target, 980, self) && ForeverNeedsAura(target, 603, self);
+        // Havoc occupies the bane slot only on its own target.
+        bool const agony = lasts && ForeverNeedsAura(target, 980, self) &&
+            ForeverNeedsAura(target, 603, self) && ForeverNeedsAura(target, 1225228, self);
         // A minute of patience pays off on a boss only.
         bool const doom = agony && !isPlayer && target->GetHealth() > uint64(player->GetMaxHealth()) * 15 && pick.Knows(603);
-        pick.Self(agony && !doom && affliction && !player->HasAura(18288), 35.5f, "warlock amplify curse", "strengthen the next bane", 18288);
+        pick.Self(!breakable && agony && !doom && pick.Ready(980) && !player->HasAura(18288) &&
+            !playerbot::PvpClassActions::IsWarlockCurseTargetCooldownActive(player, target, 980),
+            35.5f, "warlock amplify curse", "strengthen the next bane", 18288);
         curse(doom, 35.4f, "warlock bane of doom", "one big hit in a minute", 603);
-        curse(agony && !doom && !havocTarget, 35.3f, "warlock bane of agony", "damage over time", 980);
+        curse(agony && !doom, 35.3f, "warlock bane of agony", "damage over time", 980);
 
         if (!breakable)
         {
             uint32 const crowd = pressured ? 0 : ForeverEnemyCount(player, 35.0f);
             pick.Enemy(crowd >= 4, 35.2f, "warlock rain of fire", "burn a group", 5740);
-            pick.Enemy(player->HasAura(17941), 35.1f, "warlock shadow bolt", "instant bolt from nightfall", 686);
+            pick.Enemy(player->HasAura(17941), 35.1f, "warlock shadow bolt", "instant bolt from nightfall", 686, nullptr, 0);
             pick.Enemy(target->HealthBelowPct(20) && !target->HealthBelowPct(5), 35.0f, "warlock shadowburn", "finish the target", 17877);
-            pick.Enemy(player->HasAura(440873), 34.9f, "warlock soul fire", "fast soul fire", 6353);
+            // Decimation cuts only 40% off six seconds. Keep moving under
+            // pressure and use the short execute instead of planting there.
+            bool const decimation = player->HasAura(440873);
+            pick.Enemy(decimation && !pressured && !player->isMoving(), 34.9f,
+                "warlock soul fire", "shortened soul fire from safety", 6353, nullptr, 3600);
+            pick.Enemy(destruction && target->HealthBelowPct(35) && HasAnyAura(player, { 440870, 1400160 }), 34.7f,
+                "warlock searing pain", "trigger decimation on a wounded enemy", 5676);
 
             // Conflagrate eats the Immolate, so near its end or in a burst.
             bool const burning = !ForeverNeedsAura(target, 348, self);
@@ -1250,7 +1360,10 @@
             pick.Enemy((!affliction || !pick.Knows(18265)) && lasts && !burning, 34.2f, "warlock immolate", "burn the target", 348);
 
             pick.Enemy(affliction && player->HealthBelowPct(55), 21.0f, "warlock drain life", "heal through damage", 689);
-            pick.Enemy(affliction && !ForeverNeedsAura(target, 172, self), 20.5f, "warlock wrack", "speed up the damage over time", 1316697);
+            // Wrack accelerates all three effects, including at levels
+            // where the target has only Siphon Life or Bane of Agony.
+            pick.Enemy(affliction && (!ForeverNeedsAura(target, 172, self) || !ForeverNeedsAura(target, 18265, self) ||
+                !ForeverNeedsAura(target, 980, self)), 20.5f, "warlock wrack", "speed up the damage over time", 1316697);
             pick.Enemy(destruction && burning, 20.2f, "warlock incinerate", "main nuke on a burning target", 412758);
             // The last soul shard comes from the target's last seconds.
             pick.Enemy(!isPlayer && target->HealthBelowPct(20) && player->GetItemCount(6265) == 0, 20.1f, "warlock drain soul", "fetch a soul shard", 1120);
@@ -1312,11 +1425,16 @@
                 pick.Enemy(prowling && !isPlayer, 58.4f, "druid pounce", "opener", 9005);
                 pick.Self((isPlayer || prowling) && !inMelee && player->IsWithinDistInMap(target, 40.0f) && !player->IsWithinDistInMap(target, 10.0f), 58.0f, "druid dash", "catch the target", 1850);
                 pick.Enemy(!prowling && !HasAuraFromSpellChain(target, 770), 57.0f, "druid faerie fire", "lower the target's armor", 770);
-                pick.Self(!prowling && inMelee && energy < 25 && mana > 60.0f && lasts, 56.4f, "druid shifting power", "turn mana into energy", 1322605);
+                // Predatory Discipline preserves the extra energy used to
+                // scale Bite. Shift before the finisher as well as to build.
+                bool const empowerBite = combo >= 5 && pick.Knows(1328613) && pick.Ready(1328618) && energy <= 60;
+                pick.Self(!prowling && inMelee && (energy < 25 || empowerBite) && mana > 60.0f && (lasts || empowerBite), 56.4f, "druid shifting power", "turn mana into energy", 1322605);
                 pick.Enemy(combo >= 5 && (isPlayer || !lasts || !ForeverNeedsAura(target, 1079, self)), 55.5f, "druid ferocious bite", "combo finisher", 1328618);
                 pick.Enemy(combo >= 3 && target->HealthBelowPct(25), 55.4f, "druid ferocious bite", "finish a wounded target", 1328618);
                 pick.Enemy(combo >= 4 && lasts && ForeverNeedsAura(target, 1079, self), 55.0f, "druid rip", "bleed finisher", 1079);
-                pick.Enemy(lasts && ForeverNeedsAura(target, 1822, self), 53.0f, "druid rake", "bleed the target", 1822);
+                pick.Enemy(!prowling && lasts && ForeverNeedsAura(target, 1822, self),
+                    target->HasAuraWithMechanic(1 << MECHANIC_BLEED) ? 53.0f : 55.6f,
+                    "druid rake", "enable rend and tear before a finisher", 1822);
                 pick.Enemy((behind && inMelee) || flank, 51.0f, "druid shred", flank ? "walk behind the target" : "strike from behind", 5221);
                 pick.Enemy(!flank, 50.8f, "druid claw", "builder from the front", 1082);
             }
@@ -1351,8 +1469,17 @@
         bool const balance = tree == 0;
         bool const restoration = tree == 2 || tree == playerbot::Forever::NO_TREE;
         bool const moonkin = player->GetShapeshiftForm() == FORM_MOONKIN;
+        // Balance takes Swiftmend in Restoration. Leave Moonkin to heal in
+        // danger and wait until stabilized before spending mana to shift back.
+        bool const recover = balance && player->HealthBelowPct(moonkin ? 35 : 55) &&
+            pick.Ready(774) && CanAffordSpellPowerCost(player, 774);
+        if (recover && moonkin)
+        {
+            const_cast<Player*>(player)->RemoveAurasDueToSpell(24858);
+            return {};
+        }
 
-        pick.Self(balance && !moonkin, 54.8f, "druid moonkin form", "stay in moonkin form", 24858);
+        pick.Self(balance && !moonkin && !recover && hostile, 54.8f, "druid moonkin form", "stay in moonkin form", 24858);
         pick.Self(pressured && player->HealthBelowPct(65), 54.6f, "druid barkskin", "take less damage while casting", 22812);
         pick.Self(CountNearbyMeleeThreats(player, 8.0f) >= 1, 54.4f, "druid nature's grasp", "root the next melee attacker", 16689);
         if (combat && pick.Ready(29166))
@@ -1361,24 +1488,34 @@
             pick.Ally(dry && !dry->HasAura(29166) ? dry : nullptr, 50.5f, "druid innervate", "restore a healer's or caster's mana", 29166);
         }
 
-        if (restoration || !hostile)
+        auto hasHot = [self](Unit const* unit)
+        {
+            return HasAuraFromSpellChain(unit, 774, self) || HasAuraFromSpellChain(unit, 8936, self);
+        };
+        if (recover)
+        {
+            pick.Self(hasHot(player), 51.0f, "druid swiftmend", "heal from an existing effect", 18562);
+            pick.Self(!HasAuraFromSpellChain(player, 774, self), 50.5f, "druid rejuvenation", "prepare swiftmend", 774);
+            pick.Self(!pressured, 50.0f, "druid healing touch", "recover in caster form", 5185);
+        }
+        else if (restoration || !hostile)
         {
             float const range = GetConfiguredHealRange();
             Unit const* dying = SelectFriendlyHealthTarget(player, range, 30.0f);
             Unit const* critical = SelectFriendlyHealthTarget(player, range, 50.0f);
             Unit const* wounded = SelectFriendlyHealthTarget(player, range, 72.0f);
             Unit const* hurt = SelectFriendlyHealthTarget(player, range, 90.0f);
-            auto hasHot = [](Unit const* unit) { return HasAuraFromSpellChain(unit, 774) || HasAuraFromSpellChain(unit, 8936); };
-
             pick.Ally(critical && hasHot(critical) ? critical : nullptr, 50.0f, "druid swiftmend", "instant heal from a heal over time", 18562);
             pick.Self(combat && dying && !player->HasAura(17116), 49.8f, "druid nature's swiftness", "prepare an instant heal", 17116);
-            pick.Ally(dying && player->HasAura(17116) ? dying : nullptr, 49.6f, "druid healing touch", "instant heal", 5185);
+            pick.Ally(dying && player->HasAura(17116) ? dying : nullptr, 50.6f, "druid healing touch", "instant heal", 5185, 0);
+            pick.Ally(critical && !hasHot(critical) && pick.Ready(18562) ? critical : nullptr, 49.5f,
+                "druid rejuvenation", "prepare swiftmend on the critical ally", 774);
             pick.Self(combat && ForeverHurtGroupMembers(player, 28.0f, 50.0f) >= 3, 49.4f, "druid tranquility", "heal a group in danger", 740);
             pick.Ally(wounded && ForeverHurtGroupMembers(player, 30.0f, 80.0f) >= 3 ? wounded : nullptr, 49.2f, "druid wild growth", "heal the whole group", 408120);
-            pick.Ally(critical && !HasAuraFromSpellChain(critical, 8936) ? critical : nullptr, 49.0f, "druid regrowth", "heal an ally in danger", 8936);
+            pick.Ally(critical && !HasAuraFromSpellChain(critical, 8936, self) ? critical : nullptr, 49.0f, "druid regrowth", "heal an ally in danger", 8936);
             pick.Ally(critical, 48.5f, "druid healing touch", "direct heal", 5185);
-            pick.Ally(hurt && !HasAuraFromSpellChain(hurt, 774) ? hurt : nullptr, 48.0f, "druid rejuvenation", "heal over time", 774);
-            pick.Ally(wounded && !HasAuraFromSpellChain(wounded, 8936) ? wounded : nullptr, 47.8f, "druid regrowth", "heal and heal over time", 8936);
+            pick.Ally(hurt && !HasAuraFromSpellChain(hurt, 774, self) ? hurt : nullptr, 48.0f, "druid rejuvenation", "heal over time", 774);
+            pick.Ally(wounded && !HasAuraFromSpellChain(wounded, 8936, self) ? wounded : nullptr, 47.8f, "druid regrowth", "heal and heal over time", 8936);
             pick.Ally(wounded && !pressured ? wounded : nullptr, 47.0f, "druid healing touch", "large heal", 5185);
         }
         else if (!moonkin && !pick.Knows(24858))
@@ -1417,7 +1554,8 @@
                 pick.Enemy(lasts && (ForeverIsPlayer(target) || target->GetClass() == CLASS_ROGUE) && !HasAuraFromSpellChain(target, 770), 44.0f,
                     "druid faerie fire", "lower armor and prevent stealth", 770);
                 // Wrath brings on Eclipse, Eclipse makes Starfire fast.
-                pick.Enemy(HasAuraFromSpellChain(player, 408255), 40.5f, "druid starfire", "fast starfire under eclipse", 2912);
+                pick.Enemy(!pressured && player->HasAura(408255), 40.5f,
+                    "druid starfire", "shorter starfire under eclipse", 2912, nullptr, 3000);
                 pick.Enemy(!combat && !pressured && !ForeverIsPlayer(target), 40.3f, "druid starfire", "open with the big nuke", 2912);
                 pick.Enemy(true, 40.0f, "druid wrath", "main nuke", 5176);
                 pick.Enemy(true, 39.0f, "druid starfire", "arcane nuke", 2912);

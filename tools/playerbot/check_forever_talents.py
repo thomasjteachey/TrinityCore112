@@ -23,12 +23,37 @@ def records(path, fields):
             yield struct.unpack(f"<{fields}I", stream.read(size))
 
 
+def rotation_spells(source):
+    """Static coverage only. Reachability and priority still need combat tests."""
+    selectors = SOURCE.with_name("PlayerbotForeverSelectors.inl").read_text(encoding="utf-8")
+    result = {}
+    for cls in CLASSES:
+        body = selectors.split(f"SpellDecision Select{cls.title()}SpellForever(", 1)[1].split(
+            "    SpellDecision Select", 1)[0]
+        calls = re.findall(r"(?:pick\.(?:Enemy|Pet|Self|Ally)|curse)\((.*?)\);", body, re.S)
+        # The spell ID follows the reason string. Checking the argument avoids
+        # counting a talent mentioned only in a cooldown or aura condition.
+        ids = {int(spell) for call in calls for spell in re.findall(r'",\s*(\d+)\b', call)}
+        for variable, spell in (("seal", 20375), ("shield", 408510)):
+            if any(call.endswith(", " + variable) for call in calls) and re.search(
+                    rf"\b{variable} = [^;]*\b{spell}\b", body):
+                ids.add(spell)
+        # Demonic Sacrifice is part of pet upkeep outside the selector.
+        if cls == "WARLOCK" and "SPELL_DEMONIC_SACRIFICE = 18788" in source and (
+                "CastSpell(bot, SPELL_DEMONIC_SACRIFICE," in source):
+            ids.add(18788)
+        result[cls] = ids
+    return result
+
+
 def check_builds(dbc):
     # Field numbers follow DBCStructure.h, including columns skipped on load.
     tabs = {row[0]: row for row in records(dbc / "TalentTab.dbc", 24)}
     talents = {row[4]: row for row in records(dbc / "Talent.dbc", 23)}
-    spells = {row[0] for row in records(dbc / "Spell.dbc", 234)}
+    spells = {row[0]: row[4] for row in records(dbc / "Spell.dbc", 234)}
     source = SOURCE.read_text(encoding="utf-8")
+    rotations = rotation_spells(source)
+    active = set()
     builds = re.findall(r"\{\s*CLASS_(\w+),\s*(\d),\s*\{(.*?)\}\s*\}", source, re.S)
     signatures = {
         cls: list(map(int, ids.split(",")))
@@ -47,6 +72,10 @@ def check_builds(dbc):
             where = f"{cls} tree {tree}, spell {spell}, point {sum(points.values()) + 1}"
             if not tabs[tab][20] & (1 << (CLASSES[cls] - 1)) or branch > 2:
                 raise ValueError(f"{where} belongs to another class or tree")
+            if not spells[spell] & 0x40:  # SPELL_ATTR0_PASSIVE
+                if spell not in rotations[cls]:
+                    raise ValueError(f"{where} has no cast in its class rotation or upkeep")
+                active.add((cls, tree, spell))
             if not ranks[tid] < target <= 5:
                 raise ValueError(f"{where} has invalid target rank {target}")
             for rank in range(ranks[tid], target):
@@ -67,7 +96,8 @@ def check_builds(dbc):
             raise ValueError(f"Warlock tree {tree} lacks full Improved Corruption")
     if expected:
         raise ValueError(f"Missing builds {sorted(expected)}")
-    print(f"Passed {len(builds)} builds, {51 * len(builds)} talent points")
+    print(f"Passed {len(builds)} builds, {51 * len(builds)} talent points, "
+          f"{len(active)} active talent references in rotations or upkeep")
 
 
 if __name__ == "__main__":

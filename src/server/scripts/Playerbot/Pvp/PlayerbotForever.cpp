@@ -537,6 +537,17 @@ namespace playerbot::Forever
         return replacement ? replacement : spellInfo;
     }
 
+    int32 CastTimeMs(Player const* player, SpellInfo const* spellInfo)
+    {
+        if (!Active())
+            return static_cast<int32>(spellInfo->CalcCastTime());
+
+        spellInfo = EffectiveSpell(player, spellInfo);
+        int32 time = static_cast<int32>(spellInfo->CalcCastTime());
+        player->ModSpellCastTime(spellInfo, time);
+        return std::max(0, time);
+    }
+
     bool IsPureDispel(SpellInfo const* spellInfo)
     {
         if (!spellInfo)

@@ -1470,6 +1470,7 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
         ObjectGuid targetGuid = ObjectGuid::Empty;
         uint32 itemEntry = 0;
         char const* triggerName = nullptr;
+        int32 maxCastTimeMs = -1;
     };
 
     struct PrioritizedSpellDecision
@@ -1793,7 +1794,7 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
         }
 
     if (knownByPlayer && player->HasUnitState(UNIT_STATE_JUMPING) && player->HasAura(DoubleJump::SPELL_TALENT) &&
-        (spellInfo->CalcCastTime() > 0 || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell()))
+        (playerbot::Forever::CastTimeMs(player, spellInfo) > 0 || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell()))
         return false;
 
     // A spell whose equipped-item requirement isn't met (Shield Slam without
@@ -1945,7 +1946,7 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
 
     if (playerbot::PvpCore::ShouldSeekLightwell(player))
     {
-        if (spellInfo->CalcCastTime() > 0 || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell())
+        if (playerbot::Forever::CastTimeMs(player, spellInfo) > 0 || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell())
             return false;
 
         for (SpellEffectInfo const& effect : spellInfo->GetEffects())
@@ -8457,7 +8458,7 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
             return false;
 
         // It has to go off at a run.
-        if (spellInfo->CalcCastTime() > 0 || spellInfo->IsChanneled())
+        if (playerbot::Forever::CastTimeMs(player, spellInfo) > 0 || spellInfo->IsChanneled())
             return false;
 
         if (playerbot::PvpCore::IsBattlegroundFlagCarrier(player) && playerbot::PvpCore::SpellWouldBreakFlagCarry(knownSpellId))
@@ -10578,6 +10579,7 @@ PvpValues PvpCore::CollectValues(Player const* player)
         context.targetMode = decision.targetMode;
         context.selfCast = context.targetMode == PvpClassSpellContext::TargetMode::Self;
         context.itemEntry = decision.itemEntry;
+        context.maxCastTimeMs = decision.maxCastTimeMs;
         context.targetGuid = hasValidTarget ? activeTargetGuid : ObjectGuid::Empty;
         context.allyTargetGuid = hasValidAllyTarget ? selectedAllyGuid : ObjectGuid::Empty;
         if (!decision.targetGuid.IsEmpty())
@@ -10737,7 +10739,7 @@ PvpValues PvpCore::CollectValues(Player const* player)
                     context.selfCast = false;
                 }
                 else if (maxRange > 0.0f &&
-                    spellInfo->CalcCastTime() > 0 &&
+                    playerbot::Forever::CastTimeMs(player, spellInfo) > 0 &&
                     distance > std::max(1.0f, maxRange - 2.0f))
                 {
                     // Hard-cast edge guard: repeated casts at the absolute spell
@@ -10864,6 +10866,7 @@ PvpValues PvpCore::CollectValues(Player const* player)
                     context.actionName = "fallback wand";
                     context.reason = "low mana fallback to wand pressure";
                     context.spellId = kWandShootSpellId;
+                    context.maxCastTimeMs = -1;
                     context.targetMode = PvpClassSpellContext::TargetMode::Enemy;
                     context.targetGuid = fallbackTarget->GetGUID();
                     context.selfCast = false;
