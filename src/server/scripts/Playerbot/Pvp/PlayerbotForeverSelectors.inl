@@ -1244,7 +1244,8 @@
             bool const burning = !ForeverNeedsAura(target, 348, self);
             pick.Enemy(burning && (ForeverNeedsAura(target, 348, self, 5000) || isPlayer || target->HealthBelowPct(25)), 34.8f,
                 "warlock conflagrate", "burst from immolate", 1293817);
-            pick.Enemy(!destruction && lasts && ForeverNeedsAura(target, 172, self), 34.6f, "warlock corruption", "damage over time", 172);
+            pick.Enemy(!destruction && lasts && ForeverNeedsAura(target, 172, self) && IsInstantCorruption(player, 172),
+                34.6f, "warlock corruption", "damage over time", 172);
             pick.Enemy(lasts && ForeverNeedsAura(target, 18265, self), 34.5f, "warlock siphon life", "damage over time that heals", 18265);
             pick.Enemy((!affliction || !pick.Knows(18265)) && lasts && !burning, 34.2f, "warlock immolate", "burn the target", 348);
 

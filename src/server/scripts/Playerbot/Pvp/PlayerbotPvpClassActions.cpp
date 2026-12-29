@@ -5316,6 +5316,13 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
     int32 effectiveCastTimeMs = static_cast<int32>(spellInfo->CalcCastTime());
     player->ModSpellCastTime(spellInfo, effectiveCastTimeMs);
 
+    // The effect making Corruption instant may have expired since selection.
+    if (effectiveCastTimeMs > 0 && player->GetClass() == CLASS_WARLOCK && IsSpellInFirstRankChain(spellInfo, 172))
+    {
+        failureReason = "corruption_not_instant";
+        return false;
+    }
+
     bool const isFoodOrDrinkSpell = resolvedSpellId == SPELL_PLAYERBOT_OUT_OF_COMBAT_EAT || resolvedSpellId == SPELL_PLAYERBOT_OUT_OF_COMBAT_DRINK;
     bool const movableCastTimeSpell = IsPlayerbotMovableCastTimeSpell(player, spellInfo);
     bool const isHunterStationaryCastTimeAction = player->GetClass() == CLASS_HUNTER
