@@ -994,29 +994,21 @@ class spell_ety_sha_chain_heal : public SpellScript
 {
     PrepareSpellScript(spell_ety_sha_chain_heal);
 
-    void HandleCast()
+    void HandleHeal(SpellEffIndex /*effIndex*/)
     {
-        Unit* direct = GetExplTargetUnit();
-        if (!direct)
+        // The hit hook runs for each jump, even when the first target has Riptide.
+        Unit* direct = GetHitUnit();
+        if (!direct || direct != GetExplTargetUnit())
             return;
 
         if (AuraEffect const* riptide = direct->GetAuraEffect(SPELL_AURA_DUMMY, SPELLFAMILY_SHAMAN, 0, 0, ETY_SHA_FLAG2_RIPTIDE, GetCaster()->GetGUID()))
-            _riptidePct = riptide->GetAmount();
-    }
-
-    void HandleHeal(SpellEffIndex /*effIndex*/)
-    {
-        if (_riptidePct)
-            SetHitHeal(GetHitHeal() + CalculatePct(GetHitHeal(), _riptidePct));
+            SetHitHeal(GetHitHeal() + CalculatePct(GetHitHeal(), riptide->GetAmount()));
     }
 
     void Register() override
     {
-        BeforeCast += SpellCastFn(spell_ety_sha_chain_heal::HandleCast);
         OnEffectHitTarget += SpellEffectFn(spell_ety_sha_chain_heal::HandleHeal, EFFECT_0, SPELL_EFFECT_HEAL);
     }
-
-    int32 _riptidePct = 0;
 };
 
 // Lightning Overload: "Gives your Lightning Bolt and Chain Lightning spells a $m1% chance to cast a second, similar spell on the
