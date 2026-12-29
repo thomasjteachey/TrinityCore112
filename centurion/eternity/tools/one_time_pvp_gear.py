@@ -121,7 +121,8 @@ def catalog():
 def outfit(cls, tree, race, level, epic, worn, hits, sets, items, tournament):
     require(tree in range(3) and race in range(1, 9), "Unknown tree or race")
     horde = race in (2, 5, 6, 8)
-    sid = SETS[cls if cls in SETS else (cls, tree)][2 * epic + horde]
+    variants = SETS[cls if cls in SETS else (cls, tree)]
+    sid = variants[2 * epic + horde]
     caster = cls in (5, 8, 9) or (cls, tree) in ((2, 0), (7, 0), (7, 2), (11, 0), (11, 2))
     # MagicSpellHitResult uses 96% at 60 vs 60, 97% below 60.
     # MeleeSpellMissChance uses 5% for specials and ranged (not dual-wield swings).
@@ -132,6 +133,9 @@ def outfit(cls, tree, race, level, epic, worn, hits, sets, items, tournament):
         choices = WORLD_SPELL if caster else WORLD_PLATE if cls in (1, 2) and level >= 58 else WORLD_PHYSICAL
     gear = {SET_SLOTS[items[e][0]]: e for e in sets[sid]}
     require(len(gear) == len(sets[sid]) == 6, f"Incomplete set {sid}")
+    # Keep faction appearances after the hub migration pairs both bonus IDs.
+    if horde and all(items[e][1] == variants[2 * epic] for e in gear.values()):
+        sid = variants[2 * epic]
     rating = sum(hit for slot, hit in hits.items() if slot not in gear)
     rating += sum(items[e][-1] for e in gear.values())
     # Only replace as many non-set slots as necessary. Prefer the biggest gain.
