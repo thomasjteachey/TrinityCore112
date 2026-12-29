@@ -68,3 +68,7 @@ INSERT IGNORE INTO playercreateinfo_spell_custom_tournament (racemask, classmask
     (0, 8, 11399, 'Eternity: Mind-numbing Poison III'),
     (0, 8, 13227, 'Eternity: Wound Poison IV'),
     (0, 8, 25351, 'Eternity: Deadly Poison V');
+
+-- Match the tournament spell name staged by tools/stage_eat.py.
+UPDATE playercreateinfo_spell_custom_tournament SET Note = 'Eat'
+WHERE racemask = 0 AND classmask = 0 AND Spell = 29073 AND Note = 'Food';
