@@ -5300,16 +5300,88 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->RangeEntry = sSpellRangeStore.LookupEntry(5); // 40yd
     });
 
+    // These Wrath effects have no school bits, so their handlers never match.
+    // Only repair the known slots. Zero has other meanings (including creature
+    // type filters) and a realm may already have supplied its own mask.
+    auto fixSchool = [this](std::initializer_list<uint32> ids, SpellEffIndex slot, AuraType expected,
+        SpellSchoolMask schools, AuraType replacement = SPELL_AURA_NONE)
+    {
+        for (uint32 id : ids)
+        {
+            SpellInfo* spell = _GetSpellInfo(id);
+            if (!spell)
+                continue;
+            SpellEffectInfo& effect = spell->_GetEffect(slot);
+            if (!effect.IsAura(expected) || effect.MiscValue)
+                continue;
+
+            effect.MiscValue = schools;
+            if (replacement != SPELL_AURA_NONE)
+                effect.ApplyAuraName = replacement;
+        }
+    };
+
+    // Stone Fist and both Boar Charges (same physical bonus as Boar Charge 50346).
+    fixSchool({ 49676 }, EFFECT_0, SPELL_AURA_MOD_DAMAGE_DONE, SPELL_SCHOOL_MASK_NORMAL);
+    fixSchool({ 40772, 44530 }, EFFECT_1, SPELL_AURA_MOD_DAMAGE_DONE, SPELL_SCHOOL_MASK_NORMAL);
+    fixSchool({ 50075 }, EFFECT_1, SPELL_AURA_MOD_DAMAGE_TAKEN, SPELL_SCHOOL_MASK_NORMAL); // Maim Flesh
+    // Overload and Crystalline Growth explicitly increase physical damage.
+    fixSchool({ 50627, 50645, 50646, 51805 }, EFFECT_1, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, SPELL_SCHOOL_MASK_NORMAL);
+    fixSchool({ 30858 }, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, SPELL_SCHOOL_MASK_NORMAL); // Demon Blood Shell
+    fixSchool({ 48250, 62529 }, EFFECT_1, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, SPELL_SCHOOL_MASK_NORMAL); // Risky Feint, Runic Shield
+
+    // Acidic Splash, Arakkoa Egg Debuff and Bloodspore Aura reduce armor.
+    fixSchool({ 32139 }, EFFECT_2, SPELL_AURA_MOD_RESISTANCE, SPELL_SCHOOL_MASK_NORMAL);
+    fixSchool({ 35788 }, EFFECT_1, SPELL_AURA_MOD_BASE_RESISTANCE_PCT, SPELL_SCHOOL_MASK_NORMAL);
+    fixSchool({ 45962 }, EFFECT_0, SPELL_AURA_MOD_RESISTANCE_PCT, SPELL_SCHOOL_MASK_NORMAL);
+    // Nether Infusion can target creatures, which have no player base resistance modifier.
+    fixSchool({ 38446 }, EFFECT_1, SPELL_AURA_MOD_BASE_RESISTANCE_PCT, SPELL_SCHOOL_MASK_SHADOW, SPELL_AURA_MOD_RESISTANCE_PCT);
+    fixSchool({ 53649 }, EFFECT_1, SPELL_AURA_MOD_DAMAGE_DONE, SPELL_SCHOOL_MASK_MAGIC); // Fire Seed spell power
+    fixSchool({ 64482 }, EFFECT_1, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, SPELL_SCHOOL_MASK_FIRE); // Tower of Life
+
+    // Tormented Roar, Crystalline Essence, Scourge Banner, Raging Flames, Awaken Flames.
+    fixSchool({ 50636, 53058, 60023, 62436, 75888, 75889 }, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, SPELL_SCHOOL_MASK_ALL);
+    fixSchool({ 49980, 54529, 60300 }, EFFECT_1, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, SPELL_SCHOOL_MASK_ALL); // Pathogen, Surge, Frenzy
+    fixSchool({ 30501 }, EFFECT_2, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, SPELL_SCHOOL_MASK_ALL); // Poultryized!
+
+    // Dimensional Siphon, Ragepaw's Presence (friendly aura only), Roar of Rhunok.
+    fixSchool({ 28348, 52507, 57861 }, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, SPELL_SCHOOL_MASK_ALL);
+    // Metamorphosis, Perturbing Strike, Crystalline Essence and both Sholazar quest items.
+    fixSchool({ 36298, 49841, 53058, 53355, 53371 }, EFFECT_1, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, SPELL_SCHOOL_MASK_ALL);
+    fixSchool({ 39659, 57056 }, EFFECT_2, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, SPELL_SCHOOL_MASK_ALL); // Wither, Aura of Regeneration
+
+    // These three describe percentages but carry flat point auras.
+    fixSchool({ 49163 }, EFFECT_0, SPELL_AURA_MOD_DAMAGE_TAKEN, SPELL_SCHOOL_MASK_ALL, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN);
+    fixSchool({ 52873 }, EFFECT_1, SPELL_AURA_MOD_DAMAGE_TAKEN, SPELL_SCHOOL_MASK_ALL, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN);
+    fixSchool({ 54177 }, EFFECT_0, SPELL_AURA_MOD_DAMAGE_DONE, SPELL_SCHOOL_MASK_ALL, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE);
+
+    // Deathchill Empowerment promises a reduction. Merely filling the mask
+    // would increase incoming damage by 50% instead.
+    ApplySpellFix({ 59663 }, [](SpellInfo* spell)
+    {
+        SpellEffectInfo& effect = spell->_GetEffect(EFFECT_1);
+        if (effect.IsAura(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN) && !effect.MiscValue && effect.DieSides == 1
+            && effect.BasePoints == effect.CalcBaseValue(50))
+        {
+            effect.BasePoints = effect.CalcBaseValue(-50);
+            effect.MiscValue = SPELL_SCHOOL_MASK_ALL;
+        }
+    });
+
+    fixSchool({ 50280 }, EFFECT_2, SPELL_AURA_MOD_ATTACKER_SPELL_HIT_CHANCE, SPELL_SCHOOL_MASK_ALL); // Oily Coat
+    fixSchool({ 54603 }, EFFECT_1, SPELL_AURA_MOD_ATTACKER_SPELL_HIT_CHANCE, SPELL_SCHOOL_MASK_ALL); // Serpent's Agility
+    fixSchool({ 70232, 70320 }, EFFECT_0, SPELL_AURA_MOD_POWER_COST_SCHOOL_PCT, SPELL_SCHOOL_MASK_ALL); // Empowered Blood
+
     if (EternityRules::ForeverClasses())
     {
-        // The imported hawk aura already reduces creature AoE by 50%, but
-        // a zero mask matches no school in Unit::CalculateAOEAvoidance.
-        ApplySpellFix({ EternityRules::Combat::HawkAvoidance }, [](SpellInfo* spellInfo)
-        {
-            SpellEffectInfo& avoidance = spellInfo->_GetEffect(EFFECT_0);
-            if (avoidance.ApplyAuraName == SPELL_AURA_MOD_CREATURE_AOE_DAMAGE_AVOIDANCE && !avoidance.MiscValue)
-                avoidance.MiscValue = SPELL_SCHOOL_MASK_ALL;
-        });
+        // Both Avoidance spells already carry -50%. The hawk casts its own;
+        // Felguards learn the hidden level-one spell from pet skill 761.
+        constexpr uint32 FelguardAvoidance = 427743;
+        fixSchool({ EternityRules::Combat::HawkAvoidance, FelguardAvoidance }, EFFECT_0,
+            SPELL_AURA_MOD_CREATURE_AOE_DAMAGE_AVOIDANCE, SPELL_SCHOOL_MASK_ALL);
+        if (SpellInfo* spell = _GetSpellInfo(FelguardAvoidance))
+            if (spell->GetEffect(EFFECT_0).IsAura(SPELL_AURA_MOD_CREATURE_AOE_DAMAGE_AVOIDANCE))
+                spell->Attributes |= SPELL_ATTR0_PASSIVE;
 
         // Minor Agility requires a cloak, but the imported class is weapon.
         ApplySpellFix({ 13419 }, [](SpellInfo* spellInfo)

@@ -27,6 +27,7 @@
 #include "MoveSpline.h"
 #include "Player.h"
 #include "SharedDefines.h"
+#include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "Unit.h"
 #include <algorithm>
@@ -76,6 +77,22 @@ bool EternityRules::HasHangingThread(Unit const* unit)
 {
     // Other realms use the same ID for Lord Cobrahn's poison.
     return ForeverClasses() && unit->HasAura(HangingThread);
+}
+
+int32 EternityRules::PetTreatsBonus(Unit const* attacker, Unit const* victim)
+{
+    // Pockets of Treats (Bag of Pet Treats): the flat bonus depends on the
+    // attacker, not a school. Keep the zero mask so the ordinary damage-taken
+    // and spell power paths cannot give it to everyone or apply it twice.
+    if (!attacker || !victim->HasAuraType(SPELL_AURA_MOD_DAMAGE_TAKEN) || !ForeverClasses())
+        return 0;
+
+    if (AuraEffect const* treats = victim->GetAuraEffect(398117, EFFECT_0))
+        if (treats->GetAuraType() == SPELL_AURA_MOD_DAMAGE_TAKEN && !treats->GetMiscValue()
+            && attacker->GetCreatureType() == CREATURE_TYPE_BEAST)
+            return treats->GetAmount();
+
+    return 0;
 }
 
 uint32 EternityRules::GetCreatureKinds(Unit const* unit)

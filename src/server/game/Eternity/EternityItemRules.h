@@ -41,6 +41,7 @@ namespace EternityRules
     constexpr uint32 HangingThread = 17330;
     constexpr uint32 InvertedStopwatch = 1309283;
     TC_GAME_API bool HasHangingThread(Unit const* unit);
+    TC_GAME_API int32 PetTreatsBonus(Unit const* attacker, Unit const* victim);
 
     // Kinds of creature that Forever's item texts name and 3.3.5's creature
     // types do not tell apart (table eternity_creature_kind: entry, kinds; and
