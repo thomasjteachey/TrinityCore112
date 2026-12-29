@@ -17,6 +17,7 @@ Centurion's conf has none of the keys, so each of these must behave as before th
 | A wrapped spell (cast a class spell that Centurion wraps) | still wrapped |
 | Pick-one capstone tier | still one of the two |
 | Starfire | still snares as before |
+| Druid enters Cat Form with tracking off | Track Humanoids (2598) still activates automatically |
 | Healing Touch under attack | no pushback |
 | Freezing Trap out of combat | still does not start combat |
 
@@ -26,6 +27,8 @@ Centurion's conf has none of the keys, so each of these must behave as before th
 |---|---|
 | Server log at start | `>> Eternity:` lines for spell overrides, exclusive kinds, helper spells; no `eternity_spell_` error |
 | Druid: learn Shifting Power and the capstone beside it | both can be learned (the pick-one rule is off) |
+| Druid enters Cat Form with tracking off, both before and after learning Track Humanoids | Cat Form passive (3025) applies. Neither the server (2598) nor the client (5225) starts tracking |
+| In Cat Form, cast Track Humanoids (5225), then leave and re-enter Cat Form | Tracking works when selected, ends on exit and stays off on re-entry |
 | Warrior with Improved Slam: press Slam | the Improved Slam spell is cast (cast time and damage of the replacement) |
 | Paladin with Exorcist: Exorcism on a non-undead | castable, as the replacement spell allows |
 | Warlock: Metamorphosis up, press the replaced buttons | the demon-form spells are cast |
