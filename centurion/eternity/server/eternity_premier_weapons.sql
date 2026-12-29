@@ -5,10 +5,10 @@ START TRANSACTION;
 SELECT IF(DATABASE()='eternityworld', 1, (SELECT 1 UNION SELECT 2)) AS eternity_only;
 
 INSERT INTO creature_template
-    (entry,modelid1,name,subname,minlevel,maxlevel,faction,npcflag,unit_flags,type)
+    (entry,modelid1,name,subname,minlevel,maxlevel,faction,npcflag,unit_flags,unit_class,type)
 VALUES
-    (920216,1287,'Rika Steelhand','Premier Rank 14 Weapons',60,60,35,128,512,7),
-    (921216,1287,'Rika Steelhand','Premier Rank 14 Weapons',60,60,35,128,512,7);
+    (920216,1287,'Rika Steelhand','Premier Rank 14 Weapons',60,60,35,128,512,1,7),
+    (921216,1287,'Rika Steelhand','Premier Rank 14 Weapons',60,60,35,128,512,1,7);
 INSERT INTO creature
     (guid,id,map,spawnMask,phaseMask,position_x,position_y,position_z,orientation,spawntimesecs,curhealth)
 VALUES
