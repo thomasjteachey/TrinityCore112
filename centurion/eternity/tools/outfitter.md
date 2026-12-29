@@ -80,8 +80,13 @@ at no cost. Her two permanent phase spawns are independent of Bram. Tournament
 characters get the linked Grand Marshal copies and the shared High Warlord items.
 Then talk to Bram Ironfit beside Chromie. Verify that greeting him opens two
 gossip choices and that "Keep my current gear" closes the menu without a swap.
-Select the spec-specific equip option. Check a repeat click, a switch
-between a two-hander and shield, a full backpack, a unique banked item, and relog.
-Verify old gear and enchants remain, shirts and tabards stay equipped and a second
-click gives no duplicates. To retire just Bram, use server/eternity_outfitter_remove.sql
-before a restart. It leaves issued gear and the vendor filter untouched.
+Select the spec-specific equip option. Verify that a permanent destruction
+warning appears. Cancel it and check that gear, bags and enchants are unchanged.
+Use a disposable character for confirmation. Test a full backpack and switching
+from a shield to a two-hander. Replaced gear, including the shield, must be gone
+after relog. Verify shirts, tabards and unchanged pieces stay equipped. Swap ring
+slots and check that Bram reuses the worn rings with their enchants even with a
+spare in the bags. Repeat the visit and check for duplicates. A required unique
+item in the bank or a failed equip check must leave the original gear intact.
+To retire just Bram, use server/eternity_outfitter_remove.sql before a restart.
+It leaves issued gear and the vendor filter untouched.

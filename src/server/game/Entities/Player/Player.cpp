@@ -15353,7 +15353,19 @@ void Player::MoveItemToInventory(ItemPosCountVec const& dest, Item* pItem, bool 
 
 void Player::DestroyItem(uint8 bag, uint8 slot, bool update)
 {
-    Item* pItem = GetItemByPos(bag, slot);
+    _DestroyItem(GetItemByPos(bag, slot), bag, slot, update);
+}
+
+// After RemoveItem the slot and equipment effects are already cleared.
+// Run the normal deletion hooks and persistence cleanup without re-equipping.
+void Player::DestroyDetachedItem(Item* item, bool update)
+{
+    ASSERT(item && item->GetOwnerGUID() == GetGUID() && item->GetSlot() == NULL_SLOT && !item->IsInBag() && !item->IsBag());
+    _DestroyItem(item, NULL_BAG, NULL_SLOT, update);
+}
+
+void Player::_DestroyItem(Item* pItem, uint8 bag, uint8 slot, bool update)
+{
     if (pItem)
     {
         TC_LOG_DEBUG("entities.player.items", "Player::DestroyItem: Player '{}' ({}), Bag: {}, Slot: {}, Item: {}",

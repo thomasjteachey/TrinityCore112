@@ -1,6 +1,5 @@
-// Eternity only. One click issues the current spec's level 60 PvP kit.
+// Eternity only. After confirmation, Bram issues the current spec's level 60 PvP kit.
 #include "ScriptMgr.h"
-#include "Bag.h"
 #include "Creature.h"
 #include "DBCStores.h"
 #include "EternityClassRules.h"
@@ -145,7 +144,7 @@ bool Trained(Player const* player, uint32 entry)
     return proto && (!proto->GetSkill() || player->GetSkillValue(proto->GetSkill()));
 }
 
-// Keep one-click gearing useful before a world character has visited all
+// Keep the outfit usable before a world character has visited all
 // weapon masters. Never grant skills or bypass the core's equip checks.
 void ChooseWeapons(Player const* player, Outfit& gear)
 {
@@ -232,48 +231,18 @@ struct Change
     Item* Old;
     Item* Next;
     std::unique_ptr<Item> Created;
-    ItemPosCountVec Storage;
 };
 
-// Reserve distinct destinations, including bag slots vacated by reused gear.
-// Validate each exact position so specialty bags cannot count as empty space.
-bool ReserveStorage(Player* player, std::vector<Change>& changes)
+// GetItemByEntry searches bags first. Prefer the worn copy (and its enchants)
+// when a ring, trinket or weapon moves to the other slot.
+Item* FindOutfitItem(Player* player, uint32 entry)
 {
-    std::vector<uint16> space;
-    for (Change const& change : changes)
-        if (change.Next && !change.Created && !change.Next->IsEquipped())
-            space.push_back(change.Next->GetPos());
+    for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        if (Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            if (item->GetEntry() == entry)
+                return item;
 
-    auto addEmpty = [&](uint8 bag, uint8 first, uint32 end)
-    {
-        for (uint32 i = first; i < end; ++i)
-            if (!player->GetItemByPos(bag, i))
-                space.push_back((uint16(bag) << 8) | i);
-    };
-    addEmpty(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, INVENTORY_SLOT_ITEM_END);
-    for (uint8 index = INVENTORY_SLOT_BAG_START; index < INVENTORY_SLOT_BAG_END; ++index)
-        if (Bag* bag = player->GetBagByPos(index))
-            addEmpty(index, 0, bag->GetBagSize());
-
-    for (Change& change : changes)
-    {
-        if (!change.Old)
-            continue;
-        // A ring, trinket or weapon moving across slots needs no bag space.
-        if (std::any_of(changes.begin(), changes.end(), [&](Change const& c) { return c.Next == change.Old; }))
-            continue;
-
-        auto it = std::find_if(space.begin(), space.end(), [&](uint16 pos)
-        {
-            change.Storage.clear();
-            return player->CanStoreItem(pos >> 8, pos & 255, change.Storage, change.Old, true) == EQUIP_ERR_OK &&
-                change.Storage.size() == 1 && change.Storage.front().pos == pos;
-        });
-        if (it == space.end())
-            return false;
-        space.erase(it);
-    }
-    return true;
+    return player->GetItemByEntry(entry);
 }
 
 uint32 EnchantSpell(Profile const& profile, uint8 slot, ItemTemplate const& item)
@@ -358,10 +327,10 @@ std::string EquipOutfit(Player* player, Profile const& profile, Outfit const& ge
         if (old && (old->IsInTrade() || player->CanUnequipItem(pos, false) != EQUIP_ERR_OK))
             return "Finish trading or unlock your equipment first.";
 
-        Change change{ pos, old, nullptr, {}, {} };
+        Change change{ pos, old, nullptr, {} };
         if (entry)
         {
-            change.Next = player->GetItemByEntry(entry);
+            change.Next = FindOutfitItem(player, entry);
             if (!change.Next)
             {
                 if (player->GetItemCount(entry, true))
@@ -379,8 +348,6 @@ std::string EquipOutfit(Player* player, Profile const& profile, Outfit const& ge
 
     if (changes.empty() && pending.empty())
         return "You are already wearing this set.";
-    if (!ReserveStorage(player, changes))
-        return "Make room in your bags for your current gear.";
 
     // Check the final hand layout without a stale two-hander or conflicting
     // unique ring. Nothing is issued or moved out of bags until all slots pass.
@@ -401,13 +368,18 @@ std::string EquipOutfit(Player* player, Profile const& profile, Outfit const& ge
         }
     }
 
+    // Only now is the swap committed. An old item may be moving to another
+    // slot in this set. A two-hander also replaces the previous off-hand.
+    for (Change const& change : changes)
+        if (change.Old && std::none_of(changes.begin(), changes.end(),
+            [&](Change const& other) { return other.Next == change.Old; }))
+            player->DestroyDetachedItem(change.Old, true);
+
     for (Change const& change : changes)
         if (change.Next && !change.Created && change.Next->GetSlot() != NULL_SLOT)
             player->RemoveItem(change.Next->GetBagSlot(), change.Next->GetSlot(), true);
     for (Change& change : changes)
     {
-        if (!change.Storage.empty())
-            player->StoreItem(change.Storage, change.Old, true);
         if (change.Next)
         {
             if (change.Created)
@@ -494,7 +466,9 @@ struct npc_ety_outfitter : ScriptedAI
         // Clients can auto-select a lone vendor option. Always offer a
         // conversation with an explicit way to leave the outfit unchanged.
         AddGossipItemFor(player, GOSSIP_ICON_CHAT, std::string("Equip my enchanted ") + profile->Name + " PvP BiS (free)",
-            GOSSIP_SENDER_MAIN, uint32(GOSSIP_ACTION_INFO_DEF) + profile->Tree);
+            GOSSIP_SENDER_MAIN, uint32(GOSSIP_ACTION_INFO_DEF) + profile->Tree,
+            "Bram will permanently destroy any equipped gear he replaces, including an off-hand removed for a two-handed weapon. "
+            "Move gear you want to keep into your bags first. Continue?", 0, false);
         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Keep my current gear.", GOSSIP_SENDER_MAIN, KeepGear);
         SendGossipMenuFor(player, 1, me->GetGUID());
         return true;
