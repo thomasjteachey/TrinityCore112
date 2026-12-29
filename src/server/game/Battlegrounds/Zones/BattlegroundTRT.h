@@ -118,16 +118,21 @@ public:
 
     WorldSafeLocsEntry const* GetClosestGraveyard(Player* player) override;
     void HandleKillPlayer(Player* victim, Player* killer) override;
+    void HandleKillUnit(Creature* creature, Player* killer) override;
+    uint32 GetTimeUntilResurrectionFor(Player const* player) const override;
     void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override;
     bool HandlePlayerUnderMap(Player* player) override;
     void EndBattleground(uint32 winner) override;
     bool GetBotOrders(Player* bot, BattlegroundBotOrders& orders) override;
+    float GetMountedRunSpeed() const override { return _war.MountSpeed(); }
+    bool RunsWithoutPeople() const override { return _war.IsWatched(); }
 
     // The RTS layer; IsActive() is false in a plain deathmatch.
     TanarisWar& War() { return _war; }
     void UpdateWarWorldStates() { UpdateTeamScoreWorldStates(); }
 
 private:
+    uint32 GetResurrectionInterval() const override;
     void UpdateTeamScoreWorldStates();
     // What the score at the top of the screen counts: kills, or each Core's
     // health in the RTS.

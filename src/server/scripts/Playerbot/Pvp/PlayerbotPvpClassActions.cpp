@@ -4842,7 +4842,10 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
     }
 
     if (resolvedSpellId != 82419 && (player->GetClass() == CLASS_DRUID || player->GetClass() == CLASS_SHAMAN) && player->HasAuraType(SPELL_AURA_MOD_SHAPESHIFT))
-        if (spellInfo->CheckShapeshift(player->GetShapeshiftForm()) == SPELL_FAILED_NOT_SHAPESHIFT)
+        // A mount has a rule of its own beside the spell's stances: a moonkin that
+        // did not leave its form tried for ever, a step at a time.
+        if (spellInfo->CheckShapeshift(player->GetShapeshiftForm()) == SPELL_FAILED_NOT_SHAPESHIFT ||
+            (spellInfo->HasAura(SPELL_AURA_MOUNTED) && player->IsInDisallowedMountForm()))
             player->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
 
     DruidShapeshiftMovementResumeState const shapeshiftMovementResume = CaptureDruidShapeshiftMovementResume(player, context, spellInfo);

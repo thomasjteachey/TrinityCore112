@@ -169,6 +169,8 @@ class TC_GAME_API PathGenerator
         dtStatus FindSmoothPath(float const* startPos, float const* endPos,
                               dtPolyRef const* polyPath, uint32 polyPathSize,
                               float* smoothPath, int* smoothPathSize, uint32 smoothPathMaxSize);
+        dtStatus FindCornerPath(float const* startPos, float const* endPos, float* points, uint32& pointCount) const;
+
 
         void AddFarFromPolyFlags(bool startFarFromPoly, bool endFarFromPoly);
 };

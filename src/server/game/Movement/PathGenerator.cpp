@@ -28,6 +28,9 @@
 #include "DetourNavMeshQuery.h"
 #include "Metric.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace
 {
     // A destination this close to the navmesh is on it.
@@ -710,6 +713,11 @@ void PathGenerator::BuildPointPath(const float *startPoint, const float *endPoin
                 pathPoints,         // [out] path corner points
                 (int*)&pointCount,
                 _pointPathLimit);    // maximum number of points
+
+        // Its small steps can go round in circles until the buffer is full. The
+        // corridor is good all the same: take that one's own corners.
+        if (dtStatusFailed(dtResult) && pointCount >= MAX_POINT_PATH_LENGTH)
+            dtResult = FindCornerPath(startPoint, endPoint, pathPoints, pointCount);
     }
 
     // Special case with start and end positions very close to each other
@@ -1255,6 +1263,33 @@ dtStatus PathGenerator::FindSmoothPath(float const* startPos, float const* endPo
 
     // this is most likely a loop
     return nsmoothPath < MAX_POINT_PATH_LENGTH ? DT_SUCCESS : DT_FAILURE;
+}
+
+// The corridor's corners and every edge it crosses, with points in between no
+// further apart than a smooth path's, so the height follows the ground.
+dtStatus PathGenerator::FindCornerPath(float const* startPos, float const* endPos, float* points, uint32& pointCount) const
+{
+    float corners[MAX_POINT_PATH_LENGTH * VERTEX_SIZE];
+    int cornerCount = 0;
+    pointCount = 0;
+    dtStatus const result = _navMeshQuery->findStraightPath(startPos, endPos, _pathPolyRefs, _polyLength,
+        corners, nullptr, nullptr, &cornerCount, MAX_POINT_PATH_LENGTH, DT_STRAIGHTPATH_ALL_CROSSINGS);
+    if (dtStatusFailed(result) || cornerCount < 2 || cornerCount >= MAX_POINT_PATH_LENGTH)
+        return DT_FAILURE;
+
+    dtVcopy(points, corners);
+    pointCount = 1;
+    for (int i = 1; i < cornerCount; ++i)
+    {
+        float const* from = &corners[(i - 1) * VERTEX_SIZE];
+        float const* to = &corners[i * VERTEX_SIZE];
+        uint32 const steps = std::max(1u, uint32(std::ceil(dtVdist2D(from, to) / SMOOTH_PATH_STEP_SIZE)));
+        if (pointCount + steps >= MAX_POINT_PATH_LENGTH)
+            return DT_FAILURE;
+        for (uint32 step = 1; step <= steps; ++step)
+            dtVlerp(&points[pointCount++ * VERTEX_SIZE], from, to, float(step) / float(steps));
+    }
+    return DT_SUCCESS;
 }
 
 bool PathGenerator::InRangeYZX(float const* v1, float const* v2, float r, float h) const

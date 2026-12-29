@@ -1,0 +1,146 @@
+[
+ {
+  "name": "Melee fighter",
+  "icon": "INV_Sword_27",
+  "spell": 95520,
+  "cost": 60,
+  "about": "Fights up close.",
+  "icon_id": 1462
+ },
+ {
+  "name": "Ranged fighter",
+  "icon": "Ability_Marksmanship",
+  "spell": 95521,
+  "cost": 60,
+  "about": "Fights from range.",
+  "icon_id": 126
+ },
+ {
+  "name": "Healer",
+  "icon": "Spell_Holy_FlashHeal",
+  "spell": 95522,
+  "cost": 60,
+  "about": "Keeps the others alive. Send it with company.",
+  "icon_id": 242
+ },
+ {
+  "name": "Warrior",
+  "icon": "INV_Sword_27",
+  "spell": 95533,
+  "cost": 60,
+  "about": "Tough, and holds the front. Strong against rogues and hunters.",
+  "icon_id": 1462
+ },
+ {
+  "name": "Paladin",
+  "icon": "Ability_ThunderBolt",
+  "spell": 95534,
+  "cost": 70,
+  "about": "Armoured, and helps its friends with blessings. Strong against rogues and hunters.",
+  "icon_id": 25
+ },
+ {
+  "name": "Rogue",
+  "icon": "INV_ThrowingKnife_04",
+  "spell": 95535,
+  "cost": 55,
+  "about": "Quick and hard to see. Good at killing healers and casters. Strong against casters and healers.",
+  "icon_id": 1834
+ },
+ {
+  "name": "Hunter",
+  "icon": "INV_Weapon_Bow_07",
+  "spell": 95536,
+  "cost": 65,
+  "about": "Shoots from far off, and brings a beast. Strong against casters and healers.",
+  "icon_id": 2831
+ },
+ {
+  "name": "Mage",
+  "icon": "INV_Staff_13",
+  "spell": 95537,
+  "cost": 75,
+  "about": "Heavy spells from range, and slows whoever comes near. Strong against warriors and paladins.",
+  "icon_id": 2832
+ },
+ {
+  "name": "Warlock",
+  "icon": "Spell_Nature_Drowsy",
+  "spell": 95538,
+  "cost": 75,
+  "about": "Curses, fear, and a demon at its side. Strong against warriors and paladins.",
+  "icon_id": 155
+ },
+ {
+  "name": "Priest",
+  "icon": "INV_Staff_30",
+  "spell": 95539,
+  "cost": 75,
+  "about": "The strongest healing. Send it with company.",
+  "icon_id": 1523
+ },
+ {
+  "name": "Shaman",
+  "icon": "Spell_Nature_BloodLust",
+  "spell": 95540,
+  "cost": 75,
+  "about": "Heals several at once, and its totems help all around.",
+  "icon_id": 38
+ },
+ {
+  "name": "Druid",
+  "icon": "Ability_Druid_Maul",
+  "spell": 95541,
+  "cost": 70,
+  "about": "Heals on the move, and is hard to catch.",
+  "icon_id": 261
+ },
+ {
+  "name": "Peon",
+  "icon": "INV_Pick_02",
+  "spell": 95542,
+  "cost": 50,
+  "about": "Carries gold from the mine to this Core. Up to eight can work at one mine.",
+  "icon_id": 2418
+ },
+ {
+  "name": "Champion",
+  "icon": "Ability_Warrior_BattleShout",
+  "spell": 95543,
+  "cost": 160,
+  "about": "An elite warrior: twice the health, and hits 60% harder. Strong against rogues and hunters.",
+  "icon_id": 456
+ },
+ {
+  "name": "Huntmaster",
+  "icon": "Ability_Hunter_MasterMarksman",
+  "spell": 95544,
+  "cost": 160,
+  "about": "An elite hunter: twice the health, and shoots 60% harder. Strong against casters and healers.",
+  "icon_id": 2230
+ },
+ {
+  "name": "Archmage",
+  "icon": "Spell_Fire_Incinerate",
+  "spell": 95545,
+  "cost": 180,
+  "about": "An elite mage: twice the health, and spells 60% stronger. Strong against warriors and paladins.",
+  "icon_id": 937
+ },
+ {
+  "name": "High Priest",
+  "icon": "Spell_Holy_InnerFire",
+  "spell": 95546,
+  "cost": 180,
+  "about": "An elite priest: twice the health, and heals 60% more.",
+  "icon_id": 51
+ },
+ {
+  "name": "Bombardier",
+  "icon": "INV_Misc_Bomb_05",
+  "spell": 95547,
+  "cost": 120,
+  "about": "Loaded with goblin explosives: deals three times the damage to buildings and Cores. Send it with company.",
+  "icon_id": 355
+ }
+]

@@ -69,6 +69,7 @@ void AddSC_custom_recruit_resolve();
 void AddSC_GOMove_commandscript();
 void AddSC_GOEditor();
 void AddSC_rts_building();
+void AddSC_rts_hero();
 void AddSC_centurion_capstones();
 void AddSC_custom_rift_progression();
 void AddSC_custom_rift_items();
@@ -160,6 +161,7 @@ void AddCustomScripts()
     AddSC_GOMove_commandscript();
     AddSC_GOEditor();
     AddSC_rts_building();
+    AddSC_rts_hero();
     AddSC_centurion_capstones();
     AddSC_custom_rift_progression();
     AddSC_custom_rift_items();

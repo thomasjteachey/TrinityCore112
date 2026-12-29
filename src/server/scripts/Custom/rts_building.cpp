@@ -56,10 +56,13 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace
 {
+    constexpr uint32 TANARIS_MAP = 1620;
     constexpr uint32 RTS_BUILDING_COMBAT_DROP_MS = 5 * IN_MILLISECONDS;
 
     // Summoner's Rift structures (922100-922105: Order even, Chaos odd) and the
@@ -78,7 +81,6 @@ namespace
     };
     constexpr RtsBuildingShell RTS_BUILDING_SHELLS[] =
     {
-        { 900116, 900001 }, // Goblin Workshop
         { 922100, 300600 }, // Summoner's Rift: Order Turret
         { 922101, 300601 }, // Summoner's Rift: Chaos Turret
         { 922102, 300602 }, // Summoner's Rift: Order Inhibitor
@@ -92,7 +94,7 @@ namespace
         for (RtsBuildingShell const& pair : RTS_BUILDING_SHELLS)
             if (pair.creatureEntry == creatureEntry)
                 return pair.shellEntry;
-        return 0;
+        return TanarisWar::ShellOf(creatureEntry);      // the War for Tanaris' buildings
     }
 
     // The War for Tanaris (BattlegroundTRTWar) the player is fighting in, or null.
@@ -225,8 +227,9 @@ public:
     }
 };
 
-// 90216 Summon Goblin Workshop. In the War for Tanaris it is bought with
-// supplies and put up by the battleground; anywhere else it is a plain summon.
+// What places a building of the War for Tanaris (BUILDINGS, TanarisWarTech.h):
+// 90216 Summon Goblin Workshop, 95500-95509 the others. In the war it is bought
+// with supplies and put up by the battleground; anywhere else it is a plain summon.
 class spell_rts_workshop : public SpellScript
 {
     PrepareSpellScript(spell_rts_workshop);
@@ -238,12 +241,11 @@ class spell_rts_workshop : public SpellScript
         WorldLocation const* dest = GetExplTargetDest();
         if (!bg || !dest)
             return SPELL_CAST_OK;
-        if (char const* why = bg->War().CannotBuildWorkshop(*bg, player, *dest))
-        {
-            player->GetSession()->SendNotification("%s", why);
-            return SPELL_FAILED_DONT_REPORT;
-        }
-        return SPELL_CAST_OK;
+        std::string const why = bg->War().CannotBuild(*bg, player, TanarisWar::BuildingOf(GetSpellInfo()->Id), *dest);
+        if (why.empty())
+            return SPELL_CAST_OK;
+        player->GetSession()->SendNotification("%s", why.c_str());
+        return SPELL_FAILED_DONT_REPORT;
     }
 
     void HandleSummon(SpellEffIndex effIndex)
@@ -254,7 +256,7 @@ class spell_rts_workshop : public SpellScript
             return;
         PreventHitDefaultEffect(effIndex);
         if (WorldLocation const* dest = GetExplTargetDest())
-            bg->War().BuildWorkshop(*bg, player, *dest);
+            bg->War().Build(*bg, player, TanarisWar::BuildingOf(GetSpellInfo()->Id), *dest);
     }
 
     void Register() override
@@ -264,26 +266,46 @@ class spell_rts_workshop : public SpellScript
     }
 };
 
-// 95520-95522 Hire Melee Fighter, Ranged Fighter, Healer: the workshop's own bar,
-// cast by the workshop for the commander in its seat.
+// 95520-95522 Hire Melee Fighter, Ranged Fighter, Healer on the workshop's own bar,
+// 95533-95541 Hire Warrior to Hire Druid on the other buildings': cast by the
+// building for the commander in its seat.
 class spell_rts_hire : public SpellScript
 {
     PrepareSpellScript(spell_rts_hire);
 
     void HandleHire(SpellEffIndex /*effIndex*/)
     {
-        Creature* workshop = GetCaster()->ToCreature();
-        Vehicle* seats = workshop ? workshop->GetVehicleKit() : nullptr;
+        Creature* building = GetCaster()->ToCreature();
+        Vehicle* seats = building ? building->GetVehicleKit() : nullptr;
         Unit* rider = seats ? seats->GetPassenger(0) : nullptr;
         Player* player = rider ? rider->ToPlayer() : nullptr;
         if (BattlegroundTRT* bg = WarOf(player))
-            bg->War().Hire(*bg, player, workshop, uint8(GetSpellInfo()->Id - TRT_WAR_SPELL_HIRE));
+            bg->War().Hire(*bg, player, building, GetSpellInfo()->Id);
     }
 
     void Register() override
     {
         OnEffectHit += SpellEffectFn(spell_rts_hire::HandleHire, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
+};
+
+// Who is strong against whom among the war's soldiers: 25% more damage, for whoever
+// wears the buff that says so (COUNTERS, TanarisWarTech.h).
+class rts_counter_unitscript : public UnitScript
+{
+public:
+    rts_counter_unitscript() : UnitScript("rts_counter_unitscript") { }
+
+    template <typename Damage>
+    static void Raise(Unit const* target, Unit const* attacker, Damage& damage)
+    {
+        if (attacker && attacker->GetMapId() == TANARIS_MAP && damage > 0)
+            damage = Damage(float(damage) * TanarisWar::CounterDamage(attacker, target));
+    }
+
+    void ModifyMeleeDamage(Unit* target, Unit* attacker, uint32& damage) override { Raise(target, attacker, damage); }
+    void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage) override { Raise(target, attacker, damage); }
+    void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, uint32& damage) override { Raise(target, attacker, damage); }
 };
 
 // CCGAMEREQ "RTS:<request>": the war panel.
@@ -312,7 +334,14 @@ public:
             { "watch",    HandleWatch,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "supplies", HandleSupplies, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "workshop", HandleWorkshop, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "build",    HandleBuild,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "train",    HandleTrain,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "hurry",    HandleHurry,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "clear",    HandleClear,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "recruit",  HandleRecruit,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "do",       HandleDo,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "xp",       HandleXp,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "plan",     HandlePlan,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
         {
@@ -330,8 +359,9 @@ public:
         return bg;
     }
 
-    // Against the computer, on the Alliance side, after ten seconds.
-    static bool HandleStart(ChatHandler* handler, PlayerIdentifier who)
+    // Against the computer, on the Alliance side, after ten seconds. "tree" plays
+    // it with the tech tree, whatever the realm is set to.
+    static bool HandleStart(ChatHandler* handler, PlayerIdentifier who, Optional<EXACT_SEQUENCE("tree")> tree)
     {
         Player* player = who.GetConnectedPlayer();
         if (!TanarisWar::IsEnabled() || !player || player->InBattleground() || player->InBattlegroundQueue() || player->IsBeingTeleported() || !player->IsAlive())
@@ -351,7 +381,16 @@ public:
         bg->SetCustomGameBotOnlyPreparation(true);
         bg->SetMinPlayersPerTeam(0);
         bg->SetMinPlayers(0);
+        // Given a bot of the world, the computer plays itself: no client needed.
+        // The bot only stands there for the other commands to name.
+        if (player->GetSession()->IsVirtualSession())
+        {
+            static_cast<BattlegroundTRT*>(bg)->War().SetWatched(true);
+            player->SetGameMaster(true);
+        }
         bg->StartBattleground();
+        if (tree)
+            static_cast<BattlegroundTRT*>(bg)->War().ForceTechTree();
 
         BattlegroundQueueTypeId const queueType = BattlegroundMgr::BGQueueTypeId(bg->GetTypeID(), bg->GetArenaType());
         uint32 const queueSlot = player->AddBattlegroundQueueId(queueType);
@@ -405,21 +444,110 @@ public:
     // So many yards ahead of the player, its gate toward them.
     static bool HandleWorkshop(ChatHandler* handler, PlayerIdentifier who, float yards)
     {
+        return HandleBuild(handler, who, BUILDING_WORKSHOP, yards, {});
+    }
+
+    // The same for any building: its number is its row in BUILDINGS (TanarisWarTech.h).
+    // With a bearing in degrees it goes up there, and the player is turned to it.
+    static bool HandleBuild(ChatHandler* handler, PlayerIdentifier who, uint8 type, float yards, Optional<float> degrees)
+    {
+        Player* player = nullptr;
+        BattlegroundTRT* bg = Find(handler, who, player);
+        if (!bg || type >= BUILDING_TYPES)
+            return true;
+        Position pos = player->GetPosition();
+        float const angle = degrees ? *degrees * float(M_PI) / 180.0f : player->GetOrientation();
+        pos.m_positionX += std::cos(angle) * yards;
+        pos.m_positionY += std::sin(angle) * yards;
+        std::string const why = bg->War().CannotBuild(*bg, player, TanarisWarBuilding(type), pos);
+        if (why.empty())
+        {
+            bg->War().Build(*bg, player, TanarisWarBuilding(type), pos);
+            if (degrees)
+                player->NearTeleportTo(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), angle);
+        }
+        handler->SendSysMessage(why.empty() ? "Built." : why);
+        return true;
+    }
+
+    // A soldier, by its row in SOLDIERS (TanarisWarTech.h), without climbing in.
+    static bool HandleTrain(ChatHandler* handler, PlayerIdentifier who, uint8 soldier)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+        {
+            std::string const why = bg->War().TrainFor(player, soldier);
+            handler->SendSysMessage(why.empty() ? "In training." : why);
+        }
+        return true;
+    }
+
+    // Whatever is being built, trained or researched, on both sides, is done now.
+    static bool HandleHurry(ChatHandler* handler, PlayerIdentifier who)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+        {
+            bg->War().Hurry(bg->GetBgMap());
+            handler->SendSysMessage("Done.");
+        }
+        return true;
+    }
+
+    // What stands at that mine (0 to 6) falls: the camp that guards it, or else the Core there.
+    static bool HandleClear(ChatHandler* handler, PlayerIdentifier who, uint8 mine)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+        {
+            std::string const why = bg->War().Clear(bg->GetBgMap(), player, mine);
+            handler->SendSysMessage(why.empty() ? "Done." : why);
+        }
+        return true;
+    }
+
+    // Soldiers at once and for nothing, so many yards ahead of the player: melee,
+    // ranged and healers, for the player or (1) for the other side.
+    static bool HandleRecruit(ChatHandler* handler, PlayerIdentifier who, uint8 enemy, uint8 melee, uint8 ranged, uint8 healers, float yards)
+    {
         Player* player = nullptr;
         if (BattlegroundTRT* bg = Find(handler, who, player))
         {
             Position pos = player->GetPosition();
             pos.m_positionX += std::cos(player->GetOrientation()) * yards;
             pos.m_positionY += std::sin(player->GetOrientation()) * yards;
-            char const* why = bg->War().CannotBuildWorkshop(*bg, player, pos);
-            if (!why)
-                bg->War().BuildWorkshop(*bg, player, pos);
-            handler->SendSysMessage(why ? why : "Built.");
+            std::array<uint8, TRT_WAR_KINDS> const counts = { { melee, ranged, healers } };
+            for (uint8 kind = 0; kind < TRT_WAR_KINDS; ++kind)
+                bg->War().Reinforce(player, enemy != 0, kind, std::min<uint8>(counts[kind], 20), pos);
+            handler->SendSysMessage("They are on their way.");
         }
         return true;
     }
 
-    // What the war panel would send: "TRAIN:0", "ORDER:7:A:1", "CANNON".
+    // The computer's opening, on the player's side (0) or the other (1): 0 rush, 1 timing attack, 2 turtle.
+    static bool HandlePlan(ChatHandler* handler, PlayerIdentifier who, uint8 enemy, uint8 plan)
+    {
+        Player* player = nullptr;
+        if (plan >= TRT_WAR_PLANS)
+            return false;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+        {
+            bg->War().SetPlan(player, enemy != 0, TanarisWarPlan(plan));
+            handler->SendSysMessage("So it will be.");
+        }
+        return true;
+    }
+
+    // Hero's experience for the player, or (1) for whoever leads the other side.
+    static bool HandleXp(ChatHandler* handler, PlayerIdentifier who, uint8 enemy, uint32 amount)
+    {
+        Player* player = nullptr;
+        if (BattlegroundTRT* bg = Find(handler, who, player))
+            handler->SendSysMessage(bg->War().GrantExperience(player, enemy != 0, amount) ? "Granted." : "That player is not commanding.");
+        return true;
+    }
+
+    // What the war panel would send: "TECH:0", "ORDER:7:A:1", "CANNON".
     static bool HandleDo(ChatHandler* handler, PlayerIdentifier who, std::string_view request)
     {
         Player* player = nullptr;
@@ -436,6 +564,7 @@ void AddSC_rts_building()
 {
     new rts_commandscript();
     new npc_rts_building();
+    new rts_counter_unitscript();
     RegisterSpellScript(spell_rts_workshop);
     RegisterSpellScript(spell_rts_hire);
     AddonRequestRoutes::Register("RTS", &HandleWarRequest);

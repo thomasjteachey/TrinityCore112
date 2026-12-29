@@ -7309,5 +7309,18 @@ Centurion.TidalWave.Speed = 6
 #                     between its commanders.
 #        Default:     20
 #
+#    Centurion.TanarisWar.TechTree
+#        Description: The War for Tanaris with a tech tree: buildings that take time, soldiers by
+#                     class, tiers of the Core. Needs the rows of tools/tanaris/redesign/base.
+#        Default:     0 - (The first version: one workshop trains everybody)
+#                     1 - (Tech tree)
+#    Centurion.TanarisWar.MountSpeed
+#        Description: Yards a second that everybody on a mount rides while the war runs, players
+#                     and soldiers of both sides, whatever the mount (a 100% mount rides 14).
+#                     0 leaves mounts as they are. "reload config" changes running matches too.
+#        Default:     32 - (Core to Core by road, 2,860 yards, in about 90 seconds)
+#
 Centurion.TanarisWar.Enable = 0
+Centurion.TanarisWar.TechTree = 0
 Centurion.TanarisWar.ArmySize = 20
+Centurion.TanarisWar.MountSpeed = 32
