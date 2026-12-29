@@ -4075,7 +4075,9 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
                     return true;
                 }
             }
-            else if (player->IsWithinDist3d(capturePosition.GetPositionX(), capturePosition.GetPositionY(), capturePosition.GetPositionZ(), 8.0f))
+            // Some objectives score by exact distance on the next battleground
+            // tick. Stay inside even a five-yard radius without adding combat reach.
+            else if (player->IsInDist(capturePosition, 4.0f))
                 return true;
 
             bool const moved = IssueMovePointThrottled(player, capturePosition, 6.0f, 500);
