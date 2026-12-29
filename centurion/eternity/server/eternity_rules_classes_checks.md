@@ -42,6 +42,10 @@ Centurion's conf has none of the keys, so each of these must behave as before th
 | Warlock with Improved Health Funnel: channel Health Funnel | health lost per second is 15% / 30% lower |
 | Moonkin Form: Omen of Clarity | can trigger again after half its usual cooldown |
 | Hunter with Humanoid Slaying: crit a humanoid | crit damage up by the talent's percent |
+| Shaman casts Chain Heal on a target with their own Riptide | The direct heal receives +50% and Riptide continues ticking. Neither jump receives the bonus, even if that ally also has Riptide. |
+| Another Shaman casts Chain Heal on that same target | The second Shaman's cast gets no bonus from the first Shaman's Riptide. |
+| Space three allies in a line 10 yards apart, with the middle one at full health and no other jump candidates | Casting on the first can reach the last through the middle ally. An injured candidate takes priority over a full-health candidate. |
+| Gain or lose healing power during Riptide | The next noncritical tick reflects the change. The 15-second effect ticks immediately and every 3 seconds. |
 | Druid learns Feral Charge or logs in with the talent | Feral Combat lists both Feral Charge (1238122) and Feral Charge (Cat) (414924) |
 | Cast Feral Charge (Cat) in Cat Form, then Feral Charge in Bear Form after cooldown | Cat leaps behind the target, Bear still immobilizes and interrupts |
 | Switch to a spec without Feral Charge, switch back, then reset talents | both spells disappear, return together, then disappear again |

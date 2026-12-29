@@ -9565,7 +9565,11 @@ uint32 Unit::SpellHealingBonusDone(Unit* victim, SpellInfo const* spellProto, ui
         if (coeff < 0.f)
             coeff = CalculateDefaultCoefficient(spellProto, damagetype) * 1.88f;  // As wowwiki says: C = (Cast Time / 3.5) * 1.88 (for healing spells)
 
-        float factorMod = CalculateSpellpowerCoefficientLevelPenalty(spellProto) * stack;
+        // Forever scales these heals by spell level, with no additional
+        // penalty for a high-level caster using a lower rank (all are 40+).
+        bool const fullCoefficient = (EternityRules::Combat::ChainHeal(spellProto->Id) || EternityRules::Combat::Riptide(spellProto->Id))
+            && EternityRules::ForeverClasses();
+        float const factorMod = fullCoefficient ? float(stack) : CalculateSpellpowerCoefficientLevelPenalty(spellProto) * stack;
         if (Player* modOwner = GetSpellModOwner())
         {
             coeff *= 100.0f;

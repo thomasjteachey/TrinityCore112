@@ -7,6 +7,16 @@ namespace
 
     constexpr bool Near(float a, float b) { return a - b < 0.00001f && b - a < 0.00001f; }
 
+    static_assert(ChainHeal(1064) && ChainHeal(10622) && ChainHeal(10623) && !ChainHeal(25422));
+    static_assert(Riptide(408521) && Riptide(1239242) && Riptide(1239243) && !Riptide(61295));
+    static_assert(ChainHealPoints(1064, 0, 40, 40, 45, 2.5f) == 251.0f);
+    static_assert(ChainHealPoints(1064, 0, 60, 40, 45, 2.5f) == 263.5f);
+    static_assert(ChainHealPoints(10622, 0, 60, 46, 51, 2.8f) == 349.0f);
+    static_assert(ChainHealPoints(10623, 0, 54, 54, 59, 3.3f) == 490.0f);
+    static_assert(ChainHealPoints(10623, 0, 60, 54, 59, 3.3f) == 506.5f);
+    static_assert(ChainHealWithVariance(507, 0.05f) == 532);
+    static_assert(ChainHealWithVariance(507, -0.05f) == 482);
+
     static_assert(std::size(HawkBaseDamage) == 60);
     static_assert(HawkWeaponDamage(0).Low == HawkWeaponDamage(1).Low);
     static_assert(Near(HawkWeaponDamage(1).Low, 0.92445f));

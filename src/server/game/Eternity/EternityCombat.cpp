@@ -2,6 +2,24 @@
 #include "Player.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
+#include "Util.h"
+#include <cmath>
+
+uint32 EternityRules::Combat::ChainHealDone(Unit* caster, Unit* target, SpellInfo const* spell, bool direct, float variance)
+{
+    SpellEffectInfo const& effect = spell->GetEffect(EFFECT_0);
+    float const base = ChainHealPoints(spell->Id, variance, caster->GetLevel(), std::max(spell->BaseLevel, spell->SpellLevel),
+        spell->MaxLevel, effect.RealPointsPerLevel);
+    float const points = caster->ApplyEffectModifiers(spell, EFFECT_0, base);
+
+    float pct = caster->SpellHealingPctDone(target, spell);
+    if (direct)
+        if (AuraEffect const* riptide = target->GetAuraEffect(SPELL_AURA_DUMMY, SPELLFAMILY_SHAMAN, 0, 0, 0x10, caster->GetGUID()))
+            AddPct(pct, riptide->GetAmount());
+
+    int32 const healing = caster->SpellHealingBonusDone(target, spell, uint32(std::round(std::max(points, 0.0f))), HEAL, effect, pct);
+    return ChainHealWithVariance(healing, variance);
+}
 
 void EternityRules::Combat::ClassifyDamageSpell(SpellInfo& spell)
 {

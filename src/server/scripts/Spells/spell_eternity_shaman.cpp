@@ -23,6 +23,7 @@
 
 #include "ScriptMgr.h"
 #include "CellImpl.h"
+#include "EternityCombat.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
@@ -65,10 +66,7 @@ enum EternityShamanSpells
 enum EternityShamanFamilyFlags
 {
     // SpellFamilyFlags[0]
-    ETY_SHA_FLAG0_FLAME_SHOCK       = 0x10000000,
-
-    // SpellFamilyFlags[2]
-    ETY_SHA_FLAG2_RIPTIDE           = 0x00000010
+    ETY_SHA_FLAG0_FLAME_SHOCK       = 0x10000000
 };
 
 namespace
@@ -994,20 +992,28 @@ class spell_ety_sha_chain_heal : public SpellScript
 {
     PrepareSpellScript(spell_ety_sha_chain_heal);
 
-    void HandleHeal(SpellEffIndex /*effIndex*/)
+    void HandleHeal(SpellEffIndex index)
     {
-        // The hit hook runs for each jump, even when the first target has Riptide.
-        Unit* direct = GetHitUnit();
-        if (!direct || direct != GetExplTargetUnit())
+        Unit* target = GetHitUnit();
+        Unit* caster = GetOriginalCaster();
+        SpellInfo const* spell = GetSpellInfo();
+        auto const rank = EternityRules::Combat::ChainHealData(spell->Id);
+        if (!caster || !target || !target->IsAlive() || !rank.Base || GetSpellValue()->EffectBasePoints[index] != GetEffectInfo().BasePoints)
             return;
 
-        if (AuraEffect const* riptide = direct->GetAuraEffect(SPELL_AURA_DUMMY, SPELLFAMILY_SHAMAN, 0, 0, ETY_SHA_FLAG2_RIPTIDE, GetCaster()->GetGUID()))
-            SetHitHeal(GetHitHeal() + CalculatePct(GetHitHeal(), riptide->GetAmount()));
+        // Resolve each target before the core applies chain falloff and crits.
+        PreventHitDefaultEffect(index);
+        float const spread = rank.Variance * 0.5f;
+        uint32 heal = EternityRules::Combat::ChainHealDone(caster, target, spell, target == GetExplTargetUnit(), frand(-spread, spread));
+        heal = target->SpellHealingBonusTaken(caster, spell, heal, HEAL);
+        if (target->HasAura(48920) && target->GetHealth() + heal >= target->GetMaxHealth())
+            target->RemoveAura(48920);
+        SetHitHeal(GetHitHeal() + int32(heal));
     }
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_ety_sha_chain_heal::HandleHeal, EFFECT_0, SPELL_EFFECT_HEAL);
+        OnEffectLaunchTarget += SpellEffectFn(spell_ety_sha_chain_heal::HandleHeal, EFFECT_0, SPELL_EFFECT_HEAL);
     }
 };
 

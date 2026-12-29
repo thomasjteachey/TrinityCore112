@@ -30,6 +30,43 @@ namespace EternityRules::Combat
     constexpr uint32 SummonHawkSpell = 1293248;
     constexpr uint32 HawkAvoidance = 415431;
 
+    // SpellEffect.db2, Forever 1.60.1.71619. The converted integer dice
+    // cannot recover the original mean or the relative spread.
+    struct ChainHealRank
+    {
+        float Base;
+        float Variance;
+    };
+
+    constexpr ChainHealRank ChainHealData(uint32 id)
+    {
+        switch (id)
+        {
+            case 1064:  return { 251.0f, 0.13953489f };
+            case 10622: return { 335.0f, 0.13793103f };
+            case 10623: return { 490.0f, 0.13220339f };
+            default:    return {};
+        }
+    }
+
+    constexpr bool ChainHeal(uint32 id) { return ChainHealData(id).Base != 0.0f; }
+    constexpr bool Riptide(uint32 id) { return id == 408521 || id == 1239242 || id == 1239243; }
+
+    constexpr float ChainHealPoints(uint32 id, float variance, uint32 level, uint32 firstLevel, uint32 maxLevel, float growth)
+    {
+        float const base = ChainHealData(id).Base;
+        uint32 const capped = maxLevel ? std::min(level, maxLevel) : level;
+        return base + base * variance + (std::max(capped, firstLevel) - firstLevel) * growth;
+    }
+
+    // Forever uses the same per-target roll in CalcValue and EffectHeal.
+    constexpr int32 ChainHealWithVariance(int32 healing, float variance)
+    {
+        return healing + int32(healing * variance);
+    }
+
+    TC_GAME_API uint32 ChainHealDone(Unit* caster, Unit* target, SpellInfo const* spell, bool direct, float variance);
+
     // Forever ExpectedStat.CreatureAutoAttackDps, levels 1-60, expansion -2.
     // The hawk has no content tuning and its class modifier is 1. Forever's
     // Guardian::InitStatsForLevel uses this value directly as weapon damage.

@@ -18,6 +18,7 @@
 #include <vector>
 #include "Spell.h"
 #include "EternityClassRules.h"
+#include "EternityCombat.h"
 #include "Configuration/Config.h"
 #include <algorithm>
 #include <limits>
@@ -2260,6 +2261,9 @@ void Spell::SearchChainTargets(std::list<WorldObject*>& targets, uint32 chainTar
         }
     }
 
+    // Forever's Chain Heal can pass through a full-health ally to reach the
+    // next injured one. A larger health deficit still wins at every jump.
+    bool const allowFullHealth = isChainHeal && EternityRules::Combat::ChainHeal(m_spellInfo->Id) && EternityRules::ForeverClasses();
     while (chainTargets)
     {
         // try to get unit for next chain jump
@@ -2273,7 +2277,8 @@ void Spell::SearchChainTargets(std::list<WorldObject*>& targets, uint32 chainTar
                 if (Unit* unit = (*itr)->ToUnit())
                 {
                     uint32 deficit = unit->GetMaxHealth() - unit->GetHealth();
-                    if (deficit > maxHPDeficit && target->IsWithinDist(unit, jumpRadius) && target->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::M2))
+                    if ((deficit > maxHPDeficit || (allowFullHealth && foundItr == tempTargets.end())) &&
+                        target->IsWithinDist(unit, jumpRadius) && target->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::M2))
                     {
                         foundItr = itr;
                         maxHPDeficit = deficit;
@@ -5057,6 +5062,14 @@ void Spell::StartHealPrediction()
 
         if (!target)
             continue;
+
+        if (EternityRules::Combat::ChainHeal(m_spellInfo->Id) && EternityRules::ForeverClasses() &&
+            m_spellValue->EffectBasePoints[effect.EffectIndex] == effect.BasePoints && target->IsAlive())
+        {
+            uint32 const amount = EternityRules::Combat::ChainHealDone(caster, target, m_spellInfo, true, 0.0f);
+            heals[target] += target->SpellHealingBonusTaken(caster, m_spellInfo, amount, HEAL);
+            continue;
+        }
 
         int32 base = effect.CalcValue(caster, &m_spellValue->EffectBasePoints[effect.EffectIndex], /*averageRoll=*/true);
         if (base < 0)
