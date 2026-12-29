@@ -55,6 +55,26 @@ Who: mines, peons, building and losing Cores, health, the end of the match: base
 say which one). The computer expanding, guarding its peons and raiding yours, and the top bar: field. Mines, peons and all Cores on the map: control.
 Base starts, and pushes the types and functions the other two need (list of mines, Cores of a side) first, before the rest works.
 
+### Choosing a second Core
+
+Hover over **Gold** to compare sites. The list uses the last report from your side. Scout an open mine before committing the gold.
+Each home mine starts with 3,000 gold. All five expansion mines start with 2,500 each. Clearing the camp opens the site to either side.
+
+| Site | Guards | Suggested force with your hero |
+|---|---|---|
+| West and east | Wastewander bandits | 5 soldiers |
+| South and north | Dunemaul ogres | 7 soldiers |
+| Center | Raging Dune Smasher | 11 soldiers |
+
+A new Core costs 400 gold and takes 60 seconds to finish. Place it on level ground 26 to 40 yards from the mine.
+When the completion message arrives, select peons at home and right-click the new mine to move them, or board the new Core
+to train peons for 50 gold each. Moving peons saves gold but cuts production at home while they travel.
+
+Your side gets a warning when a mine drops below 800 gold, the same point at which the computer starts looking for a replacement.
+A depleted mine still has a Core worth defending. Each Core reports attacks independently. If several finished Cores are under
+attack, **Defend** sends the selected soldiers to the one with the lowest health percentage. With no attacks it picks the nearest
+finished Core.
+
 ## Whose file is whose
 Server, `src/server/game/Battlegrounds/Zones/`: `TanarisWarArmy.cpp` control; `TanarisWarBase.cpp` base; `TanarisWarComputer.cpp`
 and new `TanarisWarScouting.cpp`, `TanarisWarHero.cpp` field. Shared, small targeted edits: `BattlegroundTRTWar.cpp/.h`,

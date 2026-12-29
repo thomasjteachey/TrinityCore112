@@ -582,8 +582,6 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
     BattlegroundMap* map = bg.GetBgMap();
     for (uint32& alarm : _baseAlarmMs)
         alarm = alarm > diff ? alarm - diff : 0;
-    for (uint32& alarm : _coreAlarmMs)
-        alarm = alarm > diff ? alarm - diff : 0;
 
     std::vector<Player*> const enemiesOf[2] = { Fighters(bg, TEAM_HORDE), Fighters(bg, TEAM_ALLIANCE) };
 
@@ -619,6 +617,7 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
 
         Building& building = _buildings[i];
         uint32 const health = creature->GetHealth();
+        building.CoreAlarmMs -= std::min(building.CoreAlarmMs, diff);
         building.HotMs = health < building.LastHealth ? 10000 : building.HotMs > diff ? building.HotMs - diff : 0;
         if (health < building.LastHealth)
         {
@@ -626,9 +625,9 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
                 Alarm(building.Team, building.Pos, building.Type == BUILDING_CORE);
             if (_techTree && building.Type == BUILDING_CORE)
             {
-                if (!_coreAlarmMs[building.Team])
-                    Tell(bg, building.Team, Trinity::StringFormat("Your Core at {} is under attack!", MINE_NAMES[std::min<uint8>(MineAt(building.Pos), TRT_WAR_OBJECTIVES - 1)]));
-                _coreAlarmMs[building.Team] = 25000;
+                if (uint8 const mine = MineAt(building.Pos); !building.CoreAlarmMs && mine < TRT_WAR_OBJECTIVES)
+                    Tell(bg, building.Team, Trinity::StringFormat("Your Core at {} is under attack!", MINE_NAMES[mine]));
+                building.CoreAlarmMs = 25000;
             }
         }
         building.LastHealth = health;
@@ -639,6 +638,9 @@ void TanarisWar::UpdateBuildings(BattlegroundTRT& bg, uint32 diff)
             uint32 const step = std::min(building.LeftMs, diff);
             float const grown = float(creature->GetMaxHealth()) * (1.0f - HEALTH_AT_START) * float(step) / float(BUILDINGS[building.Type].BuildMs);
             building.LeftMs -= step;
+            if (!building.LeftMs && building.Type == BUILDING_CORE)
+                if (uint8 const mine = MineAt(building.Pos); mine < TRT_WAR_OBJECTIVES)
+                    Tell(bg, building.Team, Trinity::StringFormat("Your Core at {} is ready. Send peons there or climb in to train them.", MINE_NAMES[mine]));
             creature->SetHealth(std::min(creature->GetMaxHealth(), health + uint32(std::ceil(grown))));
             building.LastHealth = creature->GetHealth();
             ++i;

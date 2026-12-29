@@ -222,6 +222,7 @@ namespace TanarisWarData
     inline constexpr UpkeepRow UPKEEP[] = { { 80, 70 }, { 50, 85 } };
     inline constexpr float HOME_MINE_GOLD = 3000.0f;
     inline constexpr float MINE_GOLD = 2500.0f;
+    inline constexpr float CORE_LASTS = 800.0f;         // a mine with less gold than this calls for the next
     inline constexpr uint8 PEONS_A_MINE = 8;
     inline constexpr uint8 PEONS_AT_START = 5;
     inline constexpr float PEON_LOAD = 8.0f;

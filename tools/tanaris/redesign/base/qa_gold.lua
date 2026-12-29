@@ -1,5 +1,11 @@
 -- The gold mines: the peons at work, training one in the Core, a second Core beside a free mine, and what the console says of it all.
 -- qa_run.sh gold: qa_common.lua, qa_setup.sql and qa_gold_drive.sh.
+local ready = 0
+lines:RegisterEvent("CHAT_MSG_BG_SYSTEM_ALLIANCE")
+lines:HookScript("OnEvent", function(_, event, text)
+    if event == "CHAT_MSG_BG_SYSTEM_ALLIANCE" and text:find("Your Core at the western mine is ready", 1, true) then ready = ready + 1 end
+end)
+function Ready(wanted) Check("western Core ready messages", ready == wanted, ready) end
 function OnMine() Until("OnMine()", function() local x = At(); return x and x > -8700 and x < -8560 end, 60) end
 function AtCore() Until("AtCore()", function() local x = At(); return x and x < -9300 end, 60) end
 function Mines(what, wanted) Check(what, (last.M or ""):find(wanted) ~= nil, last.M) end
@@ -18,6 +24,6 @@ MadosSelfTestScenario = {
     {"run", "Mines('the camp has fallen', ';%-8639,%-2787,%d+,N,0')"}, {"run", "Aimed('beside it', nil)"}, {"shot", "a second Core, preview"},
     {"run", "PetMoveTo('hover', -8700, -2830, 17.9)"}, {"wait", 1}, {"run", "Aimed('away from the mine', 'A Core must stand beside a gold mine.')"},
     {"run", "PetMoveTo('hover', -8655, -2791, 15.4)"}, {"wait", 1}, {"run", "Aimed('on the mine', 'That is too close to the gold mine.')"}, {"shot", "too close"},
-    {"run", "PetMoveTo('click', -8670, -2795, 14.4)"}, {"wait", 5.5}, {"run", "Clicked()"}, {"run", "Cores('one going up does not count', '1')"}, {"shot", "going up"},
+    {"run", "PetMoveTo('click', -8670, -2795, 14.4)"}, {"wait", 5.5}, {"run", "Clicked()"}, {"run", "Cores('one going up does not count', '1') Ready(0)"}, {"shot", "going up"},
     {"run", "CoresAt('2')"}, {"run", "Cores('two Cores', '2')"}, {"wait", 18}, {"shot", "peons at the second mine"},
-    {"run", "Mines('peons there', ';%-8639,%-2787,%d+,O,[1-8]')"}, {"wait", 1}, {"shot", "the second Core falls"}, {"run", "CoresAt('1')"}, {"run", "Cores('one fell, and the war goes on', '1')"}, {"wait", 1}, {"shot", "one Core left"}, {"quit"} }
+    {"run", "Ready(1) Mines('peons there', ';%-8639,%-2787,%d+,O,[1-8]')"}, {"wait", 1}, {"shot", "the second Core falls"}, {"run", "CoresAt('1')"}, {"run", "Cores('one fell, and the war goes on', '1')"}, {"wait", 1}, {"shot", "one Core left"}, {"quit"} }

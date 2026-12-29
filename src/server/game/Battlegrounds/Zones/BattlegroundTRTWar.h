@@ -360,6 +360,7 @@ private:
         uint32 TechMs = 0;
         uint32 ShotMs = 0;
         uint32 LastHealth = 0;
+        uint32 CoreAlarmMs = 0;     // attacks at other Cores still need their own warnings
         uint32 HotMs = 0;           // was hit, and counts as under attack this much longer
     };
 
@@ -633,7 +634,6 @@ private:
     std::array<std::array<float, 6>, 2> _earned = { };     // the last half minute, five seconds each
     uint32 _earnedTimer = 0;
     std::array<uint32, 2> _peonAlarmMs = { { 0, 0 } };
-    std::array<uint32, 2> _coreAlarmMs = { { 0, 0 } };
     std::array<Camp, TRT_WAR_CAMPS> _camps;
     std::vector<Strike> _strikes;
     std::unordered_map<ObjectGuid, uint32> _deadFor;    // everyone who comes back, in ms

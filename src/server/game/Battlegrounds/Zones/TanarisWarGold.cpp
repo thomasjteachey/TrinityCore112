@@ -231,7 +231,14 @@ void TanarisWar::UpdateMines(BattlegroundTRT& bg, uint32 diff)
         }
         for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
             if (owner == team || Sees(team, mine.Pos))
-                _mineSeen[team][i] = { owner, mine.Gold, 0 };
+            {
+                MineSeen& seen = _mineSeen[team][i];
+                // Gold only falls. Warn the miners once, at the same point the computer looks for another mine.
+                if (owner == team && seen.Owner == team && seen.Gold >= CORE_LASTS && mine.Gold < CORE_LASTS && mine.Gold > 0.0f)
+                    Tell(bg, team, Trinity::StringFormat("Only {} gold left in {}. Check the map for your next mine.",
+                        uint32(std::ceil(mine.Gold)), MINE_NAMES[i]));
+                seen = { owner, mine.Gold, 0 };
+            }
             else
                 _mineSeen[team][i].Ms += diff;
     }
