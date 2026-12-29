@@ -58,3 +58,13 @@ ON DUPLICATE KEY UPDATE Spell = 91001;
 INSERT INTO spell_learn_spell (entry, SpellID, Active)
 VALUES (1238122, 414924, 1)
 ON DUPLICATE KEY UPDATE Active = 1;
+
+-- The class conversion removes Centurion's direct weapon coats. Restore the
+-- level-60 applications for tournament rogues on creation, login and reset.
+-- Deadly V is 25351 (enchant 2630), distinct from recipe 25347 and proc 25349.
+INSERT IGNORE INTO playercreateinfo_spell_custom_tournament (racemask, classmask, Spell, Note) VALUES
+    (0, 8, 11202, 'Eternity: Crippling Poison II'),
+    (0, 8, 11340, 'Eternity: Instant Poison VI'),
+    (0, 8, 11399, 'Eternity: Mind-numbing Poison III'),
+    (0, 8, 13227, 'Eternity: Wound Poison IV'),
+    (0, 8, 25351, 'Eternity: Deadly Poison V');
