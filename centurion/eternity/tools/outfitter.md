@@ -56,8 +56,11 @@ hunter scopes. The active tree selects physical stats, healing or a spell school
 Bram checks enchant targets before moving items. Choosing another spec leaves
 any previous enchants on shared gear intact.
 
-Both Landers vendors have all 180 permanent Enchanting recipes from Forever
-1.60.1.71619 with hotfixes (SkillLineAbility 333 and SpellEffect 53). The native
+Both Landers vendors offer 86 level 60 scrolls from the 180 permanent Enchanting
+recipes in Forever 1.60.1.71619 with hotfixes (SkillLineAbility 333 and SpellEffect 53).
+Each equipment slot keeps its strongest ranks, including separate one-handed
+and two-handed options, distinct procs, resistance schools and profession bonuses.
+The full set of recipes and existing player items remain available. The native
 scrolls cover 179. Spell 1248668 (+25 Strength for two-handers) uses the empty
 scroll record 100547 in the server and Mados Item.dbc. Spell 13419 needs the
 Eternity-only armor class correction to target cloaks. Landers retains repairs
@@ -77,17 +80,20 @@ A second vendor pass removes zero. Check that entry and GUID 920215 are free.
 For the initial installation, back up the four tables and item_template. With the matching worldserver
 revision, use the mysql batch client on eternityworld without --force to apply
 server/eternity_forever_vendors.sql, server/eternity_premier_weapons.sql,
-server/eternity_outfitter.sql and server/eternity_landers.sql before startup.
+server/eternity_outfitter.sql, server/eternity_landers.sql and
+server/eternity_landers_60.sql before startup.
 Paths are relative to centurion/eternity. The spawn uses both permanent phase bits
 and an entry inside the tournament interaction allowlist. No client patch is needed.
 
-For an approved upgrade of a realm with Bram and Rika already installed, back
-up item_template, npc_vendor and creature_template. Apply only
-server/eternity_landers.sql once before starting the matching worldserver.
-Check the three Landers menus in both modes. Expect 118 armor and necklace
-scrolls, 62 weapon, shield and off-hand scrolls and the original 19 tournament
+When adding scrolls for the first time, back up item_template, npc_vendor and
+creature_template. Apply server/eternity_landers.sql once and then
+server/eternity_landers_60.sql before starting the matching worldserver.
+For an existing 180-scroll installation, back up npc_vendor, apply only
+server/eternity_landers_60.sql and run `.reload npc_vendor` on Eternity.
+Check the three Landers menus in both modes. Expect 49 armor and necklace
+scrolls, 37 weapon, shield and off-hand scrolls and the original 19 tournament
 or 16 world supplies. Buy a scroll from the end of each list and check that
-applying it consumes just the scroll. Test Minor Agility on a cloak and
+applying it consumes just the scroll. Test +5 Agility on a cloak and
 Strength on a two-hander.
 
 In both modes, check that Rika Steelhand beside Bram offers all 44 Premier items

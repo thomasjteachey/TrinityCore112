@@ -33,6 +33,11 @@ def check_scrolls(dbc, spells, enchants, before_landers):
         require(100547 in scrolls, "Landers Strength scroll missing or invalid. Check eternity_landers.sql")
     require(scrolls.keys() == expected and len(set(scrolls.values())) == 180, "Incomplete scrolls")
     require(scrolls[100547] == 1248668, "Strength scroll collision")
+    sql = (ROOT / "centurion/eternity/server/eternity_landers_60.sql").read_text()
+    stock = set(map(int, re.findall(r"\((\d+)\)", sql.split("START TRANSACTION")[0])))
+    require(len(stock) == 86 and stock <= expected, "Level 60 Landers list")
+    require({273604, 273620, 273583, 273556, 273573, 273589, 273633} <= stock and
+            stock.isdisjoint({273482, 273528, 273597, 273616, 273617}), "Landers Agility ranks")
     weapons = 0
     for entry, key in scrolls.items():
         spell = spells[key]
@@ -41,9 +46,9 @@ def check_scrolls(dbc, spells, enchants, before_landers):
         cls, mask, inv = spell[68:71]
         if key == 13419:  # Eternity's Minor Agility correction in SpellMgr
             cls = 4
-        if cls == 2 or mask & 64 or inv & ((1 << 14) | (1 << 23)):
+        if entry in stock and (cls == 2 or mask & 64 or inv & ((1 << 14) | (1 << 23))):
             weapons += 1
-    require(weapons == 62, "Scroll page split")
+    require(weapons == 37, "Scroll page split")
     for vendor, price in ((920093, 4), (921093, 3004)):
         offers = query(f"SELECT item,ExtendedCost FROM npc_vendor WHERE entry={vendor} AND item IN ({ids})")
         if before_landers:
@@ -52,11 +57,11 @@ def check_scrolls(dbc, spells, enchants, before_landers):
             continue
         require(query(f"""SELECT entry FROM creature_template WHERE entry={vendor}
             AND (npcflag & 129)=129 AND ScriptName='npc_ety_landers'"""), f"Landers {vendor} menu missing")
-        require({tuple(r) for r in offers} == {(i, price) for i in expected}, f"Landers {vendor} scroll stock")
+        require({tuple(r) for r in offers} == {(i, price) for i in stock}, f"Landers {vendor} scroll stock")
     if before_landers:
         print("Landers preflight only. Scrolls are not installed.")
     else:
-        print(f"Both Landers vendors have {len(expected)} scrolls each and the required menu script.")
+        print(f"Both Landers vendors have {len(stock)} level 60 scrolls each and the required menu script.")
 
 
 def check_enchant(entry, key, dbc, spells, enchants):
