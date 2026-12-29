@@ -30,8 +30,21 @@ Each profile favors the full Premier epic set and a faction PvP escape trinket.
 The other slots use Eternity item stats, equip spells, PvP stat weights and weapon
 roles, targeting 50 hit rating for physical attackers and 40 for offensive casters.
 Healers favor healing and mana. The presets are a tuning choice for level 60 PvP.
-Weapon alternatives respect existing training. No talents or skills are granted.
-A tie uses the first highest tab of the active spec. Unspent builds need a point first.
+Weapon alternatives respect existing training. Bram never grants weapon skills.
+For gear alone Bram uses the first highest tab of the active spec. This option
+appears once the player spends a point.
+
+At level 60 Bram also offers three free presets per class, even with no points
+spent. The menu shows the point split and the signature talent. Each preset
+replaces only the active talent group and equips the corresponding enchanted
+PvP set. Players should put gear they want to keep in their bags before
+confirming. Switching back does not recover destroyed gear.
+
+The presets share the Forever PvP builds in `src/server/game/Eternity/EternityPvpBuilds.h`.
+These are defaults based on battleground builds, adapted for the realm. The
+first 31 points go into the advertised tree and the last 20 into other trees.
+Run `python3 tools/playerbot/check_forever_talents.py ~/wow/servers/tc-eternity/data/dbc`
+to replay all 51 points in each build against the realm data.
 
 ## Enchanted sets and Landers
 
@@ -80,13 +93,16 @@ Strength on a two-hander.
 In both modes, check that Rika Steelhand beside Bram offers all 44 Premier items
 at no cost. Her two permanent phase spawns are independent of Bram. Tournament
 characters get the linked Grand Marshal copies and the shared High Warlord items.
-Then talk to Bram Ironfit beside Chromie. Verify that greeting him opens two
-gossip choices and that "Keep my current gear" closes the menu without a swap.
-Select the spec-specific equip option. Verify that a permanent destruction
-warning appears. Cancel it and check that gear, bags and enchants are unchanged.
-Use a disposable character for confirmation. Test a full backpack and switching
-from a shield to a two-hander. Replaced gear, including the shield, must be gone
-after relog. Verify shirts, tabards and unchanged pieces stay equipped. Swap ring
+Then talk to Bram Ironfit beside Chromie. Verify three presets for your class,
+the gear-only option if you have spent points, and "Keep my current gear".
+Cancel each warning and check that talents, gear, bags and enchants are unchanged.
+On a disposable character, try a preset from an empty spec. Check all 51 points,
+its signature ability, and the matching gear after relog. Switch to a different
+preset with the same armor, then one with different armor. Check the inactive
+talent groups and try gear alone with a custom build. Confirm that a blocked
+gear swap leaves the active talents intact.
+Test a full backpack and switching from a shield to a two-hander. Replaced
+gear, including the shield, must be gone after relog. Verify shirts, tabards and unchanged pieces stay equipped. Swap ring
 slots and check that Bram reuses the worn rings with their enchants even with a
 spare in the bags. Repeat the visit and check for duplicates. A required unique
 item in the bank or a failed equip check must leave the original gear intact.

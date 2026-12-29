@@ -91,6 +91,9 @@ def check(before_landers=False):
     profiles = {(CLASSES[c], int(t)): (int(n), list(map(int, g.split(","))), role)
                 for c, t, role, n, g in re.findall(r'CLASS_(\w+), +(\d), "[^"]+", (\w+), Set(\d+), \{ ([\d, ]+) \}', source)}
     require(profiles.keys() == set(product(CLASSES.values(), range(3))), "Missing talent trees")
+    builds = (ROOT / "src/server/game/Eternity/EternityPvpBuilds.h").read_text()
+    choices = [(CLASSES[c], int(t)) for c, t in re.findall(r"\{\s*CLASS_(\w+),\s*(\d),\s*\{", builds)]
+    require(sorted(choices) == sorted(profiles), "Each outfit needs exactly one matching PvP build")
     hit = "+".join(f"IF(i.StatsCount>={n} AND i.stat_type{n}=31,i.stat_value{n},0)" for n in range(1, 11))
     rows = query(f"""SELECT DISTINCT v.entry DIV 1000, COALESCE(l.world_entry,v.item), v.item,
         i.InventoryType,i.AllowableClass,i.itemset,{hit} FROM npc_vendor v

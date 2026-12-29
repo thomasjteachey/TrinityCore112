@@ -1,4 +1,4 @@
-"""Replay all Forever bot builds against an Eternity server data/dbc directory."""
+"""Replay the shared Forever PvP builds against an Eternity server data/dbc directory."""
 
 import argparse
 from collections import Counter
@@ -7,7 +7,9 @@ import re
 import struct
 
 
-SOURCE = Path(__file__).resolve().parents[2] / "src/server/scripts/Playerbot/Pvp/PlayerbotForever.cpp"
+SERVER = Path(__file__).resolve().parents[2] / "src/server"
+SOURCE = SERVER / "scripts/Playerbot/Pvp/PlayerbotForever.cpp"
+BUILDS = SERVER / "game/Eternity/EternityPvpBuilds.h"
 CLASSES = {
     "WARRIOR": 1, "PALADIN": 2, "HUNTER": 3, "ROGUE": 4, "PRIEST": 5,
     "SHAMAN": 7, "MAGE": 8, "WARLOCK": 9, "DRUID": 11,
@@ -49,12 +51,17 @@ def rotation_spells(source):
 def check_builds(dbc):
     # Field numbers follow DBCStructure.h, including columns skipped on load.
     tabs = {row[0]: row for row in records(dbc / "TalentTab.dbc", 24)}
-    talents = {row[4]: row for row in records(dbc / "Talent.dbc", 23)}
+    rows = list(records(dbc / "Talent.dbc", 23))
+    talents = {row[4]: row for row in rows}
+    # GetTalentSpellPos indexes every rank by spell ID in talent ID order.
+    positions = {spell: (row[0], rank) for row in sorted(rows)
+                 for rank, spell in enumerate(row[4:9]) if spell}
     spells = {row[0]: row[4] for row in records(dbc / "Spell.dbc", 234)}
     source = SOURCE.read_text(encoding="utf-8")
     rotations = rotation_spells(source)
     active = set()
-    builds = re.findall(r"\{\s*CLASS_(\w+),\s*(\d),\s*\{(.*?)\}\s*\}", source, re.S)
+    presets = BUILDS.read_text(encoding="utf-8")
+    builds = re.findall(r"\{\s*CLASS_(\w+),\s*(\d),\s*\{(.*?)\}\s*\}", presets, re.S)
     signatures = {
         cls: list(map(int, ids.split(",")))
         for cls, ids in re.findall(r"case CLASS_(\w+):\s*return [^;]+?\{\s*\{([\d, ]+)\}", source)
@@ -70,7 +77,7 @@ def check_builds(dbc):
             tid, tab, tier = talent[:3]
             branch = tabs[tab][22]
             where = f"{cls} tree {tree}, spell {spell}, point {sum(points.values()) + 1}"
-            if not tabs[tab][20] & (1 << (CLASSES[cls] - 1)) or branch > 2:
+            if tabs[tab][21] or not tabs[tab][20] & (1 << (CLASSES[cls] - 1)) or branch > 2:
                 raise ValueError(f"{where} belongs to another class or tree")
             if not spells[spell] & 0x40:  # SPELL_ATTR0_PASSIVE
                 if spell not in rotations[cls]:
@@ -81,6 +88,8 @@ def check_builds(dbc):
             for rank in range(ranks[tid], target):
                 if talent[4 + rank] not in spells or not talent[4 + rank]:
                     raise ValueError(f"{where} has no spell at rank {rank + 1}")
+                if positions[talent[4 + rank]] != (tid, rank):
+                    raise ValueError(f"{where} maps to another talent at rank {rank + 1}")
                 if points[branch] < 5 * tier or (talent[13] and ranks[talent[13]] <= talent[16]):
                     raise ValueError(f"{where} fails tier or prerequisite requirements")
                 point = sum(points.values()) + 1
