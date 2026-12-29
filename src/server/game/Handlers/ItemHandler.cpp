@@ -21,6 +21,7 @@
 #include "DatabaseEnv.h"
 #include "Legacy.h"
 #include "DBCStores.h"
+#include "EternityClassRules.h"
 #include "Opcodes.h"
 #include "Item.h"
 #include "Log.h"
@@ -29,8 +30,11 @@
 #include "SpellInfo.h"
 #include "QueryPackets.h"
 #include "T2UnitHooks.h"
+#include "Util.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include <algorithm>
+#include <vector>
 
 void WorldSession::HandleSplitItemOpcode(WorldPacket& recvData)
 {
@@ -681,15 +685,20 @@ void WorldSession::SendListInventory(ObjectGuid vendorGuid, std::function<bool(I
         return;
     }
 
+    // The client displays offers in packet order but buys by the original vendor slot.
+    struct VendorOffer
+    {
+        uint8 Slot;
+        VendorItem const* Item;
+        ItemTemplate const* Template;
+        uint32 Stock;
+        uint32 Price;
+        std::wstring SortName;
+    };
+
     uint8 itemCount = items->GetItemCount();
-    uint8 count = 0;
-
-    WorldPacket data(SMSG_LIST_INVENTORY, 8 + 1 + itemCount * 8 * 4);
-    data << uint64(vendorGuid);
-
-    size_t countPos = data.wpos();
-    data << uint8(count);
-
+    std::vector<VendorOffer> offers;
+    offers.reserve(itemCount);
     float discountMod = _player->GetReputationPriceDiscount(vendor);
 
     for (uint8 slot = 0; slot < itemCount; ++slot)
@@ -727,29 +736,54 @@ void WorldSession::SendListInventory(ObjectGuid vendorGuid, std::function<bool(I
                 int32 price = item->IsGoldRequired(itemTemplate) ? uint32(floor(itemTemplate->BuyPrice * discountMod)) : 0;
                 price = int32(Legacy::ModVendorPrice(_player, uint32(price)));     // Legacy perk: Bartering
 
-                data << uint32(slot + 1);       // client expects counting to start at 1
-                data << uint32(item->item);
-                data << uint32(itemTemplate->DisplayInfoID);
-                data << int32(leftInStock);
-                data << uint32(price);
-                data << uint32(itemTemplate->MaxDurability);
-                data << uint32(itemTemplate->BuyCount);
-                data << uint32(item->ExtendedCost);
-
-                if (++count >= MAX_VENDOR_ITEMS)
+                offers.push_back({ slot, item, itemTemplate, leftInStock, uint32(price), {} });
+                if (offers.size() >= MAX_VENDOR_ITEMS)
                     break;
             }
         }
     }
 
-    if (count == 0)
+    if (EternityRules::ForeverClasses() && offers.size() > 1)
     {
-        data << uint8(0);
-        SendPacket(&data);
-        return;
+        LocaleConstant locale = GetSessionDbLocaleIndex();
+        for (VendorOffer& offer : offers)
+        {
+            std::string_view name;
+            if (locale != LOCALE_enUS)
+                if (ItemLocale const* localized = sObjectMgr->GetItemLocale(offer.Item->item))
+                    name = ObjectMgr::GetLocaleString(localized->Name, locale);
+
+            if (name.empty())
+                name = offer.Template->Name1;
+
+            Utf8toWStr(name, offer.SortName);
+            wstrToLower(offer.SortName);
+        }
+
+        std::stable_sort(offers.begin(), offers.end(), [](VendorOffer const& a, VendorOffer const& b)
+        {
+            return a.SortName < b.SortName;
+        });
     }
 
-    data.put<uint8>(countPos, count);
+    WorldPacket data(SMSG_LIST_INVENTORY, 8 + 1 + offers.size() * 8 * 4);
+    data << uint64(vendorGuid);
+    data << uint8(offers.size());
+    if (offers.empty())
+        data << uint8(0); // Vendor has no inventory
+
+    for (VendorOffer const& offer : offers)
+    {
+        data << uint32(offer.Slot + 1); // client expects counting to start at 1
+        data << uint32(offer.Item->item);
+        data << uint32(offer.Template->DisplayInfoID);
+        data << int32(offer.Stock);
+        data << uint32(offer.Price);
+        data << uint32(offer.Template->MaxDurability);
+        data << uint32(offer.Template->BuyCount);
+        data << uint32(offer.Item->ExtendedCost);
+    }
+
     SendPacket(&data);
 }
 
