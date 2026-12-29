@@ -744,6 +744,39 @@ class spell_ety_item_renewing_flame : public AuraScript
     }
 };
 
+// 1315854 - Behemoth Bones. 1315849 already heals the caster. Pick the
+// nearest other ally before the core applies the random one-target cap.
+class spell_ety_item_behemoth_bones : public SpellScript
+{
+    PrepareSpellScript(spell_ety_item_behemoth_bones);
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        WorldObject const* caster = GetSpell()->GetCaster();
+        Unit* nearest = nullptr;
+        SpellEffectInfo const& heal = GetSpellInfo()->GetEffect(EFFECT_0);
+        for (WorldObject* object : targets)
+        {
+            Unit* ally = object->ToUnit();
+            if (!ally || ally == caster || !ally->IsAlive())
+                continue;
+            if (nearest && caster->GetExactDistSq(ally) >= caster->GetExactDistSq(nearest))
+                continue;
+            if (GetSpell()->CheckEffectTarget(ally, heal, GetExplTargetDest()) && !ally->IsImmunedToSpell(GetSpellInfo(), caster))
+                nearest = ally;
+        }
+
+        targets.clear();
+        if (nearest)
+            targets.push_back(nearest);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_ety_item_behemoth_bones::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ALLY);
+    }
+};
+
 // 1309283 - !deepS (Inverted Stopwatch)
 // "Increases movement speed while walking backwards by 200% for $d1."
 class spell_ety_item_inverted_stopwatch : public AuraScript
@@ -1596,6 +1629,7 @@ void AddSC_eternity_item_use_spell_scripts()
     RegisterSpellScript(spell_ety_item_theka);
     RegisterSpellScript(spell_ety_item_damage_sigmoid);
     RegisterSpellScript(spell_ety_item_renewing_flame);
+    RegisterSpellScript(spell_ety_item_behemoth_bones);
     RegisterSpellScript(spell_ety_item_poultryizer);
     RegisterSpellScript(spell_ety_item_corpse);
     RegisterSpellScript(spell_ety_item_loot_a_rang);
