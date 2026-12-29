@@ -1197,7 +1197,10 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
         case FORM_CAT:
             spellId = 3025;
             HotWSpellId = 24900;
-            spellId2 = 2598;
+            // Eternity druids choose Track Humanoids (5225) manually. Still
+            // remove Centurion's automatic tracking aura (2598) on exit.
+            if (!apply || !EternityRules::ForeverClasses())
+                spellId2 = 2598;
             break;
         case FORM_TREE:
             spellId = 34123;
