@@ -90,6 +90,7 @@ void AddSC_custom_spawn_commands();
 void AddSC_custom_death_throw_command();
 void AddSC_custom_tactical_mastery();
 void AddSC_custom_eternity_zephras();
+void AddSC_custom_eternity_outfitter();
 void AddSC_eternity_fight_spells();
 void AddSC_eternity_instance_blackmaw_hold();
 void AddSC_eternity_instance_shapers_terrace();
@@ -170,6 +171,7 @@ void AddCustomScripts()
     AddSC_custom_death_throw_command();
     AddSC_custom_tactical_mastery();
     AddSC_custom_eternity_zephras();
+    AddSC_custom_eternity_outfitter();
     AddSC_eternity_fight_spells();
     AddSC_eternity_instance_blackmaw_hold();
     AddSC_eternity_instance_shapers_terrace();
