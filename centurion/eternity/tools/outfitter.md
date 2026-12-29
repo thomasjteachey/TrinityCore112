@@ -55,14 +55,16 @@ and the original supplies. Scrolls use the same costs as those supplies
 
 Run python3 centurion/eternity/tools/qa/check_outfitter.py from the integrated checkout
 on the realm host. It reads the current server DBCs and queries eternityworld.
+The default check requires the Landers menus and stock in both modes. Use
+`--before-landers` only to check prerequisites before installing the scrolls.
 Rehearse the SQL against disposable copies of npc_vendor, conditions, creature_template
 and creature. The reviewed change removes 7,386 offers and leaves all purchase conditions untouched.
 A second vendor pass removes zero. Check that entry and GUID 920215 are free.
 
-For the initial installation, back up the four tables. With the matching worldserver
+For the initial installation, back up the four tables and item_template. With the matching worldserver
 revision, use the mysql batch client on eternityworld without --force to apply
-server/eternity_forever_vendors.sql, server/eternity_premier_weapons.sql and
-server/eternity_outfitter.sql before startup.
+server/eternity_forever_vendors.sql, server/eternity_premier_weapons.sql,
+server/eternity_outfitter.sql and server/eternity_landers.sql before startup.
 Paths are relative to centurion/eternity. The spawn uses both permanent phase bits
 and an entry inside the tournament interaction allowlist. No client patch is needed.
 

@@ -1,4 +1,5 @@
 """Check the Gurubashi profiles against Eternity's actual stock and DBCs (read only)."""
+import argparse
 from itertools import product
 from pathlib import Path
 import re
@@ -17,7 +18,7 @@ KINDS = ({1}, {3}, {5, 20}, {7}, {8}, {10}, {2}, {6}, {9}, {11}, {11}, {12},
          {16}, {13, 17, 21}, {13, 14, 22, 23}, {15, 25, 26, 28}, {12})
 
 
-def check_scrolls(dbc, spells, enchants):
+def check_scrolls(dbc, spells, enchants, before_landers):
     enchanting = {r[2] for r in Table((REALM / "data/dbc/SkillLineAbility.dbc").read_bytes(), 14).rows.values()
                   if r[1] == 333}
     expected = (set(range(273458, 273636)) - {273603}) | {274426, 289559, 100547}
@@ -25,9 +26,11 @@ def check_scrolls(dbc, spells, enchants):
     scrolls = dict(query(f"""SELECT entry, spellid_1 FROM item_template WHERE entry IN ({ids})
         AND class=0 AND subclass=6 AND spelltrigger_1=0 AND spellcharges_1=-1
         AND (Flags & 268435456)<>0 AND RequiredSkill=0 AND RequiredSpell=0"""))
-    # Also support pre-deployment checks of the empty scroll record.
-    if not query("SELECT entry FROM item_template WHERE entry=100547"):
+    if before_landers:
+        require(not query("SELECT entry FROM item_template WHERE entry=100547"), "Strength slot occupied")
         scrolls[100547] = 1248668
+    else:
+        require(100547 in scrolls, "Landers Strength scroll missing or invalid. Check eternity_landers.sql")
     require(scrolls.keys() == expected and len(set(scrolls.values())) == 180, "Incomplete scrolls")
     require(scrolls[100547] == 1248668, "Strength scroll collision")
     weapons = 0
@@ -43,8 +46,17 @@ def check_scrolls(dbc, spells, enchants):
     require(weapons == 62, "Scroll page split")
     for vendor, price in ((920093, 4), (921093, 3004)):
         offers = query(f"SELECT item,ExtendedCost FROM npc_vendor WHERE entry={vendor} AND item IN ({ids})")
-        if offers or query(f"SELECT entry FROM creature_template WHERE entry={vendor} AND ScriptName='npc_ety_landers'"):
-            require({tuple(r) for r in offers} == {(i, price) for i in expected}, f"Landers {vendor}")
+        if before_landers:
+            require(not offers and query(f"""SELECT entry FROM creature_template WHERE entry={vendor}
+                AND (npcflag & 128)<>0 AND ScriptName='' AND AIName=''"""), f"Landers {vendor} already modified")
+            continue
+        require(query(f"""SELECT entry FROM creature_template WHERE entry={vendor}
+            AND (npcflag & 129)=129 AND ScriptName='npc_ety_landers'"""), f"Landers {vendor} menu missing")
+        require({tuple(r) for r in offers} == {(i, price) for i in expected}, f"Landers {vendor} scroll stock")
+    if before_landers:
+        print("Landers preflight only. Scrolls are not installed.")
+    else:
+        print(f"Both Landers vendors have {len(expected)} scrolls each and the required menu script.")
 
 
 def check_enchant(entry, key, dbc, spells, enchants):
@@ -58,7 +70,7 @@ def check_enchant(entry, key, dbc, spells, enchants):
             f"Invalid enchant {entry}/{key}")
 
 
-def check():
+def check(before_landers=False):
     source = (ROOT / "src/server/scripts/Custom/custom_eternity_outfitter.cpp").read_text()
     sql = (ROOT / "centurion/eternity/server/eternity_forever_vendors.sql").read_text()
     allowed = {int(n) for n in re.findall(r"\((\d+)\)", sql.split("DROP TEMPORARY TABLE IF EXISTS unavailable_gear")[0])}
@@ -71,7 +83,7 @@ def check():
     dbc = Table((REALM / "data/dbc/Item.dbc").read_bytes(), 8).rows
     spells = Table((REALM / "data/dbc/Spell.dbc").read_bytes(), 234).rows
     enchants = Table((REALM / "data/dbc/SpellItemEnchantment.dbc").read_bytes(), 38).rows
-    check_scrolls(dbc, spells, enchants)
+    check_scrolls(dbc, spells, enchants, before_landers)
     presets = {role: tuple(map(int, keys.split(","))) for role, keys in
                re.findall(r"constexpr Enchants (\w+) += \{ ([\d, ]+) \};", source)}
     armor = {int(n): (list(map(int, a.split(","))), list(map(int, h.split(","))))
@@ -147,4 +159,6 @@ def check():
 
 
 if __name__ == "__main__":
-    check()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--before-landers", action="store_true", help="Check prerequisites for eternity_landers.sql")
+    check(parser.parse_args().before_landers)
