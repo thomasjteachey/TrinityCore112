@@ -4294,7 +4294,57 @@ bool Player::AddSpell(uint32 spellId, bool active, bool learning, bool dependent
 
     bool dependent_set = false;
     bool disabled_case = false;
-    bool superceded_old = false;
+    bool const singleRank = spellInfo->IsRanked() && !spellInfo->IsStackableWithRanks();
+
+    // Disabled talent ranks remember their visibility for a later spec. They
+    // are absent from the client's spellbook and cannot replace a live rank.
+    uint32 next_active_spell_id = 0;
+    if (singleRank && !disabled)
+    {
+        for (SpellInfo const* next = spellInfo->GetNextRankSpell(); next; next = next->GetNextRankSpell())
+        {
+            if (HasActiveSpell(next->Id))
+            {
+                active = false;
+                next_active_spell_id = next->Id;
+                break;
+            }
+        }
+    }
+
+    // New, re-enabled and reactivated spells all replace lower ranks the same
+    // way. A replacement already teaches the client the destination spell.
+    auto supersedeLowerRanks = [&]()
+    {
+        if (!singleRank || !active || disabled)
+            return false;
+
+        bool replaced = false;
+        bool needsUnlearnSpellsPacket = false;
+        for (SpellInfo const* prev = spellInfo->GetPrevRankSpell(); prev; prev = prev->GetPrevRankSpell())
+        {
+            auto lower = m_spells.find(prev->Id);
+            if (lower == m_spells.end() || lower->second.state == PLAYERSPELL_REMOVED ||
+                lower->second.disabled || !lower->second.active)
+                continue;
+
+            lower->second.active = false;
+            if (lower->second.state != PLAYERSPELL_NEW)
+                lower->second.state = PLAYERSPELL_CHANGED;
+
+            if (IsInWorld())
+            {
+                SendSupercededSpell(prev->Id, spellId);
+                needsUnlearnSpellsPacket |= IsUnlearnSpellsPacketNeededForSpell(prev->Id);
+            }
+            replaced = true;
+        }
+
+        if (needsUnlearnSpellsPacket)
+            SendUnlearnSpells();
+
+        return replaced;
+    };
 
     PlayerSpellMap::iterator itr = m_spells.find(spellId);
 
@@ -4303,21 +4353,6 @@ bool Player::AddSpell(uint32 spellId, bool active, bool learning, bool dependent
         RemoveTemporarySpell(spellId);
     else if (itr != m_spells.end())
     {
-        uint32 next_active_spell_id = 0;
-        // fix activate state for non-stackable low rank (and find next spell for !active case)
-        if (!spellInfo->IsStackableWithRanks() && spellInfo->IsRanked())
-        {
-            if (uint32 next = sSpellMgr->GetNextSpellInChain(spellId))
-            {
-                if (HasSpell(next))
-                {
-                    // high rank already known so this must !active
-                    active = false;
-                    next_active_spell_id = next;
-                }
-            }
-        }
-
         // not do anything if already known in expected state
         if (itr->second.state != PLAYERSPELL_REMOVED && itr->second.active == active &&
             itr->second.dependent == dependent && itr->second.disabled == disabled)
@@ -4370,7 +4405,7 @@ bool Player::AddSpell(uint32 spellId, bool active, bool learning, bool dependent
                 }
             }
 
-            return active;                                  // learn (show in spell book if active now)
+            return active && !supersedeLowerRanks();
         }
 
         if (itr->second.disabled != disabled && itr->second.state != PLAYERSPELL_REMOVED)
@@ -4382,6 +4417,7 @@ bool Player::AddSpell(uint32 spellId, bool active, bool learning, bool dependent
             if (disabled)
                 return false;
 
+            itr->second.active = active;
             disabled_case = true;
         }
         else switch (itr->second.state)
@@ -4460,63 +4496,11 @@ bool Player::AddSpell(uint32 spellId, bool active, bool learning, bool dependent
         newspell.dependent = dependent;
         newspell.disabled = disabled;
 
-        bool needsUnlearnSpellsPacket = false;
-
-        // replace spells in action bars and spellbook to bigger rank if only one spell rank must be accessible
-        if (newspell.active && !newspell.disabled && !spellInfo->IsStackableWithRanks() && spellInfo->IsRanked())
-        {
-            for (PlayerSpellMap::iterator itr2 = m_spells.begin(); itr2 != m_spells.end(); ++itr2)
-            {
-                if (itr2->second.state == PLAYERSPELL_REMOVED)
-                    continue;
-
-                SpellInfo const* i_spellInfo = sSpellMgr->GetSpellInfo(itr2->first);
-                if (!i_spellInfo)
-                    continue;
-
-                if (spellInfo->IsDifferentRankOf(i_spellInfo))
-                {
-                    if (itr2->second.active)
-                    {
-                        if (spellInfo->IsHighRankOf(i_spellInfo))
-                        {
-                            if (IsInWorld())                 // not send spell (re-/over-)learn packets at loading
-                            {
-                                SendSupercededSpell(itr2->first, spellId);
-                                needsUnlearnSpellsPacket = needsUnlearnSpellsPacket || IsUnlearnSpellsPacketNeededForSpell(itr2->first);
-                            }
-
-                            // mark old spell as disable (SMSG_SUPERCEDED_SPELL replace it in client by new)
-                            itr2->second.active = false;
-                            if (itr2->second.state != PLAYERSPELL_NEW)
-                                itr2->second.state = PLAYERSPELL_CHANGED;
-                            superceded_old = true;          // new spell replace old in action bars and spell book.
-                        }
-                        else
-                        {
-                            if (IsInWorld())                 // not send spell (re-/over-)learn packets at loading
-                            {
-                                SendSupercededSpell(spellId, itr2->first);
-                                needsUnlearnSpellsPacket = needsUnlearnSpellsPacket || IsUnlearnSpellsPacketNeededForSpell(spellId);
-                            }
-
-                            // mark new spell as disable (not learned yet for client and will not learned)
-                            newspell.active = false;
-                            if (newspell.state != PLAYERSPELL_NEW)
-                                newspell.state = PLAYERSPELL_CHANGED;
-                        }
-                    }
-                }
-            }
-        }
-
-        if (needsUnlearnSpellsPacket)
-            SendUnlearnSpells();
-
-        // return false if spell disabled
         if (newspell.disabled)
             return false;
     }
+
+    bool const superceded_old = supersedeLowerRanks();
 
     uint32 talentCost = GetTalentSpellCost(spellId);
 
