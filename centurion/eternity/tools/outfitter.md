@@ -12,7 +12,8 @@ The event vendor table contained no gear at review time.
   covers Barrow Deeps, Hyjal Summit and Onyxia.
 - [PvP rewards](https://worldofwarcraft.blizzard.com/en-us/news/24303316) and the
   [weekly cap table](https://pvppath.com/guides/pvp-ranks) put the cutoff at Rank 13.
-  The cap schedule is datamined. Exclude Rank 14 weapons, shields and tomes, including Premier copies.
+  The cap schedule is datamined. Eternity explicitly allows
+  both Premier Rank 14 arsenals early. The original Classic Rank 14 items stay excluded.
 - Start with the actual vendor rows, item_tournament_link and Forever 1.60.1.71619
   ItemSparse with client hotfixes. Require a matching Forever item. For equipment
   indexed by [WoWSims Forever](https://github.com/wowsims/forever/blob/46742a71b2bac3092d252ede0d7c838b494cc514/assets/database/db.json)
@@ -37,16 +38,20 @@ A tie uses the first highest tab of the active spec. Unspent builds need a point
 Run python3 centurion/eternity/tools/qa/check_outfitter.py from the integrated checkout
 on the realm host. It reads the current server DBCs and queries eternityworld.
 Rehearse the SQL against disposable copies of npc_vendor, conditions, creature_template
-and creature. The reviewed change removes 7,496 offers and 44 vendor conditions.
+and creature. The reviewed change removes 7,386 offers and leaves all purchase conditions untouched.
 A second vendor pass removes zero. Check that entry and GUID 920215 are free.
 
 For an approved deployment, back up the four tables. With the matching worldserver
 revision, use the mysql batch client on eternityworld without --force to apply
-server/eternity_forever_vendors.sql and server/eternity_outfitter.sql before startup.
+server/eternity_forever_vendors.sql, server/eternity_premier_weapons.sql and
+server/eternity_outfitter.sql before startup.
 Paths are relative to centurion/eternity. The spawn uses both permanent phase bits
 and an entry inside the tournament interaction allowlist. No client patch is needed.
 
-In both modes, find Bram Ironfit beside Chromie. Check a repeat click, a switch
+In both modes, check that Rika Steelhand beside Bram offers all 44 Premier items
+at no cost. Her two permanent phase spawns are independent of Bram. Tournament
+characters get the linked Grand Marshal copies and the shared High Warlord items.
+Then find Bram Ironfit beside Chromie. Check a repeat click, a switch
 between a two-hander and shield, a full backpack, a unique banked item, and relog.
 Verify old gear and enchants remain, shirts and tabards stay equipped and a second
 click gives no duplicates. To retire just Bram, use server/eternity_outfitter_remove.sql

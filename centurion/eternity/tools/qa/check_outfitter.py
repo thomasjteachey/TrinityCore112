@@ -22,7 +22,10 @@ def check():
     sql = (ROOT / "centurion/eternity/server/eternity_forever_vendors.sql").read_text()
     allowed = {int(n) for n in re.findall(r"\((\d+)\)", sql.split("DROP TEMPORARY TABLE IF EXISTS unavailable_gear")[0])}
     require({274444, 274445, 278478, 17068} <= allowed, "Missing current gear")
-    require(allowed.isdisjoint({17073, 18814, 19384, 21579, 22416, 272693, 272851}), "Later gear")
+    require(allowed.isdisjoint({17073, 18814, 19384, 21579, 22416, 12584, 16345}), "Later gear")
+    premier = {272452, *range(272591, 272605), *range(272681, 272687), 278469,
+               272693, *range(272838, 272852), *range(272856, 272860), 278157, 278158, 278468}
+    require(len(premier) == 44 and premier <= allowed, "Incomplete Premier arsenal")
     sets = Table((REALM / "data/dbc/ItemSet.dbc").read_bytes(), 53).rows
     dbc = Table((REALM / "data/dbc/Item.dbc").read_bytes(), 8).rows
     armor = {int(n): (list(map(int, a.split(","))), list(map(int, h.split(","))))
@@ -39,6 +42,17 @@ def check():
         AND i.RequiredReputationFaction=0 AND i.HolidayId=0 AND i.ItemLimitCategory=0 AND i.duration=0""")
     stock = {(mode, world): (entry, kind, mask, bonus, rating)
              for mode, world, entry, kind, mask, bonus, rating in rows}
+    arsenal = query(f"""SELECT w.entry, COALESCE(l.tournament_entry,w.entry), w.InventoryType
+        FROM item_template w LEFT JOIN item_tournament_link l ON l.world_entry=w.entry
+        WHERE w.entry IN ({','.join(map(str, sorted(premier)))})
+        AND w.BuyPrice=0 AND w.RequiredLevel<=60 AND w.RequiredHonorRank=0""")
+    require(len(arsenal) == 44, "Missing Rank 14 items")
+    for world, twin, kind in arsenal:
+        require(dbc[world][6] == dbc[twin][6] == kind, f"Premier item {world}/{twin}")
+    for vendor, column in ((920216, 1), (921216, 0)):
+        offers = query(f"SELECT item,ExtendedCost FROM npc_vendor WHERE entry={vendor}")
+        if offers:
+            require({tuple(row) for row in offers} == {(r[column], 0) for r in arsenal}, f"Vendor {vendor}")
     weapons = source.split("void ChooseWeapons")[1].split("bool MakeOutfit")[0]
     for e in map(int, re.findall(r"\b(\d{4,6})u?\b", weapons)):
         require(e in allowed and all((mode, e) in stock for mode in (920, 921)), f"Fallback {e}")

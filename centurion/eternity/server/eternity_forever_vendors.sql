@@ -286,6 +286,14 @@ INSERT INTO forever_gear VALUES
 (277102),(277103),(277104),(277105),(277106),(277107),(277108),(277109),(277110),(277111),(280363),(285327),
 (285362),(287063);
 
+-- Eternity exception: both Premier Rank 14 arsenals, including shields and tomes.
+-- The ordinary Classic Grand Marshal and High Warlord lines remain excluded.
+INSERT INTO forever_gear VALUES
+(272452),(272591),(272592),(272593),(272594),(272595),(272596),(272597),(272598),(272599),(272600),
+(272601),(272602),(272603),(272604),(272681),(272682),(272683),(272684),(272685),(272686),(278469),
+(272693),(272838),(272839),(272840),(272841),(272842),(272843),(272844),(272845),(272846),(272847),
+(272848),(272849),(272850),(272851),(272856),(272857),(272858),(272859),(278157),(278158),(278468);
+
 DROP TEMPORARY TABLE IF EXISTS unavailable_gear;
 CREATE TEMPORARY TABLE unavailable_gear (item INT UNSIGNED PRIMARY KEY);
 START TRANSACTION;
@@ -302,13 +310,14 @@ LEFT JOIN forever_gear f ON f.item=COALESCE(l.world_entry,i.entry)
 WHERE i.class IN (2,4) AND i.InventoryType<>0 AND f.item IS NULL;
 
 SELECT COUNT(*) INTO @removed FROM npc_vendor v JOIN unavailable_gear u ON u.item=v.item;
-SELECT IF(@removed IN (0,7496), 1, (SELECT 1 UNION SELECT 2)) AS reviewed_stock;
+SELECT IF(@removed IN (0,7386), 1, (SELECT 1 UNION SELECT 2)) AS reviewed_stock;
 
-DELETE c FROM conditions c
+-- No removed offer has purchase conditions. Stop for review if that changes.
+SELECT COUNT(*) INTO @conditions FROM conditions c
 JOIN unavailable_gear u ON u.item=c.SourceEntry
 JOIN npc_vendor v ON v.entry=c.SourceGroup AND v.item=c.SourceEntry
 WHERE c.SourceTypeOrReferenceId=23;
-SELECT ROW_COUNT() AS removed_vendor_conditions;
+SELECT IF(@conditions=0, 1, (SELECT 1 UNION SELECT 2)) AS unaffected_conditions;
 DELETE v FROM npc_vendor v JOIN unavailable_gear u ON u.item=v.item;
 SELECT IF(ROW_COUNT()=@removed, @removed, (SELECT 1 UNION SELECT 2)) AS removed_listings;
 COMMIT;
