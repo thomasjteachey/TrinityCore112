@@ -17,6 +17,47 @@ KINDS = ({1}, {3}, {5, 20}, {7}, {8}, {10}, {2}, {6}, {9}, {11}, {11}, {12},
          {16}, {13, 17, 21}, {13, 14, 22, 23}, {15, 25, 26, 28}, {12})
 
 
+def check_scrolls(dbc, spells, enchants):
+    enchanting = {r[2] for r in Table((REALM / "data/dbc/SkillLineAbility.dbc").read_bytes(), 14).rows.values()
+                  if r[1] == 333}
+    expected = (set(range(273458, 273636)) - {273603}) | {274426, 289559, 100547}
+    ids = ",".join(map(str, sorted(expected)))
+    scrolls = dict(query(f"""SELECT entry, spellid_1 FROM item_template WHERE entry IN ({ids})
+        AND class=0 AND subclass=6 AND spelltrigger_1=0 AND spellcharges_1=-1
+        AND (Flags & 268435456)<>0 AND RequiredSkill=0 AND RequiredSpell=0"""))
+    # Also support pre-deployment checks of the empty scroll record.
+    if not query("SELECT entry FROM item_template WHERE entry=100547"):
+        scrolls[100547] = 1248668
+    require(scrolls.keys() == expected and len(set(scrolls.values())) == 180, "Incomplete scrolls")
+    require(scrolls[100547] == 1248668, "Strength scroll collision")
+    weapons = 0
+    for entry, key in scrolls.items():
+        spell = spells[key]
+        require(dbc[entry][1:3] == (0, 6) and key in enchanting and spell[71] == 53, f"Scroll {entry}")
+        require(any(enchants[spell[110]][2:5]), f"Empty enchant {entry}")
+        cls, mask, inv = spell[68:71]
+        if key == 13419:  # Eternity's Minor Agility correction in SpellMgr
+            cls = 4
+        if cls == 2 or mask & 64 or inv & ((1 << 14) | (1 << 23)):
+            weapons += 1
+    require(weapons == 62, "Scroll page split")
+    for vendor, price in ((920093, 4), (921093, 3004)):
+        offers = query(f"SELECT item,ExtendedCost FROM npc_vendor WHERE entry={vendor} AND item IN ({ids})")
+        if offers or query(f"SELECT entry FROM creature_template WHERE entry={vendor} AND ScriptName='npc_ety_landers'"):
+            require({tuple(r) for r in offers} == {(i, price) for i in expected}, f"Landers {vendor}")
+
+
+def check_enchant(entry, key, dbc, spells, enchants):
+    cls, subclass = dbc[entry][1:3]
+    spell = spells[key]
+    item_class, mask, inv = spell[68:71]
+    require(item_class == cls and (not mask or mask & (1 << subclass)) and
+            (not inv or inv & (1 << dbc[entry][6])), f"Wrong enchant target {entry}/{key}")
+    enchant = enchants[spell[110]]
+    require(spell[71] == 53 and any(enchant[2:5]) and not enchant[35] and enchant[37] <= 60,
+            f"Invalid enchant {entry}/{key}")
+
+
 def check():
     source = (ROOT / "src/server/scripts/Custom/custom_eternity_outfitter.cpp").read_text()
     sql = (ROOT / "centurion/eternity/server/eternity_forever_vendors.sql").read_text()
@@ -28,10 +69,15 @@ def check():
     require(len(premier) == 44 and premier <= allowed, "Incomplete Premier arsenal")
     sets = Table((REALM / "data/dbc/ItemSet.dbc").read_bytes(), 53).rows
     dbc = Table((REALM / "data/dbc/Item.dbc").read_bytes(), 8).rows
+    spells = Table((REALM / "data/dbc/Spell.dbc").read_bytes(), 234).rows
+    enchants = Table((REALM / "data/dbc/SpellItemEnchantment.dbc").read_bytes(), 38).rows
+    check_scrolls(dbc, spells, enchants)
+    presets = {role: tuple(map(int, keys.split(","))) for role, keys in
+               re.findall(r"constexpr Enchants (\w+) += \{ ([\d, ]+) \};", source)}
     armor = {int(n): (list(map(int, a.split(","))), list(map(int, h.split(","))))
              for n, a, h in re.findall(r"constexpr Armor Set(\d+) = \{ \{ ([\d, ]+) \}, \{ ([\d, ]+) \} \};", source)}
-    profiles = {(CLASSES[c], int(t)): (int(n), list(map(int, g.split(","))))
-                for c, t, n, g in re.findall(r'CLASS_(\w+), +(\d), "[^"]+", Set(\d+), \{ ([\d, ]+) \}', source)}
+    profiles = {(CLASSES[c], int(t)): (int(n), list(map(int, g.split(","))), role)
+                for c, t, role, n, g in re.findall(r'CLASS_(\w+), +(\d), "[^"]+", (\w+), Set(\d+), \{ ([\d, ]+) \}', source)}
     require(profiles.keys() == set(product(CLASSES.values(), range(3))), "Missing talent trees")
     hit = "+".join(f"IF(i.StatsCount>={n} AND i.stat_type{n}=31,i.stat_value{n},0)" for n in range(1, 11))
     rows = query(f"""SELECT DISTINCT v.entry DIV 1000, COALESCE(l.world_entry,v.item), v.item,
@@ -58,7 +104,13 @@ def check():
         require(e in allowed and all((mode, e) in stock for mode in (920, 921)), f"Fallback {e}")
 
     for (c, t), horde, mode in product(profiles, (0, 1), (920, 921)):
-        key, gear = profiles[c, t]
+        key, gear, role = profiles[c, t]
+        require((role == "Healing") == ((c, t) in HEALERS), f"Healing enchants {c}/{t}")
+        arcanum, neck, wrists, hands, cloak, one, two = presets[role]
+        plan = {0: arcanum, 1: 22599, 2: 20025, 3: arcanum, 4: 1328948, 5: hands,
+                6: neck, 8: wrists, 12: cloak}
+        if c == 3:
+            plan[15] = 1307050
         pair = SETS[c if c in SETS else (c, t)][2:]
         pieces = armor[key][horde]
         require(key == pair[0] and set(pieces) == set(sets[pair[horde]][18:35]) - {0}, f"Set {key}")
@@ -73,11 +125,25 @@ def check():
             require((entry == e) == (mode == 921 or i == 16), f"Mode {mode}, item {entry}")
             require(mask & (1 << (c - 1)) and kind in KINDS[i] and dbc[entry][6] == kind, f"Slot {i}, item {entry}")
             require(i >= 6 or bonus == key, f"Broken set {entry}")
+            if i == 13:
+                plan[i] = two if kind == 17 else one
+            if i == 14:
+                plan[i] = {14: 1219581, 23: 1219577}.get(kind, one)
+            if i in plan:
+                check_enchant(entry, plan[i], dbc, spells, enchants)
             total += rating
+        # Alternate weapons from ChooseWeapons, including both shaman one-hand roles.
+        fallback = {1: (278992, 280207), 3: (278477, 278666, 279273, 278957),
+                    4: (278670, 278461), 5: (278551,), 7: ((2243,), (278477,), (278551,))[t],
+                    8: (278229,), 9: (278229,), 11: (278551,)}
+        for e in fallback.get(c, ()):
+            entry, kind = stock[mode, e][:2]
+            key = {14: 1219581, 15: 1307050, 17: two, 26: 1307050}.get(kind, one)
+            check_enchant(entry, key, dbc, spells, enchants)
         require((stock[mode, kit[13]][1] == 17) == (kit[14] == 0), f"Hands {kit}")
         physical = c in (1, 3, 4) or (c, t) in ((2, 1), (2, 2), (7, 1), (11, 1))
         require((c, t) in HEALERS or total >= (50 if physical else 40), f"Hit {c}/{t}: {total}")
-    print("Passed 27 specs x 2 factions x 2 modes, including stock, DBC slots, bonuses and hit targets.")
+    print("Passed 27 specs x 2 factions x 2 modes, including enchants, stock, bonuses and hit targets.")
 
 
 if __name__ == "__main__":

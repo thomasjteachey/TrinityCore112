@@ -5302,6 +5302,12 @@ void SpellMgr::LoadSpellInfoCorrections()
 
     if (EternityRules::ForeverClasses())
     {
+        // Minor Agility requires a cloak, but the imported class is weapon.
+        ApplySpellFix({ 13419 }, [](SpellInfo* spellInfo)
+        {
+            spellInfo->EquippedItemClass = ITEM_CLASS_ARMOR;
+        });
+
         // Ordinary effect immunity filters out knockbacks during target selection.
         // Keep a marker and spend it only when a knockback actually lands.
         ApplySpellFix({ EternityRules::HangingThread }, [](SpellInfo* spellInfo)

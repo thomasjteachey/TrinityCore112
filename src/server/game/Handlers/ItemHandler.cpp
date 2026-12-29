@@ -651,7 +651,7 @@ void WorldSession::HandleListInventoryOpcode(WorldPacket& recvData)
     SendListInventory(guid);
 }
 
-void WorldSession::SendListInventory(ObjectGuid vendorGuid)
+void WorldSession::SendListInventory(ObjectGuid vendorGuid, std::function<bool(ItemTemplate const&)> const& filter)
 {
     Creature* vendor = GetPlayer()->GetNPCIfCanInteractWith(vendorGuid, UNIT_NPC_FLAG_VENDOR);
     if (!vendor)
@@ -698,6 +698,10 @@ void WorldSession::SendListInventory(ObjectGuid vendorGuid)
         {
             if (ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(item->item))
             {
+                // Filter the display only. Purchases still use the original vendor slot.
+                if (filter && !filter(*itemTemplate))
+                    continue;
+
                 if (!(itemTemplate->AllowableClass & _player->GetClassMask()) &&
                     itemTemplate->Bonding == BIND_WHEN_PICKED_UP &&
                     !itemTemplate->HasFlag(ITEM_FLAGS_CU_VENDOR_SHOW_ALL_CLASSES) &&

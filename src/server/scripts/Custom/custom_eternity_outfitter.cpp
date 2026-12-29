@@ -9,6 +9,8 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "TournamentMode.h"
 #include "WorldSession.h"
 #include <algorithm>
@@ -26,11 +28,34 @@ struct Armor
     std::array<uint32, 6> Horde;
 };
 
+// Forever spell IDs. Resolve the actual permanent enchant from the realm DBC.
+struct Enchants
+{
+    uint32 Arcanum;
+    uint32 Neck;
+    uint32 Wrists;
+    uint32 Hands;
+    uint32 Cloak;
+    uint32 OneHand;
+    uint32 TwoHand;
+};
+
+constexpr Enchants Strength = { 15397, 1249019, 20010, 1248640, 1219587, 20034, 20034 };
+constexpr Enchants Defense  = { 15389, 1249019, 20011, 1248640, 20014, 20034, 20034 };
+constexpr Enchants Agility  = { 15402, 1249059, 1248599, 25080, 1219587, 23800, 27837 };
+constexpr Enchants Healing  = { 22844, 1249058, 23802, 25079, 20014, 22750, 1248636 };
+constexpr Enchants Arcane   = { 22844, 1249057, 1220624, 1213626, 20014, 22749, 1248607 };
+constexpr Enchants Fire     = { 22844, 1249057, 1220624, 25078, 20014, 22749, 1248607 };
+constexpr Enchants Frost    = { 22844, 1249057, 1220624, 25074, 20014, 22749, 1248607 };
+constexpr Enchants Shadow   = { 22844, 1249057, 1220624, 25073, 20014, 22749, 1248607 };
+constexpr Enchants Nature   = { 22844, 1249057, 1220624, 1248645, 20014, 22749, 1248607 };
+
 struct Profile
 {
     uint8 Class;
     uint8 Tree;
     char const* Name;
+    Enchants const& Enchant;
     Armor const& Set;
     // Neck, waist, wrists, rings, second trinket, cloak, main, off, ranged.
     std::array<uint32, 10> Gear;
@@ -57,33 +82,33 @@ constexpr Armor Set2077 = { { 273402, 273400, 273403, 273401, 273404, 273399 }, 
 // Active talent tab, set and world entries. The other trinket is the faction insignia.
 constexpr Profile Profiles[] =
 {
-    { CLASS_WARRIOR, 0, "Arms", Set384, { 18205, 278944, 278948, 278311, 275981, 278939, 18204, 278478, 0, 278260 } },
-    { CLASS_WARRIOR, 1, "Fury", Set384, { 18205, 278944, 278948, 278311, 275981, 278939, 18204, 278555, 278447, 278260 } },
-    { CLASS_WARRIOR, 2, "Protection", Set384, { 278980, 278944, 278549, 278269, 275981, 278208, 278550, 278555, 278992, 278260 } },
-    { CLASS_PALADIN, 0, "Holy", Set402, { 278913, 278268, 278978, 278498, 280213, 19024, 280205, 278985, 279262, 272436 } },
-    { CLASS_PALADIN, 1, "Protection", Set2087, { 278980, 278944, 278507, 278269, 275981, 278208, 278550, 278555, 278658, 272434 } },
-    { CLASS_PALADIN, 2, "Retribution", Set2087, { 278980, 278944, 278685, 278311, 280212, 278939, 18204, 278478, 0, 272435 } },
-    { CLASS_HUNTER,  0, "Beast Mastery", Set395, { 279498, 278951, 278499, 278433, 278426, 278939, 278215, 278669, 0, 278666 } },
-    { CLASS_HUNTER,  1, "Marksmanship", Set395, { 279498, 278951, 278499, 278433, 278426, 278939, 278962, 278669, 0, 278957 } },
-    { CLASS_HUNTER,  2, "Survival", Set395, { 278980, 278951, 278499, 278433, 278945, 278939, 278215, 278669, 0, 278666 } },
-    { CLASS_ROGUE,   0, "Assassination", Set394, { 278980, 272767, 278948, 278945, 278433, 278939, 18204, 278670, 278461, 228165 } },
-    { CLASS_ROGUE,   1, "Combat", Set394, { 278980, 278965, 278948, 278945, 278433, 278939, 278215, 278555, 278447, 278260 } },
-    { CLASS_ROGUE,   2, "Subtlety", Set394, { 278980, 272767, 278948, 278945, 278433, 278939, 18204, 278670, 278461, 228165 } },
-    { CLASS_PRIEST,  0, "Discipline", Set2074, { 278913, 278272, 278505, 278498, 275983, 19024, 280205, 278223, 19312, 278305 } },
-    { CLASS_PRIEST,  1, "Holy", Set2074, { 278913, 278272, 278505, 278498, 275983, 19024, 280205, 278223, 19312, 278305 } },
-    { CLASS_PRIEST,  2, "Shadow", Set389, { 278495, 18405, 278210, 275982, 278981, 272438, 278539, 278229, 0, 278226 } },
-    { CLASS_SHAMAN,  0, "Elemental", Set2097, { 278546, 278320, 279494, 275982, 278981, 272438, 278539, 278668, 278658, 23199 } },
-    { CLASS_SHAMAN,  1, "Enhancement", Set2089, { 278980, 279497, 278948, 278433, 278311, 278939, 18204, 278427, 0, 22395 } },
-    { CLASS_SHAMAN,  2, "Restoration", Set2093, { 278913, 278392, 278978, 278498, 280213, 19024, 280205, 278223, 279262, 272431 } },
-    { CLASS_MAGE,    0, "Arcane", Set388, { 278495, 18405, 280208, 279499, 278981, 272438, 278539, 22383, 17067, 278226 } },
-    { CLASS_MAGE,    1, "Fire", Set388, { 278546, 18405, 279047, 275982, 278981, 272438, 278539, 22383, 19311, 278226 } },
-    { CLASS_MAGE,    2, "Frost", Set388, { 278495, 18405, 278928, 275982, 278981, 272438, 278539, 22383, 17067, 278226 } },
-    { CLASS_WARLOCK, 0, "Affliction", Set392, { 278546, 278659, 280208, 275982, 278981, 272438, 278539, 22383, 19309, 278226 } },
-    { CLASS_WARLOCK, 1, "Demonology", Set392, { 278546, 272809, 278210, 275982, 278981, 272438, 278539, 22383, 17067, 278226 } },
-    { CLASS_WARLOCK, 2, "Destruction", Set392, { 278495, 18405, 280208, 275982, 278981, 272438, 278539, 22383, 17067, 278226 } },
-    { CLASS_DRUID,   0, "Balance", Set2078, { 278546, 278204, 278542, 275982, 278981, 272438, 278539, 278671, 0, 278460 } },
-    { CLASS_DRUID,   1, "Feral", Set397, { 18205, 278965, 278948, 278311, 275981, 278939, 18204, 278477, 0, 278969 } },
-    { CLASS_DRUID,   2, "Restoration", Set2077, { 278913, 14553, 278505, 278498, 275983, 19024, 280205, 278223, 19312, 272429 } },
+    { CLASS_WARRIOR, 0, "Arms", Strength, Set384, { 18205, 278944, 278948, 278311, 275981, 278939, 18204, 278478, 0, 278260 } },
+    { CLASS_WARRIOR, 1, "Fury", Strength, Set384, { 18205, 278944, 278948, 278311, 275981, 278939, 18204, 278555, 278447, 278260 } },
+    { CLASS_WARRIOR, 2, "Protection", Defense, Set384, { 278980, 278944, 278549, 278269, 275981, 278208, 278550, 278555, 278992, 278260 } },
+    { CLASS_PALADIN, 0, "Holy", Healing, Set402, { 278913, 278268, 278978, 278498, 280213, 19024, 280205, 278985, 279262, 272436 } },
+    { CLASS_PALADIN, 1, "Protection", Defense, Set2087, { 278980, 278944, 278507, 278269, 275981, 278208, 278550, 278555, 278658, 272434 } },
+    { CLASS_PALADIN, 2, "Retribution", Strength, Set2087, { 278980, 278944, 278685, 278311, 280212, 278939, 18204, 278478, 0, 272435 } },
+    { CLASS_HUNTER,  0, "Beast Mastery", Agility, Set395, { 279498, 278951, 278499, 278433, 278426, 278939, 278215, 278669, 0, 278666 } },
+    { CLASS_HUNTER,  1, "Marksmanship", Agility, Set395, { 279498, 278951, 278499, 278433, 278426, 278939, 278962, 278669, 0, 278957 } },
+    { CLASS_HUNTER,  2, "Survival", Agility, Set395, { 278980, 278951, 278499, 278433, 278945, 278939, 278215, 278669, 0, 278666 } },
+    { CLASS_ROGUE,   0, "Assassination", Agility, Set394, { 278980, 272767, 278948, 278945, 278433, 278939, 18204, 278670, 278461, 228165 } },
+    { CLASS_ROGUE,   1, "Combat", Agility, Set394, { 278980, 278965, 278948, 278945, 278433, 278939, 278215, 278555, 278447, 278260 } },
+    { CLASS_ROGUE,   2, "Subtlety", Agility, Set394, { 278980, 272767, 278948, 278945, 278433, 278939, 18204, 278670, 278461, 228165 } },
+    { CLASS_PRIEST,  0, "Discipline", Healing, Set2074, { 278913, 278272, 278505, 278498, 275983, 19024, 280205, 278223, 19312, 278305 } },
+    { CLASS_PRIEST,  1, "Holy", Healing, Set2074, { 278913, 278272, 278505, 278498, 275983, 19024, 280205, 278223, 19312, 278305 } },
+    { CLASS_PRIEST,  2, "Shadow", Shadow, Set389, { 278495, 18405, 278210, 275982, 278981, 272438, 278539, 278229, 0, 278226 } },
+    { CLASS_SHAMAN,  0, "Elemental", Nature, Set2097, { 278546, 278320, 279494, 275982, 278981, 272438, 278539, 278668, 278658, 23199 } },
+    { CLASS_SHAMAN,  1, "Enhancement", Strength, Set2089, { 278980, 279497, 278948, 278433, 278311, 278939, 18204, 278427, 0, 22395 } },
+    { CLASS_SHAMAN,  2, "Restoration", Healing, Set2093, { 278913, 278392, 278978, 278498, 280213, 19024, 280205, 278223, 279262, 272431 } },
+    { CLASS_MAGE,    0, "Arcane", Arcane, Set388, { 278495, 18405, 280208, 279499, 278981, 272438, 278539, 22383, 17067, 278226 } },
+    { CLASS_MAGE,    1, "Fire", Fire, Set388, { 278546, 18405, 279047, 275982, 278981, 272438, 278539, 22383, 19311, 278226 } },
+    { CLASS_MAGE,    2, "Frost", Frost, Set388, { 278495, 18405, 278928, 275982, 278981, 272438, 278539, 22383, 17067, 278226 } },
+    { CLASS_WARLOCK, 0, "Affliction", Shadow, Set392, { 278546, 278659, 280208, 275982, 278981, 272438, 278539, 22383, 19309, 278226 } },
+    { CLASS_WARLOCK, 1, "Demonology", Shadow, Set392, { 278546, 272809, 278210, 275982, 278981, 272438, 278539, 22383, 17067, 278226 } },
+    { CLASS_WARLOCK, 2, "Destruction", Fire, Set392, { 278495, 18405, 280208, 275982, 278981, 272438, 278539, 22383, 17067, 278226 } },
+    { CLASS_DRUID,   0, "Balance", Arcane, Set2078, { 278546, 278204, 278542, 275982, 278981, 272438, 278539, 278671, 0, 278460 } },
+    { CLASS_DRUID,   1, "Feral", Agility, Set397, { 18205, 278965, 278948, 278311, 275981, 278939, 18204, 278477, 0, 278969 } },
+    { CLASS_DRUID,   2, "Restoration", Healing, Set2077, { 278913, 14553, 278505, 278498, 275983, 19024, 280205, 278223, 19312, 272429 } },
 };
 
 Profile const* ActiveProfile(Player const* player)
@@ -251,9 +276,71 @@ bool ReserveStorage(Player* player, std::vector<Change>& changes)
     return true;
 }
 
-std::string EquipOutfit(Player* player, Outfit const& gear)
+uint32 EnchantSpell(Profile const& profile, uint8 slot, ItemTemplate const& item)
+{
+    Enchants const& ench = profile.Enchant;
+    switch (slot)
+    {
+        case EQUIPMENT_SLOT_HEAD:
+        case EQUIPMENT_SLOT_LEGS:      return ench.Arcanum;
+        case EQUIPMENT_SLOT_NECK:      return ench.Neck;
+        case EQUIPMENT_SLOT_SHOULDERS: return 22599;   // Chromatic Mantle of the Dawn
+        case EQUIPMENT_SLOT_CHEST:     return 20025;   // Greater Stats
+        case EQUIPMENT_SLOT_FEET:      return 1328948; // Speed
+        case EQUIPMENT_SLOT_WRISTS:    return ench.Wrists;
+        case EQUIPMENT_SLOT_HANDS:     return ench.Hands;
+        case EQUIPMENT_SLOT_BACK:      return ench.Cloak;
+        case EQUIPMENT_SLOT_MAINHAND:  return item.InventoryType == INVTYPE_2HWEAPON ? ench.TwoHand : ench.OneHand;
+        case EQUIPMENT_SLOT_OFFHAND:
+            if (item.InventoryType == INVTYPE_SHIELD)
+                return 1219581; // Excellent Stamina
+            if (item.InventoryType == INVTYPE_HOLDABLE)
+                return 1219577; // Superior Intellect
+            return ench.OneHand;
+        case EQUIPMENT_SLOT_RANGED:
+            return profile.Class == CLASS_HUNTER ? 1307050 : 0; // SAF-T Ultra Precision Scope
+        default:
+            return 0;
+    }
+}
+
+struct PendingEnchant
+{
+    Item* Target;
+    uint32 Id;
+};
+
+// Check the final loadout before moving anything. Repeated visits fill empty
+// slots on existing items, preserving player choices and temporary imbues.
+bool PlanEnchant(Profile const& profile, uint8 slot, Item* item, std::vector<PendingEnchant>& pending)
+{
+    if (!item || item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT))
+        return true;
+    ItemTemplate const& proto = *item->GetTemplate();
+    uint32 spellId = EnchantSpell(profile, slot, proto);
+    if (!spellId)
+        return true;
+
+    SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId);
+    if (!spell || spell->GetEffect(EFFECT_0).Effect != SPELL_EFFECT_ENCHANT_ITEM ||
+        !item->IsFitToSpellRequirements(spell) || proto.ItemLevel < spell->BaseLevel ||
+        (proto.RequiredLevel && proto.RequiredLevel < spell->BaseLevel))
+        return false;
+
+    uint32 id = spell->GetEffect(EFFECT_0).MiscValue;
+    SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(id);
+    if (!enchant || enchant->MinLevel > 60 || enchant->RequiredSkillID)
+        return false;
+
+    pending.push_back({ item, id });
+    return true;
+}
+
+std::string EquipOutfit(Player* player, Profile const& profile, Outfit const& gear)
 {
     std::vector<Change> changes;
+    std::vector<PendingEnchant> pending;
+    constexpr char const* invalidEnchant = "A set enchant is unavailable. No gear was changed.";
     for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
     {
         if (slot == EQUIPMENT_SLOT_BODY || slot == EQUIPMENT_SLOT_TABARD)
@@ -263,7 +350,11 @@ std::string EquipOutfit(Player* player, Outfit const& gear)
         uint16 pos = (uint16(INVENTORY_SLOT_BAG_0) << 8) | slot;
         Item* old = player->GetItemByPos(pos);
         if ((old ? old->GetEntry() : 0) == entry)
+        {
+            if (!PlanEnchant(profile, slot, old, pending))
+                return invalidEnchant;
             continue;
+        }
         if (old && (old->IsInTrade() || player->CanUnequipItem(pos, false) != EQUIP_ERR_OK))
             return "Finish trading or unlock your equipment first.";
 
@@ -281,10 +372,12 @@ std::string EquipOutfit(Player* player, Outfit const& gear)
             if (!change.Next || change.Next->IsInTrade() || player->CanUseItem(change.Next) != EQUIP_ERR_OK)
                 return "Cannot use " + sObjectMgr->GetItemTemplate(entry)->Name1 + ". Check your weapon and armor training.";
         }
+        if (!PlanEnchant(profile, slot, change.Next, pending))
+            return invalidEnchant;
         changes.push_back(std::move(change));
     }
 
-    if (changes.empty())
+    if (changes.empty() && pending.empty())
         return "You are already wearing this set.";
     if (!ReserveStorage(player, changes))
         return "Make room in your bags for your current gear.";
@@ -322,11 +415,69 @@ std::string EquipOutfit(Player* player, Outfit const& gear)
             player->EquipItem(change.Position, change.Created ? change.Created.release() : change.Next, true);
         }
     }
-    return "Your PvP set is equipped.";
+    for (PendingEnchant const& enchant : pending)
+    {
+        enchant.Target->SetEnchantment(PERM_ENCHANTMENT_SLOT, enchant.Id, 0, 0, player->GetGUID());
+        player->ApplyEnchantment(enchant.Target, PERM_ENCHANTMENT_SLOT, true);
+        player->RemoveTradeableItem(enchant.Target);
+        enchant.Target->ClearSoulboundTradeable(player);
+    }
+    return "Your enchanted PvP set is equipped.";
 }
+
+// The complete inventory exceeds the 150 items Mados can display at once.
+struct npc_ety_landers : ScriptedAI
+{
+    enum Page : uint32
+    {
+        ArmorScrolls = GOSSIP_ACTION_INFO_DEF,
+        WeaponScrolls,
+        Supplies
+    };
+
+    explicit npc_ety_landers(Creature* creature) : ScriptedAI(creature) { }
+
+    static Page PageFor(ItemTemplate const& item)
+    {
+        SpellInfo const* spell = sSpellMgr->GetSpellInfo(item.Spells[0].SpellId);
+        if (!spell || !spell->IsAbilityOfSkillType(SKILL_ENCHANTING) || !spell->HasEffect(SPELL_EFFECT_ENCHANT_ITEM))
+            return Supplies;
+        if (spell->EquippedItemClass == ITEM_CLASS_WEAPON ||
+            (spell->EquippedItemSubClassMask & (1 << ITEM_SUBCLASS_ARMOR_SHIELD)) ||
+            (spell->EquippedItemInventoryTypeMask & ((1 << INVTYPE_SHIELD) | (1 << INVTYPE_HOLDABLE))))
+            return WeaponScrolls;
+        return ArmorScrolls;
+    }
+
+    bool OnGossipHello(Player* player) override
+    {
+        if (!EternityRules::ForeverClasses())
+            return false;
+        ClearGossipMenuFor(player);
+        AddGossipItemFor(player, GOSSIP_ICON_VENDOR, "Armor and necklace enchants", GOSSIP_SENDER_MAIN, ArmorScrolls);
+        AddGossipItemFor(player, GOSSIP_ICON_VENDOR, "Weapon, shield and off-hand enchants", GOSSIP_SENDER_MAIN, WeaponScrolls);
+        AddGossipItemFor(player, GOSSIP_ICON_VENDOR, "Arcanums, scopes, kits and other supplies", GOSSIP_SENDER_MAIN, Supplies);
+        SendGossipMenuFor(player, 1, me->GetGUID());
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, uint32, uint32 index) override
+    {
+        uint32 page = GetGossipActionFor(player, index);
+        CloseGossipMenuFor(player);
+        if (EternityRules::ForeverClasses() && page >= ArmorScrolls && page <= Supplies)
+            player->GetSession()->SendListInventory(me->GetGUID(), [page](ItemTemplate const& item)
+            {
+                return PageFor(item) == page;
+            });
+        return true;
+    }
+};
 
 struct npc_ety_outfitter : ScriptedAI
 {
+    static constexpr uint32 KeepGear = GOSSIP_ACTION_INFO_DEF + 3;
+
     explicit npc_ety_outfitter(Creature* creature) : ScriptedAI(creature) { }
 
     bool OnGossipHello(Player* player) override
@@ -340,8 +491,11 @@ struct npc_ety_outfitter : ScriptedAI
             player->GetSession()->SendNotification("Reach level 60 and spend talent points to choose your PvP set.");
             return true;
         }
-        AddGossipItemFor(player, GOSSIP_ICON_VENDOR, std::string("Equip my ") + profile->Name + " PvP BiS (free)",
+        // Clients can auto-select a lone vendor option. Always offer a
+        // conversation with an explicit way to leave the outfit unchanged.
+        AddGossipItemFor(player, GOSSIP_ICON_CHAT, std::string("Equip my enchanted ") + profile->Name + " PvP BiS (free)",
             GOSSIP_SENDER_MAIN, uint32(GOSSIP_ACTION_INFO_DEF) + profile->Tree);
+        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Keep my current gear.", GOSSIP_SENDER_MAIN, KeepGear);
         SendGossipMenuFor(player, 1, me->GetGUID());
         return true;
     }
@@ -350,6 +504,9 @@ struct npc_ety_outfitter : ScriptedAI
     {
         uint32 action = GetGossipActionFor(player, index);
         CloseGossipMenuFor(player);
+        if (action == KeepGear)
+            return true;
+
         Profile const* profile = ActiveProfile(player);
         if (!EternityRules::ForeverClasses() || !profile || action != uint32(GOSSIP_ACTION_INFO_DEF) + profile->Tree ||
             player->GetLevel() != 60 || !player->IsAlive() || player->IsInCombat() || player->GetTradeData() ||
@@ -361,7 +518,7 @@ struct npc_ety_outfitter : ScriptedAI
 
         Outfit gear;
         std::string result = MakeOutfit(player, *profile, gear) ?
-            EquipOutfit(player, gear) : "An outfit item is missing. No gear was changed.";
+            EquipOutfit(player, *profile, gear) : "An outfit item is missing. No gear was changed.";
         player->GetSession()->SendNotification("%s", result.c_str());
         return true;
     }
@@ -371,4 +528,5 @@ struct npc_ety_outfitter : ScriptedAI
 void AddSC_custom_eternity_outfitter()
 {
     RegisterCreatureAI(npc_ety_outfitter);
+    RegisterCreatureAI(npc_ety_landers);
 }

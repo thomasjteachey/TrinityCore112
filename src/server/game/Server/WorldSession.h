@@ -32,6 +32,7 @@
 #include "Packet.h"
 #include "SharedDefines.h"
 #include <boost/circular_buffer_fwd.hpp>
+#include <functional>
 #include <string>
 #include <map>
 #include <memory>
@@ -579,7 +580,7 @@ class TC_GAME_API WorldSession
         void SendNameQueryOpcode(ObjectGuid guid);
 
         void SendTrainerList(Creature* npc);
-        void SendListInventory(ObjectGuid guid);
+        void SendListInventory(ObjectGuid guid, std::function<bool(ItemTemplate const&)> const& filter = {});
         void SendShowBank(ObjectGuid guid);
         bool CanOpenMailBox(ObjectGuid guid);
         void SendShowMailBox(ObjectGuid guid);

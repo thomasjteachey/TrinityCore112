@@ -33,6 +33,24 @@ Healers favor healing and mana. The presets are a tuning choice for level 60 PvP
 Weapon alternatives respect existing training. No talents or skills are granted.
 A tie uses the first highest tab of the active spec. Unspent builds need a point first.
 
+## Enchanted sets and Landers
+
+Bram fills empty permanent slots on new and reused gear, including sets issued
+before enchants were added. He preserves existing permanent enchants and
+temporary weapon imbues. The presets cover head and legs, neck, shoulders,
+chest, feet, wrists, hands, cloak, melee weapons, shields, held off-hands and
+hunter scopes. The active tree selects physical stats, healing or a spell school.
+Bram checks enchant targets before moving items. Choosing another spec leaves
+any previous enchants on shared gear intact.
+
+Both Landers vendors have all 180 permanent Enchanting recipes from Forever
+1.60.1.71619 with hotfixes (SkillLineAbility 333 and SpellEffect 53). The native
+scrolls cover 179. Spell 1248668 (+25 Strength for two-handers) uses the empty
+scroll record 100547 in the server and Mados Item.dbc. Spell 13419 needs the
+Eternity-only armor class correction to target cloaks. Landers retains repairs
+and the original supplies. Scrolls use the same costs as those supplies
+(ExtendedCost 4 in tournament and 3004 in world).
+
 ## Verification and installation
 
 Run python3 centurion/eternity/tools/qa/check_outfitter.py from the integrated checkout
@@ -41,17 +59,28 @@ Rehearse the SQL against disposable copies of npc_vendor, conditions, creature_t
 and creature. The reviewed change removes 7,386 offers and leaves all purchase conditions untouched.
 A second vendor pass removes zero. Check that entry and GUID 920215 are free.
 
-For an approved deployment, back up the four tables. With the matching worldserver
+For the initial installation, back up the four tables. With the matching worldserver
 revision, use the mysql batch client on eternityworld without --force to apply
 server/eternity_forever_vendors.sql, server/eternity_premier_weapons.sql and
 server/eternity_outfitter.sql before startup.
 Paths are relative to centurion/eternity. The spawn uses both permanent phase bits
 and an entry inside the tournament interaction allowlist. No client patch is needed.
 
+For an approved upgrade of a realm with Bram and Rika already installed, back
+up item_template, npc_vendor and creature_template. Apply only
+server/eternity_landers.sql once before starting the matching worldserver.
+Check the three Landers menus in both modes. Expect 118 armor and necklace
+scrolls, 62 weapon, shield and off-hand scrolls and the original 19 tournament
+or 16 world supplies. Buy a scroll from the end of each list and check that
+applying it consumes just the scroll. Test Minor Agility on a cloak and
+Strength on a two-hander.
+
 In both modes, check that Rika Steelhand beside Bram offers all 44 Premier items
 at no cost. Her two permanent phase spawns are independent of Bram. Tournament
 characters get the linked Grand Marshal copies and the shared High Warlord items.
-Then find Bram Ironfit beside Chromie. Check a repeat click, a switch
+Then talk to Bram Ironfit beside Chromie. Verify that greeting him opens two
+gossip choices and that "Keep my current gear" closes the menu without a swap.
+Select the spec-specific equip option. Check a repeat click, a switch
 between a two-hander and shield, a full backpack, a unique banked item, and relog.
 Verify old gear and enchants remain, shirts and tabards stay equipped and a second
 click gives no duplicates. To retire just Bram, use server/eternity_outfitter_remove.sql
