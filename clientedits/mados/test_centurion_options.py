@@ -37,7 +37,7 @@ CVARS = {
     autoRangedCombat = "1", gamepadEnabled = "1", gamepadFaceMovement = "1", gamepadFollowCamera = "0",
     gamepadInvertY = "0", gamepadHUD = "1", gamepadCameraSpeed = "1.00", gamepadCursorSpeed = "1.20",
     gamepadLeftDeadzone = "0.20", gamepadRightDeadzone = "0.20", gamepadDualSense = "0", gamepadState = "-1",
-    gamepadBindings = "A=JUMP;",
+    gamepadBindings = "A=JUMP;", matchMusic = "1",
 }
 function GetCVar(name)
     if CVARS[name] == nil then error("unknown cvar " .. name) end
@@ -342,6 +342,7 @@ local function CVarBox(page, box, cvar)
 end
 CVarBox("CenturionOptionsPanel", "CenturionNameTagsCheck", "centurionNameTags")
 CVarBox("CenturionOptionsPanel", "CenturionOutlineCheck", "centurionOutline")
+if MATCH_MUSIC then CVarBox("CenturionOptionsPanel", "CenturionMatchMusicCheck", "matchMusic") end
 CVarBox("CenturionOptionsPanel", "CenturionSolidZoomCheck", "centurionSolidZoom")
 CVarBox("CenturionCombatOptionsPanel", "CenturionSwingTimerCheck", "showSwingTimer")
 check("swing timer bars told of the change", SWING_REFRESHES, 2)
@@ -484,6 +485,10 @@ def exercise(root, wow):
     load(ui / "Options.lua")
     load(ui / "GamePadOptions.lua")
     load(modules / "CENTURION_Options.lua")
+    # match music brings its own section; how it follows a match is test_match_music.py's business
+    if (modules / "CenturionMatchMusic.lua").exists():
+        lua.execute("MATCH_MUSIC, tremove, CenturionMatchMusic_Play = true, table.remove, function() end")
+        load(modules / "CenturionMatchMusic.lua")
     lua.execute("FireEvent('PLAYER_LOGIN')")
     failures, count = lua.execute(CHECKS)
     failures = list(failures.values())
