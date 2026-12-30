@@ -371,6 +371,25 @@ int32 BltHeroLayer::HeroOfIndex(uint8 index) const
     return -1;
 }
 
+// Who says a hero's line: whoever plays him, his companion, or the hero waiting to be
+// picked. When he is gone or dead (or for hero -1) any hero still on his feet does.
+Unit* BltHeroLayer::Speaker(int32 index) const
+{
+    std::vector<Unit*> standing;
+    for (auto const& [guid, hero] : _heroes)
+        if (Unit* unit = FindUnit(guid))
+            if (unit->IsAlive())
+            {
+                if (int32(hero.index) == index)
+                    return unit;
+                standing.push_back(unit);
+            }
+    if (index >= 0 && index < int32(_pickUnits.size()))
+        if (Unit* unit = FindUnit(_pickUnits[index]))
+            return unit;
+    return standing.empty() ? nullptr : Trinity::Containers::SelectRandomContainerElement(standing);
+}
+
 std::vector<uint8> BltHeroLayer::FreeHeroes() const
 {
     uint32 const now = GameTime::GetGameTimeMS();

@@ -75,6 +75,17 @@ class Unit;
 class WorldObject;
 struct CalcDamageInfo;
 
+// The heroes as kBltHeroes lists them.
+enum BltHeroIndex : int32
+{
+    BLT_HERO_ARAGORN  = 0,
+    BLT_HERO_BOROMIR  = 1,
+    BLT_HERO_FRODO    = 2,
+    BLT_HERO_GANDALF  = 3,
+    BLT_HERO_GIMLI    = 4,
+    BLT_HERO_LEGOLAS  = 5
+};
+
 class TC_GAME_API BltHeroLayer
 {
     friend class BltFoes;
@@ -153,6 +164,8 @@ public:
     void OnPlayerAdded(Player* player);
     void OnPlayerRemoved(ObjectGuid guid, bool left);    // left: for good, not a logout
     void OnDoorsOpen();
+    // Who says a hero's line (BltHeroIndex; -1 any hero).
+    Unit* Speaker(int32 index) const;
     void OnPlayerDied(Player* player);
     void OnPlayerRevived(Player* player);
     bool ApplyCreatureStats(Creature* creature) const;   // false: not a unit the WC3 data knows

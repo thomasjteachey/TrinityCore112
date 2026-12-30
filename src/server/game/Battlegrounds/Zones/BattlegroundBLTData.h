@@ -654,7 +654,7 @@ enum BltBarrier : uint8
     BLT_BARRIER_COUNT = 20
 };
 
-inline constexpr bool kBltBarrierOpenAtStart[BLT_BARRIER_COUNT] = { true, false, true, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false };
+inline constexpr bool kBltBarrierOpenAtStart[BLT_BARRIER_COUNT] = { false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false };
 
 // Regions of the map with every barrier closed: a region's garrison spawns when one of its
 // barriers opens (kBltBarrierZones), or at the start (true here).
