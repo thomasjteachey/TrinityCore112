@@ -1,6 +1,7 @@
 #!/bin/bash
 # victory_podium_run.sh <WowClient64.exe> <ab|arena> [seconds of play] [alliance|horde] [expected places: 0 with the conf key off]
 # One run of victory_podium.lua: the client through mf-qa.ps1, and the match's start and end over CenturionDev's console.
+# QA_RUNNER is the runner to use, mf-qa.ps1 unless the caller holds the queue already (then run_qa.ps1 beside this folder).
 # Arathi Basin is ended for the given side after the seconds of play; an arena is left to end by itself, at the latest after them.
 EXE=$1 WHERE=$2 PLAY=${3:-75} SIDE=${4:-horde} EXPECT=${5:-nil}
 WHO=Madosprobe; HERE=$(cd "$(dirname "$0")" && pwd); TMP=$(mktemp -d); LOG=$TMP/drive.log
@@ -23,6 +24,7 @@ case $WHERE in
   *) AT=(-Map 0 -Place '-13227.5,234.6,33.6,1.57') ;;
 esac
 drive & D=$!
-pwsh -NoProfile -File 'D:\mados-forever\mf-qa.ps1' -Exe "$(cygpath -w "$EXE")" -Scenario "$(cygpath -w "$TMP/victory_podium_$WHERE.lua")" "${AT[@]}" -TimeoutSeconds 330
+pwsh -NoProfile -File "${QA_RUNNER:-D:\mados-forever\mf-qa.ps1}" -Exe "$(cygpath -w "$EXE")" -Scenario "$(cygpath -w "$TMP/victory_podium_$WHERE.lua")" "${AT[@]}" -TimeoutSeconds 330
 kill $D 2>/dev/null
+say "kick $WHO"        # a client that quit leaves its character standing there for a minute
 cat "$LOG"; rm -rf "$TMP"
