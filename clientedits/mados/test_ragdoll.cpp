@@ -190,7 +190,7 @@ static bool Rigid(const CM2Ragdoll* rag) {
     return true;
 }
 
-struct Result { float labelTurn, boneTurn, labelOver; float worstAt, headHeight, away, hipsFromUnit, lowest, worstStick, sleptAt, travel; bool asleep; uint32_t bodies, particles; float size; };
+struct Result { float hop, hopTime; float labelTurn, boneTurn, labelOver; float worstAt, headHeight, away, hipsFromUnit, lowest, worstStick, sleptAt, travel; bool asleep; uint32_t bodies, particles; float size; };
 
 // The push a body starts with (UnitRagdoll::PreAnimate): 1.2 and 0.2 for a blow that only just killed, 5.9 and 1.5 for
 // a throw of 20 yards, 9.3 and 2.5 for 60, the furthest a server can ask for.
@@ -314,6 +314,33 @@ static Result SimulateOne(const char* name, float frameTime, float throwYards, f
     CHECK(result.worstStick < 0.15f);                       // bones keep their length, even for a frame
     CHECK(result.hipsFromUnit < params.leash * result.size + 0.35f);     // the body lies where the unit is
 
+    // Claude LOOSE: an explosion a yard from it. It hops, turns over and lies down again, still where its unit is.
+    for (float speed : {3.25f, 6.5f}) {
+        const float hipsWere = rag->m_particles[0].pos.z;
+        float highest = hipsWere, last = 0.0f;
+        rag->Shove(C3Vector(anchor.x - 1.0f, anchor.y + 0.3f, anchor.z), speed);
+        CHECK(!rag->Asleep() && CM2Ragdoll::ActiveCount() == 1);
+        for (float t = 0.0f; t < 8.0f && !rag->Asleep(); t += frameTime) {
+            rag->Step(frameTime, anchor);
+            rigid = rigid && Rigid(rag);
+            highest = std::fmax(highest, rag->m_particles[0].pos.z);
+            last = t;
+        }
+        hips = Pivot(fake, rag, 1);
+        const float off = sqrtf((hips.x - anchor.x) * (hips.x - anchor.x) + (hips.y - anchor.y) * (hips.y - anchor.y));
+        result.hop = std::fmax(result.hop, highest - hipsWere);
+        result.hopTime = std::fmax(result.hopTime, last);
+        CHECK(rigid);
+        CHECK(rag->Asleep() && CM2Ragdoll::ActiveCount() == 0);
+        CHECK(highest - hipsWere > (speed > 5.0f ? 0.3f : 0.05f) && highest - hipsWere < 1.8f);
+        CHECK(off < params.leash * result.size + 0.35f);
+        for (int i = 0; i < sticks; i++) {
+            C3Vector p = Pivot(fake, rag, kSticks[i][0]);
+            CHECK(p.z - GroundAt(p.x) > -0.05f - fabsf(slope) * 0.25f);
+            CHECK(fabsf(Dist(p, Pivot(fake, rag, kSticks[i][1])) - rest[i]) < 0.15f * rest[i]);
+        }
+    }
+
     // A body at rest still goes where the unit goes.
     C3Vector before = Pivot(fake, rag, 3);
     anchor.x += 3.0f;
@@ -338,12 +365,14 @@ static void Simulate(const char* name, float frameTime, float throwYards, float 
         worst.lowest = std::fmin(worst.lowest, r.lowest);
         worst.labelTurn = std::fmax(worst.labelTurn, r.labelTurn);
         worst.boneTurn = std::fmax(worst.boneTurn, r.boneTurn);
+        worst.hop = std::fmax(worst.hop, r.hop);
+        worst.hopTime = std::fmax(worst.hopTime, r.hopTime);
         if (r.worstStick > worst.worstStick) { worst.worstStick = r.worstStick; worst.worstAt = r.worstAt; }
         worst.sleptAt = r.sleptAt == 0.0f || worst.sleptAt == 0.0f ? 0.0f : std::fmax(worst.sleptAt, r.sleptAt);
     }
     std::printf("%-24s %s | %u bodies, %u particles | head at most %.2f up, hips at most %.2f yd from the unit, lowest joint %.2f, "
-        "worst stick %.1f%% (at %.2f s), all asleep by %.1f s, sharpest turn of the name %.2f yd/s (its bone %.2f)\n", name, failures == before ? "ok    " : "FAILED", worst.bodies, worst.particles,
-        worst.headHeight, worst.hipsFromUnit, worst.lowest, worst.worstStick * 100.0f, worst.worstAt, worst.sleptAt, worst.labelTurn, worst.boneTurn);
+        "worst stick %.1f%% (at %.2f s), all asleep by %.1f s, sharpest turn of the name %.2f yd/s (its bone %.2f), shoved: %.2f up, still in %.1f s\n", name, failures == before ? "ok    " : "FAILED", worst.bodies, worst.particles,
+        worst.headHeight, worst.hipsFromUnit, worst.lowest, worst.worstStick * 100.0f, worst.worstAt, worst.sleptAt, worst.labelTurn, worst.boneTurn, worst.hop, worst.hopTime);
 }
 
 // test_ragdoll.exe --model <file.m2> <out.txt> [throw yards]: the body a real skeleton gets, dropped (or thrown)
