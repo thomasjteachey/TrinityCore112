@@ -13,7 +13,7 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
-HEIGHT = 330
+HEIGHT = 240         # each GIF stays under 8 MB
 LABELS = {"0": "Off", "0.4": "40%", "1": "100%"}
 
 
@@ -39,7 +39,8 @@ def main():
     save(fights, crop, out / "crunch_0_40_100.gif", [i * 0.04 for i in range(int(4.9 / 0.04))], 40)
     save(fights, crop, out / "crunch_slow.gif", [0.3 + i * 0.01 for i in range(110)], 40)
     if runs:
-        save(runs, crop, out / "crunch_running.gif", [i * 0.04 for i in range(43)] * 2 + [0.35 + i * 0.01 for i in range(90)], 40)
+        crop = [crop[0], crop[1], min(1.0, crop[2] + 0.1), crop[3]] if len(sys.argv) <= 3 else crop      # he runs out of the middle
+        save(runs, crop, out / "crunch_running.gif", [i * 0.04 for i in range(43)] + [0.35 + i * 0.01 for i in range(90)], 40)
 
 
 def save(bursts, crop, path, moments, duration):
