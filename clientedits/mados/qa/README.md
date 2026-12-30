@@ -170,6 +170,8 @@ knock-backs with a stun or a root in them and logs `MID|PASS` or `MID|FAIL` with
 - Put `MIDAIR_DEATH = true` in front of the scenario for the death trial alone (a body keeps the jump it died in). It
   leaves the character dead: always run the cleanup.
 - `MIDAIR_REPEAT = 8` in the same place repeats the stun on the way up, to see how often the held key takes over again.
+  On 2026-12-30 it did not after about one stun in six, on both rules: the key is still held, but the character stands
+  until it is pressed anew. That is a fault of its own in the client; `then moves on` fails for it, not for the drop.
 - `CastSpellByID` does nothing at all, without an error, for a spell with the attribute 0x80 (hidden), even when
   `character_spell` has it: the client gives it no place in the spellbook. Pick another spell for a test.
 - It needs an exe with `MadosQAMovement` (automation builds since `claude/eternity-midair-root`).
