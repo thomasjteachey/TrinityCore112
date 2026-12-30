@@ -549,20 +549,18 @@ end
 
 -- the options page ------------------------------------------------------------
 do
-	local panel = MOCK.optionsPanel
-	check(panel == CenturionCooldownViewerOptionsPanel and panel.name == "Cooldown Manager" and panel.parent == "Centurion",
-		"Interface > Combat > Timers and Meters")
 	local box = CenturionCooldownViewerEnableCheck
-	check(CenturionCooldownViewerEnableCheckText:GetText() == "Enable Cooldown Manager", "with its Enable box")
-	panel:Show()
-	check(box:GetChecked(), "ticked while the manager is on")
+	check(box.page == CenturionCombatOptionsPanel and box.heading == "Cooldown Manager",
+		"its options are a section of Interface > Combat > Timers and Meters")
+	check(box.label == "Enable Cooldown Manager" and box.cvar == "cooldownViewerEnabled", "with its Enable box")
+	CenturionCooldownViewer_OpenOptions()
+	check(CenturionOptions.opened == CenturionCombatOptionsPanel, "the viewers' menu opens that page")
 	box:SetChecked(false)
 	box.scripts.OnClick(box)
 	check(CV.cvars.cooldownViewerEnabled == "0" and not essential:IsShown(), "unticking switches the viewers off at once")
 	box:SetChecked(true)
 	box.scripts.OnClick(box)
 	check(CV.cvars.cooldownViewerEnabled == "1" and essential:IsShown(), "ticking switches them on")
-	panel:Hide()
 end
 
 -- the Cooldown Settings window ------------------------------------------------

@@ -206,7 +206,12 @@ OPTIONS = """
         end
         section.CVarCheck = function(self, name, cvar, label, tooltip, onChange)
             local check = CreateFrame("CheckButton", name, page)
-            check.cvar = cvar
+            check.cvar, check.label, check.page, check.heading = cvar, label, page, heading
+            -- as Options.lua does it: ticking writes the setting, then tells the module
+            check:SetScript("OnClick", function(self)
+                SetCVar(cvar, self:GetChecked() and "1" or "0")
+                if onChange then onChange() end
+            end)
             return check
         end
         return section
