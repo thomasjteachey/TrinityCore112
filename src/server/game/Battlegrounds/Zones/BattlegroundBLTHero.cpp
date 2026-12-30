@@ -54,6 +54,8 @@ namespace
     uint32 constexpr DEATH_DIALOG_DELAY = 5 * IN_MILLISECONDS;
     uint32 constexpr RELEASE_DELAY = 25 * IN_MILLISECONDS;  // a dropped hero rejoins the pool
     uint32 constexpr DOUBLE_CLICK = 15 * IN_MILLISECONDS;
+    // From the heroes' places in the tomb, gate kG lies this way.
+    float constexpr GATE_FACING = float(M_PI) * 1.5f;
     uint32 constexpr STATS_PERIOD = IN_MILLISECONDS;
     uint32 constexpr COMPANION_XP_PERIOD = 30 * IN_MILLISECONDS;
     float constexpr WOW_RUN_SPEED = 7.0f;                   // yards a second at speed rate 1
@@ -1621,6 +1623,13 @@ void BltHeroLayer::UpdateGround(uint32 diff)
 
 // ------------------------------------------------------------------- picking
 
+void BltHeroLayer::FaceGate()
+{
+    for (ObjectGuid guid : _pickUnits)
+        if (Unit* unit = FindUnit(guid))
+            unit->SetFacingTo(GATE_FACING);
+}
+
 void BltHeroLayer::SpawnPickUnits()
 {
     Map* map = FindMap();
@@ -1730,7 +1739,11 @@ void BltHeroLayer::Pick(Player* player, uint8 index)
     if (Creature* unit = (map && !_pickUnits[index].IsEmpty()) ? map->GetCreature(_pickUnits[index]) : nullptr)
     {
         if (!_started)
+        {
+            // Where he stood, looking at the gate (WC3 turns every picked hero to kG).
             spot = unit->GetPosition();
+            spot.SetOrientation(GATE_FACING);
+        }
         unit->DespawnOrUnsummon();
     }
     _pickUnits[index].Clear();

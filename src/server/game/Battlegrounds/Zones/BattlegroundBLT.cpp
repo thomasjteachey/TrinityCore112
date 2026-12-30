@@ -427,6 +427,7 @@ void BattlegroundBLT::StartOpening()
     HeroYells(BLT_HERO_ARAGORN, "Get back! Shut the gate!", 4000);
     HeroYells(BLT_HERO_ARAGORN, "Stay close to Gandalf!", 9000);
     HeroYells(BLT_HERO_GIMLI, "Let them come! There is one dwarf yet in Moria who still draws breath!", 14000);
+    Heroes()->FaceGate();
     _gateSquad = SquadSize();
     SpawnGateWave(0, _gateSquad);
 }

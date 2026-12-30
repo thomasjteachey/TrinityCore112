@@ -18,10 +18,13 @@ for i in $(seq 1 ${WAIT:-900}); do
     case "$out" in *"started for"*) break;; esac; sleep 2
 done
 for i in $(seq 1 60); do gm "balin state $WHO" | grep -q "^status" && break; sleep 2; done
-sleep 6
+# The opening plays as the player arrives: drums, "ORCS!", "Shut the gate!", with yells and bubbles.
+shot "opening 1" 0; shot "opening 2" 0; shot "opening 3" 0; shot "opening 4" 0
 qa "run RemoteLog(\"fog \" .. tostring(CenturionWarFog and strjoin(\" \", tostringall(CenturionWarFog()))))"
 qa "zoom 30"; shot "selection room" 3; b state
-b ask PICK:HC00; shot "picked"; b hurry 60; sleep 6
+b ask PICK:HC00; shot "picked"
+for i in $(seq 1 40); do gm "balin state $WHO" | grep -q "^status 3" && break; sleep 0.5; done; shot "the gate breaks" 0
+sleep 3
 b state; ab "tomb" 2; qa "yaw 90"; shot "tomb right"; qa "yaw 90"; shot "tomb behind"
 qa "run RemoteLog(\"fog \" .. strjoin(\" \", tostringall(CenturionWarFog())))"
 for i in 1 2 3 4; do b hurry 20; sleep 4; done; b state; shot "siege"

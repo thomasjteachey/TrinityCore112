@@ -164,6 +164,8 @@ public:
     void OnPlayerAdded(Player* player);
     void OnPlayerRemoved(ObjectGuid guid, bool left);    // left: for good, not a logout
     void OnDoorsOpen();
+    // The heroes still waiting to be picked turn to gate kG.
+    void FaceGate();
     // Who says a hero's line (BltHeroIndex; -1 any hero).
     Unit* Speaker(int32 index) const;
     void OnPlayerDied(Player* player);
