@@ -1,40 +1,54 @@
--- The kill cam (client: Object/ObjectClient/KillCam.cpp, CenturionKillCam.lua; CVar killCam). run_batch.ps1 runs
--- every case: -Only killcam_watch,killcam_move,killcam_release,killcam_escape,killcam_off,killcam_mage,killcam_fall
--- Madosprobe logs in at half health beside something hostile that kills it: a Scarlet Sentinel at
--- '2782.1,-1603.5,130.9,1.863', or two Scarlet Mages (fireballs and frostbolts) at '2224.3,-1783.7,68,2.618'.
--- Apply ragdoll_player_cleanup.sql afterwards: the character logs out dead.
+-- The kill cam (client: Object/ObjectClient/KillCam.cpp, CenturionKillCam.lua; CVar killCam): seven deaths in one login.
+-- Run it with run_batch.ps1 -Only killcam, which also runs killcam_drive.sh: the realm's console raises Madosprobe after
+-- every case and moves it to the next place. The client asks for that with a .tga screenshot, all its others are .jpg.
+-- It logs in at half health beside a hostile Scarlet Sentinel at '2782.1,-1603.5,130.9,1.863'; the mages (fireballs and
+-- frostbolts) are at '2224.3,-1783.7,68'. ragdoll_player_cleanup.sql afterwards: the character logs out dead.
 --
--- KILLCAM_MODE (run_batch.ps1 writes it as the first line) is what the dead player does:
---   "watch"    nothing: it plays to its end
---   "move"     steps forward 1.5 s into it
---   "release"  presses Release Spirit 1.5 s into it
---   "escape"   presses Escape 1.5 s into it
---   "hold"     dies with a movement key held down, which must not end it
---   "off"      the option is off: nothing may happen
---   "fall"     dies of a fall: there is no killer, so nothing may happen either
-KILLCAM_MODE = KILLCAM_MODE or "watch"
-local MODE = KILLCAM_MODE
+-- What the dead player does in each case:
+--   off      the option is off: nothing may happen
+--   watch    nothing: it plays to its end
+--   move     steps forward 1.5 s into it
+--   escape   presses Escape 1.5 s into it
+--   release  presses Release Spirit 1.5 s into it
+--   hold     dies to the mages with a movement key held down, which must not end it
+--   fall     dies of a fall: there is no killer, so nothing may happen either
+local CASES = { "off", "watch", "move", "escape", "release", "hold", "fall" }
+local LIMIT = 100       -- seconds for one case, from the call to the realm to its verdict
 local Secure = MadosQARagdollSecure or MadosQASecure
+local index, MODE = 0, nil
 
 local function Log(text)
-    table.insert(MadosSelfTestLog, ("%.2f CAM %s"):format(GetTime(), text))
+    table.insert(MadosSelfTestLog, ("%.2f CAM %s: %s"):format(GetTime(), MODE or "-", text))
 end
 seterrorhandler(function(message) Log("LUA ERROR " .. tostring(message)) end)
 local function Check(ok, text)
-    Log(("CHECK %s %s"):format(ok and "ok" or "FAIL", text))
+    Log(("CHECK %s %s: %s"):format(ok and "ok" or "FAIL", MODE or "-", text))
 end
 
-local QUIET = MODE == "off" or MODE == "fall"
-local FILM = MODE == "watch" or MODE == "hold"
-local shotCount, finished = 0, false
-local filming, nextShot = false, 0
+local shotCount, nextShot = 0, 0
 ActionStatus:UnregisterAllEvents()      -- no "Screen Captured" across the picture
 
-local died, began, ended, acted, popupAtDeath
-local moveOnce, blows = {}, false
-local lastState, lastLine = nil, 0
-local frames, longest = 0, 0
-local played = { killerMoved = 0, nearest = 1e9, farthest = 0, units = 0, maxUnits = 0 }
+local QUIET, FILM
+local filming, finished, ready, died, began, ended, acted, moveOnce, blows, lastState, lastLine, frames, longest, played, started
+
+local function NextCase()
+    index = index + 1
+    MODE = CASES[index]
+    QUIET, FILM = MODE == "off" or MODE == "fall", MODE == "watch" or MODE == "hold"
+    filming, finished, ready, died, began, ended, acted, moveOnce, blows = false, false, false, nil, nil, nil, nil, {}, false
+    lastState, lastLine, frames, longest = nil, 0, 0, 0
+    played = { nearest = 1e9, farthest = 0, maxUnits = 0 }
+    started = GetTime()
+    SetCVar("killCam", MODE == "off" and "0" or "1")
+    Log("case begins")
+end
+
+local function CallRealm()
+    SetCVar("screenshotFormat", "tga")
+    Screenshot()
+    shotCount = shotCount + 1
+    Log(("shot %d calls the realm"):format(shotCount))
+end
 
 local function Line(label)
     local why, samples, units, bones, mb, us, worst, at, here, flying, cx, cy, cz, kx, ky, kz, vx, vy, vz = MadosQAKillCam()
@@ -43,10 +57,23 @@ local function Line(label)
     return why, at, here, cx, cy, cz, kx, ky, kz, vx, vy, vz
 end
 
+-- The case is over, decided or not: the realm raises the character for the next one, call for call.
+local function Done()
+    finished = GetTime()
+    if MODE == "hold" then
+        Secure("StrafeLeftStop()")
+    end
+    if CASES[index + 1] then
+        CallRealm()
+    else
+        CamPage()
+    end
+end
+
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("PLAYER_DEAD")
 watcher:SetScript("OnEvent", function()
-    if died then return end
+    if died or not MODE then return end
     died = GetTime()
     Log("PLAYER_DEAD at shot " .. shotCount)
     Line("death")
@@ -54,14 +81,33 @@ end)
 
 watcher:SetScript("OnUpdate", function(_, elapsed)
     local now = GetTime()
-    if not blows and UnitHealth("player") < 700 then
+    if not MODE then return end
+    if finished then
+        if CASES[index + 1] and now > finished + 1 then
+            NextCase()
+        end
+        return
+    end
+    if now > started + LIMIT then
+        Check(false, "decided in time")
+        Line("late")
+        Done()
+        return
+    end
+    if not ready and not died and not UnitIsDeadOrGhost("player") then
+        -- Alive again, or just logged in. The call's picture is taken by now.
+        ready = true
+        SetCVar("screenshotFormat", "jpeg")
+        CamSit()
+    end
+    if ready and not died and not blows and UnitHealth("player") < 900 then
         blows, filming = true, FILM
         if MODE == "hold" then
             Secure("StrafeLeftStart()")
         end
         Log("last blows from shot " .. (shotCount + 1))
     end
-    if filming and now >= nextShot and (not ended or now < ended + 1.5) and shotCount < 230 then
+    if filming and now >= nextShot and shotCount < 600 then
         nextShot = now + 1 / 12
         shotCount = shotCount + 1
         Screenshot()
@@ -108,25 +154,17 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
         moveOnce.stop = nil
         Secure("MoveForwardStop()")
     end
-    -- Decided: two seconds after the end, or four after a death that shows nothing.
-    if not finished and (ended and now > ended + 2 or QUIET and now > died + 4 or now > died + 12) then
-        finished = true
-        if MODE == "hold" then
-            Secure("StrafeLeftStop()")
-        end
+    -- Decided: two seconds after the end, or four after a death that shows nothing. Then the next case.
+    if ended and now > ended + 2 or QUIET and now > died + 4 or now > died + 12 then
         CamResult()
-        if MODE == "off" then
-            CamPage()
-        else
-            ForceQuit()
-        end
+        Done()
     end
 end)
 
 -- The option's page, for a look at it.
 function CamPage()
     CenturionOptions.Open(CenturionCombatOptionsPanel)
-    Check(CenturionKillCamCheck and not CenturionKillCamCheck:GetChecked(), "its box is there and not ticked")
+    Check(CenturionKillCamCheck and CenturionKillCamCheck:GetChecked(), "its box is on the page and ticked")
     local opened, shot = GetTime(), false
     CreateFrame("Frame"):SetScript("OnUpdate", function()
         if not shot and GetTime() > opened + 1 then
@@ -145,9 +183,9 @@ function CamSit()
     Secure("SitStandOrDescendStart()")      -- a sitting player cannot dodge, parry or block
 end
 
-function CamDefault()
+function CamStart()
     Check(GetCVarDefault("killCam") == "0", "off by default")
-    SetCVar("killCam", MODE == "off" and "0" or "1")
+    NextCase()
 end
 
 function CamResult()
@@ -186,10 +224,8 @@ function CamResult()
 end
 
 MadosSelfTestScenario = {
-    {"wait", 1}, {"run", "CamDefault()"}, {"zoom", -50}, {"wait", 0.5}, {"zoom", 9}, {"cvar", "ragdollDeaths", "1"},
-    {"run", "FlipCameraYaw(65)"},
-    {"run", "CamSit()"},
-    {"wait", 75},       -- it quits by itself as soon as the case is decided
-    {"run", "CamResult()"},
+    {"cvar", "ragdollDeaths", "1"}, {"zoom", -50}, {"wait", 0.5}, {"zoom", 9}, {"run", "FlipCameraYaw(65)"},
+    {"run", "CamStart()"},
+    {"wait", 720},      -- it quits by itself after the last case
     {"quit"},
 }
