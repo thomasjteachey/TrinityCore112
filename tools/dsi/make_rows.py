@@ -13,6 +13,7 @@ REPORT = r'D:\eternity-world\dungeons\reports\2997'; LIVE = r'D:\eternity-world\
 sys.path[:0] = [os.path.join(ETERNITY, *p) for p in (('world', 'dungeons'), ('world',), (), ('art',), ('forevercore',))]
 import tables, dbc335, forever_rows as fr
 from dbcfile import Dbc
+from apply_rows import score_label
 
 MAP, ZONE = 2997, 16606
 SPELL = 92310                                   # Forever's 1284560
@@ -54,7 +55,9 @@ def main(stage):
         for r in out[t]: r['ID'] = ids[r['ID']]
     for r in out['CreatureDisplayInfo']: r['ModelID'] = CREATURE_MODEL[r['ModelID']]
     out = {t: sorted(r, key=lambda x: x['ID']) for t, r in sorted(out.items()) if r}
-    bad = [(t, r['ID']) for t, rows in out.items() for r in rows if r['ID'] in have(t) and r != have(t)[r['ID']]]
+    out['WorldStateUI'] = [score_label(r) for r in out['WorldStateUI']]
+    bad = [(t, r['ID']) for t, rows in out.items() for r in rows if r['ID'] in have(t)
+           and r != (score_label(have(t)[r['ID']]) if t == 'WorldStateUI' else have(t)[r['ID']])]
     if bad: raise SystemExit('ids Centurion uses for something else: %s' % bad[:20])
 
     # everything a row names

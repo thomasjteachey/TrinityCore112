@@ -89,8 +89,6 @@ namespace
     constexpr uint32 kHandoffAbortCooldownMs = 15 * IN_MILLISECONDS;
     constexpr uint32 kHandoffDoneCooldownMs = 5 * IN_MILLISECONDS;
 
-    constexpr uint32 kRecentlyDroppedFlagSpellId = 42792;
-
     // Where each flag stands, from BattlegroundWS/BattlegroundTP::SetupBattleground.
     // Used only when the stand object itself cannot be found.
     Position const kWsgAllianceFlagStand(1540.423f, 1481.325f, 351.8284f, 0.0f);
@@ -412,7 +410,7 @@ namespace
         if (CanCarrierScoreSoon(flags, giver))
             return false;
 
-        if (receiver->HasAura(kRecentlyDroppedFlagSpellId) || receiver->GetVehicle())
+        if (receiver->GetVehicle())
             return false;
 
         return IsHandoffStillSafe(battleground, map, flags, giver, receiver);

@@ -725,9 +725,7 @@ namespace
                     break;
             }
 
-            // Only a bot the battleground would let take it: one that just
-            // dropped it (Recently Dropped Flag) or sits under an immunity is
-            // passed over, or nobody would go for it at all.
+            // Skip ineligible bots so another bot can go for the flag.
             if (!flagGuid.IsEmpty())
             {
                 if (GameObject const* flag = map->GetGameObject(flagGuid))

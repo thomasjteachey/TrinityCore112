@@ -382,10 +382,10 @@ uint32 DefaultResourceLimit(BattlegroundTypeId type)
     switch (type)
     {
         case BATTLEGROUND_AB:
+        case BATTLEGROUND_DSI:
         case BATTLEGROUND_EY:
         case BATTLEGROUND_TOK: return 1600;
-        case BATTLEGROUND_BFG:
-        case BATTLEGROUND_DSI: return 2000;
+        case BATTLEGROUND_BFG: return 2000;
         default: return 0;
     }
 }
