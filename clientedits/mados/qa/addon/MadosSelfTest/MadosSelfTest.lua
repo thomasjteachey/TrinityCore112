@@ -56,3 +56,13 @@ frame:SetScript("OnEvent", function()
     Log("in world, " .. #steps .. " step(s)")
     frame:SetScript("OnUpdate", Step)
 end)
+
+-- A server command that this account may not use comes out as plain talk and does nothing. Checks that count on it can
+-- still pass, so the run fails by name (2026-12-30: nine "races" that were all the same orc).
+local spoken = CreateFrame("Frame")
+spoken:RegisterEvent("CHAT_MSG_SAY")
+spoken:SetScript("OnEvent", function(_, _, text, who)
+    if who == UnitName("player") and text:find("^%.%a") then
+        table.insert(MadosSelfTestLog, ("%.2f CHECK FAIL not a command for this account, said aloud: %s"):format(GetTime(), text))
+    end
+end)
