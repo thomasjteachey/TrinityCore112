@@ -1,7 +1,7 @@
 #!/bin/bash
 # victory_podium_run.sh <WowClient64.exe> <matches: "arena ab", ab or arena> [alliance|horde] [expected places: 0 with the conf key off]
 # One run of victory_podium.lua: the client through mf-qa.ps1, and the start and end of each match over CenturionDev's console.
-# Arathi Basin is ended for the given side after 60 s of play (15 s with nothing expected); an arena ends by itself, at the latest
+# Arathi Basin is ended for the given side after 90 s of play (15 s with nothing expected); an arena ends by itself, at the latest
 # after 100 s. QA_RUNNER: the runner to use, mf-qa.ps1 unless the caller holds the queue already (then a run_qa.ps1).
 EXE=$1 MATCHES=$2 SIDE=${3:-horde} EXPECT=${4:-nil}
 WHO=Madosprobe; HERE=$(cd "$(dirname "$0")" && pwd); TMP=$(mktemp -d); LOG=$TMP/drive.log
@@ -21,7 +21,7 @@ drive() {
       [ $i = 25 ] && say "bgend $WHO $SIDE"
       until [[ $(gm "bgstart $WHO") == *"not in a battleground"* ]]; do sleep 3; done
     else
-      [ $EXPECT = 0 ] && sleep 15 || sleep 60
+      [ $EXPECT = 0 ] && sleep 15 || sleep 90
       say "bgend $WHO $SIDE"
       sleep 15
     fi

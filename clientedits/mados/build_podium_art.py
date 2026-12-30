@@ -3,7 +3,7 @@
 
 Everything here is drawn by this script: no pixels come from another game's files. It writes
 
-  <out>/Steps.tga   the three stone steps, the middle one higher, each with a dark plate for a name
+  <out>/Steps.tga   the three stone steps for the 2nd, the 1st and the 3rd place, each with a dark plate for a name
   <out>/Light.tga   the light behind the winners, white so that the panel can give it the side's colour
 
 usage: build_podium_art.py <out dir> [preview.png]
@@ -19,9 +19,9 @@ from PIL import Image, ImageFilter
 
 from build_click_cast_art import S, Art, box, write_tga
 
-WIDTH, HEIGHT = 366, 148        # the steps, in UI units
+WIDTH, HEIGHT = 366, 162        # the steps, in UI units
 STEP = 122                      # one step's width
-TOPS = (52, 20, 52)             # left, middle, right: where each step's front face begins
+TOPS = (38, 20, 56)             # 2nd, 1st, 3rd, from the left: where each step's front face begins
 DEPTH = 15                      # how much of a step's top the camera sees above that
 LIP = 9                         # the slab that overhangs the face
 STONE = np.array((0.36, 0.355, 0.37))
@@ -92,7 +92,7 @@ def steps():
 def light(width=366, height=404):
     """Beams that fan out from behind the middle step, and a glow over it."""
     ys, xs = np.mgrid[0:height, 0:width].astype(float)
-    dx, dy = (xs - width / 2) / (width / 2), (height - 128 - ys) / height
+    dx, dy = (xs - width / 2) / (width / 2), (height - 142 - ys) / height
     angle = np.degrees(np.arctan2(dx * width / 2 / height, dy + 0.18))
     beams = np.zeros_like(xs)
     for centre, spread, power in ((0, 7, 1.0), (-17, 5, 0.75), (17, 5, 0.75), (-33, 6, 0.55), (33, 6, 0.55), (-52, 7, 0.35), (52, 7, 0.35)):

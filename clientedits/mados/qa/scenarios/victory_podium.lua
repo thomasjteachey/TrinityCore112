@@ -5,7 +5,8 @@
 --   arena   asks the arena battlemaster in Orgrimmar for a 3v3 skirmish, which the bots play to its end nearby
 -- It logs how long after the end the podium stood there, who stands on it and whether this client can see them, checks
 -- that it covers neither the scores nor the leave button, that the option, the scoreboard's toggle and a second opening
--- work, and leaves with the scoreboard's own button. "CHECK ok/FAIL" lines are the verdict.
+-- work, and leaves with the scoreboard's own button. The hard control column is looked at during the match and after it.
+-- "CHECK ok/FAIL" lines are the verdict.
 PODIUM = PODIUM or { matches = { "ab" } }
 local BURST = { ab = 12, arena = 5 }            -- seconds of screenshots, 12 of them a second
 local where
@@ -81,6 +82,37 @@ local function Seen(name)
         end
     end
     return "not in the raid"
+end
+
+-- The column behind the battleground's own ones: there, filled, sorted by a click on it, and beside the others.
+local function LookAtColumn(when)
+    local columns = GetNumBattlefieldStats()
+    local title = columns > 0 and GetBattlefieldStatInfo(columns) or nil
+    L(("%s: %d columns of its own, the last is %s"):format(when, columns, tostring(title)))
+    if PODIUM.expect == 0 then
+        return Check(title ~= "Hard CC", when .. ": no hard control column without the server's half")
+    end
+    Check(title == "Hard CC", when .. ": the hard control column is there")
+    if title ~= "Hard CC" then return end
+    SortBattlefieldScoreData("stat" .. columns)
+    Sleep(0.3)
+    local total, sorted, down, up, last = 0, {}, true, true, nil
+    for row = 1, GetNumBattlefieldScores() do
+        local name, killingBlows, kills, deaths, _, faction, _, race, class, _, damage, healing = GetBattlefieldScore(row)
+        local seconds = GetBattlefieldStatData(row, columns)
+        L(("  %s side %s, %s %s: %d KB, %d HK, %d deaths, %d damage, %d healing, %d s of control"):format(tostring(name), tostring(faction), tostring(race), tostring(class), killingBlows or 0, kills or 0, deaths or 0, damage or 0, healing or 0, seconds))
+        if last then down, up = down and seconds <= last, up and seconds >= last end
+        last, total = seconds, total + seconds
+    end
+    L(("%s: %d s of control in all"):format(when, total))
+    Check(down or up, when .. ": a click on the column sorts by it")
+    if WorldStateScoreFrame:IsShown() then
+        local header = _G["WorldStateScoreColumn" .. columns]
+        Check(header:IsVisible() and _G["WorldStateScoreColumn" .. columns .. "Text"]:GetText() == "Hard CC", "its header is on the scoreboard")
+        Check(not WorldStateScoreFrameHonorGained:IsVisible() or header:GetRight() <= WorldStateScoreFrameHonorGained:GetRight(), "it stands before the last column")
+        Check(header:GetRight() * header:GetEffectiveScale() <= select(3, Rect(WorldStateScoreFrame, 13, 18, 117)), "it is inside the scoreboard")
+    end
+    return total
 end
 
 local function LookAtPodium()
@@ -183,13 +215,24 @@ local function Match()
     Check(not GetBattlefieldWinner() and not (CenturionVictoryPodium and CenturionVictoryPodium:IsVisible()), "nothing is left of the match before")
     playing = true
     local deadline = GetTime() + 160
-    while not ended and GetTime() < deadline do Sleep(0.2) end
+    local look = GetTime() + (where == "ab" and 45 or 30)
+    while not ended and GetTime() < deadline do
+        Sleep(0.2)
+        if look and GetTime() > look and not ended then
+            look = nil
+            RequestBattlefieldScoreData()
+            Sleep(1)
+            LookAtColumn("during the match")
+        end
+    end
     if not ended then return Check(false, "the match in " .. where .. " ended") end
     L(("winner %s, own side %s, %d players in the scores"):format(tostring(GetBattlefieldWinner()), tostring(UnitFactionGroup("player")), GetNumBattlefieldScores()))
     Sleep(BURST[where] + 1)
     L(("burst ended at shot %d, %.0f frames a second"):format(shotCount, GetFramerate()))
     local podium = LookAtPodium()
     Shot("end of the match")
+    LookAtColumn("after the match")
+    Shot("sorted by hard control")
     if podium and where == "ab" then
         L("winners shown: " .. tostring(CenturionVictoryPodium:IsShown()))
         SetCVar("victoryPodium", "0")
