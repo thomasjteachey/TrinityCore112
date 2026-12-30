@@ -13,6 +13,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "TournamentMode.h"
+#include "World.h"
 #include "WorldSession.h"
 #include <algorithm>
 #include <array>
@@ -826,6 +827,22 @@ struct npc_ety_outfitter : ScriptedAI
 
     explicit npc_ety_outfitter(Creature* creature) : ScriptedAI(creature) { }
 
+    // Keep the shared spawn in the database. No phase can see or interact
+    // with Bram while the switch is off, even after a live config reload.
+    void SyncVisibility()
+    {
+        if (CreatureData const* spawn = me->GetCreatureData())
+            me->SetPhaseMask(sWorld->getBoolConfig(CONFIG_ETERNITY_FREE_GEAR) ? spawn->phaseMask : 0, true);
+    }
+
+    void Reset() override { SyncVisibility(); }
+
+    void UpdateAI(uint32 diff) override
+    {
+        SyncVisibility();
+        ScriptedAI::UpdateAI(diff);
+    }
+
     Profile const* FindProfile(Player const* player, uint32 tree) const
     {
         for (Profile const& profile : Profiles)
@@ -923,7 +940,7 @@ struct npc_ety_outfitter : ScriptedAI
 
     bool OnGossipHello(Player* player) override
     {
-        if (!EternityRules::ForeverClasses())
+        if (!sWorld->getBoolConfig(CONFIG_ETERNITY_FREE_GEAR))
             return false;
         if (player->GetLevel() != 60)
         {
@@ -947,7 +964,7 @@ struct npc_ety_outfitter : ScriptedAI
             CloseGossipMenuFor(player);
             return true;
         }
-        if (!EternityRules::ForeverClasses() || player->GetLevel() != 60 || !player->IsAlive() ||
+        if (!sWorld->getBoolConfig(CONFIG_ETERNITY_FREE_GEAR) || player->GetLevel() != 60 || !player->IsAlive() ||
             player->IsInCombat() || player->GetTradeData() || player->IsNonMeleeSpellCast(false) ||
             player->InBattleground() || player->InArena() || player->HasAllStarPersona() ||
             GetGossipSenderFor(player, index) != player->GetActiveSpec())

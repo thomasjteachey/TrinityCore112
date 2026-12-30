@@ -435,7 +435,8 @@ void WorldSession::HandleSellItemOpcode(WorldPacket& recvData)
         // a few seconds and must not turn into vendor gold (or sit in a
         // buyback slot past its buff). Checked before the refundable bail-out
         // below so the player gets the "can't sell" feedback.
-        if (T2UnitHooks::IsTemporaryWeapon(pItem))
+        // Free Eternity purchases retain this restriction after pricing is restored.
+        if (T2UnitHooks::IsTemporaryWeapon(pItem) || pItem->IsFreeVendorItem())
         {
             _player->SendSellError(SELL_ERR_CANT_SELL_ITEM, creature, itemguid, 0);
             return;
@@ -581,6 +582,16 @@ void WorldSession::HandleBuybackItem(WorldPacket& recvData)
         _player->SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, 0, 0);
 }
 
+bool WorldSession::CheckVendorPrices()
+{
+    // Never charge the restored price against a window that advertised free gear.
+    if (!_vendorShowedFreeGear || sWorld->getBoolConfig(CONFIG_ETERNITY_FREE_GEAR))
+        return true;
+
+    SendNotification("Vendor prices have changed. Reopen the vendor to see current prices.");
+    return false;
+}
+
 void WorldSession::HandleBuyItemInSlotOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_BUY_ITEM_IN_SLOT");
@@ -620,7 +631,8 @@ void WorldSession::HandleBuyItemInSlotOpcode(WorldPacket& recvData)
     if (bag == NULL_BAG)
         return;
 
-    GetPlayer()->BuyItemFromVendorSlot(vendorguid, slot, item, count, bag, bagslot);
+    if (CheckVendorPrices())
+        GetPlayer()->BuyItemFromVendorSlot(vendorguid, slot, item, count, bag, bagslot);
 }
 
 void WorldSession::HandleBuyItemOpcode(WorldPacket& recvData)
@@ -638,7 +650,8 @@ void WorldSession::HandleBuyItemOpcode(WorldPacket& recvData)
     else
         return; // cheating
 
-    GetPlayer()->BuyItemFromVendorSlot(vendorguid, slot, item, count, NULL_BAG, NULL_SLOT);
+    if (CheckVendorPrices())
+        GetPlayer()->BuyItemFromVendorSlot(vendorguid, slot, item, count, NULL_BAG, NULL_SLOT);
 }
 
 void WorldSession::HandleListInventoryOpcode(WorldPacket& recvData)
@@ -674,6 +687,7 @@ void WorldSession::SendListInventory(ObjectGuid vendorGuid, std::function<bool(I
         vendor->PauseMovement(pause);
     vendor->SetHomePosition(vendor->GetPosition());
 
+    _vendorShowedFreeGear = sWorld->getBoolConfig(CONFIG_ETERNITY_FREE_GEAR);
     VendorItemData const* items = vendor->GetVendorItems();
     if (!items)
     {
@@ -781,7 +795,7 @@ void WorldSession::SendListInventory(ObjectGuid vendorGuid, std::function<bool(I
         data << uint32(offer.Price);
         data << uint32(offer.Template->MaxDurability);
         data << uint32(offer.Template->BuyCount);
-        data << uint32(offer.Item->ExtendedCost);
+        data << uint32(offer.Item->GetPurchaseCost());
     }
 
     SendPacket(&data);

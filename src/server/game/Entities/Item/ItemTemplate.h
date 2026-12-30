@@ -141,7 +141,7 @@ enum ItemFieldFlags : uint32
     ITEM_FIELD_FLAG_UNK22         = 0x08000000, // ?
     ITEM_FIELD_FLAG_UNK23         = 0x10000000, // ?
     ITEM_FIELD_FLAG_UNK24         = 0x20000000, // ?
-    ITEM_FIELD_FLAG_UNK25         = 0x40000000, // ?
+    ITEM_FIELD_FLAG_FREE_VENDOR   = 0x40000000, // Eternity zero-price purchase, persisted across reloads
     ITEM_FIELD_FLAG_UNK26         = 0x80000000, // ?
 
     ITEM_FLAG_MAIL_TEXT_MASK = ITEM_FIELD_FLAG_READABLE | ITEM_FIELD_FLAG_UNK13 | ITEM_FIELD_FLAG_UNK14

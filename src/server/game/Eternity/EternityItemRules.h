@@ -38,6 +38,9 @@ class WorldObject;
 // table is empty and nothing here does anything.
 namespace EternityRules
 {
+    // Only honor and vendor currencies. Material exchanges and arena prices stay intact.
+    TC_GAME_API bool WaiveVendorCost(uint32 extendedCost);
+
     constexpr uint32 HangingThread = 17330;
     constexpr uint32 InvertedStopwatch = 1309283;
     TC_GAME_API bool HasHangingThread(Unit const* unit);

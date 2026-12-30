@@ -843,14 +843,15 @@ bool Item::IsBoundByEnchant() const
     return false;
 }
 
-InventoryResult Item::CanBeMergedPartlyWith(ItemTemplate const* proto) const
+InventoryResult Item::CanBeMergedPartlyWith(ItemTemplate const* proto, Item const* source) const
 {
     // not allow merge looting currently items
     if (m_lootGenerated)
         return EQUIP_ERR_ALREADY_LOOTED;
 
-    // check item type
-    if (GetEntry() != proto->ItemId)
+    // Paid or looted copies keep their resale value. Splits inherit the
+    // source flags through CloneItem. A new, unmarked item has no source.
+    if (GetEntry() != proto->ItemId || IsFreeVendorItem() != (source && source->IsFreeVendorItem()))
         return EQUIP_ERR_ITEM_CANT_STACK;
 
     // check free space (full stacks can't be target of merge

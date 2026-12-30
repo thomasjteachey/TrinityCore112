@@ -1718,6 +1718,10 @@ void World::LoadConfigSettings(bool reload)
     // another seal, letting one melee swing benefit from both. 0 disables.
     m_int_configs[CONFIG_CENTURION_PALADIN_SEAL_TWIST_WINDOW_MS] = sConfigMgr->GetIntDefault("Centurion.Paladin.SealTwistWindowMs", 400);
 
+    bool const hadFreeGear = getBoolConfig(CONFIG_ETERNITY_FREE_GEAR);
+    m_bool_configs[CONFIG_ETERNITY_FREE_GEAR] = EternityRules::ForeverClasses()
+        && sConfigMgr->GetBoolDefault("Eternity.FreeGear", false, true);
+
     // World-mode vs tournament-mode characters (Miscellaneous/TournamentMode.h).
     // Its lists live in that module; reloading here keeps `.reload config` live.
     uint32 const worldPriceRevision = Tournament::GetWorldPriceRevision();
@@ -1749,6 +1753,14 @@ void World::LoadConfigSettings(bool reload)
     {
         TC_LOG_INFO("server.loading", "Rate.Honor or Centurion.Marks.* changed: reloading `npc_vendor` to re-price the Mark of Honor.");
         sObjectMgr->LoadVendors();
+    }
+
+    // Use the newly loaded quest counts even if prices changed in the same reload.
+    if (reload && !hadFreeGear && getBoolConfig(CONFIG_ETERNITY_FREE_GEAR))
+    {
+        for (auto const& entry : m_sessions)
+            if (entry.second && entry.second->GetPlayer() && entry.second->GetPlayer()->IsInWorld())
+                entry.second->GetPlayer()->SupplyEternityQuestSocks();
     }
 
     // The world cooldowns a character keeps while it fights a battleground or an

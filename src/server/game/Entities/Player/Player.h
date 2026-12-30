@@ -1406,6 +1406,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         bool IsUsingTwoHandedWeaponInOneHand() const;
         void SendNewItem(Item* item, uint32 count, bool received, bool created, bool broadcast = false, bool sendChatMessage = true);
         bool BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uint32 item, uint8 count, uint8 bag, uint8 slot);
+        Item* StorePreparedItem(ItemPosCountVec const& dest, Item* item, uint32 count, uint32 transmogEntry = 0);
         bool _StoreOrEquipNewItem(uint32 vendorslot, uint32 item, uint8 count, uint8 bag, uint8 slot, int32 price, ItemTemplate const* pProto, Creature* pVendor, VendorItem const* crItem, bool bStore);
 
         float GetReputationPriceDiscount(Creature const* creature) const;
@@ -2209,6 +2210,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         int32 ScaleHonorGain(float honor) const;
         uint32 GetHonorPoints() const { return GetUInt32Value(PLAYER_FIELD_HONOR_CURRENCY); }
         uint32 GetMaxHonorPoints() const;
+        void SupplyEternityQuestSocks();
         // The next rung of the honor cap ladder: the lowest cap above the one
         // this character already holds, and the spell or quest that opens it.
         // 0 when the character stands on the top rung - or is not on the ladder

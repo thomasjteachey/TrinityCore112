@@ -99,6 +99,7 @@ class TC_GAME_API Item : public Object
         Bag* ToBag() { if (IsBag()) return reinterpret_cast<Bag*>(this); else return nullptr; }
         Bag const* ToBag() const { if (IsBag()) return reinterpret_cast<Bag const*>(this); else return nullptr; }
 
+        bool IsFreeVendorItem() const { return HasFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_FREE_VENDOR); }
         bool IsRefundable() const { return HasFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_REFUNDABLE); }
         bool IsBOPTradeable() const { return HasFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_BOP_TRADEABLE); }
         bool IsWrapped() const { return HasFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_WRAPPED); }
@@ -125,7 +126,7 @@ class TC_GAME_API Item : public Object
         uint32 GetMaxStackCount() const { return GetTemplate()->GetMaxStackSize(); }
         uint8 GetGemCountWithID(uint32 GemID) const;
         uint8 GetGemCountWithLimitCategory(uint32 limitCategory) const;
-        InventoryResult CanBeMergedPartlyWith(ItemTemplate const* proto) const;
+        InventoryResult CanBeMergedPartlyWith(ItemTemplate const* proto, Item const* source) const;
 
         uint8 GetSlot() const {return m_slot;}
         Bag* GetContainer() { return m_container; }

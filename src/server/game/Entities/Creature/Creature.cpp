@@ -39,6 +39,7 @@
 #include <unordered_map>
 #include <vector>
 #include "Formulas.h"
+#include "EternityItemRules.h"
 #include "EternityStatRules.h"
 #include "GameEventMgr.h"
 #include "Configuration/Config.h"   // GetAttackDistance reads the bounty pursuit rate
@@ -162,8 +163,15 @@ std::string CreatureMovementData::ToString() const
 VendorItemCount::VendorItemCount(uint32 _item, uint32 _count)
     : itemId(_item), count(_count), lastIncrementTime(GameTime::GetGameTime()) { }
 
+uint32 VendorItem::GetPurchaseCost() const
+{
+    // Resolve the switch at use time, including event stock and config reloads.
+    return EternityRules::WaiveVendorCost(ExtendedCost) ? 0 : ExtendedCost;
+}
+
 bool VendorItem::IsGoldRequired(ItemTemplate const* pProto) const
 {
+    // Waiving honor must never expose the item's otherwise hidden BuyPrice.
     return pProto->HasFlag(ITEM_FLAG2_DONT_IGNORE_BUY_PRICE) || !ExtendedCost;
 }
 

@@ -8752,6 +8752,31 @@ bool Player::RewardHonor(Unit* victim, uint32 groupsize, int32 honor, bool pvpto
 // what the next rung of the ladder is priced in.
 static constexpr uint32 HONOR_MIRROR_ITEM_ID = 40752;
 
+void Player::SupplyEternityQuestSocks()
+{
+    if (!sWorld->getBoolConfig(CONFIG_ETERNITY_FREE_GEAR))
+        return;
+
+    // World and tournament characters see different quest givers. Read the
+    // loaded objectives so WorldPrices overrides and reloads are respected.
+    static constexpr std::initializer_list<uint32> worldQuests = { 60002, 60007, 60004, 60005, 60006 };
+    static constexpr std::initializer_list<uint32> tournamentQuests = { 26036, 26038, 26039, 26040 };
+    uint64 needed = 0;
+    for (uint32 id : Tournament::IsTournamentCharacter(this) ? tournamentQuests : worldQuests)
+    {
+        Quest const* quest = sObjectMgr->GetQuestTemplate(id);
+        if (quest && !IsQuestRewarded(id) && quest->RequiredItemId[0] == HONOR_MIRROR_ITEM_ID)
+            needed += quest->RequiredItemCount[0];
+    }
+
+    // Turn-ins require carried currency. Never spend or grant actual honor.
+    uint32 const held = GetItemCount(HONOR_MIRROR_ITEM_ID);
+    if (needed > held && needed <= std::numeric_limits<uint32>::max())
+        AddItem(HONOR_MIRROR_ITEM_ID, uint32(needed - held));
+    if (needed)
+        RefreshQuestItemCounts(HONOR_MIRROR_ITEM_ID);
+}
+
 // How long the "your purse is full" notice holds its tongue after saying itself.
 static constexpr uint32 HONOR_CAP_NOTICE_INTERVAL = 2 * MINUTE * IN_MILLISECONDS;
 
@@ -12875,7 +12900,7 @@ InventoryResult Player::CanStoreItem_InSpecificSlot(uint8 bag, uint8 slot, ItemP
     else
     {
         // can be merged at least partly
-        InventoryResult res = pItem2->CanBeMergedPartlyWith(pProto);
+        InventoryResult res = pItem2->CanBeMergedPartlyWith(pProto, pSrcItem);
         if (res != EQUIP_ERR_OK)
             return res;
 
@@ -12944,7 +12969,7 @@ InventoryResult Player::CanStoreItem_InBag(uint8 bag, ItemPosCountVec& dest, Ite
         if (pItem2)
         {
             // can be merged at least partly
-            if (pItem2->CanBeMergedPartlyWith(pProto) != EQUIP_ERR_OK)
+            if (pItem2->CanBeMergedPartlyWith(pProto, pSrcItem) != EQUIP_ERR_OK)
                 continue;
 
             // descrease at current stacksize
@@ -12994,7 +13019,7 @@ InventoryResult Player::CanStoreItem_InInventorySlots(uint8 slot_begin, uint8 sl
         if (pItem2)
         {
             // can be merged at least partly
-            if (pItem2->CanBeMergedPartlyWith(pProto) != EQUIP_ERR_OK)
+            if (pItem2->CanBeMergedPartlyWith(pProto, pSrcItem) != EQUIP_ERR_OK)
                 continue;
 
             // descrease at current stacksize
@@ -13558,7 +13583,7 @@ InventoryResult Player::CanStoreItems(Item** items, int count, uint32* itemLimit
             for (uint8 t = KEYRING_SLOT_START; t < KEYRING_SLOT_END; ++t)
             {
                 item2 = keyringPointers[t - KEYRING_SLOT_START];
-                if (item2 && item2->CanBeMergedPartlyWith(pProto) == EQUIP_ERR_OK && keyringCounts[t - KEYRING_SLOT_START] < pProto->GetMaxStackSize())
+                if (item2 && item2->CanBeMergedPartlyWith(pProto, item) == EQUIP_ERR_OK && keyringCounts[t - KEYRING_SLOT_START] < pProto->GetMaxStackSize())
                 {
                     keyringCounts[t - KEYRING_SLOT_START] += remaining_count;
                     remaining_count = keyringCounts[t - KEYRING_SLOT_START] < pProto->GetMaxStackSize() ? 0 : keyringCounts[t - KEYRING_SLOT_START] - pProto->GetMaxStackSize();
@@ -13577,7 +13602,7 @@ InventoryResult Player::CanStoreItems(Item** items, int count, uint32* itemLimit
             for (int t = CURRENCYTOKEN_SLOT_START; t < CURRENCYTOKEN_SLOT_END; ++t)
             {
                 item2 = currencyPointers[t - CURRENCYTOKEN_SLOT_START];
-                if (item2 && item2->CanBeMergedPartlyWith(pProto) == EQUIP_ERR_OK && currencyCounts[t - CURRENCYTOKEN_SLOT_START] < pProto->GetMaxStackSize())
+                if (item2 && item2->CanBeMergedPartlyWith(pProto, item) == EQUIP_ERR_OK && currencyCounts[t - CURRENCYTOKEN_SLOT_START] < pProto->GetMaxStackSize())
                 {
                     currencyCounts[t - CURRENCYTOKEN_SLOT_START] += remaining_count;
                     remaining_count = currencyCounts[t - CURRENCYTOKEN_SLOT_START] < pProto->GetMaxStackSize() ? 0 : currencyCounts[t - CURRENCYTOKEN_SLOT_START] - pProto->GetMaxStackSize();
@@ -13595,7 +13620,7 @@ InventoryResult Player::CanStoreItems(Item** items, int count, uint32* itemLimit
             for (int t = INVENTORY_SLOT_ITEM_START; t < INVENTORY_SLOT_ITEM_END; ++t)
             {
                 item2 = inventoryPointers[t - INVENTORY_SLOT_ITEM_START];
-                if (item2 && item2->CanBeMergedPartlyWith(pProto) == EQUIP_ERR_OK && inventoryCounts[t - INVENTORY_SLOT_ITEM_START] < pProto->GetMaxStackSize())
+                if (item2 && item2->CanBeMergedPartlyWith(pProto, item) == EQUIP_ERR_OK && inventoryCounts[t - INVENTORY_SLOT_ITEM_START] < pProto->GetMaxStackSize())
                 {
                     inventoryCounts[t - INVENTORY_SLOT_ITEM_START] += remaining_count;
                     remaining_count = inventoryCounts[t - INVENTORY_SLOT_ITEM_START] < pProto->GetMaxStackSize() ? 0 : inventoryCounts[t - INVENTORY_SLOT_ITEM_START] - pProto->GetMaxStackSize();
@@ -13620,7 +13645,7 @@ InventoryResult Player::CanStoreItems(Item** items, int count, uint32* itemLimit
                     for (uint32 j = 0; j < bag->GetBagSize(); j++)
                     {
                         item2 = bagPointers[t - INVENTORY_SLOT_BAG_START][j];
-                        if (item2 && item2->CanBeMergedPartlyWith(pProto) == EQUIP_ERR_OK && bagCounts[t - INVENTORY_SLOT_BAG_START][j] < pProto->GetMaxStackSize())
+                        if (item2 && item2->CanBeMergedPartlyWith(pProto, item) == EQUIP_ERR_OK && bagCounts[t - INVENTORY_SLOT_BAG_START][j] < pProto->GetMaxStackSize())
                         {
                             // add count to stack so that later items in the list do not double-book
                             bagCounts[t - INVENTORY_SLOT_BAG_START][j] += remaining_count;
@@ -14527,23 +14552,20 @@ Item* Player::StoreNewItem(ItemPosCountVec const& dest, uint32 item, bool update
 
 Item* Player::StoreLootedItem(ItemPosCountVec const& dest, LootHeldItem const& held)
 {
-    Item* item = held.item;
-    if (!item)
-        return nullptr;
+    return held.item ? StorePreparedItem(dest, held.item, held.item->GetCount(), held.transmogEntry) : nullptr;
+}
 
-    // Read before the store: a merge into an existing stack deletes `item`.
+// ITEM_NEW with its instance flags already set. StoreItem handles binding,
+// ownership and splitting the purchase across all destination slots.
+Item* Player::StorePreparedItem(ItemPosCountVec const& dest, Item* item, uint32 count, uint32 transmogEntry)
+{
+    // A merge into an existing stack deletes the incoming item.
     uint32 const entry = item->GetEntry();
-    uint32 const count = item->GetCount();
-
-    // The item arrives with no owner, no binding and no database row yet
-    // (ITEM_NEW), and _StoreItem does the rest: owner, the template's binding,
-    // enchant and item durations, and the queue entry whose save inserts it
-    // under this player.
     Item* stored = StoreItem(dest, item, true);
 
     // The appearance follows the item, as it does through trade and mail.
-    if (stored == item && held.transmogEntry)
-        SetTransmog(stored, held.transmogEntry);
+    if (stored == item && transmogEntry)
+        SetTransmog(stored, transmogEntry);
 
     ItemAddedQuestCheck(entry, count);
     UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_RECEIVE_EPIC_ITEM, entry, count);
@@ -18057,6 +18079,11 @@ void Player::AddQuest(Quest const* quest, Object* questGiver)
     if (log_slot >= MAX_QUEST_LOG_SIZE) // Player does not have any free slot in the quest log
         return;
 
+    // Retry after a full currency tab or a quest-price reload, before
+    // initializing this quest's item counters.
+    if (quest->RequiredItemId[0] == HONOR_MIRROR_ITEM_ID)
+        SupplyEternityQuestSocks();
+
     uint32 quest_id = quest->GetQuestId();
 
     // if not exist then created with set uState == NEW and rewarded=false
@@ -18317,6 +18344,11 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     RemoveActiveQuest(quest_id, false);
     if (quest->CanIncreaseRewardedQuestCounters())
         SetRewardedQuest(quest_id);
+
+    // A large stack can overflow the 16-bit counters of other active sock
+    // quests during removal. Recheck them against the actual remaining stack.
+    if (quest->RequiredItemId[0] == HONOR_MIRROR_ITEM_ID && sWorld->getBoolConfig(CONFIG_ETERNITY_FREE_GEAR))
+        RefreshQuestItemCounts(HONOR_MIRROR_ITEM_ID);
 
     if (announce)
         SendQuestReward(quest, XP);
@@ -25093,10 +25125,24 @@ void Player::InitDisplayIds()
 
 inline bool Player::_StoreOrEquipNewItem(uint32 vendorslot, uint32 item, uint8 count, uint8 bag, uint8 slot, int32 price, ItemTemplate const* pProto, Creature* pVendor, VendorItem const* crItem, bool bStore)
 {
+    uint32 const extendedCost = crItem->GetPurchaseCost();
+    uint32 const quantity = pProto->BuyCount * count;
+    // Only mark items made completely free by the waiver. Prepare the item
+    // before planning storage so free copies stack separately from paid ones.
+    bool const noResale = crItem->ExtendedCost && !extendedCost && !price && pProto->SellPrice;
+    std::unique_ptr<Item> freeItem;
+    if (noResale && bStore)
+    {
+        freeItem.reset(Item::CreateItem(item, quantity, this));
+        if (!freeItem)
+            return false;
+        freeItem->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_FREE_VENDOR);
+    }
+
     ItemPosCountVec vDest;
     uint16 uiDest = 0;
     InventoryResult msg = bStore ?
-        CanStoreNewItem(bag, slot, vDest, item, pProto->BuyCount * count) :
+        CanStoreItem(bag, slot, vDest, item, quantity, freeItem.get(), false, nullptr) :
         CanEquipNewItem(slot, uiDest, item, false);
     if (msg != EQUIP_ERR_OK)
     {
@@ -25106,9 +25152,9 @@ inline bool Player::_StoreOrEquipNewItem(uint32 vendorslot, uint32 item, uint8 c
 
     ModifyMoney(-price);
 
-    if (crItem->ExtendedCost)                            // case for new honor system
+    if (extendedCost)
     {
-        ItemExtendedCostEntry const* iece = sItemExtendedCostStore.LookupEntry(crItem->ExtendedCost);
+        ItemExtendedCostEntry const* iece = sItemExtendedCostStore.LookupEntry(extendedCost);
         ASSERT(iece);
         if (iece->HonorPoints)
             ModifyHonorPoints(-int32(iece->HonorPoints * count));
@@ -25123,9 +25169,18 @@ inline bool Player::_StoreOrEquipNewItem(uint32 vendorslot, uint32 item, uint8 c
         }
     }
 
-    Item* it = bStore ?
-        StoreNewItem(vDest, item, true) :
-        EquipNewItem(uiDest, item, true);
+    Item* it;
+    if (!bStore)
+    {
+        it = EquipNewItem(uiDest, item, true);
+        if (it && noResale)
+            it->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_FREE_VENDOR);
+    }
+    else if (freeItem)
+        it = StorePreparedItem(vDest, freeItem.release(), quantity);
+    else
+        it = StoreNewItem(vDest, item, true);
+
     if (it)
     {
         uint32 new_count = pVendor->UpdateVendorItemCurrentCount(crItem, pProto->BuyCount * count);
@@ -25141,12 +25196,12 @@ inline bool Player::_StoreOrEquipNewItem(uint32 vendorslot, uint32 item, uint8 c
         if (!bStore)
             AutoUnequipOffhandIfNeed();
 
-        if (pProto->HasFlag(ITEM_FLAG_ITEM_PURCHASE_RECORD) && crItem->ExtendedCost && pProto->GetMaxStackSize() == 1)
+        if (pProto->HasFlag(ITEM_FLAG_ITEM_PURCHASE_RECORD) && extendedCost && pProto->GetMaxStackSize() == 1)
         {
             it->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_REFUNDABLE);
             it->SetRefundRecipient(GetGUID().GetCounter());
             it->SetPaidMoney(price);
-            it->SetPaidExtendedCost(crItem->ExtendedCost);
+            it->SetPaidExtendedCost(extendedCost);
             it->SaveRefundDataToDB();
             AddRefundReference(it->GetGUID());
         }
@@ -25239,12 +25294,12 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
         return false;
     }
 
-    if (crItem->ExtendedCost)
+    if (uint32 const extendedCost = crItem->GetPurchaseCost())
     {
-        ItemExtendedCostEntry const* iece = sItemExtendedCostStore.LookupEntry(crItem->ExtendedCost);
+        ItemExtendedCostEntry const* iece = sItemExtendedCostStore.LookupEntry(extendedCost);
         if (!iece)
         {
-            TC_LOG_ERROR("entities.player", "Player::BuyItemFromVendorSlot: Item {} has wrong ExtendedCost field value {}", pProto->ItemId, crItem->ExtendedCost);
+            TC_LOG_ERROR("entities.player", "Player::BuyItemFromVendorSlot: Item {} has wrong ExtendedCost field value {}", pProto->ItemId, extendedCost);
             return false;
         }
 

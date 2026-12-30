@@ -25,11 +25,13 @@
 #include "Item.h"
 #include "Log.h"
 #include "MoveSpline.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "SharedDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "Unit.h"
+#include "World.h"
 #include <algorithm>
 #include <list>
 #include <unordered_map>
@@ -71,6 +73,48 @@ namespace
         auto itr = table.find(key);
         return itr != table.end() ? itr->second : empty;
     }
+}
+
+bool EternityRules::WaiveVendorCost(uint32 extendedCost)
+{
+    if (!extendedCost || !sWorld->getBoolConfig(CONFIG_ETERNITY_FREE_GEAR))
+        return false;
+
+    ItemExtendedCostEntry const* cost = sItemExtendedCostStore.LookupEntry(extendedCost);
+    if (!cost || cost->ArenaPoints || cost->RequiredArenaRating)
+        return false;
+
+    // An extended cost is a single DBC row on both sides. Only drop it if
+    // every component is waived. Some tokens are ordinary inventory items.
+    bool waive = cost->HonorPoints != 0;
+    for (uint32 id : cost->ItemID)
+    {
+        if (!id)
+            continue;
+
+        ItemTemplate const* token = sObjectMgr->GetItemTemplate(id);
+        if (!token || !token->IsCurrencyToken())
+        {
+            switch (id)
+            {
+                case 20558: case 20559: case 20560: case 274895: // battleground marks
+                case 203607: // Weapon Dust
+                case 24581: case 32897: // Marks of Thrallmar and the Illidari
+                case 26044: case 26045: // Halaa tokens
+                case 28558: case 32569: case 32572: // Spirit Shards and Apexis currency
+                case 29735: case 29736: // Aldor and Scryer currency
+                case 38186: case 46114: // Ethereal Credit and Champion's Writ
+                case 21100: case 22484: case 23247: case 37829: case 44791: case 49927: // holidays
+                case 24245: case 24368: case 34597: case 42780: // regional turn-in currencies
+                case 254432: case 263439: case 274026: // centaur, furbolg and fishing tokens
+                    break;
+                default:
+                    return false;
+            }
+        }
+        waive = true;
+    }
+    return waive;
 }
 
 bool EternityRules::HasHangingThread(Unit const* unit)

@@ -1,5 +1,30 @@
 # Gurubashi PvP outfitter and Forever vendor stock
 
+## Switching free gear on and off
+
+Set `Eternity.FreeGear = 1` in Eternity's worldserver.conf and run `.reload config`.
+Set it to `0` and reload to restore normal vendor prices, stop sock grants and hide
+Bram Ironfit in both phases. The default is off. Other realms ignore the switch.
+Reopen vendor windows to see the new prices. Previously granted items stay with
+their owners. Landers and Rika are independent of Bram's visibility.
+
+With the switch on, the server waives honor and vendor tokens, including marks,
+Merchant's Favor and Weapon Dust. Gold, arena requirements and material exchanges
+stay in effect. The server keeps the underlying vendor rows for switching back.
+Items bought for zero through the waiver cannot be sold back to NPCs, even after
+the switch is turned off. Paid and looted copies stack separately and keep their value.
+
+Characters receive the shortfall for their remaining Warchief's Socks quests on
+login, on a mode change and when the switch is enabled for connected players.
+At current prices a fresh tournament character needs 71,000 and a world character
+needs 144,000. Accepting a sock quest retries the grant. Turn in quests normally.
+
+Apply `server/eternity_sock_quest.sql` once to eternityworld to let Arthas offer
+the final world quest in both configurations. Reload creature quest starters
+or restart the realm to pick up that row.
+
+## Vendor stock
+
 The Eternity snapshot targets the December 29, 2026 US reset. The vendor SQL uses a
 reviewed list of **world item IDs**. It resolves tournament copies before filtering
 weapons and armor on every vendor, including the ordinary vendors outside the hubs.
@@ -181,5 +206,5 @@ gear, including the shield, must be gone after relog. Verify shirts, tabards and
 slots and check that Bram reuses the worn rings with their enchants even with a
 spare in the bags. Repeat the visit and check for duplicates. A required unique
 item in the bank or a failed equip check must leave the original gear intact.
-To retire just Bram, use server/eternity_outfitter_remove.sql before a restart.
+To permanently remove just Bram from the database, use server/eternity_outfitter_remove.sql before a restart.
 It leaves issued gear and the vendor filter untouched.

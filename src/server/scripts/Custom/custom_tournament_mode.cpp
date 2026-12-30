@@ -62,6 +62,7 @@ public:
         // restart in the middle of a tournament match is still wearing the
         // loadout. Give it its own gear back before it does anything with it.
         Tournament::RestoreLoadoutAfterLogin(player);
+        player->SupplyEternityQuestSocks();
     }
 
     // Confinement is checked continuously rather than on zone change alone, so
@@ -275,6 +276,7 @@ public:
             else
                 Tournament::ClearCharacterKit(player);
             Tournament::RefreshPhase(player);
+            player->SupplyEternityQuestSocks();
         }
         else
         {

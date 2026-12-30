@@ -518,6 +518,7 @@ struct VendorItem
     uint32 ExtendedCost;
 
     //helpers
+    uint32 GetPurchaseCost() const;
     bool IsGoldRequired(ItemTemplate const* pProto) const;
 };
 
