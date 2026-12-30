@@ -43,6 +43,8 @@ try {
     Remove-Item -LiteralPath $slot -Force -ErrorAction SilentlyContinue
     Copy-Item -LiteralPath $Archive -Destination $slot
     & $sql (Get-Content "$PSScriptRoot\roster_setup.sql" -Raw)
+    # the test before this one may still be logging out
+    for ($i = 0; $i -lt 20 -and (& $sql 'SELECT guid FROM centuriondevcharacters.characters WHERE account = 440 AND online = 1;') -match '\d'; $i++) { Start-Sleep 3 }
     & $sql 'UPDATE centuriondevcharacters.characters SET account = 1000440 WHERE account = 440 AND online = 0 AND guid < 990001;'
     & $sql "UPDATE centuriondevcharacters.characters SET account = 440 WHERE guid = 990001;"
     $log = Join-Path $Profile 'Logs\DevClientAutomation.log'

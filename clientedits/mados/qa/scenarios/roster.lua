@@ -1,6 +1,6 @@
 -- A glue script (roster.ps1): the character screen's group with one, three, ten and fourteen characters. It chooses from
 -- the list and by clicking in the scene, turns the selected one, goes to the creation screen and back, and uses the
--- button that shows only one. CHECK lines say what held, FPS and HITCH lines what it cost.
+-- button that shows only one. It also makes a character on the creation screen and deletes it. CHECK lines say what held, FPS and HITCH lines what it cost.
 local real = CharacterGroupAt
 local now, worst, frames = 0, 0, 0
 
@@ -22,15 +22,15 @@ local function Standing()
 end
 local function Want(set, count, shown)
     DevGlueReport("WANT " .. set)
+    local from
     for _ = 1, 20 do
         wait(1.5)
+        from, worst = now, 0
         GetCharacterListUpdate()
-        wait(1.5)
+        repeat wait(0) until now - from > 1.5 or (GetNumCharacters() == count and Standing() == shown)
         if GetNumCharacters() == count then break end
     end
     Check(GetNumCharacters() == count, ("%s: %d characters on the list"):format(set, GetNumCharacters()))
-    worst = 0
-    local from = now
     while Standing() < shown and now - from < 15 do wait(0) end
     DevGlueReport(("HITCH %s: %d of %d standing after %.1f s, longest frame %.0f ms"):format(set, Standing(), shown, now - from, worst * 1000))
     Check(Standing() == shown, ("%s: %d stand there"):format(set, Standing()))
@@ -63,6 +63,33 @@ local function Click(index)
     CharacterGroupAt = real
     Check(CharacterSelect.selectedIndex == index, ("clicking selects it: %d"):format(CharacterSelect.selectedIndex))
 end
+-- A new character comes into the group, and a deleted one leaves it.
+local function MakeAndDelete()
+    local count = GetNumCharacters()
+    SetGlueScreen("charcreate")
+    wait(4)
+    CharacterCreateNameEdit:SetText("Rosterline")
+    CharacterCreateSurnameEdit:SetText("Benchmark")
+    CharacterCreate_Okay()
+    local from = now
+    while now - from < 20 and (GetNumCharacters() ~= count + 1 or Standing() ~= count + 1) do wait(0) end
+    wait(1)
+    local made
+    for index = 1, GetNumCharacters() do
+        if (GetCharacterInfo(index) or ""):match("^Rosterline") then made = index end
+    end
+    Check(made and Standing() == count + 1, ("a new character stands with the others: %d of %d"):format(Standing(), GetNumCharacters()))
+    Shoot("one made")
+    if not made then return end
+    CharacterSelect_SelectCharacter(made)
+    wait(2.5)
+    DeleteCharacter(CharacterSelect.selectedIndex)
+    from = now
+    while now - from < 20 and (GetNumCharacters() ~= count or Standing() ~= count) do wait(0) end
+    wait(1)
+    Check(GetNumCharacters() == count and Standing() == count, ("it is deleted: %d of %d stand there"):format(Standing(), GetNumCharacters()))
+    Shoot("deleted again")
+end
 local function Walk(label)
     worst = 0
     for step = 1, 3 do
@@ -74,6 +101,8 @@ local function Walk(label)
 end
 
 local script = coroutine.create(function()
+    -- the window may be behind others, where 30 frames a second is the most otherwise
+    for _, limit in ipairs({"useMaxFPS", "useMaxFPSBk", "useTargetFPS"}) do SetCVar(limit, 0) end
     wait(4)
     local _, group = GetCharacterGroup()
     Check(group, "the group is on")
@@ -94,6 +123,7 @@ local script = coroutine.create(function()
     Click(1)
     Walk("three, 1 by clicking")
     Fps("three")
+    MakeAndDelete()
 
     Want("ten", 10, 10)
     Shoot("ten")

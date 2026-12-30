@@ -14,6 +14,8 @@ local function Film(seconds)
 end
 
 local script = coroutine.create(function()
+    -- the window may be behind others, where 30 frames a second is the most otherwise
+    for _, limit in ipairs({"useMaxFPS", "useMaxFPSBk", "useTargetFPS"}) do SetCVar(limit, 0) end
     wait(4)
     DevGlueReport("WANT ten")
     for _ = 1, 20 do
