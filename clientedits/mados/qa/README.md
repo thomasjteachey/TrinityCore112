@@ -239,3 +239,10 @@ from the battlemaster in Orgrimmar with the winners near. The server's part goes
 commands of `cs_bgqueue.cpp`). The realm needs `Centurion.VictoryPodium.Enable = 1`; with 0 the scoreboard has to look as it
 always did. The art must be in the profile's `Interface\Centurion\Podium\` until a published patch carries it
 (`..\build_podium_art.py`). `make_podium_gif.py <run folder> <out.gif> [crop] [width] [seconds]` turns the burst into a GIF.
+
+`run_crunch.ps1 -Exe <exe>` (through `mf-lock.ps1 -Locks Queue`) does it all in one login of Madosprobe, about 3 minutes:
+it sets the character up, runs `crunch.lua`, puts the hearthstone's inn back, prints the verdict and makes the GIFs with
+`make_crunch_gifs.py`. The scenario swings at a training dummy at 0, 40 and 100% (the time between swings, the moment they
+land, the swing timer, an ability and a step pressed in the middle of a freeze have to match 0%), tries the options slider,
+films the same made-up crit, block and parry at each setting in a Scarlet camp (`MadosQACrunchRound`), and then lets the
+camp attack for real blocks and parries.
