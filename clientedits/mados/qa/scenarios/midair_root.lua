@@ -94,6 +94,11 @@ local function Trial(name, t)
             return Has(f, DIRECTIONS) and not Has(f, ROOTED + PENDING)
         end, 4)
         if t.spell then L((on and "PASS" or "FAIL") .. "|" .. name .. ", then moves on|flags after landing" .. story .. (UnitDebuff("player", 1) and " still stunned" or "")) end
+        if not on then                 -- a second press works only if the client let the key go (its window lost the focus)
+            Secure(t.go .. "Start()")
+            local again = Until(function(f) return Has(f, DIRECTIONS) end, 0.5)
+            L("NOTE|" .. name .. "|" .. date("%H:%M:%S") .. (again and " the client had let the key go: its window lost the focus" or " the key was still held, and the character stood"))
+        end
         Secure(t.go .. "Stop()")
     end
     Secure("TurnLeftStart()") Sleep(1.0) Secure("TurnLeftStop()") Sleep(0.3)
