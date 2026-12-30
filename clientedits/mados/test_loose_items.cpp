@@ -26,13 +26,14 @@ uint8_t ubyte4::operator[](uint32_t index) const { return this->b[index]; }
 static const C3Vector kNear(100.0f, 200.0f, 50.0f);
 static const C3Vector kFar(-13235.0f, 5201.5f, 31.0f);      // where a float holds a millimetre at best
 
-enum Ground { FLAT, SLOPE, STAIRS, LEDGE, RAIL, BUMPS };
+enum Ground { FLAT, SLOPE, STAIRS, LEDGE, RAIL, BUMPS, FLOOR };
 static Ground ground = FLAT;
 static C3Vector start = kNear;
 static float wallAt = 0.0f;             // a wall this far from the unit on +y (0: none)
 static int rays = 0;
 
 // Every height there is at this spot, highest first.
+static float sunken = 0.0f;
 static std::vector<float> Heights(float x, float y) {
     const float dx = x - start.x, dy = y - start.y;
     switch (ground) {
@@ -43,6 +44,7 @@ static std::vector<float> Heights(float x, float y) {
         case RAIL:      // a rail 1 yd up and a beam 0.6 over it, 0.9 yd from the unit
             if (dy > 0.9f && dy < 1.05f) return {start.z + 1.6f, start.z + 1.0f, start.z};
             return {start.z};
+        case FLOOR: return {start.z + sunken, start.z - 0.05f + 0.1f * dy};     // a building's floor over the hillside it stands on; the unit is in it
         default: return {start.z};
     }
 }
@@ -130,7 +132,7 @@ static bool Finite(const C44Matrix& m) {
     return true;
 }
 
-struct Worst { float gap = 0, sunk = 0, away = 0, slept = 0, tilt = 0, wall = 0, low = 0, sleep = 0; int rays = 0; } worst;
+struct Worst { float gap = 0, sunk = 0, away = 0, slept = 0, tilt = 0, wall = 0, low = 0, sleep = 0, rise = 0; int rays = 0; } worst;
 
 // Where the drawn mesh really is, against the ground under each of its vertices: by the matrix alone, so a fault in the
 // simulation's own book-keeping shows.
@@ -157,6 +159,8 @@ struct Case {
     bool far = false;
     float shove = 0.0f;         // yd/s, three seconds in
     float toward = 0.0f;        // speed towards +y as it leaves the hand
+    float sunken = 0.0f;        // FLOOR: how far the unit is below the floor
+    bool uneven = false;        // every fourth frame takes 80 ms, and a frame is told the length of the one before it
 };
 
 static void RunCase(const Case& c) {
@@ -173,6 +177,7 @@ static void RunCase(const Case& c) {
             for (int i = 0; i < 4; i++) Random(seed);
             ground = c.ground;
             start = c.far ? kFar : kNear;
+            sunken = c.sunken;
             wallAt = c.wall;
             Fake fake = MakeFake(shapes[s].mesh);
 
@@ -196,17 +201,22 @@ static void RunCase(const Case& c) {
             C3Vector anchor = start;
             float time = 0.0f, slept = 0.0f;
             bool shoved = false;
-            const float flight = 1.1f, delay = 0.12f;
+            const float flight = std::max(sqrtf(c.thrown * 1.1f / 19.29f), 0.05f), delay = 0.12f;
+            float told = c.frame;
+            uint32_t frame = trial;
             const float limit = c.shove > 0.0f ? 14.0f : 9.0f;
             float drawn = 0.0f;     // the biggest step from one frame to the next
             C3Vector last = item->Center();
             while (time < limit) {
                 float dt = c.frame;
                 if (c.hitches && Random(seed) > 0.8f) dt = 0.35f;
+                if (c.uneven && ++frame % 4 == 0) dt = 0.08f;
                 time += dt;
+                if (c.uneven) std::swap(dt, told);
                 if (c.thrown > 0.0f) {
                     const float t = std::clamp((time - delay) / flight, 0.0f, 1.0f);
-                    anchor = C3Vector(start.x + c.thrown * t, start.y, start.z + 0.5f * 19.29f * flight * flight * t * (1.0f - t));
+                    const float lands = Heights(start.x + c.thrown, start.y)[0];
+                    anchor = C3Vector(start.x + c.thrown * t, start.y, start.z + (lands - start.z) * t + 0.5f * 19.29f * flight * flight * t * (1.0f - t));
                 }
                 rays = 0;
                 const auto begin = std::chrono::steady_clock::now();
@@ -218,6 +228,7 @@ static void RunCase(const Case& c) {
                 const C3Vector at = item->Center();
                 if (c.thrown == 0.0f && !c.hitches) drawn = std::max(drawn, std::fabs(at.z - last.z) / dt);
                 last = at;
+                worst.rise = std::max(worst.rise, at.z - anchor.z);
                 float age, away, gap;
                 item->Describe(age, away, gap);
                 worst.away = std::max(worst.away, away);
@@ -240,6 +251,7 @@ static void RunCase(const Case& c) {
             CHECK(item->Asleep());
             CHECK(CM2LooseItem::ActiveCount() == 0);
             CHECK(drawn < 14.0f);
+            CHECK(worst.rise < (c.shove > 0.0f ? 5.0f : 3.2f));             // beside its unit in flight as well
             float lowest, deepest, highest, age, away, gap;
             Measure(shapes[s], item, lowest, deepest, highest);
             item->Describe(age, away, gap);
@@ -248,8 +260,9 @@ static void RunCase(const Case& c) {
             worst.slept = std::max(worst.slept, slept - (shoved ? 3.0f : 0.0f));
             worst.sleep += slept - (shoved ? 3.0f : 0.0f);
             if (c.wall > 0.0f) worst.wall = std::max(worst.wall, item->Center().y - start.y - c.wall);
+            if (c.ground == FLOOR) deepest = std::max(deepest, start.z + sunken - item->Center().z);      // under the floor altogether
             CHECK(lowest < 0.03f);                                          // on the ground
-            CHECK(deepest < (c.ground == FLAT || c.ground == SLOPE ? 0.03f : c.ground == BUMPS ? 0.15f : 0.31f));  // not in it (the edge of a step, a rail may cut into its side)
+            CHECK(deepest < (c.ground == FLAT || c.ground == SLOPE || c.ground == FLOOR ? 0.03f : c.ground == BUMPS ? 0.15f : 0.31f));  // not in it (the edge of a step, a rail may cut into its side)
             if (c.ground == RAIL) CHECK(item->Center().z - start.z < 1.5f);  // on the rail at most, not carried up to the beam
             CHECK(away < params.reach + 0.05f);
             if (c.ground == FLAT) {
@@ -273,8 +286,8 @@ static void RunCase(const Case& c) {
             count++;
         }
     }
-    std::printf("%s %-22s %d drops: highest over the ground %.3f, deepest in it %.3f, farthest %.2f (moving), asleep by %.2f s (%.2f), tallest %.2f, past the wall %.2f, down the ledge %.2f, %.0f us and at most %d rays a frame\n",
-        failures == before ? "ok    " : "FAILED", c.name, count, worst.gap, worst.sunk, worst.away, worst.slept, worst.sleep / std::max(count, 1), worst.tilt, worst.wall, worst.low, microseconds / std::max(frames, 1), worst.rays);
+    std::printf("%s %-22s %d drops: highest over the ground %.3f, deepest in it %.3f, farthest %.2f (moving), asleep by %.2f s (%.2f), %.2f over the unit, tallest %.2f, past the wall %.2f, down the ledge %.2f, %.0f us and at most %d rays a frame\n",
+        failures == before ? "ok    " : "FAILED", c.name, count, worst.gap, worst.sunk, worst.away, worst.slept, worst.sleep / std::max(count, 1), worst.rise, worst.tilt, worst.wall, worst.low, microseconds / std::max(frames, 1), worst.rays);
     if (c.wall > 0.0f) CHECK(worst.wall < 0.05f);
     if (c.ground == LEDGE) CHECK(worst.low < 2.5f);
 }
@@ -286,6 +299,8 @@ int main() {
         {"far from the middle", FLAT, f60}, {"slope", SLOPE, f60}, {"stairs", STAIRS, f60}, {"bumps", BUMPS, f60},
         {"ledge", LEDGE, f60}, {"rail and beam", RAIL, f60}, {"wall", FLAT, f60}, {"thrown 20 yd", FLAT, f60},
         {"thrown 20 yd, 15 fps", FLAT, 1.0f / 15.0f}, {"shoved", FLAT, f60}, {"shoved on a ledge", LEDGE, f60}, {"shoved by a wall", FLAT, f60},
+        {"thrown, uneven frames", FLAT, f60}, {"3 yd, uneven frames", FLAT, 1.0f / 144.0f}, {"6 yd on a slope", SLOPE, f60},
+        {"unit 0.3 in the floor", FLOOR, f60}, {"unit 0.5 in the floor", FLOOR, f60}, {"the same, shoved", FLOOR, f60},
     };
     cases[3].hitches = true;
     cases[4].far = true;
@@ -295,6 +310,10 @@ int main() {
     cases[11].thrown = 20.0f; cases[12].thrown = 20.0f;
     cases[13].shove = 7.0f; cases[14].shove = 7.0f;
     cases[15].shove = 7.0f; cases[15].wall = 0.7f;
+    cases[16].thrown = 20.0f; cases[16].uneven = true;
+    cases[17].thrown = 3.0f; cases[17].uneven = true;
+    cases[18].thrown = 6.0f; cases[18].uneven = true;
+    cases[19].sunken = 0.3f; cases[20].sunken = 0.5f; cases[21].sunken = 0.5f; cases[21].shove = 7.0f;
     for (const Case& c : cases) RunCase(c);
     std::printf(failures ? "%d checks FAILED\n" : "all checks passed\n", failures);
     return failures ? 1 : 0;
