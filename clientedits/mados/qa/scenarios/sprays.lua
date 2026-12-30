@@ -283,22 +283,24 @@ parts[1] = function()
             local away = math.sqrt((cx - 1936.4) ^ 2 + (cy - 1571.2) ^ 2)
             Turn(math.atan2(cy - 1571.2, cx - 1936.4))
             Look(0, 25, 8)
-            if away > 4 then
+            if away > 5.5 then      -- the paint lands some five yards ahead
                 Secure("MoveForwardStart()")
-                Wait((away - 3.5) / 7)
+                Wait((away - 5) / 7)
                 Secure("MoveForwardStop()")
             end
         end
         Wait(1)
         Look(0, 38, 7)
         Wait(0.5)
-        Burst("corpse", 2.5)
+        Burst("corpse", 4.5)
         Wait(0.6)
         Spray("corpse", 7)
-        Wait(1.5)
-        Shot("corpse")
-        Look(70, 25, 6)
-        Wait(0.5)
+        Wait(0.6)
+        for step = 0, 40 do
+            Look(step * 1.75, 38, 7)
+            Wait(0.05)
+        end
+        Wait(1)
         Shot("corpse, from the side")
     end
 
@@ -440,7 +442,9 @@ driver:SetScript("OnUpdate", function()
         burstNext = math.max(burstNext + 1 / burstRate, now)
         shotCount = shotCount + 1
         Screenshot()
-        if now + 1 / burstRate >= burstUntil then Log(("burst ends at shot %d"):format(shotCount)) end
+    elseif burstUntil > 0 and now >= burstUntil then
+        burstUntil = 0
+        Log(("burst ends at shot %d"):format(shotCount))
     end
     if not thread or now < wakeAt then return end
     local ok, wait = coroutine.resume(thread)
