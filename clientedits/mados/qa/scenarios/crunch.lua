@@ -1,18 +1,18 @@
 -- "Crunch": what a big hit does to the picture, and what it must leave alone (client: UnitCrunch.cpp, M2PoseHold.h).
--- One file, three acts; the act is the one whose people stand around. Run each with -Sql crunch_setup.sql and
---   timing   -Place '1781.2,344.5,-62.2,6.09'         (Undercity War Quarter, 3 yd in front of the Expert's Training Dummy)
---   show     -Place '-8855.02,939.10,102.14,3.67'     (a Stormwind City Guard: sword, shield and guard armor; friendly on dev)
---   taken    -Place '3078.9,-562.4,127.0,1.57'        (Captain Melrache and two Scarlet Bodyguards, who attack)
--- timing: real swings that always crit, at 0, 40 and 100%. The server's swings, the moment each one lands, the swing
---   timer, an ability and a step pressed in the middle of a freeze must all come out the same at every setting; the pose
---   may stand still and catch up, but never run backwards or jump.
--- show: rounds made up on this client, the same ones at each setting, filmed as fast as the client can: make_crunch_gifs.py.
--- taken: real blocks and parries of the player's, and a blow between two others.
+-- Run it with run_crunch.ps1 -Exe <exe>, which sets Madosprobe up, prints the verdict and makes the GIFs. One login:
+-- timing: at the Expert's Training Dummy in Undercity, real swings that always crit, at 0, 40 and 100%. The server's
+--   swings, the moment each one lands, the swing timer, an ability and a step pressed in the middle of a freeze must all
+--   come out the same at every setting; the pose may stand still and catch up, but never run backwards or jump.
+-- options: the slider, while the hearthstone takes the warrior to a Scarlet camp in Tirisfal.
+-- show: Captain Melrache takes him for one of his own (Scarlet Illusion, without its face). Rounds made up on this client,
+--   the same ones at each setting, filmed as fast as the client can: make_crunch_gifs.py.
+-- taken: without the illusion they attack: real blocks and parries of the player's, and a crit between two others.
 -- "CHECK ok/FAIL" lines are the verdict.
 local SETTINGS = { "0", "0.4", "1" }
 local HOLD = { ["0"] = 0, ["0.4"] = 49, ["1"] = 100 }           -- ms
-local DUMMY, GUARD, GUARDS = "Expert's Training Dummy", "Stormwind City Guard", "Scarlet Bodyguard"
-local AURAS = { 29338, 38688, 3238, 3639, 29061 }               -- crunch_setup.sql
+local DUMMY, CAPTAIN, GUARD = "Expert's Training Dummy", "Captain Melrache", "Scarlet Bodyguard"
+local ILLUSION = 17961
+local AURAS = { 29338, 38688, 3238, 3639, 29061, ILLUSION }     -- crunch_setup.sql
 
 local function Log(text) table.insert(MadosSelfTestLog, ("%.3f CRUNCH %s"):format(GetTime(), text)) end
 local function Check(fine, text) Log(("CHECK %s %s"):format(fine and "ok" or "FAIL", text)) end
@@ -154,7 +154,7 @@ local function Swings(setting)
     local result = { contacts = {}, intervals = {}, speeds = {} }
     swings, crits, barWorst = {}, 0, 0
     NewPoses()
-    for i = 1, 9 do
+    for i = 1, 8 do
         local rounds = Tally().rounds
         if not waitFor(function() return Tally().rounds > rounds end, 6) then
             Check(false, ("swing %d never landed at %s"):format(i, setting))
@@ -244,23 +244,31 @@ local function Timing()
 end
 
 -- ---------------------------------------------------------------- show
-local function Round(kind, part, crit) MadosQACrunchRound("player", "target", kind, part or 0, crit) end
+-- part: of the health a kick is measured against, the victim's own or half of the player's.
+local function Round(attacker, victim, kind, part, crit)
+    local own = UnitHealthMax(victim)
+    MadosQACrunchRound(attacker, victim, kind, (part or 0) * math.max(own, UnitHealthMax("player") / 2) / own, crit)
+end
 
 local function Show()
-    Log(("the guard has %d health"):format(UnitHealthMax("target")))
-    FlipCameraYaw(70)
+    Log(("%s: %d health, reaction %s"):format(UnitName("target"), UnitHealthMax("target"), tostring(UnitReaction("player", "target"))))
+    UIParent:Hide()
+    CameraZoomIn(50)
     wait(1)
+    CameraZoomOut(5.5)
+    FlipCameraYaw(75)
+    wait(2.5)                           -- the camp is still loading
     for _, setting in ipairs(SETTINGS) do
         SetCVar("crunch", setting)
         wait(1.2)
         local before = Tally()
         Burst("fight " .. setting, 4.6)
         wait(0.3)
-        Round("hit", 0.2, true)
+        Round("player", "target", "hit", 0.2, true)
         wait(1.4)
-        Round("block")
+        Round("target", "player", "block")
         wait(1.3)
-        Round("parry")
+        Round("player", "target", "parry")
         wait(1.3)
         local after = Tally()
         Log(("at %s: %d holds, %d kicks (the last %.3f yd), %d sparks, the last %s"):format(setting, after.holds - before.holds,
@@ -275,32 +283,39 @@ local function Show()
     end
     -- Both hit each other for a fifth of their health at the same moment.
     local before = Tally()
-    Round("hit", 0.2, true)
-    MadosQACrunchRound("target", "player", "hit", 0.2, true)
+    Round("player", "target", "hit", 0.2, true)
+    Round("target", "player", "hit", 0.2, true)
     wait(1.2)
     local after = Tally()
     Check(after.kicks - before.kicks == 1, ("two big hits at once: %d kick"):format(after.kicks - before.kicks))
     -- A scratch.
     before = after
-    Round("hit", 0.02, false)
+    Round("player", "target", "hit", 0.02, false)
     wait(1.2)
     after = Tally()
-    Check(after.kicks == before.kicks and after.holds == before.holds and after.sparks - before.sparks == 1, "a scratch: sparks on the mail and no more")
+    Check(after.kicks == before.kicks and after.holds == before.holds and after.sparks - before.sparks == 1, "a scratch: sparks on the armor and no more")
 end
 
 -- ---------------------------------------------------------------- taken
 local function Taken()
     SetCVar("crunch", "1")
-    FlipCameraYaw(60)
     local before = Tally()
     local kinds = {}
     blows = {}
+    Secure(("CancelUnitBuff('player', \"%s\")"):format(GetSpellInfo(ILLUSION)))
+    wait(0.5)
+    Secure("StrafeLeftStart()")         -- they look at who moves
+    wait(0.1)
+    Secure("StrafeLeftStop() StrafeRightStart()")
+    wait(0.1)
+    Secure("StrafeRightStop()")
     wait(1)
-    for i = 1, 3 do
-        Burst("taken " .. i, 1.5)
-        local till = GetTime() + 5
-        waitFor(function() kinds[Tally().spark] = true return GetTime() > till end, 6)
-    end
+    Burst("taken", 3)
+    waitFor(function()
+        local now = Tally()
+        if now.sparks > before.sparks then kinds[now.spark] = true end
+        return kinds.P and kinds.S
+    end, 14)
     local after = Tally()
     local text = {}
     for what, count in pairs(blows) do table.insert(text, what .. " " .. count) end
@@ -309,12 +324,8 @@ local function Taken()
         tostring(kinds.P), tostring(kinds.S)))
     Check(after.kicks == before.kicks, ("scratches do not kick: %d kicks"):format(after.kicks - before.kicks))
     -- Two others: they freeze, and the camera does not care.
-    Secure("TargetNearestEnemy() FocusUnit('target')")
-    waitFor(function()
-        if UnitExists("focus") and UnitExists("target") and not UnitIsUnit("focus", "target") then return true end
-        Secure("TargetNearestEnemy()")
-        return false
-    end, 2)
+    Secure(("TargetUnit(\"%s\") FocusUnit('target') TargetUnit(\"%s\")"):format(GUARD, CAPTAIN))
+    wait(0.3)
     Log(("%s hits %s"):format(tostring(UnitName("target")), tostring(UnitName("focus"))))
     before = Tally()
     MadosQACrunchRound("target", "focus", "hit", 0.5, true)
@@ -325,34 +336,59 @@ local function Taken()
 end
 
 -- ----------------------------------------------------------------
+local function Target(name, seconds)
+    return waitFor(function()
+        Secure(("TargetUnit(\"%s\")"):format(name))
+        return UnitName("target") == name
+    end, seconds)
+end
+
+local function Options()
+    CenturionOptions.Open(CenturionCombatOptionsPanel)
+    wait(0.7)
+    local slider = CenturionCrunchSlider
+    SetCVar("crunch", "0.4")
+    CenturionCombatOptionsPanel:Hide()
+    CenturionCombatOptionsPanel:Show()
+    wait(0.2)
+    Check(slider and slider:IsVisible() and slider:GetValue() == 40, "the slider shows 40")
+    if Shoot() then Log(("the options page is shot %d"):format(shotCount)) end
+    wait(0.5)
+    slider:SetValue(0)
+    Check(tonumber(GetCVar("crunch")) == 0 and Tally().strength == 0, "the slider at Off turns it off: " .. GetCVar("crunch"))
+    slider:SetValue(100)
+    Check(tonumber(GetCVar("crunch")) == 1 and Tally().strength == 1, "the slider at the end is the most: " .. GetCVar("crunch"))
+    InterfaceOptionsFrame:Hide()
+end
+
 function CrunchStart()
     Log(("crunch starts at %s"):format(GetCVar("crunch") or "?"))
     script = coroutine.create(function()
-        CameraZoomIn(50)
-        wait(1)
-        CameraZoomOut(6)
-        local act = Taken
-        for name, play in pairs({ [DUMMY] = Timing, [GUARD] = Show }) do
-            Secure(("TargetUnit(\"%s\")"):format(name))
-            wait(0.5)
-            if UnitName("target") == name then
-                act = play
-                break
-            end
-        end
+        Check(tonumber(GetCVarDefault("crunch")) == 0.4, "on by default, at " .. tostring(GetCVarDefault("crunch")))
+        local auras = 0
         for i = 1, 40 do
-            local name, _, _, _, _, _, _, _, _, _, id = UnitAura("player", i)
-            if name then Log(("aura %s %s"):format(tostring(id), name)) end
+            local id = select(11, UnitAura("player", i))
+            for _, wanted in ipairs(AURAS) do auras = auras + (id == wanted and 1 or 0) end
         end
-        Log(("target %s, act %s"):format(tostring(UnitName("target")), act == Timing and "timing" or act == Show and "show" or "taken"))
-        act()
+        Check(auras == #AURAS, ("%d of the setup's %d buffs are on"):format(auras, #AURAS))
+        if Target(DUMMY, 5) then Timing() else Check(false, "no dummy here") end
+        Secure("ClearTarget() UseItemByName('Hearthstone')")
+        wait(0.5)
+        Log("on the way: " .. tostring(UnitCastingInfo("player")))
+        Options()
+        if Target(CAPTAIN, 25) then
+            Show()
+            Taken()
+        else
+            Check(false, "the hearthstone did not bring us to " .. CAPTAIN)
+        end
         SetCVar("crunch", "0.4")
         SetCVar("showSwingTimer", "0")
         Secure("StopAttack() ClearTarget()")
         for _, id in ipairs(AURAS) do
             Secure(("CancelUnitBuff('player', \"%s\")"):format(GetSpellInfo(id)))
         end
-        wait(1)
+        wait(0.5)
         Log("leaving")
         ForceQuit()
     end)
@@ -360,8 +396,8 @@ end
 
 MadosSelfTestScenario = {
     {"wait", 1}, {"cvar", "screenshotFormat", "jpeg"}, {"cvar", "screenshotQuality", "8"}, {"cvar", "cameraSmoothStyle", "0"},
-    {"cvar", "cameraSmoothTrackingStyle", "0"}, {"cvar", "nameplateShowEnemies", "0"}, {"cvar", "UnitNameNPC", "0"}, {"hideui"}, {"wait", 6},
+    {"cvar", "cameraSmoothTrackingStyle", "0"}, {"cvar", "nameplateShowEnemies", "0"}, {"cvar", "UnitNameNPC", "0"}, {"wait", 6},
     {"run", "CrunchStart()"},
-    {"wait", 120},
+    {"wait", 170},
     {"quit"},
 }

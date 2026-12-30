@@ -1,0 +1,24 @@
+# The whole test of "Crunch" in one login: sets Madosprobe up on CenturionDev, runs scenarios\crunch.lua, puts the
+# hearthstone's inn back, prints the verdict and makes the GIFs (<run folder>\gif).
+#   pwsh -NoProfile -File run_crunch.ps1 -Exe <WowClient64.exe built with MADOS_DEV_CLIENT_AUTOMATION>
+# About 3 minutes. Exit code 0: every check passed. It does not take the build queue's turn: call it through mf-lock.ps1.
+param([Parameter(Mandatory)][string]$Exe)
+$scenarios = Join-Path $PSScriptRoot 'scenarios'
+try {
+    $said = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'run_qa.ps1') -Exe $Exe -Scenario "$scenarios\crunch.lua" -Sql "$scenarios\crunch_setup.sql" `
+        -Place '1781.38,345.17,-62.2,5.85' -TimeoutSeconds 280 | Out-String
+} finally {
+    Get-Content "$scenarios\crunch_cleanup.sql" -Raw | & 'C:\Program Files\PuTTY\plink.exe' -agent -batch brokilodeluxe@192.168.1.226 '~/wq.sh world' | Out-Null
+}
+$dir = if ($said -match 'run: (.+?) \(') { $Matches[1] }
+$log = if ($dir) { Join-Path $dir 'MadosSelfTestLog.lua' }
+if (-not $log -or -not (Test-Path $log)) { "NO LOG"; $said.Trim(); exit 2 }
+$all = Get-Content $log -Raw
+$from = $all.LastIndexOf('CRUNCH crunch starts')
+if ($from -lt 0) { "the scenario never started: $dir"; exit 2 }
+$lines = $all.Substring($from) -split "`n" | Where-Object { $_ -match 'CRUNCH|error' } | ForEach-Object { ($_ -replace '^\s*"|",.*$', '').Trim() }
+$lines | Where-Object { $_ -notmatch 'CRUNCH (shot|burst) ' }
+$bad = @($lines -match 'CHECK FAIL|LUA ERROR').Count + [int](-not ($lines -match 'CRUNCH leaving'))
+"== crunch: $(@($lines -match 'CHECK ok').Count) ok, $bad bad  [$dir]"
+if ($lines -match 'burst fight 1 ') { & python (Join-Path $PSScriptRoot 'make_crunch_gifs.py') $dir (Join-Path $dir 'gif') }
+exit [int]($bad -gt 0)
