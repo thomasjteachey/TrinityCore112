@@ -53,7 +53,7 @@ def fetch(rel):
 
 
 def chunks(b, pos=0, end=None):
-    end = len(b) if end is None else end
+    end = len(b) if end is None else min(end, len(b))   # some backported groups claim more than they have
     out = []
     while pos + 8 <= end:
         mg = b[pos:pos + 4][::-1].decode("latin1")
@@ -300,7 +300,7 @@ def read_wmo(root_rel, doodad_set=0):
         to, ts = sub["MOTV"]
         uvs = np.frombuffer(gb, np.float32, ts // 4, to).reshape(-1, 2).copy()
         colors = None
-        if "MOCV" in sub:
+        if "MOCV" in sub and sub["MOCV"][1] >= 4 * len(verts):
             co, cs = sub["MOCV"]
             colors = np.frombuffer(gb, np.uint8, cs, co).reshape(-1, 4).astype(np.float32)[:, [2, 1, 0, 3]] / 255.0
         io_, is_ = sub["MOVI"]

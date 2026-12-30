@@ -73,6 +73,7 @@ TER_IDX_BUDGET = 65535
 VERT_BUDGET = 65535
 ATLAS = 2048                      # 4096 is unproven in the client
 LIT = False                       # leave objects to the screen's own lights (character screen)
+CHUNK_RES = 512                   # widest bake of one terrain chunk
 
 GLUE_DIR = "Interface\\Glues\\Models\\UI_MainMenu_Northrend"
 # Horde keeps the stock name: without the login script it is what loads
@@ -175,7 +176,7 @@ def build_terrain(tvis, scale=1.0):
         info[g] = {"c": c, "tk": tk, "p": p, "step": chunk_step(p * scale)}
     # bake sizes; shrink until they fit the atlas
     for g, inf in info.items():
-        inf["res"] = min(512, max(16, pow2(math.sqrt(inf["p"]) * 1.6)))
+        inf["res"] = min(CHUNK_RES, max(16, pow2(math.sqrt(inf["p"]) * 1.6)))
     while True:
         area = sum(inf["res"] ** 2 for inf in info.values())
         if area <= ATLAS * ATLAS * 0.97:
