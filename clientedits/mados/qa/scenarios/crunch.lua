@@ -3,19 +3,19 @@
 -- timing: at the Expert's Training Dummy in Undercity, real swings that always crit, at 0, 40 and 100%. The server's
 --   swings, the moment each one lands, the swing timer, an ability and a step pressed in the middle of a freeze must all
 --   come out the same at every setting; the pose may stand still and catch up, but never run backwards or jump.
--- moving: the same swings while he strafes to and fro, as himself and in the shape of a cat (.morph: the test account is a
---   GM on CenturionDev). His swing freezes and his legs run on; a cat has no upper body of its own and freezes whole.
+-- moving: the same swings while he strafes to and fro, at 40 and 100%. His swing freezes and his legs run on.
+-- shape: the same in the shape of a tauren's cat (.morph: the test account is a GM on CenturionDev), which has no upper body
+--   of its own and freezes whole.
 -- options: the slider.
 -- show: beside a warrior trainer in Undercity (.go xyz), in plate, with a sword. Rounds made up on this client, the same
 --   ones at each setting, filmed as fast as the client can: make_crunch_gifs.py. And a crit between two others.
 -- taken: a Scarlet Knight before Hearthglen attacks: real blocks and parries of the player's.
--- "CHECK ok/FAIL" lines are the verdict. CRUNCH_ONLY = "moving" (run_crunch.ps1 -Only moving) plays that act
--- alone, "rest" everything but timing.
+-- "CHECK ok/FAIL" lines are the verdict. CRUNCH_ONLY = "shape,show" (run_crunch.ps1 -Only shape,show) plays those acts alone.
 local SETTINGS = { "0", "0.4", "1" }
 local HOLD = { ["0"] = 0, ["0.4"] = 49, ["1"] = 100 }           -- ms
 local DUMMY, TRAINER, OTHER, KNIGHT = "Expert's Training Dummy", "Angela Curthas", "Baltus Fowler", "Scarlet Knight"
 local PLACES = { dummy = "1781.38 345.17 -62.2 0 5.85", trainer = "1775.77 412.3 -57.0 0 4.712", knight = "2304.3 -1870.1" }    -- the ground's height, looking east
-local CAT = 892                           -- a night elf druid's
+local CAT = 8571                          -- a tauren druid's; a night elf's has an upper body
 local AXE = 12798                         -- crunch_setup.sql: the realm hands out joints of meat, which do not spark
 local AURAS = { 29338, 3238, 3639, 29061 }     -- crunch_setup.sql
 
@@ -25,11 +25,17 @@ local function Secure(code) MadosQASecure(code) end
 seterrorhandler(function(message) Log("LUA ERROR " .. tostring(message)) end)
 ActionStatus:UnregisterAllEvents()      -- no "Screen Captured" across the picture
 
--- strength, rounds, contactAt, contacts, holds, holdMs, kicks, kick, part, sparks, spark
 local function Tally()
     local t = {}
-    t.strength, t.rounds, t.contactAt, t.contacts, t.holds, t.holdMs, t.kicks, t.kick, t.part, t.sparks, t.spark = MadosQACrunch()
+    t.strength, t.rounds, t.contactAt, t.contacts, t.holds, t.holdMs, t.kicks, t.kick, t.part, t.sparks, t.spark, t.off, t.thrown =
+        MadosQACrunch()
     return t
+end
+
+-- Where the showers so far began: the pictures show it, and this says it.
+local function CheckSparks(when)
+    local t = Tally()
+    Check(t.off < 0.1 and t.thrown >= 3, ("%s: the sparks began %.2f yd from the blow at most, the last shower threw %d"):format(when, t.off, t.thrown))
 end
 
 local function Mean(list)
@@ -322,6 +328,9 @@ end
 local function Moving()
     Strafing("0.4", "he")
     Strafing("1", "he")
+end
+
+local function Shape()
     Secure("StopAttack() TargetUnit('player')")     -- it changes who is targeted
     SendChatMessage(".morph " .. CAT, "SAY")
     wait(1.5)
@@ -355,14 +364,14 @@ local function Show()
         SetCVar("crunch", setting)
         wait(1.2)
         local before = Tally()
-        Burst("fight " .. setting, 4.6)
+        Burst("fight " .. setting, 5)
         wait(0.3)
         Round("player", "focus", "hit", 0.2, true)
         wait(1.4)
         Round("focus", "player", "block")
-        wait(1.3)
+        wait(1.7)                       -- no swing begins while his shield is still up
         Round("player", "focus", "parry")
-        wait(1.3)
+        wait(1.5)
         local after = Tally()
         Log(("at %s: %d holds, %d kicks (the last %.3f yd), %d sparks, the last %s"):format(setting, after.holds - before.holds,
             after.kicks - before.kicks, after.kick, after.sparks - before.sparks, after.spark))
@@ -402,14 +411,15 @@ local function Show()
     -- The sparks from close by.
     CameraZoomIn(2)
     wait(0.8)
-    Burst("close", 4.4)
+    Burst("close", 4.8)
     wait(0.2)
     Round("player", "focus", "hit", 0.3, true)
     wait(1.4)
     Round("focus", "player", "block")
-    wait(1.3)
+    wait(1.7)
     Round("player", "focus", "parry")
     wait(1.6)
+    CheckSparks("made up")
     -- Both hit each other for a fifth of their health at the same moment.
     local before = Tally()
     Round("player", "focus", "hit", 0.2, true)
@@ -452,6 +462,7 @@ local function Taken()
     Log("blows taken: " .. table.concat(text, ", "))
     Check(after.sparks > before.sparks and kinds.P and kinds.S, ("%d showers, parries %s, blocks %s"):format(after.sparks - before.sparks,
         tostring(kinds.P), tostring(kinds.S)))
+    CheckSparks("real")
     Check(after.kicks == before.kicks, ("scratches do not kick: %d kicks"):format(after.kicks - before.kicks))
 end
 
@@ -474,6 +485,8 @@ local function Options()
     InterfaceOptionsFrame:Hide()
 end
 
+local function Plays(act) return not CRUNCH_ONLY or ("," .. CRUNCH_ONLY .. ","):find("," .. act .. ",", 1, true) end
+
 function CrunchStart()
     Log(("crunch starts at %s"):format(GetCVar("crunch") or "?"))
     script = coroutine.create(function()
@@ -488,14 +501,17 @@ function CrunchStart()
         if not Target(DUMMY, 5) then
             Check(false, "no dummy here")
         else
-            if not CRUNCH_ONLY then Timing() end
-            Moving()
+            if Plays("timing") then Timing() end
+            if Plays("moving") then Moving() end
+            if Plays("shape") then Shape() end
         end
-        if CRUNCH_ONLY ~= "moving" then
-            Options()
+        if Plays("options") then Options() end
+        if Plays("show") then
             Go("trainer")
             if Target(TRAINER, 10) then Show() else Check(false, "no " .. TRAINER .. " here") end
             Secure("ClearTarget()")
+        end
+        if Plays("taken") then
             Go("knight")
             if Target(KNIGHT, 15) then Taken() else Check(false, "no " .. KNIGHT .. " here") end
             Go("dummy")                     -- out of the fight
