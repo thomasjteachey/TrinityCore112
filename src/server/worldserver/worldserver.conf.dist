@@ -3987,9 +3987,10 @@ Centurion.BreakableCC.DamageAtCap = 1000
 
 #
 #    Centurion.BreakableCC.FearOthersBreakInstantly
-#        Description: Fear only. Damage from the fear's caster (or the caster's
-#                     pets and totems) rolls against FearDamageAtCap; damage
-#                     from anyone else breaks the fear outright. Roots and Frost
+#        Description: On Centurion, damage from anyone except the fear's caster,
+#                     their pets or their totems breaks Fear outright when enabled.
+#                     On Eternity (ForeverClasses), every hit rolls against
+#                     FearDamageAtCap regardless of this setting. Roots and Frost
 #                     Nova are unaffected. Reloads with .reload config.
 #        Default:     1 - (Enabled)
 #                     0 - (Disabled, every hit rolls)

@@ -62,6 +62,7 @@
 #include "DBCStores.h"
 #include "DeathThrow.h"
 #include "DisableMgr.h"
+#include "EternityClassRules.h"
 #include "GameEventMgr.h"
 #include "GameObjectModel.h"
 #include "GameTime.h"
@@ -1709,7 +1710,9 @@ void World::LoadConfigSettings(bool reload)
     m_int_configs[CONFIG_CENTURION_FEAR_DAMAGE_AT_CAP] = std::max(1, sConfigMgr->GetIntDefault("Centurion.BreakableCC.FearDamageAtCap", 1000));
     m_int_configs[CONFIG_CENTURION_ENTANGLING_ROOTS_DAMAGE_AT_CAP] = std::max(1, sConfigMgr->GetIntDefault("Centurion.BreakableCC.EntanglingRootsDamageAtCap", 1000));
     m_int_configs[CONFIG_CENTURION_FROST_NOVA_DAMAGE_AT_CAP] = std::max(1, sConfigMgr->GetIntDefault("Centurion.BreakableCC.FrostNovaDamageAtCap", 1000));
-    m_bool_configs[CONFIG_CENTURION_FEAR_OTHERS_BREAK_INSTANTLY] = sConfigMgr->GetBoolDefault("Centurion.BreakableCC.FearOthersBreakInstantly", true);
+    // Keep the Fear proc, pets and playerbots on the same realm rule.
+    m_bool_configs[CONFIG_CENTURION_FEAR_OTHERS_BREAK_INSTANTLY] = !EternityRules::ForeverClasses()
+        && sConfigMgr->GetBoolDefault("Centurion.BreakableCC.FearOthersBreakInstantly", true);
 
     // Seal twisting: how long (ms) a paladin seal survives being replaced by
     // another seal, letting one melee swing benefit from both. 0 disables.
