@@ -147,6 +147,8 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
             elseif MODE == "release" then
                 Check(CenturionKillCamRelease:IsVisible(), "Release Spirit is on screen")
                 CenturionKillCamRelease:Click()
+                -- Asked at once: the trip to the graveyard can hold up the next frame for most of a second.
+                Check(CenturionKillCam("state") ~= "playing", "Release Spirit ended it")
             end
         end
     end
@@ -218,7 +220,6 @@ function CamResult()
         Check(not GameMenuFrame:IsShown(), "no game menu opened")
         Check(StaticPopup_Visible("DEATH"), "the usual popup is back")
     elseif MODE == "release" then
-        Check(seconds < 1.8, "Release Spirit ended it")
         Check(UnitIsGhost("player"), "the spirit is released")
     end
 end
