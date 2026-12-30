@@ -10,13 +10,15 @@ say() { echo "[$(date +%T)] > $1" >> "$LOG"; gm "$1" >> "$LOG"; }
 conf() { box "sed -i \"s/^Centurion.Sprays.$1 = .*/Centurion.Sprays.$1 = $2/\" ~/wow/servers/tc-centuriondev/etc/worldserver.conf"; }
 at() { while [ $((SECONDS - T)) -lt "$1" ]; do sleep 0.3; done; }
 [ "$PART" = 3 ] && exit 0
-say ".reload game_tele"
-for _ in $(seq 1 90); do gm ".account onlinelist" | grep -q "$WHO" && break; sleep 1; done
+there() { gm ".account onlinelist" | grep -q "$WHO"; }
+for _ in $(seq 1 90); do there || break; sleep 1; done      # still there from the last run
+for _ in $(seq 1 120); do there && break; sleep 1; done
 T=$SECONDS; echo "[$(date +%T)] $WHO is online" >> "$LOG"
+say ".reload game_tele"         # run_qa.ps1 has put the places in by now
 if [ "$PART" = 1 ]; then
   at 62; say ".tele name $WHO SprayZombie"
-  at 104; say ".tele name $WHO Undercity"
+  at 104; say ".tele name $WHO SprayHall"
 else
-  at 112; say ".tele name $WHO SprayFall"
-  at 128; conf Enable 0; say ".reload config"
+  at 140; say ".tele name $WHO SprayFall"
+  at 156; conf Enable 0; say ".reload config"
 fi

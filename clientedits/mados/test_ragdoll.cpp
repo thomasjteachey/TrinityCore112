@@ -341,6 +341,21 @@ static Result SimulateOne(const char* name, float frameTime, float throwYards, f
         }
     }
 
+    // Shoved when it has been awake for almost its whole time: it still gets the seconds to come down (it used to be put
+    // to rest in the air).
+    {
+        const float hipsWere = rag->m_particles[0].pos.z;
+        const C3Vector from(anchor.x - 1.0f, anchor.y + 0.3f, anchor.z);
+        float awake = 0.0f;
+        rag->Shove(from, 3.25f);
+        rag->m_age = 11.9f;
+        rag->Shove(from, 6.5f);
+        for (; awake < 8.0f && !rag->Asleep(); awake += frameTime) rag->Step(frameTime, anchor);
+        CHECK(rag->Asleep() && CM2Ragdoll::ActiveCount() == 0);
+        CHECK(awake > 0.5f);
+        CHECK(fabsf(rag->m_particles[0].pos.z - hipsWere) < 0.35f + fabsf(slope));
+    }
+
     // A body at rest still goes where the unit goes.
     C3Vector before = Pivot(fake, rag, 3);
     anchor.x += 3.0f;

@@ -1,7 +1,7 @@
 -- Sprays (client: WorldClient/Sprays.cpp and CenturionSprays.lua; server: Centurion.Sprays.*). Run through
 -- sprays_run.sh, which puts the PART in and moves the character about over the realm's console (sprays_drive.sh).
---   1  Madosprobe: a wall, a slope and a corpse in Deathknell, refusals, two boxes and a wall in the Undercity, the
---      window and the options. Leaves a spray on the Undercity wall.
+--   1  Madosprobe: a wall and the ground in the Ruins of Lordaeron, a corpse in Deathknell, refusals, two boxes, the
+--      window and the options, a wall in the throne room of Lordaeron, where it leaves its spray.
 --   2  Madoshunt, just after it: sees that spray, puts their own beside it, watches the first run out; dies and is
 --      refused; the realm switches sprays off.
 --   3  Madosprobe on a realm with the key at 0: nothing of it is there.
@@ -26,6 +26,7 @@ local function Shot(label)
     shotCount = shotCount + 1
     Log(("shot %d %s"):format(shotCount, label))
     Screenshot()
+    coroutine.yield(0.15)       -- it is taken at the end of the frame
 end
 local function Burst(label, seconds)
     Log(("burst %s from shot %d"):format(label, shotCount + 1))
@@ -67,11 +68,19 @@ end
 -- ------------------------------------------------------------------ the camera and the feet
 SetCVar("cameraViewBlendStyle", 2)
 SetCVar("cameraSmoothStyle", 0)
+SetCVar("cameraDistanceMoveSpeed", 50)
+local VIEWS = { [2] = { 10, 5.55 }, [3] = { 20, 5.55 }, [4] = { 30, 13.88 } }      -- the game's own: pitch, distance
+local looking, flipped = "", 0
 local function Look(yaw, pitch, distance)
-    SetCVar("cameraYawC", yaw)
-    SetCVar("cameraPitchC", pitch)
-    SetCVar("cameraDistanceC", distance)
-    SetView(3)
+    local view = pitch < 15 and 2 or pitch < 25 and 3 or 4
+    if looking ~= view .. " " .. distance then
+        looking = view .. " " .. distance
+        SetView(view)
+        local off = distance - VIEWS[view][2]
+        if off > 0 then CameraZoomOut(off) else CameraZoomIn(-off) end
+    end
+    FlipCameraYaw(yaw - flipped)
+    flipped = yaw
 end
 
 local function Turn(yaw)
@@ -89,21 +98,25 @@ local function Turn(yaw)
     end
 end
 
--- The nearest upright surface around, by rays from the head.
+-- The nearest upright surface around, by rays from the head; one that is flat for three yards if there is any.
 local function FindWall(reach)
     local best
     for step = 0, 71 do
         local yaw = step * math.pi / 36
         local x, y, z, nx, ny, nz = MadosQASprayRay(yaw, reach)
         if nx and math.abs(nz) < 0.25 and -(nx * math.cos(yaw) + ny * math.sin(yaw)) > 0.8 then
-            local px, py = x - math.cos(yaw), y - math.sin(yaw)     -- the player is somewhere on this line
             local near, far = 0, reach
             for _ = 1, 9 do     -- how far: the shortest ray that still meets it
                 local mid = (near + far) / 2
                 if MadosQASprayRay(yaw, mid) then far = mid else near = mid end
             end
-            if far > 2 and (not best or far < best.far) then
-                best = { yaw = yaw, far = far, nx = nx, ny = ny, x = px, y = py }
+            local flat = true
+            for side = -1, 1, 2 do
+                local sx, sy, _, snx, sny = MadosQASprayRay(yaw + side * math.atan(1.5 / far), reach)
+                flat = flat and snx ~= nil and snx * nx + sny * ny > 0.97 and math.abs((sx - x) * nx + (sy - y) * ny) < 0.2
+            end
+            if far > 2 and (not best or flat and not best.flat or flat == best.flat and far < best.far) then
+                best = { yaw = yaw, far = far, nx = nx, ny = ny, flat = flat }
             end
         end
     end
@@ -113,7 +126,7 @@ end
 local function GoToWall(reach, stop)
     local wall = FindWall(reach)
     if not Check(wall, "found a wall within " .. reach .. " yd") then return end
-    Log(("wall %.1f yd away at yaw %.2f"):format(wall.far, wall.yaw))
+    Log(("%s wall %.1f yd away at yaw %.2f"):format(wall.flat and "flat" or "uneven", wall.far, wall.yaw))
     Turn(wall.yaw)
     if wall.far > stop then
         Secure("MoveForwardStart()")
@@ -232,7 +245,7 @@ parts[1] = function()
         Look(-55 + step * 2.75, 8, 7)
         Wait(0.07)
     end
-    Look(0, 5, 1)
+    Look(0, 10, 0)
     Wait(0.5)
     Shot("wall, close")
     if answer then
@@ -289,8 +302,9 @@ parts[1] = function()
         Shot("corpse, from the side")
     end
 
-    -- indoors: the console takes us to the Undercity
-    if Check(Until(60, function() return GetRealZoneText() == "Undercity" end), "in the Undercity") then
+    -- indoors: the console takes us to the throne room
+    local village = GetMinimapZoneText()
+    if Check(Until(60, function() return GetMinimapZoneText() ~= village end), "in the throne room") then
         Wait(5)
         UIParent:Show()
         local first = OpenBox("first box")
@@ -336,7 +350,7 @@ parts[1] = function()
         Spray("indoors", second or first or 3)
         Wait(1.5)
         Shot("indoors, a won icon")
-        Look(0, 5, 1)
+        Look(0, 10, 0)
         Wait(0.5)
         Shot("indoors, close")
         Look(50, 12, 9)
@@ -353,7 +367,7 @@ parts[2] = function()
     if first then
         Check(first:find("mine 0"), "it is somebody else's")
         local x, y = first:match(" at (%S+) (%S+) ")
-        local dx, dy = tonumber(x) - 1584.07, tonumber(y) - 241.99
+        local dx, dy = tonumber(x) - 1642.1, tonumber(y) - 239.8
         Turn(math.atan2(dy, dx))
         UIParent:Hide()
         Look(0, 12, 7)
