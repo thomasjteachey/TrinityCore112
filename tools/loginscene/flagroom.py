@@ -5,7 +5,7 @@
 One static M2 per room (Interface\\Glues\\Models\\UI_FlagRoomHorde and ..Alliance), made by the login
 scene's exporter: Warsong Gulch's own room with its flag waving behind the group. Model space is the
 group's: attachment 0, the origin, is the place of the selected character, +x points at the camera and
-+y to the left of the screen. The client places the characters around it and moves its own camera
++y to the right of the screen. The client places the characters around it and moves its own camera
 (centurion-mados, WoW/Source/Glue/CharacterRoster.cpp); camera 0 is only the picture before that.
 
 Both rooms are flat to within 0.2 yd where the group stands; that part is levelled so that nobody
@@ -75,7 +75,7 @@ write_m2 = E.write_m2
 E.LIT = True
 E.load_flag = big_flag
 E.scene.load_scene = load_room
-E.write_m2 = lambda *a, **kw: write_m2(*a, attachments=[(0, 0, 0), (-0.3, 1.5, 0)], **kw)
+E.write_m2 = lambda *a, **kw: write_m2(*a, attachments=[(0, 0, 0), (-0.3, -1.5, 0)], **kw)
 E.CAMS = [{"eye": (0.0, 0.0, 0.0), "target": (0.0, 0.0, 0.0), "fov": 0.95, "sway": (0.0, 0.0, 0.0),
            "period_ms": 60000}]
 E.CAM = E.CAMS[0]
