@@ -288,8 +288,71 @@ static void RunCase(const Case& c) {
     }
     std::printf("%s %-22s %d drops: highest over the ground %.3f, deepest in it %.3f, farthest %.2f (moving), asleep by %.2f s (%.2f), %.2f over the unit, tallest %.2f, past the wall %.2f, down the ledge %.2f, %.0f us and at most %d rays a frame\n",
         failures == before ? "ok    " : "FAILED", c.name, count, worst.gap, worst.sunk, worst.away, worst.slept, worst.sleep / std::max(count, 1), worst.rise, worst.tilt, worst.wall, worst.low, microseconds / std::max(frames, 1), worst.rays);
+    CHECK(worst.rays <= 16);
     if (c.wall > 0.0f) CHECK(worst.wall < 0.05f);
     if (c.ground == LEDGE) CHECK(worst.low < 2.5f);
+}
+
+// An area spell fells a whole crowd: 16 items leave their hands in the same frame. No frame may look up the ground so
+// often that it is felt, and all of them must still come to lie on it.
+static void Crowd(const char* name, Ground kind, float thrown) {
+    std::snprintf(run, sizeof(run), "%s", name);
+    const int before = failures;
+    const std::vector<Shape> shapes = Shapes();
+    std::vector<Fake> fakes;
+    std::vector<CM2LooseItem*> items;
+    std::vector<C44Matrix> hands;
+    std::vector<M2LooseItemParams> all;
+    ground = kind; start = kNear; sunken = 0.0f; wallAt = 0.0f;
+    uint32_t seed = 4242u;
+    for (int i = 0; i < 16; i++) {
+        fakes.push_back(MakeFake(shapes[i % 2 ? 4 : i / 2 % 4].mesh));      // every second one a shield, which has the most points
+        C44Matrix hand = C44Matrix::Rotation(Random(seed) * 3.1f, C3Vector(Random(seed), Random(seed), Random(seed) + 0.01f), false);
+        hand.d0 = start.x; hand.d1 = start.y + (i & 1 ? 0.35f : -0.35f); hand.d2 = start.z + 0.95f + 0.3f * Random(seed);
+        M2LooseItemParams params;
+        params.ground = &GroundRay;
+        params.wall = &WallRay;
+        params.velocity = C3Vector(Random(seed), Random(seed), 1.0f + 0.8f * Random(seed));
+        params.spin = C3Vector(Random(seed) * 6.0f, Random(seed) * 6.0f, Random(seed) * 6.0f);
+        hands.push_back(hand);
+        all.push_back(params);
+    }
+    rays = 0;
+    for (int i = 0; i < 16; i++) items.push_back(CM2LooseItem::Create(fakes[i].model, hands[i], start, all[i]));
+    const int created = rays;
+    size_t points = 0;
+    for (CM2LooseItem* item : items) points += item->m_points.size();
+    int most = 0;
+    long total = 0;
+    float time = 0.0f, slept = 0.0f, deepest = 0.0f, gap = 0.0f;
+    const float flight = std::max(sqrtf(thrown * 1.1f / 19.29f), 0.05f);
+    while (time < 9.0f && CM2LooseItem::ActiveCount()) {
+        time += 1.0f / 60.0f;
+        const float t = thrown > 0.0f ? std::clamp((time - 0.12f) / flight, 0.0f, 1.0f) : 0.0f;
+        const float lands = Heights(start.x + thrown, start.y)[0];
+        const C3Vector anchor(start.x + thrown * t, start.y, start.z + (lands - start.z) * t + 0.5f * 19.29f * flight * flight * t * (1.0f - t));
+        rays = 0;
+        for (CM2LooseItem* item : items) item->Step(1.0f / 60.0f, anchor);
+        most = std::max(most, rays);
+        total += rays;
+        slept = time;
+    }
+    for (int i = 0; i < 16; i++) {
+        float low, deep, high;
+        Measure(shapes[i % 2 ? 4 : i / 2 % 4], items[i], low, deep, high);
+        gap = std::max(gap, low);
+        deepest = std::max(deepest, deep);
+        CHECK(items[i]->Asleep());
+        delete items[i];
+        FreeFake(fakes[i]);
+    }
+    CHECK(created <= 5 * 16);
+    CHECK(most <= 100);
+    CHECK(gap < 0.03f);
+    CHECK(deepest < (kind == BUMPS ? 0.15f : 0.03f));
+    CHECK(CM2LooseItem::ActiveCount() == 0);
+    std::printf("%s %-22s 16 items with %zu points at once: %d rays in the frame they leave the hand, at most %d in one after it (%.0f on average), all asleep by %.2f s, highest over the ground %.3f, deepest in it %.3f\n",
+        failures == before ? "ok    " : "FAILED", name, points, created, most, total / (slept * 60.0f), slept, gap, deepest);
 }
 
 int main() {
@@ -315,6 +378,9 @@ int main() {
     cases[18].thrown = 6.0f; cases[18].uneven = true;
     cases[19].sunken = 0.3f; cases[20].sunken = 0.5f; cases[21].sunken = 0.5f; cases[21].shove = 7.0f;
     for (const Case& c : cases) RunCase(c);
+    Crowd("a crowd", FLAT, 0.0f);
+    Crowd("a crowd on bumps", BUMPS, 0.0f);
+    Crowd("a crowd, thrown 10 yd", FLAT, 10.0f);
     std::printf(failures ? "%d checks FAILED\n" : "all checks passed\n", failures);
     return failures ? 1 : 0;
 }

@@ -283,11 +283,20 @@ local function Shoved(list, label, start)
     Shot(label .. " at rest")
 end
 
+-- What one look at the ground costs here; the items on the move share 32 a frame, and a few more each.
+local function RayCost(label)
+    if MadosQARayCost then
+        Log(("%s: a look at the ground takes %.1f us, at most %.1f"):format(label, MadosQARayCost()))
+    end
+end
+
 local function Main()
     if not Secure or not MadosQALooseGround then
         Check(false, "not a build with dropped weapons and the self-test functions")
         return
     end
+    RayCost("arena")
+
     -- 1. there and back, and the kill
     if not Summon(4417, TASKMASTER) then return end
     MadosQARagdoll("target")
@@ -356,6 +365,7 @@ local function Main()
     if not Travel(unpack(TOWER)) then return end
     Wait(5)
     Secure("UIParent:Hide()")
+    RayCost("tower")
     local camp = {}
     for i, name in ipairs({ CAPTAIN, GUARD, GUARD }) do
         camp[i] = Kill(name, "tower " .. i)
