@@ -20,66 +20,106 @@
 #include "BattlegroundScore.h"
 #include "Config.h"
 #include "ItemTemplate.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "SpellAuraEffects.h"
 #include "WorldPacket.h"
 #include "Zones/BattlegroundTRT.h"
 #include <algorithm>
 #include <tuple>
 
-std::vector<VictoryPodium::Place> VictoryPodium::Choose(std::vector<Candidate> candidates, PodiumReason objective)
+std::vector<VictoryPodium::Place> VictoryPodium::Choose(std::vector<Candidate> players, PodiumReason kills, PodiumReason objective)
 {
-    std::vector<Place> places;
+    // A healer healed more than they hurt: the leeching and self-healing of the others is not healing done for the side.
+    for (Candidate& player : players)
+        if (player.Healing <= player.Damage)
+            player.Healing = 0;
 
-    // Takes the best of those left by `better`, if `fits` lets them.
-    auto take = [&](auto better, auto fits, auto placeOf)
+    // What a best of the side, and of the match, counts for.
+    static constexpr std::array<uint32 Candidate::*, 4> feats =
     {
-        auto const best = std::min_element(candidates.begin(), candidates.end(), better);
-        if (best == candidates.end() || !fits(*best))
-            return false;
-
-        places.push_back(placeOf(*best));
-        candidates.erase(best);
-        return true;
+        &Candidate::Damage, &Candidate::Healing, &Candidate::Objectives, &Candidate::HardControl
     };
 
-    auto const betterKiller = [](Candidate const& a, Candidate const& b)
+    auto const best = [&players](uint32 Candidate::* stat, bool winnersOnly)
     {
-        return std::tie(a.KillingBlows, a.Damage, a.Guid) > std::tie(b.KillingBlows, b.Damage, b.Guid);
+        uint32 most = 0;
+        for (Candidate const& player : players)
+            if (player.Winner || !winnersOnly)
+                most = std::max(most, player.*stat);
+        return most;
     };
 
-    auto const takeKiller = [&]()
+    float const unit = std::max(1.f, best(&Candidate::Takedowns, false) / 12.f);
+
+    auto const scoreOf = [&](Candidate const& player)
     {
-        return take(betterKiller,
-            [](Candidate const& c) { return c.KillingBlows || c.Damage; },
-            [](Candidate const& c)
+        float extra = -0.5f * player.DeadPercent;
+        for (uint32 Candidate::* stat : feats)
+            if (player.*stat)
+                extra += float(player.*stat == best(stat, true)) + float(player.*stat == best(stat, false));
+        return player.Takedowns + unit * extra;
+    };
+
+    // The number that says it best, the first of equals. A side's best is only worth showing from some amount on: two seconds of stun are not
+    // what won the match, however few the others had.
+    struct Shown
+    {
+        uint32 Candidate::* Stat;
+        PodiumReason Reason;
+        uint32 Least;
+    };
+
+    std::array<Shown, 5> const shown =
+    {{
+        { &Candidate::Healing, PodiumReason::Healing, 1 },
+        { &Candidate::Damage, PodiumReason::Damage, 1 },
+        { &Candidate::Objectives, objective, 2 },
+        { &Candidate::HardControl, PodiumReason::HardControl, 20 },
+        { kills == PodiumReason::HonorableKills ? &Candidate::Takedowns : &Candidate::KillingBlows, kills, 1 }
+    }};
+
+    auto const placeOf = [&](Candidate const& player)
+    {
+        Place place;
+        float closest = 0.f;
+        for (Shown const& number : shown)
+        {
+            float const share = float(player.*number.Stat) / std::max(number.Least, best(number.Stat, true));
+            if (share > closest)
             {
-                return c.KillingBlows ? Place{ c.Guid, PodiumReason::KillingBlows, c.KillingBlows }
-                                      : Place{ c.Guid, PodiumReason::Damage, c.Damage };
-            });
+                closest = share;
+                place = { player.Guid, number.Reason, player.*number.Stat };
+            }
+        }
+        return place;
     };
 
-    takeKiller();
+    struct Ranked
+    {
+        Candidate const* Player;
+        float Score;
+    };
 
-    // A healer healed more than they hurt: the leeching and self-healing of the others does not make them one.
-    if (!take(
-        [](Candidate const& a, Candidate const& b)
+    std::vector<Ranked> ranking;
+    for (Candidate const& player : players)
+        if (player.Winner && (player.Takedowns || player.Damage || player.Healing || player.Objectives || player.HardControl))
+            ranking.push_back({ &player, scoreOf(player) });
+
+    std::sort(ranking.begin(), ranking.end(), [](Ranked const& a, Ranked const& b)
+    {
+        auto const key = [](Ranked const& r)
         {
-            return std::make_tuple(a.Healing > a.Damage, a.Healing, a.Guid) > std::make_tuple(b.Healing > b.Damage, b.Healing, b.Guid);
-        },
-        [](Candidate const& c) { return c.Healing > c.Damage; },
-        [](Candidate const& c) { return Place{ c.Guid, PodiumReason::Healing, c.Healing }; }))
-        takeKiller();
+            return std::make_tuple(r.Score, r.Player->Objectives, uint64(r.Player->Damage) + r.Player->Healing, r.Player->Guid);
+        };
+        return key(a) > key(b);
+    });
 
-    if (!take(
-        [](Candidate const& a, Candidate const& b)
-        {
-            return std::tie(a.Objectives, a.KillingBlows, a.Guid) > std::tie(b.Objectives, b.KillingBlows, b.Guid);
-        },
-        [](Candidate const& c) { return c.Objectives != 0; },
-        [objective](Candidate const& c) { return Place{ c.Guid, objective, c.Objectives }; }))
-        takeKiller();
-
+    std::vector<Place> places;
+    for (Ranked const& ranked : ranking)
+        if (places.size() < Places)
+            places.push_back(placeOf(*ranked.Player));
     return places;
 }
 
@@ -87,13 +127,15 @@ namespace
 {
 using VictoryPodium::PodiumReason;
 
-// The modes that keep the scoreboard to themselves have no podium: their winners are not a side of the scoreboard, or the
-// score is not kept by player.
-bool HasPodium(Battleground* bg)
+bool IsEnabled()
 {
-    // Buffle Shuffle deals the teams again every round, an All-Star player ends as somebody else, and a replay is
-    // watched after the fact.
-    if (bg->IsSoloShuffle() || bg->IsAllStar() || bg->IsReplay())
+    return sConfigMgr->GetBoolDefault("Centurion.VictoryPodium.Enable", false, true);
+}
+
+// The modes with a scoreboard of their own, or none by player, are left alone. So is a replay, watched after the fact.
+bool HasPlayerScores(Battleground* bg)
+{
+    if (bg->IsReplay())
         return false;
 
     switch (bg->GetTypeID(true))
@@ -110,6 +152,21 @@ bool HasPodium(Battleground* bg)
             return true;
     }
 }
+
+// Buffle Shuffle deals the teams again every round, and an All-Star player ends as somebody else: their winners are not
+// a side of the scoreboard.
+bool HasPodium(Battleground* bg)
+{
+    return HasPlayerScores(bg) && !bg->IsSoloShuffle() && !bg->IsAllStar();
+}
+
+// The auras that take a character out of its player's hands. Roots, snares, silences and disarms leave them something to
+// do and do not count.
+constexpr std::array<AuraType, 6> HardControlAuras =
+{
+    SPELL_AURA_MOD_STUN, SPELL_AURA_MOD_FEAR, SPELL_AURA_MOD_CONFUSE, SPELL_AURA_MOD_CHARM, SPELL_AURA_MOD_POSSESS,
+    SPELL_AURA_AOE_CHARM
+};
 
 // What the score rows' own columns count here. The battlegrounds that are not listed keep none.
 bool ObjectiveOf(uint32 type, PodiumReason& reason)
@@ -138,6 +195,11 @@ bool ObjectiveOf(uint32 type, PodiumReason& reason)
         default:
             return false;
     }
+}
+
+uint32 Seconds(uint32 milliseconds)
+{
+    return (milliseconds + IN_MILLISECONDS / 2) / IN_MILLISECONDS;
 }
 
 // The look the player wears, transmogrification and hidden helm included: what they see on themselves.
@@ -187,39 +249,99 @@ void AppendLook(ByteBuffer& data, Player const* player)
 }
 }
 
+// Every update of a running match: whose crowd control holds an enemy now, and who is dead. Two players holding the same
+// enemy both get the time, and one player holding two enemies gets it twice.
+void Battleground::TrackHardControl(uint32 diff)
+{
+    if (!IsEnabled() || !HasPlayerScores(this))
+        return;
+
+    m_TrackedTime += diff;
+
+    std::vector<ObjectGuid> holders;
+    for (auto const& [guid, _] : m_Players)
+    {
+        Player* player = ObjectAccessor::FindPlayer(guid);
+        if (!player)
+            continue;
+
+        if (!player->IsAlive())
+        {
+            if (auto const itr = PlayerScores.find(guid.GetCounter()); itr != PlayerScores.end())
+                itr->second->DeadTime += diff;
+            continue;
+        }
+
+        holders.clear();
+        for (AuraType type : HardControlAuras)
+        {
+            for (AuraEffect const* effect : player->GetAuraEffectsByType(type))
+            {
+                Unit* caster = effect->GetCaster();
+                Player* holder = caster ? caster->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+                if (!holder || holder == player || !GetPlayerTeam(holder->GetGUID()) || AreTeammates(holder->GetGUID(), guid))
+                    continue;
+
+                if (std::find(holders.begin(), holders.end(), holder->GetGUID()) == holders.end())
+                    holders.push_back(holder->GetGUID());
+            }
+        }
+
+        for (ObjectGuid holder : holders)
+            if (auto const itr = PlayerScores.find(holder.GetCounter()); itr != PlayerScores.end())
+                itr->second->HardControlTime += diff;
+    }
+}
+
+void Battleground::AppendHardControl(WorldPacket& data, std::vector<BattlegroundScore*> const& rows)
+{
+    if (!IsEnabled() || !HasPlayerScores(this))
+        return;
+
+    data << uint32(VictoryPodium::HardControlMagic);
+    data << uint8(VictoryPodium::Version);
+    data << uint32(rows.size());
+    for (BattlegroundScore const* score : rows)
+        data << uint32(Seconds(score->HardControlTime));
+}
+
 // Once, as the match ends and everybody is still in it: the podium stands for as long as the scoreboard does, whoever
 // leaves in the meantime.
 void Battleground::BuildVictoryPodium(uint32 winner)
 {
     m_VictoryPodium.clear();
 
-    if (!winner || !sConfigMgr->GetBoolDefault("Centurion.VictoryPodium.Enable", false) || !HasPodium(this))
+    if (!winner || !IsEnabled() || !HasPodium(this))
         return;
 
-    PodiumReason objective = PodiumReason::KillingBlows;
+    PodiumReason objective = PodiumReason::Bases;
     bool const hasObjective = ObjectiveOf(GetTypeID(true), objective);
 
-    std::vector<VictoryPodium::Candidate> candidates;
+    std::vector<VictoryPodium::Candidate> players;
     for (auto const& [guid, participant] : m_Players)
     {
-        if (!IsWinningParticipant(guid, participant.Team, winner))
-            continue;
-
         BattlegroundScoreMap::const_iterator const itr = PlayerScores.find(guid.GetCounter());
         if (itr == PlayerScores.end() || !_GetPlayer(guid, participant.OfflineRemoveTime != 0, "BuildVictoryPodium"))
             continue;
 
         BattlegroundScore const* score = itr->second;
-        VictoryPodium::Candidate& candidate = candidates.emplace_back();
-        candidate.Guid = guid;
-        candidate.KillingBlows = score->GetKillingBlows();
-        candidate.Damage = score->GetDamageDone();
-        candidate.Healing = score->GetHealingDone();
+        VictoryPodium::Candidate& player = players.emplace_back();
+        player.Guid = guid;
+        player.Winner = IsWinningParticipant(guid, participant.Team, winner);
+        player.KillingBlows = score->GetKillingBlows();
+        player.Takedowns = std::max(score->GetHonorableKills(), score->GetKillingBlows());
+        player.Damage = score->GetDamageDone();
+        player.Healing = score->GetHealingDone();
+        player.HardControl = Seconds(score->HardControlTime);
         if (hasObjective)
-            candidate.Objectives = score->GetAttr1() + score->GetAttr2() + score->GetAttr3() + score->GetAttr4() + score->GetAttr5();
+            player.Objectives = score->GetAttr1() + score->GetAttr2() + score->GetAttr3() + score->GetAttr4() + score->GetAttr5();
+        if (m_TrackedTime)
+            player.DeadPercent = 100.f * score->DeadTime / m_TrackedTime;
     }
 
-    std::vector<VictoryPodium::Place> const places = VictoryPodium::Choose(std::move(candidates), objective);
+    // An arena's scoreboard has no honorable kills.
+    std::vector<VictoryPodium::Place> const places = VictoryPodium::Choose(std::move(players),
+        isArena() ? PodiumReason::KillingBlows : PodiumReason::HonorableKills, objective);
     if (places.empty())
         return;
 

@@ -354,6 +354,7 @@ void Battleground::Update(uint32 diff)
             // everyone is back behind the gates, where neither applies yet.
             if (!IsBetweenRounds())
             {
+                TrackHardControl(diff);
                 _CheckStartExits(diff);
                 _CheckBounds(diff);
             }
@@ -2238,6 +2239,7 @@ void Battleground::Reset()
     m_Events = 0;
     m_MatchHonor.clear();
     m_VictoryPodium.clear();
+    m_TrackedTime = 0;
 
     if (m_InvitedAlliance > 0 || m_InvitedHorde > 0)
         TC_LOG_ERROR("bg.battleground", "Battleground::Reset: one of the counters is not 0 (alliance: {}, horde: {}) for BG (map: {}, instance id: {})!",
@@ -3168,6 +3170,7 @@ void Battleground::BuildPvPLogDataPacket(WorldPacket& data, Player const* viewer
         score->AppendToPacket(data);
     }
 
+    AppendHardControl(data, participantScores);
     if (GetStatus() == STATUS_WAIT_LEAVE && !m_VictoryPodium.empty())
         data.append(m_VictoryPodium);
 }
