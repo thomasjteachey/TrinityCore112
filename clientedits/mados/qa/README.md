@@ -220,16 +220,18 @@ The setup's buffs come off at the end of a run; `crunch_cleanup.sql` is for one 
 ## Dropped weapons (2026-12-30)
 
 `dropped_weapons.lua` on Madosprobe: `-Place '-13204.6,276.6,22.2,0.6' -Sql scenarios\dropped_weapons_setup.sql`,
-about 110 s. It summons a fighter with a two-handed sword and one with sword and shield in the empty Gurubashi Arena
+about 140 s. It summons a fighter with a two-handed sword and one with sword and shield in the empty Gurubashi Arena
 (the account is a GM on CenturionDev), kills them, and checks that what they held lies still on the ground within reach
 of the corpse; that a Goblin Sapper Charge and a Thunder Clap move bodies and weapons, which come to rest again; that
 sheathed weapons stay; that all is back in the hands on standing up; and that dropped things go with their corpse. Then
 the same on a building's floor (a Scarlet camp in a tower, back some 5 minutes after a run), and nothing may be left
-after a journey in the middle of a fall or with `ragdollDeaths` off. Pass: `DROP RESULT 0 failed` in `MadosSelfTestLog`.
+after a journey in the middle of a fall or with `ragdollDeaths` off. Last, the Death Physics slider (the same CVar, 0 to
+1) at 5 %: of two killed by one blast one goes limp, the other plays the animation, and both lie where the server has
+them. Pass: `DROP RESULT 0 failed` in `MadosSelfTestLog`.
 
 The QA build's `MadosQALoose(unit)` tells what each held item is doing, `MadosQALooseCounts()` how many there are,
-`MadosQALooseGround(unit)` which ground they go by and where they are drawn, and `MadosQAShove(unit, dx, dy, radius)`
-is an explosion beside a unit (`UnitLoose.cpp`).
+`MadosQALooseGround(unit)` which ground they go by and where they are drawn, `MadosQABodyPlace(unit)` the unit's place, its model's
+and whether it is limp, and `MadosQAShove(unit, dx, dy, radius)` is an explosion beside a unit (`UnitLoose.cpp`).
 `make_burst_gif.py <run folder> <out.gif> taskmaster praetorian sapper` turns bursts of screenshots into one GIF.
 
 The offline half is `..\test_loose_items.py <centurion-mados checkout>`: the client's own simulation of the item built
