@@ -113,6 +113,15 @@ static std::vector<Shape> Shapes() {
     Shape kite{"kite shield", {}, {}};          // straight sides, a hand thick
     Box(kite, C3Vector(-0.06f, -0.35f, -0.55f), C3Vector(0.06f, 0.35f, 0.55f));
     shapes.push_back(kite);
+    Shape deep{"deep shield", {}, {}};          // bent around the arm: half as deep as it is wide and more, which is no flat box
+    for (int i = 0; i <= 8; i++)
+        for (float z : { -0.5f, 0.0f, 0.45f }) {
+            const float y = 0.35f * (i - 4) / 4.0f, x = -3.2f * y * y;
+            deep.mesh.push_back(C3Vector(x, y * (z < -0.4f ? 0.3f : 1.0f), z));
+            deep.mesh.push_back(C3Vector(x - 0.04f, y * (z < -0.4f ? 0.3f : 1.0f), z));
+        }
+    deep.probe = deep.mesh;
+    shapes.push_back(deep);
     return shapes;
 }
 
@@ -183,7 +192,10 @@ static void RunCase(const Case& c) {
     int count = 0;
     double microseconds = 0.0;
     int frames = 0;
+    int standing = 0;           // deep shields left on their end
     for (size_t s = 0; s < shapes.size(); s++) {
+        const bool deep = shapes[s].name == std::string("deep shield");
+        if (deep && (c.ground == LEDGE || c.wall > 0.0f)) continue;     // open ground is what it is here for
         for (uint32_t trial = 0; trial < 12; trial++) {
             std::snprintf(run, sizeof(run), "%s, %s, trial %u", c.name, shapes[s].name, trial);
             uint32_t seed = 7919u * (trial + 1) + 104729u * static_cast<uint32_t>(s);
@@ -291,7 +303,7 @@ static void RunCase(const Case& c) {
             if (c.wall > 0.0f) worst.wall = std::max(worst.wall, item->Center().y - start.y - c.wall);
             if (c.ground == FLOOR) deepest = std::max(deepest, start.z + sunken - item->Center().z);      // under the floor altogether
             CHECK(lowest < 0.03f);                                          // on the ground
-            CHECK(deepest < (c.ground == FLAT || c.ground == SLOPE || c.ground == FLOOR ? 0.03f : c.ground == BUMPS ? 0.15f : c.ground == SLANT ? 9.0f : 0.31f));  // not in it (the edge of a step, a rail may cut into its side)
+            CHECK(deepest < (c.ground == FLAT || c.ground == SLOPE || c.ground == FLOOR ? (deep ? 0.06f : 0.03f) : c.ground == BUMPS ? 0.15f : c.ground == SLANT ? 9.0f : 0.31f));  // not in it (the edge of a step, a rail may cut into its side)
             if (c.ground == SLANT) {        // down on the floor, not held up by the wall; where its unit hangs on the wall, beside it
                 float bottom = 1e9f;
                 for (const C3Vector& probe : shapes[s].probe) bottom = std::min(bottom, (probe * item->Hand()).z - start.z);
@@ -303,7 +315,8 @@ static void RunCase(const Case& c) {
             if (c.ground == FLAT) {
                 // Lying down, not standing on an end: nothing of it higher than its own two smaller sides allow.
                 worst.tilt = std::max(worst.tilt, highest);
-                CHECK(highest < (shapes[s].name[0] == 's' || shapes[s].name[0] == 'a' ? 0.75f : 0.35f) * scale);
+                if (deep && highest > 0.75f * scale) standing++;
+                CHECK(highest < (shapes[s].name[0] == 's' || shapes[s].name[0] == 'a' ? 0.75f : deep ? 9.0f : 0.35f) * scale);
             }
             CHECK(std::hypot(item->Center().x - anchor.x, item->Center().y - anchor.y) < params.reach + 0.05f);
 
@@ -331,6 +344,7 @@ static void RunCase(const Case& c) {
     std::printf("%s %-22s %d drops: highest over the ground %.3f, deepest in it %.3f, farthest %.2f (moving), asleep by %.2f s (%.2f), %.2f over the unit, tallest %.2f, past the wall %.2f, down the ledge %.2f, %.0f us and at most %d rays a frame\n",
         failures == before ? "ok    " : "FAILED", c.name, count, worst.gap, worst.sunk, worst.away, worst.slept, worst.sleep / std::max(count, 1), worst.rise, worst.tilt, worst.wall, worst.low, microseconds / std::max(frames, 1), worst.rays);
     CHECK(worst.rays <= 16);
+    CHECK(standing <= 1);
     if (c.wall > 0.0f) CHECK(worst.wall < 0.08f);        // no more than the kite shield is thick
     if (c.ground == LEDGE) CHECK(worst.low < 2.5f);
 }
