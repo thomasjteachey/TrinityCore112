@@ -30,6 +30,8 @@ function methods:SetScript(name, f) self.scripts[name] = f end
 function methods:RegisterEvent(e) self.events[e] = true end
 function methods:SetText(t) self.text = t end
 function methods:GetName() return self.name end
+function methods:Disable() self.grey = true end
+function methods:Enable() self.grey = false end
 function methods:SetTextColor(...) self.colour = { ... } end
 function methods:CreateFontString() return CreateFrame("FontString") end
 FRAMES = {}
@@ -55,13 +57,17 @@ local function Popup(which)
     end
     return POPUPS[which]
 end
-function StaticPopup_Show(which) Popup(which).shown = true; return Popup(which) end
+FULL = false      -- four other popups are up
+function StaticPopup_Show(which) if FULL and which == "DEATH" then return end Popup(which).shown = true; return Popup(which) end
 function StaticPopup_Hide(which) Popup(which).shown = false end
 function StaticPopup_Visible(which) return Popup(which).shown and Popup(which).name or nil end
 function StaticPopup_OnClick(popup, index) table.insert(PRESSED, popup.which .. index); popup.shown = false; GHOST = index == 1 end
 
 -- the player and the client
 STATE, STOPS, DEAD, GHOST, STONE = "idle", 0, false, false, nil
+FALLING, OUTSIDE = nil, nil
+function IsFalling() return FALLING end
+function IsOutOfBounds() return OUTSIDE end
 function UnitIsDead() return DEAD end
 function UnitIsGhost() return GHOST end
 function HasSoulstone() return STONE end
@@ -159,6 +165,21 @@ def main(root):
     run("CenturionHardcore = { IsOver = function() return true end }; Die(true)")
     check("a Hardcore run's end has its own questions", ev("STATE"), "done")
     run("CenturionHardcore = nil")
+
+    run("Die(true); FALLING = 1; Play(); CenturionKillCamRelease.scripts.OnClick(CenturionKillCamRelease)")
+    check("in the air: grey, and a click does nothing", (ev("CenturionKillCamRelease.grey"), ev("#PRESSED"), ev(cam)), (True, 0, True))
+    run("FALLING = nil; Tick(); CenturionKillCamRelease.scripts.OnClick(CenturionKillCamRelease)")
+    check("landed: it releases", (ev("CenturionKillCamRelease.grey"), ev("PRESSED[1]")), (False, "DEATH1"))
+    run("Die(true); FALLING, OUTSIDE = 1, 1; Play(); CenturionKillCamRelease.scripts.OnClick(CenturionKillCamRelease)")
+    check("falling out of the world: it releases", ev("PRESSED[1]"), "DEATH1")
+    run("FALLING, OUTSIDE = nil, nil")
+
+    run("Die(true); Play(); FULL = true; STATE = 'done'; Tick(); Tick()")
+    check("no room for the popup yet", (ev(cam), ev(popup)), (False, False))
+    run("FULL = false; Tick()")
+    check("room again: the popup comes back", ev(popup))
+    run("StaticPopup_Hide('DEATH'); Tick(); Tick()")
+    check("and only once", ev(popup), False)
 
     run("STATE = 'off'; DEAD = true; StaticPopup_Show('DEATH'); Fire('PLAYER_DEAD'); Tick(); Tick()")
     check("off: nothing changes", (ev(cam), ev(popup)), (False, True))
