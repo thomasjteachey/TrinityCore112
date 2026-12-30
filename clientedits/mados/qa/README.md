@@ -156,3 +156,20 @@ is the viewer's own: how much the parts move.
 - Changing it later, at Mirri Twiceborn (100 gold): `-Only appearance_npc,appearance_change`, in that order, after
   `body_shape_create`. The first buys, calls off and buys again; the second makes the change on the character screen.
   `appearance_barber` (after `body_shape_create`): the same with hair the creation screen does not have.
+
+## Crunch (2026-12-30)
+
+The `crunch` setting (0..1, Interface > Centurion > Combat): a critical melee hit holds the drawn poses of the two units
+in it for a moment, a big hit the player deals or takes kicks the camera, and metal on metal sparks. The pose is drawn a
+little late (`Engine/Source/Model2/M2PoseHold.h`); animation events, swings, movement and everything sent run on.
+
+`crunch.lua` on Madosprobe with `-Sql scenarios\crunch_setup.sql`, once per act; the place picks the act:
+
+- timing, `-Place '1781.2,344.5,-62.2,6.09'` (the training dummy): real swings at 0, 40 and 100%. The time between swings,
+  the moment they land, the swing timer, an ability and a step pressed in the middle of a freeze have to match 0%.
+- show, `-Place '-8855.02,939.10,102.14,3.67'` (a Stormwind guard): the same crit, block and parry at each setting, made
+  up on the client (`MadosQACrunchRound`). `make_crunch_gifs.py <run folder> <out folder>` puts them side by side, at the
+  speed of the game and four times slower.
+- taken, `-Place '3078.9,-562.4,127.0,1.57'` (Captain Melrache): real blocks and parries, and a crit between two others.
+
+The setup's buffs come off at the end of a run; `crunch_cleanup.sql` is for one that was cut short.

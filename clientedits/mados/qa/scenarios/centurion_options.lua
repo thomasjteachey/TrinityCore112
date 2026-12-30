@@ -425,6 +425,7 @@ Run("CloseDropDownMenus()")
 Page("CenturionCombatOptionsPanel", "Combat")
 CVarBox("CenturionSwingTimerCheck", "showSwingTimer")
 CVarBox("CenturionRightClickAutoShotCheck", "rightClickAutoShot")
+Slider("CenturionCrunchSlider", "GetCVar('crunch') * 100")
 
 -- Unit Frames
 Page("CenturionUnitFrameOptionsPanel", "Unit Frames")
