@@ -284,7 +284,7 @@ local function Shoved(list, label, start)
 end
 
 local function Main()
-    if not Secure or not MadosQALooseCounts then
+    if not Secure or not MadosQALooseGround then
         Check(false, "not a build with dropped weapons and the self-test functions")
         return
     end
