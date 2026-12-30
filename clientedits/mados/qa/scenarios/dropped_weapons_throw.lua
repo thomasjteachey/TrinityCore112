@@ -87,7 +87,7 @@ local function Kill(entry, name, label, count, spell, flies)
         Check(false, label .. ": no limp body")
         return
     end
-    local start, first, up = { bx, by }, {}, 0
+    local start, first, up = { x, y }, {}, 0          -- where it was summoned: by the time it is limp it is on its way
     WaitFor(function()
         local loose, rest = 0, true
         for hand, item in pairs(Items(guid)) do
@@ -102,8 +102,9 @@ local function Kill(entry, name, label, count, spell, flies)
     Log(("%s: %d of %d health before the blow, the body went %.2f yd"):format(label, health, full, went))
     for hand, item in pairs(Items(guid)) do
         loose = loose + 1
-        local far = Far(item.x, item.y, first[hand].x, first[hand].y)
-        Log(("%s: hand %d's weapon lies %.2f yd from the body and %.2f from where it left the hand, and rose %.2f yd at most"):format(label, hand, item.away, far, up))
+        local from = flies and { x = x, y = y } or first[hand]
+        local far = Far(item.x, item.y, from.x, from.y)
+        Log(("%s: hand %d's weapon lies %.2f yd from the body and %.2f from where its owner stood or let go of it, and rose %.2f yd at most"):format(label, hand, item.away, far, up))
         Check(item.asleep, ("%s: hand %d's weapon lies still"):format(label, hand))
         if flies then
             Check(math.abs(far - went) < 2.6, ("%s: hand %d's weapon went as far as the body"):format(label, hand))
