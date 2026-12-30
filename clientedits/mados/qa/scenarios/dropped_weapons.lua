@@ -1,15 +1,21 @@
--- Dropped weapons (client: ragdollDeaths, UnitLoose.cpp). Madosprobe (dagger and shield), run with
---   -Place '3077.4,-562.4,126.9,0.72' -Sql scenarios\dropped_weapons_setup.sql
--- (Tirisfal, a Scarlet camp: Captain Melrache with a two-handed sword and two Scarlet Bodyguards with sword and shield,
--- all within 4 yd of each other. They need about 5 minutes to come back between runs.)
---   1. the captain made limp alive and stood up again: the sword leaves the hand and is back in it at once;
---   2. the three killed one by one: what each held lies on the ground beside it, still, within reach;
---   3. an explosion beside the last one (MadosQAShove), then a real Thunder Clap: they move, and come to rest again;
+-- Dropped weapons (client: ragdollDeaths, UnitLoose.cpp). Madosprobe (dagger and shield, a GM on CenturionDev), run with
+--   -Place '-13204.6,276.6,22.2,0.6' -Sql scenarios\dropped_weapons_setup.sql
+-- (the floor of the Gurubashi Arena, flat and empty; the fighters are summoned in front of the player).
+--   1. a Defias Taskmaster with a two-handed sword, made limp alive and stood up again: the sword leaves the hand and
+--      is back in it at once; then killed: it lies on the ground beside him, still, within reach;
+--   2. the same for a Scarlet Praetorian with sword and shield;
+--   3. a Goblin Sapper Charge beside both, then a Thunder Clap: all of it moves, and comes to rest again;
 --   4. the player made limp with sheathed weapons (nothing drops) and with drawn ones (both drop);
---   5. the hearthstone with everything on the move, then ragdollDeaths off: nothing is left behind.
+--   5. the corpses go after 30 s: what they had dropped goes with them;
+--   6. a Scarlet camp in a tower in Tirisfal, whose people stand inside the floor: the same on a building's floor. (They
+--      need about 5 minutes to come back between runs.) Then far away with everything on the move, and ragdollDeaths
+--      off: nothing is left behind.
 -- Pictures: a burst of 12 a second of each kill and shove; the log ("DROP burst <what> from shot N") has their numbers.
 local Secure = MadosQARagdollSecure
-local CAPTAIN, GUARD = "Captain Melrache", "Scarlet Bodyguard"
+local TASKMASTER, PRAETORIAN, CAPTAIN, GUARD = "Defias Taskmaster", "Scarlet Praetorian", "Captain Melrache", "Scarlet Bodyguard"
+local ITEMS = { [TASKMASTER] = 1, [PRAETORIAN] = 2, [CAPTAIN] = 1, [GUARD] = 2 }
+local ARENA = { -13204.6, 276.6, 22.2, 0.6 }
+local TOWER = { 3077.4, -562.4, 126.9, 0.72 }
 
 local function Log(text)
     table.insert(MadosSelfTestLog, ("%.2f DROP %s"):format(GetTime(), text))
@@ -56,14 +62,27 @@ local function Describe(unit, label)
             item.hand, not item.loose and "held" or item.asleep and "still" or "moving", item.age, item.away, item.gap, item.x, item.y, item.z))
     end
 end
-local function Resting(unit)
-    local asleep = MadosQARagdollInfo(unit)
+-- The heights it all goes by: a corpse's own place, the floor found under it, and each item as reckoned and as drawn.
+local function Ground(unit, label)
+    local v = { MadosQALooseGround(unit) }
+    if not v[1] then
+        Check(false, label .. ": nothing known about the ground")
+        return
+    end
+    Log(("%s ground: the unit is at %.3f, ground from 1 yd up %.3f, from 0.35 yd up %.3f"):format(label, v[1], v[2], v[3]))
+    for i = 4, #v, 8 do
+        Log(("%s ground: item at %d, floor %.3f, reckoned %.3f to %.3f, ground %.3f to %.3f, drawn %.3f to %.3f"):format(label, unpack(v, i, i + 7)))
+        Check(math.abs(v[i + 6] - v[i + 2]) < 0.1 and math.abs(v[i + 7] - v[i + 3]) < 0.1, ("%s: item at %d is drawn where it is reckoned to be"):format(label, v[i]))
+        Check(v[i + 6] > v[i + 1] - 0.15 and v[i + 6] < v[i + 1] + 0.25, ("%s: item at %d lies on the floor (%.2f)"):format(label, v[i], v[i + 6] - v[i + 1]))
+    end
+end
+local function ItemsRest(unit)
     for _, item in ipairs(Items(unit)) do
         if item.loose and not item.asleep then
             return false
         end
     end
-    return asleep
+    return true
 end
 -- After it came to rest: all it held lies on the ground, near.
 local function CheckLying(unit, label, expected)
@@ -83,20 +102,17 @@ local function CheckLying(unit, label, expected)
             Check(item.away < reach + 0.1, ("%s: %s is %.2f yd away, reach %.2f"):format(label, item.file, item.away, reach))
         end
     end
-    Log(("%s: hips %.2f yd from their place, size %.2f"):format(label, hips, size))
+    Log(("%s: hips %.2f yd from their place, size %.2f, body %s"):format(label, hips, size, MadosQARagdollInfo(unit) and "still" or "moving"))
 end
 
-local corpses, facingError, travelled = {}, false, false
+local corpses, facingError = {}, false
 local events = CreateFrame("Frame")
 events:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
 events:RegisterEvent("UI_ERROR_MESSAGE")
-events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:SetScript("OnEvent", function(_, event, a, sub, _, _, _, guid, name)
     if event == "UI_ERROR_MESSAGE" then
         facingError = facingError or a == ERR_BADATTACKFACING
-    elseif event == "PLAYER_ENTERING_WORLD" then
-        travelled = true
-    elseif sub == "UNIT_DIED" and (name == CAPTAIN or name == GUARD) then
+    elseif sub == "UNIT_DIED" and ITEMS[name] then
         table.insert(corpses, { guid = guid, name = name, at = GetTime() })
         Log(("died: %s %s"):format(name, guid))
     end
@@ -138,8 +154,39 @@ local function GoTo(x, y, stop)
     Log(("walked to %.1f yd"):format(select(2, Off())))
 end
 
-local function Kill(name, label)
-    Secure(("ClearTarget() TargetUnit('%s')"):format(name))
+local function Command(text)
+    SendChatMessage(text, "SAY")
+end
+-- Stands the player at `x, y, z` facing `o`.
+local function Travel(x, y, z, o)
+    Command((".go xyz %.2f %.2f %.2f 0 %.3f"):format(x, y, z, o))
+    local there = WaitFor(function()
+        local _, _, _, px, py = MadosQAPadState()
+        return math.abs(px - x) < 1 and math.abs(py - y) < 1
+    end, 20)
+    Check(there, (".go to %.0f %.0f"):format(x, y))
+    return there
+end
+-- A fighter in the arena, 3 yd in front of the player and facing them.
+local function Summon(entry, name)
+    local x, y, z, o = unpack(ARENA)
+    Travel(x, y, z, o + math.pi)
+    Command((".npc add temp loot %d"):format(entry))
+    Wait(0.1)
+    Travel(x - 3 * math.cos(o), y - 3 * math.sin(o), z, o)
+    local found = WaitFor(function()
+        Secure(("TargetUnit('%s')"):format(name))
+        return UnitName("target") == name and not UnitIsDead("target")
+    end, 5)
+    Check(found, "summoned " .. name)
+    return found
+end
+
+-- Whittled down first, so that the last blow throws the body a few yards and not twenty.
+local function Kill(name, label, spare)
+    if UnitName("target") ~= name or UnitIsDead("target") then
+        Secure(("ClearTarget() TargetUnit('%s')"):format(name))
+    end
     if UnitName("target") ~= name or UnitIsDead("target") then
         Secure("TargetNearestEnemy()")
     end
@@ -149,9 +196,15 @@ local function Kill(name, label)
     end
     local guid, count = UnitGUID("target"), #corpses
     Log(("%s: target %s, health %d"):format(label, UnitName("target"), UnitHealth("target")))
+    if spare and UnitHealth("target") > spare then
+        Command((".damage %d"):format(UnitHealth("target") - spare))
+        Wait(0.4)
+        Log(("%s: whittled down to %d"):format(label, UnitHealth("target")))
+    end
     Describe("target", label .. " before")
     facingError = false
     Secure("StartAttack()")
+    Burst(label, 25)
     local died = WaitFor(function()
         if facingError then
             facingError = false
@@ -161,19 +214,24 @@ local function Kill(name, label)
         end
         return #corpses > count
     end, 25)
+    burstUntil = GetTime() + 3.5
     if not died then
         Check(false, label .. ": it did not die")
+        burstUntil = 0
         return
     end
-    Burst(label, 3.5)
     local corpse = corpses[#corpses]
+    Log(("%s: died about shot %d"):format(label, shots))
     Wait(0.4)
     Describe(corpse.guid, label .. " 0.4 s")
     Check(corpse.guid == guid, label .. ": the target died")
-    if not WaitFor(function() return Resting(corpse.guid) end, 7) then
-        Check(false, label .. ": still moving after 7 s")
+    if not WaitFor(function() return ItemsRest(corpse.guid) end, 6.5) then
+        Check(false, label .. ": items still moving after 7 s")
     end
-    CheckLying(corpse.guid, label, name == CAPTAIN and 1 or 2)
+    CheckLying(corpse.guid, label, ITEMS[name])
+    Ground(corpse.guid, label)
+    WaitFor(function() return GetTime() > burstUntil end, 4)
+    Shot(label .. " at rest")
     return corpse
 end
 
@@ -183,40 +241,57 @@ local function Counts(label, items, all)
         ("%s: %d items and %d bodies on the move, %d explosions to come, %d loose items in all"):format(label, moving, bodies, explosions, count))
 end
 
--- An explosion from `start` near `corpse`: body and items move, and are still again on the ground.
-local function Shoved(corpse, label, start)
-    local before = Items(corpse.guid)
+-- The body itself: it may take 12 s (its own limit), however long its weapons took.
+local function CheckBodyRests(corpse, label)
+    WaitFor(function() return corpse.still end, corpse.at + 13 - GetTime())
+    Check(corpse.still and corpse.still < 13, ("%s: the body came to rest %s s after death"):format(label, corpse.still and ("%.1f"):format(corpse.still) or "not even 13"))
+end
+
+-- An explosion from `start` near each of `list`: bodies and items move, and are still again on the ground.
+local function Shoved(list, label, start)
+    local moved = {}
     Burst(label, 3.5)
     Wait(0.3)
     start()
-    local moved, body = {}, false
-    if not WaitFor(function()
-        body = body or MadosQARagdollInfo(corpse.guid) == false
-        for i, item in ipairs(Items(corpse.guid)) do
-            moved[i] = moved[i] or (item.loose and not item.asleep)
+    local all = WaitFor(function()
+        local all = true
+        for i, corpse in ipairs(list) do
+            moved[i] = moved[i] or {}
+            moved[i][0] = moved[i][0] or MadosQARagdollInfo(corpse.guid) == false
+            all = all and moved[i][0]
+            for k, item in ipairs(Items(corpse.guid)) do
+                moved[i][k] = moved[i][k] or (item.loose and not item.asleep)
+                all = all and (moved[i][k] or not item.loose)
+            end
         end
-        return body and moved[1] and (moved[2] or not before[2])
-    end, 3) then
-        Check(false, ("%s: body %s, items %s %s"):format(label, body and "moved" or "still", tostring(moved[1]), tostring(moved[2])))
-    else
-        Check(true, label .. ": the body and all it dropped moved")
+        return all
+    end, 3)
+    Check(all, label .. ": the bodies and all they dropped moved")
+    if not WaitFor(function()
+        for _, corpse in ipairs(list) do
+            if not ItemsRest(corpse.guid) then return false end
+        end
+        return true
+    end, 7) then
+        Check(false, label .. ": items still moving after 7 s")
     end
-    if not WaitFor(function() return Resting(corpse.guid) end, 8) then
-        Check(false, label .. ": still moving after 8 s")
+    for i, corpse in ipairs(list) do
+        CheckLying(corpse.guid, label .. " " .. i, ITEMS[corpse.name])
+        Ground(corpse.guid, label .. " " .. i)
     end
-    CheckLying(corpse.guid, label, #before)
+    WaitFor(function() return GetTime() > burstUntil end, 4)
+    Shot(label .. " at rest")
 end
 
 local function Main()
-    if not Secure or not MadosQALooseCounts then
+    if not Secure or not MadosQALooseGround then
         Check(false, "not a build with dropped weapons and the self-test functions")
         return
     end
-    -- 1. there and back
-    Secure(("TargetUnit('%s')"):format(CAPTAIN))
-    Describe("target", "alive")
+    -- 1. there and back, and the kill
+    if not Summon(4417, TASKMASTER) then return end
     MadosQARagdoll("target")
-    Wait(0.5)
+    Wait(0.4)
     local _, loose = Held("target")
     Check(loose == 1, ("limp alive: %d loose"):format(loose))
     MadosQARagdoll("clear")
@@ -225,29 +300,31 @@ local function Main()
     held, loose = Held("target")
     Check(held == 1 and loose == 0, ("stood up: %d in the hands, %d loose"):format(held, loose))
     Counts("stood up", 0, 0)
+    local first = Kill(TASKMASTER, "taskmaster", 300)
 
-    -- 2. the kills; the last one with bare fists, for a short throw
-    local captain = Kill(CAPTAIN, "captain")
-    Kill(GUARD, "guard")
-    Secure("ClearCursor() PickupInventoryItem(16) PutItemInBackpack()")
-    Wait(1)
-    local last = Kill(GUARD, "guard2")
-    Shot("all three")
+    -- 2. sword and shield
+    if not Summon(9448, PRAETORIAN) then return end
+    local second = Kill(PRAETORIAN, "praetorian", 300)
 
     -- 3. shoves
-    if last then
-        local x, y = select(7, MadosQARagdollInfo(last.guid))
+    if first and second then
+        CheckBodyRests(first, "taskmaster")
+        CheckBodyRests(second, "praetorian")
+        local x, y = select(7, MadosQARagdollInfo(second.guid))
         GoTo(x, y, 3)
-        Wait(1)
-        Shoved(last, "shove", function() MadosQAShove(last.guid, -1, 0.5, 8) end)
+        Secure("TargetUnit('player')")
+        Shoved({ first, second }, "sapper", function() Command(".cast 13241 triggered") end)
         Secure("CastSpellByName('Bloodrage')")
         Wait(1.6)
         Log(("rage %d"):format(UnitPower("player")))
-        Shoved(last, "thunderclap", function() Secure("CastSpellByName('Thunder Clap')") end)
+        x, y = select(7, MadosQARagdollInfo(second.guid))
+        if x then
+            GoTo(x, y, 3)
+            Shoved({ second }, "thunderclap", function() Secure("CastSpellByName('Thunder Clap')") end)
+        end
     end
 
     -- 4. the player: sheathed weapons stay, drawn ones drop
-    Secure("EquipItemByName('Rondel')")
     WaitFor(function() return not UnitAffectingCombat("player") end, 8)
     Wait(1.5)
     for pass = 1, 2 do
@@ -271,29 +348,41 @@ local function Main()
         end
     end
 
-    -- 5. nothing left behind: the hearthstone takes everything out of view in the middle of its fall
-    Secure("UseItemByName('Hearthstone')")
-    Wait(9.4)
-    for _, corpse in ipairs(corpses) do
+    -- 5. gone with their corpses
+    Check(WaitFor(function() return select(4, MadosQALooseCounts()) == 0 end, 30), "nothing dropped outlives its corpse")
+    Counts("after the corpses", 0, 0, 0)
+
+    -- 6. on a building's floor, then out of view in the middle of a fall
+    if not Travel(unpack(TOWER)) then return end
+    Wait(5)
+    Secure("UIParent:Hide()")
+    local camp = {}
+    for i, name in ipairs({ CAPTAIN, GUARD, GUARD }) do
+        camp[i] = Kill(name, "tower " .. i)
+        Wait(0.5)
+    end
+    for i, corpse in pairs(camp) do
+        CheckBodyRests(corpse, "tower " .. i)
+    end
+    for _, corpse in pairs(camp) do
         MadosQAShove(corpse.guid, 0.6, 0.6, 5)
     end
     MadosQARagdoll("player")
     Wait(0.25)
     local moving, bodies, _, count = MadosQALooseCounts()
-    Check(moving >= 3 and bodies >= 2 and count == 7, ("before the journey: %d items and %d bodies on the move, %d items in all"):format(moving, bodies, count))
-    travelled = false
-    Check(WaitFor(function() return travelled end, 40), "the hearthstone worked")
+    Check(moving >= 3 and bodies >= 2 and count >= 5, ("before the journey: %d items and %d bodies on the move, %d items in all"):format(moving, bodies, count))
+    if not Travel(unpack(ARENA)) then return end
     Wait(3)
     MadosQARagdoll("clear")
     Wait(0.2)
-    Counts("after the journey", 0, 0)
+    Counts("after the journey", 0, 0, 0)
     MadosQARagdoll("player")
     Wait(0.3)
     _, loose = Held("player")
     SetCVar("ragdollDeaths", "0")
     Wait(0.2)
     Check(loose == 2 and select(2, Held("player")) == 0, ("ragdollDeaths off: %d were loose, none is"):format(loose))
-    Counts("switched off", 0, 0)
+    Counts("switched off", 0, 0, 0)
     SetCVar("ragdollDeaths", "1")
 end
 
@@ -312,6 +401,11 @@ driver:SetScript("OnUpdate", function()
         shots = shots + 1
         Screenshot()
     end
+    for _, corpse in ipairs(corpses) do
+        if not corpse.still and MadosQARagdollInfo(corpse.guid) then
+            corpse.still = now - corpse.at
+        end
+    end
     if thread then
         local ok, message = coroutine.resume(thread)
         if not ok then
@@ -329,5 +423,5 @@ end
 MadosSelfTestScenario = {
     {"wait", 12}, {"cvar", "ragdollDeaths", "1"}, {"cvar", "nameplateShowEnemies", "0"}, {"cvar", "UnitNameNPC", "0"},
     {"run", "FlipCameraYaw(40)"}, {"zoom", -50}, {"wait", 1}, {"zoom", 10}, {"hideui"}, {"wait", 2},
-    {"run", "DropStart()"}, {"wait", 200}, {"quit"},
+    {"run", "DropStart()"}, {"wait", 170}, {"quit"},
 }
