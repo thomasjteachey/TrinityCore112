@@ -144,7 +144,7 @@ on extracted character models, and `--preview` draws one as a GIF.
 A character's own, picked on the creation screen in steps of 0 to 4: a woman's chest, a man's bulge, nothing for gnomes.
 The server keeps it in `character_body_shape` (`Miscellaneous/BodyShape.h` says how it travels). In the client each part is a
 matrix behind the model's bones that holds what is ADDED to a vertex's place, all zeros at size 0
-(`Engine/Source/Model2/M2Soft.h`). A robe or a tabard hides the bulge. `bodyJiggle` (0..1, Interface > Centurion > Graphics)
+(`Engine/Source/Model2/M2Soft.h`). A robe or a tabard hides the bulge. `bodyJiggle` (0..1, Video > Centurion Graphics)
 is the viewer's own: how much the parts move.
 
 - Look at a shape with `--stand` too: some races stand with the chest tipped up, which the modelled pose does not show.

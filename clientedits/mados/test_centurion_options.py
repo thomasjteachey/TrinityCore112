@@ -1,32 +1,41 @@
 """Run with python test_centurion_options.py <Mados source root> [wow workspace root].
 
-The Centurion options pages (Interface > Game > Centurion) without a client: loads Options.lua,
-GamePadOptions.lua and CENTURION_Options.lua into Lua 5.1 (lupa) on a frame mock, beside the
-stock InterfaceOptionsFrame.lua read from the client's own archives, and checks
+The options pages without a client: the stock Interface pages, built from the client's own XML and
+Lua, then Options.lua, GamePadOptions.lua, CenturionCombatInputOptions.lua and
+CENTURION_Options.lua, in Lua 5.1 (lupa) on a frame mock. Checks
 
-  * the pages sit in the list in the designed order and open when Centurion is selected,
+  * the pages sit in the list in the designed order, none folded away,
+  * every stock setting is on exactly one page, on one that is in the list, and that page's
+    Defaults button resets it,
   * every section fits the 413 x 428 panel and no two sections of a column overlap,
   * every control shows its setting and writes it back,
-  * the pages and boxes the redesign removed are gone,
+  * Centurion Graphics is a page of the Video window,
+  * pages still open by their old names,
   * the other modules that add options still compile.
 """
 
 from contextlib import ExitStack
 from pathlib import Path
+import re
 import sys
+import xml.etree.ElementTree as ET
 
 from lupa.lua51 import LuaRuntime
 
 MOCK = r"""
 format, gmatch, tinsert, floor, ceil, min, max = string.format, string.gmatch, table.insert, math.floor, math.ceil, math.min, math.max
-strlower = string.lower
+strlower, gsub, strupper = string.lower, string.gsub, string.upper
 function wipe(t) for k in pairs(t) do t[k] = nil end end
 local function noop() end
 function issecure() return true end
 function securecall(fn, ...) return fn(...) end
+_G.noop = noop
 PlaySound, CloseDropDownMenus, PanelTemplates_SetTab, PanelTemplates_TabResize = noop, noop, noop, noop
-PanelTemplates_SetNumTabs, PanelTemplates_UpdateTabs, ToggleDropDownMenu, HideUIPanel = noop, noop, noop, noop
+PanelTemplates_SetNumTabs, PanelTemplates_UpdateTabs, ToggleDropDownMenu = noop, noop, noop
+function HideUIPanel(frame) frame:Hide() end
 GameTooltip_Hide = noop
+function UIDropDownMenu_EnableDropDown() end
+function UIDropDownMenu_DisableDropDown() end
 function GetTime() return 0 end
 function GetNumBindings() return 0 end
 function GetBindingText(command) return command end
@@ -39,34 +48,43 @@ CVARS = {
     gamepadLeftDeadzone = "0.20", gamepadRightDeadzone = "0.20", gamepadDualSense = "0", gamepadState = "-1",
     gamepadBindings = "A=JUMP;",
 }
+OUR_CVARS = {} -- any other is one of the game's own
+for name in pairs(CVARS) do OUR_CVARS[name] = true end
 function GetCVar(name)
-    if CVARS[name] == nil then error("unknown cvar " .. name) end
+    if CVARS[name] == nil then
+        if not OUR_CVARS[name] then return "0" end
+        error("unknown cvar " .. tostring(name))
+    end
     return CVARS[name]
 end
+function GetCVarBool(name) return GetCVar(name) == "1" end
+function GetCVarDefault(name) return "1" end
+function GetCVarMin() end
+function GetCVarMax() end
 function SetCVar(name, value) CVARS[name] = tostring(value) end
 
 -- frames
 local methods = {}
-local meta = { __index = function(self, key)
-    if methods[key] then return methods[key] end
+local meta = { __index = methods } -- a table: stock code reads getmetatable(frame).__index.Enable
+setmetatable(methods, { __index = function(_, key)
     if type(key) == "string" and string.find(key, "^[A-Z]") then return noop end
-end }
+end })
 FRAMES = {}
 function CreateFrame(kind, name, parent, template)
     -- frameParent, not parent: the stock list reads a panel's own "parent" field as its category
-    local f = setmetatable({ kind = kind, name = name, frameParent = parent, template = template, scripts = {},
+    local f = setmetatable({ kind = kind, globalName = name, frameParent = parent, template = template, scripts = {},
         shown = true, enabled = true, points = {}, width = 0, height = 0 }, meta)
     table.insert(FRAMES, f)
     if name then
         _G[name] = f
-        if template == "InterfaceOptionsCheckButtonTemplate" then _G[name .. "Text"] = CreateFrame("FontString") end
+        if template and template:find("CheckButtonTemplate") then _G[name .. "Text"] = CreateFrame("FontString") end
         if template == "OptionsSliderTemplate" then
             for _, part in ipairs({ "Text", "High", "Low" }) do _G[name .. part] = CreateFrame("FontString") end
         end
     end
     return f
 end
-function methods:GetName() return self.name end
+function methods:GetName() return self.globalName end
 function methods:GetParent() return self.frameParent end
 function methods:SetParent(parent) self.frameParent = parent end
 function methods:SetScript(key, fn) self.scripts[key] = fn end
@@ -128,7 +146,7 @@ function FireEvent(event, ...)
 end
 function RunUpdates()
     for _, f in ipairs(FRAMES) do
-        if f.shown and f.scripts.OnUpdate and f.kind == "Frame" and not f.name then f.scripts.OnUpdate(f, 0.5) end
+        if f.shown and f.scripts.OnUpdate and f.kind == "Frame" and not f.globalName then f.scripts.OnUpdate(f, 0.5) end
     end
 end
 -- what a box's OnClick sees after the player's click
@@ -167,7 +185,7 @@ InterfaceOptionsFramePanelContainer = CreateFrame("Frame", "InterfaceOptionsFram
 InterfaceOptionsFramePanelContainer.width, InterfaceOptionsFramePanelContainer.height = 413, 428
 InterfaceOptionsFrameCategories = CreateFrame("Frame", "InterfaceOptionsFrameCategories")
 InterfaceOptionsFrameCategories.buttons = {}
-for i = 1, 21 do
+for i = 1, 23 do -- (429 - 8) / 18
     local button = CreateFrame("Button", "InterfaceOptionsFrameCategoriesButton" .. i, InterfaceOptionsFrameCategories)
     button.shown = false
     button.toggle = CreateFrame("Button", nil, button)
@@ -188,7 +206,7 @@ InterfaceOptionsFrameTab1 = CreateFrame("Button", "InterfaceOptionsFrameTab1")
 InterfaceOptionsFrameOkay = CreateFrame("Button", "InterfaceOptionsFrameOkay")
 function FauxScrollFrame_GetOffset(frame) return frame.offset or 0 end
 function FauxScrollFrame_Update(frame, items, shown, height)
-    local bar = _G[frame.name .. "ScrollBar"]
+    local bar = _G[frame.globalName .. "ScrollBar"]
     if bar then
         bar.lo, bar.hi = 0, math.max(0, items - shown) * 18
         if (frame.offset or 0) > math.max(0, items - shown) then frame.offset = math.max(0, items - shown) end
@@ -206,13 +224,41 @@ CONTROLS_LABEL = "Controls"
 """
 
 STOCK_PAGES = r"""
--- the stock Game list of 3.3.5, before any Centurion script runs
-for _, name in ipairs({ "Controls", "Combat", "Display", "Objectives", "Social", "ActionBars", "Names", "Combat Text",
-    "Status Text", "UnitFrames", "Buffs and Debuffs", "Camera", "Mouse", "Features", "Help" }) do
-    local panel = CreateFrame("Frame", nil, UIParent)
-    panel.name = name
-    panel.shown = false
-    InterfaceOptions_AddCategory(panel)
+-- what the stock pages ask of the game
+function BNFeaturesEnabled() return false end
+function BNFeaturesEnabledAndConnected() return false end
+function GetExistingLocales() return "enUS" end
+function GetModifiedClick() return "NONE" end
+function SetModifiedClick() end
+function SaveBindings() end
+function GetCurrentBindingSet() return 1 end
+function GetBindingKey() end
+function ShowingHelm() return 1 end
+function ShowingCloak() return 1 end
+ShowHelm, ShowCloak, TimeManager_LoadUI, UnitFrame_Update = noop, noop, noop, noop
+function GetActionBarToggles() end
+GearManagerToggleButton = CreateFrame("Button", "GearManagerToggleButton")
+-- any other stock function a setting calls to show its effect
+setmetatable(_G, { __index = function(_, key)
+    if type(key) == "string" and key:find("^%u[%w_]*%l[%w_]*$") and not key:find("^Centurion") and not key:find("^InterfaceOptions")
+        and not key:find("Frame$") and not key:find("Button$") then
+        return noop
+    end
+end })
+GRAY_FONT_COLOR, HIGHLIGHT_FONT_COLOR, NORMAL_FONT_COLOR = { r = 1, g = 1, b = 1 }, { r = 1, g = 1, b = 1 }, { r = 1, g = 1, b = 1 }
+Enum = { SoftTargetEnableFlags = { Gamepad = 1, Any = 3 } }
+BINDING_NAME_INTERACTTARGET, NOT_BOUND = "Interact With Target", "Not Bound"
+
+VideoOptionsFrame = CreateFrame("Frame", "VideoOptionsFrame")
+VideoOptionsFrame.shown = false
+VideoOptionsFrame.panelContainer = CreateFrame("Frame", "VideoOptionsFramePanelContainer", VideoOptionsFrame)
+VideoOptionsFrame.categoryList = {}
+function OptionsFrame_AddCategory(frame, panel) table.insert(frame.categoryList, panel) end
+function OptionsFrame_OpenToCategory(frame, name)
+    for _, panel in ipairs(frame.categoryList) do
+        if panel.name == name then frame.panelContainer.displayedPanel = panel panel:Show() end
+    end
+    frame:Show()
 end
 function ListRows()
     local rows = {}
@@ -273,33 +319,92 @@ local function check(what, got, want)
 end
 
 -- 1. the list ---------------------------------------------------------------------------
-check("pages stay folded until Centurion is selected", table.concat(ListRows(), "|"):find("  ", 1, true), nil)
-check("Centurion row", SelectRow("Centurion"), true)
-RunUpdates()
-local rows = ListRows()
-local tail = {}
-for i = #rows - 7, #rows do tail[#tail + 1] = rows[i] end
-check("list under Centurion", table.concat(tail, "|"),
-    "Centurion|  Combat|  Unit Frames|  Graphics|  Gamepad|  Gamepad Bindings|  Auction House|  Presets")
-check("home page shown", InterfaceOptionsFramePanelContainer.displayedPanel, CenturionOptionsPanel)
-check("list scrolled to its end", InterfaceOptionsFrameCategoriesList.offset, 23 - 21)
+check("list", table.concat(ListRows(), "|"),
+    "Controls|  Mouse|  Camera|  Gamepad|  Gamepad Bindings|Combat|  Timers and Meters|  Combat Text|Action Bars|"
+    .. "Unit Frames|  Status Text|  Buffs and Debuffs|  Combo Points and DR|Nameplates|  Names|Display|Quests and Map|"
+    .. "Chat and Social|Auction House|Accessibility|Help|Presets")
+check("folds Controls away", (function()
+    InterfaceOptionsListButton_ToggleSubCategories(InterfaceOptionsFrameCategories.buttons[1])
+    return ListRows()[2]
+end)(), "Combat")
+CenturionOptions.Open("CenturionGamePadPanel")
+check("opening a folded page unfolds it", ListRows()[4], "  Gamepad")
+check("and shows it", InterfaceOptionsFramePanelContainer.displayedPanel, CenturionGamePadPanel)
+for old, page in pairs({ ActionBars = InterfaceOptionsActionBarsPanel, Social = InterfaceOptionsSocialPanel,
+    Controls = InterfaceOptionsControlsPanel, Combat = InterfaceOptionsCombatPanel }) do
+    InterfaceOptionsFrame_OpenToCategory(old)
+    check("opens by its old name: " .. old, InterfaceOptionsFramePanelContainer.displayedPanel, page)
+end
 
--- a page a later module adds to the list by itself lands under the designed ones
+-- a page a later module adds lands at the end, or under its parent
 local extra = CreateFrame("Frame", "ExtraPage", UIParent)
-extra.name, extra.parent = "Damage Meter", "Centurion"
-InterfaceOptions_AddCategory(extra)
-check("self-added page is not folded away", extra.hidden, false)
+extra.name, extra.parent = "Extra", "Combat"
+CenturionOptions.Register(extra)
+check("late page goes under its parent", ListRows()[7], "  Extra")
 
--- 2. removed ----------------------------------------------------------------------------
-for _, name in ipairs({ "CenturionControlOptionsPanel", "CenturionPvPOptionsPanel", "CenturionAutoRangedCombatCheck",
-    "CenturionOptionsQuickKeybind" }) do
-    check(name .. " is gone", _G[name], nil)
+-- 2. every stock setting has one place ---------------------------------------------------
+local inList = {}
+for _, button in ipairs(InterfaceOptionsFrameCategories.buttons) do
+    if button.shown and button.element then inList[button.element] = true end
+end
+local stockCount = 0
+for _, control in ipairs(STOCK_CONTROLS) do
+    local name = control:GetName()
+    stockCount = stockCount + 1
+    local page, hiddenBy = control, nil
+    while page and not inList[page] do
+        if not page.shown then hiddenBy = page:GetName() end
+        page = page:GetParent()
+    end
+    check(name .. " is on a page of the list", page ~= nil, true)
+    if control ~= InterfaceOptionsSocialPanelConversationMode then -- hidden by the stock page without Battle.net
+        check(name .. " is not inside something hidden", hiddenBy, nil)
+    end
+    if page then
+        local owners = 0
+        for panel in pairs(inList) do
+            for _, owned in ipairs(panel.controls or {}) do
+                if owned == control then
+                    owners = owners + 1
+                    check(name .. " is reset by its own page", panel, page)
+                end
+            end
+        end
+        check(name .. " belongs to one page", owners, 1)
+        if page == InterfaceOptionsFeaturesPanel then check(name .. " left the Features page", false, true) end
+    end
+end
+check("stock settings found", stockCount > 100, true)
+check("Features page is off the list", inList[InterfaceOptionsFeaturesPanel], nil)
+
+-- a moved box still does its job, under the label that suits its new page
+check("relabelled", InterfaceOptionsCombatPanelNameplateClassColorsText:GetText(), "Class Colors")
+check("same event as before", InterfaceOptionsCombatPanelNameplateClassColors.event, "SHOW_CLASS_COLOR_IN_V_KEY")
+check("tooltip kept", InterfaceOptionsCombatPanelNameplateClassColors.tooltipText, OPTION_TOOLTIP_SHOW_CLASS_COLOR_IN_V_KEY)
+CVARS.colorblindMode = "0"
+CenturionAccessibilityOptionsPanel:refresh()
+ClickCheck(InterfaceOptionsDisplayPanelColorblindMode)
+check("moved box writes", CVARS.colorblindMode, "1")
+CenturionAccessibilityOptionsPanel:cancel()
+check("Cancel puts it back", CVARS.colorblindMode, "0")
+CVARS.rotateMinimap, CVARS.colorblindMode, CVARS.centurionOutline = "0", "0", "0"
+InterfaceOptionsObjectivesPanel:default()
+check("Defaults resets a moved box", CVARS.rotateMinimap, "1")
+check("and nothing of another page", CVARS.colorblindMode, "0")
+InterfaceOptionsDisplayPanel:default()
+check("Defaults resets a box of ours", CVARS.centurionOutline, "1")
+
+for _, name in ipairs({ "CenturionOptionsPanel", "CenturionControlOptionsPanel", "CenturionPvPOptionsPanel",
+    "CenturionAccessPressAndHoldCastingCheck", "CenturionAutoRangedCombatCheck" }) do
+    check(name .. " is gone", rawget(_G, name), nil)
 end
 
 -- 3. every page fits the panel ----------------------------------------------------------
 local PANEL_HEIGHT, MARGIN = 428, 16
-for _, name in ipairs({ "CenturionOptionsPanel", "CenturionCombatOptionsPanel", "CenturionUnitFrameOptionsPanel",
-    "CenturionGraphicsPacksPanel" }) do
+for _, name in ipairs({ "InterfaceOptionsControlsPanel", "InterfaceOptionsCombatPanel", "InterfaceOptionsUnitFramePanel",
+    "InterfaceOptionsDisplayPanel", "InterfaceOptionsObjectivesPanel", "InterfaceOptionsHelpPanel",
+    "CenturionNameplateOptionsPanel", "CenturionAccessibilityOptionsPanel", "CenturionCombatOptionsPanel",
+    "CenturionUnitFrameOptionsPanel", "CenturionGraphicsPacksPanel" }) do
     local panel = _G[name]
     local bottoms = {}
     for _, slot in ipairs(panel.slots) do
@@ -323,7 +428,8 @@ check("graphics status line inside the panel", select(5, CenturionGraphicsPacksS
 -- 4. every control reads and writes its setting -----------------------------------------
 local function Open(name)
     CenturionOptions.Open(name)
-    check(name .. " opens", InterfaceOptionsFramePanelContainer.displayedPanel, _G[name])
+    local window = _G[name].videoPage and VideoOptionsFrame.panelContainer or InterfaceOptionsFramePanelContainer
+    check(name .. " opens", window.displayedPanel, _G[name])
 end
 
 local function CVarBox(page, box, cvar)
@@ -340,12 +446,12 @@ local function CVarBox(page, box, cvar)
     ClickCheck(check_)
     check(box .. " clears " .. cvar, CVARS[cvar], "0")
 end
-CVarBox("CenturionOptionsPanel", "CenturionNameTagsCheck", "centurionNameTags")
-CVarBox("CenturionOptionsPanel", "CenturionOutlineCheck", "centurionOutline")
-CVarBox("CenturionOptionsPanel", "CenturionSolidZoomCheck", "centurionSolidZoom")
+CVarBox("InterfaceOptionsNamesPanel", "CenturionNameTagsCheck", "centurionNameTags")
+CVarBox("InterfaceOptionsDisplayPanel", "CenturionOutlineCheck", "centurionOutline")
+CVarBox("InterfaceOptionsCameraPanel", "CenturionSolidZoomCheck", "centurionSolidZoom")
 CVarBox("CenturionCombatOptionsPanel", "CenturionSwingTimerCheck", "showSwingTimer")
 check("swing timer bars told of the change", SWING_REFRESHES, 2)
-CVarBox("CenturionCombatOptionsPanel", "CenturionRightClickAutoShotCheck", "rightClickAutoShot")
+CVarBox("InterfaceOptionsCombatPanel", "CenturionRightClickAutoShotCheck", "rightClickAutoShot")
 CVarBox("CenturionGraphicsPacksPanel", "CenturionHDFontsCheck", "centurionHDFonts")
 CVarBox("CenturionGraphicsPacksPanel", "CenturionIconSnapCheck", "centurionIconSnap")
 CVarBox("CenturionGraphicsPacksPanel", "CenturionHDPortraitsCheck", "centurionHDPortraits")
@@ -366,7 +472,7 @@ CenturionCombatOptionsPanel:Hide() CenturionCombatOptionsPanel:Show()
 check("and enabled again with it", CenturionSwingTimerCheck:IsEnabled(), 1)
 
 -- Edit Mode button
-Open("CenturionOptionsPanel")
+Open("InterfaceOptionsDisplayPanel")
 InterfaceOptionsFrame.shown = true
 CenturionOptionsEditMode:Click()
 check("Edit Mode button opens Edit Mode", EDIT_MODE_OPENED, true)
@@ -447,9 +553,15 @@ ClickCheck(box)
 check("a module's own box writes", VALUE, true)
 local _, _, _, _, swingY = CenturionCombatOptionsPanel.sections.swingTimer:GetPoint(1)
 local _, _, _, _, meterY = section:GetPoint(1)
-local _, _, _, _, shotY = CenturionCombatOptionsPanel.sections.autoShot:GetPoint(1)
-check("its section sits in its slot, between swing timer and Auto Shot", swingY > meterY and meterY > shotY, true)
-check("Auto Shot still ends inside the panel", shotY - CenturionCombatOptionsPanel.sections.autoShot.used >= -412, true)
+check("its section sits in its slot, under the swing timer", swingY > meterY, true)
+
+-- 6. the Video window ---------------------------------------------------------------------
+check("Centurion Graphics is a Video page", VideoOptionsFrame.categoryList[1], CenturionGraphicsPacksPanel)
+check("under that name", CenturionGraphicsPacksPanel.name, "Centurion Graphics")
+check("and in that window", CenturionGraphicsPacksPanel:GetParent(), VideoOptionsFrame.panelContainer)
+CVARS.clothPhysics = "0.25"
+CenturionGraphicsPacksPanel:default()
+check("its Defaults", CVARS.clothPhysics, "1")
 
 return failures, count
 """
@@ -468,6 +580,51 @@ def stock_frame_xml(wow, name):
     raise FileNotFoundError(name)
 
 
+def stock_pages(wow):
+    """Lua that builds the stock Interface pages the way InterfaceOptionsPanels.xml does."""
+    xml = re.sub(r'\sxmlns(:\w+)?="[^"]*"|\sxsi:\w+="[^"]*"', "", stock_frame_xml(wow, "InterfaceOptionsPanels.xml"))
+    out = ["STOCK_CONTROLS = {}"]
+
+    def quote(text):
+        return "nil" if text is None else '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+    def build(node, parent):
+        name = (node.get("name") or "").replace("$parent", parent or "") or None
+        if node.tag == "FontString":
+            out.append(f"do local s = CreateFrame('FontString', {quote(name)}, {parent}) s.isString = true "
+                       f"s:SetText(_G[{quote(node.get('text') or '')}]) end")
+            return
+        out.append(f"CreateFrame({quote(node.tag)}, {quote(name)}, {parent or 'nil'}, {quote(node.get('inherits'))})")
+        if node.get("hidden") == "true":
+            out.append(f"{name}.shown = false")
+        for layer in node.findall("Layers/Layer"):
+            for child in layer.findall("FontString"):
+                build(child, name)
+        for child in node.findall("Frames/*"):
+            build(child, name)
+        if "CheckButtonTemplate" in (node.get("inherits") or ""):
+            out.append(f"{name}:SetScript('OnClick', function(self) InterfaceOptionsPanel_CheckButton_OnClick(self) end)")
+        for script in node.findall("Scripts/*"):
+            if script.tag not in ("OnLoad", "OnClick", "OnEvent"):
+                continue
+            body = script.get("function")
+            args = {"OnLoad": "self", "OnClick": "self, button", "OnEvent": "self, event, ..."}[script.tag]
+            if script.tag == "OnEvent" and "DropDown" in name + (node.get("inherits") or ""):
+                continue  # the menus' own set-up needs the whole game
+            code = f"{body}({args})" if body else script.text
+            out.append(f"{name}:SetScript('{script.tag}', function({args}) {code}\n end)")
+        out.append(f"if {name}.scripts.OnLoad then {name}.scripts.OnLoad({name}) end")
+        if "self.type = CONTROLTYPE" in (node.findtext("Scripts/OnLoad") or ""):
+            out.append(f"table.insert(STOCK_CONTROLS, {name})")
+
+    for node in ET.fromstring(xml):
+        # Battle.net and Languages do not register here (no Battle.net, one language)
+        if node.tag == "Frame" and node.get("virtual") != "true" and node.get("name") not in (
+                "InterfaceOptionsBattlenetPanel", "InterfaceOptionsLanguagesPanel"):
+            build(node, None)
+    return "\n".join(out)
+
+
 def exercise(root, wow):
     ui = root / "WoW/Source/Ui/Centurion"
     modules = ui / "Gameplay/Realm/Modules"
@@ -478,23 +635,30 @@ def exercise(root, wow):
 
     lua.execute(MOCK)
     lua.execute(stock_frame_xml(wow, "InterfaceOptionsFrame.lua"), name="@InterfaceOptionsFrame.lua")
+    lua.execute(stock_frame_xml(wow, "GlobalStrings.lua"), name="@GlobalStrings.lua")
     lua.execute(STOCK_PAGES)
+    for name in ("OptionsPanelTemplates.lua", "InterfaceOptionsPanels.lua"):
+        lua.execute(stock_frame_xml(wow, name), name="@" + name)
+    lua.execute(stock_pages(wow), name="@InterfaceOptionsPanels.xml")
     lua.execute(MODULES)
     # client order: Options, (ComboPoints), GamePadOptions, (QuickKeybind), then the modules
     load(ui / "Options.lua")
     load(ui / "GamePadOptions.lua")
+    load(modules / "CenturionCombatInputOptions.lua")
     load(modules / "CENTURION_Options.lua")
-    lua.execute("FireEvent('PLAYER_LOGIN')")
+    lua.execute("FireEvent('PLAYER_LOGIN') FireEvent('PLAYER_ENTERING_WORLD') RunUpdates()")
     failures, count = lua.execute(CHECKS)
     failures = list(failures.values())
 
     # The modules that need the whole game around them: at least they must compile, and they
     # must not name what the redesign removed.
     loadstring = lua.eval("loadstring")
-    removed = ("CenturionControlOptionsPanel", "CenturionPvPOptionsPanel", "CenturionAutoRangedCombatCheck",
+    removed = ("CenturionOptionsPanel", "CenturionCooldownViewerOptionsPanel", "CenturionControlOptionsPanel", "CenturionPvPOptionsPanel", "CenturionAutoRangedCombatCheck",
                "CenturionIconSnapCheck, \"BOTTOMLEFT\"")
     for relative in ("ComboPoints.lua", "QuickKeybind.lua", "Gameplay/Nameplates/Nameplates.lua",
-                     "Gameplay/Nameplates/PlayerCastBar.lua", "Gameplay/CharacterPane/ExpandedCharacterPane.lua"):
+                     "Gameplay/Nameplates/PlayerCastBar.lua", "Gameplay/CharacterPane/ExpandedCharacterPane.lua",
+                     "Gameplay/Realm/Modules/CenturionButtonVisuals.lua", "Gameplay/Realm/Modules/CenturionDamageMeter.lua",
+                     "Gameplay/Realm/Modules/CenturionCooldownViewer.lua"):
         source = (ui / relative).read_text(encoding="utf-8-sig").replace("\r\n", "\n")
         count += 1
         compiled = loadstring(source, "@" + relative)
