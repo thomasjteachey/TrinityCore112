@@ -197,7 +197,7 @@ bool ObjectiveOf(uint32 type, PodiumReason& reason)
     }
 }
 
-uint32 Seconds(uint32 milliseconds)
+uint32 InSeconds(uint32 milliseconds)
 {
     return (milliseconds + IN_MILLISECONDS / 2) / IN_MILLISECONDS;
 }
@@ -302,7 +302,7 @@ void Battleground::AppendHardControl(WorldPacket& data, std::vector<Battleground
     data << uint8(VictoryPodium::Version);
     data << uint32(rows.size());
     for (BattlegroundScore const* score : rows)
-        data << uint32(Seconds(score->HardControlTime));
+        data << InSeconds(score->HardControlTime);
 }
 
 // Once, as the match ends and everybody is still in it: the podium stands for as long as the scoreboard does, whoever
@@ -332,7 +332,7 @@ void Battleground::BuildVictoryPodium(uint32 winner)
         player.Takedowns = std::max(score->GetHonorableKills(), score->GetKillingBlows());
         player.Damage = score->GetDamageDone();
         player.Healing = score->GetHealingDone();
-        player.HardControl = Seconds(score->HardControlTime);
+        player.HardControl = InSeconds(score->HardControlTime);
         if (hasObjective)
             player.Objectives = score->GetAttr1() + score->GetAttr2() + score->GetAttr3() + score->GetAttr4() + score->GetAttr5();
         if (m_TrackedTime)
