@@ -926,7 +926,9 @@ class TC_GAME_API Battleground
         // `viewer`, when given, is who the packet is for: a squad match is
         // shown to each player as their squad against everyone else.
         void BuildPvPLogDataPacket(WorldPacket& data, Player const* viewer = nullptr);
-        // Who stands on the victory podium, and what they look like (BattlegroundPodium.cpp).
+        // The scoreboard's hard control column, and who stands on the victory podium (BattlegroundPodium.cpp).
+        void TrackHardControl(uint32 diff);
+        void AppendHardControl(WorldPacket& data, std::vector<BattlegroundScore*> const& rows);
         void BuildVictoryPodium(uint32 winner);
         // Scoreboard lines that belong to no one in the match (an All-Star
         // life that is over), after the participants'.
@@ -1273,6 +1275,7 @@ class TC_GAME_API Battleground
         uint32 m_ResetStatTimer;
         std::unordered_map<ObjectGuid, uint32> m_MatchHonor;   // NoteMatchHonor
         ByteBuffer m_VictoryPodium;                             // what BuildVictoryPodium made, sent behind the final scoreboard
+        uint32 m_TrackedTime = 0;                               // how much of the match TrackHardControl has seen
         std::unordered_set<ObjectGuid> m_FoughtHuman;          // NotePvPCombat
         uint32 m_ValidStartPositionTimer;
         BattlegroundBounds m_Bounds;
