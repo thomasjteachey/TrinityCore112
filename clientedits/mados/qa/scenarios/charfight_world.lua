@@ -19,6 +19,7 @@ else
     MadosSelfTestScenario = {
         {"wait", 8}, {"run", "FightWorld('while it was being read')"}, {"shot", "in the world"},
         {"run", "FightOption()"}, {"wait", 1}, {"shot", "the option"}, {"run", "InterfaceOptionsFrameOkay:Click()"}, {"wait", 0.5},
-        {"run", "Logout()"}, {"wait", 60}, {"quit"},
+        -- Another test may have left the character beside somebody hostile, and nobody logs out of a fight.
+        {"run", "SendChatMessage('.gm on', 'SAY')"}, {"wait", 2}, {"run", "SendChatMessage('.gm off', 'SAY') Logout()"}, {"wait", 60}, {"quit"},
     }
 end
