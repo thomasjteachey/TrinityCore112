@@ -241,14 +241,14 @@ local function Counts(label, items, all)
         ("%s: %d items and %d bodies on the move, %d explosions to come, %d loose items in all"):format(label, moving, bodies, explosions, count))
 end
 
+-- The body itself: it may take 12 s (its own limit), however long its weapons took.
+local function CheckBodyRests(corpse, label)
+    WaitFor(function() return corpse.still end, corpse.at + 13 - GetTime())
+    Check(corpse.still and corpse.still < 13, ("%s: the body came to rest %s s after death"):format(label, corpse.still and ("%.1f"):format(corpse.still) or "not even 13"))
+end
+
 -- An explosion from `start` near each of `list`: bodies and items move, and are still again on the ground.
 local function Shoved(list, label, start)
-    WaitFor(function()
-        for _, corpse in ipairs(list) do
-            if MadosQARagdollInfo(corpse.guid) == false then return false end
-        end
-        return true
-    end, 5)
     local moved = {}
     Burst(label, 3.5)
     Wait(0.3)
@@ -308,6 +308,8 @@ local function Main()
 
     -- 3. shoves
     if first and second then
+        CheckBodyRests(first, "taskmaster")
+        CheckBodyRests(second, "praetorian")
         local x, y = select(7, MadosQARagdollInfo(second.guid))
         GoTo(x, y, 3)
         Secure("TargetUnit('player')")
@@ -359,6 +361,9 @@ local function Main()
         camp[i] = Kill(name, "tower " .. i)
         Wait(0.5)
     end
+    for i, corpse in pairs(camp) do
+        CheckBodyRests(corpse, "tower " .. i)
+    end
     for _, corpse in pairs(camp) do
         MadosQAShove(corpse.guid, 0.6, 0.6, 5)
     end
@@ -395,6 +400,11 @@ driver:SetScript("OnUpdate", function()
         burstNext = math.max(burstNext + 1 / 12, now)
         shots = shots + 1
         Screenshot()
+    end
+    for _, corpse in ipairs(corpses) do
+        if not corpse.still and MadosQARagdollInfo(corpse.guid) then
+            corpse.still = now - corpse.at
+        end
     end
     if thread then
         local ok, message = coroutine.resume(thread)
