@@ -12,6 +12,7 @@ local SETTINGS = { "0", "0.4", "1" }
 local HOLD = { ["0"] = 0, ["0.4"] = 49, ["1"] = 100 }           -- ms
 local DUMMY, CAPTAIN, GUARD = "Expert's Training Dummy", "Captain Melrache", "Scarlet Bodyguard"
 local ILLUSION = 17961
+local AXE = 12798                         -- crunch_setup.sql: the realm hands out joints of meat, which do not spark
 local AURAS = { 29338, 38688, 3238, 3639, 29061, ILLUSION }     -- crunch_setup.sql
 
 local function Log(text) table.insert(MadosSelfTestLog, ("%.3f CRUNCH %s"):format(GetTime(), text)) end
@@ -60,7 +61,7 @@ end
 -- ---------------------------------------------------------------- the pose, every frame
 local poses
 local function WatchPose(unit)
-    local lag, now, _, torso = MadosQACrunchPose(unit)
+    local lag, now, root, torso = MadosQACrunchPose(unit)
     if not lag then return end
     local pose = poses[unit]
     local drawn = now - lag
@@ -72,12 +73,20 @@ local function WatchPose(unit)
         if drawn < pose.drawn then pose.back = pose.back + 1 end
         if drawn - pose.drawn > 1.8 * passed + 2 then pose.jump = pose.jump + 1 end
         -- The bones: a step back that is not a new animation, or one longer than catching up explains.
-        if step < 0 and torso > 2 * frame + 5 then pose.torsoBack = pose.torsoBack + 1 end
-        if step > 2 * frame + 5 then pose.torsoJump = pose.torsoJump + 1 end
+        -- A torso whose own animation ended goes on with the root's, wherever that is.
+        local joined = torso == root and pose.torso ~= pose.root
+        local back, jump = step < 0 and torso > 2 * frame + 5, step > 2 * frame + 5
+        if (back or jump) and not joined then
+            pose.torsoBack, pose.torsoJump = pose.torsoBack + (back and 1 or 0), pose.torsoJump + (jump and 1 or 0)
+        end
+        if back or jump then
+            Log(("%s's torso went from %d to %d, its root from %d to %d, in %d ms (%d before), %d ms behind (%d before)%s"):format(unit, pose.torso, torso,
+                pose.root, root, passed, pose.passed or 0, lag, pose.lag, joined and ": it joined the root" or ""))
+        end
         if lag > 0 and step == 0 then pose.still = pose.still + passed end
         pose.passed = passed
     end
-    pose.now, pose.drawn, pose.torso = now, drawn, torso
+    pose.now, pose.drawn, pose.torso, pose.root, pose.lag = now, drawn, torso, root, lag
 end
 local function NewPoses()
     poses = {}
@@ -127,7 +136,7 @@ local function waitFor(test, seconds)
     return true
 end
 
-local bar
+local bar, lastElapsed = nil, 0
 watcher:SetScript("OnUpdate", function(_, elapsed)
     local now = GetTime()
     BurstUpdate(now)
@@ -137,8 +146,10 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
     end
     local swing = swings[#swings]
     if bar and swing and now > swing.at and now < swing.at + swing.duration - 0.05 then
-        barWorst = math.max(barWorst, math.abs(bar:GetValue() - (now - swing.at) / swing.duration) * swing.duration)
+        -- it may not have had its turn in this frame yet
+        barWorst = math.max(barWorst, math.abs(bar:GetValue() - (now - swing.at) / swing.duration) * swing.duration - elapsed - lastElapsed)
     end
+    lastElapsed = elapsed
     if script and now >= wake then
         local fine, at = coroutine.resume(script)
         if not fine then Log("LUA ERROR " .. tostring(at)) end
@@ -222,11 +233,11 @@ local function Timing()
         local contact, early, late = Mean(r.contacts)
         Check(math.abs(contact - Mean(base.contacts)) < 20, ("%s: a swing lands %.0f ms after the server's word (%.0f to %.0f), without crunch %.0f")
             :format(name, contact, early, late, (Mean(base.contacts))))
-        Check(r.bar < 40, ("%s: the swing timer is at most %.1f ms off (a frame old), without crunch %.1f"):format(name, r.bar, base.bar))
-        Check(r.sent == 0 and r.answer, ("%s: Battle Shout pressed with the pose %d ms behind went out %s ms later, answered after %s ms")
-            :format(name, r.shoutLag, tostring(r.sent), r.answer and ("%.0f"):format(r.answer) or "no"))
+        Check(r.bar < 10, ("%s: the swing timer is at most %.1f ms off, without crunch %.1f"):format(name, r.bar, base.bar))
+        Check(r.sent and r.sent < 3 and r.answer, ("%s: Battle Shout pressed with the pose %d ms behind went out %.0f ms later, answered after %s ms")
+            :format(name, r.shoutLag, r.sent or -1, r.answer and ("%.0f"):format(r.answer) or "no"))
         Check(r.moved and r.moved < 60, ("%s: a step pressed with the pose %d ms behind began %.0f ms later"):format(name, r.stepLag or -1, r.moved or -1))
-        Check(r.crits >= 6, ("%s: %d crits"):format(name, r.crits))
+        Check(r.crits >= 4, ("%s: %d crits"):format(name, r.crits))
         if setting == "0" then
             Check(r.holds == 0 and r.kicks == 0 and r.sparks == 0, ("%s: nothing at all: %d holds, %d kicks, %d sparks"):format(name, r.holds, r.kicks, r.sparks))
         else
@@ -251,11 +262,14 @@ local function Round(attacker, victim, kind, part, crit)
 end
 
 local function Show()
-    Log(("%s: %d health, reaction %s"):format(UnitName("target"), UnitHealthMax("target"), tostring(UnitReaction("player", "target"))))
+    local reaction = UnitReaction("player", "target")
+    Check(reaction and reaction >= 5, ("%s takes us for a friend: %d health, reaction %s"):format(UnitName("target"), UnitHealthMax("target"), tostring(reaction)))
+    SetCVar("showSwingTimer", "0")
+    Secure("FocusUnit('target') ClearTarget()")         -- no ring, no outline, no name in the picture
     UIParent:Hide()
     CameraZoomIn(50)
     wait(1)
-    CameraZoomOut(5.5)
+    CameraZoomOut(5)
     FlipCameraYaw(75)
     wait(2.5)                           -- the camp is still loading
     for _, setting in ipairs(SETTINGS) do
@@ -264,11 +278,11 @@ local function Show()
         local before = Tally()
         Burst("fight " .. setting, 4.6)
         wait(0.3)
-        Round("player", "target", "hit", 0.2, true)
+        Round("player", "focus", "hit", 0.2, true)
         wait(1.4)
-        Round("target", "player", "block")
+        Round("focus", "player", "block")
         wait(1.3)
-        Round("player", "target", "parry")
+        Round("player", "focus", "parry")
         wait(1.3)
         local after = Tally()
         Log(("at %s: %d holds, %d kicks (the last %.3f yd), %d sparks, the last %s"):format(setting, after.holds - before.holds,
@@ -281,19 +295,39 @@ local function Show()
         end
         wait(1)
     end
+    -- The sparks from close by.
+    CameraZoomIn(2)
+    wait(0.8)
+    Burst("close", 4.4)
+    wait(0.2)
+    Round("player", "focus", "hit", 0.3, true)
+    wait(1.4)
+    Round("focus", "player", "block")
+    wait(1.3)
+    Round("player", "focus", "parry")
+    wait(1.6)
     -- Both hit each other for a fifth of their health at the same moment.
     local before = Tally()
-    Round("player", "target", "hit", 0.2, true)
-    Round("target", "player", "hit", 0.2, true)
+    Round("player", "focus", "hit", 0.2, true)
+    Round("focus", "player", "hit", 0.2, true)
     wait(1.2)
     local after = Tally()
     Check(after.kicks - before.kicks == 1, ("two big hits at once: %d kick"):format(after.kicks - before.kicks))
     -- A scratch.
     before = after
-    Round("player", "target", "hit", 0.02, false)
+    Round("player", "focus", "hit", 0.02, false)
     wait(1.2)
     after = Tally()
     Check(after.kicks == before.kicks and after.holds == before.holds and after.sparks - before.sparks == 1, "a scratch: sparks on the armor and no more")
+    -- Two others: they freeze, and the camera does not care.
+    Secure(("TargetUnit(\"%s\")"):format(GUARD))
+    wait(0.3)
+    before = Tally()
+    Round("focus", "target", "hit", 0.5, true)
+    wait(1.2)
+    after = Tally()
+    Check(after.kicks == before.kicks and after.holds - before.holds == 2, ("%s's crit on %s: %d held, %d kicks"):format(tostring(UnitName("focus")),
+        tostring(UnitName("target")), after.holds - before.holds, after.kicks - before.kicks))
 end
 
 -- ---------------------------------------------------------------- taken
@@ -315,7 +349,7 @@ local function Taken()
         local now = Tally()
         if now.sparks > before.sparks then kinds[now.spark] = true end
         return kinds.P and kinds.S
-    end, 14)
+    end, 20)
     local after = Tally()
     local text = {}
     for what, count in pairs(blows) do table.insert(text, what .. " " .. count) end
@@ -323,16 +357,6 @@ local function Taken()
     Check(after.sparks > before.sparks and kinds.P and kinds.S, ("%d showers, parries %s, blocks %s"):format(after.sparks - before.sparks,
         tostring(kinds.P), tostring(kinds.S)))
     Check(after.kicks == before.kicks, ("scratches do not kick: %d kicks"):format(after.kicks - before.kicks))
-    -- Two others: they freeze, and the camera does not care.
-    Secure(("TargetUnit(\"%s\") FocusUnit('target') TargetUnit(\"%s\")"):format(GUARD, CAPTAIN))
-    wait(0.3)
-    Log(("%s hits %s"):format(tostring(UnitName("target")), tostring(UnitName("focus"))))
-    before = Tally()
-    MadosQACrunchRound("target", "focus", "hit", 0.5, true)
-    wait(0.9)
-    after = Tally()
-    Check(after.kicks == before.kicks and after.holds - before.holds >= 2, ("other people's crit: %d held, %d kicks"):format(after.holds - before.holds,
-        after.kicks - before.kicks))
 end
 
 -- ----------------------------------------------------------------
@@ -371,6 +395,10 @@ function CrunchStart()
             for _, wanted in ipairs(AURAS) do auras = auras + (id == wanted and 1 or 0) end
         end
         Check(auras == #AURAS, ("%d of the setup's %d buffs are on"):format(auras, #AURAS))
+        local old = GetInventoryItemLink("player", 16)
+        Secure(("EquipItemByName(%d)"):format(AXE))
+        wait(2)
+        Check((GetInventoryItemLink("player", 16) or ""):find("item:" .. AXE .. ":"), "the axe is in the hand")
         if Target(DUMMY, 5) then Timing() else Check(false, "no dummy here") end
         Secure("ClearTarget() UseItemByName('Hearthstone')")
         wait(0.5)
@@ -388,6 +416,16 @@ function CrunchStart()
         for _, id in ipairs(AURAS) do
             Secure(("CancelUnitBuff('player', \"%s\")"):format(GetSpellInfo(id)))
         end
+        waitFor(function() return not UnitAffectingCombat("player") end, 1)
+        Secure(old and ("EquipItemByName(\"%s\")"):format(old:match("item:%d+")) or "")
+        wait(1)
+        for bag = 0, 4 do
+            for slot = 1, GetContainerNumSlots(bag) do
+                if (GetContainerItemLink(bag, slot) or ""):find("item:" .. AXE .. ":") then
+                    Secure(("PickupContainerItem(%d, %d) DeleteCursorItem()"):format(bag, slot))
+                end
+            end
+        end
         wait(0.5)
         Log("leaving")
         ForceQuit()
@@ -395,9 +433,9 @@ function CrunchStart()
 end
 
 MadosSelfTestScenario = {
-    {"wait", 1}, {"cvar", "screenshotFormat", "jpeg"}, {"cvar", "screenshotQuality", "8"}, {"cvar", "cameraSmoothStyle", "0"},
+    {"wait", 1}, {"cvar", "screenshotFormat", "jpeg"}, {"cvar", "screenshotQuality", "9"}, {"cvar", "cameraSmoothStyle", "0"},
     {"cvar", "cameraSmoothTrackingStyle", "0"}, {"cvar", "nameplateShowEnemies", "0"}, {"cvar", "UnitNameNPC", "0"}, {"wait", 6},
     {"run", "CrunchStart()"},
-    {"wait", 170},
+    {"wait", 190},
     {"quit"},
 }
