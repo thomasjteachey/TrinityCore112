@@ -159,6 +159,12 @@ def main(root):
 
     check("its box is on the Centurion page", (ev("BOX.page"), ev("BOX.key"), ev("BOX.cvar")), ("home", "match", "playOfTheGame"))
 
+    other = LuaRuntime(unpack_returned_tuples=True)
+    other.execute(MOCK + "\nCenturionOptions.home, InterfaceOptionsDisplayPanel = nil, 'display'")
+    other.globals().STATE = "idle"
+    other.execute(module)
+    check("on Display where the options have no Centurion page", (other.eval("BOX.page"), other.eval("BOX.key")), ("display", "match"))
+
     # Nothing comes: the end of a match is the stock one.
     run("Enter('pvp'); Over(); Tick(200)")
     check("no play: nothing is made or changed", (ev(here), ev(scores), ev("STOPS")), (False, True, 0))

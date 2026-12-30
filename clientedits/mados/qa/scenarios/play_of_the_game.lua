@@ -293,9 +293,10 @@ local function All()
     for _, mode in ipairs(MATCHES) do Match(mode) end
     MODE = "end"
     SetCVar("playOfTheGame", "1")
-    CenturionOptions.Open(CenturionOptions.home)
+    CenturionOptions.Open(CenturionOptions.home or InterfaceOptionsDisplayPanel)     -- as the module does
     Sleep(1)
-    Check(GetCVarDefault("playOfTheGame") == "1" and CenturionPlayOfTheGameCheck:GetChecked(), "its box is on the Centurion page, on by default")
+    Check(GetCVarDefault("playOfTheGame") == "1" and CenturionPlayOfTheGameCheck:GetChecked(), "its box is on by default")
+    Check(CenturionPlayOfTheGameCheck:IsVisible(), "its box is on the page that opened")
     Shot("the options page")
     Quit("done")
 end
