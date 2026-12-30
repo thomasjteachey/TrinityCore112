@@ -5,7 +5,8 @@
 -- crunch_cleanup.sql does if it never got there, and gives the hearthstone its old inn back.
 USE centuriondevcharacters;
 -- logout_time: the realm counts buffs it takes for harmful ones down while he is away.
-UPDATE characters SET health = 99999, logout_time = UNIX_TIMESTAMP() WHERE name = 'Madosprobe' AND online = 0;
+-- extra_flags: GM mode is saved between logins and makes the camp ignore him; another test may have left it on.
+UPDATE characters SET health = 99999, logout_time = UNIX_TIMESTAMP(), extra_flags = extra_flags & ~17 WHERE name = 'Madosprobe' AND online = 0;
 DELETE a FROM character_aura a JOIN characters c ON c.guid = a.guid
 WHERE c.name = 'Madosprobe' AND c.online = 0 AND a.spell IN (29338, 38688, 3238, 3639, 29061, 17961);
 INSERT INTO character_aura (guid, casterGuid, itemGuid, spell, effectMask, recalculateMask, stackCount,
