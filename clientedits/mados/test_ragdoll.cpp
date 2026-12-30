@@ -344,6 +344,18 @@ static Result SimulateOne(const char* name, float frameTime, float throwYards, f
         }
     }
 
+    // Its unit goes out of sight while it lies still: nothing to it. While it moves: it leaves its place to others.
+    rag->Suspend();
+    CHECK(!rag->Suspended());
+    if (seed == 7919) {
+        CM2Ragdoll* gone = CM2Ragdoll::Create(fake.model, params);
+        CHECK(CM2Ragdoll::ActiveCount() == 1);
+        gone->Suspend();
+        CHECK(gone->Suspended() && gone->Asleep() && CM2Ragdoll::ActiveCount() == 0);
+        delete gone;
+        CHECK(CM2Ragdoll::ActiveCount() == 0);
+    }
+
     // A body at rest still goes where the unit goes.
     C3Vector before = Pivot(fake, rag, 3);
     anchor.x += 3.0f;

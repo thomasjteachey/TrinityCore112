@@ -27,7 +27,7 @@ uint8_t ubyte4::operator[](uint32_t index) const { return this->b[index]; }
 static const C3Vector kNear(100.0f, 200.0f, 50.0f);
 static const C3Vector kFar(-13235.0f, 5201.5f, 31.0f);      // where a float holds a millimetre at best
 
-enum Ground { FLAT, SLOPE, STAIRS, LEDGE, RAIL, BUMPS, FLOOR };
+enum Ground { FLAT, SLOPE, STAIRS, LEDGE, RAIL, BUMPS, FLOOR, SLANT };
 static Ground ground = FLAT;
 static C3Vector start = kNear;
 static float wallAt = 0.0f;             // a wall this far from the unit on +y (0: none)
@@ -46,6 +46,8 @@ static std::vector<float> Heights(float x, float y) {
             if (dy > 0.9f && dy < 1.05f) return {start.z + 1.6f, start.z + 1.0f, start.z};
             return {start.z};
         case FLOOR: return {start.z + sunken, start.z - 0.05f + 0.1f * dy};     // a building's floor over the hillside it stands on; the unit is in it
+        case SLANT:     // a tower's wall from 5 yd on, which leans back at 76 degrees; from inside it there is nothing below
+            return {dx > 5.0f ? start.z + std::min(4.0f * (dx - 5.0f), 6.0f) : start.z};
         default: return {start.z};
     }
 }
@@ -62,6 +64,7 @@ static bool GroundRay(const C3Vector& pos, float up, float down, float* height) 
 }
 static bool WallRay(const C3Vector& from, const C3Vector& to) {
     rays++;
+    if (ground == SLANT) return (from.z < Heights(from.x, from.y)[0] - 0.001f) != (to.z < Heights(to.x, to.y)[0] - 0.001f);
     const float a = from.y - start.y - wallAt, b = to.y - start.y - wallAt;
     return wallAt > 0.0f && (a < 0.0f) != (b < 0.0f);
 }
@@ -263,7 +266,13 @@ static void RunCase(const Case& c) {
             if (c.wall > 0.0f) worst.wall = std::max(worst.wall, item->Center().y - start.y - c.wall);
             if (c.ground == FLOOR) deepest = std::max(deepest, start.z + sunken - item->Center().z);      // under the floor altogether
             CHECK(lowest < 0.03f);                                          // on the ground
-            CHECK(deepest < (c.ground == FLAT || c.ground == SLOPE || c.ground == FLOOR ? 0.03f : c.ground == BUMPS ? 0.15f : 0.31f));  // not in it (the edge of a step, a rail may cut into its side)
+            CHECK(deepest < (c.ground == FLAT || c.ground == SLOPE || c.ground == FLOOR ? 0.03f : c.ground == BUMPS ? 0.15f : c.ground == SLANT ? 9.0f : 0.31f));  // not in it (the edge of a step, a rail may cut into its side)
+            if (c.ground == SLANT) {        // down on the floor, not held up by the wall; where its unit hangs on the wall, beside it
+                float bottom = 1e9f;
+                for (const C3Vector& probe : shapes[s].probe) bottom = std::min(bottom, (probe * item->Hand()).z - start.z);
+                worst.low = std::max(worst.low, bottom);
+                CHECK(bottom < anchor.z - start.z + (anchor.z - start.z > 0.3f ? 0.5f : 0.1f));
+            }
             if (c.ground == RAIL) CHECK(item->Center().z - start.z < 1.5f);  // on the rail at most, not carried up to the beam
             CHECK(away < params.reach + 0.05f);
             if (c.ground == FLAT) {
@@ -273,6 +282,11 @@ static void RunCase(const Case& c) {
             }
             CHECK(std::hypot(item->Center().x - anchor.x, item->Center().y - anchor.y) < params.reach + 0.05f);
 
+            // Its unit goes out of sight and comes back: no longer one on the move, and known as it if it was.
+            CHECK(!item->Suspended());
+            item->Suspend();
+            CHECK(!item->Suspended() && CM2LooseItem::ActiveCount() == 0);
+
             // Once asleep it goes where its unit goes, and a real move wakes it to settle again.
             const C3Vector lies = item->Center();
             anchor.x += 0.1f;
@@ -281,6 +295,8 @@ static void RunCase(const Case& c) {
             anchor.x += 0.4f;
             item->Step(0.016f, anchor);
             CHECK(!item->Asleep() && CM2LooseItem::ActiveCount() == 1);
+            item->Suspend();
+            CHECK(item->Suspended() && item->Asleep() && CM2LooseItem::ActiveCount() == 0);
             delete item;
             CHECK(CM2LooseItem::ActiveCount() == 0);
             FreeFake(fake);
@@ -365,7 +381,10 @@ int main() {
         {"thrown 20 yd, 15 fps", FLAT, 1.0f / 15.0f}, {"shoved", FLAT, f60}, {"shoved on a ledge", LEDGE, f60}, {"shoved by a wall", FLAT, f60},
         {"thrown, uneven frames", FLAT, f60}, {"3 yd, uneven frames", FLAT, 1.0f / 144.0f}, {"6 yd on a slope", SLOPE, f60},
         {"unit 0.3 in the floor", FLOOR, f60}, {"unit 0.5 in the floor", FLOOR, f60}, {"the same, shoved", FLOOR, f60},
+        {"thrown at a slant wall", SLANT, f60}, {"thrown onto the wall", SLANT, f60}, {"the same, 20 fps", SLANT, 1.0f / 20.0f}, {"shoved at the wall", SLANT, f60},
     };
+    cases[22].thrown = 4.4f; cases[23].thrown = 5.19f; cases[24].thrown = 5.19f;
+    cases[25].thrown = 4.4f; cases[25].shove = 7.0f;
     cases[3].hitches = true;
     cases[4].far = true;
     cases[8].toward = 2.0f;
