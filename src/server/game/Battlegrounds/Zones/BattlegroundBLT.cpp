@@ -1817,6 +1817,8 @@ std::vector<std::string> BattlegroundBLT::Describe(Player const* player) const
     lines.push_back(Trinity::StringFormat("{}: {}/{} health, at {:.1f} {:.1f} {:.1f}, {}, {}", player->GetName(), player->GetHealth(), player->GetMaxHealth(),
         player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), player->IsAlive() ? "alive" : "dead", Heroes()->BoardRow(player->GetGUID())));
 
+    lines.push_back(Heroes()->Describe());
+
     Map* map = FindBgMap();
     std::vector<std::pair<float, Creature*>> near;
     uint32 alive = 0, hidden = 0;
@@ -1852,6 +1854,14 @@ void BattlegroundBLT::Hurry(uint32 seconds)
         SetStartDelayTime(std::max<int32>(0, GetStartDelayTime() - int32(seconds * IN_MILLISECONDS)));
     else
         _events.Update(seconds * IN_MILLISECONDS);
+}
+
+bool BattlegroundBLT::OpenGate(uint8 barrier)
+{
+    if (barrier >= BLT_BARRIER_COUNT || _barrierOpen[barrier])
+        return false;
+    OpenBarrier(barrier);
+    return true;
 }
 
 uint32 BattlegroundBLT::KillNear(Player* player, float yards)

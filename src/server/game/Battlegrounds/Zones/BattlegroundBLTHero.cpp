@@ -751,6 +751,12 @@ bool BltHeroLayer::PreventDeath(Unit* victim, uint32& damage)
 {
     if (damage < victim->GetHealth())
         return false;
+    if (_deathless.count(victim->GetGUID()))
+    {
+        victim->SetFullHealth();
+        damage = std::min(damage, victim->GetHealth() - 1);
+        return true;
+    }
     Hero* hero = Find(victim->GetGUID());
     if (!hero)
         return false;
@@ -1873,6 +1879,27 @@ void BltHeroLayer::HandleRequest(Player* player, std::string_view request)
         if (_picks[player->GetGUID()].choosing && !Find(player->GetGUID()))
             Undress(player);
     }
+}
+
+bool BltHeroLayer::ToggleDeathless(Player* player)
+{
+    if (_deathless.erase(player->GetGUID()))
+        return false;
+    _deathless.insert(player->GetGUID());
+    return true;
+}
+
+std::string BltHeroLayer::Describe() const
+{
+    std::string line = "companions:";
+    for (auto const& [guid, hero] : _heroes)
+        if (!hero.isPlayer)
+        {
+            Unit const* unit = FindUnit(guid);
+            line += Trinity::StringFormat(" {} (level {}, {}/{}{})", hero.Info().properName, hero.level, unit ? unit->GetHealth() : 0,
+                unit ? unit->GetMaxHealth() : 0, unit && unit->IsInCombat() ? ", fighting" : "");
+        }
+    return line;
 }
 
 bool BltHeroLayer::RaiseTo(Player* player, uint8 level)

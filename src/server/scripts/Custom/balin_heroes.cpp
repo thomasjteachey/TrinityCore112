@@ -134,6 +134,8 @@ public:
             { "go",    HandleGo,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "kill",  HandleKill,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "safe",  HandleSafe,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "deathless", HandleDeathless, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "open",  HandleOpen,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
         {
@@ -259,6 +261,24 @@ public:
         Player* player = nullptr;
         if (BattlegroundBLT* bg = Find(handler, who, player))
             handler->PSendSysMessage("%u killed.", bg->KillNear(player, yards));
+        return true;
+    }
+
+    // One of the BLT_BARRIER_ gates, with everything its opening sets off.
+    static bool HandleOpen(ChatHandler* handler, PlayerIdentifier who, uint8 gate)
+    {
+        Player* player = nullptr;
+        if (BattlegroundBLT* bg = Find(handler, who, player))
+            handler->SendSysMessage(bg->OpenGate(gate) ? "Opened." : "It is open already, or there is no such gate.");
+        return true;
+    }
+
+    // A blow that would kill the player heals them instead, or no longer.
+    static bool HandleDeathless(ChatHandler* handler, PlayerIdentifier who)
+    {
+        Player* player = nullptr;
+        if (BattlegroundBLT* bg = Find(handler, who, player))
+            handler->SendSysMessage(bg->GetHeroLayer()->ToggleDeathless(player) ? "Cannot die." : "Mortal again.");
         return true;
     }
 

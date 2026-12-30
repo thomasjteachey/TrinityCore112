@@ -161,6 +161,8 @@ public:
     void HandleRequest(Player* player, std::string_view request);
     void Repick(Player* player);
     bool RaiseTo(Player* player, uint8 level);           // .balin level
+    bool ToggleDeathless(Player* player);                // .balin deathless: a killing blow heals instead
+    std::string Describe() const;                        // .balin state: the companions
 
     // the hooks (BltHero::)
     Hero* Find(ObjectGuid guid);
@@ -339,6 +341,7 @@ private:
     std::array<uint32, kBltHeroCount> _releaseAt{};      // a hero dropped by a death rejoins the pool then
     std::vector<Ground> _ground;
     uint32 _companionTimer = 0;
+    std::set<ObjectGuid> _deathless;
     bool _started = false;
     bool _ended = false;                    // the run is over: nothing ticks any more
 
