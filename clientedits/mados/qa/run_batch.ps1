@@ -3,6 +3,7 @@
 # The regression set for a client release: about 40 minutes for all of it.
 param([Parameter(Mandatory)][string]$Exe, [string[]]$Only, [string]$Scen = "$PSScriptRoot\scenarios")
 $dummy = '1781.2,344.5,-62.2,6.09'; $far = '1770.4,346.6,-62.2,6.09'
+$sentinel = '2782.1,-1603.5,130.9,1.863'; $mages = '2224.3,-1783.7,68,2.618'
 $runs = @(
  @{n='centurion_options'; s='centurion_options'; a=@()}
  @{n='combat_input'; s='combat_input'; a=@('-Character','Madoshunt','-Place',$far); sql='combat_input_setup'}
@@ -26,6 +27,13 @@ $runs = @(
  @{n='swing_timer'; s='swing_timer'; a=@('-Place',$dummy)}
  @{n='ragdoll'; s='ragdoll'; a=@('-Place','1936.4,1571.2,83.4,0')}
  @{n='dead_chat'; s='dead_chat'; a=@('-Place','-13207,275,160,0'); sql='dead_chat_setup'; down='ragdoll_player_cleanup'}
+ @{n='killcam_watch'; s='killcam'; a=@('-Place',$sentinel); set='KILLCAM_MODE = "watch"'; sql='ragdoll_player_setup'; down='ragdoll_player_cleanup'}
+ @{n='killcam_move'; s='killcam'; a=@('-Place',$sentinel); set='KILLCAM_MODE = "move"'; sql='ragdoll_player_setup'; down='ragdoll_player_cleanup'}
+ @{n='killcam_release'; s='killcam'; a=@('-Place',$sentinel); set='KILLCAM_MODE = "release"'; sql='ragdoll_player_setup'; down='ragdoll_player_cleanup'}
+ @{n='killcam_escape'; s='killcam'; a=@('-Place',$sentinel); set='KILLCAM_MODE = "escape"'; sql='ragdoll_player_setup'; down='ragdoll_player_cleanup'}
+ @{n='killcam_off'; s='killcam'; a=@('-Place',$sentinel); set='KILLCAM_MODE = "off"'; sql='ragdoll_player_setup'; down='ragdoll_player_cleanup'}
+ @{n='killcam_mage'; s='killcam'; a=@('-Place',$mages); set='KILLCAM_MODE = "hold"'; sql='ragdoll_player_setup'; down='ragdoll_player_cleanup'}
+ @{n='killcam_fall'; s='killcam'; a=@('-Place','-13207,275,160,0'); set='KILLCAM_MODE = "fall"'; sql='dead_chat_setup'; down='ragdoll_player_cleanup'}
  @{n='mail_refresh'; s='mail_refresh'; a=@('-Map','1','-Place','-7153.0,-3826.9,9.2,4.22'); sql='mail_refresh_setup'; down='mail_refresh_cleanup'}
  @{n='swing_anim'; s='swing_anim'; a=@('-Place',$dummy)}
  @{n='body_shape_create'; s='body_shape'; a=@(); glue='body_shape_create'}
@@ -45,8 +53,16 @@ try { [void]$lock.WaitOne() } catch [System.Threading.AbandonedMutexException] {
 "got the queue $(Get-Date -Format HH:mm:ss)"
 try {
 foreach ($r in $runs) {
+    # As mf-qa.ps1: a client takes 1-1.5 GB, so wait (up to 15 min) for memory rather than push the machine into swapping.
+    $until = (Get-Date).AddMinutes(15)
+    while (((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB) -lt 1.8 -and (Get-Date) -lt $until) { Start-Sleep -Seconds 20 }
     $before = Get-SavedLog
-    $args2 = @('-Exe', $Exe, '-Scenario', "$Scen\$($r.s).lua") + $r.a
+    $file = "$Scen\$($r.s).lua"
+    if ($r.set) {       # the same scenario for several cases: this line goes in front of it
+        $file = Join-Path $env:TEMP "$($r.n).lua"
+        Set-Content $file (@($r.set) + @(Get-Content "$Scen\$($r.s).lua")) -Encoding utf8NoBOM
+    }
+    $args2 = @('-Exe', $Exe, '-Scenario', $file) + $r.a
     if ($r.sql) { $args2 += @('-Sql', "$Scen\$($r.sql).sql") }
     if ($r.glue) { $args2 += @('-GlueScript', "$Scen\$($r.glue).lua") }
     $out = & pwsh -NoProfile -File "$PSScriptRoot\run_qa.ps1" @args2 2>&1 | Out-String
