@@ -13,7 +13,7 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
-HEIGHT = 400
+HEIGHT = 330
 LABELS = {"0": "Off", "0.4": "40%", "1": "100%"}
 
 
@@ -36,10 +36,10 @@ def main():
     for value, taken in [*fights.items(), *runs.items()]:
         gaps = [b[0] - a[0] for a, b in zip(taken, taken[1:])]
         print("%s: %d pictures, %.0f ms apart, %.0f at most" % (value, len(taken), 1000 * sum(gaps) / len(gaps), 1000 * max(gaps)))
-    save(fights, crop, out / "crunch_0_40_100.gif", [i * 0.03 for i in range(int(4.5 / 0.03))], 30)
+    save(fights, crop, out / "crunch_0_40_100.gif", [i * 0.04 for i in range(int(4.5 / 0.04))], 40)
     save(fights, crop, out / "crunch_slow.gif", [0.3 + i * 0.01 for i in range(110)], 40)
     if runs:
-        save(runs, crop, out / "crunch_running.gif", [i * 0.03 for i in range(58)] * 2 + [0.3 + i * 0.0075 for i in range(140)], 30)
+        save(runs, crop, out / "crunch_running.gif", [i * 0.04 for i in range(43)] * 2 + [0.35 + i * 0.01 for i in range(90)], 40)
 
 
 def save(bursts, crop, path, moments, duration):

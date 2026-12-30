@@ -19,6 +19,12 @@ try {
     $said = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'run_qa.ps1') -Exe $Exe -Scenario $scenario -Sql "$scenarios\crunch_setup.sql" `
         -Place '1781.38,345.17,-62.2,5.85' -TimeoutSeconds 370 -KeepConfig | Out-String
 } finally {
+    # He stays in the world for a while after the client is gone, and would save over it.
+    for ($i = 0; $i -lt 20; $i++) {
+        $online = "SELECT online FROM centuriondevcharacters.characters WHERE name = 'Madosprobe';" | & 'C:\Program Files\PuTTY\plink.exe' -agent -batch brokilodeluxe@192.168.1.226 '~/wq.sh world' | Out-String
+        if ($online -match '\|\s*0\s*\|') { break }
+        Start-Sleep -Seconds 5
+    }
     Get-Content "$scenarios\crunch_cleanup.sql" -Raw | & 'C:\Program Files\PuTTY\plink.exe' -agent -batch brokilodeluxe@192.168.1.226 '~/wq.sh world' | Out-Null
     & (Join-Path $PSScriptRoot 'make_qa_profile.ps1') -Profile $qaProfile | Out-Null
 }
