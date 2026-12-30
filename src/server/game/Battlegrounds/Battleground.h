@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <deque>
 #include <map>
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -40,6 +41,7 @@ namespace WorldPackets
 }
 
 class BattlegroundMap;
+class BattlegroundPlay;
 class Creature;
 class GameObject;
 class Group;
@@ -933,6 +935,11 @@ class TC_GAME_API Battleground
         virtual void AppendScoreboardRows(std::vector<BattlegroundScore*>& /*rows*/) { }
         virtual bool UpdatePlayerScore(Player* player, uint32 type, uint32 value, bool doAddHonor = true);
 
+        // Centurion: Play of the Game (BattlegroundPlay.h). The match's recorder, nullptr: it has none.
+        BattlegroundPlay* GetPlay() const { return m_Play.get(); }
+        // How long the clients are busy with it once the match is decided, in milliseconds, 0: there is none.
+        uint32 GetPlayOfTheGameTime() const { return m_PlayTime; }
+
         static TeamId GetTeamIndexByTeamId(uint32 Team) { return Team == ALLIANCE ? TEAM_ALLIANCE : TEAM_HORDE; }
         uint32 GetPlayersCountByTeam(uint32 Team) const { return m_PlayersCount[GetTeamIndexByTeamId(Team)]; }
         uint32 GetAlivePlayersCountByTeam(uint32 Team) const;   // used in arenas to correctly handle death in spirit of redemption / last stand etc. (killer = killed) cases
@@ -1273,6 +1280,8 @@ class TC_GAME_API Battleground
         uint32 m_ResetStatTimer;
         std::unordered_map<ObjectGuid, uint32> m_MatchHonor;   // NoteMatchHonor
         ByteBuffer m_VictoryPodium;                             // what BuildVictoryPodium made, sent behind the final scoreboard
+        std::unique_ptr<BattlegroundPlay> m_Play;               // Play of the Game
+        uint32 m_PlayTime = 0;
         std::unordered_set<ObjectGuid> m_FoughtHuman;          // NotePvPCombat
         uint32 m_ValidStartPositionTimer;
         BattlegroundBounds m_Bounds;

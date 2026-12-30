@@ -29,6 +29,7 @@
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
+#include "BattlegroundPlay.h"
 #include "BattlegroundScore.h"
 #include "BattlegroundBLTHero.h"
 #include "CellImpl.h"
@@ -8130,6 +8131,8 @@ void Unit::SetCharm(Unit* charm, bool apply)
 
     if (addhealth)
         gain = victim->ModifyHealth(int32(addhealth));
+
+    PlayOfTheGame::OnHeal(healer, victim, gain);            // Centurion: Play of the Game
 
     // Hook for OnHeal Event
     sScriptMgr->OnHeal(healer, victim, (uint32&)gain);

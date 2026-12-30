@@ -7380,3 +7380,24 @@ Centurion.TanarisWar.MountSpeed = 32
 #                     1 - (Enabled)
 #
 Centurion.VictoryPodium.Enable = 0
+
+#
+#    Centurion.PlayOfTheGame.Enable
+#        Description: When a battleground or arena is decided, everybody whose client asks for it
+#                     (the Mados client's Play of the Game option) is sent the best few seconds of
+#                     the match and sees them played again, with the name of whoever did it. Other
+#                     clients are sent nothing. "reload config" starts it in matches under way too,
+#                     and stops it everywhere.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
+#    Centurion.PlayOfTheGame.MinScore
+#        Description: Points a play needs to be shown at all; an arena needs 70% of it. A killing
+#                     blow has 100, the second in a row 150, the third 200, a captured flag 140, a
+#                     teammate healed back from death's door 120. What bots do counts half. All
+#                     the numbers: BattlegroundPlayScore.h. "reload config" changes the matches
+#                     that begin afterwards.
+#        Default:     200
+#
+Centurion.PlayOfTheGame.Enable = 0
+Centurion.PlayOfTheGame.MinScore = 200
