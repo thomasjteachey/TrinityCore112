@@ -1,4 +1,4 @@
--- Match music on CenturionDev: a whole battleground, with every change of level and of the track the sound
+-- Match music on CenturionDev: a whole battleground or arena, with every change of level and of the track the sound
 -- engine is really playing written down beside the score and the flags. Run through match_music_run.sh,
 -- which puts the battleground's name in and moves the character over the realm's console (the test
 -- account has no commands); this script queues, picks up any flag in reach and keeps the log.
@@ -10,6 +10,7 @@ local STATES = {
     ["Scarlet Chapel"] = { 9000, 9001, 9002 },
     ["Blackrock Throne"] = { 9100, 9101, 9102 },
     ["Arathi Basin"] = { 1776, 1777, 1780 },
+    ["3v3 arena"] = { 3600, 3601 },                         -- players left; from the battlemaster beside us
 }
 local W = CenturionMatchMusic_GetWorldState
 local began = GetTime()
@@ -22,7 +23,7 @@ local function Quit(why) L("QUIT|" .. why) Sleep(1) ForceQuit() Sleep(30) end
 local function Score()
     local out, ids = {}, STATES[NAME]
     for i = 1, #ids do out[i] = W(ids[i]) end
-    return ("%s:%s of %s"):format(out[1], out[2], out[3]) .. (out[4] and (", flags %s/%s"):format(out[4], out[5]) or "")
+    return ("%s:%s"):format(out[1], out[2]) .. (out[3] and " of " .. out[3] or "") .. (out[4] and (", flags %s/%s"):format(out[4], out[5]) or "")
 end
 local level = "calm"
 local play = CenturionMatchMusic_Play
@@ -61,11 +62,7 @@ local function Boxes()
     end
 end
 
-local function Match()
-    L("SOUND|music " .. GetCVar("Sound_EnableMusic") .. ", volume " .. GetCVar("Sound_MusicVolume") .. ", box " .. GetCVar("matchMusic"))
-    InterfaceOptionsFrame_Show() CenturionOptions.Open(CenturionOptions.home) Sleep(1) Shot("options page")
-    HideUIPanel(InterfaceOptionsFrame) if InterfaceOptionsFrame:IsShown() then InterfaceOptionsFrame:Hide() end Sleep(1)
-
+local function Pick()
     local index
     for n = 1, 60 do
         local name, can, _, _, id = GetBattlegroundInfo(n)
@@ -73,10 +70,31 @@ local function Match()
         L(("LIST|%d|%s|%s|%s"):format(n, name, tostring(can), tostring(id)))
         if name == NAME then index = n end
     end
-    if not index then return Quit("not in the list") end
+    if not index then return end
     ShowUIPanel(PVPParentFrame) if PVPParentFrameTab2 then PVPParentFrameTab2:Click() end Sleep(1)
     RequestBattlegroundInstanceInfo(index) Sleep(2)
     MadosQASecure("JoinBattlefield(0)") Sleep(2) HideUIPanel(PVPParentFrame)
+    return true
+end
+
+-- The second practice row of an arena battlemaster is the 3v3 skirmish, filled with bots.
+local function Arena()
+    local open
+    local ear = CreateFrame("Frame") ear:RegisterEvent("BATTLEFIELDS_SHOW") ear:SetScript("OnEvent", function() open = true end)
+    for _ = 1, 8 do
+        L("BATTLEMASTER|" .. tostring(UnitName("softinteract")))
+        MadosQASecure("RunBinding('INTERACTTARGET')") Sleep(2)
+        if open then MadosQASecure("JoinBattlefield(2)") Sleep(1) CloseAllWindows() return true end
+    end
+end
+
+local function Match()
+    L("SOUND|music " .. GetCVar("Sound_EnableMusic") .. ", volume " .. GetCVar("Sound_MusicVolume") .. ", box " .. GetCVar("matchMusic"))
+    InterfaceOptionsFrame_Show() CenturionOptions.Open(CenturionOptions.home) Sleep(1) Shot("options page")
+    HideUIPanel(InterfaceOptionsFrame) if InterfaceOptionsFrame:IsShown() then InterfaceOptionsFrame:Hide() end Sleep(1)
+
+    SetCVar("softTargetInteract", "3") SetCVar("SoftTargetInteractArc", "2") SetCVar("SoftTargetInteractRange", "10") Sleep(1)
+    if not (NAME == "3v3 arena" and Arena or Pick)() then return Quit("no way into the queue") end
     for n = 1, 60 do
         local status, name = GetBattlefieldStatus(1)
         if n == 1 or status == "confirm" then L("STATUS|" .. tostring(status) .. "|" .. tostring(name)) end
@@ -84,16 +102,16 @@ local function Match()
         if n == 60 then return Quit("never invited") end
         Sleep(2)
     end
-    for n = 1, 40 do if select(2, IsInInstance()) == "pvp" then break end Sleep(1) end
+    local kind
+    for n = 1, 40 do kind = select(2, IsInInstance()) if kind == "pvp" or kind == "arena" then break end Sleep(1) end
     Sleep(5)
     L(("IN|%s|map %d|side %s"):format(tostring((GetInstanceInfo())), CenturionMatchMusic_GetMap(), GetBattlefieldArenaFaction() and "Alliance" or "Horde"))
-    SetCVar("softTargetInteract", "3") SetCVar("SoftTargetInteractArc", "2") SetCVar("SoftTargetInteractRange", "10")
     local held, x, y = nil, 0, 0
     while not GetBattlefieldWinner() and GetTime() - began < 1300 do
-        if select(2, IsInInstance()) ~= "pvp" then return Quit("no longer in the battleground") end
+        if select(2, IsInInstance()) ~= kind then return Quit("no longer in the battleground") end
         SetMapToCurrentZone()
         local nowX, nowY = GetPlayerMapPosition("player")
-        if abs(nowX - x) + abs(nowY - y) > 0.1 then   -- the driver moved us: a step, so the client looks round
+        if kind == "pvp" and abs(nowX - x) + abs(nowY - y) > 0.1 then   -- the driver moved us: a step, so the client looks round
             MadosQASecure("MoveForwardStart()") Sleep(0.3) MadosQASecure("MoveForwardStop()") Sleep(0.5)
         end
         x, y = nowX, nowY
