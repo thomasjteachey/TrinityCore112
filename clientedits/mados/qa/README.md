@@ -156,3 +156,17 @@ is the viewer's own: how much the parts move.
 - Changing it later, at Mirri Twiceborn (100 gold): `-Only appearance_npc,appearance_change`, in that order, after
   `body_shape_create`. The first buys, calls off and buys again; the second makes the change on the character screen.
   `appearance_barber` (after `body_shape_create`): the same with hair the creation screen does not have.
+
+## Sprays (2026-12-30)
+
+Client `WorldClient/Sprays.h` says how a spray is cut from the ground and drawn, server `Miscellaneous/Sprays.h` how one
+travels. Pictures: `build_sprays_art.py` (the twelve emblems, the sprayed edge and the hiss, for patch-R) and
+`build_spray_icons.py` (the list of WoW icons, for both sides).
+
+- `scenarios/sprays_run.sh <exe>` runs `sprays.lua` in three parts, one login each: Madosprobe sprays a wall, uneven ground
+  and the ground by a dead zombie, opens two boxes and sprays indoors; Madoshunt finds that spray in Undercity, watches it
+  run out, dies, and sees sprays go when the realm switches them off; the last one logs in with the key off. Hold the DevServer
+  and Queue locks around it; the script's head says what CenturionDev needs. `sprays_cleanup.sql` puts the two characters back.
+- `MadosQASprayRay(yaw, yards)` turns the character and reports what is in front, `MadosQASprayInfo(n)` reads the nth
+  spray (automation builds only).
+- `make_sprays_gif.py <out.gif> <run folder>:<burst>[:<caption>] ...` makes the GIF from the bursts.
