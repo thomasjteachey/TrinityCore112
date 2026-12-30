@@ -3,15 +3,18 @@
 -- timing: at the Expert's Training Dummy in Undercity, real swings that always crit, at 0, 40 and 100%. The server's
 --   swings, the moment each one lands, the swing timer, an ability and a step pressed in the middle of a freeze must all
 --   come out the same at every setting; the pose may stand still and catch up, but never run backwards or jump.
+-- moving: the same swings while he strafes to and fro, as himself and in the shape of a cat (.morph: the test account is a
+--   GM on CenturionDev). His swing freezes and his legs run on; a cat has no upper body of its own and freezes whole.
 -- options: the slider, while the hearthstone takes the warrior to a Scarlet camp in Tirisfal.
 -- show: Captain Melrache takes him for one of his own (Scarlet Illusion, without its face). Rounds made up on this client,
 --   the same ones at each setting, filmed as fast as the client can: make_crunch_gifs.py.
 -- taken: without the illusion they attack: real blocks and parries of the player's, and a crit between two others.
--- "CHECK ok/FAIL" lines are the verdict.
+-- "CHECK ok/FAIL" lines are the verdict. CRUNCH_ONLY = "moving" (run_crunch.ps1 -Only moving) plays that act alone.
 local SETTINGS = { "0", "0.4", "1" }
 local HOLD = { ["0"] = 0, ["0.4"] = 49, ["1"] = 100 }           -- ms
 local DUMMY, CAPTAIN, GUARD = "Expert's Training Dummy", "Captain Melrache", "Scarlet Bodyguard"
 local ILLUSION = 17961
+local CAT = 892                           -- a night elf druid's
 local AXE = 12798                         -- crunch_setup.sql: the realm hands out joints of meat, which do not spark
 local AURAS = { 29338, 38688, 3238, 3639, 29061, ILLUSION }     -- crunch_setup.sql
 
@@ -84,6 +87,10 @@ local function WatchPose(unit)
                 pose.root, root, passed, pose.passed or 0, lag, pose.lag, joined and ": it joined the root" or ""))
         end
         if lag > 0 and step == 0 then pose.still = pose.still + passed end
+        if lag > 0 and GetUnitSpeed(unit) > 0 then
+            if step == 0 then pose.running = pose.running + passed end
+            if root == pose.root then pose.legs = pose.legs + passed end
+        end
         pose.passed = passed
     end
     pose.now, pose.drawn, pose.torso, pose.root, pose.lag = now, drawn, torso, root, lag
@@ -91,7 +98,7 @@ end
 local function NewPoses()
     poses = {}
     for _, unit in ipairs({ "player", "target" }) do
-        poses[unit] = { frames = 0, most = 0, back = 0, jump = 0, torsoBack = 0, torsoJump = 0, still = 0 }
+        poses[unit] = { frames = 0, most = 0, back = 0, jump = 0, torsoBack = 0, torsoJump = 0, still = 0, running = 0, legs = 0 }
     end
 end
 
@@ -254,6 +261,62 @@ local function Timing()
     Secure("StopAttack()")
 end
 
+-- ---------------------------------------------------------------- moving
+local function Strafing(setting, shape)
+    SetCVar("crunch", setting)
+    wait(0.3)
+    local before, last, landed, onTheRun = Tally(), Tally().rounds, 0, 0
+    swings, crits = {}, 0
+    NewPoses()
+    Secure("StrafeLeftStart()")
+    local left, turnAt, till = true, GetTime() + 0.2, GetTime() + 12
+    while landed < 5 and GetTime() < till do
+        if GetTime() >= turnAt then
+            Secure(left and "StrafeLeftStop() StrafeRightStart()" or "StrafeRightStop() StrafeLeftStart()")
+            left, turnAt = not left, turnAt + 0.4
+        end
+        coroutine.yield(0)
+        local rounds = Tally().rounds
+        if rounds > last then
+            last, landed = rounds, landed + 1
+            onTheRun = onTheRun + (GetUnitSpeed("player") > 0 and 1 or 0)
+        end
+    end
+    wait(0.4)                           -- he keeps running until the last freeze is over
+    Secure("StrafeLeftStop() StrafeRightStop()")
+    wait(0.5)
+    local after, p, intervals = Tally(), poses.player, {}
+    poses = nil
+    for i = 2, #swings do table.insert(intervals, (swings[i].at - swings[i - 1].at) * 1000) end
+    local name = ("%s strafing at %d%%"):format(shape, setting * 100)
+    local want = HOLD[setting] * crits
+    local interval, least, most = Mean(intervals)
+    Check(landed >= 5 and onTheRun == landed, ("%s: %d swings landed, %d of them on the run"):format(name, landed, onTheRun))
+    Check(#intervals >= 3 and math.abs(interval - swings[1].duration * 1000) < 40, ("%s: a swing every %.0f ms (%.0f to %.0f), the client expects %.0f")
+        :format(name, interval, least, most, swings[1] and swings[1].duration * 1000 or 0))
+    Check(crits > 0 and after.holds - before.holds == 2 * crits, ("%s: %d holds for %d crits"):format(name, after.holds - before.holds, crits))
+    Check(after.kicks - before.kicks >= crits, ("%s: %d kicks, the last %.3f yd"):format(name, after.kicks - before.kicks, after.kick))
+    local cat = shape == "a cat"
+    Check(p.running >= 0.5 * want and (cat and p.legs >= 0.5 * want or not cat and p.legs == 0),
+        ("%s: on the run his swing stood still for %d ms and his legs for %d, of %d ms held; %d ms behind at most"):format(name, p.running, p.legs, want, p.most))
+    Check(p.back == 0 and p.jump == 0 and p.torsoBack == 0, ("%s: %d steps back and %d jumps of the pose, the torso %d and %d")
+        :format(name, p.back, p.jump, p.torsoBack, p.torsoJump))
+end
+
+local function Moving()
+    Secure("AttackTarget()")
+    wait(1)
+    Strafing("0.4", "he")
+    Strafing("1", "he")
+    SendChatMessage(".morph " .. CAT, "SAY")
+    wait(1.5)
+    Strafing("1", "a cat")
+    if Shoot() then Log(("the cat is shot %d"):format(shotCount)) end
+    SendChatMessage(".demorph", "SAY")
+    wait(1)
+    Secure("StopAttack()")
+end
+
 -- ---------------------------------------------------------------- show
 -- part: of the health a kick is measured against, the victim's own or half of the player's.
 local function Round(attacker, victim, kind, part, crit)
@@ -294,6 +357,31 @@ local function Show()
                 "a crit, a block and a parry: one freeze of two, one kick, three showers")
         end
         wait(1)
+    end
+    -- The same crit on the run.
+    for _, setting in ipairs(SETTINGS) do
+        SetCVar("crunch", setting)
+        wait(0.6)
+        local before = Tally()
+        Burst("run " .. setting, 1.8)
+        wait(0.1)
+        Secure("StrafeLeftStart()")
+        wait(0.1)
+        Round("player", "focus", "hit", 0.2, true)
+        wait(0.25)
+        Secure("StrafeLeftStop() StrafeRightStart()")
+        local speed
+        waitFor(function() speed = GetUnitSpeed("player") return Tally().rounds > before.rounds end, 0.45)
+        wait(0.45)
+        Secure("StrafeRightStop() StrafeLeftStart()")
+        wait(0.2)
+        Secure("StrafeLeftStop()")
+        wait(0.6)
+        local after = Tally()
+        local some = setting == "0" and 0 or 1
+        Check(speed > 0 and after.holds - before.holds == 2 * some and after.kicks - before.kicks == some and after.sparks - before.sparks == some,
+            ("a crit at %.1f yd/s at %s: %d holds, %d kicks, %d showers"):format(speed, setting, after.holds - before.holds, after.kicks - before.kicks,
+                after.sparks - before.sparks))
     end
     -- The sparks from close by.
     CameraZoomIn(2)
@@ -399,12 +487,21 @@ function CrunchStart()
         Secure(("EquipItemByName(%d)"):format(AXE))
         wait(2)
         Check((GetInventoryItemLink("player", 16) or ""):find("item:" .. AXE .. ":"), "the axe is in the hand")
-        if Target(DUMMY, 5) then Timing() else Check(false, "no dummy here") end
-        Secure("ClearTarget() UseItemByName('Hearthstone')")
-        wait(0.5)
-        Log("on the way: " .. tostring(UnitCastingInfo("player")))
-        Options()
-        if Target(CAPTAIN, 25) then
+        if not Target(DUMMY, 5) then
+            Check(false, "no dummy here")
+        else
+            if not CRUNCH_ONLY then Timing() end
+            Moving()
+        end
+        if not CRUNCH_ONLY then
+            Secure("ClearTarget() UseItemByName('Hearthstone')")
+            wait(0.5)
+            Log("on the way: " .. tostring(UnitCastingInfo("player")))
+            Options()
+        end
+        if CRUNCH_ONLY then
+            Log("only " .. CRUNCH_ONLY)
+        elseif Target(CAPTAIN, 25) then
             Show()
             Taken()
         else
@@ -436,6 +533,6 @@ MadosSelfTestScenario = {
     {"wait", 1}, {"cvar", "screenshotFormat", "jpeg"}, {"cvar", "screenshotQuality", "9"}, {"cvar", "cameraSmoothStyle", "0"},
     {"cvar", "cameraSmoothTrackingStyle", "0"}, {"cvar", "nameplateShowEnemies", "0"}, {"cvar", "UnitNameNPC", "0"}, {"wait", 6},
     {"run", "CrunchStart()"},
-    {"wait", 190},
+    {"wait", 260},
     {"quit"},
 }

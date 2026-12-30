@@ -163,9 +163,10 @@ The `crunch` setting (0..1, Interface > Centurion > Combat): a critical melee hi
 in it for a moment, a big hit the player deals or takes kicks the camera, and metal on metal sparks. The pose is drawn a
 little late (`Engine/Source/Model2/M2PoseHold.h`); animation events, swings, movement and everything sent run on.
 
-`run_crunch.ps1 -Exe <exe>` (through `mf-lock.ps1 -Locks Queue`) does it all in one login of Madosprobe, about 3 minutes:
+`run_crunch.ps1 -Exe <exe>` (through `mf-lock.ps1 -Locks Queue`) does it all in one login of Madosprobe, about 4 minutes:
 it sets the character up, runs `crunch.lua`, puts the hearthstone's inn back, prints the verdict and makes the GIFs with
 `make_crunch_gifs.py`. The scenario swings at a training dummy at 0, 40 and 100% (the time between swings, the moment they
-land, the swing timer, an ability and a step pressed in the middle of a freeze have to match 0%), tries the options slider,
+land, the swing timer, an ability and a step pressed in the middle of a freeze have to match 0%), swings on while he strafes,
+as himself and as a cat (`-Only moving` plays that alone, 1 minute), tries the options slider,
 films the same made-up crit, block and parry at each setting in a Scarlet camp (`MadosQACrunchRound`), and then lets the
 camp attack for real blocks and parries.
