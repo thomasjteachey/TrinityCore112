@@ -25,7 +25,8 @@
 //
 //  - The server keeps the grid (BattlegroundBLTSightData.h, one cell a WC3
 //    terrain tile) and hides every enemy standing in a cell nobody sees
-//    (BltHero::HiddenByFog, asked by WorldObject::CanSeeOrDetect).
+//    (BltHero::HiddenByFog, asked by WorldObject::CanSeeOrDetect). Crates, rocks
+//    and doors are hidden on ground nobody has ever seen, then stay.
 //  - The darkness is the client's: the addon asks with "BLT:FOG" and gets
 //      FOG:S:<width>:<height>:<cell yards>:<x>:<y>   the grid; everything black
 //      FOG:E:<changes>                                explored before now
@@ -41,6 +42,7 @@
 
 #include <array>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -59,7 +61,9 @@ public:
     bool Sees(Position const& where) const;         // the party, now
     void Listen(Player* player);                    // "BLT:FOG": the whole picture, then the changes
     void Forget(ObjectGuid guid) { _listeners.erase(guid); }
+    bool HidesObject(ObjectGuid twin) const { return _dark.count(twin) != 0; }
     std::string Describe() const;                   // .balin state
+    std::vector<std::string> Draw(Position const& around) const;            // .balin fog
 
     void Reveal(uint16 rect);                       // seen from now on
     void Explore(uint16 rect);                      // known, not seen
@@ -80,10 +84,13 @@ private:
     static void Fill(Position const& center, float yards, Bits& out);
     static void FillRect(uint16 rect, Bits& out);
     void Tell(Player* player, char const* what, Bits const& from, Bits const& to) const;
+    void UpdateObjects();
 
     BattlegroundBLT* _bg;
     Bits _seen{}, _known{}, _always{};
     std::vector<Circle> _circles;
+    std::set<ObjectGuid> _dark;                     // crates, rocks and doors nobody has seen yet
+    bool _darkKnown = false;
     std::map<ObjectGuid, uint32> _listeners;        // and when each last asked for the whole picture
     uint32 _timer = 0;
     bool _lit = false;                              // the run is over: no more fog

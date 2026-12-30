@@ -54,6 +54,8 @@ namespace
     uint32 constexpr DEATH_DIALOG_DELAY = 5 * IN_MILLISECONDS;
     uint32 constexpr RELEASE_DELAY = 25 * IN_MILLISECONDS;  // a dropped hero rejoins the pool
     uint32 constexpr DOUBLE_CLICK = 15 * IN_MILLISECONDS;
+    // From the heroes' places in the tomb, gate kG lies this way.
+    float constexpr GATE_FACING = float(M_PI) * 1.5f;
     uint32 constexpr STATS_PERIOD = IN_MILLISECONDS;
     uint32 constexpr COMPANION_XP_PERIOD = 30 * IN_MILLISECONDS;
     float constexpr WOW_RUN_SPEED = 7.0f;                   // yards a second at speed rate 1
@@ -283,6 +285,11 @@ void BltHeroLayer::Reset()
     _outdoors = false;
 }
 
+BltFog* BltHeroLayer::GetFog() const
+{
+    return _bg->GetFog();
+}
+
 BltFoes* BltHeroLayer::GetFoes() const
 {
     return _bg->GetFoes();
@@ -364,6 +371,25 @@ int32 BltHeroLayer::HeroOfIndex(uint8 index) const
         if (hero.index == index)
             return hero.isPlayer ? 1 : 2;
     return -1;
+}
+
+// Who says a hero's line: whoever plays him, his companion, or the hero waiting to be
+// picked. When he is gone or dead (or for hero -1) any hero still on his feet does.
+Unit* BltHeroLayer::Speaker(int32 index) const
+{
+    std::vector<Unit*> standing;
+    for (auto const& [guid, hero] : _heroes)
+        if (Unit* unit = FindUnit(guid))
+            if (unit->IsAlive())
+            {
+                if (int32(hero.index) == index)
+                    return unit;
+                standing.push_back(unit);
+            }
+    if (index >= 0 && index < int32(_pickUnits.size()))
+        if (Unit* unit = FindUnit(_pickUnits[index]))
+            return unit;
+    return standing.empty() ? nullptr : Trinity::Containers::SelectRandomContainerElement(standing);
 }
 
 std::vector<uint8> BltHeroLayer::FreeHeroes() const
@@ -751,6 +777,12 @@ bool BltHeroLayer::PreventDeath(Unit* victim, uint32& damage)
 {
     if (damage < victim->GetHealth())
         return false;
+    if (_deathless.count(victim->GetGUID()))
+    {
+        victim->SetFullHealth();
+        damage = std::min(damage, victim->GetHealth() - 1);
+        return true;
+    }
     Hero* hero = Find(victim->GetGUID());
     if (!hero)
         return false;
@@ -1591,6 +1623,13 @@ void BltHeroLayer::UpdateGround(uint32 diff)
 
 // ------------------------------------------------------------------- picking
 
+void BltHeroLayer::FaceGate()
+{
+    for (ObjectGuid guid : _pickUnits)
+        if (Unit* unit = FindUnit(guid))
+            unit->SetFacingTo(GATE_FACING);
+}
+
 void BltHeroLayer::SpawnPickUnits()
 {
     Map* map = FindMap();
@@ -1700,7 +1739,11 @@ void BltHeroLayer::Pick(Player* player, uint8 index)
     if (Creature* unit = (map && !_pickUnits[index].IsEmpty()) ? map->GetCreature(_pickUnits[index]) : nullptr)
     {
         if (!_started)
+        {
+            // Where he stood, looking at the gate (WC3 turns every picked hero to kG).
             spot = unit->GetPosition();
+            spot.SetOrientation(GATE_FACING);
+        }
         unit->DespawnOrUnsummon();
     }
     _pickUnits[index].Clear();
@@ -1873,6 +1916,27 @@ void BltHeroLayer::HandleRequest(Player* player, std::string_view request)
         if (_picks[player->GetGUID()].choosing && !Find(player->GetGUID()))
             Undress(player);
     }
+}
+
+bool BltHeroLayer::ToggleDeathless(Player* player)
+{
+    if (_deathless.erase(player->GetGUID()))
+        return false;
+    _deathless.insert(player->GetGUID());
+    return true;
+}
+
+std::string BltHeroLayer::Describe() const
+{
+    std::string line = "companions:";
+    for (auto const& [guid, hero] : _heroes)
+        if (!hero.isPlayer)
+        {
+            Unit const* unit = FindUnit(guid);
+            line += Trinity::StringFormat(" {} (level {}, {}/{}{})", hero.Info().properName, hero.level, unit ? unit->GetHealth() : 0,
+                unit ? unit->GetMaxHealth() : 0, unit && unit->IsInCombat() ? ", fighting" : "");
+        }
+    return line;
 }
 
 bool BltHeroLayer::RaiseTo(Player* player, uint8 level)
@@ -2348,7 +2412,7 @@ bool BltHero::HiddenByFog(WorldObject const* seer, WorldObject const* object)
     if (!player || player->IsGameMaster())
         return false;
     BltHeroLayer const* layer = GetLayer(object);
-    return layer && layer->GetFoes()->HiddenByFog(object->GetGUID());
+    return layer && (layer->GetFoes()->HiddenByFog(object->GetGUID()) || layer->GetFog()->HidesObject(object->GetGUID()));
 }
 
 bool BltHero::UpdateMaxHealth(Player* player)

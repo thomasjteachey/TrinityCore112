@@ -984,6 +984,7 @@ bool BltFoes::UseAbility(Creature* creature, uint8 kind, uint8 level, Unit* vict
                 return false;
             cooldown = kCooldown[std::clamp<uint8>(lv, 1, 4) - 1];
             creature->SendPlaySpellVisual(KIT_COIL);
+            RaiserYells(creature);
             return true;
         }
         case FA_BOULDER:
@@ -1221,6 +1222,7 @@ void BltFoes::Update(uint32 diff)
     if (_ended)
         return;
     UpdateShuluk();
+    UpdateArashgul();
 
     // Angmar's burrowed beasts rise when he is hurt.
     if (!_angmarBeasts.empty())
@@ -1336,6 +1338,11 @@ void BltFoes::UpdateWatcher(uint32 now)
 void BltFoes::CallSpirits(Creature* malice, Foe& foe)
 {
     foe.reduction = 2 + WC3_DIFFICULTY;
+    if (!_maliceSaid)
+    {
+        _maliceSaid = true;
+        _bg->Yell(malice, "Ash nazg gimbatul...");
+    }
     malice->SendPlaySpellVisual(KIT_COIL);
     malice->GetMotionMaster()->MovePoint(0, CenterOf(BLT_RECT_ct));
     _spirits.clear();
@@ -1427,7 +1434,7 @@ void BltFoes::UpdateFlameCallers(uint32 now)
         if (!i && !_flameSaid)
         {
             _flameSaid = true;
-            Say("Shuluk: \"For the master!\"");
+            _bg->Yell(caller, "For the master!");
         }
         if (!i)
             Say("|cffff0000Shuluk calls upon spirits of flame!|r");
@@ -1438,6 +1445,36 @@ void BltFoes::UpdateFlameCallers(uint32 now)
                 FollowingFire(burner, 10000, 256.0f * Y, amount, true, 250, SPELL_LOG_FIRE);
         });
     }
+}
+
+// Shuluk jeers at some of his raisings (ahr); Glarug or Ghol says his line once (aHX).
+void BltFoes::RaiserYells(Creature* raiser)
+{
+    if (raiser->GetGUID() == _bg->_namedGuids[BLT_VAR_j9])
+    {
+        uint32 const roll = urand(1, 5);
+        if (roll <= 2)
+            _bg->Yell(raiser, roll == 1 ? "Now what?" : "Is that all?");
+        return;
+    }
+    if (!_bloodSaid && (raiser->GetGUID() == _bg->_namedGuids[BLT_VAR_j6] || raiser->GetGUID() == _bg->_namedGuids[BLT_VAR_j8]))
+    {
+        _bloodSaid = true;
+        _bg->Yell(raiser, "Let blood drown the weak...");
+    }
+}
+
+void BltFoes::UpdateArashgul()
+{
+    Foe* foe = nullptr;
+    if (_arashgulSaid)
+        return;
+    if (Creature* arashgul = Boss(BLT_VAR_Jh, foe))
+        if (arashgul->GetHealthPct() < 95.0f)
+        {
+            _arashgulSaid = true;
+            _bg->Yell(arashgul, "Die!");
+        }
 }
 
 void BltFoes::UpdateShuluk()
@@ -1451,10 +1488,10 @@ void BltFoes::UpdateShuluk()
         return;
     if (!_shulukPhase++)
     {
-        Say("Shuluk: \"Your time has come!\"");
+        _bg->Yell(shuluk, "Your time has come!");
         return;
     }
-    Say("Shuluk: \"Cunning plan...\"");
+    _bg->Yell(shuluk, "Cunning plan...");
     foe->reduction = foe->spellReduction = 4 + WC3_DIFFICULTY;
     shuluk->SendPlaySpellVisual(KIT_ROAR);
     After(15000, [this]
@@ -1578,6 +1615,10 @@ void BltFoes::UglukCall(Creature* ugluk, Foe& foe)
     ++foe.power;
     Pause(ugluk, pause, true);
     ugluk->SendPlaySpellVisual(KIT_ROAR);
+    if (foe.power == 1)
+        _bg->Yell(ugluk, "Vanquish the weak.");
+    else if (foe.power == 3)
+        _bg->Yell(ugluk, "None can oppose me!");
     Say("|cffff0000Ugluk calls for reinforcements!|r");
 
     uint8 const power = Level() >= 6 ? 4 : 3;
@@ -1718,7 +1759,7 @@ void BltFoes::OnArashgulFell(Position const& where)
         Foe* foe = risen ? State(risen->GetGUID()) : nullptr;
         if (!foe)
             return;
-        Say("Arashgul: \"Slaughter them all!\"");
+        _bg->Yell(risen, "Slaughter them all!");
         // +1300 strength and +60 agility, and a Command Aura for his guards.
         foe->bonusDamage = 1300.0f * kBltStrAttackBonus;
         foe->bonusArmor = 60.0f * kBltAgiDefenseBonus;
@@ -1823,8 +1864,14 @@ void BltFoes::OnTreasureTaken()
     _ghostsCalled = true;
     Say("|cffb95c00Spirits try to avenge the King's treasure!|r");
     Position const hall = CenterOf(BLT_RECT_D8);
+    bool said = false;
     for (uint32 n = Sized(urand(6, 8)); n; --n)
-        Spawn(FOE_GHOST, Around(hall, 240.0f * Y, 260.0f * Y), 0, true, false);
+        if (Creature* ghost = Spawn(FOE_GHOST, Around(hall, 240.0f * Y, 260.0f * Y), 0, true, false))
+            if (!said)
+            {
+                said = true;
+                _bg->Yell(ghost, "Kill'em all twice, that's what I say!");
+            }
 }
 
 void BltFoes::OnCrateBroken(Position const& where)

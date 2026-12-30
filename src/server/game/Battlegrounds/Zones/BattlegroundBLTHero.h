@@ -65,6 +65,7 @@
 
 class BattlegroundBLT;
 class BltFoes;
+class BltFog;
 class Creature;
 class GameObject;
 class Map;
@@ -73,6 +74,17 @@ class SpellInfo;
 class Unit;
 class WorldObject;
 struct CalcDamageInfo;
+
+// The heroes as kBltHeroes lists them.
+enum BltHeroIndex : int32
+{
+    BLT_HERO_ARAGORN  = 0,
+    BLT_HERO_BOROMIR  = 1,
+    BLT_HERO_FRODO    = 2,
+    BLT_HERO_GANDALF  = 3,
+    BLT_HERO_GIMLI    = 4,
+    BLT_HERO_LEGOLAS  = 5
+};
 
 class TC_GAME_API BltHeroLayer
 {
@@ -147,10 +159,15 @@ public:
 
     // battleground events
     BltFoes* GetFoes() const;
+    BltFog* GetFog() const;
     void SpawnPickUnits();
     void OnPlayerAdded(Player* player);
     void OnPlayerRemoved(ObjectGuid guid, bool left);    // left: for good, not a logout
     void OnDoorsOpen();
+    // The heroes still waiting to be picked turn to gate kG.
+    void FaceGate();
+    // Who says a hero's line (BltHeroIndex; -1 any hero).
+    Unit* Speaker(int32 index) const;
     void OnPlayerDied(Player* player);
     void OnPlayerRevived(Player* player);
     bool ApplyCreatureStats(Creature* creature) const;   // false: not a unit the WC3 data knows
@@ -161,6 +178,8 @@ public:
     void HandleRequest(Player* player, std::string_view request);
     void Repick(Player* player);
     bool RaiseTo(Player* player, uint8 level);           // .balin level
+    bool ToggleDeathless(Player* player);                // .balin deathless: a killing blow heals instead
+    std::string Describe() const;                        // .balin state: the companions
 
     // the hooks (BltHero::)
     Hero* Find(ObjectGuid guid);
@@ -339,6 +358,7 @@ private:
     std::array<uint32, kBltHeroCount> _releaseAt{};      // a hero dropped by a death rejoins the pool then
     std::vector<Ground> _ground;
     uint32 _companionTimer = 0;
+    std::set<ObjectGuid> _deathless;
     bool _started = false;
     bool _ended = false;                    // the run is over: nothing ticks any more
 
