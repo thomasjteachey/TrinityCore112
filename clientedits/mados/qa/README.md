@@ -253,6 +253,20 @@ land, the swing timer, an ability and a step pressed in the middle of a freeze h
 films the same made-up crit, block and parry at each setting in a Scarlet camp (`MadosQACrunchRound`), and then lets the
 camp attack for real blocks and parries.
 
+## Play of the Game (2026-12-30)
+
+`scenarios/play_of_the_game_run.sh <exe> ["watch escape leave off"] ["75 150 50 15"]` plays four real matches on CenturionDev in one
+login of Madosprobe, about eight minutes, and looks at the end of each: a play far away seen to its end (filmed), Escape in the
+middle of one in an arena, Leave Battleground in the middle of one, and the option off. The matches start and end over the realm's
+console (`.bgstart`, `.bgend`). The realm needs `Centurion.PlayOfTheGame.Enable = 1`, and `MinScore = 1` because everybody but
+Madosprobe is a bot there and bots count for less. The script prints the verdict and the run folder;
+`make_play_of_the_game_gif.py <run folder> <out.gif> [watch|escape]` makes the GIF. `MadosQAPlayOfTheGame()` (automation builds)
+tells how a play goes: its clock, packets and stand-ins, how long the land took, where the camera and the star are.
+
+Without the client: `..\test_play_of_the_game.py <centurion-mados checkout>` (the server's choice and recording against the
+client's reader), `..\test_play_of_the_game_ui.py <centurion-mados checkout>` (card, buttons, putting the interface back) and
+`..\test_play_of_the_game_scenario.py` (the scenario itself against a pretend client, good and bad).
+
 ## Sprays (2026-12-30)
 
 Client `WorldClient/Sprays.h` says how a spray is cut from the ground and drawn, server `Miscellaneous/Sprays.h` how one
