@@ -178,7 +178,10 @@ bool RecoverAirborneStrandedBot(Player* player)
     if (!player || !player->IsAlive() || player->IsInFlight())
         return false;
 
-    if (player->IsFlying()  || player->GetTransport() || player->GetVehicle())
+    // Animated game objects carry riders without a Transport pointer. The
+    // ground query sees the floor below the moving deck and would teleport
+    // the bot off as soon as the gap reaches two yards.
+    if (player->IsFlying() || player->GetTransport() || player->GetVehicle() || player->IsServerPlacedGameObjectPassenger())
         return false;
 
     // A pending or in-flight charge/leap/knockback keeps the bot airborne

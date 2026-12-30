@@ -210,4 +210,13 @@ TEST_CASE("Playerbots ride the lifts that only clients animate", "[playerbot][mo
     std::size_t const holdPos = lifecycleSource.find("bool IsHeldBehindGate(Battleground const* battleground, Player const* player)");
     REQUIRE(holdPos != std::string::npos);
     CHECK(lifecycleSource.find("if (IsRidingLift(player))", holdPos) != std::string::npos);
+
+    // Airborne recovery runs before the movement lock on every fast tick.
+    // A rider's height above the shaft floor must not trigger a fall.
+    std::string const tickSource = ReadFile("src/server/scripts/Playerbot/Pvp/PlayerbotRandomBotParticipation.cpp");
+    std::size_t const recovery = tickSource.find("bool RecoverAirborneStrandedBot(Player* player)");
+    REQUIRE(recovery != std::string::npos);
+    std::size_t const ground = tickSource.find("player->UpdateAllowedPositionZ(", recovery);
+    REQUIRE(ground != std::string::npos);
+    CHECK(tickSource.find("player->IsServerPlacedGameObjectPassenger()", recovery) < ground);
 }
