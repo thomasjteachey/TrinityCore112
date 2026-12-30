@@ -293,7 +293,10 @@ local function All()
     for _, mode in ipairs(MATCHES) do Match(mode) end
     MODE = "end"
     SetCVar("playOfTheGame", "1")
-    CenturionOptions.Open(CenturionOptions.home or InterfaceOptionsDisplayPanel)     -- as the module does
+    local page = CenturionPlayOfTheGameCheck:GetParent()
+    while page and not page.name do page = page:GetParent() end     -- an options page has a name, its sections have none
+    L("its box is on the page " .. tostring(page and page.name))
+    CenturionOptions.Open(page)
     Sleep(1)
     Check(GetCVarDefault("playOfTheGame") == "1" and CenturionPlayOfTheGameCheck:GetChecked(), "its box is on by default")
     Check(CenturionPlayOfTheGameCheck:IsVisible(), "its box is on the page that opened")

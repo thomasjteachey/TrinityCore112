@@ -29,8 +29,9 @@ WorldStateScoreFrame = Frame(function() return SCORES and UI end)
 WorldStateScoreFrameLeaveButton = Frame(function() return SCORES and UI end)
 ArenaFrame = Frame(function() return ARENA end)
 PVPParentFrameTab2 = Frame(function() return true end)
-CenturionPlayOfTheGameCheck = { GetChecked = function() return CV.playOfTheGame == "1" end, IsVisible = function() return PAGE == (BAD == "otherpage" and 2 or 1) end }
-CenturionOptions = { home = 1, Open = function(page) PAGE = page end }
+CenturionPlayOfTheGameCheck = { GetChecked = function() return CV.playOfTheGame == "1" end, IsVisible = function() return PAGE ~= nil end }
+function CenturionPlayOfTheGameCheck.GetParent() return { GetParent = function() return BAD ~= "nopage" and { name = "Display", GetParent = UIParent } or nil end } end
+CenturionOptions = { Open = function(page) PAGE = page end }
 function Out() if BAD == "stuck" then return end KIND, WINNER, QUEUED, PLAYING, SCORES, UI = "none", nil, nil, nil, false, BAD ~= "uilost" end
 WorldStateScoreFrameLeaveButton.Click = Out
 function IsInInstance() return KIND ~= "none" and 1 or nil, KIND end
@@ -86,7 +87,7 @@ BAD = {     # what is wrong with the client, and what the scenario has to say ab
     "tab": "can be targeted", "slow": "the clip was whole", "waits": "only the card",
     "missing": "stand-ins were there", "camera": "the camera stayed", "packets": "packets were played", "falls": "the player stood still",
     "log": "combat log", "leftover": "nothing of it is left", "uilost": "the interface is there", "endlessplay": "it ended",
-    "otherpage": "on the page that opened", "noqueue": "quit: never invited", "endless": "quit: the match never ended", "stuck": "quit: never got out",
+    "nopage": "on the page that opened", "noqueue": "quit: never invited", "endless": "quit: the match never ended", "stuck": "quit: never got out",
 }
 
 
