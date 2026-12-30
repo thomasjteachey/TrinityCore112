@@ -160,6 +160,7 @@ public:
     void HandleUnitClick(Player* player, Creature* unit);
     void HandleRequest(Player* player, std::string_view request);
     void Repick(Player* player);
+    bool RaiseTo(Player* player, uint8 level);           // .balin level
 
     // the hooks (BltHero::)
     Hero* Find(ObjectGuid guid);

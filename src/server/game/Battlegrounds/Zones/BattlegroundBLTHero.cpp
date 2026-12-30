@@ -1875,6 +1875,16 @@ void BltHeroLayer::HandleRequest(Player* player, std::string_view request)
     }
 }
 
+bool BltHeroLayer::RaiseTo(Player* player, uint8 level)
+{
+    Hero* hero = Find(player->GetGUID());
+    if (!hero)
+        return false;
+    while (hero->level < std::min<uint8>(level, kBltMaxHeroLevel))
+        AddXp(player, *hero, 200);
+    return true;
+}
+
 // ------------------------------------------------------------------- the run
 
 void BltHeroLayer::OnPlayerAdded(Player* player)

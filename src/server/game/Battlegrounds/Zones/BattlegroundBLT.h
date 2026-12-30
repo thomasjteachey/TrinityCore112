@@ -186,6 +186,11 @@ public:
 
     void SendTextToAll(std::string const& text);
 
+    // Looking into a run and hurrying it along (.balin, balin_heroes.cpp).
+    std::vector<std::string> Describe(Player const* player) const;
+    void Hurry(uint32 seconds);
+    uint32 KillNear(Player* player, float yards);
+
     void ModifyEndOfMatchHonorRewards(uint32 winner, uint32 team, uint32& winnerHonor, uint32& loserHonor) const override;
     void ModifyEndOfMatchMoneyRewards(uint32 winner, uint32 team, uint32& winnerMoney, uint32& loserMoney) const override;
 

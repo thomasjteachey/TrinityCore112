@@ -27,6 +27,7 @@
 #include "StringFormat.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace
@@ -283,4 +284,15 @@ void BltFog::OnEnd()
         if (Player* player = ObjectAccessor::FindPlayer(guid))
             _bg->GetHeroLayer()->SendLine(player, "FOG:X");
     _listeners.clear();
+}
+
+std::string BltFog::Describe() const
+{
+    uint32 seen = 0, known = 0;
+    for (uint32 i = 0; i < BYTES; ++i)
+    {
+        seen += std::popcount(_seen[i]);
+        known += std::popcount(uint8(_known[i] | _seen[i]));
+    }
+    return Trinity::StringFormat("fog: {} of {} cells seen, {} explored, {} listening{}", seen, BYTES * 8, known, _listeners.size(), _lit ? ", lit" : "");
 }

@@ -1798,3 +1798,74 @@ void BattlegroundBLT::EndBattleground(uint32 winner)
     Fog()->OnEnd();
     Battleground::EndBattleground(winner);
 }
+
+// --- looking in from outside (.balin) -----------------------------------------
+
+std::vector<std::string> BattlegroundBLT::Describe(Player const* player) const
+{
+    static constexpr char const* kPhases[] = { "siege", "moria", "balrog", "outside", "raid", "ugluk" };
+    std::vector<std::string> lines;
+    lines.push_back(Trinity::StringFormat("status {}, {} (siege stage {}), party {} at level {}, checkpoint {}, {} side paths, {} foes awake, {} hunting",
+        uint32(GetStatus()), kPhases[uint32(_phase)], _siegeStage, _partySize, _partyLevel, _checkpoint, _sidePaths, CountFoesAwake(), _hunters.size()));
+
+    std::string open;
+    for (std::size_t i = 0; i < _barrierOpen.size(); ++i)
+        if (_barrierOpen[i])
+            open += " " + std::to_string(i);
+    lines.push_back(Trinity::StringFormat("open barriers:{}; {}", open, Fog()->Describe()));
+
+    lines.push_back(Trinity::StringFormat("{}: {}/{} health, at {:.1f} {:.1f} {:.1f}, {}, {}", player->GetName(), player->GetHealth(), player->GetMaxHealth(),
+        player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), player->IsAlive() ? "alive" : "dead", Heroes()->BoardRow(player->GetGUID())));
+
+    Map* map = FindBgMap();
+    std::vector<std::pair<float, Creature*>> near;
+    uint32 alive = 0, hidden = 0;
+    if (map)
+        for (ObjectGuid guid : _creatures)
+            if (Creature* creature = map->GetCreature(guid))
+                if (creature->IsAlive())
+                {
+                    ++alive;
+                    hidden += Foes()->HiddenByFog(guid);
+                    near.emplace_back(player->GetDistance(creature), creature);
+                }
+    std::sort(near.begin(), near.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
+    lines.push_back(Trinity::StringFormat("{} creatures alive, {} hidden by the fog; nearest:", alive, hidden));
+    for (std::size_t i = 0; i < near.size() && i < 8; ++i)
+    {
+        Creature* creature = near[i].second;
+        bool const hides = Foes()->HiddenByFog(creature->GetGUID());
+        lines.push_back(Trinity::StringFormat("  {} ({}) {:.0f} yd, {}/{} health, {:.0f} {:.0f} {:.0f}{}{}{}", creature->GetName(), creature->GetEntry(), near[i].first,
+            creature->GetHealth(), creature->GetMaxHealth(), creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(),
+            hides ? ", hidden" : "", player->CanSeeOrDetect(creature) ? "" : ", not visible", creature->GetVictim() ? ", fighting" : ""));
+    }
+    for (std::size_t var = 0; var < _namedGuids.size(); ++var)
+        if (Creature* named = GetNamed(uint8(var)))
+            lines.push_back(Trinity::StringFormat("  named {}: {} {}, {}/{} health, {:.0f} {:.0f}{}", var, named->GetName(), named->IsAlive() ? "alive" : "dead",
+                named->GetHealth(), named->GetMaxHealth(), named->GetPositionX(), named->GetPositionY(), _namedDead[var] ? ", done" : ""));
+    return lines;
+}
+
+void BattlegroundBLT::Hurry(uint32 seconds)
+{
+    if (GetStatus() == STATUS_WAIT_JOIN)
+        SetStartDelayTime(std::max<int32>(0, GetStartDelayTime() - int32(seconds * IN_MILLISECONDS)));
+    else
+        _events.Update(seconds * IN_MILLISECONDS);
+}
+
+uint32 BattlegroundBLT::KillNear(Player* player, float yards)
+{
+    Map* map = FindBgMap();
+    uint32 killed = 0;
+    if (map)
+        for (ObjectGuid guid : GuidVector(_creatures))
+            if (Creature* creature = map->GetCreature(guid))
+                if (creature->IsAlive() && creature->IsWithinDist(player, yards) && creature->IsHostileTo(player))
+                {
+                    creature->SetImmuneToAll(false);
+                    Unit::DealDamage(player, creature, creature->GetHealth(), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+                    ++killed;
+                }
+    return killed;
+}

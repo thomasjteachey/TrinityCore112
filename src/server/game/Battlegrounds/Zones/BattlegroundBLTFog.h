@@ -59,6 +59,7 @@ public:
     bool Sees(Position const& where) const;         // the party, now
     void Listen(Player* player);                    // "BLT:FOG": the whole picture, then the changes
     void Forget(ObjectGuid guid) { _listeners.erase(guid); }
+    std::string Describe() const;                   // .balin state
 
     void Reveal(uint16 rect);                       // seen from now on
     void Explore(uint16 rect);                      // known, not seen
