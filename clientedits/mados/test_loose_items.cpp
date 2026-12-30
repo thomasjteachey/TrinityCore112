@@ -4,6 +4,7 @@
 // again, and never produce a broken matrix, whatever the frame rate and wherever on the map.
 #include "Engine/Source/Model2/M2Data.h"
 #include "Engine/Source/Model2/M2Model.h"
+#include <string>
 #include <vector>
 #define private public      // the test reads the points
 #include "Engine/Source/Model2/M2LooseItem.h"
@@ -378,6 +379,17 @@ int main() {
     cases[18].thrown = 6.0f; cases[18].uneven = true;
     cases[19].sunken = 0.3f; cases[20].sunken = 0.5f; cases[21].sunken = 0.5f; cases[21].shove = 7.0f;
     for (const Case& c : cases) RunCase(c);
+    // The least the Death Physics slider ever leaves one item.
+    CM2LooseItem::SetFrameRays(1);
+    for (const char* name : {"60 fps", "15 fps", "slope", "stairs", "ledge", "rail and beam", "thrown 20 yd", "shoved", "unit 0.5 in the floor"}) {
+        for (Case c : cases) {
+            if (std::strcmp(c.name, name)) continue;
+            const std::string few = std::string("few looks, ") + name;
+            c.name = few.c_str();
+            RunCase(c);
+        }
+    }
+    CM2LooseItem::SetFrameRays(CM2LooseItem::kFrameRays);
     Crowd("a crowd", FLAT, 0.0f);
     Crowd("a crowd on bumps", BUMPS, 0.0f);
     Crowd("a crowd, thrown 10 yd", FLAT, 10.0f);

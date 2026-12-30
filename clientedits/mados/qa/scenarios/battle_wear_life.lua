@@ -1,10 +1,10 @@
 -- Battle wear (client: battleWear), where it comes from and what takes it off, for real. The test account is no GM, so the
--- weather is set in the client (MadosQAWearWeather) and three places do the rest. Madosprobe, each time with
+-- weather is set in the client (MadosQAWearWeather) and two places do the rest. Madosprobe, each time with
 -- -Sql scenarios\battle_wear_life_setup.sql -TimeoutSeconds 240:
 --   snow, fight, death   -Map 1 -Place '7766.5,-4100.8,697.6,2.66'   the graveyard by the Wintersaber rock, Winterspring:
 --                        snow underfoot, snowfall, a Frostsaber that kills it, the ghost, back at the corpse: clean
---   mud                  -Map 1 -Place '-600.0,-4250.0,38.9,1.0'     Durotar's dirt: dry, then in the rain; snow melts; fading
---   water                -Map 1 -Place '-1009.4,-4890.2,2.0,4.27'    Durotar's beach: runs into the sea
+--   mud, water           -Map 1 -Place '-1009.4,-4890.2,2.0,4.27'    Durotar's beach: dry, then in the rain; snow melts; fading;
+--                        then into the sea. Sand muddies less than dirt; '-600.0,-4250.0,38.9,1.0' is dirt, without the sea.
 -- Pictures go with "shot N" lines (battle_wear_sheet.py), "film" lines name the stretches for
 -- make_battle_wear_gif.py, WEAR lines tell the numbers.
 local Secure = MadosQARagdollSecure or MadosQASecure
@@ -157,6 +157,7 @@ local function Mud()
     Secure("TurnLeftStart()")
     Run(8)
     local _, dry = Tell("ran 8 s on dry ground")
+    local ground = select(5, Info())
     MadosQAWear("player", 0, 0, 0, false)
     Weather(1, 1)
     wait(1)
@@ -171,7 +172,7 @@ local function Mud()
     Secure("TurnLeftStop()")
     FilmEnd()
     local _, wet = Tell("ran in the rain")
-    Check(wet > 0.3 and wet > dry, "running in the rain makes muddy")
+    Check(wet > (ground == 7 and 0.2 or 0.3) and wet > dry, "running in the rain makes muddy")
     Shot("muddy")
     Weather(0, 0)
     MadosQAWear("player", 0.8, 0.8, 0, false)
@@ -231,10 +232,17 @@ function WearLife()
         Log(("in %s, %s, at %.2f %.2f"):format(tostring(zone), tostring(GetSubZoneText()), x, y))
         if zone == "Winterspring" then
             Winterspring()
-        elseif y < 0.68 then
-            Mud()
         else
-            Water()
+            local facing = MadosQAPadState and GetPlayerFacing()
+            Mud()
+            if y > 0.68 then
+                -- Back to the way it faced, towards the sea.
+                local till = GetTime() + 5
+                Secure("TurnLeftStart()")
+                while facing and GetTime() < till and math.abs((GetPlayerFacing() - facing + math.pi) % (2 * math.pi) - math.pi) > 0.12 do wait(0) end
+                Secure("TurnLeftStop()")
+                Water()
+            end
         end
     end)
 end

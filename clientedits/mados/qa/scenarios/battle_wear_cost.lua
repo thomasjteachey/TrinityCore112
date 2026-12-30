@@ -68,5 +68,14 @@ for round = 1, 4 do
     end
 end
 table.insert(S, {"run", "WearTotal()"})
+-- Then the crowd in six directions, clean and worn, for battle_wear_sheet.py.
+function WearAll(amount) if MadosQAWear then MadosQAWear("all", amount, amount, amount, true) end end
+table.insert(S, {"run", "WearState('1')"})
+for side = 1, MadosQAWear and 6 or 0 do
+    for _, step in ipairs({ {"run", "WearAll(0)"}, {"wait", 0.6}, {"run", ("WearShot('%d clean')"):format(side)}, {"wait", 0.4}, {"run", "WearAll(0.8)"},
+        {"wait", side == 1 and 4 or 1.5}, {"run", ("WearShot('%d worn')"):format(side)}, {"wait", 0.5}, {"run", "FlipCameraYaw(60)"}, {"wait", 0.4} }) do
+        table.insert(S, step)
+    end
+end
 table.insert(S, {"quit"})
 MadosSelfTestScenario = S

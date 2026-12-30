@@ -22,6 +22,7 @@
 #include "BattlegroundBLTSightData.h"
 #include "Creature.h"
 #include "GameTime.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "StringFormat.h"
@@ -138,6 +139,36 @@ bool BltFog::Sees(Position const& where) const
     return OnGrid(c.i, c.j) && Has(_seen, c.i, c.j);
 }
 
+// The client would show the name and health of a crate through the dark. WC3 hides
+// one until its ground is explored and keeps it on the picture from then on.
+void BltFog::UpdateObjects()
+{
+    Map* map = _bg->FindBgMap();
+    if (!map || (_darkKnown && _dark.empty()))
+        return;
+    std::vector<Creature*> changed;
+    for (auto const& state : _bg->_objects)
+    {
+        if (state.twin.IsEmpty() || (_darkKnown && !_dark.count(state.twin)))
+            continue;
+        Creature* twin = map->GetCreature(state.twin);
+        if (!twin)
+            continue;
+        Tile const c = TileOf(twin->GetPositionX(), twin->GetPositionY());
+        bool const dark = !_lit && OnGrid(c.i, c.j) && !Has(_known, c.i, c.j);
+        if (dark == (_dark.count(state.twin) != 0))
+            continue;
+        if (dark)
+            _dark.insert(state.twin);
+        else
+            _dark.erase(state.twin);
+        changed.push_back(twin);
+    }
+    _darkKnown = true;
+    for (Creature* twin : changed)
+        twin->UpdateObjectVisibility();
+}
+
 // Every cell within reach that no higher ground, blocker or shut gate stands before.
 void BltFog::Look(Position const& from, float yards, Bits const& gates, Bits& out) const
 {
@@ -217,6 +248,7 @@ void BltFog::Update(uint32 diff)
     for (uint32 n = 0; n < BYTES; ++n)
         _known[n] |= seen[n];
     _bg->GetFoes()->UpdateSeen(*this);
+    UpdateObjects();
     if (before == seen)
         return;
     for (auto itr = _listeners.begin(); itr != _listeners.end();)
@@ -280,10 +312,26 @@ void BltFog::OnEnd()
 {
     _lit = true;
     _bg->GetFoes()->UpdateSeen(*this);
+    UpdateObjects();
     for (auto const& [guid, asked] : _listeners)
         if (Player* player = ObjectAccessor::FindPlayer(guid))
             _bg->GetHeroLayer()->SendLine(player, "FOG:X");
     _listeners.clear();
+}
+
+// The grid 64 yards around, north up, a letter a cell: # never seen, . explored, o seen now, X the spot itself.
+std::vector<std::string> BltFog::Draw(Position const& around) const
+{
+    std::vector<std::string> rows;
+    Tile const c = TileOf(around.GetPositionX(), around.GetPositionY());
+    for (int32 j = c.j + 20; j >= c.j - 20; --j)
+    {
+        std::string row;
+        for (int32 i = c.i - 24; i <= c.i + 24; ++i)
+            row += i == c.i && j == c.j ? 'X' : !OnGrid(i, j) ? ' ' : Has(_seen, i, j) ? 'o' : Has(_known, i, j) ? '.' : '#';
+        rows.push_back(row);
+    }
+    return rows;
 }
 
 std::string BltFog::Describe() const

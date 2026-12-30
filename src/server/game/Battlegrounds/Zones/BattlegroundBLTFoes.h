@@ -189,6 +189,8 @@ private:
     void UpdateWatcher(uint32 now);
     void UpdateMalice(uint32 now);
     void UpdateFlameCallers(uint32 now);
+    void RaiserYells(Creature* raiser);
+    void UpdateArashgul();
     void UpdateShuluk();
     void UpdateUkharros(uint32 now);
     void UpdateBalrog(uint32 now);
@@ -240,6 +242,9 @@ private:
     std::vector<ObjectGuid> _spirits;                           // the Malice's risen dead
     std::array<uint32, 4> _flameAt{};                           // Shuluk, Glarug, Ghol, the Emissary
     bool _flameSaid = false;
+    bool _bloodSaid = false;
+    bool _maliceSaid = false;
+    bool _arashgulSaid = false;
     uint8 _shulukPhase = 0;
     uint32 _ukharrosStrike = 0, _ukharrosSpirit = 0;
     uint32 _balrogBolt = 0, _balrogRoar = 0, _balrogStomp = 0;
