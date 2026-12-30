@@ -5316,7 +5316,7 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
     int32 effectiveCastTimeMs = static_cast<int32>(spellInfo->CalcCastTime());
     player->ModSpellCastTime(spellInfo, effectiveCastTimeMs);
 
-    if (context.maxCastTimeMs >= 0 && effectiveCastTimeMs > context.maxCastTimeMs)
+    if (!playerbot::Forever::MeetsCastTimeLimit(player, effectiveCastTimeMs, context.maxCastTimeMs))
     {
         failureReason = "cast_time_bonus_expired";
         return false;

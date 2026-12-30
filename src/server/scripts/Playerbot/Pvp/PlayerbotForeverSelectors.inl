@@ -109,7 +109,7 @@
             if (maxCastTimeMs >= 0)
             {
                 SpellInfo const* rank = sSpellMgr->GetSpellInfo(playerbot::Forever::KnownRank(_player, decision.spellId));
-                if (!rank || playerbot::Forever::CastTimeMs(_player, rank) > maxCastTimeMs)
+                if (!rank || !playerbot::Forever::MeetsCastTimeLimit(_player, playerbot::Forever::CastTimeMs(_player, rank), maxCastTimeMs))
                     return;
                 decision.maxCastTimeMs = maxCastTimeMs;
             }
@@ -799,7 +799,17 @@
         pick.Enemy(combo >= 5, 43.0f, "rogue eviscerate", "combo finisher", 2098);
         pick.Enemy(combo >= 3 && target->HealthBelowPct(35), 42.9f, "rogue eviscerate", "finish a wounded target", 2098);
 
-        // Builders. Shank comes first: it hands out energy.
+        // Ghostly Strike grants seven seconds for a damaging opener without
+        // stealth. It does not enable Cheap Shot or Premeditation. Let the
+        // ordinary position, weapon and energy checks choose between the two.
+        bool const ghostly = !holdForOpener && inMelee && combo < 5 && player->HasAura(1329326) &&
+            !HasBreakableCrowdControl(player, target);
+        bool const ambush = ghostly && dagger && pick.Ready(8676);
+        bool const garrote = ghostly && pick.Ready(703) && ForeverNeedsAura(target, 703, self);
+        pick.Enemy(ambush, 42.8f, "rogue ambush", "use ghostly strike with a dagger", 8676);
+        pick.Enemy(garrote, 42.7f, "rogue garrote", "bleed from ghostly strike", 703);
+
+        // Shank can still supply energy while waiting for an opener.
         pick.Enemy(inMelee && offHand && (energy < 75 || (pick.Knows(1329328) && !player->HasAura(1310703))), 42.5f, "rogue shank", "off-hand strike that restores energy", 1329283);
         pick.Enemy(inMelee && target->GetVictim() == player, 21.5f, "rogue ghostly strike", "strike and dodge", 14278);
         pick.Enemy(dagger && ForeverHoldsDagger(player, OFF_ATTACK), 21.0f, "rogue mutilate", "strike with both daggers", 399956);
@@ -811,12 +821,18 @@
         bool const bothDaggers = dagger && ForeverHoldsDagger(player, OFF_ATTACK) && pick.Knows(399956);
         bool const savesForBackstab = dagger && !betterBuilder && behind && pick.Knows(53);
         // From the front, walk for the back (ShouldHoldFrontalBuilderForFlank).
-        bool const flank = dagger && !betterBuilder && !holdForOpener && ShouldHoldFrontalBuilderForFlank(player, target, pick.Ready(53));
+        bool const flank = !ambush && !garrote && dagger && !betterBuilder && !holdForOpener &&
+            ShouldHoldFrontalBuilderForFlank(player, target, pick.Ready(53));
         pick.Enemy(true, 20.6f, "rogue hemorrhage", "subtlety builder", 16511);
         pick.Enemy(dagger && ((behind && inMelee) || flank), 20.5f, "rogue backstab", flank ? "walk behind the target" : "strike from behind", 53);
         pick.Enemy(true, 20.0f, "rogue sinister strike", "builder every rogue has", 1752);
 
-        if (inMelee && (flank || bothDaggers || savesForBackstab))
+        // Avoid spending 35 energy on Hemorrhage before reaching the 50/60
+        // needed for the proc. From the front use the existing bounded flank
+        // attempt, then resume normal builders if the enemy keeps turning.
+        if ((ambush || garrote) && (behind || ShouldHoldFrontalBuilderForFlank(player, target, true)))
+            pick.Drop([](uint32 id) { return id == 1752 || id == 16511 || id == 53 || id == 399956; });
+        else if (inMelee && (flank || bothDaggers || savesForBackstab))
             pick.Drop([](uint32 spellId) { return spellId == 1752; });
         // Every other strike breaks stealth, so while the opener is on offer
         // nothing else is.
@@ -1230,11 +1246,8 @@
                 pick.Enemy(player->HasAura(12043), 41.5f, "mage pyroblast", "instant pyroblast", 11366, nullptr, 0);
                 // A nearby melee player need not be attacking us. Keep escapes
                 // ahead of the short cast, but spend procs before repeatable AoE.
-                // Apply the same cast speed as ModSpellCastTime so Curse of
-                // Tongues doesn't disqualify a fully stacked Pyroblast.
                 pick.Enemy(ForeverAuraStacks(player, 400625) >= 3, 40.2f,
-                    "mage pyroblast", "short pyroblast at full heating up", 11366, nullptr,
-                    int32(1500.0f * player->GetFloatValue(UNIT_MOD_CAST_SPEED)));
+                    "mage pyroblast", "short pyroblast at full heating up", 11366, nullptr, 1500);
                 pick.Enemy(arcane && HasAuraFromSpellChain(player, 400589), 40.1f, "mage arcane missiles", "missile barrage", 5143);
                 pick.Enemy(frozen || player->HasAura(400669) || target->HealthBelowPct(10), 39.5f, "mage ice lance", "strike a frozen target", 1312002);
                 pick.Enemy(fire || player->isMoving() || target->HealthBelowPct(20) || close, 30.0f, "mage fire blast", "instant damage", 2136);
@@ -1390,11 +1403,10 @@
         {
             pick.Enemy(player->HasAura(17941), 36.7f, "warlock shadow bolt", "instant bolt from nightfall", 686, nullptr, 0);
             pick.Enemy(target->HealthBelowPct(20) && !target->HealthBelowPct(5), 35.0f, "warlock shadowburn", "finish the target", 17877);
-            // Decimation cuts only 40% off six seconds. Keep moving under
-            // pressure and use the short execute instead of planting there.
+            // Bane plus Decimation cuts Soul Fire to 2.4 seconds. Normal
+            // stationary-cast handling stops a chase once in range and LOS.
             bool const decimation = player->HasAura(440873);
-            pick.Enemy(decimation && !pressured && !player->isMoving(), 34.9f,
-                "warlock soul fire", "shortened soul fire from safety", 6353, nullptr, 3600);
+            pick.Enemy(decimation, 34.9f, "warlock soul fire", "spend decimation", 6353, nullptr, 3600);
             pick.Enemy(!pressured && ForeverGroundCluster(player, target, 5740, 4), 34.85f, "warlock rain of fire", "burn a group", 5740);
             pick.Enemy(destruction && target->HealthBelowPct(35) && HasAnyAura(player, { 440870, 1400160 }), 34.7f,
                 "warlock searing pain", "trigger decimation on a wounded enemy", 5676);
@@ -1602,9 +1614,10 @@
                 pick.Enemy(lasts && ForeverNeedsAura(target, 5570, self), 44.3f, "druid insect swarm", "nature damage over time", 5570);
                 pick.Enemy(lasts && (ForeverIsPlayer(target) || target->GetClass() == CLASS_ROGUE) && !HasAuraFromSpellChain(target, 770), 44.0f,
                     "druid faerie fire", "lower armor and prevent stealth", 770);
-                // Wrath brings on Eclipse, Eclipse makes Starfire fast.
-                pick.Enemy(!pressured && player->HasAura(408255), 45.6f,
-                    "druid starfire", "shorter starfire under eclipse", 2912, nullptr, 3000);
+                // Starlight Wrath alone already reaches 3s. Even rank one
+                // Eclipse removes a further 170ms. Spend it before more Wraths.
+                pick.Enemy(player->HasAura(408255), 45.6f,
+                    "druid starfire", "shorter starfire under eclipse", 2912, nullptr, 2830);
                 pick.Enemy(!combat && !pressured && !ForeverIsPlayer(target), 40.3f, "druid starfire", "open with the big nuke", 2912);
                 pick.Enemy(true, 40.0f, "druid wrath", "main nuke", 5176);
                 pick.Enemy(true, 39.0f, "druid starfire", "arcane nuke", 2912);

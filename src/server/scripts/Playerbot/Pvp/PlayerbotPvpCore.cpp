@@ -1817,10 +1817,10 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
             return false;
     }
 
-    // Stance and form locks (Whirlwind demands Berserker Stance):
-    // SPELL_FAILED_ONLY_SHAPESHIFT on every attempt. CheckShapeshift is the
-    // core's own CheckCast rule, so a blocked pick could never land.
-    if (knownByPlayer && spellInfo->CheckShapeshift(player->GetShapeshiftForm()) != SPELL_CAST_OK)
+    // Match Spell::CheckCast. Ghostly Strike waives the stealth stance for
+    // Ambush and Garrote only, as specified by the aura's spell mask.
+    if (knownByPlayer && spellInfo->CheckShapeshift(player->GetShapeshiftForm()) != SPELL_CAST_OK &&
+        !(foreverClasses && player->HasAuraTypeWithAffectMask(SPELL_AURA_MOD_IGNORE_SHAPESHIFT, spellInfo)))
         return false;
 
     // Declarative requirements the core hard-enforces in CheckCast; a pick
@@ -1970,21 +1970,6 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
 
     bool const breaksFlagCarry = playerbot::PvpCore::SpellWouldBreakFlagCarry(spellInfo->Id);
     if (breaksFlagCarry && playerbot::PvpCore::IsBattlegroundFlagCarrier(player))
-        return false;
-
-    // A shapeshift form (Moonkin, Ghost Wolf, Bear/Cat, ...) makes most other
-    // spells uncastable. Without this check the selector marks something like
-    // Lightning Shield as "castable" while the caster is a Ghost Wolf, attempts
-    // it, and it fails server-side with SPELL_FAILED_NOT_SHAPESHIFT instead of
-    // the loop moving on to a candidate that actually works.
-    // Rehgar's Fury (82419) is exempted: its whole purpose (spell_sha_ghost_wolf_charge
-    // / Unit::CompleteGhostWolfCharge) is to be cast while Ghost Wolf is active, but
-    // if its spell_template Stances field was never authored to explicitly allow the
-    // Ghost Wolf stance, this generic DBC-driven check would wrongly reject it too -
-    // leaving nothing valid to do while shifted except immediately unshift again,
-    // which reads as the shaman flickering in and out of Ghost Wolf and never leaping.
-    if (knownByPlayer && decision.spellId != 82419 && player->HasAuraType(SPELL_AURA_MOD_SHAPESHIFT) &&
-        spellInfo->CheckShapeshift(player->GetShapeshiftForm()) != SPELL_CAST_OK)
         return false;
 
     // Classic hunter traps cannot be placed while the hunter is still in combat.

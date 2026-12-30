@@ -333,6 +333,19 @@ namespace playerbot::Forever
         return std::max(0, time);
     }
 
+    bool MeetsCastTimeLimit(Player const* player, int32 castTimeMs, int32 limitMs)
+    {
+        if (limitMs < 0)
+            return true;
+        if (!limitMs)
+            return castTimeMs <= 0;
+
+        // Match WorldObject::ModSpellCastTime's final multiplier and truncation.
+        // Curse of Tongues slows even a successful proc. Haste alone should
+        // likewise never qualify an ordinary cast for the shortened window.
+        return castTimeMs <= int32(float(limitMs) * player->GetFloatValue(UNIT_MOD_CAST_SPEED));
+    }
+
     bool IsPureDispel(SpellInfo const* spellInfo)
     {
         if (!spellInfo)

@@ -84,6 +84,10 @@ namespace playerbot::Forever
     // Keep the original base time on realms without Forever classes.
     int32 CastTimeMs(Player const* player, SpellInfo const* spellInfo);
 
+    // Positive proc limits describe the cast before general haste or slows.
+    // Check at both selection and execution, using the current speed each time.
+    bool MeetsCastTimeLimit(Player const* player, int32 castTimeMs, int32 limitMs);
+
     // Only takes magic, curses, poison or disease off. Shield Slam also strips
     // a buff on Forever, but it is an attack first: it needs nothing to strip
     // and does not wait for the bots' shared dispel pause.
