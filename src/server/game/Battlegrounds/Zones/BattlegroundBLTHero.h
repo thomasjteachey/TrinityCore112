@@ -64,6 +64,7 @@
 #include <vector>
 
 class BattlegroundBLT;
+class BltFoes;
 class Creature;
 class GameObject;
 class Map;
@@ -75,6 +76,9 @@ struct CalcDamageInfo;
 
 class TC_GAME_API BltHeroLayer
 {
+    friend class BltFoes;
+    friend class BltFog;
+
 public:
     // What the items in a player hero's inventory add (BattlegroundBLTItems.cpp).
     // WC3 stacks flat bonuses; crit, evasion, life steal, orbs, speed and the
@@ -106,7 +110,8 @@ public:
         uint8 level = 1;
         uint32 xp = 0;                      // total WC3 XP
         std::array<uint8, 5> learned{};     // ability level by slot (Z X C V, Attribute Bonus)
-        float scale = 1.0f;                 // "same hero again": 0.85 a death, compounding
+        float scale = 1.0f;                 // "same hero again": 1 - 0.15 / deaths, compounding
+        uint8 deaths = 0;
         bool died = false;                  // ends -repick
         // runtime
         float regenHP = 0.0f, regenMana = 0.0f;
@@ -141,9 +146,10 @@ public:
     void Update(uint32 diff);
 
     // battleground events
+    BltFoes* GetFoes() const;
     void SpawnPickUnits();
     void OnPlayerAdded(Player* player);
-    void OnPlayerRemoved(ObjectGuid guid);
+    void OnPlayerRemoved(ObjectGuid guid, bool left);    // left: for good, not a logout
     void OnDoorsOpen();
     void OnPlayerDied(Player* player);
     void OnPlayerRevived(Player* player);
@@ -170,11 +176,16 @@ public:
     void SpawnItemsAndShops();
     void RegisterUnitDrop(ObjectGuid creature, uint32 unitIndex);   // index into kBltUnits
     void MarkSiegeUnit(ObjectGuid creature);                        // WC3 group Ar: the first waves
+    void MarkSummon(ObjectGuid creature) { _wc3Summons.insert(creature); }  // WC3 "summoned": half the kill XP
     bool HandleObjectClick(Player* player, GameObject* go);         // true: an item or a shop
     void OnCheckpoint(uint32 wc3Checkpoint);                        // 1 = the Cave Troll
     void OnArmyReleased();
     void OnOutdoors();                                              // the Balrog is dead (WC3 Ao)
+    void DropAt(char const* code, Position const& where);           // an item on the ground
+    void DismissCompanions();                                       // after the troll, a full party goes on alone
+    uint32 PowerHeroes() const;                                     // WC3 az: what the enemies' levels go by
     void SettleStartGold();                                         // the party is final: its start gold
+    std::vector<Position> Viewers() const;                          // the fog of war: whoever sees for the party
     void BossGold(uint32 amount, Position const& where, bool outdoors);
 
     // the run's death rules and scoreboard (BattlegroundBLT)
@@ -310,7 +321,7 @@ private:
     // combat helpers
     float ArmorOf(Unit const* unit, uint8& armorType) const;
     uint8 AttackTypeOf(Unit const* unit) const;
-    float DamageTakenFactor(Unit const* victim) const;   // Shield Mastery, Dwarven Fury, invulnerability
+    float DamageTakenFactor(Unit const* victim, bool spell) const;   // Shield Mastery, Dwarven Fury, invulnerability, the foes' immunities
     bool PreventDeath(Unit* victim, uint32& damage);     // Legacy of Numenor
     void DealAbilityDamage(Unit* caster, Unit* victim, float amount, uint32 spellId, bool attack = false);
     void Heal(Unit* caster, Unit* target, float amount, uint32 spellId);
@@ -328,12 +339,14 @@ private:
     std::vector<Ground> _ground;
     uint32 _companionTimer = 0;
     bool _started = false;
+    bool _ended = false;                    // the run is over: nothing ticks any more
 
     std::map<ObjectGuid, Purse> _purses;
     std::map<ObjectGuid, GroundItem> _groundItems;
     std::map<ObjectGuid, Shop> _shops;
     std::map<ObjectGuid, int16> _unitDrops;                        // creature -> drop table
     std::set<ObjectGuid> _siegeUnits;
+    std::set<ObjectGuid> _wc3Summons;
     std::vector<PendingHeal> _pendingHeals;
     uint32 _wc3Checkpoint = 0;                                      // WC3 BR: checkpoints reached
     bool _outdoors = false;
@@ -342,6 +355,8 @@ private:
     uint32 _revealTimer = 0;
     std::vector<ObjectGuid> _wells;       // by kBltWells
     bool _waygateOpen = false;            // Jb leads to checkpoint 3 (trigger YF)
+    int32 _farWaygates = -1;              // the rect jq and JC lead to (triggers YX, YY), -1: wells only
+    ObjectGuid _treasure;                 // the King's Emerald in the Hall of Azir (WC3 JX)
 };
 
 // The hooks the core calls. Each starts with a map check, so it costs nothing
@@ -364,6 +379,8 @@ namespace BltHero
     TC_GAME_API bool CalculateMeleeDamage(Unit* attacker, Unit* victim, CalcDamageInfo* info);
     // Unit::GetMeleeRange: a ranged hero's attack range (0: none).
     TC_GAME_API float GetAttackRange(Unit const* attacker);
+    // WorldObject::CanSeeOrDetect: an enemy in the fog of war, unseen by the players.
+    TC_GAME_API bool HiddenByFog(WorldObject const* seer, WorldObject const* object);
     // Unit::Kill, every death on the map: WC3 XP, companions, hero deaths.
     TC_GAME_API void OnUnitDeath(Unit* killer, Unit* victim);
 }
