@@ -329,10 +329,8 @@ public:
     // the core's take-damage CCs, plus - under
     // Centurion.BreakableCC.FearOthersBreakInstantly - any fear somebody else cast.
     static bool HasBreakableCrowdControlFor(Player const* observer, Unit const* target);
-    // True when this cast is allowed to ignore - and must not arm - the shared
-    // playerbot dispel throttle. Only an enhancement shaman's Purge qualifies:
-    // purging on every available global is the point of the spec.
-    static bool IsDispelThrottleExempt(Player const* player, uint32 spellId);
+    // Dispels on human allies and enhancement Purge neither wait on nor start the shared bot cooldown.
+    static bool IsDispelThrottleExempt(Player const* player, uint32 spellId, PvpClassSpellContext::TargetMode mode, Unit const* target);
     // True when this decision is the interrupt (or stun/silence/incapacitate)
     // the reaction model released this tick, at the caster it released it for.
     // The battleground fast tick delivers it at once instead of waiting for the

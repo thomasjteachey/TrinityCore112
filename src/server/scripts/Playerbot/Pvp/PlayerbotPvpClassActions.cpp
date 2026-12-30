@@ -4652,6 +4652,12 @@ bool ShouldDeferStationaryCastForActiveMovement(Player* player, Unit* castTarget
     return true;
 }
 
+void RegisterDispelCooldown(Player* player, uint32 spellId, playerbot::PvpClassSpellContext const& context, Unit const* target)
+{
+    if (IsPlayerbotDispelSpell(spellId) && !playerbot::PvpCore::IsDispelThrottleExempt(player, spellId, context.targetMode, target))
+        playerbot::PvpClassActions::RegisterCasterSpellCooldown(player, kPlayerbotDispelCooldownToken, kPlayerbotDispelCooldown);
+}
+
 bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& context, std::string& failureReason)
 {
     failureReason.clear();
@@ -5715,13 +5721,9 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
                     context.spellId == kHunterCallPetSpellId ? "call_pet_failed" : "revive_pet_failed", castResult));
             }
 
-            // The shared dispel throttle below only armed on SUCCESSFUL
-            // dispels, so a target the core deems undispellable (while the
-            // selector's own check disagrees) had the decision loop re-pick
-            // the same dead Purge every tick. Arm it on the refusal too.
-            if (castResult == SPELL_FAILED_NOTHING_TO_DISPEL && IsPlayerbotDispelSpell(resolvedSpellId) &&
-                !playerbot::PvpCore::IsDispelThrottleExempt(player, resolvedSpellId))
-                playerbot::PvpClassActions::RegisterCasterSpellCooldown(player, kPlayerbotDispelCooldownToken, kPlayerbotDispelCooldown);
+            // Back off a rejected dispel under the same rules as a successful cast.
+            if (castResult == SPELL_FAILED_NOTHING_TO_DISPEL)
+                RegisterDispelCooldown(player, resolvedSpellId, context, target);
 
             // A charge the core will not path is refused the same way every
             // tick from where the bot stands: SPELL_FAILED_NOPATH, or a route
@@ -5926,14 +5928,7 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
         ScheduleWandDiagnostics(player, target, resolvedSpellId);
     }
 
-    // Shared tactical cooldown for dispel/decurse effects. This keeps
-    // playerbots from spam-casting into protected or undispellable auras while
-    // allowing the next decision tick to fall through to another action.
-    // PvpCore::IsDispelThrottleExempt names the one cast that is meant to be
-    // spammed - an enhancement shaman's Purge - which must not arm the token
-    // either, or its own next Purge would be the cast that waits.
-    if (IsPlayerbotDispelSpell(resolvedSpellId) && !playerbot::PvpCore::IsDispelThrottleExempt(player, resolvedSpellId))
-        playerbot::PvpClassActions::RegisterCasterSpellCooldown(player, kPlayerbotDispelCooldownToken, kPlayerbotDispelCooldown);
+    RegisterDispelCooldown(player, resolvedSpellId, context, target);
 
     // Warlock curse openers are instant and can leave the bot with an idle
     // motion generator while still in combat against a moving target. Re-issue
@@ -6030,8 +6025,7 @@ bool UseDirectItem(Player* player, playerbot::PvpClassSpellContext const& contex
     // Give the PvP decision layer a tiny local throttle so this item action cannot
     // monopolize several AI ticks if the item spell was rejected internally.
     playerbot::PvpClassActions::RegisterCasterSpellCooldown(player, context.spellId ? context.spellId : itemSpellInfo->Id, std::chrono::seconds(2));
-    if (IsPlayerbotDispelSpell(itemSpellInfo->Id) && !playerbot::PvpCore::IsDispelThrottleExempt(player, itemSpellInfo->Id))
-        playerbot::PvpClassActions::RegisterCasterSpellCooldown(player, kPlayerbotDispelCooldownToken, kPlayerbotDispelCooldown);
+    RegisterDispelCooldown(player, itemSpellInfo->Id, context, target);
     return true;
 }
 }
