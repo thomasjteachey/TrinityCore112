@@ -212,3 +212,20 @@ little late (`Engine/Source/Model2/M2PoseHold.h`); animation events, swings, mov
 - taken, `-Place '3078.9,-562.4,127.0,1.57'` (Captain Melrache): real blocks and parries, and a crit between two others.
 
 The setup's buffs come off at the end of a run; `crunch_cleanup.sql` is for one that was cut short.
+
+## Dropped weapons (2026-12-30)
+
+`dropped_weapons.lua` on Madosprobe: `-Place '3077.4,-562.4,126.9,0.72' -Sql scenarios\dropped_weapons_setup.sql`,
+about 100 s. It kills a captain with a two-handed sword and two bodyguards with sword and shield in a Scarlet
+camp (they come back after some 5 minutes), and checks that what they held lies still on the ground within reach
+of the corpse; that an explosion (`MadosQAShove`) and a real Thunder Clap move bodies and weapons, which come to
+rest again; that sheathed weapons stay; that all is back in the hands on standing up; and that nothing is left
+after a hearthstone or with `ragdollDeaths` off. Pass: `DROP RESULT 0 failed` in `MadosSelfTestLog`.
+
+The QA build's `MadosQALoose(unit)` tells what each held item is doing, `MadosQALooseCounts()` how many there are,
+and `MadosQAShove(unit, dx, dy, radius)` is an explosion beside a unit (`UnitLoose.cpp`).
+`make_burst_gif.py <run folder> <out.gif> captain guard2 shove` turns bursts of screenshots into one GIF.
+
+The offline half is `..\test_loose_items.py <centurion-mados checkout>`: the client's own simulation of the item built
+on its own, dropped on flat ground, slopes, stairs, bumps and ledges and beside walls, at 15 to 240 frames a second.
+`..\test_ragdoll.py` also shoves its bodies once they lie still.
