@@ -5,7 +5,8 @@
 --   arena   asks the arena battlemaster in Orgrimmar for a 3v3 skirmish, which the bots play to its end nearby
 -- It logs how long after the end the podium stood there, who stands on it and whether this client can see them, checks
 -- that it covers neither the scores nor the leave button, that the option, the scoreboard's toggle and a second opening
--- work, and leaves with the scoreboard's own button. The hard control column is looked at during the match and after it.
+-- work, and leaves with the scoreboard's own button. The hard control column is looked at during the match and after it,
+-- and in Arathi Basin also early on, while the driver still has the conf key off.
 -- "CHECK ok/FAIL" lines are the verdict.
 PODIUM = PODIUM or { matches = { "ab" } }
 local BURST = { ab = 12, arena = 5 }            -- seconds of screenshots, 12 of them a second
@@ -85,11 +86,11 @@ local function Seen(name)
 end
 
 -- The column behind the battleground's own ones: there, filled, sorted by a click on it, and beside the others.
-local function LookAtColumn(when)
+local function LookAtColumn(when, off)
     local columns = GetNumBattlefieldStats()
     local title = columns > 0 and GetBattlefieldStatInfo(columns) or nil
     L(("%s: %d columns of its own, the last is %s"):format(when, columns, tostring(title)))
-    if PODIUM.expect == 0 then
+    if off or PODIUM.expect == 0 then
         return Check(title ~= "Hard CC", when .. ": no hard control column without the server's half")
     end
     Check(title == "Hard CC", when .. ": the hard control column is there")
@@ -215,9 +216,16 @@ local function Match()
     Check(not GetBattlefieldWinner() and not (CenturionVictoryPodium and CenturionVictoryPodium:IsVisible()), "nothing is left of the match before")
     playing = true
     local deadline = GetTime() + 160
-    local look = GetTime() + (where == "ab" and 45 or 30)
+    local look = GetTime() + (where == "ab" and 55 or 30)
+    local early = where == "ab" and GetTime() + 10
     while not ended and GetTime() < deadline do
         Sleep(0.2)
+        if early and GetTime() > early then
+            early = nil
+            RequestBattlefieldScoreData()
+            Sleep(1)
+            LookAtColumn("with the conf key off", true)
+        end
         if look and GetTime() > look and not ended then
             look = nil
             RequestBattlefieldScoreData()
