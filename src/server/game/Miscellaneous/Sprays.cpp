@@ -2,7 +2,7 @@
  * Centurion: sprays. See Sprays.h.
  *
  * What travels (x, y, z in yards on the map; the normal points away from the wall or ground):
- *   CCGAMEREQ  SPRAY:HI:<protocol>                                       after every map load
+ *   CCGAMEREQ  SPRAY:HI:<protocol>                                       after every map load, until OWN answers
  *              SPRAY:PUT:<emblem>:<x>:<y>:<z>:<nx>:<ny>:<nz>:<turn>
  *   CCGAME     SPRAY:ADD:<id>:<mine>:<emblem>:<x>:<y>:<z>:<nx>:<ny>:<nz>:<turn>:<age ms>:<left ms>
  *              SPRAY:DEL:<id>
@@ -78,7 +78,7 @@ namespace
     std::unordered_map<uint32, Album> _albums;              // by account, kept from its first login on
     std::vector<Spray> _sprays;                             // oldest first
     std::unordered_map<ObjectGuid, uint32> _lastSpray;      // when each player last sprayed
-    GuidUnorderedSet _listeners;                            // whose client said HI
+    std::unordered_map<ObjectGuid, uint32> _listeners;      // whose client said HI, and when
     std::vector<std::pair<ObjectGuid, ObjectGuid>> _boxes;  // player and box, waiting to be opened
     std::mutex _boxesLock;                                  // the only thing here that map threads touch
     uint32 _nextId = 1;
@@ -342,7 +342,16 @@ namespace
     // The client has just loaded a map and has no sprays on it.
     void Hello(Player* player)
     {
-        _listeners.insert(player->GetGUID());
+        // Not more than one a second: the answer is long.
+        auto const [listener, isNew] = _listeners.try_emplace(player->GetGUID(), getMSTime());
+        if (!isNew)
+        {
+            if (GetMSTimeDiffToNow(listener->second) < 1 * IN_MILLISECONDS)
+                return;
+
+            listener->second = getMSTime();
+        }
+
         LoadAlbum(player);
         for (Spray& spray : _sprays)
         {
@@ -384,8 +393,13 @@ namespace
         player->DestroyItemCount(item, count, true);
         album.Won.set(icon);
         uint32 const number = Sprays::FIRST_ICON + uint32(icon);
-        CharacterDatabase.Execute(Trinity::StringFormat(
+
+        // The box goes and the icon comes together, whatever happens to the server next.
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        player->SaveInventoryAndGoldToDB(trans);
+        trans->Append(Trinity::StringFormat(
             "INSERT IGNORE INTO account_spray (account, icon, won) VALUES ({}, {}, UNIX_TIMESTAMP())", account, number).c_str());
+        CharacterDatabase.CommitTransaction(trans);
         SendLine(player, Trinity::StringFormat("SPRAY:GOT:{}:{}", number, album.Won.count()));
         TC_LOG_DEBUG("entities.player", "Sprays: {} won icon {}, has {} of {}", player->GetGUID().ToString(), number,
             album.Won.count(), Sprays::ICONS);
@@ -437,7 +451,7 @@ void Sprays::HandleRequest(Player* player, std::string_view argument)
 bool Sprays::OpenBox(Player const* player, Item const* item)
 {
     uint32 const box = BoxItem();
-    if (!box || item->GetEntry() != box)
+    if (!box || item->GetEntry() != box || !Enabled())
         return false;
 
     std::lock_guard<std::mutex> lock(_boxesLock);
