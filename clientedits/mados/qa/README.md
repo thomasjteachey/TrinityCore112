@@ -173,3 +173,25 @@ knock-backs with a stun or a root in them and logs `MID|PASS` or `MID|FAIL` with
 - `CastSpellByID` does nothing at all, without an error, for a spell with the attribute 0x80 (hidden), even when
   `character_spell` has it: the client gives it no place in the spellbook. Pick another spell for a test.
 - It needs an exe with `MadosQAMovement` (automation builds since `claude/eternity-midair-root`).
+
+## Battle wear (2026-12-30)
+
+Blood, mud and snow on characters (`battleWear`, 0 to 1, Interface > Centurion > Graphics). In the client the tracker is
+`WoW/Source/Object/ObjectClient/UnitBattleWear.cpp` and the drawing `.../wxl/src/vulkan/BattleWear.hpp`: worn characters are
+drawn through a second copy of the stock pixel shader with the wear spliced in, everybody else through the stock one.
+The pattern itself is `..\battle_wear_pattern.py`; after changing it run `python build_battle_wear_shader.py <centurion-mados
+checkout>`, which writes `BattleWearTable.inc`, and `python test_battle_wear.py <checkout> <client folder>`, which patches every
+character shader of the client offline and checks where the blood, mud and snow land.
+
+All on Madosprobe; add `-Sql scenarios\ragdoll_player_setup.sql` in case the last run left it dead.
+
+- `battle_wear_look.lua`, `-Place '-1777.2,-198.8,-9.0,0.8' -Map 1 -TimeoutSeconds 240`: each kind and all of them, front, back and
+  face, nine races, stealth, the slider at 0. `battle_wear_sheet.py <run folder>` puts the pictures on one labelled sheet.
+- `battle_wear_life.lua`, `-Place '-5660.3,-483.0,396.9,5.5' -TimeoutSeconds 330`: where it comes from and what takes it off, for real:
+  snowfall, mud in the rain, melting, a swim, death and .revive, a fight.
+- `battle_wear_cost.lua`, `-Place '1629.4,-4373.4,31.5,3.5' -Map 1 -TimeoutSeconds 240`: a crowd in Orgrimmar, off and full in turn.
+  It runs on a client without battle wear too, for a comparison.
+
+`MadosQAWear(unit|"all", blood, mud, snow, held)` sets it, `MadosQAWearInfo(unit)` tells it, `MadosQAWearEverybody(true)` gives it to
+citizens as well (automation builds only). Original models: take `hd-creatures` and `hd-players` out of the profile's
+`CenturionOptions\ActiveTestPacks.txt` for the run.
