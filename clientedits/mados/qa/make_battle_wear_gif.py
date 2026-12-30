@@ -1,9 +1,10 @@
 """One GIF of battle wear from the filmed stretches of a battle_wear_life.lua run.
 
-    python make_battle_wear_gif.py <run folder> <out.gif> [stretch=from:to:step:x,y,w,h ...]
+    python make_battle_wear_gif.py <out.gif> <run folder> [<run folder> ...] [stretch=from:to:step:x,y,w,h ...]
 
 A stretch is snow, mud, wash or fight; from and to are pictures of it counted from 0 (empty: all of them), step skips
-some, and x,y,w,h is the crop in the screenshot. Without any, all four are shown whole, cropped to the middle.
+some, and x,y,w,h is the crop in the screenshot. They are shown in the order given. Without any, all that the runs
+have, cropped to the middle.
 """
 import re
 import sys
@@ -17,13 +18,14 @@ CAPTIONS = {
     "fight": "Blood from a close fight",
     "wash": "Deep water washes it off",
 }
-SIZE = (560, 420)
+SIZE = (480, 360)
 
 
 def stretches(run):
+    # The saved log goes on from run to run: the last scenario in it is this one.
     log = (run / "MadosSelfTestLog.lua").read_text(encoding="utf8", errors="replace")
-    pictures = sorted(p for p in run.iterdir() if p.stem.isdigit())
-    pictures.sort(key=lambda p: int(p.stem))
+    log = log[max(log.rfind(mark) for mark in ("WEAR in Winterspring", "WEAR in Durotar")):]
+    pictures = sorted((p for p in run.iterdir() if p.stem.isdigit()), key=lambda p: int(p.stem))
     found, name, first = {}, None, 0
     for line in log.splitlines():
         if m := re.search(r"WEAR film (\w+) from (\d+) at (\d+)", line):
@@ -35,9 +37,12 @@ def stretches(run):
 
 
 def main():
-    run, out = Path(sys.argv[1]), Path(sys.argv[2])
-    found = stretches(run)
-    wanted = sys.argv[3:] or list(CAPTIONS)
+    out = Path(sys.argv[1])
+    found = {}
+    for run in sys.argv[2:]:
+        if "=" not in run:
+            found.update(stretches(Path(run)))
+    wanted = [a for a in sys.argv[2:] if "=" in a] or [name for name in CAPTIONS if name in found]
     frames, times = [], []
     font = ImageFont.truetype("arialbd.ttf", 22)
     for spec in wanted:
