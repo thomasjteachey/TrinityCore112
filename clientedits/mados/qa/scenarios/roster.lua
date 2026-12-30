@@ -22,15 +22,15 @@ local function Standing()
 end
 local function Want(set, count, shown)
     DevGlueReport("WANT " .. set)
+    local from
     for _ = 1, 20 do
         wait(1.5)
+        from, worst = now, 0
         GetCharacterListUpdate()
-        wait(1.5)
+        repeat wait(0) until now - from > 1.5 or (GetNumCharacters() == count and Standing() == shown)
         if GetNumCharacters() == count then break end
     end
     Check(GetNumCharacters() == count, ("%s: %d characters on the list"):format(set, GetNumCharacters()))
-    worst = 0
-    local from = now
     while Standing() < shown and now - from < 15 do wait(0) end
     DevGlueReport(("HITCH %s: %d of %d standing after %.1f s, longest frame %.0f ms"):format(set, Standing(), shown, now - from, worst * 1000))
     Check(Standing() == shown, ("%s: %d stand there"):format(set, Standing()))
