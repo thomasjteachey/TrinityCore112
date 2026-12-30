@@ -7325,3 +7325,14 @@ Centurion.TanarisWar.Enable = 0
 Centurion.TanarisWar.TechTree = 0
 Centurion.TanarisWar.ArmySize = 20
 Centurion.TanarisWar.MountSpeed = 32
+
+#
+#    Centurion.VictoryPodium.Enable
+#        Description: The final scoreboard of a battleground or arena carries the look of three
+#                     players of the winning side (top killer, top healer, top objective player)
+#                     for the client's victory podium. Clients that do not know it are not
+#                     disturbed. "reload config" changes the matches that end afterwards.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
+Centurion.VictoryPodium.Enable = 0
