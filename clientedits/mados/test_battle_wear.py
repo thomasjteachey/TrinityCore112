@@ -121,7 +121,7 @@ def check_pattern():
     print('snow   shoulders %.3f crown %.3f face %.3f chest %.3f feet %.3f' % (
         changed(shoulders, up, {'snow': 1.0}), changed(crown, up, {'snow': 1.0}), changed(face, front, {'snow': 1.0}),
         changed(chest, front, {'snow': 1.0}), changed(feet, up, {'snow': 1.0})))
-    assert changed(shoulders, up, {'snow': 1.0}) > 0.25 and changed(crown, up, {'snow': 1.0}) > 0.25
+    assert changed(shoulders, up, {'snow': 1.0}) > 0.18 and changed(crown, up, {'snow': 1.0}) > 0.18
     assert changed(face, front, {'snow': 1.0}) < 0.03 and changed(feet, up, {'snow': 1.0}) < 0.02
     # A weapon takes blood only, a shoulder piece no mud.
     assert changed(chest, up, {'mud': 1.0, 'snow': 1.0, 'kind': 2}) < 0.02

@@ -1,8 +1,9 @@
 -- Battle wear (client: battleWear; Object/ObjectClient/UnitBattleWear.cpp), how it looks. Madosprobe, open ground by day:
 --   -Place '-1777.2,-198.8,-9.0,0.8' -Map 1 -TimeoutSeconds 240
 -- The amounts are set by hand (MadosQAWear) and held. From the front and from behind: clean, blood, mud, snow, all
--- three, each at half and at full; then other races (.morph), stealth and a see-through body (nothing may show), and
--- the setting at 0. battle_wear_sheet.py lays the pictures out in one.
+-- three, each at half and at full; the face close up, the camera so close that the character fades, the setting at 0.
+-- With -Sql scenarios\battle_wear_stealth_setup.sql it logs in stealthed and only looks at that: nothing may show, and it
+-- does once the stealth is off. battle_wear_sheet.py lays the pictures out in one; the races are in battle_wear_crowd.lua.
 local function Log(text)
     table.insert(MadosSelfTestLog, ("%.2f WEAR %s"):format(GetTime(), text))
 end
@@ -20,7 +21,7 @@ local function Shot(label)
     Screenshot()
     wait(0.35)
 end
-local function GM(command) SendChatMessage("." .. command, "SAY") end
+local Secure = MadosQARagdollSecure or MadosQASecure
 local function Info() return MadosQAWearInfo("player") end
 local function Set(blood, mud, snow) MadosQAWear("player", blood, mud, snow, true) end
 
@@ -28,7 +29,7 @@ CreateFrame("Frame"):SetScript("OnUpdate", function()
     if script and GetTime() >= wake then
         local fine, at = coroutine.resume(script)
         if not fine then Log("CHECK FAIL LUA ERROR " .. tostring(at)) end
-        if coroutine.status(script) == "dead" then script = nil Log("done") else wake = at end
+        if coroutine.status(script) == "dead" then script = nil Log("done") ForceQuit() else wake = at end
     end
 end)
 
@@ -36,8 +37,6 @@ local STATES = {
     { "clean", 0, 0, 0 }, { "blood-half", 0.5, 0, 0 }, { "blood", 1, 0, 0 }, { "mud-half", 0, 0.5, 0 }, { "mud", 0, 1, 0 },
     { "snow-half", 0, 0, 0.5 }, { "snow", 0, 0, 1 }, { "all", 0.8, 0.8, 0.8 },
 }
-local RACES = { { "human", 50 }, { "dwarf", 53 }, { "nightelf", 55 }, { "undead", 57 }, { "tauren", 59 }, { "gnome", 1564 },
-    { "troll", 1478 }, { "bloodelf", 15475 }, { "draenei", 16125 } }
 
 function WearLook()
     script = coroutine.create(function()
@@ -51,6 +50,17 @@ function WearLook()
         CameraZoomOut(3.6)
         FlipCameraYaw(160)
         wait(1.5)
+        if UnitBuff("player", GetSpellInfo(1784)) then
+            Set(1, 1, 1)
+            wait(1.5)
+            Check(select(4, Info()) == 0, "nothing shows in stealth")
+            Shot("stealth")
+            Secure("CancelUnitBuff('player', GetSpellInfo(1784))")
+            wait(3)
+            Check(select(4, Info()) == 1, "it shows out of stealth")
+            Shot("out of stealth")
+            return
+        end
         for side = 1, 2 do
             for _, s in ipairs(STATES) do
                 Set(s[2], s[3], s[4])
@@ -66,28 +76,12 @@ function WearLook()
         wait(1)
         Shot("face all")
         CameraZoomOut(2.2)
-        for _, race in ipairs(RACES) do
-            GM("morph " .. race[2])
-            wait(1.8)
-            Set(0.75, 0.75, 0.75)
-            wait(1.2)
-            Log(("%s: head %s radius %.2f at %.2f, shown %.2f"):format(race[1], tostring(select(9, Info())), select(10, Info()), select(11, Info()), select(4, Info())))
-            Check(select(9, Info()) == 1, race[1] .. ": the head is found")
-            Shot("race " .. race[1])
-        end
-        GM("demorph")
-        wait(1.5)
-        Set(1, 1, 1)
+        CameraZoomIn(3.0)
         wait(1.2)
-        Shot("before stealth")
-        GM("aura 1784")
-        wait(1.5)
-        Check(select(4, Info()) == 0, "nothing shows in stealth")
-        Shot("stealth")
-        GM("unaura 1784")
-        wait(2.5)
-        Check(select(4, Info()) == 1, "it shows again out of stealth")
-        Shot("after stealth")
+        Check(select(4, Info()) == 1, "the camera's own fade takes nothing off")
+        Shot("camera very close")
+        CameraZoomOut(3.0)
+        wait(1)
         SetCVar("battleWear", "0")
         wait(0.6)
         Check(Info() == nil, "at 0 nothing is remembered")
@@ -103,5 +97,5 @@ end
 MadosSelfTestScenario = {
     {"wait", 1}, {"cvar", "screenshotFormat", "jpeg"}, {"cvar", "screenshotQuality", "10"}, {"cvar", "cameraSmoothStyle", "0"},
     {"cvar", "cameraSmoothTrackingStyle", "0"}, {"hideui"}, {"wait", 6},
-    {"run", "WearLook()"}, {"wait", 88}, {"quit"},
+    {"run", "WearLook()"}, {"wait", 75}, {"quit"},
 }

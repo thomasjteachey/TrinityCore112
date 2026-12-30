@@ -188,13 +188,14 @@ def wear():
     colour = mix(colour, earth + base * 0.10, dirt * 0.90)
 
     # Snow: what faces the sky on the shoulders, the head and the arms; not the face.
-    sky = normal.z + (broad - 0.5) * 0.55 + (fine - 0.5) * 0.28
+    sky = normal.z + (broad - 0.5) * 0.62 + (fine - 0.5) * 0.42
     level = mix(smoothstep(0.70, 0.80, q.z + (broad - 0.5) * 0.10), 1.0, worn) * (1.0 - held)
     brow = near * smoothstep(skull * -0.1, skull * 0.3, head.x) * (1.0 - smoothstep(skull * 0.30, skull * 0.62, head.z))
-    cover = 1.08 - snow * 0.83
-    white = smoothstep(cover - 0.05, cover + 0.20, sky) * level * (1.0 - brow) * step(0.002, snow)
-    flakes = vec(0.80, 0.85, 0.92) * (0.86 + fine * 0.22)
-    colour = mix(colour, flakes, white * 0.94)
+    cover = 1.10 - snow * 0.74
+    white = smoothstep(cover - 0.06, cover + 0.26, sky) * level * (1.0 - brow) * step(0.002, snow)
+    # Not whiter than this: the sun lights a texel well past its own colour, and the snow would lose its shape.
+    flakes = vec(0.60, 0.65, 0.73) * (0.70 + fine * 0.36 + broad * 0.18) + base * 0.06
+    colour = mix(colour, flakes, white * 0.92)
 
     return vec(colour.x, colour.y, colour.z, BASE.w)
 

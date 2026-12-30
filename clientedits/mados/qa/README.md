@@ -185,14 +185,16 @@ The pattern itself is `..\battle_wear_pattern.py`; after changing it run `python
 checkout>`, which writes `BattleWearTable.inc`, and `python test_battle_wear.py <checkout> <client folder>`, which patches every
 character shader of the client offline and checks where the blood, mud and snow land.
 
-All on Madosprobe; add `-Sql scenarios\ragdoll_player_setup.sql` in case the last run left it dead.
+All on Madosprobe; add `-Sql scenarios\battle_wear_life_setup.sql` (alive, no corpse, some health). The places are at the top
+of each scenario.
 
-- `battle_wear_look.lua`, `-Place '-1777.2,-198.8,-9.0,0.8' -Map 1 -TimeoutSeconds 240`: each kind and all of them, front, back and
-  face, nine races, stealth, the slider at 0. `battle_wear_sheet.py <run folder>` puts the pictures on one labelled sheet.
-- `battle_wear_life.lua`, `-Place '-5660.3,-483.0,396.9,5.5' -TimeoutSeconds 330`: where it comes from and what takes it off, for real:
-  snowfall, mud in the rain, melting, a swim, death and .revive, a fight.
-- `battle_wear_cost.lua`, `-Place '1629.4,-4373.4,31.5,3.5' -Map 1 -TimeoutSeconds 240`: a crowd in Orgrimmar, off and full in turn.
-  It runs on a client without battle wear too, for a comparison.
+- `battle_wear_look.lua`: each kind and all of them, front, back and face, the camera very close, the slider at 0. With
+  `-Sql scenarios\battle_wear_stealth_setup.sql` it looks at a stealthed character instead.
+- `battle_wear_life.lua`: where it comes from and what takes it off, for real, in three places: snowfall, a fight, death and
+  the way back in Winterspring; mud on Durotar's dirt in the rain, melting and fading; the sea.
+- `battle_wear_crowd.lua`: every citizen in sight worn, six directions: many races at once.
+- `battle_wear_cost.lua`: the frame time with the Orgrimmar crowd, off and full in turn. It runs on a client without battle wear
+  too, for a comparison.
 
 `MadosQAWear(unit|"all", blood, mud, snow, held)` sets it, `MadosQAWearInfo(unit)` tells it, `MadosQAWearEverybody(true)` gives it to
 citizens as well (automation builds only). Original models: take `hd-creatures` and `hd-players` out of the profile's
@@ -262,3 +264,12 @@ travels. Pictures: `build_sprays_art.py` (the twelve emblems, the sprayed edge a
 - `MadosQASprayRay(yaw, yards)` turns the character and reports what is in front, `MadosQASprayInfo(n)` reads the nth
   spray (automation builds only).
 - `make_sprays_gif.py <out.gif> <run folder>:<burst>[:<caption>] ...` makes the GIF from the bursts.
+
+`battle_wear_sheet.py <run folder>` puts the pictures of a run on one labelled sheet, `make_battle_wear_gif.py` makes a GIF of the
+filmed stretches. `MadosQAWear(unit|"all", blood, mud, snow, held)` sets it, `MadosQAWearInfo(unit)` tells it,
+`MadosQAWearEverybody(true)` gives it to citizens as well, `MadosQAWearWeather(type, strength)` makes rain (1) or snow (2) without
+GM rights (automation builds only).
+
+**Other graphics packs, original models for one:** make a profile of its own with `make_own_packs_profile.ps1 -Profile <folder>`,
+take `hd-creatures` and `hd-players` out of `<folder>\CenturionOptions\ActiveTestPacks.txt` and run with `-Profile <folder>`. In
+the usual profiles `CenturionOptions` is a link into the installed client: changing the file there changes the player's own game.
