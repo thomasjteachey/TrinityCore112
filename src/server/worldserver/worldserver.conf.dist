@@ -7401,5 +7401,15 @@ Centurion.VictoryPodium.Enable = 0
 #                     that begin afterwards.
 #        Default:     200
 #
+#    Centurion.PlayOfTheGame.Measure
+#        Description: Writes to the log (server.play, INFO) at the end of every battleground and arena
+#                     that could have a play what it cost: the time of the map's updates, average and
+#                     worst, the recorder's part of it, the packets, the memory at its largest, and
+#                     the clip. Also with Enable = 0, to compare with. "reload config" changes the
+#                     matches that begin afterwards.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
 Centurion.PlayOfTheGame.Enable = 0
 Centurion.PlayOfTheGame.MinScore = 200
+Centurion.PlayOfTheGame.Measure = 0

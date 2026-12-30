@@ -1,9 +1,9 @@
 #!/bin/bash
-# play_of_the_game_run.sh <WowClient64.exe> [matches, default "watch escape leave off"] [seconds of play for each, default "75 150 50 15"]
+# play_of_the_game_run.sh <WowClient64.exe> [matches, default "watch escape leave late off"] [seconds of play for each, default "75 150 50 50 15"]
 # play_of_the_game.lua through mf-qa.ps1, and the start and end of each match over CenturionDev's console. All in one login,
-# about eight minutes. QA_RUNNER: the runner to use when the caller holds the queue already (run_qa.ps1 beside this folder).
+# about ten minutes. QA_RUNNER: the runner to use when the caller holds the queue already (run_qa.ps1 beside this folder).
 # The arena is left to end by itself, at the latest after its seconds.
-EXE=$1; read -ra MATCHES <<< "${2:-watch escape leave off}"; read -ra PLAY <<< "${3:-75 150 50 15}"
+EXE=$1; read -ra MATCHES <<< "${2:-watch escape leave late off}"; read -ra PLAY <<< "${3:-75 150 50 50 15}"
 WHO=Madosprobe; HERE=$(cd "$(dirname "$0")" && pwd); TMP=$(mktemp -d); LOG=$TMP/drive.log
 PROFILE=/c/Projects/Gamedev/wow/clients/centurion-qa
 gm() { plink -batch claudeops@192.168.1.226 "sudo -n -u brokilodeluxe bash -c '~/wow/bin/soapcmd.sh centuriondev \"$1\"'" 2>&1 | sed 's/&#xD;//; /^<?xml/d; /^$/d'; }
@@ -27,7 +27,7 @@ drive() {
 { printf 'MATCHES = {'; printf ' "%s",' "${MATCHES[@]}"; echo ' }'; cat "$HERE/play_of_the_game.lua"; } > "$TMP/play_of_the_game.lua"
 drive & D=$!
 trap 'kill $D 2>/dev/null' EXIT
-pwsh -NoProfile -File "${QA_RUNNER:-D:\mados-forever\mf-qa.ps1}" -Exe "$(cygpath -w "$EXE")" -Scenario "$(cygpath -w "$TMP/play_of_the_game.lua")" -Map 1 -Place '1987.25,-4810.1,57.1,4.76' -TimeoutSeconds 780
+pwsh -NoProfile -File "${QA_RUNNER:-D:\mados-forever\mf-qa.ps1}" -Exe "$(cygpath -w "$EXE")" -Scenario "$(cygpath -w "$TMP/play_of_the_game.lua")" -Map 1 -Place '1987.25,-4810.1,57.1,4.76' -TimeoutSeconds 960
 kill $D 2>/dev/null
 echo "[$(date +%T)] kick: $(gm "kick $WHO" | tr '\n' ' ' | cut -c1-120)" >> "$LOG"     # a client that quit leaves its character standing there
 RUN=$(ls -td "$PROFILE"/qa-runs/*play_of_the_game 2>/dev/null | head -1)

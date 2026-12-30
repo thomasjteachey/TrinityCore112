@@ -5,6 +5,7 @@ CenturionPlayOfTheGame function. Checks what must hold at the end of a match wha
 
   * the interface goes away for the play and is always back afterwards, with the final scores,
   * the scores and Leave Battleground are there from the first moment, and Escape and Alt-Z do what they say,
+  * when the clip is slow to arrive the card gives way to the scores by itself,
   * nothing of it is left after leaving, a disconnect or a second play,
   * nothing at all happens when no play comes or the option is off.
 """
@@ -90,6 +91,8 @@ function SCRIPT()
     if CLOSING then
         DARK = math.min((CLOCK - CLOSING) / 0.3, 1)
         if CLOCK > CLOSING + 0.8 then STATE, DARK = "idle", 0 end
+    elseif LATE and CLOCK >= 1.5 then
+        STATE, DARK = "idle", 0         -- the clip has not come
     elseif CLOCK < 1.8 then
         DARK = math.min(CLOCK / 0.3, 1)
     elseif CLOCK < 6.8 then
@@ -187,12 +190,15 @@ def main(root):
     for when, clock in moments.items():
         run(f"Enter('pvp'); Over({{ 'Star', 1, false, 1, 3, 'Victim', 0 }}); Until({clock}); Press('CenturionPlayOfTheGameSkip')")
         check(f"Show Scoreboard {when}: at once", (ev(scores), ev("STOPS")), (True, 1))
+        run("Tick()")
+        check(f"Show Scoreboard {when}: no nameplates while the stand-ins may still be there", ev("VISIBLE"), ev("STATE") != "playing")
         run("Tick(80)")
         back(f"Show Scoreboard {when}")
         run("Leave()")
 
         run(f"Enter('pvp'); Over({{ 'Star', 1, false, 1, 3, 'Victim', 0 }}); Until({clock}); ToggleGameMenu(); Tick()")
         check(f"Escape {when}: the scores, no game menu", (ev(scores), ev("MENU"), ev("STOPS") >= 1), (True, None, True))
+        check(f"Escape {when}: no nameplates while the stand-ins may still be there", ev("VISIBLE"), ev("STATE") != "playing")
         run("Tick(80)")
         back(f"Escape {when}")
         run("Leave()")
@@ -208,6 +214,16 @@ def main(root):
 
         run(f"Enter('pvp'); Over({{ 'Star', 1, false, 1, 3, 'Victim', 0 }}); Until({clock}); Leave()")
         check(f"taken out {when}: nothing is left outside", (ev(here), ev("UIParent.shown"), ev("VISIBLE")), (False, True, True))
+
+    # A slow connection: the card, then the scores, without a picture in between.
+    run("LATE = true; Enter('pvp'); Over({ 'Star', 1, false, 1, 3, 'Victim', 0 }); Until(1.4)")
+    check("late: the card is up meanwhile, with its buttons", (ev("(Line(1, 2))"), ev("(select(2, Line(1, 2)))"), ev("CenturionPlayOfTheGameLeave:IsVisible()")), ("Star", 1, True))
+    run("Until(1.6); Tick(2)")
+    check("late: the scores as soon as the card is over", (ev("STATE"), ev(scores), ev("(select(2, Line(2, 2)))")), ("idle", True, 0))
+    run("Tick(20)")
+    back("late")
+    check("late: never the nameplates without the interface", ev("MISMATCH"), 0)
+    run("LATE = nil; Leave()")
 
     # Nothing is asked of the client a second time, and the skip holds while the client still loads.
     run("Enter('pvp'); Over({ 'Star', 1, false, 1, 3, 'Victim', 0 }); Until(4.0); Press('CenturionPlayOfTheGameSkip'); Tick(10)")

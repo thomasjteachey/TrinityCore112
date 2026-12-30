@@ -1,14 +1,15 @@
 -- The Play of the Game (client: Object/ObjectClient/PlayOfTheGame.cpp, CenturionPlayOfTheGame.lua; server:
--- Battlegrounds/BattlegroundPlay*.cpp) at the end of four real matches on CenturionDev, in one login. Run it through
+-- Battlegrounds/BattlegroundPlay*.cpp) at the end of five real matches on CenturionDev, in one login. Run it through
 -- play_of_the_game_run.sh, which starts and ends each match over the realm's console.
 --   watch    Arathi Basin, the player at the own base and the play far away: seen to its end, filmed for the GIF
 --   escape   a 3v3 arena skirmish: Escape two seconds into the picture
 --   leave    Arathi Basin: Leave Battleground pressed two seconds into the picture
+--   late     Arathi Basin: the card comes and the clip does not: the final scores as soon as the card is over
 --   off      Arathi Basin with the option off: the stock end of a match
 -- It starts beside the arena battlemaster in Orgrimmar, where every match puts it back. The realm needs
 -- Centurion.PlayOfTheGame.Enable = 1 and, as its matches here are all bots, MinScore = 1.
 -- "CHECK ok/FAIL" lines are the verdict.
-local MATCHES = MATCHES or { "watch", "escape", "leave", "off" }
+local MATCHES = MATCHES or { "watch", "escape", "leave", "late", "off" }
 local MODE = "-"
 local shotCount = 0
 local function L(text) table.insert(MadosSelfTestLog, ("%.2f PLAY %s: %s"):format(GetTime(), MODE, text)) end
@@ -32,12 +33,12 @@ end
 local function QA()
     local q = {}
     q.why, q.clock, q.from, q.to, q.size, q.packets, q.handled, q.actors, q.here, q.loaded, q.missing,
-        q.cx, q.cy, q.cz, q.sx, q.sy, q.sz, q.tx, q.ty, q.tz, q.said = MadosQAPlayOfTheGame()
+        q.cx, q.cy, q.cz, q.sx, q.sy, q.sz, q.tx, q.ty, q.tz, q.said, q.arrived = MadosQAPlayOfTheGame()
     return q
 end
 local function Describe(q)
-    return ("'%s' at %d ms of %d to %d; %d bytes, %d of %d packets; %d of %d stand-ins here, %d missing at first, land after %d ms; camera %.1f %.1f %.1f, star %.1f %.1f %.1f, target %.1f %.1f %.1f; realm told %d")
-        :format(q.why, q.clock, q.from, q.to, q.size, q.handled, q.packets, q.here, q.actors, q.missing, q.loaded, q.cx, q.cy, q.cz, q.sx, q.sy, q.sz, q.tx, q.ty, q.tz, q.said)
+    return ("'%s' at %d ms of %d to %d; %d bytes, %d of %d packets; %d of %d stand-ins here, %d missing at first, whole after %d ms, land after %d ms; camera %.1f %.1f %.1f, star %.1f %.1f %.1f, target %.1f %.1f %.1f; realm told %d")
+        :format(q.why, q.clock, q.from, q.to, q.size, q.handled, q.packets, q.here, q.actors, q.missing, q.arrived, q.loaded, q.cx, q.cy, q.cz, q.sx, q.sy, q.sz, q.tx, q.ty, q.tz, q.said)
 end
 local function Showing() return CenturionPlayOfTheGameFrame ~= nil and CenturionPlayOfTheGameFrame:IsVisible() and true or false end
 local function Inside() return select(2, IsInInstance()) ~= "none" end
@@ -94,7 +95,7 @@ watch:SetScript("OnUpdate", function(_, elapsed)
         if seen.maxDark == 1 and dark < 1 and not seen.picture then
             seen.picture = now
             local q = QA()
-            seen.missing, seen.actors = q.missing, q.actors
+            seen.missing, seen.actors, seen.arrived = q.missing, q.actors, q.arrived
             L("the picture begins: " .. Describe(q))
         end
         if seen.picture and not seen.over then
@@ -110,6 +111,14 @@ watch:SetScript("OnUpdate", function(_, elapsed)
             end
             if seen.shown == nil and dark == 0 then
                 seen.shown = now
+            end
+            -- Nobody there can be made a target, by a key or by the name of whoever it is about.
+            if MODE == "watch" and not seen.tabbed and now > seen.picture + 1 then
+                seen.tabbed = true
+                for _, way in ipairs({ "TargetNearestEnemy()", "TargetNearestFriend()", "TargetNearest()", ("TargetUnit(%q)"):format(seen.play[1]) }) do
+                    MadosQASecure(way)
+                    if UnitExists("target") then seen.target = way .. ": " .. tostring(UnitName("target")) end
+                end
             end
             if not seen.acted and now > seen.picture + 2 then
                 seen.acted = now
@@ -201,9 +210,19 @@ local function Verdict()
         return Check(false, "a play came")
     end
     WaitFor(20, function() return seen.over or not Inside() end)
+    if MODE == "late" then
+        Check(not seen.picture and seen.over and seen.over - seen.began > 1 and seen.over - seen.began < 2.5, ("only the card (%.2f s)"):format(seen.over and seen.over - seen.began or -1))
+        Check(QA().why == "came too late", "because the clip was late: " .. QA().why)
+        WaitFor(2, function() return seen.scores end)
+        Check(seen.scores and seen.over and seen.scores - seen.over < 0.5, "the final scores follow at once")
+        Clean("in the match")
+        return Shot("after a card without a play")
+    end
     L(("%d frames, longest %.0f ms, %d stand-ins at most, camera %.1f to %.1f yd from the star's feet, the player moved %.1f yd"):format(seen.frames, seen.longest * 1000, seen.most, seen.nearest, seen.farthest, seen.moved))
     Check(seen.picture and seen.picture - seen.began < 5.5, ("the picture was there in time (%.2f s)"):format(seen.picture and seen.picture - seen.began or -1))
     if not seen.picture then return end
+    Check(seen.arrived and seen.arrived < 1200, ("the clip was whole %d ms after the card"):format(seen.arrived or -1))
+    if MODE == "watch" then Check(seen.tabbed and not seen.target, "nobody in it can be targeted " .. tostring(seen.target or "")) end
     Check(seen.missing == 0 and seen.actors >= 1, ("all %d stand-ins were there when it began"):format(seen.actors))
     Check(seen.nearest > 0.5 and seen.farthest < 16, "the camera stayed behind the star")
     Check(heard.log == 0 and heard.arena == 0, ("neither the combat log nor the arena frames heard of it (%d, %d)"):format(heard.log, heard.arena))
@@ -240,6 +259,7 @@ local function Match(mode)
     Forget()
     heard.log, heard.arena = 0, 0
     SetCVar("playOfTheGame", mode == "off" and "0" or "1")
+    MadosQAPlayOfTheGame(mode == "late" and "late" or "in time")
     Sleep(2)
     L("begins: " .. Describe(QA()))
     if mode == "escape" then JoinArena() else JoinArathi() end

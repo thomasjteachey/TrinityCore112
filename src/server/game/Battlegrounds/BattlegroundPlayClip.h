@@ -29,10 +29,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+struct z_stream_s;
 
 namespace PlayClip
 {
@@ -144,7 +147,7 @@ namespace PlayClip
         std::vector<std::pair<uint32_t, uint64_t>> Keys;    // when who matters, for the camera
         float Yards = 60.f;                     // of the star, for those who only stand around
         std::size_t ActorsMost = 40;
-        std::size_t BytesMost = 1024 * 1024;
+        std::size_t BytesMost = 512 * 1024;     // a third of it or less once it is packed
     };
 
     // Whether a packet that is sent to everybody around somebody belongs in a recording.
@@ -164,8 +167,40 @@ namespace PlayClip
     Bytes Cut(std::deque<Page> const& pages, std::unordered_map<uint64_t, Person> const& people, Request const& request,
         uint32_t serial);
 
-    // The bodies of the packets that carry a packed clip of `size` bytes to a client, in order. Empty: too large.
-    std::vector<Bytes> Pieces(Bytes const& packed, std::size_t size, uint16_t serial);
+    // The body of the packet that says what is to come: who it is about and what they did.
+    Bytes Card(Bytes const& clip, uint16_t serial);
+
+    // Packs a clip and cuts it into the bodies of the packets that carry it, a little at a time.
+    class Packer
+    {
+    public:
+        // Small enough not to hold up what the match's end has to say to a slow connection.
+        static constexpr std::size_t PieceMost = 8 * 1024;
+
+        Packer(Bytes clip, uint16_t serial);
+        ~Packer();
+
+        Packer(Packer const&) = delete;
+        Packer& operator=(Packer const&) = delete;
+
+        // Goes on with at most `input` bytes of the clip. True: `Piece` is ready to be sent.
+        bool Next(std::size_t input);
+        Bytes const& Piece() const { return _piece; }
+        bool Done() const { return _done; }             // that was the last one
+        std::size_t Sent() const { return _sent; }      // bytes of the pieces so far
+        uint32_t Count() const { return _index; }
+
+    private:
+        Bytes _clip;
+        uint16_t _serial;
+        std::unique_ptr<z_stream_s> _stream;
+        Bytes _piece;
+        std::size_t _at = 0;                            // of the clip, already packed
+        std::size_t _used = 0;                          // of the piece
+        std::size_t _sent = 0;
+        uint32_t _index = 0;
+        bool _done = false;
+    };
 }
 
 #endif

@@ -939,6 +939,7 @@ class TC_GAME_API Battleground
 
         // Centurion: Play of the Game (BattlegroundPlay.h). The match's recorder, nullptr: it has none.
         BattlegroundPlay* GetPlay() const { return m_Play.get(); }
+        std::unique_ptr<BattlegroundPlay>& GetPlayHolder() { return m_Play; }
         // How long the clients are busy with it once the match is decided, in milliseconds, 0: there is none.
         uint32 GetPlayOfTheGameTime() const { return m_PlayTime; }
 

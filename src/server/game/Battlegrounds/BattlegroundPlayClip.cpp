@@ -16,6 +16,7 @@
  */
 
 #include "BattlegroundPlayClip.h"
+#include <zlib.h>
 #include <algorithm>
 #include <cstring>
 
@@ -746,29 +747,82 @@ PlayClip::Bytes PlayClip::Cut(std::deque<Page> const& pages, std::unordered_map<
     return clip;
 }
 
-std::vector<PlayClip::Bytes> PlayClip::Pieces(Bytes const& packed, std::size_t size, uint16_t serial)
+PlayClip::Bytes PlayClip::Card(Bytes const& clip, uint16_t serial)
 {
-    // Well below what fits into one packet's size field, and small enough not to hold up the rest of the traffic.
-    constexpr std::size_t PieceSize = 16 * 1024;
-
-    std::vector<Bytes> pieces;
-    std::size_t const count = (packed.size() + PieceSize - 1) / PieceSize;
-    if (!count || count > 128)
-        return pieces;
-
-    for (std::size_t i = 0; i < count; ++i)
+    // As Cut begins a clip: up to the star's GUID everything has its size, then come the two names.
+    std::size_t end = 4 + 1 + 1 + 2 + 5 * 1 + 8;
+    for (int name = 0; name < 2; ++name)
     {
-        std::size_t const at = i * PieceSize;
-        Bytes piece;
-        Writer out(piece);
-        out.Put(uint32_t(0x47544F50));                                  // "POTG"
-        out.Put(serial);
-        out.Put(uint8_t(i));
-        out.Put(uint8_t(count));
-        out.Put(uint32_t(packed.size()));
-        out.Put(uint32_t(size));
-        out.Append(packed.data() + at, std::min(PieceSize, packed.size() - at));
-        pieces.push_back(std::move(piece));
+        while (end < clip.size() && clip[end])
+            ++end;
+        ++end;
     }
-    return pieces;
+    if (end > clip.size())
+        return {};
+
+    Bytes card;
+    Writer out(card);
+    out.Put(uint32_t(0x44524143));                                      // "CARD"
+    out.Put(serial);
+    out.Append(clip.data(), end);
+    return card;
+}
+
+PlayClip::Packer::Packer(Bytes clip, uint16_t serial) : _clip(std::move(clip)), _serial(serial), _stream(std::make_unique<z_stream_s>())
+{
+    // The fastest: what the better ones save is a few pieces, and they take several times as long.
+    if (_clip.empty() || deflateInit(_stream.get(), Z_BEST_SPEED) != Z_OK)
+    {
+        _stream.reset();
+        _done = true;
+    }
+}
+
+PlayClip::Packer::~Packer()
+{
+    if (_stream)
+        deflateEnd(_stream.get());
+}
+
+bool PlayClip::Packer::Next(std::size_t input)
+{
+    constexpr std::size_t Header = 12;
+
+    if (_done)
+        return false;
+
+    if (!_used)
+    {
+        _piece.clear();
+        Writer out(_piece);
+        out.Put(uint32_t(0x47544F50));                                  // "POTG"
+        out.Put(_serial);
+        out.Put(uint8_t(_index));
+        out.Put(uint8_t(0));                                            // not the last one
+        out.Put(uint32_t(_clip.size()));
+        _piece.resize(Header + PieceMost);
+    }
+
+    std::size_t const give = std::min(input, _clip.size() - _at);
+    _stream->next_in = _clip.data() + _at;
+    _stream->avail_in = uInt(give);
+    _stream->next_out = _piece.data() + Header + _used;
+    _stream->avail_out = uInt(PieceMost - _used);
+    int const result = deflate(_stream.get(), _at + give == _clip.size() ? Z_FINISH : Z_NO_FLUSH);
+    _at += give - _stream->avail_in;
+    _used = PieceMost - _stream->avail_out;
+
+    if (result == Z_STREAM_END || (result != Z_OK && result != Z_BUF_ERROR) || _index == 255)
+    {
+        _done = true;
+        _piece[7] = 1;
+        _piece.resize(Header + _used);
+    }
+    else if (_used < PieceMost)
+        return false;
+
+    _used = 0;
+    ++_index;
+    _sent += _piece.size();
+    return true;
 }

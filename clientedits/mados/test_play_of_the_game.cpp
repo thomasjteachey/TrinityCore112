@@ -4,12 +4,16 @@
 #include "BattlegroundPlayScore.h"
 #include "PlayOfTheGameClip.h"
 
+#include <zlib.h>
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
 #include <random>
 #include <set>
 #include <string>
+#include <vector>
 
 static int s_checks = 0, s_failures = 0;
 #define CHECK(what) do { ++s_checks; if (!(what)) { ++s_failures; std::printf("FAILED line %d: %s\n", __LINE__, #what); } } while (0)
@@ -372,6 +376,159 @@ static In Body(PlayOfTheGameClip const& clip, PlayOfTheGameClip::Packet const& p
     return { clip.m_data.data() + packet.m_offset, clip.m_data.data() + packet.m_offset + packet.m_size };
 }
 
+// A match as busy as it gets: so many a side, each with a pet or totem for every other of them, all around one flag. The
+// amounts are what the packets of a battleground come to: twelve things a second from each of them, a dozen auras.
+static std::deque<PlayClip::Page> Match(uint32_t aSide)
+{
+    using namespace PlayClip;
+
+    std::mt19937 random(4711);
+    uint32_t const players = aSide * 2, everybody = players * 3 / 2;
+    auto const guidOf = [&](uint32_t i) { return i < players ? 0x10000ull + i * 7 : 0xF130000ABC000000ull + i; };
+    std::deque<Page> pages;
+    for (uint32_t second = 0; second < 13; ++second)
+    {
+        Page page;
+        page.Time = 500000 + second * 1000;
+        for (uint32_t i = 0; i < everybody; ++i)
+        {
+            Actor actor = Stand(guidOf(i), i < players ? 4 : 3, page.Time, float(i % 40));
+            for (uint16_t field = 0x19; field < (i < players ? 0x115 : 0x60); field += 3)
+                actor.Fields.emplace_back(field, random());
+            Out auras;
+            for (uint8_t slot = 0; slot < 12; ++slot)
+                auras << slot << uint32_t(random() % 50000) << uint8_t(0x28) << uint8_t(60) << uint8_t(1) << uint32_t(30000) << uint32_t(random() % 30000);
+            actor.Auras = auras.data;
+            page.Actors.push_back(std::move(actor));
+        }
+        for (uint32_t n = 0; n < everybody * 12; ++n)
+        {
+            uint64_t const who = guidOf(random() % everybody), whom = guidOf(random() % everybody);
+            uint32_t const time = page.Time + n * 1000 / (everybody * 12);
+            Out body;
+            uint16_t opcode = 0x0EE;
+            switch (n % 12)
+            {
+                case 0: case 1: case 2: case 3:
+                {
+                    body.Packed(who);
+                    Bytes const move = Movement(1, float(random() % 4000) / 100.f, float(random() % 4000) / 100.f, 50.f, false);
+                    body.data.insert(body.data.end(), move.begin(), move.end());
+                    break;
+                }
+                case 4: case 5:
+                    opcode = n % 12 == 4 ? OP_SPELL_START : OP_SPELL_GO;
+                    body.Packed(who).Packed(who) << uint8_t(0) << uint32_t(random() % 50000) << uint32_t(0x100) << time;
+                    if (opcode == OP_SPELL_GO)
+                        body << uint8_t(1) << whom << uint8_t(0);
+                    body << uint32_t(2);
+                    body.Packed(whom);
+                    break;
+                case 6:
+                    opcode = OP_ATTACKER_STATE_UPDATE;
+                    body << uint32_t(2);
+                    body.Packed(who).Packed(whom);
+                    for (int i = 0; i < 9; ++i)
+                        body << uint32_t(random() % 900);
+                    break;
+                case 7: case 8:
+                    opcode = OP_AURA_UPDATE;
+                    body.Packed(who) << uint8_t(random() % 12) << uint32_t(random() % 50000) << uint8_t(0x28) << uint8_t(60) << uint8_t(1) << uint32_t(30000) << uint32_t(30000);
+                    break;
+                default:
+                    opcode = OP_VALUES;
+                    body << uint16_t(0x12) << uint32_t(whom) << uint16_t(0x13) << uint32_t(whom >> 32) << uint16_t(0x18) << uint32_t(random() % 9000);
+                    break;
+            }
+            page.Add(time, opcode, who, body.data.data(), body.data.size());
+        }
+        pages.push_back(std::move(page));
+    }
+    return pages;
+}
+
+static PlayClip::Request MatchPlay()
+{
+    PlayClip::Request request;
+    request.From = 504200;
+    request.To = 512200;
+    request.Star = 0x10000;
+    request.Target = 0x10007;
+    request.Reason = 1;
+    request.Value = 3;
+    request.Keys = { { 507000, 0x10007 }, { 509000, 0x1000E }, { 511000, 0x10015 } };
+    return request;
+}
+
+// How long the server's own code takes, in an optimised build: for the numbers only, nothing here fails. The middle one of
+// many tries, as this PC has other things to do.
+static void Cost()
+{
+    using Clock = std::chrono::steady_clock;
+    auto const ms = [](Clock::time_point since) { return std::chrono::duration<double, std::milli>(Clock::now() - since).count(); };
+    auto const middle = [](std::vector<double> times)
+    {
+        std::sort(times.begin(), times.end());
+        return times[times.size() / 2];
+    };
+
+    for (uint32_t const aSide : { 3u, 15u, 40u })
+    {
+        std::deque<PlayClip::Page> pages = Match(aSide);
+        size_t memory = 0, events = 0, bytes = 0;
+        for (PlayClip::Page const& page : pages)
+        {
+            events += page.Events.size();
+            bytes += page.Data.size();
+            memory += page.Data.capacity() + page.Events.capacity() * sizeof(PlayClip::Event);
+            for (PlayClip::Actor const& actor : page.Actors)
+                memory += sizeof(actor) + actor.Movement.capacity() + actor.Fields.capacity() * 8 + actor.Auras.capacity();
+        }
+
+        std::vector<double> write, cut, pack, packMost;
+        PlayClip::Bytes clip;
+        size_t sent = 0, pieces = 0;
+        for (int round = 0; round < 40; ++round)
+        {
+            // Written down again into pages that have been used before, as the recorder does it.
+            PlayClip::Page page = pages[size_t(round) % pages.size()];
+            PlayClip::Page const from = page;
+            page.Events.clear();
+            page.Data.clear();
+            auto began = Clock::now();
+            for (PlayClip::Event const& event : from.Events)
+                page.Add(event.Time, event.Opcode, event.Source, from.Data.data() + event.Offset, event.Size);
+            write.push_back(ms(began));
+
+            began = Clock::now();
+            clip = PlayClip::Cut(pages, {}, MatchPlay(), 5);
+            cut.push_back(ms(began));
+
+            PlayClip::Packer packer(clip, 5);
+            double all = 0, most = 0;
+            while (!packer.Done())
+            {
+                began = Clock::now();
+                packer.Next(64 * 1024);
+                double const took = ms(began);
+                all += took;
+                most = std::max(most, took);
+            }
+            pack.push_back(all);
+            packMost.push_back(most);
+            sent = packer.Sent();
+            pieces = packer.Count();
+        }
+
+        PlayOfTheGameClip read;
+        read.Read(clip);
+        std::printf("%u against %u: %zu packets and %zu KB a second, %zu KB for %zu pages; writing down a second %.3f ms; cutting %.2f ms; "
+            "clip of %zu stand-ins %zu KB, sent as %zu KB in %zu pieces; packing %.2f ms, %.2f at once\n", aSide, aSide, events / pages.size(),
+            bytes / pages.size() / 1024, memory / 1024, pages.size(), middle(write), middle(cut), read.m_actors.size(), clip.size() / 1024, sent / 1024,
+            pieces, middle(pack), middle(packMost));
+    }
+}
+
 static void TestClip()
 {
     auto pages = Recording();
@@ -388,7 +545,8 @@ static void TestClip()
     Out where;
     where << 12.f << 100.f << 50.f << 0.f;
     area.Movement = where.data;
-    area.Fields = { { 0, uint32_t(Area) }, { 1, uint32_t(Area >> 32) }, { 2, 65 }, { 6, uint32_t(Star) }, { 7, 0 }, { 9, 42208 } };
+    area.Fields = { { uint16_t(0), uint32_t(Area & 0xFFFFFFFF) }, { uint16_t(1), uint32_t(Area >> 32) }, { uint16_t(2), 65u }, { uint16_t(6), uint32_t(Star) },
+        { uint16_t(7), 0u }, { uint16_t(9), 42208u } };
     // Walking somewhere, to face the victim there.
     PlayClip::Actor totem = Stand(Totem, 3, 107300, 14.f);
     totem.Movement = Movement(0x08000000, 14.f, 100.f, 50.f);
@@ -620,23 +778,81 @@ static void TestClip()
     CHECK(clip.Read(PlayClip::Cut(pages, People, request, 1)) && clip.m_actors.size() == 2);
     CHECK(clip.m_starName == "Aldwin" && clip.m_keys[0].second != 0);
 
+    // The client handles what the server writes down and the three packets it makes, and nothing else, whatever a clip says.
+    for (uint32_t opcode = 0; opcode < 0x10000; ++opcode)
+        if (PlayOfTheGameClip::Allowed(uint16_t(opcode)) != (PlayClip::Records(uint16_t(opcode)) || opcode == PlayClip::OP_NAME_QUERY_RESPONSE
+            || opcode == PlayClip::OP_UPDATE_OBJECT || opcode == PlayClip::OP_DESTROY_OBJECT))
+            CHECK(!"the two sides disagree about an opcode");
+    // Chat, a cooldown, an error, a sound, the player's own bars, the match's result, the combat log, another clip.
+    for (int const number : { 0x096, 0x134, 0x130, 0x2D2, 0x129, 0x2E0, 0x250, 0x24E, 0x4CA })
+    {
+        uint16_t const opcode = uint16_t(number);
+        CHECK(!PlayOfTheGameClip::Allowed(opcode));
+        CHECK(clip.Read(raw));
+        PlayClip::Bytes smuggled = raw;
+        std::memcpy(smuggled.data() + clip.m_packets[clip.m_packets.size() / 2].m_offset - 6, &opcode, 2);
+        CHECK(!clip.Read(smuggled));
+    }
+
+    // Any more or any less makes it no card.
+    PlayOfTheGameClip card;
+    uint16_t serial = 0;
+    PlayClip::Bytes const cardMessage = PlayClip::Card(raw, 0xABCD);
+    CHECK(card.ReadCard(cardMessage, serial) && serial == 0xABCD && cardMessage.size() < 100);
+    CHECK(clip.Read(raw));
+    CHECK(card.m_star == clip.m_star && card.m_starName == "Aldwin" && card.m_targetName == "Berta" && card.m_reason == 1 && card.m_value == 2);
+    CHECK(card.m_class == 1 && !card.m_bot && card.m_race == 1 && card.m_actors.empty() && card.m_packets.empty() && card.m_data.empty());
+    for (size_t size = 0; size < cardMessage.size(); ++size)
+        CHECK(!card.ReadCard({ cardMessage.begin(), cardMessage.begin() + ptrdiff_t(size) }, serial));
+    PlayClip::Bytes longer = cardMessage;
+    longer.push_back(0);
+    CHECK(!card.ReadCard(longer, serial));
+    CHECK(PlayClip::Card({}, 1).empty() && PlayClip::Card({ raw.begin(), raw.begin() + 24 }, 1).empty());
+
     // In pieces and back.
-    PlayClip::Bytes packed(40000);
-    for (size_t i = 0; i < packed.size(); ++i)
-        packed[i] = uint8_t(i * 31 + i / 256);
-    auto const pieces = PlayClip::Pieces(packed, 123456, 7);
-    CHECK(pieces.size() == 3);
-    PlayOfTheGamePieces whole;
-    CHECK(!whole.Add(pieces[0].data(), pieces[0].size()));
-    CHECK(!whole.Add(pieces[1].data(), pieces[1].size()));
-    CHECK(whole.Add(pieces[2].data(), pieces[2].size()));
-    CHECK(whole.m_packed == packed && whole.m_size == 123456 && whole.m_serial == 7);
-    whole = PlayOfTheGamePieces();
-    CHECK(!whole.Add(pieces[0].data(), pieces[0].size()));
-    CHECK(!whole.Add(pieces[2].data(), pieces[2].size()));              // one is missing
-    CHECK(!whole.Add(pieces[1].data(), pieces[1].size()));
-    CHECK(!whole.Add(pieces[1].data(), 5));
-    CHECK(PlayClip::Pieces({}, 0, 1).empty());
+    PlayClip::Bytes const large = PlayClip::Cut(Match(15), {}, MatchPlay(), 0x1234);
+    for (PlayClip::Bytes const& sent : { raw, large })
+    {
+        PlayClip::Packer packer(sent, 7);
+        std::vector<PlayClip::Bytes> pieces;
+        for (int calls = 0; !packer.Done() && calls < 10000; ++calls)
+            if (packer.Next(1000 + calls))
+                pieces.push_back(packer.Piece());
+        CHECK(packer.Done() && !packer.Next(1000) && pieces.size() == packer.Count() && (&sent != &large || pieces.size() > 3));
+
+        PlayOfTheGamePieces whole(7);
+        size_t bytes = 0;
+        for (size_t i = 0; i < pieces.size(); ++i)
+        {
+            CHECK(pieces[i].size() <= PlayClip::Packer::PieceMost + PlayOfTheGamePieces::s_header);
+            CHECK(!card.ReadCard(pieces[i], serial));
+            CHECK(whole.Add(pieces[i]) == (i + 1 == pieces.size()));
+            bytes += pieces[i].size();
+        }
+        CHECK(bytes == packer.Sent() && whole.m_size == sent.size());
+        PlayClip::Bytes unpacked(whole.m_size);
+        uLongf size = uLongf(unpacked.size());
+        CHECK(uncompress(unpacked.data(), &size, whole.m_packed.data(), uLong(whole.m_packed.size())) == Z_OK && size == sent.size() && unpacked == sent);
+        CHECK(clip.Read(unpacked));
+        CHECK(!whole.Add(pieces.back()));                               // nothing comes after the last one
+
+        PlayOfTheGamePieces another(8);
+        for (PlayClip::Bytes const& piece : pieces)
+            CHECK(!another.Add(piece));
+        CHECK(another.m_packed.empty() && !another.m_broken);           // the late rest of another match's clip
+        if (pieces.size() > 2)
+        {
+            PlayOfTheGamePieces torn(7);
+            for (size_t i = 0; i < pieces.size(); ++i)
+                if (i != 1)
+                    CHECK(!torn.Add(pieces[i]));                        // one is missing: never whole
+            PlayOfTheGamePieces twice(7);
+            CHECK(!twice.Add(pieces[0]) && !twice.Add(pieces[0]) && twice.m_broken);
+        }
+        PlayOfTheGamePieces odd(7);
+        CHECK(!odd.Add({}) && !odd.Add(cardMessage) && !odd.Add({ pieces[0].begin(), pieces[0].begin() + 12 }) && !odd.m_broken);
+    }
+    CHECK(PlayClip::Packer({}, 1).Done());
 
     // Whatever is cut short or garbled is refused or read within its bounds, on both sides.
     std::mt19937 random(12345);
@@ -661,8 +877,14 @@ static void TestClip()
         again.m_actors.size(), again.m_packets.size(), again.m_data.size());
 }
 
-int main()
+int main(int count, char**)
 {
+    if (count > 1)
+    {
+        Cost();
+        return 0;
+    }
+
     TestChoice();
     TestClip();
     std::printf("%d checks, %d failed\n", s_checks, s_failures);

@@ -332,8 +332,6 @@ void Battleground::Update(uint32 diff)
             }
             break;
         case STATUS_IN_PROGRESS:
-            PlayOfTheGame::Update(this, m_Play);            // Centurion: Play of the Game
-
             // Arenas too (skirmishes - nobody rated plays bots): one whose last
             // person disconnected, or never came in for the seat they were
             // offered, is not left running for the bots.

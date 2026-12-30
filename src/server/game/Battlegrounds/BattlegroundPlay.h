@@ -27,15 +27,23 @@
 // that beats all before it is over, its seconds are cut out and kept; the rest is forgotten. Which play that is,
 // BattlegroundPlayScore decides; what a clip looks like, BattlegroundPlayClip.
 //
+// As the match ends everybody who is to see it gets a card, one small packet: who it is about and what they did. The
+// clip follows in small pieces behind the final scores and all the rest, no faster than a slow line can take.
+//
 // Nothing is written down, and nothing here costs more than a look at one number, unless
-// Centurion.PlayOfTheGame.Enable is on and somebody in the match has asked for plays.
+// Centurion.PlayOfTheGame.Enable is on and somebody in the match has asked for plays. Then the work is done by the
+// thread that updates the match's map, right after each update: no other match waits for it, and no lock is taken that
+// another map might hold. What was written down 13 seconds ago is written over, so in the long run nothing is
+// allocated either. Centurion.PlayOfTheGame.Measure tells how much time and memory it comes to.
 
 #include "BattlegroundPlayClip.h"
 #include "BattlegroundPlayScore.h"
+#include "ByteBuffer.h"
 #include "Define.h"
 #include "ObjectGuid.h"
 
 #include <atomic>
+#include <chrono>
 #include <deque>
 #include <memory>
 #include <string_view>
@@ -49,10 +57,12 @@ class Unit;
 class WorldObject;
 class WorldPacket;
 
-// The recorder of one match. The map's thread writes to it, the world's thread looks after it while no map is being
-// updated: they never meet, so there is no lock.
+// The recorder of one match. All it does it does on the thread that updates the match's map, or on the world's while no
+// map is being updated: they never meet, so there is no lock.
 class BattlegroundPlay
 {
+    using Clock = std::chrono::steady_clock;
+
 public:
     explicit BattlegroundPlay(Battleground* bg);
     ~BattlegroundPlay();
@@ -60,15 +70,16 @@ public:
     BattlegroundPlay(BattlegroundPlay const&) = delete;
     BattlegroundPlay& operator=(BattlegroundPlay const&) = delete;
 
-    void Update();
+    // After every update of the match's map, by the thread that did it; when that began.
+    void Tick(Clock::time_point mapBegan);
     void OnPacket(WorldObject const* source, WorldPacket const& packet);
     void OnArea(DynamicObject const* area, bool added);
     void OnKill(Player const* victim, Player const* killer);
-    void OnHeal(Player const* healer, Player const* victim, uint32 gain);
+    void OnHeal(Unit const* by, Player const* victim, uint32 gain);
     void OnScore(Player const* player, uint32 type);
 
-    // The match is decided, everybody still stands where they stood. Sends the play and returns how long the clients
-    // are busy with it, in milliseconds; 0: there is none.
+    // The match is decided, everybody still stands where they stood. Sends the card and returns how long the clients
+    // are busy with the play, in milliseconds; 0: there is none.
     uint32 End();
 
 private:
@@ -78,6 +89,7 @@ private:
         std::vector<uint32> Values;                         // as last written down, one for each of its fields
         uint32 Heard = 0;                                   // when it last did something
         bool Lies = false;                                  // a ghost: the body stays where it fell
+        Unit const* Here = nullptr;                         // only within Sample
     };
 
     struct Save
@@ -86,18 +98,77 @@ private:
         uint32 Due = 0;
     };
 
+    // Somebody with the objective, and how far they still have to go.
+    struct Carrier
+    {
+        ObjectGuid Guid;
+        float Goal[2] = { 0.f, 0.f };
+        bool HasGoal = false;
+        float Yards = -1.f;
+    };
+
+    // Centurion.PlayOfTheGame.Measure. In nanoseconds and bytes.
+    struct Cost
+    {
+        uint32 Ticks = 0;                                   // updates of the map while the match ran
+        uint64 Map = 0, MapMost = 0;                        // all they took
+        uint64 Own = 0, OwnMost = 0;                        // the recorder's part of that
+        uint32 OwnLong = 0;                                 // how often that was more than a millisecond
+        uint64 Tick = 0;                                    // of the update under way
+        uint32 Packets = 0;
+        uint64 PacketBytes = 0;
+        uint32 Cuts = 0;
+        uint64 CutMost = 0;
+        uint64 Memory = 0;                                  // at most, of all there is of the match
+        uint32 Length = 0, Recorded = 0;                    // of the match, milliseconds
+        uint32 PageSeen = 0;
+        uint32 Players = 0, People = 0;                     // at the end
+        uint32 Clip = 0, Packed = 0, Pieces = 0, Sending = 0;
+        uint64 Pack = 0, PackMost = 0;                      // after the match, all of it and the longest at once
+    };
+
+    // Counts the time until it goes.
+    class Spent
+    {
+    public:
+        Spent(bool measure, uint64& sum) : _sum(measure ? &sum : nullptr), _began(measure ? Clock::now() : Clock::time_point()) { }
+        ~Spent()
+        {
+            if (_sum)
+                *_sum += Since(_began);
+        }
+
+        Spent(Spent const&) = delete;
+        Spent& operator=(Spent const&) = delete;
+
+    private:
+        uint64* _sum;
+        Clock::time_point _began;
+    };
+
+    static uint64 Since(Clock::time_point began);
+
     uint32 Now() const;
     bool SomebodyWatches() const;
+    void SetWriting(bool writing);
     void Forget();
-    Unit* FindActor(ObjectGuid guid) const;
-    void Follow(Unit const* unit);
+    Player* FindPlayer(ObjectGuid guid) const;
+    Track& Follow(Unit const* unit);
     void WriteDown(ObjectGuid guid, Track& track, Unit const* unit);
-    PlayClip::Actor Portrait(ObjectGuid guid, Track const& track, Unit const* unit) const;
+    void Portrait(ObjectGuid guid, Track const& track, Unit const* unit, PlayClip::Actor& actor);
+    PlayClip::Actor& NewActor(PlayClip::Page& page);
+    void TurnPage();
+    void Record();
     void Sample();
-    void NoteCarriers();
+    void NoteCarriers(bool newPage);
     PlayScore::Moment MomentOf(PlayScore::Deed deed, Player const* star, Player const* target, float yards) const;
     void SettleSaves(bool last);
     void Keep(PlayScore::Play const& play);
+    uint32 SendCard();
+    void SendPieces();
+    void Count(Clock::time_point mapBegan);
+    void CountOwn();
+    void Report() const;
 
     Battleground* _bg;
     PlayScore::Numbers _numbers;
@@ -110,13 +181,27 @@ private:
     std::unordered_map<ObjectGuid, Track> _tracks;
     std::unordered_map<ObjectGuid, PlayClip::Actor> _areas; // of spells, on the ground right now
     std::unordered_map<uint64, PlayClip::Person> _people;
-    std::unordered_map<ObjectGuid, float> _carriers;        // to the yards they still had to go a moment ago
+    std::vector<Carrier> _carriers;                         // a moment ago
     std::unordered_map<ObjectGuid, uint32> _lastSaved;
     std::vector<Save> _saves;
 
+    // Used again and again.
+    std::vector<PlayClip::Actor> _spareActors;
+    PlayClip::Bytes _changes;
+    ByteBuffer _scratch;
+    std::vector<ObjectGuid> _carrierGuids;
+
     PlayScore::Judge _judge;
     PlayClip::Bytes _clip;                                  // of the best play so far
+    uint16 _clipSerial = 0;
     uint32 _clipLength = 0;
+
+    std::unique_ptr<PlayClip::Packer> _packer;              // the clip on its way
+    GuidVector _receivers;
+    uint32 _nextPiece = 0;
+
+    bool const _measure;
+    Cost _cost;
 };
 
 namespace PlayOfTheGame
@@ -149,12 +234,37 @@ namespace PlayOfTheGame
             Heal(healer, victim, uint32(gain));
     }
 
-    // With every update of a match under way. `play` is made when it is to have one.
-    void Update(Battleground* bg, std::unique_ptr<BattlegroundPlay>& play);
+    // Whether any match may have a recorder: one of the settings is on.
+    extern std::atomic<bool> Wanted;
+
+    void AfterMapUpdate(Battleground* bg, std::chrono::steady_clock::time_point began);
+
+    // Stands in BattlegroundMap::Update for as long as that takes.
+    class MapTick
+    {
+    public:
+        explicit MapTick(Battleground* bg) : _bg(Wanted.load(std::memory_order_relaxed) ? bg : nullptr)
+        {
+            if (_bg)
+                _began = std::chrono::steady_clock::now();
+        }
+
+        ~MapTick()
+        {
+            if (_bg)
+                AfterMapUpdate(_bg, _began);
+        }
+
+        MapTick(MapTick const&) = delete;
+        MapTick& operator=(MapTick const&) = delete;
+
+    private:
+        Battleground* _bg;
+        std::chrono::steady_clock::time_point _began;
+    };
 
     // For the script half (custom_play_of_the_game.cpp).
     TC_GAME_API void OnConfigLoad();
-    TC_GAME_API void OnLogout(Player* player);
     // CCGAMEREQ PLAY:1 - this client shows plays - and PLAY:0.
     TC_GAME_API void HandleRequest(Player* player, std::string_view argument);
 }

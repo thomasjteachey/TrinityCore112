@@ -1,6 +1,6 @@
 """python test_play_of_the_game_scenario.py: qa/scenarios/play_of_the_game.lua against a pretend client, in a few seconds.
 
-A good client has to pass every check of all four matches, each kind of bad one has to fail one of them, and the
+A good client has to pass every check of all five matches, each kind of bad one has to fail one of them, and the
 scenario has to quit by itself whatever happens: a run on the shared client is too dear to find that out there.
 """
 
@@ -42,6 +42,7 @@ function GetGossipOptions() return nil end
 function GetBattlefieldStatus(n) return n == 1 and QUEUED and T > QUEUED + 3 and KIND == "none" and BAD ~= "noqueue" and "confirm" or "none" end
 function MadosQASecure(t)
     if t:find("INTERACTTARGET") then ARENA = true
+    elseif t:find("^TargetNearestEnemy") or t:find('^TargetUnit%("Star') then if BAD == "tab" then TARGET = "Star" end
     elseif t:find("JoinBattlefield") then QUEUED, NEXT = T, t:find("2") and "arena" or "pvp"; ARENA = false
     elseif t:find("AcceptBattlefieldPort") then KIND, SINCE = NEXT, T
     elseif t:find("ToggleGameMenu") then if BAD == "menu" then MENU = true else UI, SCORES, OVERAT = true, true, T + 0.8 end end
@@ -57,10 +58,13 @@ function CenturionPlayOfTheGame(command)
     local up = T - PLAYING
     return "playing", up < 0.3 and up / 0.3 or up < 1.8 and 1 or up < 7 and math.max(0, 1 - (up - 1.8) / 0.3) or math.min(1, (up - 7) / 0.3)
 end
-function MadosQAPlayOfTheGame()
+TARGET = nil
+function UnitExists() return TARGET end  function UnitName() return TARGET end
+function MadosQAPlayOfTheGame(command)
+    if command then LATE = command == "late" end
     local up, off = PLAYING and T - PLAYING or 0, BAD == "camera" and 40 or 6
-    if not PLAYING then return "over", 0, 0, 0, BAD == "leftover" and 900 or 0, 0, 0, 0, BAD == "leftover" and 5 or 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, CV.playOfTheGame == "1" and 1 or 0 end
-    return "playing", up * 1000, 2000, 7000, 9000, 50, up > 6 and BAD ~= "packets" and 50 or 10, 5, 5, 400, BAD == "missing" and 2 or 0, off, 0, 0, 0, 0, 0, 3, 0, 0, 1
+    if not PLAYING then return LATE and "came too late" or "over", 0, 0, 0, BAD == "leftover" and 900 or 0, 0, 0, 0, BAD == "leftover" and 5 or 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, CV.playOfTheGame == "1" and 1 or 0, 300 end
+    return "playing", up * 1000, 2000, 7000, 9000, 50, up > 6 and BAD ~= "packets" and 50 or 10, 5, 5, 400, BAD == "missing" and 2 or 0, off, 0, 0, 0, 0, 0, 3, 0, 0, 1, BAD == "slow" and 1400 or 300
 end
 function ForceQuit() QUITS = QUITS + 1 end
 '''
@@ -72,13 +76,14 @@ for i = 1, 60000 do
         if (CV.playOfTheGame == "1" or BAD == "notoff") and BAD ~= "noplay" then PLAYING, UI = T, false end
         if PLAYING and BAD == "log" then for _, f in ipairs(EV) do f(nil, "COMBAT_LOG_EVENT_UNFILTERED", T, "UNIT_DIED", "0xF000000000000101", "Star", 0, "0x0", "", 0) end end
     end
-    if PLAYING and (OVERAT and T > OVERAT or T > PLAYING + 7.8) and BAD ~= "endlessplay" then PLAYING, UI, OVERAT = nil, true, nil end
+    if PLAYING and (OVERAT and T > OVERAT or T > PLAYING + 7.8 or LATE and BAD ~= "waits" and T > PLAYING + 1.5) and BAD ~= "endlessplay" then PLAYING, UI, OVERAT = nil, true, nil end
     for _, f in ipairs(UPD) do f(nil, 0.05) end
     if QUITS > 0 then break end
 end
 '''
 BAD = {     # what is wrong with the client, and what the scenario has to say about it
     "": None, "noplay": "a play came", "notoff": "nothing plays", "noscores": "the final scores", "menu": "no game menu", "nobuttons": "both buttons",
+    "tab": "can be targeted", "slow": "the clip was whole", "waits": "only the card",
     "missing": "stand-ins were there", "camera": "the camera stayed", "packets": "packets were played", "falls": "the player stood still",
     "log": "combat log", "leftover": "nothing of it is left", "uilost": "the interface is there", "endlessplay": "it ended",
     "noqueue": "quit: never invited", "endless": "quit: the match never ended", "stuck": "quit: never got out",
