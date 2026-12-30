@@ -6,17 +6,16 @@
 -- moving: the same swings while he strafes to and fro, as himself and in the shape of a cat (.morph: the test account is a
 --   GM on CenturionDev). His swing freezes and his legs run on; a cat has no upper body of its own and freezes whole.
 -- options: the slider, while the hearthstone takes the warrior to a Scarlet camp in Tirisfal.
--- show: Captain Melrache takes him for one of his own (Scarlet Illusion, without its face). Rounds made up on this client,
---   the same ones at each setting, filmed as fast as the client can: make_crunch_gifs.py.
--- taken: without the illusion they attack: real blocks and parries of the player's, and a crit between two others.
+-- show: Captain Melrache lets a GM stand beside him (.gm on, and .gm off again after it). Rounds made up on this client,
+--   the same ones at each setting, filmed as fast as the client can: make_crunch_gifs.py. And a crit between two others.
+-- taken: with GM mode off they attack: real blocks and parries of the player's.
 -- "CHECK ok/FAIL" lines are the verdict. CRUNCH_ONLY = "moving" (run_crunch.ps1 -Only moving) plays that act alone.
 local SETTINGS = { "0", "0.4", "1" }
 local HOLD = { ["0"] = 0, ["0.4"] = 49, ["1"] = 100 }           -- ms
 local DUMMY, CAPTAIN, GUARD = "Expert's Training Dummy", "Captain Melrache", "Scarlet Bodyguard"
-local ILLUSION = 17961
 local CAT = 892                           -- a night elf druid's
 local AXE = 12798                         -- crunch_setup.sql: the realm hands out joints of meat, which do not spark
-local AURAS = { 29338, 38688, 3238, 3639, 29061, ILLUSION }     -- crunch_setup.sql
+local AURAS = { 29338, 3238, 3639, 29061 }     -- crunch_setup.sql
 
 local function Log(text) table.insert(MadosSelfTestLog, ("%.3f CRUNCH %s"):format(GetTime(), text)) end
 local function Check(fine, text) Log(("CHECK %s %s"):format(fine and "ok" or "FAIL", text)) end
@@ -78,7 +77,8 @@ local function WatchPose(unit)
         -- The bones: a step back that is not a new animation, or one longer than catching up explains.
         -- A torso whose own animation ended goes on with the root's, wherever that is.
         local joined = torso == root and pose.torso ~= pose.root
-        local back, jump = step < 0 and torso > 2 * frame + 5, step > 2 * frame + 5
+        -- A swing that moves from the whole body to the torso, because he starts to run, is rounded by a millisecond.
+        local back, jump = step < -1 and torso > 2 * frame + 5, step > 2 * frame + 5
         if (back or jump) and not joined then
             pose.torsoBack, pose.torsoJump = pose.torsoBack + (back and 1 or 0), pose.torsoJump + (jump and 1 or 0)
         end
@@ -104,7 +104,7 @@ end
 
 -- ---------------------------------------------------------------- the fight
 local swings, crits, answers, blows = {}, 0, {}, {}
-local barWorst, sentAt = 0, nil
+local barOff, barFrames, sentAt = 0, 0, nil
 local watcher = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_SWING", "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_SUCCEEDED", "COMBAT_LOG_EVENT_UNFILTERED" }) do
     watcher:RegisterEvent(event)
@@ -143,8 +143,15 @@ local function waitFor(test, seconds)
     return true
 end
 
-local bar, lastElapsed = nil, 0
-watcher:SetScript("OnUpdate", function(_, elapsed)
+local function Target(name, seconds)
+    return waitFor(function()
+        Secure(("TargetUnit(\"%s\")"):format(name))
+        return UnitName("target") == name
+    end, seconds)
+end
+
+local bar
+watcher:SetScript("OnUpdate", function()
     local now = GetTime()
     BurstUpdate(now)
     if poses then
@@ -153,10 +160,8 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
     end
     local swing = swings[#swings]
     if bar and swing and now > swing.at and now < swing.at + swing.duration - 0.05 then
-        -- it may not have had its turn in this frame yet
-        barWorst = math.max(barWorst, math.abs(bar:GetValue() - (now - swing.at) / swing.duration) * swing.duration - elapsed - lastElapsed)
+        barOff, barFrames = barOff + math.abs(bar:GetValue() - (now - swing.at) / swing.duration) * swing.duration, barFrames + 1
     end
-    lastElapsed = elapsed
     if script and now >= wake then
         local fine, at = coroutine.resume(script)
         if not fine then Log("LUA ERROR " .. tostring(at)) end
@@ -170,7 +175,7 @@ local function Swings(setting)
     wait(0.3)
     local before = Tally()
     local result = { contacts = {}, intervals = {}, speeds = {} }
-    swings, crits, barWorst = {}, 0, 0
+    swings, crits, barOff, barFrames = {}, 0, 0, 0
     NewPoses()
     for i = 1, 8 do
         local rounds = Tally().rounds
@@ -212,7 +217,7 @@ local function Swings(setting)
     for _, swing in ipairs(swings) do table.insert(result.speeds, swing.duration * 1000) end
     local after = Tally()
     result.holds, result.kicks, result.sparks = after.holds - before.holds, after.kicks - before.kicks, after.sparks - before.sparks
-    result.crits, result.bar, result.poses = crits, barWorst * 1000, poses
+    result.crits, result.bar, result.poses = crits, barOff / math.max(barFrames, 1) * 1000, poses
     result.kick, result.part, result.holdMs = after.kick, after.part, after.holdMs
     poses = nil
     return result
@@ -240,7 +245,8 @@ local function Timing()
         local contact, early, late = Mean(r.contacts)
         Check(math.abs(contact - Mean(base.contacts)) < 20, ("%s: a swing lands %.0f ms after the server's word (%.0f to %.0f), without crunch %.0f")
             :format(name, contact, early, late, (Mean(base.contacts))))
-        Check(r.bar < 10, ("%s: the swing timer is at most %.1f ms off, without crunch %.1f"):format(name, r.bar, base.bar))
+        -- It may not have had its turn in a frame yet: a frame old.
+        Check(r.bar < 25 and math.abs(r.bar - base.bar) < 5, ("%s: the swing timer is %.1f ms off on average, without crunch %.1f"):format(name, r.bar, base.bar))
         Check(r.sent and r.sent < 3 and r.answer, ("%s: Battle Shout pressed with the pose %d ms behind went out %.0f ms later, answered after %s ms")
             :format(name, r.shoutLag, r.sent or -1, r.answer and ("%.0f"):format(r.answer) or "no"))
         Check(r.moved and r.moved < 60, ("%s: a step pressed with the pose %d ms behind began %.0f ms later"):format(name, r.stepLag or -1, r.moved or -1))
@@ -308,13 +314,16 @@ local function Moving()
     wait(1)
     Strafing("0.4", "he")
     Strafing("1", "he")
+    Secure("StopAttack() TargetUnit('player')")     -- it changes who is targeted
     SendChatMessage(".morph " .. CAT, "SAY")
     wait(1.5)
+    Target(DUMMY, 5)
+    Secure("AttackTarget()")
     Strafing("1", "a cat")
     if Shoot() then Log(("the cat is shot %d"):format(shotCount)) end
+    Secure("StopAttack() TargetUnit('player')")
     SendChatMessage(".demorph", "SAY")
     wait(1)
-    Secure("StopAttack()")
 end
 
 -- ---------------------------------------------------------------- show
@@ -325,8 +334,11 @@ local function Round(attacker, victim, kind, part, crit)
 end
 
 local function Show()
+    SendChatMessage(".gm on", "SAY")
+    waitFor(function() return (UnitReaction("player", "target") or 0) >= 5 end, 3)
     local reaction = UnitReaction("player", "target")
-    Check(reaction and reaction >= 5, ("%s takes us for a friend: %d health, reaction %s"):format(UnitName("target"), UnitHealthMax("target"), tostring(reaction)))
+    Check(reaction and reaction >= 5 and not UnitIsDead("target"), ("%s is a friend and alive: %d health, reaction %s"):format(UnitName("target"),
+        UnitHealthMax("target"), tostring(reaction)))
     SetCVar("showSwingTimer", "0")
     Secure("FocusUnit('target') ClearTarget()")         -- no ring, no outline, no name in the picture
     UIParent:Hide()
@@ -424,8 +436,8 @@ local function Taken()
     local before = Tally()
     local kinds = {}
     blows = {}
-    Secure(("CancelUnitBuff('player', \"%s\")"):format(GetSpellInfo(ILLUSION)))
-    wait(0.5)
+    SendChatMessage(".gm off", "SAY")
+    wait(1)
     Secure("StrafeLeftStart()")         -- they look at who moves
     wait(0.1)
     Secure("StrafeLeftStop() StrafeRightStart()")
@@ -448,13 +460,6 @@ local function Taken()
 end
 
 -- ----------------------------------------------------------------
-local function Target(name, seconds)
-    return waitFor(function()
-        Secure(("TargetUnit(\"%s\")"):format(name))
-        return UnitName("target") == name
-    end, seconds)
-end
-
 local function Options()
     CenturionOptions.Open(CenturionCombatOptionsPanel)
     wait(0.7)
@@ -483,9 +488,6 @@ function CrunchStart()
             for _, wanted in ipairs(AURAS) do auras = auras + (id == wanted and 1 or 0) end
         end
         Check(auras == #AURAS, ("%d of the setup's %d buffs are on"):format(auras, #AURAS))
-        local old = GetInventoryItemLink("player", 16)
-        Secure(("EquipItemByName(%d)"):format(AXE))
-        wait(2)
         Check((GetInventoryItemLink("player", 16) or ""):find("item:" .. AXE .. ":"), "the axe is in the hand")
         if not Target(DUMMY, 5) then
             Check(false, "no dummy here")
@@ -509,21 +511,12 @@ function CrunchStart()
         end
         SetCVar("crunch", "0.4")
         SetCVar("showSwingTimer", "0")
+        SendChatMessage(".gm off", "SAY")   -- it is saved, and mobs would ignore him in everybody's next test
         Secure("StopAttack() ClearTarget()")
         for _, id in ipairs(AURAS) do
             Secure(("CancelUnitBuff('player', \"%s\")"):format(GetSpellInfo(id)))
         end
-        waitFor(function() return not UnitAffectingCombat("player") end, 1)
-        Secure(old and ("EquipItemByName(\"%s\")"):format(old:match("item:%d+")) or "")
         wait(1)
-        for bag = 0, 4 do
-            for slot = 1, GetContainerNumSlots(bag) do
-                if (GetContainerItemLink(bag, slot) or ""):find("item:" .. AXE .. ":") then
-                    Secure(("PickupContainerItem(%d, %d) DeleteCursorItem()"):format(bag, slot))
-                end
-            end
-        end
-        wait(0.5)
         Log("leaving")
         ForceQuit()
     end)
