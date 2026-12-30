@@ -1715,6 +1715,11 @@ void AuraEffect::HandleSpiritOfRedemption(AuraApplication const* aurApp, uint8 m
             target->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_IMMUNE_OR_LOST_SELECTION);
         }
     }
+    else if (EternityRules::ForeverClasses() && target->IsAlive())
+    {
+        // Unit::Kill already awarded kill credit. Finish the deferred death as in Forever.
+        target->setDeathState(JUST_DIED);
+    }
 }
 
 void AuraEffect::HandleAuraGhost(AuraApplication const* aurApp, uint8 mode, bool apply) const
