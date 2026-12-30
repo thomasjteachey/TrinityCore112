@@ -389,7 +389,7 @@ end)
 
 -- ------------------------------------------------------------------ the run
 local LIST = "Controls|>Mouse|>Camera|>Gamepad|>Gamepad Bindings|Combat|>Timers and Meters|>Combat Text|Action Bars|"
-    .. "Unit Frames|>Status Text|>Buffs and Debuffs|>Combo Points and DR|Nameplates|>Names|Display|Quests and Map|"
+    .. "Unit Frames|>Status Text|>Buffs and Debuffs|>Combo Points and DR|Nameplates|>Names|Display|Quests and Map|Battlegrounds and Arenas|"
     .. "Chat and Social|Auction House|Accessibility|Help|Presets"
 local NAMEPLATES = "CENTURION_FOREVER_NAMEPLATES"
 local AUCTION = "CenturionAutoAuction_Options.Get('%s')"
@@ -454,6 +454,7 @@ CVarBox("CenturionRightClickAutoShotCheck", "rightClickAutoShot")
 CVarBox("InterfaceOptionsControlsPanelStickyTargeting", "deselectOnClick")
 CVarBox("InterfaceOptionsDisplayPanelPlayAggroSounds", "threatPlaySounds")
 CVarBox("CenturionLossOfControlCheck", "lossOfControl")
+CVarBox("CenturionKillCamCheck", "killCam")
 Page("CenturionCombatOptionsPanel", "Timers and Meters")
 CVarBox("CenturionCooldownViewerEnableCheck", "cooldownViewerEnabled")
 CVarBox("CenturionSwingTimerCheck", "showSwingTimer")
@@ -495,6 +496,8 @@ Run("OptDefaults()")
 
 Page("InterfaceOptionsObjectivesPanel", "Quests and Map")
 CVarBox("InterfaceOptionsDisplayPanelShowClock", "showClock")
+Page("CenturionMatchOptionsPanel", "Battlegrounds and Arenas")
+CVarBox("CenturionVictoryPodiumCheck", "victoryPodium")
 Page("InterfaceOptionsSocialPanel", "Chat and Social")
 CVarBox("InterfaceOptionsControlsPanelBlockTrades", "blockTrades")
 
@@ -530,15 +533,21 @@ Wait(1)
 -- the Video window
 for _, pair in ipairs({ { "VideoOptionsResolutionPanel", "Resolution" }, { "VideoOptionsAdvancedPanel", "Frame Rate" },
     { "VideoOptionsEffectsPanel", "Effects" }, { "VideoOptionsMadosPanel", "Lighting and Distance" },
-    { "CenturionGraphicsPacksPanel", "Centurion Graphics" } }) do
+    { "CenturionGraphicsPacksPanel", "Centurion Graphics" }, { "CenturionEffectsPanel", "Characters and Combat" } }) do
     Run(("OptVideo('%s', '%s')"):format(pair[1], pair[2]))
     Wait(0.7)
     Shot("Video, " .. pair[2])
 end
-Run("OptFit('CenturionGraphicsPacksPanel')")
-Run("OptPacks()")
+Run("OptFit('CenturionEffectsPanel')")
 Slider("CenturionClothPhysicsSlider", "GetCVar('clothPhysics') * 100")
 Slider("CenturionBodyJiggleSlider", "GetCVar('bodyJiggle') * 100")
+Slider("CenturionBattleWearSlider", "GetCVar('battleWear') * 100")
+Slider("CenturionCrunchSlider", "GetCVar('crunch') * 100")
+Slider("CenturionDeathPhysicsSlider", "GetCVar('ragdollDeaths') * 100")
+Run("OptVideo('CenturionGraphicsPacksPanel', 'Centurion Graphics')")
+Wait(0.7)
+Run("OptFit('CenturionGraphicsPacksPanel')")
+Run("OptPacks()")
 CVarBox("CenturionHDFontsCheck", "centurionHDFonts")
 CVarBox("CenturionIconSnapCheck", "centurionIconSnap")
 CVarBox("CenturionHDPortraitsCheck", "centurionHDPortraits")

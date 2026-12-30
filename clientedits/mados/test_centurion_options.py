@@ -42,7 +42,8 @@ function GetBindingText(command) return command end
 
 CVARS = {
     centurionNameTags = "1", centurionOutline = "1", centurionSolidZoom = "0", centurionHDPortraits = "1",
-    centurionHDFonts = "1", centurionIconSnap = "0", clothPhysics = "0.5", bodyJiggle = "0.5", showSwingTimer = "0", rightClickAutoShot = "1",
+    centurionHDFonts = "1", centurionIconSnap = "0", clothPhysics = "0.5", bodyJiggle = "0.5", battleWear = "0.5", crunch = "0.4", killCam = "1",
+    victoryPodium = "1", ragdollDeaths = "1", sprayShowOthers = "1", showSwingTimer = "0", rightClickAutoShot = "1",
     autoRangedCombat = "1", gamepadEnabled = "1", gamepadFaceMovement = "1", gamepadFollowCamera = "0",
     gamepadInvertY = "0", gamepadHUD = "1", gamepadCameraSpeed = "1.00", gamepadCursorSpeed = "1.20",
     gamepadLeftDeadzone = "0.20", gamepadRightDeadzone = "0.20", gamepadDualSense = "0", gamepadState = "-1",
@@ -321,7 +322,7 @@ end
 -- 1. the list ---------------------------------------------------------------------------
 check("list", table.concat(ListRows(), "|"),
     "Controls|  Mouse|  Camera|  Gamepad|  Gamepad Bindings|Combat|  Timers and Meters|  Combat Text|Action Bars|"
-    .. "Unit Frames|  Status Text|  Buffs and Debuffs|  Combo Points and DR|Nameplates|  Names|Display|Quests and Map|"
+    .. "Unit Frames|  Status Text|  Buffs and Debuffs|  Combo Points and DR|Nameplates|  Names|Display|Quests and Map|Battlegrounds and Arenas|"
     .. "Chat and Social|Auction House|Accessibility|Help|Presets")
 check("folds Controls away", (function()
     InterfaceOptionsListButton_ToggleSubCategories(InterfaceOptionsFrameCategories.buttons[1])
@@ -399,12 +400,28 @@ for _, name in ipairs({ "CenturionOptionsPanel", "CenturionControlOptionsPanel",
     check(name .. " is gone", rawget(_G, name), nil)
 end
 
+-- as the modules of the fight and match features ask for their sections (by the pages they knew)
+CenturionOptions.Section(CenturionCombatOptionsPanel, "killCam", "Kill cam"):CVarCheck("CenturionKillCamCheck",
+    "killCam", "Show the kill cam when you die")
+for _, item in ipairs({ { "CenturionVictoryPodiumCheck", "victoryPodium" }, { "TestMatchMusic", "victoryPodium" },
+    { "TestPlayOfTheGame", "victoryPodium" } }) do
+    CenturionOptions.Section(CenturionOptions.home, "match", "In a match"):CVarCheck(item[1], item[2], item[1])
+end
+CenturionOptions.Section(CenturionOptions.home, "sprays", "Sprays"):CVarCheck("CenturionOptionsSpraysOthers",
+    "sprayShowOthers", "Show other players' sprays")
+check("the kill cam is on Combat", InterfaceOptionsCombatPanel.sections.killCam ~= nil, true)
+check("and not on Timers and Meters", CenturionCombatOptionsPanel.sections.killCam, nil)
+check("what a match shows has its own page", CenturionMatchOptionsPanel.sections.match ~= nil, true)
+check("and is not on Display", InterfaceOptionsDisplayPanel.sections.match, nil)
+check("sprays are on Display, across both columns",
+    InterfaceOptionsDisplayPanel.sections.sprays:GetWidth(), 381)
+
 -- 3. every page fits the panel ----------------------------------------------------------
 local PANEL_HEIGHT, MARGIN = 428, 16
 for _, name in ipairs({ "InterfaceOptionsControlsPanel", "InterfaceOptionsCombatPanel", "InterfaceOptionsUnitFramePanel",
     "InterfaceOptionsDisplayPanel", "InterfaceOptionsObjectivesPanel", "InterfaceOptionsHelpPanel",
     "CenturionNameplateOptionsPanel", "CenturionAccessibilityOptionsPanel", "CenturionCombatOptionsPanel",
-    "CenturionUnitFrameOptionsPanel", "CenturionGraphicsPacksPanel" }) do
+    "CenturionUnitFrameOptionsPanel", "CenturionMatchOptionsPanel", "CenturionGraphicsPacksPanel", "CenturionEffectsPanel" }) do
     local panel = _G[name]
     local bottoms = {}
     for _, slot in ipairs(panel.slots) do
@@ -447,6 +464,9 @@ local function CVarBox(page, box, cvar)
     check(box .. " clears " .. cvar, CVARS[cvar], "0")
 end
 CVarBox("InterfaceOptionsNamesPanel", "CenturionNameTagsCheck", "centurionNameTags")
+CVarBox("InterfaceOptionsCombatPanel", "CenturionKillCamCheck", "killCam")
+CVarBox("CenturionMatchOptionsPanel", "CenturionVictoryPodiumCheck", "victoryPodium")
+CVarBox("InterfaceOptionsDisplayPanel", "CenturionOptionsSpraysOthers", "sprayShowOthers")
 CVarBox("InterfaceOptionsDisplayPanel", "CenturionOutlineCheck", "centurionOutline")
 CVarBox("InterfaceOptionsCameraPanel", "CenturionSolidZoomCheck", "centurionSolidZoom")
 CVarBox("CenturionCombatOptionsPanel", "CenturionSwingTimerCheck", "showSwingTimer")
@@ -479,7 +499,7 @@ check("Edit Mode button opens Edit Mode", EDIT_MODE_OPENED, true)
 check("and puts the options window away", InterfaceOptionsFrame:IsShown(), false)
 
 -- cloth and hair: 0 is off, and it says so
-Open("CenturionGraphicsPacksPanel")
+Open("CenturionEffectsPanel")
 check("cloth slider shows the setting", CenturionClothPhysicsSlider:GetValue(), 50)
 check("cloth slider caption", CenturionClothPhysicsSliderText:GetText(), "Swing: |cffffffff50%|r")
 check("cloth slider low end", CenturionClothPhysicsSliderLow:GetText(), "Off")
@@ -493,6 +513,24 @@ check("jiggle slider shows the setting", CenturionBodyJiggleSlider:GetValue(), 5
 CenturionBodyJiggleSlider:SetValue(0)
 check("jiggle slider turns it off", CVARS.bodyJiggle, "0.00")
 check("jiggle slider says off", CenturionBodyJiggleSliderText:GetText(), "Body jiggle: |cffffffffOff|r")
+-- fights: each is a share of the most, and 0 is off
+for _, item in ipairs({ { "CenturionBattleWearSlider", "Battle Wear", "battleWear", 50 },
+    { "CenturionCrunchSlider", "Crunch", "crunch", 40 }, { "CenturionDeathPhysicsSlider", "Death Physics", "ragdollDeaths", 100 } }) do
+    local name, label, cvar, percent = unpack(item)
+    local slider, text = _G[name], _G[name .. "Text"]
+    local before = CVARS[cvar]
+    check(name .. " shows the setting", slider:GetValue(), percent)
+    check(name .. " caption", text:GetText(), label .. ": |cffffffff" .. percent .. "%|r")
+    check(name .. " low end", _G[name .. "Low"]:GetText(), "Off")
+    check(name .. " does not write when shown", CVARS[cvar], before)
+    slider:SetValue(35)
+    check(name .. " writes a share", CVARS[cvar], "0.35")
+    slider:SetValue(0)
+    check(name .. " turns it off", CVARS[cvar], "0.00")
+    check(name .. " says off", text:GetText(), label .. ": |cffffffffOff|r")
+    slider:SetValue(100)
+    check(name .. " goes to full", CVARS[cvar], "1.00")
+end
 
 -- graphics packs
 Open("CenturionGraphicsPacksPanel")
@@ -559,9 +597,12 @@ check("its section sits in its slot, under the swing timer", swingY > meterY, tr
 check("Centurion Graphics is a Video page", VideoOptionsFrame.categoryList[1], CenturionGraphicsPacksPanel)
 check("under that name", CenturionGraphicsPacksPanel.name, "Centurion Graphics")
 check("and in that window", CenturionGraphicsPacksPanel:GetParent(), VideoOptionsFrame.panelContainer)
-CVARS.clothPhysics = "0.25"
-CenturionGraphicsPacksPanel:default()
+check("Characters and Combat comes after it", VideoOptionsFrame.categoryList[2], CenturionEffectsPanel)
+check("in the same window", CenturionEffectsPanel:GetParent(), VideoOptionsFrame.panelContainer)
+CVARS.clothPhysics, CVARS.crunch = "0.25", "0.25"
+CenturionEffectsPanel:default()
 check("its Defaults", CVARS.clothPhysics, "1")
+check("of every slider", CVARS.crunch, "1")
 
 return failures, count
 """
@@ -658,7 +699,8 @@ def exercise(root, wow):
     for relative in ("ComboPoints.lua", "QuickKeybind.lua", "Gameplay/Nameplates/Nameplates.lua",
                      "Gameplay/Nameplates/PlayerCastBar.lua", "Gameplay/CharacterPane/ExpandedCharacterPane.lua",
                      "Gameplay/Realm/Modules/CenturionButtonVisuals.lua", "Gameplay/Realm/Modules/CenturionDamageMeter.lua",
-                     "Gameplay/Realm/Modules/CenturionCooldownViewer.lua"):
+                     "Gameplay/Realm/Modules/CenturionCooldownViewer.lua", "Gameplay/Realm/Modules/CenturionKillCam.lua",
+                     "Gameplay/Realm/Modules/CenturionVictoryPodium.lua", "Gameplay/Realm/Modules/CenturionSprays.lua"):
         source = (ui / relative).read_text(encoding="utf-8-sig").replace("\r\n", "\n")
         count += 1
         compiled = loadstring(source, "@" + relative)
