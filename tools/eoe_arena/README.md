@@ -33,6 +33,15 @@ Served by the data-driven `BattlegroundCustomArena`; everything positional is in
   returns null). The terrain keeps area 4500, and graveyard_zone ties 4500 to the
   Coldarra graveyard on Northrend.
 
+## Mados lighting
+
+Mados loads its Light rows from `forever_data/ar_world_light.txt`. Run
+`python mados_light.py <extracted-file> <staged-file>` separately for the copy in
+`runtime.zip` and the override inside `eternity.MPQ` in `eternity.zip`.
+Each package has its own lighting table. Keep each output in its original
+package at the same path. The script clones only the raid's default light
+and verifies its skybox. Reapplying it to a matching table changes no bytes.
+
 ## Why the floor needed a new map directory
 
 On 616 the floor is not static geometry. The platform WMO is placed with MODF
