@@ -33,7 +33,7 @@ function GetBindingText(command) return command end
 
 CVARS = {
     centurionNameTags = "1", centurionOutline = "1", centurionSolidZoom = "0", centurionHDPortraits = "1",
-    centurionHDFonts = "1", centurionIconSnap = "0", clothPhysics = "0.5", bodyJiggle = "0.5", battleWear = "0.5", showSwingTimer = "0", rightClickAutoShot = "1",
+    centurionHDFonts = "1", centurionIconSnap = "0", clothPhysics = "0.5", bodyJiggle = "0.5", battleWear = "0.5", crunch = "0.4", killCam = "0", showSwingTimer = "0", rightClickAutoShot = "1",
     autoRangedCombat = "1", gamepadEnabled = "1", gamepadFaceMovement = "1", gamepadFollowCamera = "0",
     gamepadInvertY = "0", gamepadHUD = "1", gamepadCameraSpeed = "1.00", gamepadCursorSpeed = "1.20",
     gamepadLeftDeadzone = "0.20", gamepadRightDeadzone = "0.20", gamepadDualSense = "0", gamepadState = "-1",
@@ -395,6 +395,18 @@ check("wear slider says off", CenturionBattleWearSliderText:GetText(), "Battle W
 CenturionBattleWearSlider:SetValue(100)
 check("wear slider goes to full", CVARS.battleWear, "1.00")
 
+-- crunch: how heavy a big hit feels, 0 is off
+Open("CenturionCombatOptionsPanel")
+check("crunch slider shows the setting", CenturionCrunchSlider:GetValue(), 40)
+check("crunch slider caption", CenturionCrunchSliderText:GetText(), "Crunch: |cffffffff40%|r")
+check("crunch slider low end", CenturionCrunchSliderLow:GetText(), "Off")
+check("showing the crunch slider does not write", CVARS.crunch, "0.4")
+CenturionCrunchSlider:SetValue(0)
+check("crunch slider turns it off", CVARS.crunch, "0.00")
+check("crunch slider says off", CenturionCrunchSliderText:GetText(), "Crunch: |cffffffffOff|r")
+CenturionCrunchSlider:SetValue(100)
+check("crunch slider goes to full", CVARS.crunch, "1.00")
+
 -- graphics packs
 Open("CenturionGraphicsPacksPanel")
 check("pack 1 on", CenturionGraphicsPack1:GetChecked(), 1)
@@ -457,6 +469,9 @@ local _, _, _, _, meterY = section:GetPoint(1)
 local _, _, _, _, shotY = CenturionCombatOptionsPanel.sections.autoShot:GetPoint(1)
 check("its section sits in its slot, between swing timer and Auto Shot", swingY > meterY and meterY > shotY, true)
 check("Auto Shot still ends inside the panel", shotY - CenturionCombatOptionsPanel.sections.autoShot.used >= -412, true)
+local _, _, _, _, crunchY = CenturionCombatOptionsPanel.sections.crunch:GetPoint(1)
+check("Hits comes after Auto Shot", shotY > crunchY, true)
+check("Hits still ends inside the panel", crunchY - CenturionCombatOptionsPanel.sections.crunch.used >= -412, true)
 
 return failures, count
 """
