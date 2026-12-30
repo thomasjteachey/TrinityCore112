@@ -9,12 +9,15 @@
 --   5. the corpses go after 30 s: what they had dropped goes with them;
 --   6. a Scarlet camp in a tower in Tirisfal, whose people stand inside the floor: the same on a building's floor. (They
 --      need about 5 minutes to come back between runs.) Then far away with everything on the move, and ragdollDeaths
---      off: nothing is left behind.
+--      off: nothing is left behind;
+--   7. the Death Physics slider at 5 %: of two that die in the same blast one goes limp and drops one thing, the other
+--      plays its animation with its weapons in its hands, and both lie where the server has them.
 -- Pictures: a burst of 12 a second of each kill and shove; the log ("DROP burst <what> from shot N") has their numbers.
 local Secure = MadosQARagdollSecure
 local TASKMASTER, PRAETORIAN, CAPTAIN, GUARD = "Defias Taskmaster", "Scarlet Praetorian", "Captain Melrache", "Scarlet Bodyguard"
 local ITEMS = { [TASKMASTER] = 1, [PRAETORIAN] = 2, [CAPTAIN] = 1, [GUARD] = 2 }
 local ARENA = { -13204.6, 276.6, 22.2, 0.6 }
+local BOOTY_BAY = { -14297.2, 531, 8.8, 4 }
 local TOWER = { 3077.4, -562.4, 126.9, 0.72 }
 
 local function Log(text)
@@ -290,6 +293,68 @@ local function RayCost(label)
     end
 end
 
+-- The slider at its lowest. Where the server has a body is where it is once the client has been told anew: after a
+-- journey out of sight and back.
+local function Slider()
+    if not MadosQABodyPlace then
+        Log("a build without the slider")
+        return
+    end
+    SetCVar("ragdollDeaths", "0.05")
+    for _, fighter in ipairs({ { 4417, TASKMASTER }, { 9448, PRAETORIAN } }) do
+        if not Summon(unpack(fighter)) then return end
+        Command((".damage %d"):format(UnitHealth("target") - 300))
+        Wait(0.3)
+    end
+    local before = #corpses
+    Secure("TargetUnit('player')")
+    Burst("slider", 5)
+    Wait(0.2)
+    Command(".cast 13241 triggered")
+    if not WaitFor(function() return #corpses >= before + 2 end, 6) then
+        Check(false, "slider: the blast did not kill both")
+        return
+    end
+    Wait(0.6)
+    local limp, loose, lay = 0, 0, {}
+    for i = 1, 2 do
+        local guid = corpses[before + i].guid
+        limp = limp + (select(7, MadosQABodyPlace(guid)) and 1 or 0)
+        loose = loose + select(2, Held(guid))
+        Describe(guid, "slider " .. i)
+    end
+    Check(limp == 1 and loose == 1, ("slider: %d of 2 bodies limp, %d items dropped, expected 1 and 1"):format(limp, loose))
+    Counts("slider", 1, 1)
+    Wait(5)
+    for i = 1, 2 do
+        local guid = corpses[before + i].guid
+        local x, y, z, modelX, modelY, modelZ, isLimp = MadosQABodyPlace(guid)
+        lay[i] = { x, y, z }
+        if isLimp then
+            local _, _, _, size, _, hips = MadosQARagdollInfo(guid)
+            Check(hips < 0.5 * size + 0.1, ("slider %d: the limp body lies %.2f yd from its unit, size %.2f"):format(i, hips, size))
+        elseif x then
+            local off = math.sqrt((modelX - x) ^ 2 + (modelY - y) ^ 2 + (modelZ - z) ^ 2)
+            Check(off < 0.15 and Held(guid) == ITEMS[corpses[before + i].name],
+                ("slider %d: the other lies %.2f yd from its unit, %d weapons in its hands"):format(i, off, Held(guid)))
+        end
+    end
+    Shot("slider at rest")
+    if not Travel(unpack(BOOTY_BAY)) then return end
+    local gone = WaitFor(function()
+        return not MadosQABodyPlace(corpses[before + 1].guid) and not MadosQABodyPlace(corpses[before + 2].guid)
+    end, 5)
+    Check(gone, "slider: both out of sight")
+    if not Travel(unpack(ARENA)) then return end
+    for i = 1, 2 do
+        local guid = corpses[before + i].guid
+        local back = WaitFor(function() return MadosQABodyPlace(guid) end, 6)
+        local x, y, z = MadosQABodyPlace(guid)
+        local off = back and lay[i][1] and math.sqrt((lay[i][1] - x) ^ 2 + (lay[i][2] - y) ^ 2 + (lay[i][3] - z) ^ 2)
+        Check(off and off < 0.3, ("slider %d: it lay %s yd from where the server has it"):format(i, off and ("%.2f"):format(off) or "an unknown number of"))
+    end
+end
+
 local function Main()
     if not Secure or not MadosQALooseGround then
         Check(false, "not a build with dropped weapons and the self-test functions")
@@ -393,11 +458,12 @@ local function Main()
     Wait(0.2)
     Check(loose == 2 and select(2, Held("player")) == 0, ("ragdollDeaths off: %d were loose, none is"):format(loose))
     Counts("switched off", 0, 0, 0)
-    SetCVar("ragdollDeaths", "1")
+    Slider()
 end
 
 local thread = nil
 local function Finish()
+    SetCVar("ragdollDeaths", "1")
     Log(("RESULT %d failed, %d screenshots"):format(failed, shots))
     thread = nil
     ForceQuit()
@@ -433,5 +499,5 @@ end
 MadosSelfTestScenario = {
     {"wait", 12}, {"cvar", "ragdollDeaths", "1"}, {"cvar", "nameplateShowEnemies", "0"}, {"cvar", "UnitNameNPC", "0"},
     {"run", "FlipCameraYaw(40)"}, {"zoom", -50}, {"wait", 1}, {"zoom", 10}, {"hideui"}, {"wait", 2},
-    {"run", "DropStart()"}, {"wait", 170}, {"quit"},
+    {"run", "DropStart()"}, {"wait", 210}, {"quit"},
 }

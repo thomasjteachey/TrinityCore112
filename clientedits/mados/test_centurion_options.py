@@ -37,7 +37,7 @@ CVARS = {
     autoRangedCombat = "1", gamepadEnabled = "1", gamepadFaceMovement = "1", gamepadFollowCamera = "0",
     gamepadInvertY = "0", gamepadHUD = "1", gamepadCameraSpeed = "1.00", gamepadCursorSpeed = "1.20",
     gamepadLeftDeadzone = "0.20", gamepadRightDeadzone = "0.20", gamepadDualSense = "0", gamepadState = "-1",
-    gamepadBindings = "A=JUMP;",
+    gamepadBindings = "A=JUMP;", ragdollDeaths = "1",
 }
 function GetCVar(name)
     if CVARS[name] == nil then error("unknown cvar " .. name) end
@@ -364,6 +364,29 @@ check("box of a missing cvar is disabled", CenturionSwingTimerCheck:IsEnabled(),
 CVARS.showSwingTimer = "0"
 CenturionCombatOptionsPanel:Hide() CenturionCombatOptionsPanel:Show()
 check("and enabled again with it", CenturionSwingTimerCheck:IsEnabled(), 1)
+
+-- death physics: how many limp bodies and dropped weapons may move at once, 0 is off
+Open("CenturionCombatOptionsPanel")
+check("death slider shows the setting", CenturionDeathPhysicsSlider:GetValue(), 100)
+check("death slider caption", CenturionDeathPhysicsSliderText:GetText(), "Death Physics: |cffffffff100%|r")
+check("death slider low end", CenturionDeathPhysicsSliderLow:GetText(), "Off")
+check("showing the death slider does not write", CVARS.ragdollDeaths, "1")
+CenturionDeathPhysicsSlider:SetValue(35)
+check("death slider writes a share", CVARS.ragdollDeaths, "0.35")
+CenturionDeathPhysicsSlider:SetValue(0)
+check("death slider turns it off", CVARS.ragdollDeaths, "0.00")
+check("death slider says off", CenturionDeathPhysicsSliderText:GetText(), "Death Physics: |cffffffffOff|r")
+if CenturionCrunchSlider then
+    local _, _, _, x, y = CenturionDeathPhysicsSlider:GetPoint(1)
+    local _, _, _, crunchX, crunchRow = CenturionCrunchSlider:GetPoint(1)
+    check("it sits beside Crunch", x > crunchX + 165, true)
+    check("in the same row", y, crunchRow)
+end
+do
+    local hits = CenturionCombatOptionsPanel.sections.crunch
+    local _, _, _, _, top = hits:GetPoint(1)
+    check("and ends inside the panel", top - hits.used >= -412, true)
+end
 
 -- Edit Mode button
 Open("CenturionOptionsPanel")
