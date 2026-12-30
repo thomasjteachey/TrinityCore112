@@ -1695,6 +1695,8 @@ void Battleground::EndBattleground(uint32 winner)
     //we must set it this way, because end time is sent in packet!
     m_EndTime = TIME_TO_AUTOREMOVE;
 
+    BuildVictoryPodium(winner);
+
     WorldPacket pvpLogData;
     BuildPvPLogDataPacket(pvpLogData);
 
@@ -2235,6 +2237,7 @@ void Battleground::Reset()
     SetLastResurrectTime(0);
     m_Events = 0;
     m_MatchHonor.clear();
+    m_VictoryPodium.clear();
 
     if (m_InvitedAlliance > 0 || m_InvitedHorde > 0)
         TC_LOG_ERROR("bg.battleground", "Battleground::Reset: one of the counters is not 0 (alliance: {}, horde: {}) for BG (map: {}, instance id: {})!",
@@ -3164,6 +3167,9 @@ void Battleground::BuildPvPLogDataPacket(WorldPacket& data, Player const* viewer
             score->BonusHonor = m_Players.find(score->PlayerGuid)->second.Team == HORDE ? 1 : 0;
         score->AppendToPacket(data);
     }
+
+    if (GetStatus() == STATUS_WAIT_LEAVE && !m_VictoryPodium.empty())
+        data.append(m_VictoryPodium);
 }
 
 bool Battleground::UpdatePlayerScore(Player* player, uint32 type, uint32 value, bool doAddHonor)
