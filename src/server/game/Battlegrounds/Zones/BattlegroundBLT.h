@@ -41,6 +41,8 @@
 #include "BattlegroundScore.h"
 #include "EventMap.h"
 #include "Position.h"
+#include "BattlegroundBLTFoes.h"
+#include "BattlegroundBLTFog.h"
 #include "BattlegroundBLTHero.h"
 #include <memory>
 
@@ -173,15 +175,29 @@ public:
 
     // The WC3 hero layer (BattlegroundBLTHero.h).
     BltHeroLayer* GetHeroLayer() const { return Heroes(); }
+    // What the enemies do besides swinging (BattlegroundBLTFoes.h).
+    BltFoes* GetFoes() const { return Foes(); }
+    // What the party sees (BattlegroundBLTFog.h).
+    BltFog* GetFog() const { return Fog(); }
     bool UsesArenaDeathRules() const override { return true; }
     bool AllowsCorpseReclaim() const override { return false; }
     // The enemy side is never players; an empty Horde must not end the run.
     bool AllowsPrematureFinish() const override { return false; }
 
+    void SendTextToAll(std::string const& text);
+
+    // Looking into a run and hurrying it along (.balin, balin_heroes.cpp).
+    std::vector<std::string> Describe(Player const* player) const;
+    void Hurry(uint32 seconds);
+    uint32 KillNear(Player* player, float yards);
+
     void ModifyEndOfMatchHonorRewards(uint32 winner, uint32 team, uint32& winnerHonor, uint32& loserHonor) const override;
     void ModifyEndOfMatchMoneyRewards(uint32 winner, uint32 team, uint32& winnerMoney, uint32& loserMoney) const override;
 
 private:
+    friend class BltFoes;
+    friend class BltFog;
+
     enum class Phase : uint8
     {
         Siege,      // waves until the Cave Troll dies
@@ -252,6 +268,8 @@ private:
     void RefreshHunters();
     void ReachCheckpoint(uint32 index);
     void OnNamedDeath(uint8 var, Creature* creature);
+    void ClearSidePath(std::string const& text);
+    void CheckPads();
     void StartBalrog();
     void StartOutside();
     void StartAmbush();
@@ -271,7 +289,6 @@ private:
     uint32 SquadSize() const;
     uint32 HunterCap() const;
     void UpdateScoreWorldStates();
-    void SendTextToAll(std::string const& text);
     void DespawnAllCreatures();
     Creature* GetNamed(uint8 var) const;
 
@@ -315,19 +332,25 @@ private:
     bool _arashgulRisen;
     bool _angmarAwake;
     bool _cdceRemovedForGood;
-    uint8 _uglukPhase;                    // reinforcement phases done (75/50/25%)
+    bool _uglukGreeted;                   // he has been attacked: his health bar is up
+    uint8 _arashgulWait;                  // seconds the fires before the bridge have burned on
     uint32 _raidCount;
     // BattlegroundMgr copies the template BG for every instance, so the slot is
     // copyable: a copy starts empty and Heroes() builds that copy's own layer.
-    struct HeroLayerSlot
+    template <class Layer>
+    struct LayerSlot
     {
-        HeroLayerSlot() = default;
-        HeroLayerSlot(HeroLayerSlot const&) { }
-        HeroLayerSlot& operator=(HeroLayerSlot const&) { return *this; }
-        std::unique_ptr<BltHeroLayer> layer;
+        LayerSlot() = default;
+        LayerSlot(LayerSlot const&) { }
+        LayerSlot& operator=(LayerSlot const&) { return *this; }
+        std::unique_ptr<Layer> layer;
     };
-    mutable HeroLayerSlot _heroSlot;
+    mutable LayerSlot<BltHeroLayer> _heroSlot;
+    mutable LayerSlot<BltFoes> _foeSlot;
+    mutable LayerSlot<BltFog> _fogSlot;
     BltHeroLayer* Heroes() const;
+    BltFoes* Foes() const;
+    BltFog* Fog() const;
 };
 
 #endif
