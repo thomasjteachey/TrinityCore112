@@ -129,18 +129,29 @@ local function JoinArathi()
     HideUIPanel(PVPParentFrame)
 end
 
+-- The battlemaster opens the arena window by gossip or at once; three ways to talk to him, one after the other.
 local function JoinArena()
-    MadosQASecure('TargetUnit("Zeggon Botsnap") InteractUnit("target")')
-    Sleep(2)
-    if not ArenaFrame:IsShown() then
-        L("gossip: " .. table.concat({ tostringall(GetGossipOptions()) }, "; "))
-        SelectGossipOption(1)
+    SetCVar("autointeract", "1")
+    SetCVar("softTargetInteract", "3")
+    SetCVar("SoftTargetInteractArc", "2")
+    SetCVar("SoftTargetInteractRange", "10")
+    Sleep(1)
+    for _, way in ipairs({ "RunBinding('INTERACTTARGET')", 'TargetUnit("Zeggon Botsnap") InteractUnit("target")', "RunBinding('INTERACTTARGET')" }) do
+        L(("talk: %s; in reach %s, target %s, near %s, zone %s"):format(way, tostring(UnitName("softinteract")), tostring(UnitName("target")), tostring(CheckInteractDistance("target", 3)), tostring(GetSubZoneText())))
+        MadosQASecure(way)
         Sleep(2)
+        local options = { GetGossipOptions() }
+        if #options > 0 and not ArenaFrame:IsShown() then
+            L("gossip: " .. table.concat({ tostringall(unpack(options)) }, "; "))
+            SelectGossipOption(1)
+            Sleep(2)
+        end
+        if ArenaFrame:IsShown() then break end
     end
-    L("target " .. tostring(UnitName("target")) .. ", arena window " .. tostring(ArenaFrame:IsShown()))
-    ArenaFrame.selection = MAX_ARENA_TEAMS + 2      -- 3v3 skirmish
-    ArenaFrame_Update()
-    MadosQASecure("ArenaFrameJoinButton:Click()")
+    L("arena window " .. tostring(ArenaFrame:IsShown()))
+    Shot("battlemaster")
+    MadosQASecure("JoinBattlefield(2)")             -- the second practice row: a 3v3 skirmish
+    HideUIPanel(ArenaFrame)
 end
 
 local function Match()

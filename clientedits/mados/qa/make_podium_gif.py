@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import sys
 
+import numpy as np
 from PIL import Image
 
 
@@ -31,15 +32,30 @@ def main():
 
     with ThreadPoolExecutor(6) as pool:
         frames = list(pool.map(load, shots[first - 1:last]))
+    # What hardly changed keeps its old colour (the pictures are JPEGs): a still background then costs next to nothing.
+    shown = np.asarray(frames[0]).astype(np.int16)
+    for i, frame in enumerate(frames):
+        now = np.asarray(frame).astype(np.int16)
+        moved = np.abs(now - shown).max(axis=2, keepdims=True) > 14
+        shown = np.where(moved, now, shown)
+        frames[i] = Image.fromarray(shown.astype(np.uint8))
     # One palette for the whole GIF, from pictures all along it: the colours do not flicker.
     picks = frames[:: max(1, len(frames) // 6)]
     sheet = Image.new("RGB", (width, frames[0].height * len(picks)))
     for i, frame in enumerate(picks):
         sheet.paste(frame, (0, i * frame.height))
-    palette = sheet.quantize(255, method=Image.Quantize.MEDIANCUT)
-    frames = [f.quantize(palette=palette, dither=Image.Dither.NONE) for f in frames]
+    palette = sheet.quantize(254, method=Image.Quantize.MEDIANCUT)
+    frames = [np.asarray(f.quantize(palette=palette, dither=Image.Dither.NONE)) for f in frames]
+    # Colour 255 is see-through: only what changed since the picture before is stored.
+    frames = [frames[0]] + [np.where(now == before, 255, now).astype(np.uint8) for before, now in zip(frames, frames[1:])]
+    images = []
+    for frame in frames:
+        image = Image.fromarray(frame, "P")
+        image.putpalette(palette.getpalette())
+        images.append(image)
+    frames = images
     out.parent.mkdir(parents=True, exist_ok=True)
-    frames[0].save(out, save_all=True, append_images=frames[1:], duration=83, loop=0, optimize=False)
+    frames[0].save(out, save_all=True, append_images=frames[1:], duration=83, loop=0, optimize=False, disposal=1, transparency=255)
     print(out, len(frames), "frames,", out.stat().st_size // 1024, "KB")
 
 
