@@ -35,7 +35,7 @@
 
 enum BattlegroundDSIMisc
 {
-    DSI_MAX_SCORE                   = 2000,
+    DSI_MAX_SCORE                   = 1600,
     DSI_POINTS_PER_HONOR            = 260,                  // as in Arathi Basin and Eye of the Storm
 
     DSI_CAPTURE_TIME                = 60 * IN_MILLISECONDS, // the four capture points' own value
@@ -64,6 +64,7 @@ enum BattlegroundDSIMisc
     DSI_GRAVEYARD_ALLIANCE          = 52722,
     DSI_GRAVEYARD_HORDE             = 52723,
 
+    DSI_WS_MAX_SCORE                = 1780,                 // Arathi Basin's resource limit
     // the four numbers over the match, under the names Eye of the Storm has for them
     DSI_WS_SCORE_ALLIANCE           = 2749,
     DSI_WS_SCORE_HORDE              = 2750,
@@ -607,7 +608,6 @@ void BattlegroundDSI::EventPlayerDroppedFlag(Player* player)
         return;
 
     _flagTimer = DSI_FLAG_DROPPED_TIME;
-    player->CastSpell(player, SPELL_RECENTLY_DROPPED_FLAG, true);
     if (GameObject* flag = player->SummonGameObject(DSI_ENTRY_FLAG_DROPPED, player->GetPosition(),
         QuaternionData::fromEulerAnglesZYX(player->GetOrientation(), 0.f, 0.f), 1min, GO_SUMMON_TIMED_DESPAWN))
         _droppedFlag = flag->GetGUID();
@@ -702,6 +702,7 @@ WorldSafeLocsEntry const* BattlegroundDSI::GetClosestGraveyard(Player* player)
 
 void BattlegroundDSI::FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet)
 {
+    packet.Worldstates.emplace_back(DSI_WS_MAX_SCORE, GetResourceLimit(DSI_MAX_SCORE));
     packet.Worldstates.emplace_back(DSI_WS_SCORE_ALLIANCE, m_TeamScores[TEAM_ALLIANCE]);
     packet.Worldstates.emplace_back(DSI_WS_SCORE_HORDE, m_TeamScores[TEAM_HORDE]);
     packet.Worldstates.emplace_back(DSI_WS_BASES_ALLIANCE, CountNodes(TEAM_ALLIANCE));

@@ -154,9 +154,7 @@ ObjectGuid BattlegroundEY::GetFlagPickupGUID(ObjectGuid playerGuid) const
     if (flagGuid.IsEmpty() || !map)
         return ObjectGuid::Empty;
 
-    // GameObject::Use refuses the flag to the dead, the immune and anyone
-    // still under Recently Dropped Flag. Sending them to it would only park
-    // them on a flag they cannot take.
+    // Only send a bot to the flag if GameObject::Use would let it take it.
     Player const* player = ObjectAccessor::GetPlayer(map, playerGuid);
     GameObject* flag = map->GetGameObject(flagGuid);
     if (!player || !flag || !player->CanUseBattlegroundObject(flag))
@@ -810,7 +808,6 @@ void BattlegroundEY::EventPlayerDroppedFlag(Player* player)
     player->RemoveAurasDueToSpell(BG_EY_NETHERSTORM_FLAG_SPELL);
     m_FlagState = BG_EY_FLAG_STATE_ON_GROUND;
     m_FlagsTimer = BG_EY_FLAG_RESPAWN_TIME;
-    player->CastSpell(player, SPELL_RECENTLY_DROPPED_FLAG, true);
     player->CastSpell(player, BG_EY_PLAYER_DROPPED_FLAG_SPELL, true);
     //this does not work correctly :((it should remove flag carrier name)
     UpdateWorldState(NETHERSTORM_FLAG_STATE_HORDE, BG_EY_FLAG_STATE_WAIT_RESPAWN);

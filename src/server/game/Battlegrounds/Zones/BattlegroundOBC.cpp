@@ -463,9 +463,7 @@ void BattlegroundOBC::EventPlayerDroppedFlag(Player* player)
     _flagState = BG_OBC_FLAG_STATE_ON_GROUND;
     _flagResetTimer = BG_OBC_FLAG_DROP_RETURN_TIME;
 
-    // Deliberately NO SPELL_RECENTLY_DROPPED_FLAG and no pickup-lockout
-    // debuff: the dropper is allowed to grab the flag right back up. 34991
-    // only summons the clickable ground flag (184142) at the drop spot.
+    // 34991 summons the clickable ground flag (184142) at the drop spot.
     player->CastSpell(player, BG_OBC_PLAYER_DROPPED_FLAG_SPELL, true);
 
     // Both objective lights turn off while nobody is carrying.

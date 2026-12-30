@@ -4247,7 +4247,7 @@
 "MapID": 2997,
 "PhaseShift": 0,
 "StateVariable": 2769,
-"String_lang": "Bases: %2752w  Resources: %2749w/2000",
+"String_lang": "Bases: %2752w  Resources: %2749w/%1780w",
 "Tooltip_lang": "Alliance status",
 "Type": 0
 },
@@ -4264,7 +4264,7 @@
 "MapID": 2997,
 "PhaseShift": 0,
 "StateVariable": 2770,
-"String_lang": "Bases: %2753w  Resources: %2750w/2000",
+"String_lang": "Bases: %2753w  Resources: %2750w/%1780w",
 "Tooltip_lang": "Horde status",
 "Type": 0
 },

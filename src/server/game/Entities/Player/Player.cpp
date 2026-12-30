@@ -29438,7 +29438,6 @@ bool Player::CanUseBattlegroundObject(GameObject* gameobject) const
     bool const bltObject = gameobject && gameobject->GetMapId() == 1691 &&
         gameobject->GetGoType() == GAMEOBJECT_TYPE_FLAGSTAND;
     return ((!isTotalImmune() || bltObject || CanBypassBattlegroundObjectImmunity(gameobject)) &&
-        !HasAura(SPELL_RECENTLY_DROPPED_FLAG) &&       // Still has recently held flag debuff
         !IsSpectator() &&                              // Spectators cannot interact with BG objects
         IsAlive());                                    // Alive
 }

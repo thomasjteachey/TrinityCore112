@@ -925,22 +925,19 @@
             pick.Self(!shadow && ForeverEnemyCount(player, 9.0f) >= 3 && mana > 40.0f, 20.0f, "priest holy nova", "damage around and heal the group", 15237);
         }
 
-        // Cleaning. The bots' shared dispel pause applies.
-        if (!playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotDispelCooldownToken))
+        if (pick.Ready(527))
         {
-            if (pick.Ready(527))
-            {
-                pick.Ally(SelectFriendlyDispelTarget(player, DISPEL_MAGIC, 30.0f), healer ? 46.0f : 26.0f, "priest dispel magic", "take a magic effect off an ally", 527);
-                Unit const* buffed = hostile ? SelectEnemyDispelTarget(player, DISPEL_MAGIC, target, 30.0f) : nullptr;
-                pick.Enemy(buffed && ForeverIsPlayer(buffed), healer ? 44.0f : 25.0f, "priest dispel magic", "strip an enemy's buff", 527, buffed);
-            }
-            uint32 const cure = pick.Knows(552) ? 552 : 528; // Abolish Disease 32, Cure Disease 14
-            if (healer && pick.Ready(cure))
-            {
-                Unit const* diseased = SelectFriendlyDispelTarget(player, DISPEL_DISEASE, 30.0f);
-                pick.Ally(diseased && !HasAuraFromSpellChain(diseased, 552) ? diseased : nullptr, 45.0f,
-                    cure == 552 ? "priest abolish disease" : "priest cure disease", "cure an ally", cure);
-            }
+            pick.Ally(SelectFriendlyDispelTarget(player, DISPEL_MAGIC, 30.0f), healer ? 46.0f : 26.0f, "priest dispel magic", "take a magic effect off an ally", 527);
+            Unit const* buffed = hostile && !playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotDispelCooldownToken) ?
+                SelectEnemyDispelTarget(player, DISPEL_MAGIC, target, 30.0f) : nullptr;
+            pick.Enemy(buffed && ForeverIsPlayer(buffed), healer ? 44.0f : 25.0f, "priest dispel magic", "strip an enemy's buff", 527, buffed);
+        }
+        uint32 const cure = pick.Knows(552) ? 552 : 528; // Abolish Disease 32, Cure Disease 14
+        if (healer && pick.Ready(cure))
+        {
+            Unit const* diseased = SelectFriendlyDispelTarget(player, DISPEL_DISEASE, 30.0f);
+            pick.Ally(diseased && !HasAuraFromSpellChain(diseased, 552) ? diseased : nullptr, 45.0f,
+                cure == 552 ? "priest abolish disease" : "priest cure disease", "cure an ally", cure);
         }
         if (pick.Ready(6346) && (SelectEnemyClassTarget(player, CLASS_WARLOCK, 40.0f) || SelectEnemyClassTarget(player, CLASS_PRIEST, 40.0f) ||
             SelectEnemyClassTarget(player, CLASS_WARRIOR, 40.0f)))
@@ -1101,7 +1098,7 @@
             }
             if (!HasActiveWaterTotem(player))
             {
-                if (against && pick.Ready(8166) && SelectFriendlyDispelTarget(player, DISPEL_POISON, 20.0f))
+                if (against && pick.Ready(8166) && SelectFriendlyDebuffedTarget(player, DISPEL_POISON, 20.0f))
                     pick.Self(true, 54.0f, "shaman poison cleansing totem", "cure poison around", 8166);
                 pick.Self(worthIt && player->HealthBelowPct(70) && !restoration, 52.2f, "shaman healing stream totem", "steady healing", 5394);
                 pick.Self(worthIt && mana < 85.0f, 52.1f, "shaman mana spring totem", "steady mana", 5675);
@@ -1211,7 +1208,7 @@
             break;
         }
         if (pick.Ready(475))
-            pick.Ally(SelectFriendlyCurseTarget(player, 30.0f), 42.0f, "mage remove lesser curse", "take a curse off an ally", 475);
+            pick.Ally(SelectFriendlyDispelTarget(player, DISPEL_CURSE, 30.0f), 42.0f, "mage remove lesser curse", "take a curse off an ally", 475);
 
         if (hostile)
         {
@@ -1586,16 +1583,13 @@
             pick.Self(player->HealthBelowPct(35), 50.0f, "druid healing touch", "self-heal", 5185);
         }
 
-        if (!playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotDispelCooldownToken))
+        if (pick.Ready(2782))
+            pick.Ally(SelectFriendlyDispelTarget(player, DISPEL_CURSE, 30.0f), 48.2f, "druid remove curse", "take a curse off an ally", 2782);
+        if (pick.Ready(2893))
         {
-            if (pick.Ready(2782))
-                pick.Ally(SelectFriendlyDispelTarget(player, DISPEL_CURSE, 30.0f), 48.2f, "druid remove curse", "take a curse off an ally", 2782);
-            if (pick.Ready(2893))
-            {
-                Unit const* poisoned = SelectFriendlyDispelTarget(player, DISPEL_POISON, 30.0f);
-                pick.Ally(poisoned && !HasAuraFromSpellChain(poisoned, 2893) ? poisoned : nullptr, 48.1f,
-                    "druid abolish poison", "cure an ally", 2893);
-            }
+            Unit const* poisoned = SelectFriendlyDispelTarget(player, DISPEL_POISON, 30.0f);
+            pick.Ally(poisoned && !HasAuraFromSpellChain(poisoned, 2893) ? poisoned : nullptr, 48.1f,
+                "druid abolish poison", "cure an ally", 2893);
         }
 
         if (hostile)

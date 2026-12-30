@@ -100,7 +100,6 @@ uint32 CountNearbyEnemies(Player const* player, float maxDistance);
 SpellDecision SelectOutOfCombatEatDrinkOrMountSpell(Player const* player);
 SpellDecision SelectRacialSpell(Player const* player, Unit const* target, Unit const* allyTarget);
 bool HasActiveMovementEffectSpline(Player const* player);
-bool IsDispelThrottleExemptCast(Player const* player, uint32 spellId);
 
 constexpr float kReferenceHunterMeleeDistance = 5.0f;
 constexpr float kReferenceHunterSwitchDistance = 8.0f;
@@ -1754,14 +1753,6 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
 
         bool const foreverClasses = playerbot::Forever::Active();
 
-        // Treat the shared playerbot dispel cooldown as an immediate castability
-        // failure so the same decision pass suppresses this dispel and selects the
-        // next available action instead of returning an idle cooldown attempt.
-        if (IsPlayerbotDispelSpell(decision.spellId) &&
-            !IsDispelThrottleExemptCast(player, decision.spellId) &&
-            playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotDispelCooldownToken))
-            return false;
-
         if (decision.spellId == kDruidCasterFaerieFireSpellId &&
             playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kDruidCasterFaerieFireSpellId))
             return false;
@@ -2024,6 +2015,12 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
     if (decision.targetMode == playerbot::PvpClassSpellContext::TargetMode::Ally && !IsFriendlySupportTarget(player, resolvedTarget))
         return false;
     if (decision.targetMode == playerbot::PvpClassSpellContext::TargetMode::Pet && resolvedTarget != player->GetPet())
+        return false;
+
+    // Check the actual recipient, including any explicit target override.
+    if (IsPlayerbotDispelSpell(decision.spellId) &&
+        playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotDispelCooldownToken) &&
+        !playerbot::PvpCore::IsDispelThrottleExempt(player, decision.spellId, decision.targetMode, resolvedTarget))
         return false;
 
     // A cast the target is wholly immune to is a wasted global cooldown, and the
@@ -2387,24 +2384,12 @@ struct TacticalDecision
         return selection;
     }
 
-// The shared dispel throttle exists so a bot cannot burn every global casting
-// into a protected or undispellable aura. Enhancement is the one spec whose
-// whole job in a fight is to purge, so its Purge is let through: it neither
-// waits on the throttle nor arms it, since arming it on the first cast is the
-// same as waiting on it for the second.
-//
-// Scoped to Purge on purpose. A shaman's OTHER dispels (Cure Poison, Cure
-// Disease) still answer to the throttle like everyone else's, and because the
-// exemption is asked per spell rather than per bot, one of those arming the
-// token never locks Purge out.
-bool IsDispelThrottleExemptCast(Player const* player, uint32 spellId)
+bool IsHumanDispelTarget(Unit const* target)
 {
-    // Cheap gates first: spec detection can fall through to a full pass over
-    // the talent store, and this is asked from the castability check.
-    if (!player || player->GetClass() != CLASS_SHAMAN || !IsPurgeFamilySpell(spellId))
-        return false;
-
-    return DetectClassicClassProfile(player).profile == ClassicClassProfile::SecondaryClassic;
+    Player const* recipient = target ? target->ToPlayer() : nullptr;
+    WorldSession const* session = recipient ? recipient->GetSession() : nullptr;
+    return session && !session->IsVirtualSession() && !session->IsTransientPlayerSession() &&
+        !playerbot::IsManagedRandomBot(recipient);
 }
 
 bool PartyBenefitsFromWindfuryTotem(Player const* player)
@@ -4926,50 +4911,6 @@ Unit const* SelectEnemyCastingTarget(Player const* player, float maxDistance, Un
         return nullptr;
     }
 
-    Unit const* SelectFriendlyCurseTarget(Player const* player, float maxDistance)
-    {
-        if (!player || !player->FindMap())
-            return nullptr;
-
-        auto hasDispellableCurse = [&](Unit const* target)
-        {
-            if (!target || !target->IsAlive())
-                return false;
-
-            DispelChargesList dispelList;
-            target->GetDispellableAuraList(player, (1 << DISPEL_CURSE), dispelList);
-            return !dispelList.empty();
-        };
-
-        Unit const* best = nullptr;
-        float bestDistance = std::numeric_limits<float>::max();
-        Map::PlayerList const& mapPlayers = player->FindMap()->GetPlayers();
-        for (Map::PlayerList::const_iterator itr = mapPlayers.begin(); itr != mapPlayers.end(); ++itr)
-        {
-            Player* candidate = itr->GetSource();
-            if (!candidate || candidate == player || !candidate->IsAlive())
-                continue;
-            if (!IsFriendlySupportTarget(player, candidate))
-                continue;
-            if (!player->IsWithinDistInMap(candidate, maxDistance) || !player->IsWithinLOSInMap(candidate))
-                continue;
-            if (!hasDispellableCurse(candidate))
-                continue;
-
-            float const distance = player->GetDistance(candidate);
-            if (distance < bestDistance)
-            {
-                best = candidate;
-                bestDistance = distance;
-            }
-        }
-
-        if (best)
-            return best;
-
-        return hasDispellableCurse(player) ? player : nullptr;
-    }
-
     Unit const* SelectRogueBlindTarget(Player const* player, Unit const* primaryTarget, float maxDistance)
     {
         if (!player || !player->FindMap())
@@ -5360,7 +5301,7 @@ Unit const* SelectFriendlyCasterTarget(Player const* player, float maxDistance, 
         return best ? best : selfCandidate;
     }
 
-    Unit const* SelectFriendlyDispelTarget(Player const* player, DispelType dispelType, float maxDistance)
+    Unit const* SelectFriendlyDebuffedTarget(Player const* player, DispelType dispelType, float maxDistance, bool humansOnly = false)
     {
         if (!player || !player->FindMap())
             return nullptr;
@@ -5383,11 +5324,11 @@ Unit const* SelectFriendlyCasterTarget(Player const* player, float maxDistance, 
             Player* candidate = itr->GetSource();
             if (!candidate || candidate == player || !candidate->IsAlive())
                 continue;
-            if (!IsFriendlySupportTarget(player, candidate))
+            if (!player->IsWithinDistInMap(candidate, maxDistance) || !IsFriendlySupportTarget(player, candidate))
                 continue;
-            if (!player->IsWithinDistInMap(candidate, maxDistance) || !player->IsWithinLOSInMap(candidate))
+            if (humansOnly && !IsHumanDispelTarget(candidate))
                 continue;
-            if (!hasDispellableAura(candidate))
+            if (!player->IsWithinLOSInMap(candidate) || !hasDispellableAura(candidate))
                 continue;
 
             float const distance = player->GetDistance(candidate);
@@ -5398,10 +5339,17 @@ Unit const* SelectFriendlyCasterTarget(Player const* player, float maxDistance, 
             }
         }
 
-        if (best)
+        if (best || humansOnly)
             return best;
 
         return hasDispellableAura(player) ? player : nullptr;
+    }
+
+    Unit const* SelectFriendlyDispelTarget(Player const* player, DispelType dispelType, float maxDistance)
+    {
+        // Skip throttled recipients before ranking so a closer bot cannot hide a human.
+        bool const humansOnly = playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotDispelCooldownToken);
+        return SelectFriendlyDebuffedTarget(player, dispelType, maxDistance, humansOnly);
     }
 
     Unit const* SelectEnemyNonBreakableCrowdControlTarget(Player const* player, float maxDistance)
@@ -6313,7 +6261,7 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
     if (!mageArmorSpellId)
         mageArmorSpellId = ResolveKnownPlayerSpellInChain(player, 168);     // else Frost Armor
     bool const mageArmorMissing = !HasAuraFromSpellChain(player, 7302) && !HasAuraFromSpellChain(player, 168);
-    Unit const* cursedTarget = IsSpellReady(player, 475) ? SelectFriendlyCurseTarget(player, 40.0f) : nullptr;
+    Unit const* cursedTarget = IsSpellReady(player, 475) ? SelectFriendlyDispelTarget(player, DISPEL_CURSE, 40.0f) : nullptr;
     Unit const* castingTarget = IsSpellReady(player, 2139) ? SelectEnemyCastingTarget(player, 30.0f, target) : nullptr;
     Unit const* polymorphTarget =
         (IsSpellReady(player, 12826) && !AnyEnemyPolymorphed(player, 40.0f)) ? SelectPolymorphTarget(player, target, 30.0f) : nullptr;
@@ -6455,7 +6403,7 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
     }
 
     bool const dispelThrottleActive = playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotDispelCooldownToken);
-    Unit const* debuffedAlly = (!dispelThrottleActive && IsSpellReady(player, 988)) ? SelectFriendlyDispelTarget(player, DISPEL_MAGIC, GetConfiguredHealRange()) : nullptr;
+    Unit const* debuffedAlly = IsSpellReady(player, 988) ? SelectFriendlyDispelTarget(player, DISPEL_MAGIC, GetConfiguredHealRange()) : nullptr;
     Unit const* enemyBuffedTarget = (!dispelThrottleActive && IsSpellReady(player, 988) && hasHostileTarget) ? SelectEnemyDispelTarget(player, DISPEL_MAGIC, target, GetConfiguredSpellRange()) : nullptr;
     Unit const* shieldTarget = IsSpellReady(player, 10901) ? SelectFriendlyHealthTarget(player, GetConfiguredHealRange(), 50.0f, kPriestWeakenedSoulSpellId) : nullptr;
     Unit const* renewTarget = IsSpellReady(player, 10929) ? SelectFriendlyHealthTarget(player, GetConfiguredHealRange(), 80.0f) : nullptr;
@@ -6744,9 +6692,8 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
     }
 
         Unit const* lowManaAlly = (feralMayUseCasterUtility && IsSpellReady(player, 29166)) ? SelectFriendlyLowManaTarget(player, 40.0f, 10.0f) : nullptr;
-        bool const dispelThrottleActive = playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotDispelCooldownToken);
-        Unit const* cursedTarget = (feralMayUseCasterUtility && !dispelThrottleActive && IsSpellReady(player, 2782)) ? SelectFriendlyDispelTarget(player, DISPEL_CURSE, 40.0f) : nullptr;
-        Unit const* poisonedTarget = (feralMayUseCasterUtility && !dispelThrottleActive && IsSpellReady(player, 2893)) ? SelectFriendlyDispelTarget(player, DISPEL_POISON, 40.0f) : nullptr;
+        Unit const* cursedTarget = (feralMayUseCasterUtility && IsSpellReady(player, 2782)) ? SelectFriendlyDispelTarget(player, DISPEL_CURSE, 40.0f) : nullptr;
+        Unit const* poisonedTarget = (feralMayUseCasterUtility && IsSpellReady(player, 2893)) ? SelectFriendlyDispelTarget(player, DISPEL_POISON, 40.0f) : nullptr;
         Unit const* swiftmendTarget = IsSpellReady(player, 18562) ? SelectFriendlyHealthTarget(player, 40.0f, 50.0f) : nullptr;
         Unit const* emergencyLowTarget = (IsSpellReady(player, 17116) && IsSpellReady(player, 25297)) ? SelectFriendlyHealthTarget(player, 40.0f, 25.0f) : nullptr;
         Unit const* emergencyTarget = IsSpellReady(player, 25297) ? SelectFriendlyHealthTarget(player, 40.0f, 50.0f) : nullptr;
@@ -7179,7 +7126,7 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
         firestoneRange > 0.0f && !playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotDispelCooldownToken)) ?
         SelectEnemyDispelTarget(player, DISPEL_MAGIC, target, firestoneRange) : nullptr;
     uint32 const spellstoneItemEntry = isAfflictionWarlock ? SelectReadyWarlockSpellstoneItemEntry(player) : 0;
-    bool const hasSelfMagicDebuff = SelectFriendlyDispelTarget(player, DISPEL_MAGIC, 0.0f) == player;
+    bool const hasSelfMagicDebuff = SelectFriendlyDebuffedTarget(player, DISPEL_MAGIC, 0.0f) == player;
     bool const shouldUseSpellstone = spellstoneItemEntry != 0 && hasSelfMagicDebuff;
 
     bool const canUseVoidwalkerSacrifice = !isAfflictionWarlock && !isDestructionWarlock && player->HealthBelowPct(25) && !HasAuraFromSpellChain(player, 19443) &&
@@ -8001,7 +7948,7 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
             (target && target->GetTypeId() != TYPEID_PLAYER && player->IsWithinDistInMap(target, 20.0f))), 55.0f,
         { "shaman frost shock", isEnhancementShaman && enhNeedsGapClose ? "snare the kill target while chasing" : "snare medium-range melee threats",
             10473, playerbot::PvpClassSpellContext::TargetMode::Enemy });
-    Unit const* poisonedAllyInTotemRange = inCombat && IsSpellReady(player, 81477) ? SelectFriendlyDispelTarget(player, DISPEL_POISON, 20.0f) : nullptr;
+    Unit const* poisonedAllyInTotemRange = inCombat && IsSpellReady(player, 81477) ? SelectFriendlyDebuffedTarget(player, DISPEL_POISON, 20.0f) : nullptr;
     AddDecisionCandidate(candidates, inCombat && poisonedAllyInTotemRange && poisonEnemyNearby && !HasActiveWaterTotem(player), 54.0f,
         { "shaman poison cleansing totem", "answer rogue/hunter poison pressure with a nearby water totem", 81477, playerbot::PvpClassSpellContext::TargetMode::Self });
     AddDecisionCandidate(candidates, inCombat && fearCasterEnemyNearby && !HasActiveEarthTotem(player) && IsSpellReady(player, 81476), 53.0f,
@@ -9722,9 +9669,19 @@ bool PvpCore::HasBreakableCrowdControlFor(Player const* observer, Unit const* ta
     return false;
 }
 
-bool PvpCore::IsDispelThrottleExempt(Player const* player, uint32 spellId)
+bool PvpCore::IsDispelThrottleExempt(Player const* player, uint32 spellId, PvpClassSpellContext::TargetMode mode, Unit const* target)
 {
-    return IsDispelThrottleExemptCast(player, spellId);
+    if (!player)
+        return false;
+
+    if (mode == PvpClassSpellContext::TargetMode::Ally && target != player && IsHumanDispelTarget(target))
+        return true;
+
+    // Enhancement can keep purging every global, even after a different dispel.
+    if (player->GetClass() != CLASS_SHAMAN || !IsPurgeFamilySpell(spellId))
+        return false;
+
+    return DetectClassicClassProfile(player).profile == ClassicClassProfile::SecondaryClassic;
 }
 
 bool PvpCore::UsesMeleeSpacing(Player const* player)
