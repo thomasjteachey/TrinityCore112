@@ -156,3 +156,25 @@ is the viewer's own: how much the parts move.
 - Changing it later, at Mirri Twiceborn (100 gold): `-Only appearance_npc,appearance_change`, in that order, after
   `body_shape_create`. The first buys, calls off and buys again; the second makes the change on the character screen.
   `appearance_barber` (after `body_shape_create`): the same with hair the creation screen does not have.
+
+## Battle wear (2026-12-30)
+
+Blood, mud and snow on characters (`battleWear`, 0 to 1, Interface > Centurion > Graphics). In the client the tracker is
+`WoW/Source/Object/ObjectClient/UnitBattleWear.cpp` and the drawing `.../wxl/src/vulkan/BattleWear.hpp`: worn characters are
+drawn through a second copy of the stock pixel shader with the wear spliced in, everybody else through the stock one.
+The pattern itself is `..\battle_wear_pattern.py`; after changing it run `python build_battle_wear_shader.py <centurion-mados
+checkout>`, which writes `BattleWearTable.inc`, and `python test_battle_wear.py <checkout> <client folder>`, which patches every
+character shader of the client offline and checks where the blood, mud and snow land.
+
+All on Madosprobe; add `-Sql scenarios\ragdoll_player_setup.sql` in case the last run left it dead.
+
+- `battle_wear_look.lua`, `-Place '-1777.2,-198.8,-9.0,0.8' -Map 1 -TimeoutSeconds 240`: each kind and all of them, front, back and
+  face, nine races, stealth, the slider at 0. `battle_wear_sheet.py <run folder>` puts the pictures on one labelled sheet.
+- `battle_wear_life.lua`, `-Place '-5660.3,-483.0,396.9,5.5' -TimeoutSeconds 330`: where it comes from and what takes it off, for real:
+  snowfall, mud in the rain, melting, a swim, death and .revive, a fight.
+- `battle_wear_cost.lua`, `-Place '1629.4,-4373.4,31.5,3.5' -Map 1 -TimeoutSeconds 240`: a crowd in Orgrimmar, off and full in turn.
+  It runs on a client without battle wear too, for a comparison.
+
+`MadosQAWear(unit|"all", blood, mud, snow, held)` sets it, `MadosQAWearInfo(unit)` tells it, `MadosQAWearEverybody(true)` gives it to
+citizens as well (automation builds only). Original models: take `hd-creatures` and `hd-players` out of the profile's
+`CenturionOptions\ActiveTestPacks.txt` for the run.
