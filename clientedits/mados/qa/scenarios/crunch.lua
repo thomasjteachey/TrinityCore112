@@ -4,7 +4,7 @@
 --   swings, the moment each one lands, the swing timer, an ability and a step pressed in the middle of a freeze must all
 --   come out the same at every setting; the pose may stand still and catch up, but never run backwards or jump.
 -- moving: the same swings while he strafes to and fro, at 40 and 100%. His swing freezes and his legs run on.
--- shape: the same in the shape of a tauren's cat (.morph: the test account is a GM on CenturionDev), which has no upper body
+-- shape: the same in the shape of a wolf (.morph: the test account is a GM on CenturionDev), which has no upper body
 --   of its own and freezes whole.
 -- options: the slider.
 -- show: beside a warrior trainer in Undercity (.go xyz), in plate, with a sword. Rounds made up on this client, the same
@@ -15,7 +15,7 @@ local SETTINGS = { "0", "0.4", "1" }
 local HOLD = { ["0"] = 0, ["0.4"] = 49, ["1"] = 100 }           -- ms
 local DUMMY, TRAINER, OTHER, KNIGHT = "Expert's Training Dummy", "Angela Curthas", "Baltus Fowler", "Scarlet Knight"
 local PLACES = { dummy = "1781.38 345.17 -62.2 0 5.85", trainer = "1775.77 412.3 -57.0 0 4.712", knight = "2304.3 -1870.1" }    -- the ground's height, looking east
-local CAT = 8571                          -- a tauren druid's; a night elf's has an upper body
+local WOLF = 161                         -- the druids' cats and bears have an upper body in the HD pack
 local AXE = 12798                         -- crunch_setup.sql: the realm hands out joints of meat, which do not spark
 local AURAS = { 29338, 3238, 3639, 29061 }     -- crunch_setup.sql
 
@@ -318,8 +318,8 @@ local function Strafing(setting, shape)
         :format(name, interval, least, most, swings[1] and swings[1].duration * 1000 or 0))
     Check(crits > 0 and after.holds - before.holds == 2 * crits, ("%s: %d holds for %d crits"):format(name, after.holds - before.holds, crits))
     Check(after.kicks - before.kicks >= crits, ("%s: %d kicks, the last %.3f yd"):format(name, after.kicks - before.kicks, after.kick))
-    local cat = shape == "a cat"
-    Check(p.running >= 0.5 * want and (cat and p.legs >= 0.5 * want or not cat and p.legs == 0),
+    local wolf = shape == "a wolf"
+    Check(p.running >= 0.5 * want and (wolf and p.legs >= 0.5 * want or not wolf and p.legs == 0),
         ("%s: on the run his swing stood still for %d ms and his legs for %d, of %d ms held; %d ms behind at most"):format(name, p.running, p.legs, want, p.most))
     Check(p.back == 0 and p.jump == 0 and p.torsoBack == 0, ("%s: %d steps back and %d jumps of the pose, the torso %d and %d")
         :format(name, p.back, p.jump, p.torsoBack, p.torsoJump))
@@ -332,10 +332,10 @@ end
 
 local function Shape()
     Secure("StopAttack() TargetUnit('player')")     -- it changes who is targeted
-    SendChatMessage(".morph " .. CAT, "SAY")
+    SendChatMessage(".morph " .. WOLF, "SAY")
     wait(1.5)
-    Strafing("1", "a cat")
-    if Shoot() then Log(("the cat is shot %d"):format(shotCount)) end
+    Strafing("1", "a wolf")
+    if Shoot() then Log(("the wolf is shot %d"):format(shotCount)) end
     Secure("StopAttack() TargetUnit('player')")
     SendChatMessage(".demorph", "SAY")
     wait(1)
