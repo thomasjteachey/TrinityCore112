@@ -1,12 +1,14 @@
 -- The victory podium at the end of a real match on CenturionDev. Run it through victory_podium_run.sh, which puts a line
---   PODIUM = { where = "ab" | "arena", expect = 0..3 or nil, frames = seconds of burst }
+--   PODIUM = { matches = { "arena", "ab" }, expect = 0 with the server's half off, else nil }
 -- before this file and plays the server's part over the realm's console (start and end of the match).
 --   ab      queues for Arathi Basin from the PvP window and stays at its own base, so the winners are far away
 --   arena   asks the arena battlemaster in Orgrimmar for a 3v3 skirmish, which the bots play to its end nearby
 -- It logs how long after the end the podium stood there, who stands on it and whether this client can see them, checks
 -- that it covers neither the scores nor the leave button, that the option, the scoreboard's toggle and a second opening
 -- work, and leaves with the scoreboard's own button. "CHECK ok/FAIL" lines are the verdict.
-PODIUM = PODIUM or { where = "ab" }
+PODIUM = PODIUM or { matches = { "ab" } }
+local BURST = { ab = 12, arena = 5 }            -- seconds of screenshots, 12 of them a second
+local where
 local shotCount = 0
 local function L(text) table.insert(MadosSelfTestLog, ("%.2f POD %s"):format(GetTime(), text)) end
 local function Check(good, text) L(("CHECK %s %s"):format(good and "ok" or "FAIL", text)) end
@@ -40,7 +42,7 @@ local function Burst(seconds)
 end
 
 -- When the match ended and when the podium and each winner came up, frame by frame.
-local ended, shown, standing = nil, nil, {}
+local playing, ended, shown
 local watch = CreateFrame("Frame")
 watch:SetScript("OnUpdate", function()
     local now = GetTime()
@@ -49,10 +51,10 @@ watch:SetScript("OnUpdate", function()
         shotCount = shotCount + 1
         Screenshot()
     end
-    if not ended and GetBattlefieldWinner() then
+    if playing and not ended and GetBattlefieldWinner() then
         ended = now
         L("the match is over")
-        Burst(PODIUM.frames or 12)
+        Burst(BURST[where])
     end
     if ended and not shown and CenturionVictoryPodium and CenturionVictoryPodium:IsVisible() then
         shown = now
@@ -155,8 +157,9 @@ local function JoinArena()
 end
 
 local function Match()
-    L("where " .. PODIUM.where .. ", podium functions " .. tostring(CenturionPodium_GetNumPlaces ~= nil) .. ", option " .. tostring(GetCVar("victoryPodium")))
-    if PODIUM.where == "arena" then JoinArena() else JoinArathi() end
+    playing, ended, shown, watch.scores = false, nil, nil, nil
+    L("where " .. where .. ", podium functions " .. tostring(CenturionPodium_GetNumPlaces ~= nil) .. ", option " .. tostring(GetCVar("victoryPodium")))
+    if where == "arena" then JoinArena() else JoinArathi() end
     local invited
     for _ = 1, 45 do
         for queue = 1, MAX_BATTLEFIELD_QUEUES do
@@ -168,7 +171,7 @@ local function Match()
         if invited then break end
         Sleep(1)
     end
-    if not invited then return Quit("never invited") end
+    if not invited then return Check(false, "invited to " .. where) end
     StaticPopup_Hide("CONFIRM_BATTLEFIELD_ENTRY")
     for _ = 1, 30 do
         if select(2, IsInInstance()) ~= "none" then break end
@@ -177,15 +180,17 @@ local function Match()
     Sleep(4)
     CameraZoomOut(6)
     L(("in %s, %s"):format(tostring((GetInstanceInfo())), tostring(select(2, IsInInstance()))))
-    local deadline = GetTime() + 210
+    Check(not GetBattlefieldWinner() and not (CenturionVictoryPodium and CenturionVictoryPodium:IsVisible()), "nothing is left of the match before")
+    playing = true
+    local deadline = GetTime() + 160
     while not ended and GetTime() < deadline do Sleep(0.2) end
-    if not ended then return Quit("the match never ended") end
+    if not ended then return Check(false, "the match in " .. where .. " ended") end
     L(("winner %s, own side %s, %d players in the scores"):format(tostring(GetBattlefieldWinner()), tostring(UnitFactionGroup("player")), GetNumBattlefieldScores()))
-    Sleep((PODIUM.frames or 12) + 1)
+    Sleep(BURST[where] + 1)
     L(("burst ended at shot %d, %.0f frames a second"):format(shotCount, GetFramerate()))
     local podium = LookAtPodium()
     Shot("end of the match")
-    if podium then
+    if podium and where == "ab" then
         L("winners shown: " .. tostring(CenturionVictoryPodium:IsShown()))
         SetCVar("victoryPodium", "0")
         WorldStateScoreFrame_Update()
@@ -218,16 +223,22 @@ local function Match()
     local left = GetTime()
     while select(2, IsInInstance()) ~= "none" and GetTime() < left + 20 do Sleep(0.2) end
     Check(select(2, IsInInstance()) == "none", ("Leave Battleground left the match (%.1f s)"):format(GetTime() - left))
-    Sleep(4)
+    Sleep(3)
     Check(not WorldStateScoreFrame:IsShown() and not (CenturionVictoryPodium and CenturionVictoryPodium:IsVisible()), "nothing of it stays on the screen outside")
     Shot("outside")
+end
+local function Run()
+    for _, name in ipairs(PODIUM.matches) do
+        where = name
+        Match()
+    end
     Quit("done")
 end
 
 local due, driver = 0, nil
 local pump = CreateFrame("Frame")
 function PodiumRun()
-    driver = coroutine.create(Match)
+    driver = coroutine.create(Run)
     pump:SetScript("OnUpdate", function()
         if GetTime() < due then return end
         local ok, wait = coroutine.resume(driver)

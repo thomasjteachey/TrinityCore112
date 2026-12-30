@@ -159,9 +159,9 @@ is the viewer's own: how much the parts move.
 
 ## Victory podium (2026-12-30)
 
-`scenarios/victory_podium_run.sh <exe> ab|arena [seconds of play] [alliance|horde] [0 with the conf key off]` plays a real
-match on CenturionDev and looks at its end: Arathi Basin from the PvP window with the winners far away, or a 3v3 skirmish
-from the battlemaster in Orgrimmar with the winners near. The server's part goes over the realm's console: `.bgstart
+`scenarios/victory_podium_run.sh <exe> "arena ab" [alliance|horde] [0 with the conf key off]` plays real matches on
+CenturionDev in one login and looks at their end: a 3v3 skirmish from the battlemaster in Orgrimmar with the winners near,
+then Arathi Basin from the PvP window with the winners far away. The server's part goes over the realm's console: `.bgstart
 <player>` skips the countdown and `.bgend <player> alliance|horde|draw` ends the match (both need the realm to have the
 commands of `cs_bgqueue.cpp`). The realm needs `Centurion.VictoryPodium.Enable = 1`; with 0 the scoreboard has to look as it
 always did. The art must be in the profile's `Interface\Centurion\Podium\` until a published patch carries it
