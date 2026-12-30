@@ -5,14 +5,16 @@
 --   come out the same at every setting; the pose may stand still and catch up, but never run backwards or jump.
 -- moving: the same swings while he strafes to and fro, as himself and in the shape of a cat (.morph: the test account is a
 --   GM on CenturionDev). His swing freezes and his legs run on; a cat has no upper body of its own and freezes whole.
--- options: the slider, while the hearthstone takes the warrior to a Scarlet camp in Tirisfal.
--- show: Captain Melrache lets a GM stand beside him (.gm on, and .gm off again after it). Rounds made up on this client,
---   the same ones at each setting, filmed as fast as the client can: make_crunch_gifs.py. And a crit between two others.
--- taken: with GM mode off they attack: real blocks and parries of the player's.
--- "CHECK ok/FAIL" lines are the verdict. CRUNCH_ONLY = "moving" (run_crunch.ps1 -Only moving) plays that act alone.
+-- options: the slider.
+-- show: beside a warrior trainer in Undercity (.go xyz), in plate, with a sword. Rounds made up on this client, the same
+--   ones at each setting, filmed as fast as the client can: make_crunch_gifs.py. And a crit between two others.
+-- taken: a Scarlet Knight before Hearthglen attacks: real blocks and parries of the player's.
+-- "CHECK ok/FAIL" lines are the verdict. CRUNCH_ONLY = "moving" (run_crunch.ps1 -Only moving) plays that act
+-- alone, "rest" everything but timing.
 local SETTINGS = { "0", "0.4", "1" }
 local HOLD = { ["0"] = 0, ["0.4"] = 49, ["1"] = 100 }           -- ms
-local DUMMY, CAPTAIN, GUARD = "Expert's Training Dummy", "Captain Melrache", "Scarlet Bodyguard"
+local DUMMY, TRAINER, OTHER, KNIGHT = "Expert's Training Dummy", "Angela Curthas", "Baltus Fowler", "Scarlet Knight"
+local PLACES = { dummy = "1781.38 345.17 -62.2 0 5.85", trainer = "1775.77 412.3 -57.0 0 4.712", knight = "2304.3 -1870.1" }    -- the ground's height, looking east
 local CAT = 892                           -- a night elf druid's
 local AXE = 12798                         -- crunch_setup.sql: the realm hands out joints of meat, which do not spark
 local AURAS = { 29338, 3238, 3639, 29061 }     -- crunch_setup.sql
@@ -267,19 +269,27 @@ local function Timing()
     Secure("StopAttack()")
 end
 
+local function Go(place)
+    SendChatMessage(".go xyz " .. PLACES[place], "SAY")
+    wait(2)
+end
+
 -- ---------------------------------------------------------------- moving
 local function Strafing(setting, shape)
+    Go("dummy")                         -- strafing takes him off the ledge in the end
+    Target(DUMMY, 5)
     SetCVar("crunch", setting)
-    wait(0.3)
+    Secure("AttackTarget()")
+    wait(1)
     local before, last, landed, onTheRun = Tally(), Tally().rounds, 0, 0
     swings, crits = {}, 0
     NewPoses()
     Secure("StrafeLeftStart()")
-    local left, turnAt, till = true, GetTime() + 0.2, GetTime() + 12
+    local left, turnAt, till = true, GetTime() + 0.13, GetTime() + 14
     while landed < 5 and GetTime() < till do
         if GetTime() >= turnAt then
             Secure(left and "StrafeLeftStop() StrafeRightStart()" or "StrafeRightStop() StrafeLeftStart()")
-            left, turnAt = not left, turnAt + 0.4
+            left, turnAt = not left, turnAt + 0.26
         end
         coroutine.yield(0)
         local rounds = Tally().rounds
@@ -310,15 +320,11 @@ local function Strafing(setting, shape)
 end
 
 local function Moving()
-    Secure("AttackTarget()")
-    wait(1)
     Strafing("0.4", "he")
     Strafing("1", "he")
     Secure("StopAttack() TargetUnit('player')")     -- it changes who is targeted
     SendChatMessage(".morph " .. CAT, "SAY")
     wait(1.5)
-    Target(DUMMY, 5)
-    Secure("AttackTarget()")
     Strafing("1", "a cat")
     if Shoot() then Log(("the cat is shot %d"):format(shotCount)) end
     Secure("StopAttack() TargetUnit('player')")
@@ -334,10 +340,8 @@ local function Round(attacker, victim, kind, part, crit)
 end
 
 local function Show()
-    SendChatMessage(".gm on", "SAY")
-    waitFor(function() return (UnitReaction("player", "target") or 0) >= 5 end, 3)
     local reaction = UnitReaction("player", "target")
-    Check(reaction and reaction >= 5 and not UnitIsDead("target"), ("%s is a friend and alive: %d health, reaction %s"):format(UnitName("target"),
+    Check(reaction and reaction >= 4 and not UnitIsDead("target"), ("%s is no enemy and alive: %d health, reaction %s"):format(UnitName("target"),
         UnitHealthMax("target"), tostring(reaction)))
     SetCVar("showSwingTimer", "0")
     Secure("FocusUnit('target') ClearTarget()")         -- no ring, no outline, no name in the picture
@@ -346,7 +350,7 @@ local function Show()
     wait(1)
     CameraZoomOut(5)
     FlipCameraYaw(75)
-    wait(2.5)                           -- the camp is still loading
+    wait(1.5)
     for _, setting in ipairs(SETTINGS) do
         SetCVar("crunch", setting)
         wait(1.2)
@@ -420,7 +424,7 @@ local function Show()
     after = Tally()
     Check(after.kicks == before.kicks and after.holds == before.holds and after.sparks - before.sparks == 1, "a scratch: sparks on the armor and no more")
     -- Two others: they freeze, and the camera does not care.
-    Secure(("TargetUnit(\"%s\")"):format(GUARD))
+    Secure(("TargetUnit(\"%s\")"):format(OTHER))
     wait(0.3)
     before = Tally()
     Round("focus", "target", "hit", 0.5, true)
@@ -436,20 +440,12 @@ local function Taken()
     local before = Tally()
     local kinds = {}
     blows = {}
-    SendChatMessage(".gm off", "SAY")
-    wait(1)
-    Secure("StrafeLeftStart()")         -- they look at who moves
-    wait(0.1)
-    Secure("StrafeLeftStop() StrafeRightStart()")
-    wait(0.1)
-    Secure("StrafeRightStop()")
-    wait(1)
     Burst("taken", 3)
     waitFor(function()
         local now = Tally()
         if now.sparks > before.sparks then kinds[now.spark] = true end
         return kinds.P and kinds.S
-    end, 20)
+    end, 30)
     local after = Tally()
     local text = {}
     for what, count in pairs(blows) do table.insert(text, what .. " " .. count) end
@@ -495,23 +491,17 @@ function CrunchStart()
             if not CRUNCH_ONLY then Timing() end
             Moving()
         end
-        if not CRUNCH_ONLY then
-            Secure("ClearTarget() UseItemByName('Hearthstone')")
-            wait(0.5)
-            Log("on the way: " .. tostring(UnitCastingInfo("player")))
+        if CRUNCH_ONLY ~= "moving" then
             Options()
-        end
-        if CRUNCH_ONLY then
-            Log("only " .. CRUNCH_ONLY)
-        elseif Target(CAPTAIN, 25) then
-            Show()
-            Taken()
-        else
-            Check(false, "the hearthstone did not bring us to " .. CAPTAIN)
+            Go("trainer")
+            if Target(TRAINER, 10) then Show() else Check(false, "no " .. TRAINER .. " here") end
+            Secure("ClearTarget()")
+            Go("knight")
+            if Target(KNIGHT, 15) then Taken() else Check(false, "no " .. KNIGHT .. " here") end
+            Go("dummy")                     -- out of the fight
         end
         SetCVar("crunch", "0.4")
         SetCVar("showSwingTimer", "0")
-        SendChatMessage(".gm off", "SAY")   -- it is saved, and mobs would ignore him in everybody's next test
         Secure("StopAttack() ClearTarget()")
         for _, id in ipairs(AURAS) do
             Secure(("CancelUnitBuff('player', \"%s\")"):format(GetSpellInfo(id)))

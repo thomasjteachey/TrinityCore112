@@ -1,9 +1,9 @@
-# The whole test of "Crunch" in one login: sets Madosprobe up on CenturionDev, runs scenarios\crunch.lua, puts the
-# hearthstone's inn back, prints the verdict and makes the GIFs (<run folder>\gif).
+# The whole test of "Crunch" in one login: sets Madosprobe up on CenturionDev, runs scenarios\crunch.lua, puts him
+# back as he was, prints the verdict and makes the GIFs (<run folder>\gif).
 #   pwsh -NoProfile -File run_crunch.ps1 -Exe <WowClient64.exe built with MADOS_DEV_CLIENT_AUTOMATION>
-# About 4 minutes; -Only moving: the swings on the run alone, 1 minute. Exit code 0: every check passed. It does not take
+# About 4 minutes; -Only moving: the swings on the run alone, 1 minute; -Only rest: all but the timing. Exit code 0: every check passed. It does not take
 # the build queue's turn: call it through mf-lock.ps1.
-param([Parameter(Mandatory)][string]$Exe, [ValidateSet('', 'moving')][string]$Only = '')
+param([Parameter(Mandatory)][string]$Exe, [ValidateSet('', 'moving', 'rest')][string]$Only = '')
 $scenarios = Join-Path $PSScriptRoot 'scenarios'
 $qaProfile = 'C:\Projects\Gamedev\wow\clients\centurion-qa'
 $scenario = "$scenarios\crunch.lua"

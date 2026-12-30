@@ -1,7 +1,6 @@
 -- Before crunch.lua: Madosprobe (CenturionDev, offline) crits every time, parries 40% and blocks 45% of what comes from the
--- front, and takes a twentieth of the damage. Stock buffs with other numbers, for 8 minutes of play. His hearthstone is
--- ready and leads to Captain Melrache's camp in Tirisfal. The scenario takes the buffs off at its end; crunch_cleanup.sql
--- does if it never got there, and gives the hearthstone its old inn back.
+-- front, and takes a twentieth of the damage. Stock buffs with other numbers, for 8 minutes of play. The
+-- scenario takes the buffs off at its end; crunch_cleanup.sql does if it never got there.
 USE centuriondevcharacters;
 -- extra_flags: GM mode is saved between logins and makes the camp ignore him; another test may have left it on.
 UPDATE characters SET health = 99999, extra_flags = extra_flags & ~17 WHERE name = 'Madosprobe' AND online = 0;
@@ -24,7 +23,4 @@ SELECT 199990041, 12798, guid, 1, '0 0 0 0 0 ', '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
 FROM characters WHERE name = 'Madosprobe' AND online = 0;
 UPDATE character_inventory i JOIN characters c ON c.guid = i.guid SET i.slot = 34 WHERE c.name = 'Madosprobe' AND c.online = 0 AND i.bag = 0 AND i.slot = 15;
 INSERT INTO character_inventory (guid, bag, slot, item) SELECT guid, 0, 15, 199990041 FROM characters WHERE name = 'Madosprobe' AND online = 0;
-UPDATE character_homebind h JOIN characters c ON c.guid = h.guid
-SET h.mapId = 0, h.zoneId = 85, h.posX = 3077.99, h.posY = -559.18, h.posZ = 127.0 WHERE c.name = 'Madosprobe' AND c.online = 0;
-DELETE d FROM character_spell_cooldown d JOIN characters c ON c.guid = d.guid WHERE c.name = 'Madosprobe' AND c.online = 0 AND d.spell = 8690;
 SELECT c.name, c.online, a.spell, a.amount0, a.remainTime FROM characters c LEFT JOIN character_aura a ON a.guid = c.guid WHERE c.name = 'Madosprobe';
