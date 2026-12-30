@@ -156,3 +156,20 @@ is the viewer's own: how much the parts move.
 - Changing it later, at Mirri Twiceborn (100 gold): `-Only appearance_npc,appearance_change`, in that order, after
   `body_shape_create`. The first buys, calls off and buys again; the second makes the change on the character screen.
   `appearance_barber` (after `body_shape_create`): the same with hair the creation screen does not have.
+
+## A stun or a root in mid-air (2026-12-30)
+
+On Eternity, as in Forever, it takes the momentum out of a jump and the character drops straight down; on Centurion the
+jump goes on and the character is held when it lands (`CMovement_C::Root` in the client, nothing on the server).
+`midair_root.lua` on Madosprobe, `-Place '-13204,275,21.9,0' -Sql scenarios\midair_root_setup.sql -TimeoutSeconds 120`,
+then `scenarios\midair_root_cleanup.sql` through `~/wq.sh` once the character is offline. It measures jumps and
+knock-backs with a stun or a root in them and logs `MID|PASS` or `MID|FAIL` with the numbers.
+
+- The client's own data decides the rule. For Eternity's on CenturionDev use a profile whose `Data\patch-{.MPQ` is a
+  pack that holds only `CenturionBuild.txt` with `12343`; the first log line says which rule was played.
+- Put `MIDAIR_DEATH = true` in front of the scenario for the death trial alone (a body keeps the jump it died in). It
+  leaves the character dead: always run the cleanup.
+- `MIDAIR_REPEAT = 8` in the same place repeats the stun on the way up, to see how often the held key takes over again.
+- `CastSpellByID` does nothing at all, without an error, for a spell with the attribute 0x80 (hidden), even when
+  `character_spell` has it: the client gives it no place in the spellbook. Pick another spell for a test.
+- It needs an exe with `MadosQAMovement` (automation builds since `claude/eternity-midair-root`).
