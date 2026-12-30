@@ -136,6 +136,7 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
         local distance = math.sqrt((cx - kx) ^ 2 + (cy - ky) ^ 2 + (cz - kz) ^ 2)
         played.nearest, played.farthest = math.min(played.nearest, distance), math.max(played.farthest, distance)
         played.maxUnits = math.max(played.maxUnits, here)
+        played.off = math.max(played.off or 0, KillerOff(cx, cy, cz, kx, ky, kz, vx, vy, vz))
         played.vx, played.vy, played.vz = vx, vy, vz
         if now - began > 1.5 and not acted then
             acted = now
@@ -147,6 +148,8 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
             elseif MODE == "release" then
                 Check(CenturionKillCamRelease:IsVisible(), "Release Spirit is on screen")
                 CenturionKillCamRelease:Click()
+                -- Asked at once: the trip to the graveyard can hold up the next frame for most of a second.
+                Check(CenturionKillCam("state") ~= "playing", "Release Spirit ended it")
             end
         end
     end
@@ -160,6 +163,15 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
         Done()
     end
 end)
+
+-- Degrees between the middle of the picture and the killer's head, both taken as two yards tall. The picture reaches
+-- some 26 degrees up and down.
+function KillerOff(cx, cy, cz, kx, ky, kz, vx, vy, vz)
+    local hx, hy, hz = kx - cx, ky - cy, kz + 1.9 - cz
+    local fx, fy, fz = hx + (vx - kx) * 0.7, hy + (vy - ky) * 0.7, hz + (vz - kz - 0.8) * 0.7
+    local across, along = math.sqrt(hx * hx + hy * hy), math.sqrt(fx * fx + fy * fy)
+    return math.abs(math.deg(math.atan2(hz, across) - math.atan2(fz, along)))
+end
 
 -- The option's page, for a look at it.
 function CamPage()
@@ -209,6 +221,7 @@ function CamResult()
     Check(ended, "it ended")
     Check(played.maxUnits >= 2, "both are in the picture")
     Check(played.farthest < 14 and played.nearest > 0.5, "the camera stayed behind the killer")
+    Check(played.off < 22, ("the killer stayed in the picture, at most %.0f degrees off its middle"):format(played.off))
     Check(not CenturionKillCamFrame:IsShown(), "its button is gone")
     if MODE == "watch" or MODE == "hold" then
         Check(seconds > 4.5 and seconds < 5.6, "it played to its end")
@@ -218,7 +231,6 @@ function CamResult()
         Check(not GameMenuFrame:IsShown(), "no game menu opened")
         Check(StaticPopup_Visible("DEATH"), "the usual popup is back")
     elseif MODE == "release" then
-        Check(seconds < 1.8, "Release Spirit ended it")
         Check(UnitIsGhost("player"), "the spirit is released")
     end
 end
