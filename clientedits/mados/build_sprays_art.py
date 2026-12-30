@@ -9,6 +9,8 @@ It writes
 
   <out>/Emblem01.blp ... Emblem12.blp   256 x 256, DXT5 with mipmaps (a TGA would get none and
                                         shimmer at a distance)
+  <out>/Mask.blp                        the sprayed edge and grain the client lays over a WoW icon
+  <out>/Spray.wav                       the hiss of the can, made here from noise
   the --sheet picture                   all of them on stone, grass and wood, to look at
 
 usage: build_sprays_art.py <out dir> [--sheet <png>]
@@ -22,6 +24,7 @@ import io
 import math
 import os
 import struct
+import wave
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -29,6 +32,7 @@ from scipy import ndimage
 
 SIZE = 256          # texture size
 SCALE = 4           # drawn this much bigger, then shrunk
+ICON_HALF = 0.80    # how much of the picture a WoW icon fills (kIconFill in the client's Sprays.cpp)
 FULL = SIZE * SCALE
 FIT = 0.94          # room for the rim and the overspray inside the border
 
@@ -366,6 +370,60 @@ def smooth(edge0, edge1, value):
     return t * t * (3 - 2 * t)
 
 
+def coat(rng, figure):
+    """How the paint of a figure takes: (brightness, alpha, overspray around it)."""
+    # uneven paint: brighter and duller patches, and small places where it did not take
+    patches = noise(rng, 5)
+    grain = noise(rng, 48, 3)
+    bright = (0.90 + 0.18 * patches) * (0.95 + 0.10 * grain)
+    worn = smooth(0.80, 0.98, 0.62 * noise(rng, 26, 3) + 0.38 * noise(rng, 7))
+    alpha = figure * (0.95 - 0.55 * worn) * (0.92 + 0.08 * grain)
+
+    # overspray: a thin cloud that hugs the figure, broken up by grain, and loose drops
+    around = ndimage.distance_transform_edt(figure < 0.5)
+    cloud = np.exp(-around / 11.0) * (0.16 + 0.34 * smooth(0.35, 0.9, grain)) * (0.5 + 0.5 * patches)
+    drops = np.zeros((SIZE, SIZE), np.float32)
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE].astype(np.float32)
+    placed = 0
+    while placed < 42:
+        x, y = rng.integers(10, SIZE - 10, 2)
+        away = around[y, x]
+        if not 5 < away < 34 or rng.random() > math.exp(-away / 16):
+            continue
+        radius = rng.uniform(0.7, 2.1)
+        drops = np.maximum(drops, np.clip(radius + 0.6 - np.hypot(xx - x, yy - y), 0, 1)
+                           * rng.uniform(0.45, 0.85))
+        placed += 1
+    return bright, alpha, np.maximum(cloud, drops) * (1 - figure)
+
+
+def total_alpha(alpha, outside):
+    """Nothing may touch the border: the texture is clamped and the mesh ends there."""
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE].astype(np.float32)
+    edge = np.minimum(np.minimum(xx, SIZE - 1 - xx), np.minimum(yy, SIZE - 1 - yy))
+    return np.clip(alpha + outside, 0, 1) * smooth(2, 12, edge)
+
+
+def icon_mask():
+    """What the client lays over a WoW icon so that it looks sprayed too (Sprays.cpp, ComposeIcon).
+
+    A = how much paint, overspray included; R = brightness, 0.5 leaves the icon as it is;
+    G = how much of the dark rim. The icon itself fills the middle ICON_HALF of the picture.
+    """
+    rng = np.random.default_rng(4600)
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE].astype(np.float32)
+    x, y = np.abs(xx - (SIZE - 1) / 2), np.abs(yy - (SIZE - 1) / 2)
+    corner = 16.0                               # a square with round corners, as a distance to its edge
+    half = SIZE / 2 * ICON_HALF - corner
+    out = np.hypot(np.maximum(x - half, 0), np.maximum(y - half, 0)) + np.minimum(np.maximum(x - half, y - half), 0)
+    inside = corner - out + (noise(rng, 12) - 0.5) * 5
+    figure = smooth(-0.8, 0.8, inside)
+    rim = 1 - smooth(3.5, 6.5, inside)
+    bright, alpha, outside = coat(rng, figure)
+    return np.dstack([np.clip(bright / 2, 0, 1), rim * figure, np.zeros_like(rim),
+                      total_alpha(alpha, outside)])
+
+
 def paint(index, emblem):
     """An RGBA float picture, colours bled out under the transparent parts."""
     drawn = emblem()
@@ -388,33 +446,9 @@ def paint(index, emblem):
     figure = np.maximum(covered, rim)
     colour = colour * covered[..., None] + np.array(INK, np.float32) * (1 - covered[..., None])
 
-    # uneven paint: brighter and duller patches, and small places where it did not take
-    patches = noise(rng, 5)
-    grain = noise(rng, 48, 3)
-    colour = colour * (0.90 + 0.18 * patches[..., None]) * (0.95 + 0.10 * grain[..., None])
-    worn = smooth(0.80, 0.98, 0.62 * noise(rng, 26, 3) + 0.38 * noise(rng, 7))
-    alpha = figure * (0.95 - 0.55 * worn) * (0.92 + 0.08 * grain)
-
-    # overspray: a thin cloud that hugs the figure, broken up by grain, and loose drops
-    around = ndimage.distance_transform_edt(figure < 0.5)
-    cloud = np.exp(-around / 11.0) * (0.16 + 0.34 * smooth(0.35, 0.9, grain)) * (0.5 + 0.5 * patches)
-    drops = np.zeros((SIZE, SIZE), np.float32)
-    yy, xx = np.mgrid[0:SIZE, 0:SIZE].astype(np.float32)
-    placed = 0
-    while placed < 42:
-        x, y = rng.integers(10, SIZE - 10, 2)
-        away = around[y, x]
-        if not 5 < away < 34 or rng.random() > math.exp(-away / 16):
-            continue
-        radius = rng.uniform(0.7, 2.1)
-        drops = np.maximum(drops, np.clip(radius + 0.6 - np.hypot(xx - x, yy - y), 0, 1)
-                           * rng.uniform(0.45, 0.85))
-        placed += 1
-    outside = np.maximum(cloud, drops) * (1 - figure)
-
-    # nothing may touch the border: the texture is clamped and the mesh ends there
-    edge = np.minimum(np.minimum(xx, SIZE - 1 - xx), np.minimum(yy, SIZE - 1 - yy))
-    total = np.clip(alpha + outside, 0, 1) * smooth(2, 12, edge)
+    bright, alpha, outside = coat(rng, figure)
+    colour = colour * bright[..., None]
+    total = total_alpha(alpha, outside)
     mix = (outside / np.maximum(alpha + outside, 1e-4))[..., None]
     colour = colour * (1 - mix) + np.array(spray_colour, np.float32) * mix
 
@@ -467,6 +501,28 @@ def write_blp(picture, path):
             out.write(data)
 
 
+def write_hiss(path):
+    """The can: a short breath of filtered noise that starts at once and dies away, 22 kHz mono."""
+    rate, seconds = 22050, 0.62
+    count = int(rate * seconds)
+    rng = np.random.default_rng(4700)
+    white = rng.standard_normal(count)
+    spectrum = np.fft.rfft(white)
+    hz = np.fft.rfftfreq(count, 1 / rate)
+    # the air of a nozzle: little under 2 kHz, a broad top, a slight whistle
+    shape = smooth(900, 4200, hz) * (1 - 0.55 * smooth(7000, 11000, hz))
+    shape += 0.5 * np.exp(-((hz - 5200) / 500.0) ** 2)
+    air = np.fft.irfft(spectrum * shape, count)
+    t = np.arange(count) / rate
+    swell = smooth(0, 0.012, t) * (1 - smooth(0.30, seconds, t)) * (1 + 0.18 * np.sin(t * 2 * math.pi * 11))
+    air = air * swell / np.abs(air * swell).max()
+    with wave.open(path, 'wb') as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes((air * 0.32 * 32767).astype('<i2').tobytes())
+
+
 def sheet(pictures, path):
     """All emblems over three grounds, two sizes: how they read on a wall and from far away."""
     rng = np.random.default_rng(1)
@@ -499,6 +555,13 @@ def main():
         path = os.path.join(options.out, 'Emblem%02d.blp' % i)
         write_blp(pictures[-1], path)
         print('%s  %-13s %d bytes' % (path, emblem.__name__, os.path.getsize(path)))
+    mask = icon_mask()
+    path = os.path.join(options.out, 'Mask.blp')
+    write_blp(mask, path)
+    print('%s  %-13s %d bytes' % (path, 'icon mask', os.path.getsize(path)))
+    path = os.path.join(options.out, 'Spray.wav')
+    write_hiss(path)
+    print('%s  %-13s %d bytes' % (path, 'the can', os.path.getsize(path)))
     if options.sheet:
         sheet(pictures, options.sheet)
 
