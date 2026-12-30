@@ -283,6 +283,11 @@ void BltHeroLayer::Reset()
     _outdoors = false;
 }
 
+BltFog* BltHeroLayer::GetFog() const
+{
+    return _bg->GetFog();
+}
+
 BltFoes* BltHeroLayer::GetFoes() const
 {
     return _bg->GetFoes();
@@ -2375,7 +2380,7 @@ bool BltHero::HiddenByFog(WorldObject const* seer, WorldObject const* object)
     if (!player || player->IsGameMaster())
         return false;
     BltHeroLayer const* layer = GetLayer(object);
-    return layer && layer->GetFoes()->HiddenByFog(object->GetGUID());
+    return layer && (layer->GetFoes()->HiddenByFog(object->GetGUID()) || layer->GetFog()->HidesObject(object->GetGUID()));
 }
 
 bool BltHero::UpdateMaxHealth(Player* player)

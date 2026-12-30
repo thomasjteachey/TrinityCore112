@@ -128,6 +128,7 @@ public:
         {
             { "start", HandleStart, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "state", HandleState, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "fog",   HandleFog,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "hurry", HandleHurry, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "ask",   HandleAsk,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "level", HandleLevel, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -203,6 +204,16 @@ public:
         Player* player = nullptr;
         if (BattlegroundBLT* bg = Find(handler, who, player))
             for (std::string const& line : bg->Describe(player))
+                handler->SendSysMessage(line);
+        return true;
+    }
+
+    // What the party sees and knows around the player, a letter a cell.
+    static bool HandleFog(ChatHandler* handler, PlayerIdentifier who)
+    {
+        Player* player = nullptr;
+        if (BattlegroundBLT* bg = Find(handler, who, player))
+            for (std::string const& line : bg->GetFog()->Draw(player->GetPosition()))
                 handler->SendSysMessage(line);
         return true;
     }

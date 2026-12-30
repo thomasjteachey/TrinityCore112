@@ -65,6 +65,7 @@
 
 class BattlegroundBLT;
 class BltFoes;
+class BltFog;
 class Creature;
 class GameObject;
 class Map;
@@ -147,6 +148,7 @@ public:
 
     // battleground events
     BltFoes* GetFoes() const;
+    BltFog* GetFog() const;
     void SpawnPickUnits();
     void OnPlayerAdded(Player* player);
     void OnPlayerRemoved(ObjectGuid guid, bool left);    // left: for good, not a logout

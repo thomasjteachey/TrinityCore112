@@ -668,6 +668,7 @@ inline constexpr BltBarrierZone kBltBarrierZones[] =
 {
     { BLT_BARRIER_KG, 13 },
     { BLT_BARRIER_KG, 15 },
+    { BLT_BARRIER_BREACH, 10 },
     { BLT_BARRIER_BREACH, 13 },
     { BLT_BARRIER_BREACH, 15 },
     { BLT_BARRIER_TROLL, 13 },
