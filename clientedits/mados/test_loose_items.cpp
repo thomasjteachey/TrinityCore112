@@ -144,7 +144,7 @@ static bool Finite(const C44Matrix& m) {
     return true;
 }
 
-struct Worst { float gap = 0, sunk = 0, away = 0, slept = 0, tilt = 0, wall = 0, low = 0, sleep = 0, rise = 0; int rays = 0; } worst;
+struct Worst { float gap = 0, sunk = 0, away = 0, slept = 0, tilt = 0, wall = 0, low = 0, sleep = 0, rise = 0, went = 0, spin = 0, up = 0; int rays = 0; } worst;
 
 // Where the drawn mesh really is, against the ground under each of its vertices: by the matrix alone, so a fault in the
 // simulation's own book-keeping shows.
@@ -173,6 +173,7 @@ struct Case {
     float toward = 0.0f;        // speed towards +y as it leaves the hand
     float sunken = 0.0f;        // FLOOR: how far the unit is below the floor
     bool uneven = false;        // every fourth frame takes 80 ms, and a frame is told the length of the one before it
+    bool slips = false;         // leaves the hand as in the client, not thrown about to try the physics
 };
 
 static void RunCase(const Case& c) {
@@ -204,9 +205,18 @@ static void RunCase(const Case& c) {
             params.wall = &WallRay;
             params.velocity = C3Vector(Random(seed), Random(seed) + c.toward, 1.0f + 0.8f * Random(seed));
             params.spin = C3Vector(Random(seed) * 6.0f, Random(seed) * 6.0f, Random(seed) * 6.0f);
+            if (c.slips) {          // as UnitLoose::Drop lets it go: next to no force of its own, the rest is its unit's throw
+                const float side = trial & 1 ? 1.0f : -1.0f;
+                params.velocity = C3Vector(0.5f, side * 0.3f, 0.0f);
+                params.spin = C3Vector(Random(seed), Random(seed), Random(seed) * 0.6f);
+                params.scatter = C3Vector(0.0f, side * 0.09f, 0.09f);
+                params.tumble = C3Vector(Random(seed), Random(seed), Random(seed) * 0.6f) * 0.7f;
+            }
             CM2LooseItem* item = CM2LooseItem::Create(fake.model, hand, start, params);
             CHECK(item != nullptr);
             if (!item) { FreeFake(fake); continue; }
+            const C3Vector held = item->Center();
+            float highestSpin = 0.0f;
             CHECK(CM2LooseItem::ActiveCount() == 1);
             CHECK(std::fabs(item->Hand().d0 - hand.d0) < 0.01f);
 
@@ -245,6 +255,8 @@ static void RunCase(const Case& c) {
                 item->Describe(age, away, gap);
                 worst.away = std::max(worst.away, away);
                 if (c.ground == LEDGE) worst.low = std::max(worst.low, start.z - at.z);
+                if (time < delay + flight) highestSpin = std::max(highestSpin, std::sqrt(item->m_spin.x * item->m_spin.x + item->m_spin.y * item->m_spin.y + item->m_spin.z * item->m_spin.z));
+                if (c.slips && c.thrown == 0.0f) worst.up = std::max(worst.up, at.z - held.z);
                 if (item->Asleep()) {
                     if (slept == 0.0f) slept = time;
                     if (c.shove > 0.0f && !shoved) {
@@ -263,6 +275,11 @@ static void RunCase(const Case& c) {
             CHECK(item->Asleep());
             CHECK(CM2LooseItem::ActiveCount() == 0);
             CHECK(drawn < 14.0f);
+            if (c.slips && c.thrown == 0.0f) {
+                // What it covers on the ground from where it was held: a step at most, the long ones as they fall over.
+                worst.went = std::max(worst.went, std::hypot(item->Center().x - held.x, item->Center().y - held.y));
+            }
+            worst.spin = std::max(worst.spin, highestSpin);
             CHECK(worst.rise < (c.shove > 0.0f ? 5.0f : 3.2f));             // beside its unit in flight as well
             float lowest, deepest, highest, age, away, gap;
             Measure(shapes[s], item, lowest, deepest, highest);
@@ -406,6 +423,19 @@ int main() {
     cases[18].thrown = 6.0f; cases[18].uneven = true;
     cases[19].sunken = 0.3f; cases[20].sunken = 0.5f; cases[21].sunken = 0.5f; cases[21].shove = 7.0f;
     for (const Case& c : cases) RunCase(c);
+    // The weapon flies off as its owner does: a body that drops where it stood leaves it lying there as well.
+    float spun = 0.0f;
+    for (float thrown : {0.0f, 2.0f, 6.0f, 20.0f}) {
+        const std::string name = thrown > 0.0f ? "killed, thrown " + std::to_string(static_cast<int>(thrown)) + " yd" : "killed where it stood";
+        Case c{name.c_str(), FLAT, f60};
+        c.thrown = thrown;
+        c.slips = true;
+        RunCase(c);
+        std::printf("       %.2f yd from the hand, %.2f yd up from it, turning at most %.1f rad/s in the air\n", worst.went, worst.up, worst.spin);
+        CHECK(thrown > 0.0f || (worst.went < 1.0f && worst.up < 0.12f));     // up: a staff held into the ground is lifted out of it
+        CHECK(worst.spin > spun);
+        spun = thrown > 0.0f ? worst.spin : 0.0f;
+    }
     // The least the Death Physics slider ever leaves one item.
     CM2LooseItem::SetFrameRays(1);
     for (const char* name : {"60 fps", "15 fps", "slope", "stairs", "ledge", "rail and beam", "thrown 20 yd", "shoved", "unit 0.5 in the floor"}) {

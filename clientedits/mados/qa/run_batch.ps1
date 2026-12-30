@@ -26,6 +26,8 @@ $runs = @(
  @{n='swing_timer'; s='swing_timer'; a=@('-Place',$dummy)}
  @{n='ragdoll'; s='ragdoll'; a=@('-Place','1936.4,1571.2,83.4,0')}
  @{n='dropped_weapons'; s='dropped_weapons'; a=@('-Place','-13204.6,276.6,22.2,0.6'); sql='dropped_weapons_setup'}
+ @{n='dropped_weapons_throw'; s='dropped_weapons_throw'; a=@('-Place','-13204.6,276.6,22.2,0.6','-TimeoutSeconds','150'); sql='dropped_weapons_setup'}
+ @{n='killcam_cost'; s='killcam_cost'; a=@('-Map','1','-Place','1629.4,-4373.4,31.5,3.5','-TimeoutSeconds','150')}
  @{n='dead_chat'; s='dead_chat'; a=@('-Place','-13207,275,160,0'); sql='dead_chat_setup'; down='ragdoll_player_cleanup'}
  @{n='killcam'; s='killcam'; a=@('-Place','2782.1,-1603.5,130.9,1.863','-TimeoutSeconds','780'); sql='ragdoll_player_setup'; drive='killcam_drive'; down='ragdoll_player_cleanup'}
  @{n='mail_refresh'; s='mail_refresh'; a=@('-Map','1','-Place','-7153.0,-3826.9,9.2,4.22'); sql='mail_refresh_setup'; down='mail_refresh_cleanup'}
@@ -42,7 +44,8 @@ $plink = 'C:\Program Files\PuTTY\plink.exe'
 function Get-SavedLog { $f = Get-ChildItem 'C:\Projects\Gamedev\wow\clients\centurion-qa\WTF\Account' -Recurse -Filter MadosSelfTest.lua -ErrorAction SilentlyContinue | Select-Object -First 1; if ($f) { @(Get-Content $f.FullName).Count } else { 0 } }
 $lock = New-Object System.Threading.Mutex($false, 'Global\MadosForeverBuild')
 "waiting for the queue..."
-try { [void]$lock.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
+$held = $env:MF_HELD -split ',' -contains 'Queue'    # mf-lock.ps1 has it for us
+if (-not $held) { try { [void]$lock.WaitOne() } catch [System.Threading.AbandonedMutexException] { } }
 "got the queue $(Get-Date -Format HH:mm:ss)"
 # Runs named in <Scen>\also.txt join in: a batch that already waits for its turn can take more along.
 if ($Only) {
@@ -90,5 +93,5 @@ foreach ($r in $runs) {
         $bad | Select-Object -First 12 | ForEach-Object { '     ' + $_.Line.Trim().Substring(0, [math]::Min(230, $_.Line.Trim().Length)) }
     } else { "== $($r.n): NO LOG"; $out.Trim() -split "`n" | Select-Object -Last 6 }
 }
-} finally { $lock.ReleaseMutex() }
+} finally { if (-not $held) { $lock.ReleaseMutex() } }
 "BATCH DONE"
