@@ -136,19 +136,64 @@
                         visit(member);
     }
 
-    // CountNearbyEnemies sees players only. Creatures count once they fight the
-    // bot or its group.
-    uint32 ForeverEnemyCount(Player const* player, float distance)
+    // Creatures count once they fight the bot or its group.
+    template <class Predicate>
+    uint32 ForeverCountAttackers(Player const* player, Predicate&& matches)
     {
         std::vector<Unit const*> creatures;
         ForeverVisitGroup(player, 60.0f, [&](Player const* member)
         {
             for (Unit const* attacker : member->getAttackers())
-                if (attacker->GetTypeId() == TYPEID_UNIT && attacker->IsAlive() && player->IsWithinDistInMap(attacker, distance) &&
+                if (attacker->GetTypeId() == TYPEID_UNIT && attacker->IsAlive() && matches(attacker) &&
                     std::find(creatures.begin(), creatures.end(), attacker) == creatures.end())
                     creatures.push_back(attacker);
         });
-        return CountNearbyEnemies(player, distance) + uint32(creatures.size());
+        return uint32(creatures.size());
+    }
+
+    uint32 ForeverEnemyCount(Player const* player, float distance)
+    {
+        return CountNearbyEnemies(player, distance) + ForeverCountAttackers(player, [&](Unit const* attacker)
+        {
+            return player->IsWithinDistInMap(attacker, distance);
+        });
+    }
+
+    // Ground spells land at the selected enemy. A crowd spread across the
+    // caster's entire range can still leave only one enemy in the blast.
+    uint32 ForeverEnemyCountAtTarget(Player const* player, Unit const* target, float radius)
+    {
+        if (!player->FindMap() || radius <= 0.0f)
+            return 0;
+
+        bool wouldBreakControl = false;
+        auto inArea = [&](Unit const* enemy)
+        {
+            if (!enemy || target->GetExactDistSq(enemy) > radius * radius ||
+                !HasHostileTarget(player, enemy) || (enemy != target && !target->IsWithinLOSInMap(enemy)))
+                return false;
+            if (HasBreakableCrowdControl(player, enemy))
+            {
+                wouldBreakControl = true;
+                return false;
+            }
+            return !IsTargetEffectivelyImmune(player, enemy);
+        };
+
+        uint32 count = ForeverCountAttackers(player, inArea);
+        Map::PlayerList const& players = player->FindMap()->GetPlayers();
+        for (auto itr = players.begin(); itr != players.end(); ++itr)
+            if (inArea(itr->GetSource()))
+                ++count;
+        return wouldBreakControl ? 0 : count;
+    }
+
+    bool ForeverGroundCluster(Player const* player, Unit const* target, uint32 spellId, uint32 minimum)
+    {
+        if (!IsSpellReady(player, spellId))
+            return false;
+        SpellInfo const* rank = sSpellMgr->GetSpellInfo(playerbot::Forever::KnownRank(player, spellId));
+        return rank && ForeverEnemyCountAtTarget(player, target, rank->GetEffect(EFFECT_0).CalcRadius()) >= minimum;
     }
 
     // Another enemy in the same fight than the kill target.
@@ -670,7 +715,7 @@
             "hunter concussive shot", "slow the target", 5116);
 
         // Shots.
-        pick.Enemy(freeCast && ForeverEnemyCount(player, 35.0f) >= 5, 22.0f, "hunter volley", "fire on a large group", 1510);
+        pick.Enemy(freeCast && ForeverGroundCluster(player, target, 1510, 5), 22.0f, "hunter volley", "fire on a large group", 1510);
         pick.Self(freeCast && lasts, 19.9f, "hunter rapid fire", "shoot faster while free to", 3045);
         bool const stung = HasHunterDamagingStingFromCaster(target, self);
         pick.Enemy(canShoot && !stung && lasts && ForeverIsPlayer(target) && target->GetPowerType() == POWER_MANA && target->GetPowerPct(POWER_MANA) > 20.0f, 19.8f,
@@ -682,7 +727,8 @@
         pick.Enemy(freeCast && lasts && (!ForeverIsPlayer(target) || targetHeld || !target->isMoving()),
             18.5f, "hunter sniper shot", "long shot on a held or stationary target", 1310687);
         // Aimed Shot and Multi-Shot share a cooldown: aim when free to, else fire at once.
-        pick.Enemy(freeCast && ForeverEnemyCount(player, 35.0f) < 3, 18.0f, "hunter aimed shot", "aim while nothing is close", 19434);
+        // Spell::SearchChainTargets gives Multi-Shot a 7.5 yard jump.
+        pick.Enemy(freeCast && ForeverEnemyCountAtTarget(player, target, 7.5f) < 3, 18.0f, "hunter aimed shot", "aim at an isolated target", 19434);
         pick.Enemy(canShoot, 17.8f, "hunter multi-shot", "instant shot at several enemies", 2643);
         // Summon Hawk and Arcane Shot share a cooldown as well.
         pick.Enemy(canShoot, 17.6f, "hunter summon hawk", "send a hawk", 1293241);
@@ -1088,14 +1134,16 @@
                     player->IsWithinDistInMap(target, 30.0f), 57.8f, "shaman lightning mastery", "faster lightning", 16166);
                 // Use the cooldown-free Chain Lightning on groups and the
                 // shortened bolt against one opponent during Mastery.
+                bool const canChain = !breakable && maySpend && (mastery || mana <= 40.0f) && pick.Ready(421) &&
+                    ForeverEnemyCountAtTarget(player, target, 10.0f) >= 2;
                 if (!breakable && mastery && !restoration)
                 {
-                    pick.Enemy(ForeverEnemyCount(player, 30.0f) >= 2, 56.6f, "shaman chain lightning", "chain during lightning mastery", 421);
+                    pick.Enemy(canChain, 56.6f, "shaman chain lightning", "chain during lightning mastery", 421);
                     pick.Enemy(true, 56.5f, "shaman lightning bolt", "fast bolt during lightning mastery", 403);
                 }
                 pick.Enemy(!breakable && flameShock && maySpend, restoration ? 25.0f : 55.5f, "shaman flame shock", "burn the target", 8050);
                 pick.Enemy(!breakable && ForeverIsPlayer(target) && IsMeleeClass(target) && !IsRootedOrSnared(target), 55.0f, "shaman frost shock", "slow a melee attacker", 8056);
-                pick.Enemy(!breakable && maySpend && !(restoration && !alone) && (mana > 40.0f || ForeverEnemyCount(player, 35.0f) >= 2), 50.0f,
+                pick.Enemy(!breakable && maySpend && !(restoration && !alone) && (mana > 40.0f || canChain), 50.0f,
                     "shaman chain lightning", "burst on cooldown", 421);
                 pick.Enemy(!breakable && maySpend && target->HealthBelowPct(15), 49.5f, "shaman earth shock", "instant finish", 8042);
                 pick.Enemy(!breakable && maySpend, restoration ? 15.0f : 39.0f, "shaman lightning bolt", "main nuke", 403);
@@ -1171,21 +1219,23 @@
             pick.Self(around >= 2 || close, 39.0f, "mage blast wave", "burn and slow the enemies around", 11113);
             pick.Enemy(!breakable && (around >= 2 || close), 38.5f, "mage cone of cold", "slow the enemies in front", 120);
             pick.Self(around >= 4 && mana > 20.0f, 38.0f, "mage arcane explosion", "damage everything around", 1449);
-            uint32 const crowd = pressured ? 0 : ForeverEnemyCount(player, 35.0f);
-            pick.Enemy(!breakable && fire && crowd >= 4 && ForeverNeedsAura(target, 2120, player->GetGUID()), 37.5f, "mage flamestrike", "burn a group", 2120);
-            pick.Enemy(!breakable && !fire && crowd >= 5, 37.0f, "mage blizzard", "freeze a group", 10);
+            pick.Enemy(!breakable && !pressured && fire && ForeverNeedsAura(target, 2120, player->GetGUID()) &&
+                ForeverGroundCluster(player, target, 2120, 4), 37.5f, "mage flamestrike", "burn a group", 2120);
+            pick.Enemy(!breakable && !pressured && !fire && ForeverGroundCluster(player, target, 10, 5), 37.0f, "mage blizzard", "freeze a group", 10);
 
             if (!breakable)
             {
-                // Instants and procs.
-                pick.Enemy(arcane && HasAuraFromSpellChain(player, 400589), 36.0f, "mage arcane missiles", "missile barrage", 5143);
                 // Arcane learns Pyroblast from its secondary tree. Spend
                 // Presence of Mind before another spell takes the charge.
                 pick.Enemy(player->HasAura(12043), 41.5f, "mage pyroblast", "instant pyroblast", 11366, nullptr, 0);
-                // Heating Up gives 25% per stack, up to three. Even at full
-                // stacks it is a short cast, so avoid it under melee pressure.
-                pick.Enemy(!pressured && ForeverAuraStacks(player, 400625) >= 3, 35.6f,
-                    "mage pyroblast", "short pyroblast at full heating up", 11366, nullptr, 1500);
+                // A nearby melee player need not be attacking us. Keep escapes
+                // ahead of the short cast, but spend procs before repeatable AoE.
+                // Apply the same cast speed as ModSpellCastTime so Curse of
+                // Tongues doesn't disqualify a fully stacked Pyroblast.
+                pick.Enemy(ForeverAuraStacks(player, 400625) >= 3, 40.2f,
+                    "mage pyroblast", "short pyroblast at full heating up", 11366, nullptr,
+                    int32(1500.0f * player->GetFloatValue(UNIT_MOD_CAST_SPEED)));
+                pick.Enemy(arcane && HasAuraFromSpellChain(player, 400589), 40.1f, "mage arcane missiles", "missile barrage", 5143);
                 pick.Enemy(frozen || player->HasAura(400669) || target->HealthBelowPct(10), 39.5f, "mage ice lance", "strike a frozen target", 1312002);
                 pick.Enemy(fire || player->isMoving() || target->HealthBelowPct(20) || close, 30.0f, "mage fire blast", "instant damage", 2136);
 
@@ -1338,15 +1388,14 @@
 
         if (!breakable)
         {
-            uint32 const crowd = pressured ? 0 : ForeverEnemyCount(player, 35.0f);
-            pick.Enemy(crowd >= 4, 35.2f, "warlock rain of fire", "burn a group", 5740);
-            pick.Enemy(player->HasAura(17941), 35.1f, "warlock shadow bolt", "instant bolt from nightfall", 686, nullptr, 0);
+            pick.Enemy(player->HasAura(17941), 36.7f, "warlock shadow bolt", "instant bolt from nightfall", 686, nullptr, 0);
             pick.Enemy(target->HealthBelowPct(20) && !target->HealthBelowPct(5), 35.0f, "warlock shadowburn", "finish the target", 17877);
             // Decimation cuts only 40% off six seconds. Keep moving under
             // pressure and use the short execute instead of planting there.
             bool const decimation = player->HasAura(440873);
             pick.Enemy(decimation && !pressured && !player->isMoving(), 34.9f,
                 "warlock soul fire", "shortened soul fire from safety", 6353, nullptr, 3600);
+            pick.Enemy(!pressured && ForeverGroundCluster(player, target, 5740, 4), 34.85f, "warlock rain of fire", "burn a group", 5740);
             pick.Enemy(destruction && target->HealthBelowPct(35) && HasAnyAura(player, { 440870, 1400160 }), 34.7f,
                 "warlock searing pain", "trigger decimation on a wounded enemy", 5676);
 
@@ -1547,14 +1596,14 @@
                 // A player closing in for melee gets rooted first.
                 pick.Enemy(ForeverIsPlayer(target) && IsMeleeClass(target) && !HasDotAura(target) && !IsRootedOrSnared(target) &&
                     !player->IsWithinDistInMap(target, 8.0f), 46.5f, "druid entangling roots", "hold a melee attacker away", 339);
-                pick.Enemy(balance && !pressured && ForeverEnemyCount(player, 35.0f) >= 4, 45.5f, "druid hurricane", "storm on a group", 16914);
+                pick.Enemy(balance && !pressured && ForeverGroundCluster(player, target, 16914, 4), 45.5f, "druid hurricane", "storm on a group", 16914);
                 pick.Enemy(lasts && ForeverNeedsAura(target, 8921, self), 44.5f, "druid moonfire", "burn the target", 8921);
                 pick.Enemy(!lasts && target->HealthBelowPct(10), 44.4f, "druid moonfire", "instant finish", 8921);
                 pick.Enemy(lasts && ForeverNeedsAura(target, 5570, self), 44.3f, "druid insect swarm", "nature damage over time", 5570);
                 pick.Enemy(lasts && (ForeverIsPlayer(target) || target->GetClass() == CLASS_ROGUE) && !HasAuraFromSpellChain(target, 770), 44.0f,
                     "druid faerie fire", "lower armor and prevent stealth", 770);
                 // Wrath brings on Eclipse, Eclipse makes Starfire fast.
-                pick.Enemy(!pressured && player->HasAura(408255), 40.5f,
+                pick.Enemy(!pressured && player->HasAura(408255), 45.6f,
                     "druid starfire", "shorter starfire under eclipse", 2912, nullptr, 3000);
                 pick.Enemy(!combat && !pressured && !ForeverIsPlayer(target), 40.3f, "druid starfire", "open with the big nuke", 2912);
                 pick.Enemy(true, 40.0f, "druid wrath", "main nuke", 5176);
