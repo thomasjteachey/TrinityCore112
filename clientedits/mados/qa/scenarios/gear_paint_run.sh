@@ -1,5 +1,6 @@
 #!/bin/bash
-# gear_paint.lua on the private test realm (tools/tanaris/realm): takes its turn in the PC's client queue by itself.
+# gear_paint.lua on the private test realm (tools/tanaris/realm): takes a turn in the PC's client queue for each part,
+# or one for all of them inside mf-lock.ps1 -Locks Queue.
 #   gear_paint_run.sh <WowClient64.exe> <server commit built with rts.sh> [parts, default "1 2"]
 # Part 2 needs a bot that wears paint, which bots never do: build the server once more from
 #   git apply clientedits/mados/qa/scenarios/gear_paint_bots.patch      (throwaway: never push or deploy that build)
