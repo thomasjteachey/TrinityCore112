@@ -164,5 +164,6 @@ CenturionDev in one login and looks at their end: a 3v3 skirmish from the battle
 then Arathi Basin from the PvP window with the winners far away. The server's part goes over the realm's console: `.bgstart
 <player>` skips the countdown and `.bgend <player> alliance|horde|draw` ends the match (both need the realm to have the
 commands of `cs_bgqueue.cpp`). The realm needs `Centurion.VictoryPodium.Enable = 1`; with 0 the scoreboard has to look as it
-always did. The art must be in the profile's `Interface\Centurion\Podium\` until a published patch carries it
+always did, which the first 20 seconds of Arathi Basin check by themselves. The run also reads the Hard CC column and sorts
+by it. The art must be in the profile's `Interface\Centurion\Podium\` until a published patch carries it
 (`..\build_podium_art.py`). `make_podium_gif.py <run folder> <out.gif> [crop] [width] [seconds]` turns the burst into a GIF.
