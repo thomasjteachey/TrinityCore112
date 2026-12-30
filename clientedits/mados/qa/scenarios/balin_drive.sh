@@ -10,6 +10,8 @@ b() { say "balin $1 $WHO $2"; }
 qa() { gm "send message $WHO QA $1" > /dev/null; }
 shot() { sleep "${2:-3}"; qa "shot $1"; echo "[$(date +%T)] shot $1" >> "$LOG"; sleep 2; [ -n "$3" ] && b fog; sleep 1; }
 go() { b go "$1"; sleep "${2:-4}"; }
+# the same view with the fog and without it
+ab() { shot "$1" "$2" fog; qa 'run CenturionWarFog("X")'; shot "$1, no fog" 1; qa 'run SendAddonMessage("CCGAMEREQ", "BLT:FOG", "WHISPER", UnitName("player"))'; sleep 1; }
 
 for i in $(seq 1 ${WAIT:-900}); do
     out=$(gm "balin start $WHO"); [ "$out" = "$last" ] || echo "[$(date +%T)] $out" >> "$LOG"; last=$out
@@ -20,7 +22,7 @@ sleep 6
 qa "run RemoteLog(\"fog \" .. tostring(CenturionWarFog and strjoin(\" \", tostringall(CenturionWarFog()))))"
 qa "zoom 30"; shot "selection room" 3; b state
 b ask PICK:HC00; shot "picked"; b hurry 60; sleep 6
-b state; shot "tomb" 2 fog; qa "yaw 90"; shot "tomb right"; qa "yaw 90"; shot "tomb behind"
+b state; ab "tomb" 2; qa "yaw 90"; shot "tomb right"; qa "yaw 90"; shot "tomb behind"
 qa "run RemoteLog(\"fog \" .. strjoin(\" \", tostringall(CenturionWarFog())))"
 for i in 1 2 3 4; do b hurry 20; sleep 4; done; b state; shot "siege"
 sleep 12; b state; shot "siege on"; qa tally
@@ -28,7 +30,7 @@ b level 30; for i in 4 4 4 4 4 4 4 4 4 0 1 2 3; do b ask LEARN:$i > /dev/null; d
 b deathless; b kill 60
 for i in 1 2 3 4 5 6 7 8 9; do b hurry 60; sleep 1; done
 go "45 126 3.1" 6; b state; shot "troll" 1; b kill 45; sleep 5; b state
-go "-14.8 118.8 0"; shot "checkpoint 2" 3 fog; qa "yaw 180"; shot "checkpoint 2 behind" 1
+go "-14.8 118.8 0"; ab "checkpoint 2" 3; qa "yaw 180"; shot "checkpoint 2 behind" 1
 for g in 3 4 5 6 7 8 9 10 11 12 16 17 18; do b open $g > /dev/null; done
 # x, y, facing, yards the kill afterwards reaches, name: ten seconds of each boss fight
 while read -r x y o k name; do
@@ -44,7 +46,7 @@ done <<'BOSSES'
 BOSSES
 sleep 12; b state; shot "Arashgul risen" 0; b kill 45
 go "115.2 -36.8 4.7" 6; go "160 78 0.0" 12; b state; shot "Balrog" 0; sleep 10; shot "Balrog fight" 0; qa tally; b kill 60; sleep 5; b state
-go "109.6 -170 4.7" 6; b state; shot "outside" 3 fog
+go "109.6 -170 4.7" 6; b state; ab "outside" 3
 go "109.6 -200 3.1" 6; b state; shot "checkpoint 5"
 go "-140 -172 3.1" 8; b state; shot "ambush"; b hurry 60; sleep 5; b state; shot "raid"; qa tally
 qa "run RemoteLog(\"fog \" .. strjoin(\" \", tostringall(CenturionWarFog())))"
