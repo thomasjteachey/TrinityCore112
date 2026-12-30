@@ -156,3 +156,13 @@ is the viewer's own: how much the parts move.
 - Changing it later, at Mirri Twiceborn (100 gold): `-Only appearance_npc,appearance_change`, in that order, after
   `body_shape_create`. The first buys, calls off and buys again; the second makes the change on the character screen.
   `appearance_barber` (after `body_shape_create`): the same with hair the creation screen does not have.
+
+## Victory podium (2026-12-30)
+
+`scenarios/victory_podium_run.sh <exe> ab|arena [seconds of play] [alliance|horde] [0 with the conf key off]` plays a real
+match on CenturionDev and looks at its end: Arathi Basin from the PvP window with the winners far away, or a 3v3 skirmish
+from the battlemaster in Orgrimmar with the winners near. The server's part goes over the realm's console: `.bgstart
+<player>` skips the countdown and `.bgend <player> alliance|horde|draw` ends the match (both need the realm to have the
+commands of `cs_bgqueue.cpp`). The realm needs `Centurion.VictoryPodium.Enable = 1`; with 0 the scoreboard has to look as it
+always did. The art must be in the profile's `Interface\Centurion\Podium\` until a published patch carries it
+(`..\build_podium_art.py`). `make_podium_gif.py <run folder> <out.gif> [crop] [width] [seconds]` turns the burst into a GIF.
