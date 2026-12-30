@@ -551,7 +551,7 @@ end
 do
 	local panel = MOCK.optionsPanel
 	check(panel == CenturionCooldownViewerOptionsPanel and panel.name == "Cooldown Manager" and panel.parent == "Centurion",
-		"Interface > Centurion > Cooldown Manager")
+		"Interface > Combat > Timers and Meters")
 	local box = CenturionCooldownViewerEnableCheck
 	check(CenturionCooldownViewerEnableCheckText:GetText() == "Enable Cooldown Manager", "with its Enable box")
 	panel:Show()
