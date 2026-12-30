@@ -80,6 +80,14 @@ click past 100 yd, and that the pet walks to the spot and stays. The QA build's 
 for this: `true` starts the reticle as secure code, `'cancel'` drops it, `'hover', x, y, z` holds it on a
 spot for a screenshot, and `x, y, z` also clicks that spot.
 
+## Favorite mounts (2026-12-30)
+
+`mount_favorites.lua` on Madosprobe: `-Map 1 -Place '-603,-4250,39,0' -Sql scenarios\mount_favorites_setup.sql`, then
+`mount_favorites_relog.lua` with `-KeepConfig`, then run `scenarios\mount_favorites_cleanup.sql` through `~/wq.sh` once
+Madosprobe is offline. The first run checks the right-click menu, the star, the favorites-first order and the Summon
+Random Favorite Mount button in the stock and the Forever Pets & Mounts window, and the button dragged to an action bar.
+The second checks that the favorite was saved and that `/randommount` uses it.
+
 ## Gamepad on a possessed unit (2026-12-27)
 
 `pad_possessed.lua` on the hunter: `-Character Madoshunt -Map 1 -Place '-5588.8,-3752.2,-58.0,4.2' -Sql scenarios\pad_possessed_setup.sql`,
