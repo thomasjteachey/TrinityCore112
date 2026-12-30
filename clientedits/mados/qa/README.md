@@ -206,16 +206,13 @@ The `crunch` setting (0..1, Interface > Centurion > Combat): a critical melee hi
 in it for a moment, a big hit the player deals or takes kicks the camera, and metal on metal sparks. The pose is drawn a
 little late (`Engine/Source/Model2/M2PoseHold.h`); animation events, swings, movement and everything sent run on.
 
-`crunch.lua` on Madosprobe with `-Sql scenarios\crunch_setup.sql`, once per act; the place picks the act:
-
-- timing, `-Place '1781.2,344.5,-62.2,6.09'` (the training dummy): real swings at 0, 40 and 100%. The time between swings,
-  the moment they land, the swing timer, an ability and a step pressed in the middle of a freeze have to match 0%.
-- show, `-Place '-8855.02,939.10,102.14,3.67'` (a Stormwind guard): the same crit, block and parry at each setting, made
-  up on the client (`MadosQACrunchRound`). `make_crunch_gifs.py <run folder> <out folder>` puts them side by side, at the
-  speed of the game and four times slower.
-- taken, `-Place '3078.9,-562.4,127.0,1.57'` (Captain Melrache): real blocks and parries, and a crit between two others.
-
-The setup's buffs come off at the end of a run; `crunch_cleanup.sql` is for one that was cut short.
+`run_crunch.ps1 -Exe <exe>` (through `mf-lock.ps1 -Locks Queue`) does it all in one login of Madosprobe, about 4 minutes:
+it sets the character up, runs `crunch.lua`, puts the hearthstone's inn back, prints the verdict and makes the GIFs with
+`make_crunch_gifs.py`. The scenario swings at a training dummy at 0, 40 and 100% (the time between swings, the moment they
+land, the swing timer, an ability and a step pressed in the middle of a freeze have to match 0%), swings on while he strafes,
+as himself and as a cat (`-Only moving` plays that alone, 1 minute), tries the options slider,
+films the same made-up crit, block and parry at each setting in a Scarlet camp (`MadosQACrunchRound`), and then lets the
+camp attack for real blocks and parries.
 
 ## Dropped weapons (2026-12-30)
 
@@ -248,13 +245,6 @@ commands of `cs_bgqueue.cpp`). The realm needs `Centurion.VictoryPodium.Enable =
 always did, which the first 20 seconds of Arathi Basin check by themselves. The run also reads the Hard CC column and sorts
 by it. The art must be in the profile's `Interface\Centurion\Podium\` until a published patch carries it
 (`..\build_podium_art.py`). `make_podium_gif.py <run folder> <out.gif> [crop] [width] [seconds]` turns the burst into a GIF.
-
-`run_crunch.ps1 -Exe <exe>` (through `mf-lock.ps1 -Locks Queue`) does it all in one login of Madosprobe, about 3 minutes:
-it sets the character up, runs `crunch.lua`, puts the hearthstone's inn back, prints the verdict and makes the GIFs with
-`make_crunch_gifs.py`. The scenario swings at a training dummy at 0, 40 and 100% (the time between swings, the moment they
-land, the swing timer, an ability and a step pressed in the middle of a freeze have to match 0%), tries the options slider,
-films the same made-up crit, block and parry at each setting in a Scarlet camp (`MadosQACrunchRound`), and then lets the
-camp attack for real blocks and parries.
 
 ## Sprays (2026-12-30)
 

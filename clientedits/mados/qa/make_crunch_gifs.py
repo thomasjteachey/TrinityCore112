@@ -3,6 +3,7 @@
 The same crit, block and parry with Crunch off, at 40% and at 100%, side by side:
   crunch_0_40_100.gif       at the speed of the game
   crunch_slow.gif           the crit alone, four times slower: the freeze is a few hundredths of a second
+  crunch_running.gif        a crit on the run, at the speed of the game and then four times slower
 The client takes its pictures when it can, so each moment of the GIF shows the last picture taken before it.
 """
 
@@ -23,19 +24,22 @@ def main():
     log = (run / "MadosSelfTestLog.lua").read_text(encoding="utf-8", errors="replace")
     log = log[log.rindex("CRUNCH crunch starts"):]           # the saved log holds earlier runs too
     shots = sorted((p for p in run.iterdir() if re.fullmatch(r"\d+\.(jpe?g|tga)", p.name, re.I)), key=lambda p: int(p.stem))
-    bursts, now = {}, None
+    fights, runs, now = {}, {}, None
     for at, what in re.findall(r"([\d.]+) CRUNCH (burst \S+ \S+|shot \d+)", log):
         if what.startswith("burst"):
             label = what.split()[1:]
-            now = bursts.setdefault(label[1], []) if label[0] == "fight" else None
+            acts = {"fight": fights, "run": runs}.get(label[0])
+            now = acts.setdefault(label[1], []) if acts is not None else None
             start = float(at)
         elif now is not None:
             now.append((float(at) - start, shots[int(what.split()[1]) - 1]))
-    for value, taken in bursts.items():
+    for value, taken in [*fights.items(), *runs.items()]:
         gaps = [b[0] - a[0] for a, b in zip(taken, taken[1:])]
         print("%s: %d pictures, %.0f ms apart, %.0f at most" % (value, len(taken), 1000 * sum(gaps) / len(gaps), 1000 * max(gaps)))
-    save(bursts, crop, out / "crunch_0_40_100.gif", [i * 0.03 for i in range(int(4.5 / 0.03))], 30)
-    save(bursts, crop, out / "crunch_slow.gif", [0.3 + i * 0.01 for i in range(110)], 40)
+    save(fights, crop, out / "crunch_0_40_100.gif", [i * 0.03 for i in range(int(4.5 / 0.03))], 30)
+    save(fights, crop, out / "crunch_slow.gif", [0.3 + i * 0.01 for i in range(110)], 40)
+    if runs:
+        save(runs, crop, out / "crunch_running.gif", [i * 0.03 for i in range(58)] * 2 + [0.3 + i * 0.0075 for i in range(140)], 30)
 
 
 def save(bursts, crop, path, moments, duration):
