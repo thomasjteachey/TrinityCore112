@@ -21,6 +21,7 @@
 #include "Configuration/Config.h"   // IsPvpLevelPenaltyWaived reads a config key
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
+#include "BattlegroundBLTHero.h"
 #include "CellImpl.h"
 #include "CinematicMgr.h"
 #include "Common.h"
@@ -1688,6 +1689,10 @@ bool WorldObject::CanSeeOrDetect(WorldObject const* obj, bool implicitDetect, bo
             if (Battleground const* bg = hidden->GetBattleground())
                 if (bg->HidesFrom(hidden, this))
                     return false;
+
+    // Balin's Tomb: an enemy in the fog of war.
+    if (BltHero::HiddenByFog(this, obj))
+        return false;
 
     // Custom-game spectators watch the match together and from outside it:
     // they, and everything they bring or cast - pets, totems, summons, the
