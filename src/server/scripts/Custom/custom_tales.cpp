@@ -1665,7 +1665,7 @@ namespace
                 return !fights && scene.Cast[0].Here() && (emote == TEXT_EMOTE_TICKLE || emote == TEXT_EMOTE_CHICKEN ||
                     emote == TEXT_EMOTE_JOKE || emote == TEXT_EMOTE_DANCE || emote == TEXT_EMOTE_POKE);
             case Tale::House:           // "That's the good chair"
-                return scene.Flag && !fights && person->IsSitState() && person->GetExactDist2d(scene.X, scene.Y) < 12.0f;
+                return scene.Flag && !fights && person->IsSitState() && person->GetExactDist2d(scene.X, scene.Y) < 20.0f;
             case Tale::Funeral:         // "Would you say something"
                 return scene.Now == Phase::Ask && (!words.empty() || emote == TEXT_EMOTE_CRY || emote == TEXT_EMOTE_MOURN ||
                     emote == TEXT_EMOTE_PRAY || emote == TEXT_EMOTE_SALUTE || emote == TEXT_EMOTE_KNEEL);
@@ -4174,6 +4174,16 @@ namespace
         if (TrySecret(*scene, person, textEmote, said, loud, atPet))
             return;
 
+        // Looking at the one who hides, but it is the others who asked.
+        if (scene->What == Tale::Marked && answer != Answer::Threat)
+            for (Scene& asking : g_scenes)
+                if (asking.What == Tale::Hunters && asking.Now == Phase::Ask && asking.Rival == bot->GetGUID())
+                {
+                    scene = &asking;
+                    who = Voice(asking);
+                    break;
+                }
+
         // "There he is"; "go on, then".
         if (textEmote == TEXT_EMOTE_POINT && (scene->What == Tale::Hunters || scene->What == Tale::Homeward))
             answer = Answer::Yes;
@@ -5470,6 +5480,15 @@ public:
             }
             handler->PSendSysMessage("  %u %s for %s, %s: %s", scene.Id, Tales::KeyOf(scene.What), scene.PersonName.c_str(),
                 kPhases[size_t(scene.Now)], cast.c_str());
+        }
+        for (Sitter const& sitter : g_sitters)
+        {
+            Player* person = Find(sitter.Person);
+            Player* bot = Find(sitter.Bot);
+            handler->PSendSysMessage("  %s waits outside the inn of %s for %s: %.0f yd from it, %s, %s", bot ? bot->GetName().c_str() : "?",
+                sitter.Town.c_str(), person ? person->GetName().c_str() : "?",
+                person && person->GetMapId() == sitter.Goal.GetMapId() ? person->GetExactDist2d(sitter.Goal) : -1.0f,
+                person && person->IsOutdoors() ? "outdoors" : "indoors", IsFree(bot) ? "free" : "busy");
         }
         for (Recruit const& recruit : g_recruits)
         {
