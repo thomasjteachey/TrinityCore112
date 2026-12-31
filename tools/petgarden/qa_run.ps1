@@ -1,7 +1,7 @@
 # The Pet Garden in a client on the private test realm (tools/tanaris/realm): lends the realm our tables, map data, rows and settings, plays
 # clientedits/mados/qa/scenarios/pet_garden.lua and gives everything back.
-#   pwsh -NoProfile -File tools\petgarden\qa_run.ps1 -Exe D:\mados-forever\exe\<sha>\WowClient64.exe -Out <build_pets.py's --out> -MapData <regen_map_data's -Work> -Server <commit> [-Parts '1 2']
-param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$MapData, [Parameter(Mandatory)][string]$Server, [string]$Parts = '1 2')
+#   pwsh -NoProfile -File tools\petgarden\qa_run.ps1 -Exe D:\mados-forever\exe\<sha>\WowClient64.exe -Out <build_pets.py's --out> -MapData <regen_map_data's -Work> -Server <commit> [-Parts '1 2 3 4']
+param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$MapData, [Parameter(Mandatory)][string]$Server, [string]$Parts = '1 2 3 4')
 $ErrorActionPreference = 'Stop'
 $repo = Resolve-Path "$PSScriptRoot\..\.."; $bash = 'C:\Program Files\Git\bin\bash.exe'; $qa = "$repo\tools\tanaris\realm\rts-qa.ps1"; $rts = "$repo\tools\tanaris\realm\rts.sh" -replace '\\', '/'
 $lend = "$PSScriptRoot\qa_realm.sh" -replace '\\', '/'
@@ -13,11 +13,12 @@ try {
     & $bash $rts stop
     & $bash $lend lend ($Out -replace '\\', '/') ($MapData -replace '\\', '/'); if ($LASTEXITCODE) { throw 'the realm did not take our files' }
     $first = $true
+    $module = "$PSScriptRoot\..\..\clientedits\petgarden\CENTURION_PetGarden.lua"    # the client module, for a client that does not have it built in
     foreach ($part in $Parts -split ' ') {
         $lua = "$env:TEMP\pet_garden_part$part.lua"
         [IO.File]::WriteAllText($lua, ([IO.File]::ReadAllText("$repo\clientedits\mados\qa\scenarios\pet_garden.lua") -replace '(?m)^local PART = \d', "local PART = $part"))
         $more = @{}; if ($first) { $first = $false; $more = @{ Server = $Server; Sql = "$Out\world.sql" } }
-        & pwsh -NoProfile -File $qa -Exe $Exe -Scenario $lua -Pack "$Out\petgarden.MPQ" -Map 0 -Place '-13223.2,225.4,33.3,4.2' -TimeoutSeconds 420 @more
+        & pwsh -NoProfile -File $qa -Exe $Exe -Scenario $lua -Pack "$Out\petgarden.MPQ" -Lua $module -Map 0 -Place '-13223.2,225.4,33.3,4.2' -TimeoutSeconds 560 @more
     }
 } finally {
     & $bash $rts stop

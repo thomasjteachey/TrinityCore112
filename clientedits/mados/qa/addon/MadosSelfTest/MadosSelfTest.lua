@@ -57,6 +57,20 @@ frame:SetScript("OnEvent", function()
     frame:SetScript("OnUpdate", Step)
 end)
 
+-- Which head the client loaded for the player; run_qa.ps1 compares it with the packs that are switched on.
+local head = CreateFrame("PlayerModel", nil, UIParent)
+head:SetWidth(1) head:SetHeight(1) head:SetPoint("TOPLEFT") head:SetAlpha(0)
+local headWait = 0
+head:SetScript("OnUpdate", function(self, elapsed)
+    if not started then return end
+    headWait = headWait + elapsed
+    if headWait < 2 then return end
+    self:SetUnit("player")
+    table.insert(MadosSelfTestLog, ("%.1f HEAD %s"):format(GetTime(), (tostring(self:GetModel()):gsub("\\", "/"))))
+    self:SetScript("OnUpdate", nil)
+    self:Hide()
+end)
+
 -- A server command that this account may not use comes out as plain talk and does nothing. Checks that count on it can
 -- still pass, so the run fails by name (2026-12-30: nine "races" that were all the same orc).
 local spoken = CreateFrame("Frame")

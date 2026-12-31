@@ -1,6 +1,8 @@
 -- The Pet Garden (map 1700, src/server/scripts/Custom/pet_garden.cpp) and the Random Pet box, on the private test realm:
 --   tools\petgarden\qa_run.ps1 -Exe <WowClient64.exe automation build>
--- PART 1  the keeper by GamBot, the way in, the garden from all sides, petting, fruit, feeding, a race, choosing pets, the way out
+-- PART 1  the keeper by GamBot, the way in, the garden from all sides, map and minimap, petting, fruit, feeding, choosing pets, the way out
+-- PART 3  the races: every course once, two of one's own pets in one; a cup won with a pet that has been trained
+-- PART 4  the battles: a cup played with the keys, a friendly one between two of one's own pets
 -- PART 2  boxes opened, the pets in them learned and called; every one of Forever's companions beside the player, one picture each
 -- "CHECK ok" and "CHECK FAIL" lines are the result; every screenshot is logged as "shot N ...".
 local PART = 1
@@ -129,26 +131,28 @@ parts[1] = function()
     Go(-15, 10, 3, 0)
     local pet = "Snowy Wolf Pup"
     menu = Talk(pet)
-    Check(#menu == 7, "a pet's menu has its seven lines: " .. #menu) Shot("a pet's menu")
+    Check(#menu == 8, "a pet's menu has its eight lines: " .. #menu) Shot("a pet's menu")
     Pick(menu, "Pet it") Shot("petted") Wait(0.7) Shot("petted, later")
     menu = Talk(pet) Pick(menu, "Run:") Check(Heard("eats the orange", 3), "it ate") Shot("fed")
     Pick(Options(), "Power:")
     Check(UnitName("target") == pet, "still my target")
     GameTooltip:SetOwner(UIParent, "ANCHOR_CURSOR") GameTooltip:SetUnit("target") Log("tooltip: " .. tostring(GameTooltipTextLeft1:GetText()) .. " | " .. tostring(GameTooltipTextLeft2:GetText())) GameTooltip:Hide()
-    menu = Talk(pet)
-    Pick(menu, "Race!")
-    Go(-44, 4, 3, 0) Look(0, 9) Shot("race, line-up") Wait(3) Shot("race, countdown")
-    Until(20, function() return Heard("Go!", 0.1) end)
-    local go = GetTime()
-    local function At(second, label) while GetTime() < go + second do Wait(0) end Shot("race, " .. second .. " s: " .. label) end
-    At(1, "off") At(4, "running")
-    Go(14, 27, 3, -0.6) Look(0, 9) for _, t in ipairs({ 14, 17, 20, 23, 26 }) do At(t, "the pond") end
-    Go(12, -32, 14, 0.6) Look(0, 9) for _, t in ipairs({ 32, 35, 38, 41 }) do At(t, "the rocks") end
-    Go(-20, -24, 3, -1.3) Look(0, 9) for _, t in ipairs({ 47, 50, 53, 56, 59 }) do At(t, "the cliff") end
-    Go(-33, 0, 3, 3.0) Look(0, 9) for _, t in ipairs({ 64, 67, 70 }) do At(t, "the finish") end
-    Check(Heard("The finish:", 45), "a result came") Wait(3) Shot("race, after")
+    menu = Talk(pet) Pick(menu, "Race!") Check(#Options() == 7, "a cup, five courses and the way back: " .. #Options()) Shot("the races") Pick(Options(), "Back.")
+    Pick(Options(), "Battle!") Check(#Options() == 3, "a cup, a friendly one and the way back: " .. #Options()) Shot("the battles") CloseGossip()
+    -- the map
+    Go(-20, 8, 3, 0) Look(0, 6)
+    Log("minimap says " .. tostring(GetMinimapZoneText()))
+    for zoom = 0, 4, 2 do Minimap:SetZoom(zoom) Wait(0.6) Shot("minimap, zoom " .. zoom) end
+    Secure('ToggleFrame(WorldMapFrame)') Wait(1.5)
+    SetMapToCurrentZone() Wait(0.5)
+    local x, y = GetPlayerMapPosition("player")
+    Check(GetMapInfo() == "PetGarden", "the map is " .. tostring(GetMapInfo()))
+    -- 152 yards high, 1002:668, the middle of the garden in its middle
+    local wantX, wantY = 0.5 - 8 / 228, 0.5 + 20 / 152
+    Check(math.abs(x - wantX) < 0.01 and math.abs(y - wantY) < 0.01, ("I am on it at %.3f %.3f, expected %.3f %.3f"):format(x, y, wantX, wantY))
+    Shot("the map") Secure('ToggleFrame(WorldMapFrame)') Wait(0.5)
     -- choosing
-    menu = Talk(KEEPER) Check(#menu == 3, "the keeper inside has three lines: " .. #menu)
+    menu = Talk(KEEPER) Check(#menu == 4, "the keeper inside has four lines: " .. #menu) Shot("the keeper inside")
     Pick(menu, "choose") Shot("choosing") Pick(Options(), "Bombay") Shot("choosing, one changed")
     menu = Talk(KEEPER) Pick(menu, "Take me back")
     Check(Until(40, function() return GetRealZoneText() ~= "Pet Garden" end), "back outside: " .. tostring(GetRealZoneText()))
@@ -203,6 +207,121 @@ parts[2] = function()
     Secure('ToggleCharacter("PetPaperDollFrame")') Wait(1)
     if PetPaperDollFrameTab2 then Secure("PetPaperDollFrameTab2:Click()") Wait(1) end
     Shot("the companion page")
+end
+
+-- In the garden with these pets out, wherever the character stood before.
+local function Arrive(...)
+    GM(".gm off") GM(".cheat god on")
+    for _, spell in ipairs(MINE) do GM(".learn " .. spell) end
+    GM(".go xyz -13219.8 226.5 33.3 0 4.0") Wait(1)
+    local menu = Talk(KEEPER)
+    Pick(menu, "Take me to")
+    Check(Until(40, function() return GetRealZoneText() == "Pet Garden" end), "in the Pet Garden")
+    Wait(5)
+end
+local function Send(pet, first, second)
+    if not Pick(Talk(pet), first) then return end
+    return Pick(Options(), second)
+end
+local hits = {}
+local ear = CreateFrame("Frame")
+ear:RegisterEvent("CHAT_MSG_ADDON")
+ear:SetScript("OnEvent", function(_, _, prefix, text)
+    if prefix ~= "CCGAME" or not text:find("^PETG:") then return end
+    hits[#hits + 1] = text
+    if not text:find("^PETG:STAT") then Log(text) end
+end)
+local function Told(pattern, seconds, from)
+    return Until(seconds, function() for i = from or 1, #hits do if hits[i]:find(pattern) then return true end end end)
+end
+
+parts[3] = function()
+    Arrive()
+    local A, B = "Snowy Wolf Pup", "Bombay Cat"
+    for i, course in ipairs({ "Meadow Dash", "Pond Round", "Cliff Climb", "Garden Tour", "Grand Tour" }) do
+        local from = #system + 1
+        Go(-28, 8, 3, 3.1) Look(0, 10)
+        if Check(Send(A, "Race!", "A friendly race: " .. course), "asked for the " .. course) then
+            if i == 1 then
+                Check(Send(B, "Race!", "Join the Meadow Dash"), "a second pet of mine joins")
+                Go(-28, 8, 3, 3.1) Look(0, 10)
+            end
+            Check(Heard("Go!", 25, from), "it starts")
+            local go = GetTime()
+            Wait(2) Shot(course .. ", off")
+            Go(-6, 8, 6, 0) Look(180, 26)
+            for shot = 1, i < 4 and 2 or 3 do Wait(9) Shot(("%s, %d s"):format(course, GetTime() - go)) end
+            Check(Heard("The finish:", 160, from), ("%s is over after %d s"):format(course, GetTime() - go))
+            Wait(9)
+        end
+    end
+    -- the cup of rank E with a trained pet
+    for _, fruit in ipairs({ { -22, -20 }, { -46, -25 } }) do
+        local far = math.sqrt(fruit[1] ^ 2 + fruit[2] ^ 2)
+        SetCVar("softTargetInteract", 3) SetCVar("SoftTargetInteractArc", 0)
+        Go(fruit[1] - 5.8 * fruit[1] / far, fruit[2] - 5.8 * fruit[2] / far, 4, math.atan2(fruit[2], fruit[1])) Wait(1)
+        Secure("RunBinding('INTERACTTARGET')") Wait(0.5)
+    end
+    Go(-20, 8, 3, 0)
+    for _ = 1, 3 do Pick(Talk(A), "Run:") Pick(Options(), "Stamina:") Wait(0.3) end
+    for try = 1, 6 do
+        local from = #system + 1
+        Pick(Talk(A), "Pet it") Wait(1)
+        if not Check(Send(A, "Race!", "The cup of rank E"), "cup, try " .. try) then break end
+        Check(Heard("The finish:", 80, from), "the cup is over") Wait(1)
+        if Heard("wins the race cup of rank E", 1, from) then Check(Heard("first cup of the day", 1, from), "won, and the prize of the day") Shot("the cup is won") break end
+        Check(Heard("did not win this one", 1, from), "lost, and told so") Wait(9)
+    end
+    local menu = Talk(A) Shot("its menu after the cups") Check(menu[7]:find("rank D"), "it goes for rank D: " .. tostring(menu[7]))
+end
+
+parts[4] = function()
+    Arrive()
+    local A, B = "Snowy Wolf Pup", "Bombay Cat"
+    local window = CenturionPetBattle
+    if not Check(window, "the battle window is loaded") then return end
+    local from = #hits + 1
+    Go(-14, 6, 3, -1.57) Look(0, 11)
+    Check(Send(A, "Battle!", "The cup of rank E"), "asked for the cup")
+    Go(-14, 5, 3, -1.57) Look(0, 11) Wait(1)
+    Check(window:IsShown(), "the window is up") Shot("waiting for the other")
+    Check(Told("^PETG:RING:3", 40, from), "the fight begins") Wait(1) Shot("the fight begins")
+    -- quick moves near, by the keys
+    Check(GetBindingAction("1", true) == "CLICK CenturionPetBattleMove1:LeftButton", "the key 1 is a move: " .. tostring(GetBindingAction("1", true)))
+    local began, shot, stepped = GetTime(), 0, false
+    while GetTime() < began + 95 and not Told("^PETG:END", 0, from) do
+        CenturionPetBattleMove1:Click()
+        if not stepped and GetTime() > began + 5 then CenturionPetBattleMove3:Click() stepped = true end
+        Wait(1.2) shot = shot + 1
+        if shot % 5 == 0 then Shot(("fighting, %d s"):format(GetTime() - began)) end
+    end
+    Check(Told("^PETG:END", 1, from), ("somebody won after %d s"):format(GetTime() - began)) Wait(0.5) Shot("the end")
+    local landed, dodged, steps = 0, 0, 0
+    for i = from, #hits do
+        local damage = tonumber(hits[i]:match("^PETG:HIT:%d%^[^^]+%^(%-?%d+)$") or "")
+        if damage and damage > 0 then landed = landed + 1 elseif damage == 0 then dodged = dodged + 1 elseif damage then steps = steps + 1 end
+    end
+    Check(landed > 5 and steps > 0, ("%d blows landed, %d dodged, %d steps"):format(landed, dodged, steps))
+    Check(Told("^PETG:RING:0", 12, from), "the ring is free again") Check(not window:IsShown(), "the window is gone")
+    Check(GetBindingAction("1", true) == GetBindingAction("1"), "the key 1 is mine again")
+    -- two of mine
+    from = #hits + 1
+    Check(Send(A, "Battle!", "A friendly battle"), "a friendly battle")
+    Check(Send(B, "Battle!", "Step into the ring"), "another pet of mine steps in")
+    Go(-14, 5, 3, -1.57) Look(0, 11)
+    Check(Told("^PETG:RING:3%^1", 40, from), "I command the first of them") Wait(6) Shot("two of mine")
+    Wait(8) Shot("two of mine, left alone")
+    Check(Told("^PETG:HIT:1", 15, from), "a pet without orders helps itself")
+    Check(Told("^PETG:END", 95, from), "it ends") Shot("two of mine, the end")
+    -- the invitation as it looks to a guest, and names that lead nowhere
+    local heard = #system + 1
+    Go(-41, 10, 3, 0)
+    if Pick(Talk(KEEPER), "invite somebody") then
+        Wait(0.5) Shot("asked for a name")
+        local box = StaticPopup1EditBox
+        if Check(box and box:IsVisible(), "a box for the name") then box:SetText("Nobodyatall") StaticPopup1Button1:Click() end
+        Check(Heard("nobody called Nobodyatall", 4, heard), "an unknown name is refused")
+    end
 end
 
 local thread, wakeAt = nil, 0
