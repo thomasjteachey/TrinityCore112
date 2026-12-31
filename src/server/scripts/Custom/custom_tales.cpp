@@ -548,6 +548,11 @@ namespace
             if (!value.empty() && at >= 2 && text[at - 1] == ' ' && (text[at - 2] == '!' || text[at - 2] == '?' ||
                 (text[at - 2] == '.' && (at < 3 || text[at - 3] != '.'))))
                 text[at] = char(std::toupper(static_cast<unsigned char>(text[at])));
+            // "A orc" is no way to begin a poem.
+            if (!value.empty() && std::strchr("aeiouAEIOU", value[0]) && at >= 2 && text[at - 1] == ' ' &&
+                (text[at - 2] == 'a' || text[at - 2] == 'A') &&
+                (at == 2 || !std::isalpha(static_cast<unsigned char>(text[at - 3]))))
+                text.insert(at++ - 1, 1, 'n');
         }
     }
 
