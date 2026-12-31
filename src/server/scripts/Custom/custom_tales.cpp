@@ -138,6 +138,8 @@ namespace
         std::vector<uint32> Battlegrounds;  // where a crew may call somebody out to
         uint32 ArenaChance = 50;
         float Stakes = 2.0f;
+        struct Place { uint32 MapId = 0; float X = 0.0f, Y = 0.0f, Z = 0.0f, Yards = 0.0f; };
+        std::vector<Place> QuietPlaces;     // no tale begins for anybody in one
     };
 
     Config s_cfg;
@@ -188,6 +190,18 @@ namespace
         c.ArenaChance = number("Centurion.Tales.Challenge.ArenaChance", 50, 0, 100);
         c.Stakes = std::clamp(sConfigMgr->GetFloatDefault("Centurion.Tales.Challenge.Reward", 2.0f), 1.0f, 10.0f);
         c.SecretCopperPerLevel = number("Centurion.Tales.Secrets.CopperPerLevel", 500, 0, 1000000);
+        std::istringstream quiet(sConfigMgr->GetStringDefault("Centurion.Tales.QuietPlaces", "571 4010 7328 179 60"));
+        for (std::string entry; std::getline(quiet, entry, ','); )
+        {
+            if (entry.find_first_not_of(" \t") == std::string::npos)
+                continue;
+            Config::Place place;
+            std::istringstream fields(entry);
+            if (fields >> place.MapId >> place.X >> place.Y >> place.Z >> place.Yards && place.Yards > 0.0f)
+                c.QuietPlaces.push_back(place);
+            else
+                TC_LOG_ERROR("scripts.tales", "Centurion.Tales.QuietPlaces: '{}' is not 'map x y z yards'.", entry);
+        }
         s_cfg = c;
     }
 
@@ -468,6 +482,7 @@ namespace
         uint32 PhaseSince = 0;
         uint32 Until = 0;
         uint8 Tries = 0;
+        PveManager::SceneRefusals Refusals;     // why the cast could not be landed so far
         bool AtSpot = false;            // staged on a spot, not at the person's side
         bool SpotFound = false;
         float X = 0.0f, Y = 0.0f, Z = 0.0f, O = 0.0f;
@@ -3340,13 +3355,24 @@ namespace
         {
             Player* bot = Find(actor.Guid);
             if (!bot || !bot->IsAlive() || !bot->IsInGrid())
+            {
+                scene.Refusals.Add(!bot ? std::string("a bot is not in the world") :
+                    bot->GetName() + (bot->IsAlive() ? " is not in a grid" : " is dead"));
                 return PveManager::SceneLanding::Refused;
+            }
             float x = 0.0f, y = 0.0f, z = 0.0f;
             // Somewhere it can walk from.
             if (auto const spot = PveManager::FindSceneSpot(person, 40.0f, frand(0.0f, 6.28f), x, y, z); spot != PveManager::SceneLanding::Done)
+            {
+                scene.Refusals.Add(spot == PveManager::SceneLanding::Retry ? "no path lookups left this second" :
+                    "no spot in view 40 yards away with a route to it");
                 return spot;
+            }
             if (!bot->TeleportTo(person->GetMapId(), x, y, z, 0.0f))
+            {
+                scene.Refusals.Add("the teleport of " + bot->GetName() + " was refused");
                 return PveManager::SceneLanding::Refused;
+            }
         }
         return PveManager::SceneLanding::Done;
     }
@@ -3462,6 +3488,19 @@ namespace
             WalkOff(scene);
     }
 
+    // No way in: where the person was, and what was wrong with every try.
+    void LogRefusals(Scene const& scene, Player* person)
+    {
+        std::string reasons;
+        for (auto const& [reason, count] : scene.Refusals.Counts)
+            reasons += Trinity::StringFormat("{}{}x {}", reasons.empty() ? "" : ", ", count, reason);
+        TC_LOG_INFO("scripts.tales", "Tale {} ({}) could not reach {} at {:.1f} {:.1f} {:.1f}, map {} zone {} area {}, {}: {}. Last spot: {}.",
+            scene.Id, Tales::KeyOf(scene.What), scene.PersonName, person->GetPositionX(), person->GetPositionY(),
+            person->GetPositionZ(), person->GetMapId(), person->GetZoneId(), person->GetAreaId(),
+            person->IsOutdoors() ? "outdoors" : "indoors", reasons.empty() ? "no reason given" : reasons,
+            scene.Refusals.LastSpot.empty() ? "none" : scene.Refusals.LastSpot);
+    }
+
     void RunScene(Scene& scene)
     {
         uint32 const now = Now();
@@ -3511,8 +3550,10 @@ namespace
                     if (Player* bot = Find(actor.Guid))
                         cast.push_back(bot);
                 PveManager::SceneLanding landing = PveManager::SceneLanding::Refused;
-                if (cast.size() == scene.Cast.size())
-                    landing = scene.Near ? LandNear(scene, person) : PveManager::LandSceneCast(cast, person);
+                if (cast.size() != scene.Cast.size())
+                    scene.Refusals.Add("a bot is not in the world");
+                else
+                    landing = scene.Near ? LandNear(scene, person) : PveManager::LandSceneCast(cast, person, &scene.Refusals);
                 // Nobody has had time to look yet: that says nothing about the place.
                 if (landing == PveManager::SceneLanding::Retry && now - scene.PhaseSince < 60 * IN_MILLISECONDS)
                     --scene.Tries;
@@ -3529,7 +3570,10 @@ namespace
                         WalkIn(scene, person);
                 }
                 else if (scene.Tries > 12)
+                {
+                    LogRefusals(scene, person);
                     End(scene, false, "no way in");
+                }
                 break;
             }
             case Phase::Approach:
@@ -4620,10 +4664,21 @@ namespace
         return !PveManager::AnyPersonWithin(bot, 200.0f);
     }
 
+    // A gathering place that is open world by its map alone, like the mall under
+    // the Nexus: nobody walks up to anybody there.
+    bool InQuietPlace(Player const* person)
+    {
+        return std::any_of(s_cfg.QuietPlaces.begin(), s_cfg.QuietPlaces.end(), [person](Config::Place const& place)
+        {
+            return person->GetMapId() == place.MapId && person->GetExactDist(place.X, place.Y, place.Z) <= place.Yards;
+        });
+    }
+
     bool Eligible(Player* person)
     {
         if (!person || !person->IsInWorld() || !person->IsAlive() || !IsPerson(person) || !InOpenWorld(person) ||
-            person->IsInCombat() || person->IsInFlight() || person->isAFK() || person->duel || person->IsBeingTeleported())
+            person->IsInCombat() || person->IsInFlight() || person->isAFK() || person->duel || person->IsBeingTeleported() ||
+            InQuietPlace(person))
             return false;
         if (IsTestPerson(person))
             return true;
