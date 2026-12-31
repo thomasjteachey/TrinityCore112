@@ -377,3 +377,13 @@ and the three textures of Forever's particles, 2 the lights nearby on smoke and 
 - `make_particle_pack.py <out.MPQ>` makes the test pack: objects of the dev realm in the bodies of Forever models with
   three-texture particles. Without it the layered scenes say NOPACK. Never for players.
 - To see whether the hot air does anything, compare the still wall behind a fire at levels 2 and 3: at 0 to 2 its pixels are the same.
+
+## Arena screen (2026-12-31)
+
+The YouTube screen over the Gurubashi Arena: client `WorldClient/ArenaScreen.cpp`, `VideoPlayer.cpp` and
+`CenturionArenaScreen.lua`, server `scripts/Custom/custom_arena_screen.cpp`.
+
+- `../test_video_player.py <client checkout> jNQXAC9IVRw` builds the hidden player on its own and runs it against YouTube (half a minute).
+- `../test_arena_screen.py` compares the price the window shows with the one the realm takes.
+- `scenarios/arena_screen.lua` with `-Drive scenarios/arena_screen_drive.sh` (the command is at its top, two minutes) queues, pays,
+  watches, hides, leaves and removes on the private test realm. The drive script turns the screen on there and puts the settings back.
