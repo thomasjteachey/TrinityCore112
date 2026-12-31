@@ -72,6 +72,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "Miscellaneous/PairStance.h"
+#include "Miscellaneous/Surnames.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -374,12 +375,24 @@ namespace
         return rank <= 10 ? numerals[rank] : std::to_string(rank);
     }
 
-    std::string Display(Record const& record)
+    // " the Baku-Breaker", ", Priestbane"
+    std::string AfterName(Record const& record)
     {
         if (record.Epithet.empty())
-            return record.Name;
+            return std::string();
         bool const spaced = record.Epithet.rfind("the ", 0) == 0 || record.Epithet.rfind("of ", 0) == 0;
-        return record.Name + (spaced ? " " : ", ") + record.Epithet;
+        return (spaced ? " " : ", ") + record.Epithet;
+    }
+
+    std::string Display(Record const& record)
+    {
+        return record.Name + AfterName(record);
+    }
+
+    // The epithet is worn beside the name like a title, for as long as it stands.
+    void WearEpithet(Record const& record)
+    {
+        Surnames::SetEpithet(record.Bot, On() && Active(record) ? AfterName(record) : std::string());
     }
 
     std::string ClassWord(uint8 cls)
@@ -469,6 +482,8 @@ namespace
 
     void SaveRecord(Record const& record)
     {
+        WearEpithet(record);
+
         if (!s_tablesReady)
             return;
 
@@ -490,6 +505,8 @@ namespace
 
     void DeleteRecord(ObjectGuid bot)
     {
+        Surnames::SetEpithet(bot, std::string());
+
         if (!s_tablesReady)
             return;
         CharacterDatabase.PExecute("DELETE FROM character_bot_nemesis WHERE guid = {}", bot.GetCounter());
@@ -1731,6 +1748,7 @@ namespace
             TendGuardsLocked(here ? bot : nullptr, record);
             if (here)
                 ApplyBodyLocked(bot, record);
+            WearEpithet(record);
         }
         if (!On() || !s_cfg.Struggles)
             g_struggles.clear();
@@ -2096,6 +2114,8 @@ public:
         }
 
         UpdateAnyLocked();
+        for (auto const& [raw, record] : g_records)
+            WearEpithet(record);
         TC_LOG_INFO("server.loading", "Nemesis: {} - {} nemeses on record, {} rumours.", On() ? "on" : "OFF",
             g_records.size(), g_rumours.size());
     }

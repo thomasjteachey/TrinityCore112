@@ -83,6 +83,11 @@ void WorldSession::SendNameQueryOpcode(ObjectGuid guid)
     else
         data << uint8(0);                           // Name is not declined
 
+    // Past the end of what 3.3.5a reads; the Mados client looks for it.
+    if (!persona)
+        if (std::string const epithet = Surnames::Epithet(guid); !epithet.empty())
+            data << epithet;
+
     SendPacket(&data);
 }
 
