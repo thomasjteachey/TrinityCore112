@@ -3227,6 +3227,8 @@ ReputationRank WorldObject::GetReactionTo(WorldObject const* target) const
                         return REP_FRIENDLY;
                     case PairStance::Stance::Feud:
                         return REP_HOSTILE;
+                    case PairStance::Stance::Peace:
+                        return REP_NEUTRAL;
                     default:
                         break;
                 }
@@ -3659,6 +3661,12 @@ namespace
         if (map && map->IsBattlegroundOrArena())
             return false;
 
+        // Two bots somebody set against each other (PairStance): a duel by the
+        // road, a hired sword against whoever is after its employer. Neither
+        // the no-friendly-fire rule nor its mirror for healing holds for them.
+        if (PairStance::Between(self, target) == PairStance::Stance::Feud)
+            return false;
+
         WorldSession const* selfSession = selfPlayer->GetSession();
         WorldSession const* targetSession = targetPlayer->GetSession();
         return selfSession && targetSession &&
@@ -3795,6 +3803,9 @@ bool WorldObject::IsValidAttackTarget(WorldObject const* target, SpellInfo const
                 return false;
             break;
         }
+        // A peaceful bot never opens a fight (PveManager::MayProactivelyEngage),
+        // but it can always be attacked, on the same terms as a feud.
+        case PairStance::Stance::Peace:
         case PairStance::Stance::Feud:
         {
             Unit const* targetUnitForFeud = target->ToUnit();
@@ -3952,7 +3963,12 @@ bool WorldObject::IsValidAssistTarget(WorldObject const* target, SpellInfo const
     // War Mode on. Placed this early so it covers every route a positive spell
     // takes - single target, the group and raid frames, and the friendly-target
     // sweep an area spell does.
-    if (IsUnarmedPlayerAidingArmed(this, target))
+    //
+    // Except a bot that stands in a truce or at peace with them (PairStance):
+    // the sword they hired, or the wounded traveller asking for exactly this.
+    PairStance::Stance const aidStance = PairStance::Between(this, target);
+    if (aidStance != PairStance::Stance::Truce && aidStance != PairStance::Stance::Peace &&
+        IsUnarmedPlayerAidingArmed(this, target))
         return false;
 
     if (IsPlayerbotTournamentAid(this, target))

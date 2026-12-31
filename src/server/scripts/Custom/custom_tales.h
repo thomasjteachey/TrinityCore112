@@ -1,0 +1,153 @@
+/*
+ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#ifndef CUSTOM_TALES_H
+#define CUSTOM_TALES_H
+
+#include "Define.h"
+#include "ObjectGuid.h"
+
+#include <string>
+
+class Player;
+
+// The realm's tales: thirty small things that happen to people on the road.
+//
+// Most are CHARACTERS - a world bot given a voice, a reason and a memory. The
+// one that hunts you in limericks is the same bot every time, and it remembers
+// how the last meeting ended: who died, with what, who ran, who was let go. The
+// rest are SCENES - two bots settling something with steel, a last stand, a
+// captive on the road, a camp, a grave. Some of either end with a bot walking
+// beside you for half an hour: it fights what you fight, and then it goes.
+//
+// Nobody in a tale is protected. A bot with a part to play is neutral to
+// everybody near it whatever their War Mode says (PairStance::Peace), so it
+// starts nothing unannounced - and it can be cut down at any moment, which is
+// something the tale notices.
+//
+// Nothing happens where nobody is. A tale is staged around one person, in the
+// zone they are standing in, and is over when the last person leaves it.
+//
+// Everything is a Centurion.Tales.* switch, applied on .reload config.
+namespace Tales
+{
+    enum class Tale : uint8
+    {
+        Any = 0,            // lines anybody may use
+
+        // The characters.
+        Rhymer,             // hates you in limericks
+        Scorekeeper,        // keeps the tally between you
+        Coward,             // all threat, until it hurts
+        Herald,             // announces a champion who never speaks
+        Preacher,           // Scarlet, and certain about you
+        Collector,          // wants what you are carrying
+        Mimic,              // repeats you
+        Twins,              // finish each other's sentences
+        Deathless,          // remembers exactly how you killed it
+        Duelist,            // will not strike before you have bowed
+        Drunk,              // has forgotten which of you it was angry with
+        Seer,               // has seen how you die
+        Cultist,            // the Twilight's Hammer has your name
+        Sellsword,          // somebody paid for your head; you can pay more
+        Whisperer,          // you hear it long before you see it
+        Beastmaster,        // speaks for the animal
+        Berserker,          // knows one word, and it is your name
+        Friend,             // walks with you, and then does not
+
+        // The scenes.
+        Duel,               // a matter of honour, gone too far
+        LastStand,          // one against three
+        Captive,            // a prisoner, two captors and a short rope
+        Deserter,           // running from both sides
+        BloodDebt,          // the friends of somebody you killed
+        DebtRepaid,         // somebody you let live, when it matters
+        LastWords,          // what a dying bot has to say
+        Camp,               // a fire by the road
+        Grave,              // somebody buried here
+        Tavern,             // two drinkers, and what they have heard
+        Stranger,           // one question, asked at dusk
+        Traveller,          // hurt, and asking
+
+        Max
+    };
+
+    // What is being said, and when.
+    enum class Moment : uint8
+    {
+        First,              // it has never met you
+        ItWon,              // it killed you last time
+        YouWon,             // you killed it last time
+        YouSpared,          // you let it go
+        YouMocked,          // you let it go and laughed
+        YouFled,            // you ran from it
+        ItFled,             // it ran from you
+        YouHelped,          // you did it a kindness, or it walked with you
+        Hates,              // this has been going on for a while
+
+        NoWar,              // you are not at war, so it will not start one
+        Attack,             // it starts the fight
+        Struck,             // you did
+        Mid,                // half dead
+        Low,                // nearly
+        Yield,              // on its knees
+        Spared,             // and you let it live
+        Mocked,             // and you let it live and laughed
+        Slain,              // its last words
+        Kills,              // yours
+        Chase,              // you are running
+        Leave,              // it goes its own way
+
+        Offer,              // its sword, for a while
+        Accept,
+        Refuse,
+        Road,               // walking with you
+        KillShared,         // you two won a fight
+        Farewell,           // its time is up
+        Turned,             // you turned on it
+        Betray,             // it turned on you
+        Fallen,             // it died beside you
+
+        A, B, C, D, E, F, G, H,   // a scene's own beats, in the scene's order
+        Max
+    };
+
+    struct Zone
+    {
+        uint32 Id;
+        char const* Foe;    // "the Defias"
+        char const* Place;  // "Sentinel Hill"
+        char const* Deed;   // a sentence somebody by a fire would say about it
+    };
+
+    // --- the words (custom_tales_lines.cpp) ---------------------------------
+
+    char const* KeyOf(Tale tale);                    // "rhymer", for switches and commands
+    Tale FromKey(std::string const& key);            // Any when there is no such tale
+    // One line for this moment, or null. Its own first, then anybody's. A line
+    // break in it is a pause in the speech.
+    char const* PickLine(Tale tale, Moment moment);
+    Zone const& ZoneLore(uint32 zoneId);
+
+    // --- for the rest of the realm ------------------------------------------
+
+    // Playing a part right now, or walking with somebody: other features leave
+    // it to it. Any thread.
+    bool IsInTale(ObjectGuid bot);
+}
+
+#endif // CUSTOM_TALES_H

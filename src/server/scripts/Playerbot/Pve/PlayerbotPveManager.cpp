@@ -17147,7 +17147,13 @@ namespace
         Group* group = bot->GetGroup();
         if (!group)
         {
-            state.masterGuid = ObjectGuid::Empty;
+            // No party, but it may have thrown in with somebody (SetRecruiter).
+            state.masterGuid = playerbot::PveManager::GetRecruiter(bot->GetGUID());
+            if (!state.masterGuid.IsEmpty() && state.journeyActive)
+            {
+                state.journeyActive = false;
+                state.journeyFallbackKind = 0;
+            }
             return;
         }
 
@@ -17416,7 +17422,9 @@ namespace
 
         // A revived companion whose master moved on catches up by teleport; the
         // world-update pass owns the actual move.
-        if (!state.masterGuid.IsEmpty() && !HasPendingSummon(bot->GetGUID()))
+        // A recruit is brought back by its tale, out of sight, never beside them.
+        if (!state.masterGuid.IsEmpty() && !HasPendingSummon(bot->GetGUID()) &&
+            playerbot::PveManager::GetRecruiter(bot->GetGUID()).IsEmpty())
         {
             Player const* masterSameMap = ObjectAccessor::GetPlayer(*bot, state.masterGuid);
             if (!masterSameMap || bot->GetDistance(masterSameMap) > PveCompanionTeleportCatchupDistance)
@@ -18027,7 +18035,8 @@ namespace
         UpdateMasterFromGroup(bot, state);
 
         // Cross-map or extreme-distance master catch-up.
-        if (!state.masterGuid.IsEmpty() && !state.engaged && !HasPendingSummon(bot->GetGUID()))
+        if (!state.masterGuid.IsEmpty() && !state.engaged && !HasPendingSummon(bot->GetGUID()) &&
+            playerbot::PveManager::GetRecruiter(bot->GetGUID()).IsEmpty())
         {
             Player const* masterSameMap = ObjectAccessor::GetPlayer(*bot, state.masterGuid);
             if (!masterSameMap)
@@ -20131,7 +20140,13 @@ namespace
         bool Arrived = false;
         PveTimePoint NextDispatchAt{};
         playerbot::PveManager::NoticeDispatch Dispatch = playerbot::PveManager::NoticeDispatch::AsSwitched;
+        playerbot::PveManager::SceneOrder Scene;   // Kind::Scene only
     };
+
+    // Bots that have thrown in with a person for a while, by bot.
+    std::mutex g_RecruitLock;
+    std::unordered_map<uint64, ObjectGuid> g_Recruiters;
+    std::atomic<bool> g_AnyRecruit{ false };
 
     std::mutex g_NoticeErrandLock;
     std::unordered_map<uint64, NoticeErrand> g_NoticeErrands;
@@ -20236,6 +20251,126 @@ namespace
             state.walkFallbackUntil = now + std::chrono::seconds(15);
     }
 
+    // Walk to a fixed spot, the last stretch included.
+    void WalkToSpotForScene(Player* bot, PveBotState& state, float x, float y, float z, float distance)
+    {
+        PveTimePoint const now = PveClock::now();
+        if (distance > 25.0f && now >= state.walkFallbackUntil)
+        {
+            if (!state.journeyActive || std::fabs(state.journeyX - x) + std::fabs(state.journeyY - y) > 5.0f)
+                StartWalkedJourney(state, uint16(bot->GetMapId()), x, y, z, 0, distance);
+
+            PveTimePoint const walkBanBefore = state.walkFallbackUntil;
+            AdvanceWalkedJourney(bot, state);
+            if (state.walkFallbackUntil != walkBanBefore)
+                state.walkFallbackUntil = now + std::chrono::seconds(15);
+            return;
+        }
+
+        state.journeyActive = false;
+        if (bot->isMoving() && now < state.nextJourneyStepAt)
+            return;
+        state.nextJourneyStepAt = now + std::chrono::milliseconds(1500);
+        playerbot::PvpClassActions::PrepareForExplicitMovement(bot);
+        bot->GetMotionMaster()->MovePoint(0, x, y, z, true);
+    }
+
+    // A tale's bot, on its map thread. Always owns the tick, except for a fight
+    // it is allowed to have.
+    bool RunSceneErrandTick(Player* bot, PveBotState& state, NoticeErrand const& errand)
+    {
+        uint64 const rawGuid = bot->GetGUID().GetRawValue();
+        playerbot::PveManager::SceneOrder const& order = errand.Scene;
+
+        if (bot->IsInCombat() && !order.Pacified)
+        {
+            // Self-defence is the ordinary tick's, at a run.
+            if (bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING))
+                bot->SetWalk(false);
+            if (errand.Arrived)
+                SetNoticeErrandArrived(rawGuid, false);
+            return false;
+        }
+
+        PveTimePoint const now = PveClock::now();
+        if (now < state.nextFastTick)
+            return true;
+        state.nextFastTick = now + std::chrono::milliseconds(250);
+
+        if (state.engaged || bot->GetVictim())
+            DisengagePveCombat(bot, state);
+
+        if (bot->HasUnitState(UNIT_STATE_CONTROLLED))
+            return true;
+
+        float x = order.X, y = order.Y, z = order.Z;
+        float reach = 2.0f;
+        Player* follow = nullptr;
+        if (!order.Follow.IsEmpty())
+        {
+            follow = ObjectAccessor::GetPlayer(*bot, order.Follow);
+            if (!follow || !follow->IsInWorld())
+            {
+                if (errand.Arrived)
+                    SetNoticeErrandArrived(rawGuid, false);
+                return true;
+            }
+            x = follow->GetPositionX();
+            y = follow->GetPositionY();
+            z = follow->GetPositionZ();
+            reach = order.Near;
+        }
+
+        float const distance = follow ? bot->GetDistance(follow) : bot->GetExactDist2d(x, y);
+        // Once there it does not shuffle after every step somebody takes.
+        float const slack = errand.Arrived ? (follow ? 5.0f : 2.5f) : 0.0f;
+        if (distance <= reach + slack && (!follow || bot->IsWithinLOSInMap(follow)))
+        {
+            state.journeyActive = false;
+            if (!errand.Arrived)
+            {
+                if (bot->isMoving())
+                {
+                    bot->GetMotionMaster()->Clear();
+                    bot->StopMoving();
+                }
+                if (bot->IsMounted())
+                    bot->RemoveAurasByType(SPELL_AURA_MOUNTED);
+                SetNoticeErrandArrived(rawGuid, true);
+            }
+
+            // Turned only when it is visibly off, so a bot that has sat down is
+            // not spun about four times a second.
+            if (!order.Face.IsEmpty())
+            {
+                if (Unit* face = ObjectAccessor::GetUnit(*bot, order.Face))
+                    if (!bot->HasInArc(float(M_PI) / 3.0f, face))
+                        bot->SetFacingToObject(face);
+            }
+            else if (!follow && !errand.Arrived)
+                bot->SetFacingTo(order.O);
+            return true;
+        }
+
+        if (errand.Arrived)
+            SetNoticeErrandArrived(rawGuid, false);
+        if (bot->IsSitState() || bot->GetStandState() == UNIT_STAND_STATE_KNEEL ||
+            bot->GetStandState() == UNIT_STAND_STATE_SLEEP)
+            bot->SetStandState(UNIT_STAND_STATE_STAND);
+        // The stroll is for the last stretch: nobody watches the rest of it.
+        bool const walk = order.Walk && distance <= 45.0f;
+        if (walk != bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING))
+            bot->SetWalk(walk);
+        if (distance <= 40.0f && bot->IsMounted())
+            bot->RemoveAurasByType(SPELL_AURA_MOUNTED);
+
+        if (follow)
+            WalkTowardsForNotice(bot, state, follow, distance, std::max(1.0f, order.Near - 2.0f));
+        else
+            WalkToSpotForScene(bot, state, x, y, z, distance);
+        return true;
+    }
+
     // Map thread, the bot's own tick. True when the errand owned this tick and
     // the ordinary fast tick must not run.
     bool RunNoticeErrandTick(Player* bot, PveBotState& state)
@@ -20250,6 +20385,9 @@ namespace
         // Dead: the slow tick's death recovery stands it back up as usual.
         if (!bot->IsAlive())
             return false;
+
+        if (errand.Kind == Kind::Scene)
+            return RunSceneErrandTick(bot, state, errand);
 
         // A fight the errand did not start belongs to the ordinary tick - the
         // bot defends itself, and a bodyguard joins its quarry's fight through
@@ -20383,6 +20521,8 @@ namespace
                 WalkTowardsForNotice(bot, state, target, distance, 1.0f);
                 return true;
             }
+            case Kind::Scene:
+                break;   // handled above
         }
 
         return false;
@@ -20410,10 +20550,172 @@ namespace playerbot
         g_AnyNoticeErrand.store(true, std::memory_order_relaxed);
     }
 
+    void PveManager::SetSceneErrand(ObjectGuid bot, SceneOrder const& order)
+    {
+        if (bot.IsEmpty())
+            return;
+
+        std::lock_guard<std::mutex> guard(g_NoticeErrandLock);
+        NoticeErrand& errand = g_NoticeErrands[bot.GetRawValue()];
+        SceneOrder const& old = errand.Scene;
+        bool const samePlace = errand.Kind == NoticeErrandKind::Scene && old.Follow == order.Follow &&
+            old.Near == order.Near && old.X == order.X && old.Y == order.Y;
+        if (!samePlace)
+            errand.Arrived = false;
+        errand.Kind = NoticeErrandKind::Scene;
+        errand.Target = order.Follow;
+        errand.Dispatch = NoticeDispatch::Never;
+        errand.Scene = order;
+        g_AnyNoticeErrand.store(true, std::memory_order_relaxed);
+    }
+
+    PveManager::SceneLanding PveManager::LandSceneCast(std::vector<Player*> const& cast, Player* person)
+    {
+        if (cast.empty() || !person || !person->IsInWorld() || !person->IsAlive() || person->IsInFlight() ||
+            person->InBattleground() || !person->GetMap() || person->GetMap()->Instanceable())
+            return SceneLanding::Refused;
+
+        std::vector<Player*> travellers;
+        for (Player* bot : cast)
+        {
+            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight() ||
+                bot->InBattleground() || bot->IsBeingTeleportedFar() || bot->IsBeingTeleportedNear())
+                return SceneLanding::Refused;
+            // Close enough to come on foot, and probably in somebody's sight.
+            if (bot->GetMapId() == person->GetMapId() &&
+                bot->GetExactDist2d(person) <= PvePlayerTeleportMinimumDistance + 40.0f)
+                continue;
+            if (!BotCanTeleportNow(bot))
+                return SceneLanding::Refused;
+            travellers.push_back(bot);
+        }
+        if (travellers.empty())
+            return SceneLanding::Done;
+
+        // The same ring the hunters land on (ProcessPendingGuardianTeleports).
+        float const firstAngle = frand(0.0f, 2.0f * float(M_PI));
+        constexpr uint8 kAttempts = 8;
+        for (uint8 attempt = 0; attempt < kAttempts; ++attempt)
+        {
+            float const angle = firstAngle + 2.0f * float(M_PI) * float(attempt) / float(kAttempts);
+            float x = 0.0f, y = 0.0f, z = 0.0f;
+            // Three yards over, so nobody placed around the spot is inside it.
+            person->GetNearPoint(travellers.front(), x, y, z, PvePlayerTeleportMinimumDistance + 5.0f, angle);
+            person->UpdateAllowedPositionZ(x, y, z);
+            if (WouldLandInSightOfAnybody(person->FindMap(), x, y) ||
+                person->GetMap()->IsInWater(PHASEMASK_NORMAL, x, y, z))
+                continue;
+
+            WalkPathResult const path = CheckWalkPath(person, x, y, z);
+            if (path == WalkPathResult::Deferred)
+                return SceneLanding::Retry;
+            if (path != WalkPathResult::Reachable)
+                continue;
+
+            for (size_t i = 0; i < travellers.size(); ++i)
+            {
+                Player* bot = travellers[i];
+                float px = x, py = y, pz = z;
+                if (i)
+                {
+                    float const around = 2.0f * float(M_PI) * float(i) / float(travellers.size());
+                    px += 2.5f * std::cos(around);
+                    py += 2.5f * std::sin(around);
+                    person->UpdateAllowedPositionZ(px, py, pz);
+                    if (std::fabs(pz - z) > 2.5f)
+                        px = x, py = y, pz = z;
+                }
+
+                if (!bot->TeleportTo(person->GetMapId(), px, py, pz, frand(0.0f, 6.28f)))
+                    return SceneLanding::Refused;
+                RestorePlayerbotTeleportVitals(bot);
+                PveBotState& state = playerbot::LockedGetOrCreate(g_PveBotStateByGuid, bot->GetGUID().GetRawValue());
+                state.engaged = false;
+                state.journeyActive = false;
+                state.walkFallbackUntil = {};
+            }
+            return SceneLanding::Done;
+        }
+        return SceneLanding::Refused;
+    }
+
+    PveManager::SceneLanding PveManager::FindSceneSpot(Player* person, float yards, float angle,
+        float& x, float& y, float& z)
+    {
+        if (!person || !person->IsInWorld() || !person->GetMap())
+            return SceneLanding::Refused;
+
+        // Outwards from the direction asked for, one side then the other.
+        for (float const turn : { 0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.8f, -1.8f, 3.1f })
+        {
+            person->GetNearPoint(person, x, y, z, yards, angle + turn);
+            person->UpdateAllowedPositionZ(x, y, z);
+            if (std::fabs(z - person->GetPositionZ()) > yards * 0.5f ||
+                person->GetMap()->IsInWater(PHASEMASK_NORMAL, x, y, z) ||
+                !person->IsWithinLOS(x, y, z + 1.5f))
+                continue;
+
+            WalkPathResult const path = CheckWalkPath(person, x, y, z);
+            if (path == WalkPathResult::Deferred)
+                return SceneLanding::Retry;
+            if (path == WalkPathResult::Reachable)
+                return SceneLanding::Done;
+        }
+        return SceneLanding::Refused;
+    }
+
+    bool PveManager::IsSpokenFor(Player const* bot)
+    {
+        if (!bot || IsNoticeHeld(bot->GetGUID()) || HasPendingSummon(bot->GetGUID()) ||
+            !GetRecruiter(bot->GetGUID()).IsEmpty())
+            return true;
+
+        PveBotState stateCopy;
+        return LockedGetCopy(g_PveBotStateByGuid, bot->GetGUID().GetRawValue(), stateCopy) &&
+            (!stateCopy.masterGuid.IsEmpty() || stateCopy.engaged);
+    }
+
+    void PveManager::SetRecruiter(ObjectGuid bot, ObjectGuid recruiter)
+    {
+        if (bot.IsEmpty())
+            return;
+
+        {
+            std::lock_guard<std::mutex> guard(g_RecruitLock);
+            if (recruiter.IsEmpty())
+                g_Recruiters.erase(bot.GetRawValue());
+            else
+                g_Recruiters[bot.GetRawValue()] = recruiter;
+            g_AnyRecruit.store(!g_Recruiters.empty(), std::memory_order_relaxed);
+        }
+
+        // At once rather than at the next slow tick. World thread, maps idle.
+        if (PveBotState* state = playerbot::LockedFind(g_PveBotStateByGuid, bot.GetRawValue()))
+        {
+            state->masterGuid = recruiter;
+            state->journeyActive = false;
+            state->stay = false;
+            state->passive = false;
+        }
+    }
+
+    ObjectGuid PveManager::GetRecruiter(ObjectGuid bot)
+    {
+        if (!g_AnyRecruit.load(std::memory_order_relaxed))
+            return ObjectGuid::Empty;
+
+        std::lock_guard<std::mutex> guard(g_RecruitLock);
+        auto const itr = g_Recruiters.find(bot.GetRawValue());
+        return itr != g_Recruiters.end() ? itr->second : ObjectGuid::Empty;
+    }
+
     void PveManager::ClearNoticeErrand(ObjectGuid bot)
     {
+        bool scene = false;
         {
             std::lock_guard<std::mutex> guard(g_NoticeErrandLock);
+            if (auto const itr = g_NoticeErrands.find(bot.GetRawValue()); itr != g_NoticeErrands.end())
+                scene = itr->second.Kind == NoticeErrandKind::Scene;
             if (!g_NoticeErrands.erase(bot.GetRawValue()))
                 return;
             g_AnyNoticeErrand.store(!g_NoticeErrands.empty() || !g_NoticeHeldBots.empty(),
@@ -20424,6 +20726,11 @@ namespace playerbot
         // to wherever the errand last pointed it. World thread, maps idle.
         if (PveBotState* state = playerbot::LockedFind(g_PveBotStateByGuid, bot.GetRawValue()))
             state->journeyActive = false;
+
+        // A tale may have had it strolling.
+        if (scene)
+            if (Player* player = ObjectAccessor::FindPlayer(bot); player && player->HasUnitMovementFlag(MOVEMENTFLAG_WALKING))
+                player->SetWalk(false);
     }
 
     bool PveManager::HasNoticeErrand(ObjectGuid bot)
@@ -20786,6 +21093,7 @@ namespace playerbot
         switch (PairStance::Between(bot, human))
         {
             case PairStance::Stance::Truce:
+            case PairStance::Stance::Peace:
                 return false;
             case PairStance::Stance::Feud:
                 return true;
@@ -22569,6 +22877,13 @@ namespace playerbot
             g_NoticeErrands.erase(rawGuid);
             g_AnyNoticeErrand.store(!g_NoticeErrands.empty() || !g_NoticeHeldBots.empty(),
                 std::memory_order_relaxed);
+        }
+
+        if (g_AnyRecruit.load(std::memory_order_relaxed))
+        {
+            std::lock_guard<std::mutex> recruitGuard(g_RecruitLock);
+            g_Recruiters.erase(rawGuid);
+            g_AnyRecruit.store(!g_Recruiters.empty(), std::memory_order_relaxed);
         }
 
         std::lock_guard<std::mutex> guard(g_PvePendingLock);
