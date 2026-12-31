@@ -33,6 +33,9 @@ namespace RolledGear
         MAX_SEED    = 32767
     };
 
+    // What players call it: the line under an item's name.
+    inline constexpr char GEAR_NAME[] = "Wildforged";
+
     enum Rarity : uint8_t { WHITE, GREEN, BLUE, PURPLE, ORANGE, RARITY_COUNT };
 
     enum Stat : uint8_t

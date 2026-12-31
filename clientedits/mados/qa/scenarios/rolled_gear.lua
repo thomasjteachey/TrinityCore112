@@ -91,6 +91,7 @@ local function Look(entry)
     end
     for _ in pairs(sum) do rolls = rolls + 1 end
     Check(link:find("[" .. lines[1].text .. "]", 1, true) ~= nil, "the tooltip and the link name it alike")
+    Check(lines[2].text == "Wildforged", "the line under its name says Wildforged")
     if rarity == 0 then Check(rolls == 0, "a white one has no bonuses") else Check(rolls > 0, "it has bonuses") end
     Shot(lines[1].text)
     -- the same through its link, as in chat or at the auction house
