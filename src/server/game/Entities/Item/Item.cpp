@@ -960,6 +960,36 @@ void Item::ClearEnchantment(EnchantmentSlot slot)
     SetState(ITEM_CHANGED, GetOwner());
 }
 
+bool Item::HasPoisonOrShamanImbue() const
+{
+    if (GetTemplate()->Class != ITEM_CLASS_WEAPON)
+        return false;
+
+    SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(GetEnchantmentId(TEMP_ENCHANTMENT_SLOT));
+    if (!enchant)
+        return false;
+
+    for (uint8 i = 0; i < MAX_ITEM_ENCHANTMENT_EFFECTS; ++i)
+    {
+        switch (enchant->Effect[i])
+        {
+            case ITEM_ENCHANTMENT_TYPE_TOTEM:               // Rockbiter Weapon
+                return true;
+            case ITEM_ENCHANTMENT_TYPE_COMBAT_SPELL:        // poisons, Windfury, Frostbrand
+            case ITEM_ENCHANTMENT_TYPE_EQUIP_SPELL:         // Flametongue, Earthliving
+                if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(enchant->EffectArg[i]))
+                    if (spellInfo->Dispel == DISPEL_POISON || spellInfo->SpellFamilyName == SPELLFAMILY_ROGUE
+                        || spellInfo->SpellFamilyName == SPELLFAMILY_SHAMAN)
+                        return true;
+                break;
+            default:
+                break;
+        }
+    }
+
+    return false;
+}
+
 bool Item::GemsFitSockets() const
 {
     for (uint32 enchant_slot = SOCK_ENCHANTMENT_SLOT; enchant_slot < SOCK_ENCHANTMENT_SLOT+MAX_GEM_SOCKETS; ++enchant_slot)
