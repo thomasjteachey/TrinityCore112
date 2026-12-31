@@ -10,6 +10,8 @@
 -- A full run begins with a short match on the same map while the driver has the server's conf key off: its end has to be the
 -- stock one, without the column. Its next match also turns the option off and on again, uses Show Podium, and closes and
 -- opens the scores.
+-- PODIUM.form (the run script's "form", with "arena"): the player wears a helm and a breastplate and ends the match in the look
+-- of a cat, on the side that wins; of three winners each has a place. Look at the last pictures: no cube, no bare chest.
 -- "CHECK ok/FAIL" lines are the verdict.
 PODIUM = PODIUM or { matches = { "Arathi Basin" }, side = "horde", full = true }
 local WHO = UnitName("player")
@@ -262,10 +264,29 @@ local function Match(full, off)
     playing = true
     Say(".bgstart " .. WHO)
     if off then return KeyOff() end
+    if PODIUM.form then
+        for _, item in ipairs({ 16866, 16865 }) do Say(".additem " .. item) end      -- Helm and Breastplate of Might
+        Sleep(2)
+        for _, item in ipairs({ 16866, 16865 }) do MadosQASecure(("EquipItemByName(%d)"):format(item)) Sleep(1) end
+        L(("wears %s and %s"):format(tostring(GetInventoryItemID("player", 1)), tostring(GetInventoryItemID("player", 5))))
+        PODIUM.side = GetBattlefieldArenaFaction() == 0 and "horde" or "alliance"
+    end
     Sleep(42)           -- until the bots have met and done something worth a place
     RequestBattlefieldScoreData()
     Sleep(1)
     LookAtColumn("during the match")
+    if PODIUM.form then
+        Say(".cheat god on")
+        MadosQASecure("TargetNearestEnemy()")
+        Sleep(0.5)
+        L("hurts " .. tostring(UnitName("target")))
+        Say(".damage 700")
+        Sleep(1)
+        MadosQASecure("TargetUnit('player')")
+        Sleep(0.5)
+        Say(".morph 892")
+        Sleep(1)
+    end
     Burst(17)
     Sleep(1.5)
     if not ended then Say((".bgend %s %s"):format(WHO, PODIUM.side)) end
@@ -308,6 +329,7 @@ local function Match(full, off)
         Sleep(2)
         Check(WorldStateScoreFrame:IsVisible() and Between(Anchors("scores open again"), ScoresEdge(), 1), "and moves over when they open again")
     end
+    if PODIUM.form then Say(".cheat god off") Say(".demorph") end
     Outside()
     Shot("outside")
 end

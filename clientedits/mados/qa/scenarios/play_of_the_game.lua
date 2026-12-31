@@ -3,6 +3,7 @@
 -- play_of_the_game_run.sh, which starts and ends each match over the realm's console and switches the realm's settings.
 --   watch    Arathi Basin, the player at the own base and the play far away: seen to its end, filmed for the GIF
 --   escape   a 3v3 arena skirmish: Escape two seconds into the picture
+--   camera   Arathi Basin: the camera is turned a quarter to the right and moved 5 yd away in the middle of it, filmed too
 --   leave    Arathi Basin: Leave Battleground pressed two seconds into the picture
 --   late     Arathi Basin: the card comes and the clip does not: the final scores as soon as the card is over
 --   off      Arathi Basin with the option off: the stock end of a match
@@ -38,7 +39,7 @@ end
 local function QA()
     local q = {}
     q.why, q.clock, q.from, q.to, q.size, q.packets, q.handled, q.actors, q.here, q.loaded, q.missing,
-        q.cx, q.cy, q.cz, q.sx, q.sy, q.sz, q.tx, q.ty, q.tz, q.said, q.arrived = MadosQAPlayOfTheGame()
+        q.cx, q.cy, q.cz, q.sx, q.sy, q.sz, q.tx, q.ty, q.tz, q.said, q.arrived, q.own = MadosQAPlayOfTheGame()
     return q
 end
 local function Describe(q)
@@ -84,9 +85,9 @@ watch:SetScript("OnUpdate", function(_, elapsed)
         seen.ended = now
         seen.x, seen.y, seen.z = MadosQAMovement()
         L("the match is over at shot " .. shotCount)
-        if MODE == "watch" or MODE == "escape" then
+        if MODE == "watch" or MODE == "escape" or MODE == "camera" then
             L(("burst from shot %d"):format(shotCount + 1))
-            burstNext, burstUntil = now, now + (MODE == "watch" and 45 or 25)
+            burstNext, burstUntil = now, now + (MODE == "escape" and 25 or 45)
         end
     end
     if not Inside() then return end
@@ -129,6 +130,18 @@ watch:SetScript("OnUpdate", function(_, elapsed)
                     if UnitExists("target") then seen.target = way .. ": " .. tostring(UnitName("target")) end
                 end
             end
+            -- As the mouse does with a button held, 20 frames long, then the wheel.
+            if MODE == "camera" and now > seen.picture + 1 and q.here > 0 then
+                local look = { yaw = math.atan2(q.sy - q.cy, q.sx - q.cx), distance = math.sqrt((q.cx - q.sx) ^ 2 + (q.cy - q.sy) ^ 2 + (q.cz - q.sz) ^ 2), facing = GetPlayerFacing(), own = q.own }
+                seen.before, seen.turned = seen.before or look, seen.turned or 0
+                if seen.turned < 20 then
+                    MadosQAPlayOfTheGame("turn", 20, 0)
+                    seen.turned = seen.turned + 1
+                    if seen.turned == 20 then CameraZoomOut(5) seen.zoomed = now end
+                elseif not seen.after and now > seen.zoomed + 1.2 then
+                    seen.after = look
+                end
+            end
             if not seen.acted and now > seen.picture + 2 then
                 seen.acted = now
                 if MODE == "escape" then
@@ -151,7 +164,7 @@ watch:SetScript("OnUpdate", function(_, elapsed)
         if PodiumUp() then seen.podium = true end
         if now < seen.over + 5 and (UIParent:IsShown() or not PodiumUp()) then seen.gap = true end
     end
-    local after = MODE == "watch" and seen.over and PodiumFollows() and 13 or 5          -- with the podium behind it
+    local after = MODE ~= "escape" and seen.over and PodiumFollows() and 13 or 5          -- with the podium behind it
     if seen.over and burstUntil > seen.over + after then burstUntil = seen.over + after end
 end)
 
@@ -238,6 +251,16 @@ local function Verdict()
     if not seen.picture then return end
     Check(seen.arrived and seen.arrived < 1200, ("the clip was whole %d ms after the card"):format(seen.arrived or -1))
     if MODE == "watch" then Check(seen.tabbed and not seen.target, "nobody in it can be targeted " .. tostring(seen.target or "")) end
+    if MODE == "camera" then
+        local from, to = seen.before, seen.after
+        Check(from and to and not from.own and to.own, "the camera led by itself until it was turned")
+        if from and to then
+            local turned = math.deg((to.yaw - from.yaw + math.pi) % (2 * math.pi) - math.pi)
+            Check(turned < -45 and turned > -135, ("the mouse turned it to the right (%.0f degrees)"):format(turned))
+            Check(to.distance > from.distance + 2, ("the wheel moved it away (%.1f to %.1f yd; less than 5 where something is in the way)"):format(from.distance, to.distance))
+            Check(math.abs(to.facing - from.facing) < 0.01, "the player did not turn along")
+        end
+    end
     Check(seen.missing == 0 and seen.actors >= 1, ("all %d stand-ins were there when it began"):format(seen.actors))
     Check(seen.nearest > 0.5 and seen.farthest < 16, "the camera stayed behind the star")
     Check(heard.log == 0 and heard.arena == 0, ("neither the combat log nor the arena frames heard of it (%d, %d)"):format(heard.log, heard.arena))
@@ -282,7 +305,7 @@ local function Match(mode)
     Forget()
     heard.log, heard.arena = 0, 0
     SetCVar("playOfTheGame", mode == "off" and "0" or "1")
-    pcall(SetCVar, "victoryPodium", (mode == "watch" or mode == "escape") and "1" or "0")
+    pcall(SetCVar, "victoryPodium", (mode == "watch" or mode == "escape" or mode == "camera") and "1" or "0")
     MadosQAPlayOfTheGame(mode == "late" and "late" or "in time")
     Sleep(2)
     L("begins: " .. Describe(QA()))
