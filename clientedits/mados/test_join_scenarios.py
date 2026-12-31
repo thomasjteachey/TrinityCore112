@@ -1,5 +1,6 @@
 """python clientedits/mados/test_join_scenarios.py : join_scenarios.py without a client. Its file is played on a clock of our own."""
 
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -77,12 +78,14 @@ def main():
         check(has("JOIN done") and lua.eval("ended"), "the last one ends the client")
         run = folder / "run"
         run.mkdir()
-        for number in range(1, lua.eval("pictures") + 1):
-            (run / f"{number:02d}.jpg").write_text(str(number))
+        for number in (1, 2):      # the client dropped the third, asked for in the same moment
+            picture = run / f"{number:02d}.jpg"
+            picture.write_text(str(number))
+            os.utime(picture, (1000 + [10.8, 348.8][number - 1],) * 2)
         (run / "MadosSelfTestLog.lua").write_text("\n".join(["1.0 JOIN part 1 old", *log]), encoding="utf-8")
         said = subprocess.run([sys.executable, str(JOIN.with_name("split_run.py")), str(run)], capture_output=True, text=True)
         pictures = {p.parent.name + "/" + p.name: p.read_text() for p in run.glob("part_*/*.jpg")}
-        check(pictures == {"part_first/01.jpg": "1", "part_second/01.jpg": "2", "part_second/02.jpg": "3"}, f"split: every part has its own pictures {pictures} {said.stderr[-300:]}")
+        check(pictures == {"part_first/01.jpg": "1", "part_second/01.jpg": "2", "part_second/02.jpg": "2"}, f"split: every part has its own pictures {pictures} {said.stderr[-300:]}")
         for what, parts in {
             "does not compile": {"a": "local = 3 " + NEVER},
             "calls MadosQAGone, which this client does not have": {"a": "MadosQAGone(1) " + NEVER},
