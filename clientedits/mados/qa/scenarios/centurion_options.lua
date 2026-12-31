@@ -499,7 +499,10 @@ Page("InterfaceOptionsObjectivesPanel", "Quests and Map")
 CVarBox("InterfaceOptionsDisplayPanelShowClock", "showClock")
 Page("CenturionMatchOptionsPanel", "PvP")
 CVarBox("CenturionKillCamCheck", "killCam")
-if CenturionVictoryPodiumCheck then CVarBox("CenturionVictoryPodiumCheck", "victoryPodium") end
+for box, cvar in pairs({ CenturionVictoryPodiumCheck = "victoryPodium", CenturionPlayOfTheGameCheck = "playOfTheGame",
+    CenturionMatchMusicCheck = "matchMusic" }) do
+    if _G[box] then CVarBox(box, cvar) end
+end
 Page("InterfaceOptionsSocialPanel", "Chat and Social")
 CVarBox("InterfaceOptionsControlsPanelBlockTrades", "blockTrades")
 
@@ -544,6 +547,7 @@ Run("OptFit('CenturionEffectsPanel')")
 Slider("CenturionClothPhysicsSlider", "GetCVar('clothPhysics') * 100")
 Slider("CenturionBodyJiggleSlider", "GetCVar('bodyJiggle') * 100")
 Slider("CenturionBattleWearSlider", "GetCVar('battleWear') * 100")
+if CenturionBloodSprayCheck then CVarBox("CenturionBloodSprayCheck", "bloodSpray") end
 Slider("CenturionCrunchSlider", "GetCVar('crunch') * 100")
 Slider("CenturionDeathPhysicsSlider", "GetCVar('ragdollDeaths') * 100")
 Run("OptVideo('CenturionGraphicsPacksPanel', 'Centurion Graphics')")
