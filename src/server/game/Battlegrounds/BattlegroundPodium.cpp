@@ -355,6 +355,10 @@ public:
             fields[index] = 0;
 
         SetHead(fields, guid, player->GetUInt32Value(OBJECT_FIELD_TYPE), 0, 1.f);
+        // A form has the gender of its model, mostly none at all, and there is no armor made for that: the client showed
+        // a bare chest and a cube for the helm.
+        uint32 constexpr genderShift = UNIT_BYTES_0_OFFSET_GENDER * 8;
+        fields[UNIT_FIELD_BYTES_0] = (fields[UNIT_FIELD_BYTES_0] & ~(0xFFu << genderShift)) | uint32(player->GetNativeGender()) << genderShift;
         fields[UNIT_FIELD_HEALTH] = fields[UNIT_FIELD_MAXHEALTH];
         fields[UNIT_FIELD_FLAGS] = UNIT_FLAG_PLAYER_CONTROLLED | UNIT_FLAG_UNINTERACTIBLE;
         fields[UNIT_FIELD_DISPLAYID] = player->GetNativeDisplayId();
@@ -548,6 +552,8 @@ void Battleground::BuildVictoryPodium(uint32 winner)
     // pedestals are one and the same model, sunk into the ground for the lower steps.
     static constexpr uint32 PedestalEntry = 187702, PedestalDisplay = 7695;         // Shattrath Battlemaster Pedestal
     static constexpr float PedestalScale = 1.6f, PedestalTop = 0.713f * PedestalScale;  // what is stood on; the rim is higher
+    // It looks like water, and soles or the hem of a robe just touching it looked as if they hung in the air above it.
+    static constexpr float FeetInside = 0.1f;
     struct Step
     {
         float Right, Front, Top, Turn;
@@ -580,7 +586,7 @@ void Battleground::BuildVictoryPodium(uint32 winner)
             return;
         }
 
-        m_VictoryPodium << uint64(scene.AddPlayer(player, scene.At(steps[i].Right, steps[i].Front, steps[i].Top, steps[i].Turn)).GetRawValue());
+        m_VictoryPodium << uint64(scene.AddPlayer(player, scene.At(steps[i].Right, steps[i].Front, steps[i].Top - FeetInside, steps[i].Turn)).GetRawValue());
         m_VictoryPodium << GetPlayerDisplayName(player);
         m_VictoryPodium << uint8(player->GetClass());
         m_VictoryPodium << uint8(place.Reason);
