@@ -50,5 +50,5 @@ MadosSelfTestScenario = {
     { "wait", 8 }, { "run", "SprayHiddenPaint()" },
     { "wait", 2 }, { "run", "SprayHiddenDrink()" },
     { "wait", 6 }, { "run", "SprayHiddenAsk()" },
-    { "wait", 1.5 }, { "run", "SprayHiddenResult()" }, { "wait", 1 },
+    { "wait", 1.5 }, { "run", "SprayHiddenResult()" }, { "wait", 1 }, { "quit" },
 }
