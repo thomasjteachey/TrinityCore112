@@ -46,7 +46,8 @@ local function Burst(seconds)
 end
 
 -- When the match ended, when the picture went black and when the podium was there, frame by frame.
-local playing, ended, begun, shown, buttonless
+-- The Play of the Game, where the realm has that on, comes first: everything counts from its end then.
+local playing, ended, played, begun, shown, buttonless
 local watch = CreateFrame("Frame")
 watch:SetScript("OnUpdate", function()
     local now = GetTime()
@@ -59,13 +60,17 @@ watch:SetScript("OnUpdate", function()
         ended = now
         L("the match is over")
     end
+    if ended and not begun and CenturionPlayOfTheGame and CenturionPlayOfTheGame("state") == "playing" then
+        if not played then L("the Play of the Game first") end
+        played, burstUntil = now, math.max(burstUntil, now + 4)
+    end
     local frame = CenturionVictoryPodium
     if not ended or shown or not frame or not frame:IsVisible() then return end
     if not begun then begun = now end
     if not (frame.scores:IsVisible() and frame.leave:IsVisible()) then buttonless = true end
     if CenturionPodium_IsReady() then
-        shown = now
-        L(("the podium shows %.2f s after the end, black %.2f s after it"):format(now - ended, begun - ended))
+        shown, burstUntil = now, math.max(burstUntil, now + 13.5)
+        L(("the podium shows %.2f s after the end, black %.2f s after it"):format(now - (played or ended), begun - (played or ended)))
     end
 end)
 
@@ -131,13 +136,14 @@ local function LookAtPodium()
         Check(CenturionPodium_GetNumPlaces() == 0 and not begun and WorldStateScoreFrame:IsVisible(), "without the server's half: the scores, and no podium")
         return false
     end
-    local until_ = GetTime() + 8
-    while not shown and GetTime() < until_ do Sleep(0.1) end
+    while not shown and GetTime() < (played or ended) + 8 do Sleep(0.1) end
+    local free = played or ended        -- since when the screen is the podium's
+    local until_
     local count = CenturionPodium_GetNumPlaces()
     for index = 1, count do L(("place %d: %s, %s, reason %d, value %d"):format(index, CenturionPodium_GetPlace(index))) end
     Check(count == 3, count .. " winners are named")
-    Check(begun and begun - ended < 0.5, ("it begins at once (%.2f s)"):format(begun and begun - ended or -1))
-    Check(shown and shown - ended < 4, ("it is seen after %.2f s"):format(shown and shown - ended or -1))
+    Check(begun and begun - free < 0.5, ("it begins at once (%.2f s)"):format(begun and begun - free or -1))
+    Check(shown and shown - free < 4, ("it is seen after %.2f s"):format(shown and shown - free or -1))
     if not shown then return false end
     Sleep(2)
     Check(not UIParent:IsShown() and not buttonless and CenturionVictoryPodiumLeave:IsEnabled() == 1, "alone on the screen, with both buttons from the start")
@@ -205,7 +211,7 @@ local function JoinArena()
 end
 
 local function Match(full)
-    playing, ended, begun, shown, buttonless = false, nil, nil, nil, nil
+    playing, ended, played, begun, shown, buttonless = false, nil, nil, nil, nil, nil
     L("where " .. where .. ", podium functions " .. tostring(CenturionPodium_Show ~= nil) .. ", option " .. tostring(GetCVar("victoryPodium")))
     if where == "arena" then JoinArena() else JoinBattleground(where) end
     local invited
