@@ -23,10 +23,10 @@ function UnitHealth() return HP end  function UnitHealthMax() return 2659 end
 function UnitIsDead() return DEAD end  function UnitIsGhost() return GHOST end  function UnitIsDeadOrGhost() return DEAD or GHOST end
 function MadosQAKillCam() local n = CV.killCam == "1" and 1 or 0 return "", n, 2, 100, n, 1, 1, 0, 3, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 end
 function CenturionKillCam() if CV.killCam ~= "1" then return "off" end return KC, "Sentinel" end
-function MadosQASecure(t) if KC == "playing" and (t:find("MoveForwardStart") or t:find("ToggleGameMenu")) then KC = "done" end end
-function StaticPopup_Visible() return DEAD and KC ~= "playing" end
+function MadosQASecure(t) if KC == "playing" and (t:find("MoveForwardStart") and GHOST or t:find("ToggleGameMenu")) then KC = "done" end end
+function StaticPopup_Visible() return DEAD and "StaticPopup1" or nil end
 CenturionKillCamFrame = { IsShown = function() return KC == "playing" end }
-CenturionKillCamRelease = { IsVisible = function() return true end, Click = function() KC = "done"; DEAD, GHOST = false, true end }
+StaticPopup1Button1 = { IsVisible = function() return true end, Click = function() DEAD, GHOST = false, true end }
 GameMenuFrame = { IsShown = function() return false end }
 CenturionKillCamCheck = { GetChecked = function() return CV.killCam == "1" end }
 CenturionOptions = { Open = function() end }

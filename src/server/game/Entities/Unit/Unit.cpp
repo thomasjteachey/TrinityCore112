@@ -15127,6 +15127,9 @@ void Unit::UpdateObjectVisibility(bool forced)
 
 void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
 {
+    if (IsBurrowed())
+        return;
+
     // Both knockback effects and scripted pushes such as Magnetic
     // Displacement reach here. Do not spend the shield on an immunity query.
     if ((speedXY != 0.0f || speedZ != 0.0f) && EternityRules::HasHangingThread(this))
@@ -15403,6 +15406,9 @@ uint32 Unit::GetModelForForm(ShapeshiftForm form, uint32 spellId) const
 
 void Unit::JumpTo(float speedXY, float speedZ, bool forward, Optional<Position> dest)
 {
+    if (IsBurrowed())
+        return;
+
     float angle = forward ? 0 : float(M_PI);
     if (dest)
         angle += GetRelativeAngle(*dest);
