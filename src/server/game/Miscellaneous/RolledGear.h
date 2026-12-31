@@ -15,7 +15,7 @@
  * spell, tools/rolledgear/make_ember.py the item and the client's half.
  *
  * Quests give orbs (FIRST_ORB and on), which change a piece in larger ways: all modifiers anew, the next rarity, all prefixes or
- * all suffixes anew, one prefix or one suffix more or less. Their items and the client's half: tools/rolledgear/make_orbs.py.
+ * all suffixes anew, one prefix or one suffix more or less. Their items and the client's half: tools/rolledgear/make_ember.py.
  *
  * Off unless Centurion.RolledGear.Enable = 1. Monster rarity also needs Centurion.MonsterRarity.Enable = 1.
  */

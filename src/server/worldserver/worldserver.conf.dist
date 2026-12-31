@@ -7651,7 +7651,7 @@ Centurion.PlayOfTheGame.Measure = 0
 #        Description: Chance in percent that a quest gives an orb which changes such an item, on top of its own reward:
 #                     Reforging (30 of 100), Prefixes or Suffixes (20 each), Unstable Prefixes or Suffixes (15 each).
 #                     Only quests worth experience, once each; never gray, repeatable, daily or seasonal ones.
-#                     Needs the items 305901-305906 and spells 94701-94706 (tools/rolledgear/make_orbs.py).
+#                     Needs the items 305901-305906 and spells 94701-94706 (tools/rolledgear/make_ember.py).
 #        Default:     25 - 0 for none
 #
 #    Centurion.RolledGear.Orb.Ascension / Ascension.Hard
