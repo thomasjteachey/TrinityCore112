@@ -57,6 +57,9 @@ struct PvpCoreConfig
     uint32 interruptCommitWindowMs = 350;
     uint32 interruptOffTargetExtraMs = 500;
     uint32 interruptOffTargetNoticePct = 50;
+    // How often a running bot jumps and turns in the air to fire an instant at
+    // something behind it (PlayerbotJumpTurn.cpp). 0 never.
+    uint32 jumpTurnPct = 100;
 };
 
 enum class BattlegroundState : uint8
