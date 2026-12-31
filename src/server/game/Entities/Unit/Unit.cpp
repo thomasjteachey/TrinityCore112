@@ -1397,7 +1397,7 @@ static bool IsDuelOpponentsBlow(Unit const* attacker, Player const* opponent)
 
     // Hook for OnDamage Event
     sScriptMgr->OnDamage(attacker, victim, damage, damagetype, cleanDamage);
-    RolledGear::OnDamage(attacker, victim, damage);
+    RolledGear::OnDamage(attacker, victim, damage, damagetype, spellProto);
 
     // Signal to pets that their owner was attacked - except when DOT.
     if (attacker != victim && damagetype != DOT)
@@ -13937,6 +13937,8 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
     // Balin's Tomb: WC3 XP for every death on the map, whoever the killer.
     BltHero::OnUnitDeath(attacker, victim);
 
+    RolledGear::OnKill(attacker, victim);
+
     // achievement stuff
     if (attacker && victim->GetTypeId() == TYPEID_PLAYER)
     {
@@ -13957,7 +13959,7 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
                 if (!Hirelings::IsHireling(killedPlr))
                     sScriptMgr->OnPVPKill(killerPlr, killedPlr);
             }
-            else if (Creature* killedCre = victim->ToCreature())
+            else if (Creature* killedCre = victim->ToCreature(); killedCre && !RolledGear::IsMinion(killedCre))
                 sScriptMgr->OnCreatureKill(killerPlr, killedCre);
         }
         else if (Creature* killerCre = attacker->ToCreature())
