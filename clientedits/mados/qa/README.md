@@ -88,6 +88,14 @@ Madosprobe is offline. The first run checks the right-click menu, the star, the 
 Random Favorite Mount button in the stock and the Forever Pets & Mounts window, and the button dragged to an action bar.
 The second checks that the favorite was saved and that `/randommount` uses it.
 
+## Acrobatics on a mount (2026-12-31)
+
+`mount_flip.lua` on Madosprobe, `-Place '-13204,275,21.9,0'`, about 80 s, no setup script (the test account is a GM on the
+dev realm). It jumps on a wolf without the aura (no flips), then with it on a wolf, a kodo and a gryphon, standing and
+running, and checks that some jumps but not all turn the mount over, that each flip is finished on landing, and that
+dismounting in the middle of one leaves the character upright. `MadosQAAnimation("player")` gives the turn (0 to 1) as
+its fourth value. Pictures: the first flip on each mount.
+
 ## Gamepad on a possessed unit (2026-12-27)
 
 `pad_possessed.lua` on the hunter: `-Character Madoshunt -Map 1 -Place '-5588.8,-3752.2,-58.0,4.2' -Sql scenarios\pad_possessed_setup.sql`,
