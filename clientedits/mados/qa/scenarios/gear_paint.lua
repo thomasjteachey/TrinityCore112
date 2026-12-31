@@ -1,5 +1,5 @@
 -- Gear paint (client: WorldClient/GearPainting.cpp and CenturionGearPaint.lua; server: Centurion.GearPaint.Enable).
--- Madosprobe on GM Island of the private test realm, through gear_paint_run.sh, which puts the PART in.
+-- Madosprobe in the desert of Tanaris on the private test realm, through gear_paint_run.sh, which puts the PART in.
 --   1  the transmogrifier's menu without and with transmog, painting with the mouse, undo, eraser, turning; no token,
 --      then one: the price, the picture in the world, transmog off and on, a second look at the window.
 --   2  after a new login: the paint is still there; another player's paint (a bot: needs the throwaway server build of
@@ -67,6 +67,7 @@ end)
 
 local function Painted(unit) return (MadosQAGearPaint(unit)) and true or false end
 local function Cells() return (select(2, MadosQAGearPaint())) end
+local function Numbers(what) Log(("dab %s, %d cells: %s"):format(what, Cells(), tostring((select(4, MadosQAGearPaint()))))) end
 
 -- ------------------------------------------------------------------ the camera
 SetCVar("cameraViewBlendStyle", 2)
@@ -113,9 +114,11 @@ local realCursor, realButton = GetCursorPosition, IsMouseButtonDown
 function GetCursorPosition() if mouse.x then return mouse.x, mouse.y end return realCursor() end
 function IsMouseButtonDown(button) if mouse.x then return mouse.button == button end return realButton(button) end
 local function At(x, y)                             -- 0 to 1 over the picture, from the bottom left
-    local model = CenturionGearPaintModel
-    local scale = model:GetEffectiveScale()
-    mouse.x, mouse.y = (model:GetLeft() + x * model:GetWidth()) * scale, (model:GetBottom() + y * model:GetHeight()) * scale
+    -- Measured on the frame around the model: what the window itself asks the model for is part of the test.
+    local around = CenturionGearPaintModel:GetParent()
+    local scale = around:GetEffectiveScale()
+    mouse.x = (around:GetLeft() + 5 + x * (around:GetWidth() - 10)) * scale
+    mouse.y = (around:GetBottom() + 5 + y * (around:GetHeight() - 10)) * scale
 end
 local function Drag(button, x1, y1, x2, y2, seconds)
     local model = CenturionGearPaintModel
@@ -149,13 +152,14 @@ end
 local parts = {}
 
 parts[1] = function()
+    GM(".learn 750")                                -- plate
     for _, item in ipairs(ARMOR) do
         if GetItemCount(item) == 0 then GM(".additem " .. item) end
     end
     Wait(1)
     for _, item in ipairs(ARMOR) do EquipItemByName(item) Wait(0.4) end
     GM(".npc add temp 110228")
-    GM(".go xyz 16226 16252.1 13.5 1 3.14")
+    GM(".go xyz -7096 -3770 10 1 3.14")
     Wait(3)
     Check(GetItemCount(TOKEN) == 0, "no token to begin with")
 
@@ -176,13 +180,17 @@ parts[1] = function()
     Wait(2.5)
     Shot("window, clean")
     Check(Cells() == 0, "it begins without paint")
+    local model = CenturionGearPaintModel
+    Log(("dab model %.1f x %.1f at %.1f %.1f, brush %s"):format(model:GetWidth(), model:GetHeight(), model:GetLeft(), model:GetBottom(), tostring(CenturionGearPaintSize:GetValue())))
 
     Burst("painting", 11)
     Swatch(0xC81E1E)
     Drag("LeftButton", 0.42, 0.68, 0.58, 0.68, 0.8)
+    Numbers("red")
     Drag("LeftButton", 0.42, 0.63, 0.58, 0.63, 0.8)
+    Numbers("red again")
     local red = Cells()
-    Check(red > 100, "the brush leaves paint: " .. red .. " cells")
+    Check(red > 600, "the brush leaves paint as wide as it is: " .. red .. " cells")
     Swatch(0x2A6FDB)
     Drag("LeftButton", 0.45, 0.45, 0.44, 0.2, 1)
     Drag("LeftButton", 0.41, 0.42, 0.40, 0.2, 1)
@@ -191,6 +199,7 @@ parts[1] = function()
     Swatch(0xF5E663)
     CenturionGearPaintSize:SetValue(8)
     Drag("LeftButton", 0.36, 0.72, 0.48, 0.55, 0.8)
+    Numbers("yellow, fine")
     CenturionGearPaintSize:SetValue(20)
     Wait(1)
     Shot("window, painted from the front")
@@ -206,7 +215,7 @@ parts[1] = function()
     Shot("window, erased a spot")
     CenturionGearPaintFrame.undo:Click()
     CenturionGearPaintEraser:Click()
-    Drag("RightButton", 0.2, 0.5, 0.2 + math.pi / 0.012 / CenturionGearPaintModel:GetWidth(), 0.5, 1.5)
+    Drag("RightButton", 0.2, 0.5, 0.2 + math.pi / 0.012 / 320, 0.5, 1.5)
     Wait(0.7)
     Shot("window, from behind")
     Swatch(0x2F8F2F)
@@ -286,23 +295,24 @@ end
 
 parts[2] = function()
     Check(Until(15, function() return Painted("player") end), "painted after a new login")
-    GM(".go xyz 16226 16252.1 13.5 1 3.14")
+    GM(".go xyz -7096 -3770 10 1 3.14")
     Wait(1)
-    system = {}
-    GM(".account onlinelist")
-    Wait(1)
+    SetWhoToUI(1)
+    SendWho("")
+    Wait(2)
     local bot
-    for _, line in ipairs(system) do
-        for name in line:gmatch("%[%s*(%a+)%s*%]") do
-            if not bot and name ~= "Madosprobe" and name:match("^%u%l+$") then
-                GM(".summon " .. name)
-                Wait(3)
-                Secure(("TargetUnit(%q)"):format(name))
-                Wait(0.3)
-                if UnitName("target") == name and UnitIsPlayer("target") and not UnitIsUnit("target", "player") then bot = name end
-            end
+    for i = 1, GetNumWhoResults() do
+        local name = GetWhoInfo(i)
+        Log("who: " .. tostring(name))
+        if not bot and name ~= "Madosprobe" then
+            GM(".summon " .. name)
+            Wait(3)
+            Secure(("TargetUnit(%q)"):format(name))
+            Wait(0.3)
+            if UnitName("target") == name and UnitIsPlayer("target") then bot = name end
         end
     end
+    FriendsFrame:Hide()
     if Check(bot, "another player is here: " .. tostring(bot)) then
         Check(Until(6, function() return Painted("target") end), "their paint shows")
         Look(180, 8)

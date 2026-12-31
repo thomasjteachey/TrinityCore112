@@ -13,9 +13,10 @@ P=plink; command -v plink > /dev/null || P="/c/Program Files/PuTTY/plink.exe"
 for p in $PARTS; do
   sed "s/^local PART = 1/local PART = $p/" gear_paint.lua > "$OUT/gear_paint_part$p.lua"
   more=(-Server "$SRV" -Sql "$HERE/gear_paint_setup.sql"); [ "$p" = 2 ] && more=(-Server "${BOTS:-$SRV}")
-  pwsh -NoProfile -File "$REALM/rts-qa.ps1" -Exe "$EXE" -Scenario "$OUTW/gear_paint_part$p.lua" -Map 1 -Place '16222.1,16252.1,13.5,0' -TimeoutSeconds 240 "${more[@]}" > "$OUT/run$p.log" 2>&1
-  tail -4 "$OUT/run$p.log"
+  pwsh -NoProfile -File "$REALM/rts-qa.ps1" -Exe "$EXE" -Scenario "$OUTW/gear_paint_part$p.lua" -Map 1 -Place '-7100,-3770,9,0' -TimeoutSeconds 240 "${more[@]}" > "$OUT/run$p.log" 2>&1
+  tail -4 "$OUT/run$p.log"; grep -q "^run: " "$OUT/run$p.log" || { cat "$OUT/run$p.log"; echo "part $p did not run"; exit 1; }
   run=$(ls -td /c/Projects/Gamedev/wow/clients/centurion-qa-rts/qa-runs/*gear_paint_part"$p" 2>/dev/null | head -1)
   echo "== part $p: $run"
-  grep -ah "PNT " "$run"/MadosSelfTestLog.lua | grep -a "CHECK\|ERROR\|RESULT\|told" | sed 's/^[^"]*"//; s/",* *-*.*$//'
+  # the log keeps the part before it too: only from the last login on
+  awk '/in world/{n=NR} {l[NR]=$0} END{for(i=n;i<=NR;i++)print l[i]}' "$run"/MadosSelfTestLog.lua | grep -a "PNT " | grep -a "CHECK\|ERROR\|RESULT\|told\|dab" | sed 's/^[^"]*"//; s/",* *-*.*$//'
 done

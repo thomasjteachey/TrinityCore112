@@ -37,8 +37,11 @@ function methods:GetChecked() return self.checked end
 function methods:GetEffectiveScale() return 0.5 end
 function methods:GetLeft() return 100 end
 function methods:GetBottom() return 200 end
-function methods:GetWidth() return 320 end
-function methods:GetHeight() return 400 end
+function methods:SetWidth(width) self.width = width end
+function methods:SetHeight(height) self.height = height end
+-- As in the client: a model frame without a size of its own answers with that of the 3D model.
+function methods:GetWidth() return self.width or self.kind == "PlayerModel" and 2500 or 320 end
+function methods:GetHeight() return self.height or self.kind == "PlayerModel" and 4000 or 400 end
 function methods:SetFacing(v) self.shownFacing = v end
 function methods:SetPosition(...) self.position = { ... } end
 function methods:SetUnit(unit) self.unit = unit end
@@ -94,11 +97,11 @@ assert(window:IsShown() and MOCK.open)
 eq(window.cost.text, "Cost: 1 x Mark of Honor: Horde")
 eq(model.unit, "player") eq(MOCK.bare, 1) eq(window.undo.enabled, false)
 
--- a stroke: scale 0.5, frame at 100, 200, 320 x 400
-MOCK.x, MOCK.y, MOCK.down.LeftButton = (100 + 160) * 0.5, (200 + 100) * 0.5, true
+-- a stroke: scale 0.5, frame at 100, 200, 320 x 430
+MOCK.x, MOCK.y, MOCK.down.LeftButton = (100 + 160) * 0.5, (200 + 107.5) * 0.5, true
 model.scripts.OnMouseDown(model, "LeftButton")
 local s = MOCK.strokes[1]
-near(s[2], 0.5) near(s[3], 0.25) near(s[4], 0.5) near(s[6], 20 / 2 / 400, "radius") eq(s[7], 0xC81E1E)
+near(s[2], 0.5) near(s[3], 0.25) near(s[4], 0.5) near(s[6], 20 / 2 / 430, "radius") eq(s[7], 0xC81E1E)
 eq(window.undo.enabled, true)
 model.scripts.OnUpdate(model) eq(#MOCK.strokes, 1, "a mouse at rest does not paint again")
 MOCK.x = (100 + 240) * 0.5 model.scripts.OnUpdate(model)
