@@ -55,11 +55,11 @@ SETUP = """
     -- Every HD slider starts away from what any level recommends.
     saved = {farclip=1277, extShadowQuality=5, hdShadowFarEvery=1,
         hdCataViewDistance=0, hdCataViewQuality=4, hdCataViewFar=1583, hdObjDist=2, hdLitObjDist=2,
-        hdPointLights=0, hdPointLightStrength=1.6, hdLvQuality=1, hdLvLamps=1, hdLvLampCount=256,
+        hdParticles=0, hdPointLights=0, hdPointLightStrength=1.6, hdLvQuality=1, hdLvLamps=1, hdLvLampCount=256,
         hdLvSpells=1, hdLvSpellGain=4, hdFogDensity=3, hdAO=0, hdAOQuality=3, hdAOStrength=2,
         hdSunShadows=0, hdSunQuality=1, hdSunStrength=.5, hdSunContact=1, hdSunContactStrength=.4,
         hdBloom=0, hdBloomStrength=5, hdRays=1, hdRaysStrength=3, hdGradeStrength=.3, hdCataWater=0}
-    defaults = {hdPointLights=1, hdPointLightStrength=1, hdLvSpellGain=1, hdFogDensity=1, hdAOStrength=.85,
+    defaults = {hdParticles=3, hdPointLights=1, hdPointLightStrength=1, hdLvSpellGain=1, hdFogDensity=1, hdAOStrength=.85,
         hdSunStrength=1, hdSunContactStrength=1, hdBloomStrength=1, hdRaysStrength=1, hdGradeStrength=1}
     function GetCVar(k) if saved[k] ~= nil then return tostring(saved[k]) end end
     function GetCVarDefault(k) return defaults[k] and tostring(defaults[k]) end
@@ -86,7 +86,7 @@ SETUP = """
 
 CHECK = """
     local button, controls = VideoOptionsFrameAutoDetect, {}
-    assert(#sliders == 17)
+    assert(#sliders == 18)
     for _, s in ipairs(sliders) do controls[s.key] = s end
     VideoOptionsMadosPanel:refresh()
     button:OnClick()
@@ -125,7 +125,7 @@ def main(root):
     profile = (root / "Engine/Source/Gx/GxGraphicsProfile.h").read_text(encoding="utf-8")
     settings, auto_hd = table(profile, "settings"), table(profile, "autoHd")
     caps = re.findall(r'\{"(\w+)",\s*(-?[\d.]+)f,\s*"(\d+)"\}', profile)
-    assert len(auto_hd) == 12 and len(caps) == 3, (len(auto_hd), len(caps))
+    assert len(auto_hd) == 13 and len(caps) == 3, (len(auto_hd), len(caps))
     text = (root / "WoW/Source/CenturionVideoOptions.h").read_text(encoding="utf-8")
     script = re.search(r'R"lua\((.*?)\)lua"', text, re.S).group(1)
     seen = {}
@@ -149,6 +149,7 @@ def main(root):
         seen[level] = dict(g.labels)
     assert seen[0]["hdAOQuality"] == "Off" and seen[0]["hdLvLampCount"] == "Off"
     assert seen[2]["hdAOQuality"] == "Medium" and seen[2]["hdCataViewFar"] == "Preset"
+    assert [seen[i]["hdParticles"] for i in range(5)] == ["Classic", "Soft", "Lit", "Full", "Full"]
     assert seen[3]["hdLvLampCount"] == "64" and seen[3]["hdLvQuality"] == "Medium"
     assert seen[4]["hdCataViewFar"] == "727 yd" and seen[4]["hdLvQuality"] == "High"
     assert seen[4]["hdAOQuality"] == "Ultra" and seen[4]["hdBloomStrength"] == "100%"
