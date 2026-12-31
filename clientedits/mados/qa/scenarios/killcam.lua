@@ -7,7 +7,7 @@
 -- What the dead player does in each case:
 --   off      the option is off: nothing may happen
 --   watch    nothing: it plays to its end
---   walk     walks, turns and jumps from 1.5 s into it, which must not end it
+--   walk     steps forward 1.5 s into it, which ends it
 --   escape   presses Escape 1.5 s into it
 --   release  presses Release Spirit 1.5 s into it
 --   hold     dies to the mages with a movement key held down, which must not end it
@@ -142,9 +142,7 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
             acted = now
             if MODE == "walk" then
                 Secure("MoveForwardStart()")
-                Secure("TurnLeftStart()")
-                Secure("JumpOrAscendStart()")
-                moveOnce.stop = now + 1.5
+                moveOnce.stop = now + 0.2
             elseif MODE == "escape" then
                 Secure("ToggleGameMenu()")
             elseif MODE == "release" then
@@ -158,8 +156,6 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
     if moveOnce.stop and now >= moveOnce.stop then
         moveOnce.stop = nil
         Secure("MoveForwardStop()")
-        Secure("TurnLeftStop()")
-        Secure("AscendStop()")
     end
     -- Decided: two seconds after the end, or four after a death that shows nothing. Then the next case.
     if ended and now > ended + 2 or QUIET and now > died + 4 or now > died + 12 then
@@ -219,7 +215,7 @@ function CamResult()
     end
     Check(began, "it played")
     if not began then return end
-    Check(began - died < 0.15, ("it was there %.2f s after the death"):format(began - died))
+    Check(began - died > 0.4 and began - died < 0.7, ("it was there %.2f s after the death"):format(began - died))
     local seconds = (ended or GetTime()) - began
     Log(("played %.2f s, %d frames, longest %.0f ms, camera %.1f to %.1f yd from the killer's feet, up to %d units"):format(seconds, frames, longest * 1000,
         played.nearest, played.farthest, played.maxUnits))
@@ -228,12 +224,12 @@ function CamResult()
     Check(played.farthest < 14 and played.nearest > 0.5, "the camera stayed behind the killer")
     Check(played.off < 22, ("the killer stayed in the picture, at most %.0f degrees off its middle"):format(played.off))
     Check(not CenturionKillCamFrame:IsShown(), "its button is gone")
-    if MODE == "watch" or MODE == "walk" or MODE == "hold" then
-        -- a second live, the body falling, and the five recorded ones
-        Check(seconds > 5.5 and seconds < 6.8, "it played to its end")
+    if MODE == "watch" or MODE == "hold" then
+        -- half a second live, the body falling, and the five recorded ones
+        Check(seconds > 5.1 and seconds < 6.3, "it played to its end")
         Check(StaticPopup_Visible("DEATH") and UnitIsDead("player") and not UnitIsGhost("player"), "the usual popup is back, nothing was chosen")
-    elseif MODE == "escape" then
-        Check(seconds < 1.8, "Escape ended it")
+    elseif MODE == "walk" or MODE == "escape" then
+        Check(seconds < 1.8, MODE == "walk" and "a step ended it" or "Escape ended it")
         Check(not GameMenuFrame:IsShown(), "no game menu opened")
         Check(StaticPopup_Visible("DEATH"), "the usual popup is back")
     elseif MODE == "release" then
