@@ -66,6 +66,7 @@ def big_flag(at, model, fpos, flip, bone_base):
     foot = np.array(fpos)
     for b in bones:
         b["pivot"] = foot - at + (b["pivot"] - (foot - at)) * FLAG_SCALE
+        b["trans"] = E.scaled(b["trans"], FLAG_SCALE)
     for p in parts:
         p["pos"] = foot + (p["pos"] - foot) * FLAG_SCALE
     return bones, dur, parts

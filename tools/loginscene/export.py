@@ -300,8 +300,9 @@ def _q_pack(f):
 
 
 def load_flag(origin, model, fpos, flip, bone_base):
-    """The flag's own bones + one sequence of rotation keys (looped through a
-    global sequence) and its batches with bone weights, in model space.
+    """The flag's own bones + one sequence of rotation and translation keys (looped
+    through a global sequence, the model's own where the track names one) and its
+    batches with bone weights, in model space.
     flip = half turn about Z: x,y of positions, pivots and quaternions negate."""
     d = W.fetch(model)
     A = lambda o: struct.unpack_from("<2I", d, o)
@@ -327,8 +328,20 @@ def load_flag(origin, model, fpos, flip, bone_base):
                 if flip:
                     qs = [(_q_pack(-_q_unpack(q[0])), _q_pack(-_q_unpack(q[1])), q[2], q[3]) for q in qs]
                 rot = (interp, list(struct.unpack_from("<%dI" % ct, d, oT)), qs)
+        # a CTF flag turns its bones, a battlefield banner's cloth moves them
+        interp, gs, nt, ot, nv, ov = struct.unpack_from("<hh4I", d, o + 16)
+        trans = None
+        if nt > (FLAG_SEQ if gs < 0 else 0):
+            at = 8 * (FLAG_SEQ if gs < 0 else 0)
+            ct, oT = struct.unpack_from("<2I", d, ot + at)
+            cv, oV = struct.unpack_from("<2I", d, ov + at)
+            if ct:
+                per = 3 if interp > 1 else 1            # hermite and bezier keys carry two tangents each
+                vs = [tuple(R @ np.array(struct.unpack_from("<3f", d, oV + 12 * k))) for k in range(cv * per)]
+                loop = struct.unpack_from("<I", d, A(0x14)[1] + 4 * gs)[0] if gs >= 0 else dur
+                trans = (interp, list(struct.unpack_from("<%dI" % ct, d, oT)), vs, loop)
         bones.append({"flags": fl, "parent": par + bone_base if par >= 0 else -1,
-                      "pivot": piv, "rot": rot})
+                      "pivot": piv, "rot": rot, "trans": trans})
     parts = []
     for p in m["parts"]:
         ttype, tflags, tpath = p["tex"]
@@ -341,6 +354,11 @@ def load_flag(origin, model, fpos, flip, bone_base):
                       "two_sided": bool(p["mflags"] & 0x4), "wrap": (bool(tflags & 1), bool(tflags & 2)),
                       "bw": m["bw"][vu].copy(), "bi": (m["bi"][vu].astype(np.int64) + 1 + bone_base)})
     return bones, dur, parts
+
+
+def scaled(trans, by):
+    """A bone's translation keys for a flag drawn that much bigger."""
+    return trans and (trans[0], trans[1], [tuple(by * v for v in key) for key in trans[2]], trans[3])
 
 
 # -------------------------------------------------------------------- sky
@@ -454,7 +472,7 @@ def keyed_track(B, interp, fmt, times, values):
     ts = B.add(struct.pack("<%dI" % len(times), *times))
     vals = B.add(b"".join(struct.pack("<" + fmt, *v) for v in values))
     ts_arr = B.add(struct.pack("<2I", len(times), ts))
-    val_arr = B.add(struct.pack("<2I", len(values), vals))
+    val_arr = B.add(struct.pack("<2I", len(times), vals))
     return struct.pack("<hh4I", interp, -1, 1, ts_arr, 1, val_arr)
 
 
@@ -512,9 +530,9 @@ def write_m2(groups, textures, renderflags, colors, origin, name, anim=None, att
     nbones = 1
     if anim:
         fbones = []
-        for gi, (bl, gdur) in enumerate(anim):
+        for bl, gdur in anim:
             globals_.append(gdur)
-            fbones += [dict(b, gseq=gi) for b in bl]
+            fbones += [dict(b, gseq=len(globals_) - 1) for b in bl]
         for fb in fbones:
             par = fb["parent"] + 1 if fb["parent"] >= 0 else -1
             if fb["rot"]:
@@ -523,8 +541,15 @@ def write_m2(groups, textures, renderflags, colors, origin, name, anim=None, att
                 rt = rt[:2] + struct.pack("<h", fb["gseq"]) + rt[4:]
             else:
                 rt = empty
+            tt = empty
+            if fb.get("trans"):
+                interp, times, moves, loop = fb["trans"]
+                if loop not in globals_:
+                    globals_.append(loop)
+                tt = keyed_track(B, interp, "3f", times, moves)
+                tt = tt[:2] + struct.pack("<h", globals_.index(loop)) + tt[4:]
             bone += (struct.pack("<iIhH", -1, fb["flags"], par, 0) + struct.pack("<I", 0)
-                     + empty + rt + empty + struct.pack("<3f", *fb["pivot"]))
+                     + tt + rt + empty + struct.pack("<3f", *fb["pivot"]))
         nbones += len(fbones)
     ofs_bone = B.add(bone)
     ofs_glob = B.add(struct.pack("<%dI" % len(globals_), *globals_)) if globals_ else 0
@@ -545,7 +570,10 @@ def write_m2(groups, textures, renderflags, colors, origin, name, anim=None, att
     ofs_transp = B.add(static_track(B, "h", (32767,)))
     ofs_texrep = B.add(struct.pack("<h", -1))
     ofs_rf = B.add(b"".join(struct.pack("<HH", f, b) for f, b in renderflags))
-    ofs_bonelk = B.add(struct.pack("<%dh" % nbones, *range(nbones)))
+    # The client sends a submesh's bones only when its list starts elsewhere than that of the one drawn before. So what
+    # does not move has the root alone, at 0, and everything on moving bones the whole list, a second time behind it.
+    lookup = [0] + list(range(nbones)) if nbones > 1 else [0]
+    ofs_bonelk = B.add(struct.pack("<%dh" % len(lookup), *lookup))
     ofs_texlk = B.add(struct.pack("<%dh" % len(textures), *range(len(textures))))
     ofs_tulk = B.add(struct.pack("<h", 0))
     ofs_trlk = B.add(struct.pack("<h", 0))
@@ -594,7 +622,7 @@ def write_m2(groups, textures, renderflags, colors, origin, name, anim=None, att
     hdr += struct.pack("<2I", 0, 0)                          # texture transforms
     hdr += struct.pack("<2I", 1, ofs_texrep)
     hdr += struct.pack("<2I", len(renderflags), ofs_rf)
-    hdr += struct.pack("<2I", nbones, ofs_bonelk)
+    hdr += struct.pack("<2I", len(lookup), ofs_bonelk)
     hdr += struct.pack("<2I", len(textures), ofs_texlk)
     hdr += struct.pack("<2I", 1, ofs_tulk)
     hdr += struct.pack("<2I", 1, ofs_trlk)
@@ -620,7 +648,7 @@ def write_m2(groups, textures, renderflags, colors, origin, name, anim=None, att
     sub_blob = b""
     for s in subs:
         sub_blob += struct.pack("<10H", 0, 0, s["vstart"], s["vcount"], s["istart"], s["icount"],
-                                s["nbones"], 0, s["infl"], 0)
+                                *((nbones, 1) if s["nbones"] > 1 else (1, 0)), s["infl"], 0)
         sub_blob += struct.pack("<3f", *s["center"]) + struct.pack("<3f", *s["center"]) + struct.pack("<f", s["radius"])
     ofs_sub = S.add(sub_blob)
     bat = b""

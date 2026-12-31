@@ -172,6 +172,7 @@ def turned_flag(_at, model, _fpos, _flip, bone_base):
     bones, dur, parts = load_flag(np.zeros(3), model, tuple(foot), False, bone_base + 1)
     for b in bones:
         b["pivot"] = foot + (b["pivot"] - foot) * P["scale"]
+        b["trans"] = E.scaled(b["trans"], P["scale"])
         b["parent"] = b["parent"] if b["parent"] >= 0 else bone_base
     for p in parts:
         p["pos"] = foot + (p["pos"] - foot) * P["scale"]
