@@ -339,6 +339,16 @@ Playerbot.PvpClassSpells.Interrupt.CommitWindowMs = 350
 Playerbot.PvpClassSpells.Interrupt.OffTargetExtraMs = 500
 Playerbot.PvpClassSpells.Interrupt.OffTargetNoticePct = 50
 
+#    Playerbot.PvpClassSpells.JumpTurnPct
+#        Description: How often (percent) a running bot that casts an instant at something
+#                     behind it jumps, turns to it in the air, casts, turns back and lands
+#                     running. Without the jump it casts while it runs on, facing away.
+#                     Only for spells that need the target in front (not Hunter's Mark).
+#        Default:     100 - (Whenever there is room to jump)
+#                     0   - (Never)
+
+Playerbot.PvpClassSpells.JumpTurnPct = 100
+
 #    Playerbot.PvpClassSpells.RehgarMovementDiagnostics
 #        Description: Sends Rehgar's Fury movement diagnostics as server system messages
 #                     to every online GM. Only switch this on while capturing a

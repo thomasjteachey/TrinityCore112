@@ -31,6 +31,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+# One run at a time on this machine: both QA characters share one account, and a second login kicks
+# the first, so runs started by different sessions take turns.
+$qaLock = New-Object System.Threading.Mutex($false, 'Global\MadosQARun')
+try { [void]$qaLock.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
+try {
 if (-not $KeepConfig -or -not (Test-Path (Join-Path $Profile 'WTF\Config.wtf'))) {
     & (Join-Path $root 'make_qa_profile.ps1') -Profile $Profile | Out-Null
 } else {
@@ -84,3 +89,6 @@ foreach ($log in 'DevClientAutomation.log','Vulkan.log','FrameXML.log') {
 $saved = Get-ChildItem (Join-Path $Profile 'WTF\Account') -Recurse -Filter MadosSelfTest.lua -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($saved) { Copy-Item $saved.FullName (Join-Path $out 'MadosSelfTestLog.lua') }
 Write-Output "run: $out ($elapsed s, $((Get-ChildItem $out -Filter *.tga).Count) screenshot(s))"
+} finally {
+    $qaLock.ReleaseMutex()
+}

@@ -17,6 +17,7 @@
 
 #include "PlayerbotPvpClassActions.h"
 #include "PlayerbotForever.h"
+#include "PlayerbotJumpTurn.h"
 #include "PlayerbotPvpLifecycleActions.h"
 #include "PlayerbotNodeCoordinator.h"
 #include "PlayerbotSharedStateGuard.h"
@@ -5349,6 +5350,13 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
         return false;
     }
 
+    // Stopping for it would leave the bot in the air.
+    if (requiresStationaryCast && playerbot::JumpTurn::IsActive(player))
+    {
+        failureReason = "jump_turn_in_progress";
+        return false;
+    }
+
     if (isHunterStationaryCastTimeAction)
     {
         WhisperHunterCastDiagnostic(player, target, "stationary_candidate", resolvedSpellId);
@@ -5427,6 +5435,16 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
             {
                 failureReason = "stationary_cast_still_moving_after_stop";
                 return false;
+            }
+
+            // Running away from it: jump, turn, cast in the air, turn back.
+            // The jump makes this same cast itself in about a quarter second.
+            if (effectiveCastTimeMs <= 0 && !itemTarget && target != player &&
+                playerbot::JumpTurn::TryStart(player, target, context, spellInfo,
+                    spellInfo->GetMinRange(false), playerbot::PvpCore::SpellMaxRange(player, spellInfo)))
+            {
+                failureReason = "jump_turn_started";
+                return true;
             }
 
             // Instant and explicitly move-allowed spells cast during the
@@ -6524,6 +6542,13 @@ bool PvpClassActions::Execute(Player* player, PvpClassSpellContext const& contex
     if (!player || !context.classSpellsEnabled || !context.shouldExecute)
         return false;
 
+    // In the air and turning to a target already: that cast comes first.
+    if (JumpTurn::IsCastPending(player))
+    {
+        SetLastExecutionStatus(player, "jump_turn_cast_pending");
+        return true;
+    }
+
     // Auto Shot planting is a real short stationary commitment. Lifecycle
     // establishes the plant after the tactical/class pass, so without this
     // cross-module guard the next class tick can cast or issue movement before
@@ -6994,7 +7019,10 @@ bool PvpClassActions::Execute(Player* player, PvpClassSpellContext const& contex
         context.targetGuid.ToString(),
         casted,
         context.reason ? context.reason : "none");
-    if (casted)
+    if (casted && JumpTurn::IsCastPending(player))
+        SetLastExecutionStatus(player, "jump_turn_started spell=" + std::to_string(context.spellId) +
+            " action=" + (context.actionName ? context.actionName : "none"));
+    else if (casted)
     {
         if (context.spellId == 783 && context.reason && std::string_view(context.reason) == "recovering from polymorph by travel-form reposition")
             RepositionDruidAfterTravelFormRecovery(player);

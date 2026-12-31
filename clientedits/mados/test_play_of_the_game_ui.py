@@ -16,6 +16,7 @@ import sys
 from lupa.lua51 import LuaRuntime
 
 MOCK = r"""
+gsub = string.gsub
 RAID_CLASS_COLORS = { WARRIOR = { r = 0.78, g = 0.61, b = 0.43 }, DRUID = { r = 1, g = 0.49, b = 0.04 } }
 HIGHLIGHT_FONT_COLOR = { r = 1, g = 1, b = 1 }
 LEAVE_ARENA, LEAVE_BATTLEGROUND = "Leave Arena", "Leave Battleground"
@@ -189,7 +190,8 @@ def main(root):
     # The words for interrupts and hard crowd control.
     for reason, count, name, words in ((9, 1, "Victim", "Interrupted Victim"), (9, 3, "Victim", "Interrupted 3 casts"), (9, 1, "", "Interrupted an enemy"),
                                        (10, 1, "Victim", "Kept Victim out of the fight"), (10, 3, "Victim", "Kept 3 enemies out of the fight"),
-                                       (10, 1, "", "Kept an enemy out of the fight"), (11, 1, "Victim", None)):
+                                       (10, 1, "", "Kept an enemy out of the fight"), (11, 860, "Victim", "Dealt 860 damage"),
+                                       (11, 12345, "Victim", "Dealt 12,345 damage"), (12, 4007, "", "Healed 4,007 damage"), (13, 1, "Victim", None)):
         run(f"Enter('pvp'); Over({{ 'Star', 1, false, {reason}, {count}, '{name}', 0 }}); Until(1.0)")
         check(f"the card for reason {reason}, {count} of '{name}'", ev("(Line(1, 3))") or None, words)
         run("Leave()")

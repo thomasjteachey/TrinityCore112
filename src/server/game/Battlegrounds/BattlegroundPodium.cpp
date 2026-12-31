@@ -25,7 +25,6 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
-#include "Surnames.h"
 #include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "UpdateMask.h"
@@ -39,7 +38,42 @@
 
 std::vector<VictoryPodium::Place> VictoryPodium::Choose(std::vector<Candidate> players, PodiumReason kills, PodiumReason objective)
 {
-    // A healer healed more than they hurt: the leeching and self-healing of the others is not healing done for the side.
+    auto const best = [&players](uint32 Candidate::* stat, bool winnersOnly)
+    {
+        uint32 most = 0;
+        for (Candidate const& player : players)
+            if (player.Winner || !winnersOnly)
+                most = std::max(most, player.*stat);
+        return most;
+    };
+
+    struct Ranked
+    {
+        Candidate const* Player;
+        float Score;
+    };
+
+    std::vector<Ranked> ranking;
+    float const unit = std::max(1.f, best(&Candidate::Takedowns, false) / 12.f);
+
+    // As much of the match's best as they did. A little of something nobody did much of is not all of it: where nobody
+    // healed but for themselves, the most of that is not a healer's match, nor is a single flag.
+    float const mostDamage = float(std::max(best(&Candidate::Damage, false), 1u));
+    float const mostHealing = std::max(float(best(&Candidate::Healing, false)), mostDamage / 2.f);
+    float const mostObjectives = float(std::max(best(&Candidate::ObjectiveWorth, false), 4u));
+    for (Candidate const& player : players)
+    {
+        if (!player.Winner || !(player.Takedowns || player.Damage || player.Healing || player.Objectives || player.HardControl || player.ClutchHeals || player.Interrupts))
+            continue;
+
+        float const deeds = float(player.Takedowns) + 0.5f * player.KillingBlows - float(player.Deaths) + float(player.ClutchHeals)
+            + 0.4f * player.Interrupts + player.HardControl / 15.f;
+        float const shares = 2.f * player.Damage / mostDamage + 2.f * player.Healing / mostHealing + 4.f * player.ObjectiveWorth / mostObjectives;
+        ranking.push_back({ &player, deeds + unit * shares });
+    }
+
+    // From here on a healer healed more than they hurt: the leeching and self-healing of the others makes nobody the best
+    // healer.
     for (Candidate& player : players)
         if (player.Healing <= player.Damage)
             player.Healing = 0;
@@ -53,89 +87,98 @@ std::vector<VictoryPodium::Place> VictoryPodium::Choose(std::vector<Candidate> p
 
     static constexpr std::array<Feat, 6> feats =
     {{
-        { &Candidate::Damage, 0.f }, { &Candidate::Healing, 0.f }, { &Candidate::Objectives, 0.f }, { &Candidate::HardControl, 15.f },
+        { &Candidate::Damage, 0.f }, { &Candidate::Healing, 0.f }, { &Candidate::ObjectiveWorth, 0.f }, { &Candidate::HardControl, 15.f },
         { &Candidate::ClutchHeals, 2.f }, { &Candidate::Interrupts, 3.f }
     }};
 
-    auto const best = [&players](uint32 Candidate::* stat, bool winnersOnly)
-    {
-        uint32 most = 0;
-        for (Candidate const& player : players)
-            if (player.Winner || !winnersOnly)
-                most = std::max(most, player.*stat);
-        return most;
-    };
-
-    float const unit = std::max(1.f, best(&Candidate::Takedowns, false) / 12.f);
-
-    auto const scoreOf = [&](Candidate const& player)
-    {
-        float const deeds = player.Takedowns + 0.5f * player.KillingBlows + player.ClutchHeals + 0.4f * player.Interrupts + player.HardControl / 15.f;
-        float extra = -0.5f * player.DeadPercent;
+    for (Ranked& ranked : ranking)
         for (Feat const& feat : feats)
-            if (uint32 const number = player.*feat.Stat; number && number >= feat.Least * unit)
-                extra += float(number == best(feat.Stat, true)) + float(number == best(feat.Stat, false));
-        return deeds + unit * extra;
-    };
-
-    // The number that says it best, the first of equals. Below some amount it is only shown when there is nothing else: two
-    // seconds of stun are not what won the match, however few the others had.
-    struct Shown
-    {
-        uint32 Candidate::* Stat;
-        PodiumReason Reason;
-        uint32 Least;
-    };
-
-    std::array<Shown, 7> const shown =
-    {{
-        { &Candidate::Healing, PodiumReason::Healing, 1 },
-        { &Candidate::Damage, PodiumReason::Damage, 1 },
-        { &Candidate::Objectives, objective, 2 },
-        { &Candidate::HardControl, PodiumReason::HardControl, 20 },
-        { &Candidate::ClutchHeals, PodiumReason::ClutchHeals, 3 },
-        { kills == PodiumReason::HonorableKills ? &Candidate::Takedowns : &Candidate::KillingBlows, kills, 1 },
-        { &Candidate::Interrupts, PodiumReason::Interrupts, 4 }
-    }};
-
-    auto const placeOf = [&](Candidate const& player)
-    {
-        Place place = { player.Guid, kills, player.KillingBlows };
-        float closest = 0.f;
-        for (Shown const& number : shown)
-        {
-            uint32 const value = player.*number.Stat;
-            float const share = float(value) / std::max(number.Least, best(number.Stat, true)) * (value < number.Least ? 0.001f : 1.f);
-            if (share > closest)
-            {
-                closest = share;
-                place = { player.Guid, number.Reason, value };
-            }
-        }
-        return place;
-    };
-
-    struct Ranked
-    {
-        Candidate const* Player;
-        float Score;
-    };
-
-    std::vector<Ranked> ranking;
-    for (Candidate const& player : players)
-        if (player.Winner && (player.Takedowns || player.Damage || player.Healing || player.Objectives || player.HardControl || player.ClutchHeals || player.Interrupts))
-            ranking.push_back({ &player, scoreOf(player) });
+            if (uint32 const number = ranked.Player->*feat.Stat; number && number >= feat.Least * unit)
+                ranked.Score += unit * (float(number == best(feat.Stat, true)) + float(number == best(feat.Stat, false)));
 
     std::sort(ranking.begin(), ranking.end(), [](Ranked const& a, Ranked const& b)
     {
         auto const key = [](Ranked const& r)
         {
-            return std::make_tuple(r.Score, r.Player->Objectives, uint64(r.Player->Damage) + r.Player->Healing, r.Player->Guid);
+            return std::make_tuple(r.Score, r.Player->ObjectiveWorth, uint64(r.Player->Damage) + r.Player->Healing, r.Player->Guid);
         };
         return key(a) > key(b);
     });
 
+    // What there is to be the best at, the first of equals. Below some amount it is only shown when there is nothing else:
+    // two seconds of stun are not what won the match, however few the others had.
+    struct Award
+    {
+        PodiumTitle Title;
+        uint32 Candidate::* Stat;
+        uint32 Least;
+        PodiumReason Reason;
+        uint32 Candidate::* Number;     // what is shown of it
+    };
+
+    PodiumTitle const objectiveTitle = objective == PodiumReason::Flags ? PodiumTitle::FlagRunner
+        : objective == PodiumReason::Alterac || objective == PodiumReason::Siege ? PodiumTitle::SiegeMaster : PodiumTitle::PointGuard;
+    std::array<Award, 10> const awards =
+    {{
+        { PodiumTitle::MainHealer, &Candidate::Healing, 1, PodiumReason::Healing, &Candidate::Healing },
+        { PodiumTitle::Painbringer, &Candidate::Damage, 1, PodiumReason::Damage, &Candidate::Damage },
+        { objectiveTitle, &Candidate::ObjectiveWorth, 2, objective, &Candidate::Objectives },
+        { PodiumTitle::Dominator, &Candidate::KillStreak, 3, PodiumReason::KillStreak, &Candidate::KillStreak },
+        { PodiumTitle::ClutchHealer, &Candidate::ClutchHeals, 2, PodiumReason::ClutchHeals, &Candidate::ClutchHeals },
+        { PodiumTitle::Finisher, &Candidate::KillingBlows, 2, PodiumReason::KillingBlows, &Candidate::KillingBlows },
+        { PodiumTitle::Stunner, &Candidate::HardControl, 20, PodiumReason::HardControl, &Candidate::HardControl },
+        { PodiumTitle::Silencer, &Candidate::Interrupts, 3, PodiumReason::Interrupts, &Candidate::Interrupts },
+        { PodiumTitle::Avenger, &Candidate::Avenged, 2, PodiumReason::Avenged, &Candidate::Avenged },
+        { PodiumTitle::TeamPlayer, &Candidate::Takedowns, 2, kills, kills == PodiumReason::HonorableKills ? &Candidate::Takedowns : &Candidate::KillingBlows }
+    }};
+
     std::vector<Place> places;
+    auto const isFree = [&places](PodiumTitle title)
+    {
+        return std::none_of(places.begin(), places.end(), [title](Place const& place) { return place.Title == title; });
+    };
+
+    auto const placeOf = [&](Candidate const& player) -> Place
+    {
+        // The one best of the match, the one best of the side, and only then one of several.
+        struct Among
+        {
+            bool Winners, Alone;
+        };
+        for (Among const& among : { Among{ false, true }, Among{ true, true }, Among{ true, false } })
+        {
+            for (Award const& award : awards)
+            {
+                uint32 const value = player.*award.Stat;
+                if (value < award.Least || value != best(award.Stat, among.Winners) || !isFree(award.Title))
+                    continue;
+                if (among.Alone && std::count_if(players.begin(), players.end(), [&](Candidate const& other) { return (other.Winner || !among.Winners) && other.*award.Stat == value; }) > 1)
+                    continue;
+                return { player.Guid, award.Reason, player.*award.Number, award.Title };
+            }
+        }
+
+        if (!player.Deaths && isFree(PodiumTitle::SoleSurvivor))
+            return { player.Guid, PodiumReason::Deaths, 0, PodiumTitle::SoleSurvivor };
+
+        Place place = { player.Guid, kills, player.KillingBlows };
+        float closest = 0.f;
+        for (Award const& award : awards)
+        {
+            uint32 const value = player.*award.Stat;
+            float const share = float(value) / std::max(award.Least, best(award.Stat, true)) * (value < award.Least ? 0.001f : 1.f);
+            if (share > closest)
+            {
+                closest = share;
+                place = { player.Guid, award.Reason, player.*award.Number };
+            }
+        }
+        for (PodiumTitle const title : { PodiumTitle::Scrapper, PodiumTitle::Guardian, PodiumTitle::Protector })
+            if (place.Title == PodiumTitle::None && isFree(title))
+                place.Title = title;
+        return place;
+    };
+
     for (Ranked const& ranked : ranking)
         if (places.size() < Places)
             places.push_back(placeOf(*ranked.Player));
@@ -296,7 +339,7 @@ public:
         ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(0xE0000000 | (_serial & 0xFFFFF) << 8 | ++_objects);
 
         ByteBuffer name;
-        name << guid.WriteAsPacked() << uint8(0) << Surnames::Decorated(player->GetGUID(), player->GetName()) << uint8(0);
+        name << guid.WriteAsPacked() << uint8(0) << Battleground::GetPlayerDisplayName(player) << uint8(0);
         name << uint8(player->GetRace()) << uint8(player->GetNativeGender()) << uint8(player->GetClass()) << uint8(0);
         Add(SMSG_NAME_QUERY_RESPONSE, name);
 
@@ -320,8 +363,11 @@ public:
         for (uint8 slot = 0; slot < EQUIPMENT_SLOT_END; ++slot)
             fields[PLAYER_VISIBLE_ITEM_1_ENTRYID + slot * 2] = player->GetVisibleItemEntryFor(player, slot);
 
-        ByteBuffer movement;
+        // The client lets whoever it creates in the air fall at once, and what they are to stand on is still being loaded then.
         MovementInfo standing;
+        standing.SetMovementFlags(MOVEMENTFLAG_ROOT | MOVEMENTFLAG_DISABLE_GRAVITY);
+
+        ByteBuffer movement;
         Unit::BuildMovementPacket(place, Position(), standing, &movement);
         for (UnitMoveType type : { MOVE_WALK, MOVE_RUN, MOVE_RUN_BACK, MOVE_SWIM, MOVE_SWIM_BACK, MOVE_FLIGHT, MOVE_FLIGHT_BACK, MOVE_TURN_RATE, MOVE_PITCH_RATE })
             movement << playerBaseMoveSpeed[type];
@@ -402,28 +448,19 @@ private:
 };
 }
 
-// Every update of a running match: whose crowd control holds an enemy now, and who is dead. Two players holding the same
-// enemy both get the time, and one player holding two enemies gets it twice.
+// Every update of a running match: whose crowd control holds an enemy now. Two players holding the same enemy both get the
+// time, and one player holding two enemies gets it twice.
 void Battleground::TrackHardControl(uint32 diff)
 {
     if (!IsEnabled() || !HasPlayerScores(this))
         return;
 
-    m_TrackedTime += diff;
-
     std::vector<ObjectGuid> holders;
     for (auto const& [guid, _] : m_Players)
     {
         Player* player = ObjectAccessor::FindPlayer(guid);
-        if (!player)
+        if (!player || !player->IsAlive())
             continue;
-
-        if (!player->IsAlive())
-        {
-            if (auto const itr = PlayerScores.find(guid.GetCounter()); itr != PlayerScores.end())
-                itr->second->DeadTime += diff;
-            continue;
-        }
 
         holders.clear();
         for (AuraType type : HardControlAuras)
@@ -486,13 +523,19 @@ void Battleground::BuildVictoryPodium(uint32 winner)
         player.Takedowns = std::max(score->GetHonorableKills(), score->GetKillingBlows());
         player.Damage = score->GetDamageDone();
         player.Healing = score->GetHealingDone();
+        player.Deaths = score->GetDeaths();
         player.HardControl = InSeconds(score->HardControlTime);
         player.ClutchHeals = score->ClutchHeals;
         player.Interrupts = score->Interrupts;
+        player.KillStreak = score->BestKillStreak;
+        player.Avenged = score->Avenged;
         if (hasObjective)
+        {
             player.Objectives = score->GetAttr1() + score->GetAttr2() + score->GetAttr3() + score->GetAttr4() + score->GetAttr5();
-        if (m_TrackedTime)
-            player.DeadPercent = 100.f * score->DeadTime / m_TrackedTime;
+            // The first column is flags captured where there are flags; the Strand's second one is its gates.
+            player.ObjectiveWorth = player.Objectives + (objective == PodiumReason::Flags || objective == PodiumReason::FlagsAndBases ? score->GetAttr1()
+                : objective == PodiumReason::Siege ? score->GetAttr2() : 0);
+        }
     }
 
     // An arena's scoreboard has no honorable kills.
@@ -504,14 +547,14 @@ void Battleground::BuildVictoryPodium(uint32 winner)
     // The best in the middle, the second to the left of them and the third to the right, as the camera sees it. The
     // pedestals are one and the same model, sunk into the ground for the lower steps.
     static constexpr uint32 PedestalEntry = 187702, PedestalDisplay = 7695;         // Shattrath Battlemaster Pedestal
-    static constexpr float PedestalScale = 1.6f, PedestalTop = 0.80f * PedestalScale;
+    static constexpr float PedestalScale = 1.6f, PedestalTop = 0.713f * PedestalScale;  // what is stood on; the rim is higher
     struct Step
     {
         float Right, Front, Top, Turn;
     };
     static constexpr std::array<Step, VictoryPodium::Places> steps =
     {{
-        { 0.f, 0.f, 1.6f, 0.f }, { -3.2f, 0.f, 1.15f, 0.15f }, { 3.2f, 0.f, 0.75f, -0.15f }
+        { 0.f, 0.f, 1.46f, 0.f }, { -3.2f, 0.f, 1.01f, 0.15f }, { 3.2f, 0.f, 0.61f, -0.15f }
     }};
 
     PodiumScene scene(this, *spot);
@@ -538,10 +581,12 @@ void Battleground::BuildVictoryPodium(uint32 winner)
         }
 
         m_VictoryPodium << uint64(scene.AddPlayer(player, scene.At(steps[i].Right, steps[i].Front, steps[i].Top, steps[i].Turn)).GetRawValue());
-        m_VictoryPodium << Surnames::Decorated(place.Guid, player->GetName());
+        m_VictoryPodium << GetPlayerDisplayName(player);
         m_VictoryPodium << uint8(player->GetClass());
         m_VictoryPodium << uint8(place.Reason);
         m_VictoryPodium << uint32(place.Value);
     }
     scene.AppendTo(m_VictoryPodium);
+    for (VictoryPodium::Place const& place : places)
+        m_VictoryPodium << uint8(place.Title);
 }

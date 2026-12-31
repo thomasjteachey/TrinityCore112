@@ -51,6 +51,7 @@
 #include "Log.h"
 #include "Miscellaneous/TournamentMode.h"
 #include "LootMgr.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -6128,10 +6129,28 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1 /*= nullptr*/, uint
     // cast. Even spells that ignore silence are unavailable underground.
     constexpr uint32 SPELL_DRUID_BURROW = 81804;
     constexpr uint32 SPELL_DRUID_SURFACE = 81809;
-    if (!IsTriggered() && m_spellInfo->Id != SPELL_DRUID_SURFACE)
-        if (Player* playerCaster = m_caster->ToPlayer())
-            if (playerCaster->HasAura(SPELL_DRUID_BURROW))
-                return SPELL_FAILED_SILENCED;
+    if (Player const* playerCaster = m_caster->ToPlayer())
+    {
+        if (m_spellInfo->Id == SPELL_DRUID_BURROW)
+        {
+            if (playerCaster->IsFlying() || playerCaster->IsHovering() ||
+                (playerCaster->IsSplineEnabled() && playerCaster->IsFalling()) ||
+                playerCaster->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_IN_FLIGHT) ||
+                playerCaster->HasUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR | MOVEMENTFLAG_SWIMMING) ||
+                playerCaster->GetVehicle())
+                return SPELL_FAILED_NOT_ON_GROUND;
+
+            if (!playerCaster->GetDirectTransport())
+            {
+                float const floor = playerCaster->GetFloorZ();
+                if (floor > INVALID_HEIGHT && playerCaster->GetPositionZ() > floor + 1.0f)
+                    return SPELL_FAILED_NOT_ON_GROUND;
+            }
+        }
+
+        if (!IsTriggered() && m_spellInfo->Id != SPELL_DRUID_SURFACE && playerCaster->IsBurrowed())
+            return SPELL_FAILED_SILENCED;
+    }
 
     // The staging lobby uses battleground flag auras as team visuals. Reject
     // every spell category that would normally force a WSG carrier to drop

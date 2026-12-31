@@ -1657,6 +1657,7 @@ static bool IsDuelOpponentsBlow(Unit const* attacker, Player const* opponent)
             if (victim->GetTypeId() == TYPEID_PLAYER)
                 if (Battleground* bg = killer->GetBattleground())
                     bg->UpdatePlayerScore(killer, SCORE_DAMAGE_DONE, damage);
+            PlayOfTheGame::OnDamage(killer, victim, damage); // Centurion: Play of the Game
 
             killer->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_DAMAGE_DONE, health > damage ? damage : health, 0, victim);
             killer->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_HIT_DEALT, damage);
@@ -15095,6 +15096,9 @@ void Unit::UpdateObjectVisibility(bool forced)
 
 void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
 {
+    if (IsBurrowed())
+        return;
+
     // Both knockback effects and scripted pushes such as Magnetic
     // Displacement reach here. Do not spend the shield on an immunity query.
     if ((speedXY != 0.0f || speedZ != 0.0f) && EternityRules::HasHangingThread(this))
@@ -15371,6 +15375,9 @@ uint32 Unit::GetModelForForm(ShapeshiftForm form, uint32 spellId) const
 
 void Unit::JumpTo(float speedXY, float speedZ, bool forward, Optional<Position> dest)
 {
+    if (IsBurrowed())
+        return;
+
     float angle = forward ? 0 : float(M_PI);
     if (dest)
         angle += GetRelativeAngle(*dest);

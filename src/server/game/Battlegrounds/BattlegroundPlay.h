@@ -86,6 +86,8 @@ public:
     PlayScore::Moment SaveBy(Player const* healer, Player const* victim, float healthPct);
     void OnSaved(PlayScore::Moment const& moment);
     void OnInterrupt(Player const* player, Player const* target, bool wasHeal);
+    // Damage that did something to an enemy, or healing to somebody of the same side.
+    void OnEffort(PlayScore::Deed what, Player const* player, Player const* target, uint32 amount);
     void OnScore(Player const* player, uint32 type);
 
     // The match is decided, everybody still stands where they stood. Sends the card and returns how long the clients
@@ -114,6 +116,14 @@ private:
         uint32 Seen = 0;                                    // the last time it was still so
         bool Carried = false;
         bool Told = false;
+    };
+
+    // The damage or the healing somebody is doing, until it is told to the judge.
+    struct Effort
+    {
+        PlayScore::Moment Done;
+        uint32 Began = 0;
+        uint32 Hardest = 0;                                 // the most at once: its target is the one it is about
     };
 
     // Somebody with the objective, and how far they still have to go.
@@ -182,6 +192,7 @@ private:
     PlayScore::Moment MomentOf(PlayScore::Deed deed, Player const* star, Player const* target, float yards) const;
     bool Carries(ObjectGuid guid) const;
     void NoteHolds(bool last);
+    void NoteEfforts(bool last);
     void Keep(PlayScore::Play const& play);
     uint32 SendCard();
     void SendPieces();
@@ -204,6 +215,7 @@ private:
     std::unordered_map<uint64, PlayClip::Person> _people;
     std::vector<Carrier> _carriers;                         // a moment ago
     std::vector<Hold> _holds;                               // right now
+    std::vector<Effort> _efforts;                           // the last second's
 
     // Used again and again.
     std::vector<PlayClip::Actor> _spareActors;
@@ -235,6 +247,7 @@ namespace PlayOfTheGame
     void Area(DynamicObject const* area, bool added);
     void Heal(Unit const* healer, Unit const* victim, uint32 gain);
     void Interrupt(Unit const* caster, Unit const* target, SpellInfo const* spell);
+    void Damage(Player const* attacker, Unit const* victim, uint32 damage);
 
     // Something was sent to everybody around `source`.
     inline void OnBroadcast(WorldObject const* source, WorldPacket const* packet)
@@ -255,6 +268,13 @@ namespace PlayOfTheGame
     {
         if (gain > 0 && healer && victim)
             Heal(healer, victim, uint32(gain));
+    }
+
+    // `attacker` is about to take `damage` of `victim`'s health.
+    inline void OnDamage(Player const* attacker, Unit const* victim, uint32 damage)
+    {
+        if (damage && Recorders.load(std::memory_order_relaxed))
+            Damage(attacker, victim, damage);
     }
 
     // An interrupt of `caster`'s has just cut off `spell`, which `target` was casting. Counted likewise.

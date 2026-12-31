@@ -1302,7 +1302,6 @@ class TC_GAME_API Battleground
             PlayScore::Moment Done;                             // the recorder's, nobody's without one
         };
         std::vector<ClutchHeal> m_ClutchHeals;
-        uint32 m_TrackedTime = 0;                               // how much of the match TrackHardControl has seen
         std::unordered_set<ObjectGuid> m_FoughtHuman;          // NotePvPCombat
         uint32 m_ValidStartPositionTimer;
         BattlegroundBounds m_Bounds;

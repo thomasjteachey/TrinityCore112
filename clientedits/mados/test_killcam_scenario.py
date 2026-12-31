@@ -23,10 +23,10 @@ function UnitHealth() return HP end  function UnitHealthMax() return 2659 end
 function UnitIsDead() return DEAD end  function UnitIsGhost() return GHOST end  function UnitIsDeadOrGhost() return DEAD or GHOST end
 function MadosQAKillCam() local n = CV.killCam == "1" and 1 or 0 return "", n, 2, 100, n, 1, 1, 0, 3, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 end
 function CenturionKillCam() if CV.killCam ~= "1" then return "off" end return KC, "Sentinel" end
-function MadosQASecure(t) if KC == "playing" and t:find("ToggleGameMenu") then KC = "done" end end
-function StaticPopup_Visible() return DEAD and KC ~= "playing" end
+function MadosQASecure(t) if KC == "playing" and (t:find("MoveForwardStart") and GHOST or t:find("ToggleGameMenu")) then KC = "done" end end
+function StaticPopup_Visible() return DEAD and "StaticPopup1" or nil end
 CenturionKillCamFrame = { IsShown = function() return KC == "playing" end }
-CenturionKillCamRelease = { IsVisible = function() return true end, Click = function() KC = "done"; DEAD, GHOST = false, true end }
+StaticPopup1Button1 = { IsVisible = function() return true end, Click = function() DEAD, GHOST = false, true end }
 GameMenuFrame = { IsShown = function() return false end }
 CenturionKillCamCheck = { GetChecked = function() return CV.killCam == "1" end }
 CenturionOptions = { Open = function() end }
@@ -38,8 +38,9 @@ for i = 1, 60000 do
     T = T + 0.02
     if not DEAD and not GHOST then
         HP = math.max(HP - 4, n == STUCK and 1 or 0)
-        if HP == 0 then DEAD, DIED = true, T; KC = CV.killCam == "1" and n ~= 7 and "playing" or "done"; KT = T; EV() end
-    elseif KC == "playing" and T > KT + 6.08 then KC = "done" end      -- the body falling live, then the recorded seconds
+        if HP == 0 then DEAD, DIED = true, T; KC = CV.killCam == "1" and n ~= 7 and "waiting" or "done"; EV() end
+    elseif DEAD and KC == "waiting" and T > DIED + 0.5 then KC, KT = "playing", T
+    elseif KC == "playing" and T > KT + 5.58 then KC = "done" end      -- the body falling live, then the recorded seconds
     if CALLED and T > CALLED + 3 then CALLED, DEAD, GHOST, HP, KC = nil, false, false, 1400, "idle"; n = n + 1 end
     for _, f in ipairs(UPD) do f(nil, 0.02) end
     if QUITS > 0 then break end

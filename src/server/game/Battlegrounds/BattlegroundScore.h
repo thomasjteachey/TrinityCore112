@@ -70,9 +70,12 @@ struct BattlegroundScore
             {
                 case SCORE_KILLING_BLOWS:   // Killing blows
                     KillingBlows += value;
+                    KillStreak += value;
+                    BestKillStreak = KillStreak > BestKillStreak ? KillStreak : BestKillStreak;
                     break;
                 case SCORE_DEATHS:          // Deaths
                     Deaths += value;
+                    KillStreak = 0;
                     break;
                 case SCORE_HONORABLE_KILLS: // Honorable kills
                     HonorableKills += value;
@@ -123,7 +126,12 @@ struct BattlegroundScore
 
         // Battleground::TrackHardControl's, in milliseconds
         uint32 HardControlTime = 0;     // enemies kept in hard crowd control
-        uint32 DeadTime = 0;
+
+        // For the victory podium
+        uint32 KillStreak = 0;          // killing blows since they last died
+        uint32 BestKillStreak = 0;
+        uint32 Avenged = 0;             // killing blows on somebody who had just killed one of their own
+        uint32 LastKill = 0;            // GameTime::GetGameTimeMS(), 0: none yet
 
         // Counted by BattlegroundPlay.cpp whether or not there is a Play of the Game; read by the victory podium
         uint32 ClutchHeals = 0;         // heals that kept somebody alive who was nearly dead

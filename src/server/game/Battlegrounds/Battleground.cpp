@@ -2248,7 +2248,6 @@ void Battleground::Reset()
     m_Play.reset();
     m_PlayTime = 0;
     m_ClutchHeals.clear();
-    m_TrackedTime = 0;
 
     if (m_InvitedAlliance > 0 || m_InvitedHorde > 0)
         TC_LOG_ERROR("bg.battleground", "Battleground::Reset: one of the counters is not 0 (alliance: {}, horde: {}) for BG (map: {}, instance id: {})!",
@@ -3681,6 +3680,16 @@ void Battleground::HandleKillPlayer(Player* victim, Player* killer)
         // Don't reward credit for killing ourselves, like fall damage of hellfire (warlock)
         if (killer == victim)
             return;
+
+        // Centurion: whoever falls within ten seconds of a kill of their own has a teammate of the killer's avenged on them.
+        if (auto const mine = PlayerScores.find(killer->GetGUID().GetCounter()); mine != PlayerScores.end())
+        {
+            uint32 const now = GameTime::GetGameTimeMS();
+            if (auto const theirs = PlayerScores.find(victim->GetGUID().GetCounter()); theirs != PlayerScores.end())
+                if (theirs->second->LastKill && now - theirs->second->LastKill <= 10 * IN_MILLISECONDS)
+                    ++mine->second->Avenged;
+            mine->second->LastKill = now;
+        }
 
         UpdatePlayerScore(killer, SCORE_HONORABLE_KILLS, 1);
         UpdatePlayerScore(killer, SCORE_KILLING_BLOWS, 1);

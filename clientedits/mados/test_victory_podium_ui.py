@@ -39,11 +39,12 @@ function GetCVar(name) return CVARS[name] end
 function GetTime() return NOW end
 function GetBattlefieldInstanceExpiration() return EXPIRES end
 function CenturionPodium_GetNumPlaces() return PLACES end
-function CenturionPodium_GetPlace(index) if index <= PLACES then return "Winner" .. index, "DRUID", REASON, 12 end end
+function CenturionPodium_GetPlace(index) if index <= PLACES then return "Winner" .. index, "DRUID", REASON, 12, TITLE and TITLE[index] end end
 function CenturionPodium_Show(show) SHOWN = show end
 function CenturionPodium_IsReady() return SHOWN end
 function CenturionPodium_SetView(left) LEFT_EDGE = left end
 function CenturionPodium_GetAnchor() if SHOWN then return 0.5, 0.5 end end
+function CenturionPodium_GetHead() if SHOWN then return 0.5, 0.7 end end
 function CenturionPodium_Emote() end
 BOXES = {}
 CenturionOptions.Section = function() return { CVarCheck = function(_, _, cvar, _, _, changed) BOXES[cvar] = changed or function() end end } end
@@ -143,12 +144,23 @@ for kind in ("pvp", "arena"):
     lua.execute(f'Enter("{kind}"); Decided(false); Wait(1)')
     check(kind + ": the next match has its own", see(lua), ("alone", False))
 
-for reason, says in ((0, "12 Killing Blows"), (9, "12 seconds of Hard CC"), (10, "12 Clutch Heals"), (11, "12 Interrupts"), (99, "")):
+for reason, says in ((0, "12 Killing Blows"), (9, "12 seconds of Hard CC"), (10, "12 Clutch Heals"), (11, "12 Interrupts"), (12, "12 Kills in a Row"),
+                     (13, "12 Teammates Avenged"), (14, "Never Died"), (99, "")):
     lua = client()
     lua.execute(f"REASON = {reason}; Decided(false); Wait(12)")
     check(f"reason {reason}: the podium stands", see(lua), ("beside", True))
     check(f"reason {reason}: {says or 'only the name'}", lua.eval("Says")(says) and lua.eval("Says")("Winner1"))
     check(f"reason {reason}: and no other", any(lua.eval("Says")(other) for other in ("12 Healing", "12 Objectives")), False)
+
+# what stands above their heads: the best is also the MVP; an older server knows of no titles, a newer one of more
+for titles, says, not_there in (("{ 1, 2, 9 }", ("MVP\nPainbringer", "Main Healer", "Sole Survivor"), "MVP"),
+                                ("{ 16, 12, 10 }", ("MVP\nProtector", "Siege Master", "Flag Runner"), "MVP"),
+                                ("nil", ("MVP",), "Painbringer"), ("{ 0, 0, 99 }", ("MVP",), "Painbringer")):
+    lua = client()
+    lua.execute(f"TITLE = {titles}; Decided(false); Wait(1)")
+    check(f"titles {titles}: the podium stands", see(lua), ("alone", False))
+    check(f"titles {titles}", [title for title in says if not lua.eval("Says")(title)], [])
+    check(f"titles {titles}: and no other", lua.eval("Says")(not_there), False)
 
 lua = client()
 lua.execute("Decided(false, 0); Wait(1)")
