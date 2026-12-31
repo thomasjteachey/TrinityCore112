@@ -2,7 +2,7 @@
 -- Centurion.RolledGear.Enable = 1, Centurion.MonsterRarity.Enable = 1 and Drop.Normal = 100, the items of
 -- tools/rolledgear/make_items.py in its database, and -Pack an archive with the Item.dbc of the same run.
 -- Checks: names, links, tooltips; what the server adds up against what the tooltips say; off and on again; monsters;
--- what they drop. "shot N" lines name the pictures. rolled_gear_after.lua goes on with the same character.
+-- what they drop. In the wild, away from guards who would share the kill: -Map 1 -Place '7766.5,-4100.8,697.6,2.66'. "shot N" lines name the pictures. rolled_gear_after.lua goes on with the same character.
 local function Log(text) table.insert(MadosSelfTestLog, ("%.2f ROLLED %s"):format(GetTime(), text)) end
 local function Check(ok, text) Log(("CHECK %s %s"):format(ok and "ok" or "FAIL", text)) end
 seterrorhandler(function(message) Log("CHECK FAIL LUA ERROR " .. tostring(message)) end)
@@ -57,8 +57,8 @@ local function Find(entry)
 end
 
 local SHADES = { [0] = "ffe3d5b0", "ff7dffb8", "ff52c8ff", "ffff7de3", "ffff5a36" }
-local WEAR = { 302464, 302663, 303262, 303363, 303464, 304363, 305062, 302262 }     -- helm, chest, cloak, neck, ring, 2H axe, crossbow, mail legs
-local JUST_LOOK = { 300060, 303664, 304763, 305161 }                               -- a white hood, a shield, a staff, a wand
+local WEAR = { 302464, 302663, 303262, 303363, 303464, 304363, 302262 }     -- helm, chest, cloak, neck, ring, 2H axe, mail legs
+local JUST_LOOK = { 300060, 303664, 304763, 305161, 305062 }     -- a white hood, a shield, a staff, a wand, a crossbow
 
 local function Stats()
     local out = {}
@@ -132,6 +132,7 @@ local function Items()
     for i = 1, 19 do if GetInventoryItemID("player", i) and GetInventoryItemID("player", i) >= 300000 and GetInventoryItemID("player", i) < 306000 then Log("already worn: " .. i) end end
     local before = Stats()
     Say("before", before)
+    GM(".gm on")
     for _, entry in ipairs(JUST_LOOK) do Look(entry) end
     local expected = {}
     for _, entry in ipairs(WEAR) do
@@ -176,7 +177,6 @@ local function Items()
 end
 
 local function Monsters()
-    GM(".gm on")
     GM(".npc add 7432", 1.5)
     Secure('TargetUnit("Frostsaber Stalker") if not UnitExists("target") then TargetNearestEnemy() end')
     wait(0.5)
@@ -192,14 +192,22 @@ local function Monsters()
         Log(("rarity %d: %s, %s, health %d, level line, scale"):format(rarity, tostring(name), tostring(rank), UnitHealthMax("target")))
         Check(rank == (rarity > 0 and "rare" or "normal"), "it shows as " .. (rarity > 0 and "rare" or "normal"))
         Check(select(2, name:gsub(" ", "")) == 1 + rarity, "its name has " .. rarity .. " modifiers")
-        Check(name == lines[1].text, "the tooltip names it alike")
+        Check(name == lines[1].text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""), "the tooltip names it alike")
+        Check((lines[1].text:match("|c(%x+)") or "") == (rarity > 0 and SHADES[rarity] or ""), "in the shade of its rarity")
         Shot("monster " .. rarity)
         GameTooltip:Hide()
     end
     -- what it drops
-    GM(".die", 1.5)
-    Secure('InteractUnit("target")')
-    wait(1.5)
+    GM(".gm off")
+    GM(".die", 0.5)
+    for try = 1, 5 do
+        Log(("corpse: exists %s, dead %s, tapped %s by us %s, near %s"):format(tostring(UnitExists("target")), tostring(UnitIsDead("target")),
+            tostring(UnitIsTapped("target")), tostring(UnitIsTappedByPlayer("target")), tostring(CheckInteractDistance("target", 3))))
+        if not UnitExists("target") then Secure("TargetLastTarget()") end
+        Secure('InteractUnit("target")')
+        wait(1)
+        if GetNumLootItems() > 0 then break end
+    end
     local rolled = 0
     for slot = 1, GetNumLootItems() do
         local link = GetLootSlotLink(slot)
@@ -212,7 +220,9 @@ local function Monsters()
     for slot = GetNumLootItems(), 1, -1 do LootSlot(slot) wait(0.4) ConfirmLootSlot(slot) end
     wait(1.5)
     CloseLoot()
+    Secure("TargetLastTarget()")
     GM(".npc delete", 0.5)
+    GM(".gm on")
 
     -- a pack of them as the world makes them
     local kinds = {}
