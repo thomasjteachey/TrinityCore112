@@ -62,6 +62,7 @@ class Mage(Player):
         self.say('.cooldown'); self.hits, self.slows, self.flames, self.gone, self.misses, self.casts, self.refused = [], [], {}, {}, [], 0, []
         self.send(0x12E, struct.pack('<BIBI', 1, WALL, 0, 0x40) + b'\0' + struct.pack('<3f', x, y, z)); self.pump(8)
         log(self.label, 'casts %d refused %s hits %s misses %d slows %d flames %d' % (self.casts, self.refused, [(hex(t), n) for _, t, n in self.hits], len(self.misses), len(self.slows), len(self.flames)))
+        who = [t for _, t, _ in self.hits]; check(len(who) == len(set(who)), 'nobody is hit twice by one cast, the enemies of the waves neither')
 
 
 def main():
@@ -92,7 +93,7 @@ def main():
     # it stands before the mage now: a wall over there passes it by, one where it stands gets it again, once in six seconds
     # and another enemy comes through over there, where the floor is uneven
     mage.walk(x + 21, y, floors[2]); mage.pump(0.3); mage.say('.npc add temp %d' % ENEMY); mage.walk(x, y, z); mage.wall(x + 14, y, floors[1])
-    second = [h for h in mage.hits if h[1] != enemy]; check(mage.casts == 1 and not mine(), 'a wall 14 yd away leaves it alone: %d' % len(mine()))
+    second = [h for h in mage.hits if h[1] != enemy and h[1] >> 24 & 0xFFFFFF == ENEMY]; check(mage.casts == 1 and not mine(), 'a wall 14 yd away leaves it alone: %d' % len(mine()))
     check(len(second) + len(mage.misses) == 1, 'the second enemy is hit there: %d' % len(second))
     check(len(mage.flames) == 5, 'five flames there too: %d at %s' % (len(mage.flames), sorted(tuple(round(v, 1) for v in p) for _, p in mage.flames.values())))
     at = mage.where(enemy); log('mage', 'the enemy is at %s' % (tuple(round(v, 1) for v in at),))
