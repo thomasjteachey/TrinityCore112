@@ -150,6 +150,7 @@ function CIControlsOptions()
     CICheck("F interact key box sets softTargetInteract", GetCVar("softTargetInteract"), "3")
     CenturionEnableInteractKeyCheck:Click()
     CICheck("F interact key box back to gamepad only", GetCVar("softTargetInteract"), "1")
+    CICheck("F icons dropdown shows the default", UIDropDownMenu_GetText(CenturionInteractIconsDropDown), "NPCs Only (Default)")
     CICheck("F interact key label", CenturionEnableInteractKeyCheckText:GetText(), "Enable Interact Key")
     CICheck("F key button", CenturionInteractKeyButton1:GetText(), GetBindingKey("INTERACTTARGET") and GetBindingText(GetBindingKey("INTERACTTARGET"), "KEY_") or NOT_BOUND)
 end
@@ -159,7 +160,6 @@ function CIAccessOptions()
     CICheck("F target tooltip box sets both cvars", GetCVar("SoftTargetTooltipEnemy") .. GetCVar("SoftTargetTooltipInteract"), "11")
     CenturionTargetTooltipCheck:Click()
     CICheck("F target tooltip box clears both", GetCVar("SoftTargetTooltipEnemy") .. GetCVar("SoftTargetTooltipInteract"), "00")
-    CICheck("F icons dropdown shows the default", UIDropDownMenu_GetText(CenturionInteractIconsDropDown), "NPCs Only (Default)")
 end
 
 local TARGET = "MadosQASecure([[TargetUnit(\"" .. DUMMY .. "\")]])"

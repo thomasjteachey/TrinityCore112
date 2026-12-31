@@ -124,10 +124,10 @@ void SendMainMenu(Player* player, Creature* creature)
 
         GearPaint::Offer const paint = GearPaint::GetOffer(player);
         if (paint != GearPaint::Offer::None)
-            AddGossipItemFor(player, GOSSIP_ICON_VENDOR, "Paint my armor", GOSSIP_SENDER_MAIN, ACTION_PAINT);
+            AddGossipItemFor(player, GOSSIP_ICON_VENDOR, "Paint my gear", GOSSIP_SENDER_MAIN, ACTION_PAINT);
 
         if (paint == GearPaint::Offer::PaintOrWash)
-            AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, "Wash the paint off my armor",
+            AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, "Wash the paint off my gear",
                 GOSSIP_SENDER_MAIN, ACTION_WASH,
                 "Wash off your painting? It cannot be brought back.", 0, false);
 

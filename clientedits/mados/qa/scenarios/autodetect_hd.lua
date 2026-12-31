@@ -4,7 +4,7 @@
 local names = "madosAutoDetect farclip extShadowQuality hdShadowFarEvery hdCataViewDistance hdCataViewQuality"
     .. " hdCataViewFar hdObjDist hdLitObjDist hdLvQuality hdLvLamps hdLvLampCount hdLvSpells hdLvSpellGain"
     .. " hdAO hdAOQuality hdAOStrength hdSunShadows hdSunQuality hdSunStrength hdSunContact hdSunContactStrength"
-    .. " hdBloom hdBloomStrength hdRays hdRaysStrength hdPointLights hdPointLightStrength hdFogDensity"
+    .. " hdBloom hdBloomStrength hdRays hdRaysStrength hdPointLights hdPointLightStrength hdFogDensity hdParticles"
     .. " hdGradeStrength hdCataViewInfo"
 function MadosQADump(tag)
     for name in names:gmatch("%S+") do

@@ -9,8 +9,9 @@ local script = coroutine.create(function()
     for field = FIRST, LAST do
         local began = now
         DevCharacterScreen("2", "0", tostring(10 + field))
-        wait(1)
-        Check(CharacterFight() == 1 and CharacterFightPicture:IsShown() and CharacterFightLoading() > 0, ("field %d: %s loads behind %s"):format(field, tostring(select(2, CharacterFightLoading())), tostring(select(3, CharacterFightLoading()))))
+        wait(0.3)
+        -- the first is made ready behind the login screen, and can be there already
+        Check((CharacterFight() == 0 and field == FIRST) or (CharacterFight() == 1 and CharacterFightPicture:IsShown() and CharacterFightLoading() > 0), ("field %d: %s loads behind %s"):format(field, tostring(select(2, CharacterFightLoading())), tostring(select(3, CharacterFightLoading()))))
         Screenshot()
         while (CharacterFight() or 0) > 0 and now - began < 25 do wait(0) end
         local on, loaded = CharacterFight() == 0, now - began
@@ -22,6 +23,7 @@ local script = coroutine.create(function()
         Check(report:match("missing (%d+)") == "0", ("field %d: %s objects, %.0f frames a second"):format(field, report:match("objects (%d+)") or "?", rate))
         Check(on and tonumber(at) == field and (ground or 0) > 600 and not report:find("blows 0, spells 0", 1, true),
             ("field %d after %.1f s: %s"):format(field, loaded, report))
+        Check(report:find("crossed 0,", 1, true), ("field %d: nobody through a wall (%s)"):format(field, report:match("crossed %d+") or "?"))
         DevGlueReport("shot field " .. field)
         Screenshot()
         wait(0.3)

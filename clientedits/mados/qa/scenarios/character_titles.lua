@@ -20,7 +20,7 @@ local function Pages()
     return pages
 end
 
--- "Character window" under Interface > Centurion may be off in the test profile
+-- "WoW Forever Window" under Interface > Display may be off in the test profile
 local wasOn
 function TitlesOpen() wasOn = CENTURION_FOREVER_PANE_ENABLED CENTURION_FOREVER_PANE_ENABLED = true ToggleCharacter("PaperDollFrame") end
 function TitlesClose() HideUIPanel(CharacterFrame) CENTURION_FOREVER_PANE_ENABLED = wasOn end

@@ -46,6 +46,7 @@
 #include "Configuration/Config.h"
 #include "Log.h"
 #include "World.h"
+#include "custom_barracks_hardcore.h"
 
 #include <atomic>
 #include <cstdio>
@@ -67,6 +68,18 @@ namespace
     // from a map thread through World::TriggerGuidWarning - exactly one caller
     // must be able to claim the flag.
     std::atomic<bool> s_requestInFlight{ false };
+
+    // Anybody to warn? Bots are not. A real client on the character screen is:
+    // it is about to come in. Without a list of bot accounts everybody counts
+    // as real, so a realm that has none keeps its countdown.
+    bool AnyRealClient()
+    {
+        for (auto const& entry : sWorld->GetAllSessions())
+            if (entry.second && !BarracksHardcore::IsBotAccount(entry.first))
+                return true;
+
+        return false;
+    }
 
     void LoadShutdownConfig()
     {
@@ -246,6 +259,14 @@ namespace
             // the uptime, and a countdown that is restarted on every poll never
             // reaches zero.
             std::remove(s_requestFile.c_str());
+
+            // Nobody to warn, nothing to wait for.
+            if (seconds > 1 && !AnyRealClient())
+            {
+                TC_LOG_INFO("server.worldserver",
+                    "Nobody but bots is online; the {}s countdown is skipped.", seconds);
+                seconds = 1;
+            }
 
             TC_LOG_INFO("server.worldserver",
                 "Graceful shutdown requested in {}s: {}", seconds,

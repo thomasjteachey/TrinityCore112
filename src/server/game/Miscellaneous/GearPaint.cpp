@@ -5,7 +5,8 @@
  *   CCGAMEREQ  PAINT:HI:1                                  after every map load
  *              PAINT:GET:<player>:<key>                    a painting the client does not have yet
  *              PAINT:PUT:<offset>:<length>:<text>          a new one, bought with the last piece
- *   CCGAME     PAINT:SEE:<player>:<key>                    draw this player so
+ *   CCGAME     PAINT:ON:2                                  takes paintings of helm, shoulders, cape and weapons too
+ *              PAINT:SEE:<player>:<key>                    draw this player so
  *              PAINT:HIDE:<player>                         no more
  *              PAINT:DATA:<key>:<offset>:<length>:<text>
  *              PAINT:OPEN:<price>:<has it>:<token name>    from the transmogrifier's menu
@@ -40,7 +41,7 @@
 
 namespace
 {
-    constexpr size_t MAX_TEXT = 16004;      // 12000 bytes as text; the client keeps to it
+    constexpr size_t MAX_TEXT = 32004;      // 24000 bytes as text; the client keeps to it
     constexpr size_t PIECE = 2000;          // the client reads lines of up to 3000
     constexpr uint32 SCAN = 500;            // ms
 
@@ -285,7 +286,7 @@ namespace
         for (auto& [guid, painted] : _painted)
             painted.Told.erase(player->GetGUID());
 
-        SendLine(player, "ON:1");
+        SendLine(player, "ON:2");
     }
 }
 

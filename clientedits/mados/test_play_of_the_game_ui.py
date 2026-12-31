@@ -105,7 +105,7 @@ end
 
 -- the options page
 BOX = {}
-CenturionMatchOptionsPanel = "battlegrounds"
+CenturionMatchOptionsPanel = "match page"
 CenturionOptions = { home = "home", Section = function(page, key) return { CVarCheck = function(_, name, cvar) BOX = { page = page, key = key, name = name, cvar = cvar } end } end }
 
 function Enter(kind) KIND, WINNER, ARENA = kind, nil, kind == "arena"; WorldStateScoreFrame:Hide(); Fire("PLAYER_ENTERING_WORLD"); Tick(3) end
@@ -159,7 +159,7 @@ def main(root):
     def back(name):
         check(f"{name}: interface, nameplates and scores are back, nothing of ours is left", (ev("UIParent.shown"), ev("VISIBLE"), ev(scores), ev(here)), (True, True, True, False))
 
-    check("its box is on the Battlegrounds page", (ev("BOX.page"), ev("BOX.key"), ev("BOX.cvar")), ("battlegrounds", "match", "playOfTheGame"))
+    check("its box is on the match page", (ev("BOX.page"), ev("BOX.key"), ev("BOX.cvar")), ("match page", "match", "playOfTheGame"))
 
     # Nothing comes: the end of a match is the stock one.
     run("Enter('pvp'); Over(); Tick(200)")

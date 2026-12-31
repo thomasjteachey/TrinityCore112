@@ -80,6 +80,14 @@ click past 100 yd, and that the pet walks to the spot and stays. The QA build's 
 for this: `true` starts the reticle as secure code, `'cancel'` drops it, `'hover', x, y, z` holds it on a
 spot for a screenshot, and `x, y, z` also clicks that spot.
 
+## Favorite mounts (2026-12-30)
+
+`mount_favorites.lua` on Madosprobe: `-Map 1 -Place '-603,-4250,39,0' -Sql scenarios\mount_favorites_setup.sql`, then
+`mount_favorites_relog.lua` with `-KeepConfig`, then run `scenarios\mount_favorites_cleanup.sql` through `~/wq.sh` once
+Madosprobe is offline. The first run checks the right-click menu, the star, the favorites-first order and the Summon
+Random Favorite Mount button in the stock and the Forever Pets & Mounts window, and the button dragged to an action bar.
+The second checks that the favorite was saved and that `/randommount` uses it.
+
 ## Gamepad on a possessed unit (2026-12-27)
 
 `pad_possessed.lua` on the hunter: `-Character Madoshunt -Map 1 -Place '-5588.8,-3752.2,-58.0,4.2' -Sql scenarios\pad_possessed_setup.sql`,
@@ -144,7 +152,7 @@ on extracted character models, and `--preview` draws one as a GIF.
 A character's own, picked on the creation screen in steps of 0 to 4: a woman's chest, a man's bulge, nothing for gnomes.
 The server keeps it in `character_body_shape` (`Miscellaneous/BodyShape.h` says how it travels). In the client each part is a
 matrix behind the model's bones that holds what is ADDED to a vertex's place, all zeros at size 0
-(`Engine/Source/Model2/M2Soft.h`). A robe or a tabard hides the bulge. `bodyJiggle` (0..1, Interface > Centurion > Graphics)
+(`Engine/Source/Model2/M2Soft.h`). A robe or a tabard hides the bulge. `bodyJiggle` (0..1, Video > Centurion Graphics)
 is the viewer's own: how much the parts move.
 
 - Look at a shape with `--stand` too: some races stand with the chest tipped up, which the modelled pose does not show.
@@ -328,3 +336,17 @@ Without the client: `..\test_battle_wear.py <centurion-mados checkout>` (the sta
 the druid's body and in the owlkin's (Empowered Moonkin), reads the playing animation each frame with
 `MadosQAAnimation()`, and logs `FLAP|PASS or FAIL|trial|numbers`. It also jumps out of a cast pose, presses keys and casts
 in the air, leaps along a server parabola as playerbots do, and checks that a knock-back does not flap.
+## Particle quality (2026-12-30)
+
+Client `Engine/Source/Services/HdParticles.h` says what the levels of `hdParticles` do: 0 classic, 1 soft edges, blended flipbook frames
+and the three textures of Forever's particles, 2 the lights nearby on smoke and dust, 3 hot air over fires and in portals.
+
+- `run_particles.ps1 -Exe <exe> [-Pack <test pack>]` runs `scenarios/hd_particles.lua` (3 minutes) in a profile of its own: six scenes on the
+  floor of the Gurubashi arena, each at levels 0, 1, 2, 3 and 0 again, and in two of them what a frame costs at 0 and at 3.
+  `PARTICLES_ONLY = "smoke"` at the top of a copy leaves one scene.
+- `hdParticlesInfo` tells how many batches were drawn soft, layered and sunlit, with how many lights, and how many columns of hot air there
+  are. The scenario checks it and the runner looks for the `HdParticle` pipelines in `Vulkan.log`: a draw whose shader names the
+  table does not know falls back to the engine's own shaders without a word, and the pictures look almost right.
+- `make_particle_pack.py <out.MPQ>` makes the test pack: objects of the dev realm in the bodies of Forever models with
+  three-texture particles. Without it the layered scenes say NOPACK. Never for players.
+- To see whether the hot air does anything, compare the still wall behind a fire at levels 2 and 3: at 0 to 2 its pixels are the same.

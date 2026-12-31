@@ -1,6 +1,6 @@
--- Centurion options (Interface > Game > Centurion): every page opens, its rows are in the
--- list in order, everything on it sits inside the panel without overlapping, and every
--- control still reads and writes its setting. Each change is put back.
+-- The options pages, Interface and Video: the list is in the designed order, every page opens,
+-- everything on it sits inside the panel without overlapping, and every control of ours still
+-- reads and writes its setting. Each change is put back.
 --
 --   run_qa.ps1 -Exe <QA exe> -Scenario scenarios\centurion_options.lua
 --
@@ -48,31 +48,35 @@ end
 Step("OptOpen", function(name)
     local page = _G[name]
     if not page then Check(name .. " exists", false, true) return end
-    if not InterfaceOptionsFrame:IsShown() then InterfaceOptionsFrame_Show() end
+    if not page.videoPage and not InterfaceOptionsFrame:IsShown() then InterfaceOptionsFrame_Show() end
     if CenturionOptions and CenturionOptions.Open then
         CenturionOptions.Open(page)
     else
         InterfaceOptionsFrame_OpenToCategory(page)
     end
     Check(name .. " is the page shown",
-        (InterfaceOptionsFramePanelContainer.displayedPanel == page and page:IsVisible()) and true or false, true)
+        ((page.videoPage and VideoOptionsFrame.panelContainer or InterfaceOptionsFramePanelContainer).displayedPanel == page
+            and page:IsVisible()) and true or false, true)
 end)
 
 Step("OptGone", function(name)
     Check(name .. " is gone", _G[name], nil)
 end)
 
--- want: the rows from Centurion down, joined by "|"
+-- want: the rows, joined by "|"; a page under another one starts with ">"
 Step("OptList", function(want)
-    local rows, from = {}, nil
-    for _, button in ipairs(InterfaceOptionsFrameCategories.buttons) do
-        if button:IsShown() and button.element then
-            rows[#rows + 1] = tostring(button.element.name)
-            if button.element == CenturionOptionsPanel then from = #rows end
+    local function Rows(buttons)
+        local rows = {}
+        for _, button in ipairs(buttons) do
+            if button:IsShown() and button.element then
+                rows[#rows + 1] = (button.element.parent and ">" or "") .. tostring(button.element.name)
+            end
         end
+        return table.concat(rows, "|")
     end
-    Log("list: " .. table.concat(rows, " | "))
-    Check("rows under Centurion", from and table.concat(rows, "|", from) or "(the Centurion row is not on screen)", want)
+    Check("Interface list", Rows(InterfaceOptionsFrameCategories.buttons), want)
+    Log("rows there is room for: " .. #InterfaceOptionsFrameCategories.buttons)
+    Log("Video list: " .. Rows(VideoOptionsFrameCategoryFrame.buttons))
 end)
 
 -- ------------------------------------------------------------------ layout
@@ -332,15 +336,6 @@ Step("OptEditMode", function()
     Check("Edit Mode button opens Edit Mode", CenturionEditModeOverlays:IsShown() and true or false, true)
 end)
 
-Step("OptStockAutoShot", function()
-    local box = InterfaceOptionsCombatPanelAutoRange
-    Check("stock Auto Attack/Auto Shot box exists", box ~= nil, true)
-    if box then
-        Check("stock Auto Attack/Auto Shot box is on its page", box:IsVisible() and true or false, true)
-        Check("stock Auto Attack/Auto Shot box drives autoRangedCombat", box.cvar, "autoRangedCombat")
-    end
-end)
-
 -- The Gamepad page greys its other controls out while the gamepad is off: switch it on for the
 -- checks (true), then back to what it was (false).
 local gamepadWas
@@ -355,16 +350,37 @@ Step("OptGamepad", function(on)
     CenturionGamePadPanel.Refresh()
 end)
 
-Step("OptVideo", function()
-    VideoOptionsFrame:Show()
+-- Opens a Video page by its row, the way a player does.
+Step("OptVideo", function(name, row)
+    if InterfaceOptionsFrame:IsShown() then HideUIPanel(InterfaceOptionsFrame) end
+    if not VideoOptionsFrame:IsShown() then VideoOptionsFrame:Show() end
     for _, button in ipairs(VideoOptionsFrameCategoryFrame.buttons) do
-        if button.element and button.element.name == "Mados HD" then
+        if button:IsShown() and button.element and button.element.name == row then
             button:Click()
-            Check("Video > Mados HD opens", button.element:IsVisible() and true or false, true)
+            Check("Video > " .. row .. " opens", (button.element == _G[name] and button.element:IsVisible()) and true or false, true)
             return
         end
     end
-    Check("Video has a Mados HD page", false, true)
+    Check("Video has the page " .. row, false, true)
+end)
+
+-- Defaults on one page: it resets a setting that moved there and one of ours, and no other page's.
+Step("OptDefaults", function()
+    local was = { GetCVar("screenEdgeFlash"), GetCVar("centurionOutline"), GetCVar("colorblindMode") }
+    local function Other(name) return GetCVarDefault(name) == "1" and "0" or "1" end
+    SetCVar("colorblindMode", Other("colorblindMode"))
+    SetCVar("centurionOutline", Other("centurionOutline"))
+    InterfaceOptionsDisplayPanel:refresh()
+    if GetCVar("screenEdgeFlash") == GetCVarDefault("screenEdgeFlash") then InterfaceOptionsDisplayPanelScreenEdgeFlash:Click() end
+    Check("screen edge flash changed", GetCVar("screenEdgeFlash"), Other("screenEdgeFlash"))
+    local kept = GetCVar("autoLootDefault")
+    InterfaceOptionsFrame_SetCurrentToDefaults()
+    Check("Defaults resets the page's stock box", GetCVar("screenEdgeFlash"), GetCVarDefault("screenEdgeFlash"))
+    Check("Defaults resets our box", GetCVar("centurionOutline"), GetCVarDefault("centurionOutline"))
+    Check("Defaults leaves Accessibility alone", GetCVar("colorblindMode"), Other("colorblindMode"))
+    Check("Defaults leaves Controls alone", GetCVar("autoLootDefault"), kept)
+    SetCVar("screenEdgeFlash", was[1]) SetCVar("centurionOutline", was[2]) SetCVar("colorblindMode", was[3])
+    InterfaceOptionsOptionsFrame_RefreshCategories()
 end)
 
 Step("OptResult", function()
@@ -372,7 +388,10 @@ Step("OptResult", function()
 end)
 
 -- ------------------------------------------------------------------ the run
-local LIST = "Centurion|Combat|Battlegrounds|Unit Frames|Graphics|Gamepad|Gamepad Bindings|Auction House|Presets|Cooldown Manager|Accessibility"
+local LIST = "Controls|>Mouse|>Camera|>Gamepad|>Gamepad Bindings|Combat|>Timers and Meters|>Combat Text|Action Bars|"
+    .. "Unit Frames|>Buffs and Debuffs|>Combo Points and DR|Nameplates|>Names|Display|"
+    .. (CenturionCharacterScreenOptionsPanel and ">Character Screen|" or "") .. "Quests and Map|PvP|"
+    .. "Chat and Social|Auction House|Accessibility|Help|Presets"
 local NAMEPLATES = "CENTURION_FOREVER_NAMEPLATES"
 local AUCTION = "CenturionAutoAuction_Options.Get('%s')"
 local DIMINISH = "(DiminishStandaloneDB and DiminishStandaloneDB.%s)"
@@ -383,8 +402,7 @@ local function Wait(seconds) steps[#steps + 1] = {"wait", seconds} end
 local function Shot(label) steps[#steps + 1] = {"shot", label} end
 local function Page(name, label)
     Run("OptOpen('" .. name .. "')")
-    Wait(1.5)
-    Run("OptList('" .. LIST .. "')")
+    Wait(0.7)
     Run("OptFit('" .. name .. "')")
     Shot(label)
 end
@@ -401,62 +419,24 @@ local function Drop(name, expression)
     Run(("OptDrop('%s', [[%s]])"):format(name, expression))
 end
 
-for _, name in ipairs({ "CenturionControlOptionsPanel", "CenturionPvPOptionsPanel", "CenturionAutoRangedCombatCheck",
-    "CenturionOptionsQuickKeybind" }) do
+for _, name in ipairs({ "CenturionOptionsPanel", "CenturionCooldownViewerOptionsPanel", "CenturionAccessPressAndHoldCastingCheck" }) do
     Run("OptGone('" .. name .. "')")
 end
 
--- Centurion
-Page("CenturionOptionsPanel", "Centurion")
-CVarBox("CenturionNameTagsCheck", "centurionNameTags")
-CVarBox("CenturionOutlineCheck", "centurionOutline")
+-- Controls and the pages under it
+Page("InterfaceOptionsControlsPanel", "Controls")
+Run("OptList('" .. LIST .. "')")
+CVarBox("InterfaceOptionsControlsPanelAutoLootCorpse", "autoLootDefault")
+CVarBox("CenturionInteractOnLeftClickCheck", "interactOnLeftClick")
+Page("InterfaceOptionsMousePanel", "Mouse")
+Page("InterfaceOptionsCameraPanel", "Camera")
 CVarBox("CenturionSolidZoomCheck", "centurionSolidZoom")
-Box("CenturionExpandedCharacterPaneCheck", "CENTURION_FOREVER_PANE_ENABLED")
-Box("CenturionForeverNameplatesCheck", "type(" .. NAMEPLATES .. ") ~= 'table' or " .. NAMEPLATES .. ".enabled ~= false")
-Box("CenturionForeverPlayerCastBarCheck", "type(" .. NAMEPLATES .. ") ~= 'table' or " .. NAMEPLATES .. ".playerCastBar ~= false")
-Drop("CenturionForeverNameplatesStyle", NAMEPLATES .. " and " .. NAMEPLATES .. ".style or 'thin'")
-Drop("CenturionForeverNameplatesSize", NAMEPLATES .. " and " .. NAMEPLATES .. ".size or 'small'")
-Run("ToggleDropDownMenu(1, nil, CenturionForeverNameplatesSize)")
-Wait(0.5)
-Shot("Centurion, Size menu open")
-Run("CloseDropDownMenus()")
-
--- Combat
-Page("CenturionCombatOptionsPanel", "Combat")
-CVarBox("CenturionSwingTimerCheck", "showSwingTimer")
-CVarBox("CenturionRightClickAutoShotCheck", "rightClickAutoShot")
-Slider("CenturionCrunchSlider", "GetCVar('crunch') * 100")
-
--- Unit Frames
-Page("CenturionUnitFrameOptionsPanel", "Unit Frames")
-Drop("CenturionComboPointsDropDown",
-    "(CENTURION_COMBO_POINTS == 'character' or CENTURION_COMBO_POINTS == 'target') and CENTURION_COMBO_POINTS or 'dynamic'")
-Box("CenturionPvPDiminishGrey", DIMINISH:format("greyOut"))
-Slider("CenturionPvPDiminishSize", DIMINISH:format("iconSize") .. " or 24")
-Slider("CenturionPvPDiminishSpacing", DIMINISH:format("spacing") .. " or 2")
-
--- Graphics
-Page("CenturionGraphicsPacksPanel", "Graphics")
-Run("OptPacks()")
-Slider("CenturionBodyJiggleSlider", "GetCVar('bodyJiggle') * 100")
-Slider("CenturionBattleWearSlider", "GetCVar('battleWear') * 100")
-CVarBox("CenturionHDFontsCheck", "centurionHDFonts")
-CVarBox("CenturionIconSnapCheck", "centurionIconSnap")
-CVarBox("CenturionHDPortraitsCheck", "centurionHDPortraits")
--- HD Spells off and on again: the client reloads the pack each time
-Run("OptPackFlip(3)")
-Wait(12)
-Shot("Graphics, one pack changed")
-Run("OptPackFlip(3)")
-Wait(12)
-Run("OptPackBack(3) OptPacks()")
 
 -- Gamepad. "Turn with the camera" stays greyed out while "Turn and run toward the stick" is on.
 Page("CenturionGamePadPanel", "Gamepad")
 CVarBox("CenturionGamePadEnable", "gamepadEnabled")
 Run("OptGamepad(true)")
 Wait(0.5)
-Shot("Gamepad, switched on")
 CVarBox("CenturionGamePadFace", "gamepadFaceMovement")
 CVarBox("CenturionGamePadFollow", "gamepadFollowCamera", true)
 CVarBox("CenturionGamePadInvert", "gamepadInvertY")
@@ -466,8 +446,66 @@ for _, pair in ipairs({ { "CenturionGamePadCamera", "gamepadCameraSpeed" }, { "C
     Slider(pair[1], "GetCVar('" .. pair[2] .. "')")
 end
 Run("OptGamepad(false)")
-
 Page("CenturionGamePadButtonsPanel", "Gamepad Bindings")
+
+-- Combat and the pages under it
+Page("InterfaceOptionsCombatPanel", "Combat")
+CVarBox("InterfaceOptionsCombatPanelAutoRange", "autoRangedCombat")
+CVarBox("CenturionRightClickAutoShotCheck", "rightClickAutoShot")
+Box("InterfaceOptionsControlsPanelStickyTargeting", "GetCVar('deselectOnClick') == '0'") -- the setting is the other way round
+CVarBox("InterfaceOptionsDisplayPanelPlayAggroSounds", "threatPlaySounds")
+CVarBox("CenturionLossOfControlCheck", "lossOfControl")
+Page("CenturionCombatOptionsPanel", "Timers and Meters")
+CVarBox("CenturionCooldownViewerEnableCheck", "cooldownViewerEnabled")
+CVarBox("CenturionSwingTimerCheck", "showSwingTimer")
+CVarBox("CenturionDamageMeterCheck", "damageMeterEnabled")
+Page("InterfaceOptionsCombatTextPanel", "Combat Text")
+Page("InterfaceOptionsActionBarsPanel", "Action Bars")
+
+-- Unit Frames and the pages under it
+Page("InterfaceOptionsUnitFramePanel", "Unit Frames")
+CVarBox("InterfaceOptionsCombatPanelTargetOfTarget", "showTargetOfTarget")
+CVarBox("InterfaceOptionsCombatPanelEnemyCastBarsOnPortrait", "showTargetCastbar")
+Box("CenturionForeverPlayerCastBarCheck", "type(" .. NAMEPLATES .. ") ~= 'table' or " .. NAMEPLATES .. ".playerCastBar ~= false")
+CVarBox("InterfaceOptionsStatusTextPanelPlayer", "playerStatusText")
+Page("InterfaceOptionsBuffsPanel", "Buffs and Debuffs")
+Page("CenturionUnitFrameOptionsPanel", "Combo Points and DR")
+Drop("CenturionComboPointsDropDown",
+    "(CENTURION_COMBO_POINTS == 'character' or CENTURION_COMBO_POINTS == 'target') and CENTURION_COMBO_POINTS or 'dynamic'")
+Box("CenturionPvPDiminishGrey", DIMINISH:format("greyOut"))
+Slider("CenturionPvPDiminishSize", DIMINISH:format("iconSize") .. " or 24")
+Slider("CenturionPvPDiminishSpacing", DIMINISH:format("spacing") .. " or 2")
+
+-- Nameplates, Names
+Page("CenturionNameplateOptionsPanel", "Nameplates")
+Box("CenturionForeverNameplatesCheck", "type(" .. NAMEPLATES .. ") ~= 'table' or " .. NAMEPLATES .. ".enabled ~= false")
+Drop("CenturionForeverNameplatesStyle", NAMEPLATES .. " and " .. NAMEPLATES .. ".style or 'thin'")
+Drop("CenturionForeverNameplatesSize", NAMEPLATES .. " and " .. NAMEPLATES .. ".size or 'small'")
+CVarBox("InterfaceOptionsCombatPanelNameplateClassColors", "ShowClassColorInNameplate")
+CVarBox("InterfaceOptionsNamesPanelUnitNameplatesEnemies", "nameplateShowEnemies")
+Page("InterfaceOptionsNamesPanel", "Names")
+CVarBox("CenturionNameTagsCheck", "centurionNameTags")
+
+-- Display
+Page("InterfaceOptionsDisplayPanel", "Display")
+CVarBox("CenturionOutlineCheck", "centurionOutline")
+CVarBox("CenturionGearPaintOthers", "gearPaintShowOthers")
+Box("CenturionExpandedCharacterPaneCheck", "CENTURION_FOREVER_PANE_ENABLED")
+CVarBox("InterfaceOptionsFeaturesPanelPreviewTalentChanges", "previewTalents")
+CVarBox("InterfaceOptionsHelpPanelEnhancedTooltips", "UberTooltips")
+Run("OptDefaults()")
+
+if CenturionCharacterScreenOptionsPanel then Page("CenturionCharacterScreenOptionsPanel", "Character Screen") end
+Page("InterfaceOptionsObjectivesPanel", "Quests and Map")
+CVarBox("InterfaceOptionsDisplayPanelShowClock", "showClock")
+Page("CenturionMatchOptionsPanel", "PvP")
+CVarBox("CenturionKillCamCheck", "killCam")
+for box, cvar in pairs({ CenturionVictoryPodiumCheck = "victoryPodium", CenturionPlayOfTheGameCheck = "playOfTheGame",
+    CenturionMatchMusicCheck = "matchMusic" }) do
+    if _G[box] then CVarBox(box, cvar) end
+end
+Page("InterfaceOptionsSocialPanel", "Chat and Social")
+CVarBox("InterfaceOptionsControlsPanelBlockTrades", "blockTrades")
 
 -- Auction House
 Page("CenturionAuctionOptionsPanel", "Auction House")
@@ -480,40 +518,52 @@ Drop("CenturionAuctionDuration", AUCTION:format("duration") .. " or 1")
 Slider("CenturionAuctionUndercutBid", AUCTION:format("undercutBid"))
 Slider("CenturionAuctionPages", AUCTION:format("maxPages"))
 
+Page("CenturionAccessibilityOptionsPanel", "Accessibility")
+CVarBox("InterfaceOptionsDisplayPanelColorblindMode", "colorblindMode")
+Page("InterfaceOptionsHelpPanel", "Help")
+CVarBox("InterfaceOptionsHelpPanelShowLuaErrors", "scriptErrors")
+
 -- Presets (its two buttons rewrite the character's settings: not pressed here)
 Page("CenturionInterfaceOptionsPanel", "Presets")
 Box("CenturionInterfaceMacroGlobals", "ClassBoot_IncludeGlobals()")
 
--- The stock page that keeps the other Auto Shot switch
-Run("OptOpen('InterfaceOptionsCombatPanel')")
-Wait(1.5)
-Run("OptStockAutoShot()")
-CVarBox("InterfaceOptionsCombatPanelAutoRange", "autoRangedCombat")
-Shot("stock Interface > Combat")
-
--- The other pages that carry options of ours: nothing may land on anything else (on 2026-12-24 two
--- features had each put a box on the same spot of the Combat page)
-for _, page in ipairs({ "InterfaceOptionsCombatPanel", "InterfaceOptionsControlsPanel", "InterfaceOptionsActionBarsPanel",
-        "CenturionAccessibilityOptionsPanel", "CenturionCooldownViewerOptionsPanel" }) do
-    Run("OptOpen('" .. page .. "')")
-    Wait(1)
-    Run("OptFit('" .. page .. "')")
-    Shot(page)
-end
-
--- Edit Mode from the first page
-Run("OptOpen('CenturionOptionsPanel')")
-Wait(1)
+-- Edit Mode from Display
+Run("OptOpen('InterfaceOptionsDisplayPanel')")
+Wait(0.7)
 Run("OptEditMode()")
-Wait(2)
+Wait(1.5)
 Shot("Edit Mode, opened from the options")
 Run("SlashCmdList.CENTURIONEDITMODE()")
 Wait(1)
 
--- Video > Mados HD, which the Graphics page points at
-Run("OptVideo()")
-Wait(1.5)
-Shot("Video > Mados HD")
+-- the Video window
+for _, pair in ipairs({ { "VideoOptionsResolutionPanel", "Resolution" }, { "VideoOptionsAdvancedPanel", "Frame Rate" },
+    { "VideoOptionsEffectsPanel", "Effects" }, { "VideoOptionsMadosPanel", "Lighting and Distance" },
+    { "CenturionGraphicsPacksPanel", "Centurion Graphics" }, { "CenturionEffectsPanel", "Characters and Combat" } }) do
+    Run(("OptVideo('%s', '%s')"):format(pair[1], pair[2]))
+    Wait(0.7)
+    Shot("Video, " .. pair[2])
+end
+Run("OptFit('CenturionEffectsPanel')")
+Slider("CenturionClothPhysicsSlider", "GetCVar('clothPhysics') * 100")
+Slider("CenturionBodyJiggleSlider", "GetCVar('bodyJiggle') * 100")
+Slider("CenturionBattleWearSlider", "GetCVar('battleWear') * 100")
+if CenturionBloodSprayCheck then CVarBox("CenturionBloodSprayCheck", "bloodSpray") end
+Slider("CenturionCrunchSlider", "GetCVar('crunch') * 100")
+Slider("CenturionDeathPhysicsSlider", "GetCVar('ragdollDeaths') * 100")
+Run("OptVideo('CenturionGraphicsPacksPanel', 'Centurion Graphics')")
+Wait(0.7)
+Run("OptFit('CenturionGraphicsPacksPanel')")
+Run("OptPacks()")
+CVarBox("CenturionHDFontsCheck", "centurionHDFonts")
+CVarBox("CenturionIconSnapCheck", "centurionIconSnap")
+CVarBox("CenturionHDPortraitsCheck", "centurionHDPortraits")
+-- HD Spells off and on again: the client reloads the pack each time
+Run("OptPackFlip(3)")
+Wait(12)
+Run("OptPackFlip(3)")
+Wait(12)
+Run("OptPackBack(3) OptPacks()")
 Run("VideoOptionsFrame:Hide()")
 
 Run("OptResult()")

@@ -39,6 +39,9 @@ namespace BarracksHardcore
     // ruleset needs it to decide how much of a corpse's gold burns.
     bool IsPlayerbot(Player const* player);
 
+    // The same answer for a session that has no character in the world yet.
+    bool IsBotAccount(uint32 accountId);
+
     // Inside a dungeon or a raid - instance types 1 and 2, so raids count and a
     // battleground or arena does not.
     //

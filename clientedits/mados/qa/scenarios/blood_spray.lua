@@ -110,7 +110,7 @@ end
 
 local function Look()
     Check(GetCVarDefault("bloodSpray") == "1", "on unless switched off")
-    CenturionOptions.Open(CenturionGraphicsPacksPanel)
+    CenturionOptions.Open(CenturionEffectsPanel)
     wait(0.8)
     Check(CenturionBloodSprayCheck and CenturionBloodSprayCheck:IsVisible() and CenturionBloodSprayCheck:GetChecked(), "its box is on the page, ticked")
     Shoot("options page")

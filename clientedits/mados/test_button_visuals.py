@@ -138,6 +138,23 @@ SETUP = r"""
     CreateFrame("CheckButton", "InterfaceOptionsActionBarsPanelAlwaysShowActionBars")
     InterfaceOptionsCombatPanel = CreateFrame("Frame", "InterfaceOptionsCombatPanel")
     CreateFrame("CheckButton", "InterfaceOptionsCombatPanelTargetOfTarget")
+    -- the options pages (Options.lua), as far as this module needs them
+    CenturionOptions = { Open = function(page) CenturionOptions.opened = page end, Close = function() end }
+    function CenturionOptions.Section(page, slot, heading)
+        local section = CreateFrame("Frame", nil, page)
+        section.Place = function(self, region) return region end
+        section.Button = function(self, name, label, width, onClick)
+            local button = CreateFrame("Button", name, page)
+            button:SetScript("OnClick", onClick)
+            return button
+        end
+        section.CVarCheck = function(self, name, cvar, label, tooltip, onChange)
+            local check = CreateFrame("CheckButton", name, page)
+            check.cvar = cvar
+            return check
+        end
+        return section
+    end
 
     -- the client half
     overlays, overlayed, actionSpells, refreshes = {}, {}, {}, {alerts = 0, loc = 0}
