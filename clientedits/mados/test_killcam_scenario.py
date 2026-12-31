@@ -15,7 +15,7 @@ MadosSelfTestLog = {}
 function GetTime() return T end
 function seterrorhandler() end
 ActionStatus = { UnregisterAllEvents = function() end }
-function SetCVar(k, v) CV[k] = v end  function GetCVar(k) return CV[k] end  function GetCVarDefault() return "1" end
+function SetCVar(k, v) CV[k] = v end  function GetCVar(k) return CV[k] end  function GetCVarDefault() return "0" end
 function Screenshot() table.insert(SHOTS, CV.screenshotFormat); if CV.screenshotFormat == "tga" then CALLED = T end end
 function CreateFrame() return { RegisterEvent = function() end, SetScript = function(_, k, f) if k == "OnUpdate" then table.insert(UPD, f) else EV = f end end } end
 HP, DEAD, GHOST, KC, KT = 1400, false, false, "idle", 0
