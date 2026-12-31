@@ -1,8 +1,10 @@
 -- Looks at places for the victory podium through the podium's own camera, without playing a match to its end. Run it through
 -- podium_spots_run.sh, which puts a table before this file:
 --   SPOTS = { { "Battleground", "Warsong Gulch", { x, y, z, facing }, ... }, { "Arena", "Nagrand Arena", ... }, ... }
--- It opens one Custom Games lobby and starts a private game on each map. A map takes about 15 s and 7 s for every place;
--- keep a run under five minutes. The log says which picture is which place.
+-- It opens one Custom Games lobby and starts a private game on each map. A map takes about 18 s and 5 s for every place. A
+-- client nobody touches is away after five minutes and thrown out, so no map begins later than four and a half minutes in.
+-- The log says which picture is which place.
+local LAST_START = 270
 local shots = 0
 local function L(text) table.insert(MadosSelfTestLog, ("%.2f SPOT %s"):format(GetTime(), text)) end
 seterrorhandler(function(message) L("LUA ERROR " .. tostring(message)) end)
@@ -34,7 +36,7 @@ end
 -- Talks to somebody until their menu is there.
 local function Talk(name)
     CloseGossip()
-    for _ = 1, 4 do
+    for _ = 1, 8 do
         MadosQASecure('TargetUnit("' .. name .. '") InteractUnit("target")')
         if Until(2, function() return UnitName("target") == name and #Rows() > 0 end) then return true end
     end
@@ -55,7 +57,7 @@ local function Inside() return select(2, IsInInstance()) == "pvp" or select(2, I
 local function Look(spot)
     MadosQAVictoryPodium(unpack(spot))
     Until(4, CenturionPodium_IsReady)
-    Sleep(6.2)      -- the camera has arrived
+    Sleep(3.6)      -- the camera has all but arrived
     shots = shots + 1
     L(("picture %d: %.2f %.2f %.2f %.2f"):format(shots, unpack(spot)))
     Screenshot()
@@ -63,20 +65,33 @@ local function Look(spot)
     MadosQAVictoryPodium()
 end
 
+-- Somebody on each side: without that nothing starts.
+local function Fill()
+    if Talk("Blue Team Captain") then Pick("Join team Blue") end
+    if Talk("Red Team Captain") then Pick("Add random PvP playerbot") end
+end
+local function Start(map)
+    local name = "^" .. map[2]:gsub("%p", "%%%0") .. "$"
+    for try = 1, 2 do
+        if not (Talk("Chromie") and Pick("Select Battleground") and Pick("^" .. map[1] .. "$") and Pick(name)) then return end
+        if Talk("Chromie") and Pick("START PRIVATE GAME", true) and Until(15, Inside) then return true end
+        if try == 1 then Fill() end
+    end
+end
+
 local function Run()
+    local began = GetTime()
+    L("run starts")
     if not MadosQAVictoryPodium then return Quit("this client has no MadosQAVictoryPodium") end
     SetCVar("autointeract", "1")
     Talk("Custom Games")
     Pick("Create a custom", true)
     Sleep(8)
-    Talk("Blue Team Captain")
-    Pick("Join team Blue")
-    Talk("Red Team Captain")
-    Pick("Add random PvP playerbot")
+    Fill()
     for _, map in ipairs(SPOTS) do
-        local started = Talk("Chromie") and Pick("Select Battleground") and Pick("^" .. map[1] .. "$") and Pick("^" .. map[2]:gsub("%p", "%%%0") .. "$")
-        started = started and Talk("Chromie") and Pick("START PRIVATE GAME", true) and Until(30, Inside)
-        if started then
+        if GetTime() - began > LAST_START then
+            L("no time left for " .. map[2])
+        elseif Start(map) then
             Sleep(2)
             L("map " .. map[2] .. ", " .. tostring((GetInstanceInfo())))
             UIParent:Hide()
@@ -84,7 +99,7 @@ local function Run()
             UIParent:Show()
             LeaveBattlefield()
             Until(20, function() return not Inside() end)
-            Sleep(4)
+            Sleep(3)
         else
             L("not on " .. map[2])
         end

@@ -237,15 +237,18 @@ on its own, dropped on flat ground, slopes, stairs, bumps and ledges and beside 
 
 ## Victory podium (2026-12-30)
 
-`scenarios/victory_podium_run.sh <exe> "Arathi Basin, arena" [alliance|horde] [full|short|off]` plays real matches on CenturionDev
-in one login and looks at their end: the podium in the world, the scores beside it, the Hard CC column. The scenario starts and
-ends the matches itself (`.bgstart <player>` skips the countdown, `.bgend <player> alliance|horde|draw` ends the match), so the realm
-needs those commands of `cs_bgqueue.cpp`, and `Centurion.VictoryPodium.Enable` in its worldserver.conf. `full` has the key off for the
-first 20 seconds of the first match and tries the option and the buttons in it; `off` leaves it off: the end has to look as it always did.
+`scenarios/victory_podium_run.sh <exe> "Arathi Basin, arena" [alliance|horde] [full|short]` plays real matches on CenturionDev
+in one login and looks at their end: the podium in the world, the scores beside it, Show Podium, the Hard CC column. The scenario
+starts and ends each match itself (`.bgstart`, `.bgend`, said by the GM test account), so the pictures begin before the end. It
+needs those commands of `cs_bgqueue.cpp`. `full` first ends a short match with `Centurion.VictoryPodium.Enable = 0`, which has to
+look as ever, and does the longer checks in the next. Exit code 0 = all passed. `../test_victory_podium_ui.py <Mados source root>`
+checks without a client when the podium comes and when it does not.
 `make_podium_gif.py <run folder> <out.gif> [crop] [width] [seconds]` turns the pictures around the last match's end into a GIF.
 
 The podium stands at one spot of each map, `SpotOf()` in the server's `BattlegroundPodium.cpp`. `podium_spots.py <mmaps folder> <map> <x>
 <y>` finds level and open ground around a place; look at it in a run before it stays. A map without a spot has no ceremony.
+`scenarios/podium_spots_run.sh <exe> <list of places>` photographs such places on many maps in one login, through the podium's own
+camera (`MadosQAVictoryPodium`, test builds only), and puts them on one sheet, `places.jpg` in the run folder.
 
 ## Play of the Game (2026-12-30)
 
