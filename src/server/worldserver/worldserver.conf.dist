@@ -5297,7 +5297,7 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #
 #    Centurion.Nemesis.Enable
 #        Description: The whole feature. A world bot that kills a player becomes a nemesis: a
-#                     rank, an epithet, strengths and weaknesses, and a memory of who it killed.
+#                     rank, an epithet, and a memory of who it killed.
 #                     The character tables are created at startup.
 #        Default:     0 - (off)
 #
@@ -5332,28 +5332,11 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #        Description: How much bigger a nemesis looks: per rank, and on top for a Warchief.
 #        Default:     1, 0.04, 0.06
 #
-#    Centurion.Nemesis.Traits.Enable
-#        Description: Strengths (crowd-control immunities, damage cuts, a bodyguard) and
-#                     weaknesses (a school it takes extra from, falters when hurt).
-#        Default:     1
-#
-#    Centurion.Nemesis.Intel.Enable
-#    Centurion.Nemesis.Intel.ZoneKillChance
-#    Centurion.Nemesis.Intel.OnDeath
-#        Description: Traits are hidden until learned: a bot killed in a nemesis's zone gives up
-#                     a secret (% chance), and dying to a nemesis teaches one of its strengths.
-#        Default:     1, 100, 1
-#
 #    Centurion.Nemesis.Group.Credit
 #    Centurion.Nemesis.Group.CreditYards
 #        Description: A player's party or raid standing within this many yards shares a nemesis
 #                     kill like a quest kill: each gets the full purse and seals, and the vengeance.
 #        Default:     1, 100
-#
-#    Centurion.Nemesis.Group.Intel
-#        Description: What one player learns of a nemesis's traits, their party standing within
-#                     Group.CreditYards learns too.
-#        Default:     1
 #
 #    Centurion.Nemesis.Taunts.Enable
 #    Centurion.Nemesis.Taunts.CooldownMinutes
@@ -5453,7 +5436,7 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #        Default:     1, 3, 2, 5
 #
 #    Centurion.Nemesis.Guards.Enable
-#        Description: Bodyguards at all - a Warchief's, and the Bodyguard strength's.
+#        Description: Bodyguards at all - a Warchief's.
 #        Default:     1
 #
 #    Centurion.Nemesis.Announce.Yell
@@ -5496,13 +5479,8 @@ Centurion.Nemesis.Power.ResistPerRank = 5
 Centurion.Nemesis.Scale.Enable = 1
 Centurion.Nemesis.Scale.PerRank = 0.04
 Centurion.Nemesis.Scale.Warchief = 0.06
-Centurion.Nemesis.Traits.Enable = 1
-Centurion.Nemesis.Intel.Enable = 1
-Centurion.Nemesis.Intel.ZoneKillChance = 100
-Centurion.Nemesis.Intel.OnDeath = 1
 Centurion.Nemesis.Group.Credit = 1
 Centurion.Nemesis.Group.CreditYards = 100
-Centurion.Nemesis.Group.Intel = 1
 Centurion.Nemesis.Taunts.Enable = 1
 Centurion.Nemesis.Taunts.CooldownMinutes = 10
 Centurion.Nemesis.Return.Enable = 1
