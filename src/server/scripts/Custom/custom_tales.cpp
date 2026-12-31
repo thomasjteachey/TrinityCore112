@@ -178,6 +178,7 @@ namespace
     // On a test realm a few bots can stand in for people (.tales person), so
     // tales can be watched from the log with nobody logged in. Never saved.
     std::array<std::atomic<uint64>, 8> g_testPeople{};
+    std::atomic<bool> g_testStrong{ false };    // they barely feel a blow, so they win
 
     bool IsTestPerson(Player const* player)
     {
@@ -1135,7 +1136,7 @@ namespace
         recruit.Until = Now() + minutes * MINUTE * IN_MILLISECONDS;
         recruit.NextTalk = Now() + urand(60, 120) * IN_MILLISECONDS;
         if (betrays)
-            recruit.BetrayAt = Now() + urand(5, std::max<uint32>(6, minutes * 2 / 3)) * MINUTE * IN_MILLISECONDS;
+            recruit.BetrayAt = Now() + urand(minutes / 6 * MINUTE + 30, minutes * 2 / 3 * MINUTE + 30) * IN_MILLISECONDS;
         g_recruits.push_back(recruit);
 
         EditCast(actor.Guid, [](CastInfo& info) { info = CastInfo(); info.Recruit = true; });
@@ -3199,6 +3200,12 @@ namespace
         if (!struck || struck == striker)
             return;
 
+        if (g_testStrong.load(std::memory_order_relaxed) && IsTestPerson(struck))
+        {
+            damage /= 10;
+            return;
+        }
+
         uint64 const raw = struck->GetGUID().GetRawValue();
         if (!striker)
         {
@@ -3541,6 +3548,8 @@ public:
             { "force",  HandleForce,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "answer", HandleAnswer, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "person", HandlePerson, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "strong", HandleStrong, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "strike", HandleStrike, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "stop",   HandleStop,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
@@ -3645,6 +3654,40 @@ public:
         }
         free->store(bot->GetGUID().GetRawValue());
         handler->PSendSysMessage("%s stands in for a person.", bot->GetName().c_str());
+        return true;
+    }
+
+    // .tales strong - the stand-ins win their fights, or go back to chance.
+    static bool HandleStrong(ChatHandler* handler)
+    {
+        bool const strong = !g_testStrong.load();
+        g_testStrong.store(strong);
+        handler->SendSysMessage(strong ? "The stand-ins win now." : "The stand-ins fight fair again.");
+        return true;
+    }
+
+    // .tales strike <stand-in> <percent> - they hit the one speaking to them,
+    // if the rules let them, for this much of its health.
+    static bool HandleStrike(ChatHandler* handler, std::string who, uint32 percent)
+    {
+        Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
+        if (!person || !IsTestPerson(person))
+        {
+            handler->SendSysMessage("Only a stand-in strikes on command.");
+            return true;
+        }
+        for (Scene const& scene : g_scenes)
+            if (scene.Person == person->GetGUID() && scene.Now != Phase::Done)
+                if (Player* bot = BotOf(scene, Voice(scene)); bot && bot->GetMap() == person->GetMap())
+                {
+                    bool const may = person->IsValidAttackTarget(bot);
+                    if (may)
+                        Unit::DealDamage(person, bot, bot->CountPctFromMaxHealth(int32(std::min<uint32>(percent, 200))));
+                    handler->PSendSysMessage("%s %s %s: %.0f%% health left.", person->GetName().c_str(),
+                        may ? "strikes" : "MAY NOT STRIKE", bot->GetName().c_str(), bot->GetHealthPct());
+                    return true;
+                }
+        handler->SendSysMessage("Nobody is playing to them.");
         return true;
     }
 
