@@ -122,7 +122,7 @@ class Player:
                 self.units[guid] = start
                 if kind != 1:
                     flags, ms = struct.unpack_from('<II', d, at)
-                    if not flags & 0x200800: self.going[guid] = self.path(start, d, at + 8), time.time(), max(ms, 1) / 1000
+                    if not flags & 0x200800: self.going[guid] = self.path(start, d, at + 8, flags & 0x42000), time.time(), max(ms, 1) / 1000
                 else: self.going.pop(guid, None)
         elif op in (0xA9, 0x1F6):
             self.objects(zlib.decompress(d[4:]) if op == 0x1F6 else d)
@@ -152,9 +152,10 @@ class Player:
         self.send(0xEE, pack(self.guid) + struct.pack('<IHI4fI', 0, 0, int(time.time() * 1000) & 0xffffffff, x, y, z, 0, 0))
 
     @staticmethod
-    def path(start, d, at):
+    def path(start, d, at, curve):
         """all points of a walk: the last one in full, those between packed as quarters of a yard from the middle (MovementPacketBuilder.cpp)"""
         n = struct.unpack_from('<I', d, at)[0]; end = struct.unpack_from('<3f', d, at + 4); points = [start]
+        if curve: return points + [struct.unpack_from('<3f', d, at + 4 + 12 * k) for k in range(n)]       # in the air: a smooth curve, every point in full
         signed = lambda v, bits: v - (1 << bits) if v >> bits - 1 else v
         for k in range(n - 1):
             v = struct.unpack_from('<I', d, at + 16 + 4 * k)[0]; off = signed(v & 0x7FF, 11) / 4, signed(v >> 11 & 0x7FF, 11) / 4, signed(v >> 22, 10) / 4
@@ -204,7 +205,7 @@ def skills(menu): return [int(re.search(r': (\d+)', next(t for t in menu if t.st
 
 def train(host):
     """two pets at once through all five drills; the murloc does three and is worn out after them"""
-    plan = {MURLOC: ['Climbs up the cliff', 'Laps around the meadow', 'Lengths in the pond'], CAT: ['Walk the long way round', 'Jump off the ledge']}    # each second one costs what the first gave
+    plan = {MURLOC: ['Climbs up the cliff', 'Laps around the meadow', 'Lengths in the pond'], CAT: ['Walk the long way round', 'Jump off the ledge']}    # each later one costs what an earlier one gave
     name = {MURLOC: 'Murky', CAT: 'Bombay Cat'}; gifted = {MURLOC: (1, 3)}; now, was, high = {}, {}, {}; moods = {MURLOC: [], CAT: []}; lost = 0
     for pet in plan:
         menu = host.talk(pet, mine=True); check(menu and any(t == 'Train! (rested)' for t in menu), '%s is rested: %s' % (name[pet], menu)); was[pet] = skills(menu)
@@ -227,7 +228,7 @@ def train(host):
             check(a == SKILLS[up] and int(a0) == was[pet][up] and int(a1) == min(100, int(a0) + gain), '%s after %d s: %s' % (drill, time.time() - began, told.group(0))); was[pet][up] = int(a1)
             low = min(2, was[pet][down]); check((b == SKILLS[down] and int(b0) - int(b1) == low) if low else b is None, 'and what it costs'); was[pet][down] -= low; lost += low > 0
             if drill in ('Jump off the ledge', 'Climbs up the cliff'): check(high[pet] > 8, 'it was up there: %.1f' % high[pet])
-    check(not now and not any(plan.values()), 'all drills are done'); check(lost == 2, 'two of them cost something: %d' % lost)
+    check(not now and not any(plan.values()), 'all drills are done'); check(lost == 3, 'three of them cost something: %d' % lost)
     check(moods == {MURLOC: ['a little tired', 'tired', 'worn out'], CAT: ['a little tired', 'tired']}, 'it tires them: %s' % moods)
     menu = host.talk(MURLOC, mine=True); check('Train! (worn out)' in menu and skills(menu) == was[MURLOC], 'the murloc is worn out, its skills are %s' % skills(menu))
     host.pick('Train!'); rest = [t for _, t in (host.menu or (0, []))[1]]; check(any(re.search(r'worn out and needs a rest.* in about \d+ minutes', t) for t in rest) and len(rest) == 2, 'it does not train: %s' % rest)
