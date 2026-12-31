@@ -9,6 +9,7 @@
 #include "Formulas.h"
 #include "GameObject.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Legacy.h"
 #include "Log.h"
 #include "Loot.h"
@@ -211,10 +212,10 @@ namespace
             return nullptr;
         if (MayHave(looter))
             return looter;
-        if (Group* group = looter->GetGroup())
+        if (Group* group = Hirelings::SharedGroup(looter))
             for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
                 if (Player* member = ref->GetSource())
-                    if (MayHave(member) && member->IsAtGroupRewardDistance(from))
+                    if (MayHave(member) && !Hirelings::IsHireling(member->GetGUID()) && member->IsAtGroupRewardDistance(from))
                         return member;
         return nullptr;
     }
@@ -467,7 +468,7 @@ void AddCreatureLoot(Creature* creature, Player* looter)
         return;
 
     uint32 const level = creature->GetLevel() + rarity * 2 + (boss ? (creature->GetMap()->IsRaid() ? 14 : 6) : creature->isElite() ? 2 : 0);
-    AddItems(creature->loot, who, looter->GetGroup(), items, 1 + rarity + LuckOf(who), level);
+    AddItems(creature->loot, who, Hirelings::SharedGroup(looter), items, 1 + rarity + LuckOf(who), level);
 }
 
 void AddChestLoot(GameObject* chest, Player* looter)
@@ -479,7 +480,7 @@ void AddChestLoot(GameObject* chest, Player* looter)
         return;
 
     uint8 const rarity = PickRarity(Config.Elite);
-    Group* group = chest->GetGOInfo()->chest.groupLootRules ? looter->GetGroup() : nullptr;
+    Group* group = chest->GetGOInfo()->chest.groupLootRules ? Hirelings::SharedGroup(looter) : nullptr;
     AddItems(chest->loot, looter, group, Tiers[rarity].Items, 1 + rarity + LuckOf(looter), looter->GetLevel() + rarity * 2);
 }
 }

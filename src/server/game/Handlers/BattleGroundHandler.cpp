@@ -29,6 +29,7 @@
 #include "DisableMgr.h"
 #include "GameTime.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Language.h"
 #include "Log.h"
 #include "Object.h"
@@ -393,6 +394,15 @@ void WorldSession::HandleBattlemasterJoinOpcode(WorldPacket& recvData)
     PvPDifficultyEntry const* bracketEntry = GetBattlegroundBracketByLevel(bg->GetMapId(), _player->GetLevel());
     if (!bracketEntry)
         return;
+
+    // Hired fighters stay behind (Hirelings.h). A party that was nobody else
+    // is one person queueing.
+    if (joinAsGroup)
+    {
+        Hirelings::StepOut(_player);
+        if (!_player->GetGroup())
+            joinAsGroup = 0;
+    }
 
     GroupJoinBattlegroundResult err;
 
@@ -1137,6 +1147,14 @@ void WorldSession::JoinArenaQueue(ObjectGuid guid, uint8 arenaslot, uint8 asGrou
     uint8 const teamSlot = isRated ? ArenaTeam::GetSlotByType(arenatype) : arenaslot;
 
     GroupJoinBattlegroundResult err = ERR_GROUP_JOIN_BATTLEGROUND_FAIL;
+
+    // Hired fighters stay behind, as in HandleBattlemasterJoinOpcode.
+    if (asGroup)
+    {
+        Hirelings::StepOut(_player);
+        if (!_player->GetGroup() && !isRated)
+            asGroup = 0;
+    }
 
     if (!asGroup)
     {

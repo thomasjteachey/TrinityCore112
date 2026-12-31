@@ -16,6 +16,7 @@
  */
 
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "GroupReference.h"
 #include "Map.h"
 #include "Player.h"
@@ -131,6 +132,8 @@ public:
                 }
             }
 
+            // Hired fighters stay behind (Hirelings.h).
+            Hirelings::StepOut(player);
             Group* group = player->GetGroup();
             std::vector<ObjectGuid> memberGuids;
             memberGuids.reserve(group ? group->GetMembersCount() : 1);

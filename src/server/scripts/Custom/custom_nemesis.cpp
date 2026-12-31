@@ -68,6 +68,7 @@
 #include "GameObject.h"
 #include "GameTime.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Log.h"
 #include "Map.h"
 #include "Miscellaneous/PairStance.h"
@@ -707,7 +708,7 @@ namespace
             slayer->pvpInfo.IsInNoPvPArea || slayer->duel)
             return false;
         if (!s_cfg.StrikeInRaid)
-            if (Group const* group = slayer->GetGroup(); group && group->isRaidGroup())
+            if (Group const* group = Hirelings::SharedGroup(slayer); group && group->isRaidGroup())
                 return false;
         return true;
     }

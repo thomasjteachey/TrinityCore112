@@ -1175,6 +1175,7 @@ namespace
         // From here it is a hired fighter like one off a bounty board, only
         // without the contract: its fights, its kills and its side are theirs.
         PveManager::StartHireling(bot, person->GetGUID());
+        Hirelings::KeepInParty(bot, person);
         TC_LOG_INFO("scripts.tales", "{} joins {} for {} minutes{}.", actor.Name, person->GetName(), minutes,
             betrays ? ", and means to turn on them" : "");
     }
@@ -2837,6 +2838,17 @@ namespace
             if (!person || !bot || !bot->IsAlive())
                 continue;
 
+            // Put out of the party is told to go; and it goes, whatever it had in mind.
+            if (Hirelings::IsPutOutByEmployer(guid))
+            {
+                Recruit copy = *recruit;
+                ForgetRecruit(guid);
+                if (Scene* scene = PartWays(copy, person))
+                    SayAndGo(*scene, 0, Moment::Farewell);
+                continue;
+            }
+            Hirelings::KeepInParty(bot, person);
+
             bool const fighting = person->IsInCombat() || bot->IsInCombat();
 
             // Left behind: it catches up, from behind them.
@@ -2980,7 +2992,7 @@ namespace
             case Tale::Deserter:  return 3;
             case Tale::LastStand: return 4;
             case Tale::Camp:      return urand(2, 3);
-            case Tale::BloodDebt: return person->GetGroup() ? 3 : 2;
+            case Tale::BloodDebt: return Hirelings::SharedGroup(person) ? 3 : 2;
             default:              return 1;
         }
     }
@@ -3021,7 +3033,7 @@ namespace
         if (person->IsMounted() || person->pvpInfo.IsInNoPvPArea || BarracksHardcore::IsWarModePaused(person) ||
             BarracksHardcore::IsInGurubashiArena(person) || person->IsInSanctuary())
             return false;
-        if (Group const* group = person->GetGroup(); group && group->isRaidGroup())
+        if (Group const* group = Hirelings::SharedGroup(person); group && group->isRaidGroup())
             return false;
         return true;
     }
@@ -3528,6 +3540,14 @@ public:
         if (note.Text.find('|') != std::string::npos)
             return;
         Leave(std::move(note));
+    }
+
+    // Party chat with nobody else in the party is talking to them.
+    void OnChat(Player* player, uint32 type, uint32 lang, std::string& msg, Group* /*group*/) override
+    {
+        if ((type == CHAT_MSG_PARTY || type == CHAT_MSG_PARTY_LEADER || type == CHAT_MSG_RAID || type == CHAT_MSG_RAID_LEADER) &&
+            player->GetGroup() && !Hirelings::SharedGroup(player))
+            OnChat(player, CHAT_MSG_SAY, lang, msg);
     }
 
     void OnPlayerJustDied(Player* victim, Unit* killer) override

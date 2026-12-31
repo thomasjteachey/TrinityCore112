@@ -3639,7 +3639,7 @@ namespace
         if (Group const* group = human->GetGroup())
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
             {
-                if (slot.guid == human->GetGUID())
+                if (slot.guid == human->GetGUID() || Hirelings::IsHireling(slot.guid))
                     continue;
 
                 Player const* member = ObjectAccessor::FindConnectedPlayer(slot.guid);
@@ -23622,7 +23622,7 @@ namespace playerbot
             return true;
         }
 
-        if (command == "come")
+        if (command == "come" && !Hirelings::IsHireling(botReceiver))
         {
             QueuePendingSummon(botReceiver->GetGUID(), sender->GetGUID(), false);
             botReceiver->Whisper("On my way.", LANG_UNIVERSAL, sender);
@@ -23704,6 +23704,12 @@ namespace playerbot
         if (!std::binary_search(botAccounts.begin(), botAccounts.end(), accountId))
         {
             statusMessage = "'" + characterName + "' is not on a configured bot account.";
+            return false;
+        }
+
+        if (Hirelings::IsHireling(characterGuid))
+        {
+            statusMessage = "'" + characterName + "' is in somebody's service and cannot be summoned.";
             return false;
         }
 

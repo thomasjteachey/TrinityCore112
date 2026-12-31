@@ -49,6 +49,7 @@
 #include "InstanceScript.h"
 #include "Item.h"
 #include "Log.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Miscellaneous/TournamentMode.h"
 #include "LootMgr.h"
 #include "Map.h"
@@ -7019,8 +7020,9 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1 /*= nullptr*/, uint
                 if (target->HasSummonPending())
                     return SPELL_FAILED_SUMMON_PENDING;
 
-                // Tournament characters cannot be summoned (TournamentMode.h).
-                if (Tournament::IsTournamentCharacter(target))
+                // Tournament characters cannot be summoned (TournamentMode.h),
+                // nor hired fighters, who keep up by themselves (Hirelings.h).
+                if (Tournament::IsTournamentCharacter(target) || Hirelings::IsHireling(target->GetGUID()))
                     return SPELL_FAILED_BAD_TARGETS;
 
                 // check if our map is dungeon

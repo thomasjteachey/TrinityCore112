@@ -34,6 +34,7 @@
 #include "MapManager.h"
 #include "Log.h"
 #include "LFGMgr.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Miscellaneous/Surnames.h"
 #include "Miscellaneous/TournamentMode.h"
 #include "Random.h"
@@ -120,7 +121,7 @@ void Group::SelectNewPartyOrRaidLeader()
     {
         for (auto memberSlot : m_memberSlots)
         {
-            if ((memberSlot.flags & MEMBER_FLAG_ASSISTANT) == MEMBER_FLAG_ASSISTANT)
+            if ((memberSlot.flags & MEMBER_FLAG_ASSISTANT) == MEMBER_FLAG_ASSISTANT && !Hirelings::IsHireling(memberSlot.guid))
                 if (Player* player = ObjectAccessor::FindPlayer(memberSlot.guid))
                 {
                     newLeader = player;
@@ -133,7 +134,7 @@ void Group::SelectNewPartyOrRaidLeader()
     if (!newLeader)
     {
         for (auto memberSlot : m_memberSlots)
-            if (Player* player = ObjectAccessor::FindPlayer(memberSlot.guid))
+            if (Player* player = Hirelings::IsHireling(memberSlot.guid) ? nullptr : ObjectAccessor::FindPlayer(memberSlot.guid))
             {
                 newLeader = player;
                 break;
@@ -147,7 +148,7 @@ void Group::SelectNewPartyOrRaidLeader()
     }
 }
 
-bool Group::Create(Player* leader)
+bool Group::Create(Player* leader, bool bringInstances /*= true*/)
 {
     ObjectGuid leaderGuid = leader->GetGUID();
     ObjectGuid::LowType lowguid = sGroupMgr->GenerateGroupId();
@@ -207,7 +208,8 @@ bool Group::Create(Player* leader)
 
         CharacterDatabase.Execute(stmt);
 
-        Group::ConvertLeaderInstancesToGroup(leader, this, false);
+        if (bringInstances)
+            Group::ConvertLeaderInstancesToGroup(leader, this, false);
 
         bool addMemberResult = AddMember(leader);
         ASSERT(addMemberResult); // If the leader can't be added to a new group because it appears full, something is clearly wrong.
@@ -330,7 +332,8 @@ bool Group::AddInvite(Player* player)
     Group* group = player->GetGroup();
     if (group && (group->isBGGroup() || group->isBFGroup()))
         group = player->GetOriginalGroup();
-    if (group)
+    // Somebody whose only company is hired leaves it to come along.
+    if (group && Hirelings::PeopleIn(group) > 1)
         return false;
 
     RemoveInvite(player);
@@ -394,6 +397,10 @@ Player* Group::GetInvited(const std::string& name) const
 
 bool Group::AddMember(Player* player)
 {
+    // A hired fighter rides along: nothing of the group is written down for it
+    // or changed by it, and nothing of its own is changed by the group.
+    bool const fighter = !isBGGroup() && !isBFGroup() && Hirelings::IsHireling(player->GetGUID());
+
     // Get first not-full group
     uint8 subGroup = 0;
     if (m_subGroupsCounts)
@@ -411,6 +418,18 @@ bool Group::AddMember(Player* player)
         if (!groupFound)
             return false;
     }
+
+    // The second person makes a party of what was one and their fighters; what
+    // Create kept back comes in now.
+    if (!fighter && !isBGGroup() && !isBFGroup() && Hirelings::HasFighters(this) && Hirelings::PeopleIn(this) == 1)
+        if (Player* leader = ObjectAccessor::FindConnectedPlayer(GetLeaderGUID()))
+        {
+            Group::ConvertLeaderInstancesToGroup(leader, this, false);
+            if (GetDungeonDifficulty() != leader->GetDungeonDifficulty())
+                SetDungeonDifficulty(leader->GetDungeonDifficulty());
+            if (GetRaidDifficulty() != leader->GetRaidDifficulty())
+                SetRaidDifficulty(leader->GetRaidDifficulty());
+        }
 
     MemberSlot member;
     member.guid      = player->GetGUID();
@@ -443,7 +462,7 @@ bool Group::AddMember(Player* player)
     }
 
     // insert into the table if we're not a battleground group
-    if (!isBGGroup() && !isBFGroup())
+    if (!isBGGroup() && !isBFGroup() && !fighter)
     {
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_GROUP_MEMBER);
 
@@ -459,7 +478,7 @@ bool Group::AddMember(Player* player)
     SendUpdate();
     sScriptMgr->OnGroupAddMember(this, player->GetGUID());
 
-    if (!IsLeader(player->GetGUID()) && !isBGGroup() && !isBFGroup())
+    if (!IsLeader(player->GetGUID()) && !isBGGroup() && !isBFGroup() && !fighter)
     {
         // reset the new member's instances, unless he is currently in one of them
         // including raid/heroic instances that they are not permanently bound to!
@@ -532,7 +551,7 @@ bool Group::AddMember(Player* player)
         player->RemoveFieldNotifyFlag(UF_FLAG_PARTY_MEMBER);
     }
 
-    if (m_maxEnchantingLevel < player->GetSkillValue(SKILL_ENCHANTING))
+    if (!fighter && m_maxEnchantingLevel < player->GetSkillValue(SKILL_ENCHANTING))
         m_maxEnchantingLevel = player->GetSkillValue(SKILL_ENCHANTING);
 
     return true;
@@ -603,8 +622,17 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
     if (isLFGGroup() && method == GROUP_REMOVEMETHOD_KICK)
         return !m_memberSlots.empty();
 
+    // Hired fighters do not hold a group together: it ends when one person would
+    // be left, and that person's fighters gather round them again by themselves.
+    // One of them going ends it only when that leaves a person all alone.
+    bool const counted = !isBGGroup() && !isLFGGroup() && !isBFGroup() && Hirelings::Any();
+    bool const fighter = counted && Hirelings::IsHireling(guid);
+    uint32 const people = counted ? Hirelings::PeopleIn(this) : GetMembersCount();
+    bool const goesOn = fighter ? people > 1 || GetMembersCount() > 2 :
+        people > ((isBGGroup() || isLFGGroup() || isBFGroup()) ? 1u : 2u);
+
     // remove member and change leader (if need) only if strong more 2 members _before_ member remove (BG/BF allow 1 member group)
-    if (GetMembersCount() > ((isBGGroup() || isLFGGroup() || isBFGroup()) ? 1u : 2u))
+    if (goesOn)
     {
         if (player)
         {
@@ -689,7 +717,7 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
         {
             for (member_witerator itr = m_memberSlots.begin(); itr != m_memberSlots.end(); ++itr)
             {
-                if (ObjectAccessor::FindConnectedPlayer(itr->guid))
+                if (!Hirelings::IsHireling(itr->guid) && ObjectAccessor::FindConnectedPlayer(itr->guid))
                 {
                     ChangeLeader(itr->guid);
                     break;
@@ -710,7 +738,9 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
             }
         }
 
-        if (m_memberMgr.getSize() < ((isLFGGroup() || isBGGroup()) ? 1u : 2u))
+        // Only those online count here; a fighter that goes must not cost its
+        // employer the party with a friend who is away.
+        if (!fighter && m_memberMgr.getSize() < ((isLFGGroup() || isBGGroup()) ? 1u : 2u))
             Disband();
 
         return true;
@@ -832,6 +862,9 @@ void Group::Disband(bool hideDestroy /* = false */)
 {
     sScriptMgr->OnGroupDisband(this);
 
+    // The end of a "party" of one is no reason to put that one out of a dungeon.
+    bool const alone = !isBGGroup() && !isBFGroup() && !isLFGGroup() && Hirelings::HasFighters(this) && Hirelings::PeopleIn(this) <= 1;
+
     Player* player;
     for (member_citerator citr = m_memberSlots.begin(); citr != m_memberSlots.end(); ++citr)
     {
@@ -879,7 +912,8 @@ void Group::Disband(bool hideDestroy /* = false */)
             player->SendDirectMessage(&data);
         }
 
-        _homebindIfInstance(player);
+        if (!alone)
+            _homebindIfInstance(player);
     }
 
     m_memberSlots.clear();
@@ -1109,7 +1143,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
             for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
             {
                 Player* member = itr->GetSource();
-                if (!member || !member->GetSession())
+                if (!member || !member->GetSession() || Hirelings::IsHireling(member->GetGUID()))
                     continue;
                 if (member->IsAtGroupRewardDistance(pLootedObject))
                 {
@@ -1194,7 +1228,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
         for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
         {
             Player* member = itr->GetSource();
-            if (!member || !member->GetSession())
+            if (!member || !member->GetSession() || Hirelings::IsHireling(member->GetGUID()))
                 continue;
 
             if (member->IsAtGroupRewardDistance(pLootedObject))
@@ -1261,7 +1295,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
             for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
             {
                 Player* playerToRoll = itr->GetSource();
-                if (!playerToRoll || !playerToRoll->GetSession())
+                if (!playerToRoll || !playerToRoll->GetSession() || Hirelings::IsHireling(playerToRoll->GetGUID()))
                     continue;
 
                 if (playerToRoll->IsAtGroupRewardDistance(lootedObject))
@@ -1335,7 +1369,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
         for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
         {
             Player* playerToRoll = itr->GetSource();
-            if (!playerToRoll || !playerToRoll->GetSession())
+            if (!playerToRoll || !playerToRoll->GetSession() || Hirelings::IsHireling(playerToRoll->GetGUID()))
                 continue;
 
             if (playerToRoll->IsAtGroupRewardDistance(lootedObject))
@@ -2482,7 +2516,7 @@ void Group::ResetMaxEnchantingLevel()
     for (member_citerator citr = m_memberSlots.begin(); citr != m_memberSlots.end(); ++citr)
     {
         member = ObjectAccessor::FindPlayer(citr->guid);
-        if (member && m_maxEnchantingLevel < member->GetSkillValue(SKILL_ENCHANTING))
+        if (member && !Hirelings::IsHireling(member->GetGUID()) && m_maxEnchantingLevel < member->GetSkillValue(SKILL_ENCHANTING))
             m_maxEnchantingLevel = member->GetSkillValue(SKILL_ENCHANTING);
     }
 }

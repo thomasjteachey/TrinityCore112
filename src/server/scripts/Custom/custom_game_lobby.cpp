@@ -12,6 +12,7 @@
 #include "DBCStores.h"
 #include "DisableMgr.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "GroupMgr.h"
 #include "GameTime.h"
 #include "GameObject.h"
@@ -482,6 +483,8 @@ public:
         if (!owner || GetLobby(owner) || owner->InBattleground() || owner->InBattlegroundQueue())
             return false;
 
+        // Hired fighters are not coming (Hirelings.h).
+        Hirelings::StepOut(owner);
         Group* group = owner->GetGroup();
         if (group && !group->IsLeader(owner->GetGUID()))
         {
@@ -2898,7 +2901,7 @@ public:
             player->PlayerTalkClass->ClearMenus();
             if (me->GetEntry() == CUSTOM_GAME_HOST_ENTRY)
             {
-                Group const* group = player->GetGroup();
+                Group const* group = Hirelings::SharedGroup(player);
                 std::string const rosterName = !group ? "solo" : group->isRaidGroup() ? "raid" : "party";
                 std::string const option = !group ? "Create a custom-game lobby" :
                     "Create a custom-game lobby for my " + rosterName;

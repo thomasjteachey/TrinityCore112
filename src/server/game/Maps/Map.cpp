@@ -28,6 +28,7 @@
 #include "GridNotifiersImpl.h"
 #include "GridStates.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "Miscellaneous/TournamentMode.h"
@@ -3980,7 +3981,7 @@ bool InstanceMap::AddPlayerToMap(Player* player)
         // Dungeon only code
         if (IsDungeon() && !SharedInstances::For(GetId()))
         {
-            Group* group = player->GetGroup();
+            Group* group = Hirelings::SharedGroup(player);
 
             // increase current instances (hourly limit)
             if (!group || !group->isLFGGroup())
@@ -4247,7 +4248,7 @@ void InstanceMap::PermBindAllPlayers()
             player->GetSession()->SendCalendarRaidLockoutAdded(save);
 
             // if group leader is in instance, group also gets bound
-            if (Group* group = player->GetGroup())
+            if (Group* group = Hirelings::SharedGroup(player))
                 if (group->GetLeaderGUID() == player->GetGUID())
                     group->BindToInstance(save, true);
         }

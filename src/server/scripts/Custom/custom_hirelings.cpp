@@ -173,6 +173,7 @@ namespace
         uint8 SentState = 255;
         uint32 SinceSave = 0;
         ObjectGuid::LowType GroupSeen = 0;
+        bool OutOfParty = false;        // its employer took it out of the group
         time_t Recoloured = 0;
     };
 
@@ -644,6 +645,8 @@ namespace
         contract->Live = copy->GetGUID();
         contract->Level = copy->GetLevel();
         playerbot::PveManager::StartHireling(copy, employer->GetGUID());
+        if (contract->OutOfParty)
+            Hirelings::PutOut(contract->Live, contract->Employer);
         TC_LOG_INFO("scripts", "Hirelings: a likeness of {} ({}) serves {}, {} s left.", contract->Name,
             copy->GetGUID().ToString(), employer->GetName(), contract->Left);
     }
@@ -699,6 +702,8 @@ namespace
         contract.Live = bot->GetGUID();
         contract.Level = bot->GetLevel();
         playerbot::PveManager::StartHireling(bot, employer->GetGUID());
+        if (contract.OutOfParty)
+            Hirelings::PutOut(contract.Live, contract.Employer);
         if (bot->GetMapId() != employer->GetMapId() || bot->GetDistance(employer) > 60.0f)
             playerbot::PveManager::BringHireling(bot, employer);
         TC_LOG_INFO("scripts", "Hirelings: {} serves {}, {} s left.", bot->GetName(), employer->GetName(), contract.Left);
@@ -900,6 +905,14 @@ namespace
             if (back)
                 Speak(contract, fighter, kReturns);
         }
+
+        // One of the party, unless its employer would rather it were not.
+        bool const out = Hirelings::IsPutOutByEmployer(contract.Live);
+        if (out && !contract.OutOfParty)
+            Tell(employer, Trinity::StringFormat("{} is out of your party, but still at your side. Invite them to have them "
+                "back in it.", ShownName(contract)));
+        contract.OutOfParty = out;
+        Hirelings::KeepInParty(fighter, employer);
 
         // Colours are worked out per viewer, and nothing tells the core when a
         // bystander arms War Mode or somebody joins the party.

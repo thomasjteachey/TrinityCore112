@@ -28,6 +28,7 @@
 #include "Player.h"
 #include "Spell.h"
 #include "SpellMgr.h"
+#include "Miscellaneous/Hirelings.h"
 #include "SocialMgr.h"
 #include "TradeData.h"
 #include "World.h"
@@ -679,6 +680,16 @@ void WorldSession::HandleInitiateTradeOpcode(WorldPacket& recvPacket)
     if (!pOther)
     {
         info.Status = TRADE_STATUS_NO_TARGET;
+        SendTradeStatus(info);
+        return;
+    }
+
+    // Hired fighters (Hirelings.h) are paid once, up front, and carry nothing
+    // for anybody.
+    if (Hirelings::IsHireling(ID))
+    {
+        SendNotification("Hired fighters do not trade.");
+        info.Status = TRADE_STATUS_CLOSE_WINDOW;
         SendTradeStatus(info);
         return;
     }
