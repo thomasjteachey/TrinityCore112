@@ -11,7 +11,7 @@ build)
   O=$2; S=$(mktemp -d); mkdir -p $S/{patch-W,patch-enUS-A,all,players,stock}
   for d in client-W client client-art; do cp -r "$O/$d/." $S/patch-W/; done; rm -f $S/patch-W/*.png
   cp -r "$O/client-A/." $S/patch-enUS-A/; for p in all players stock; do cp -r "$O/client-$p/." $S/$p/; done
-  tar czf - -C $S . | R 'rm -rf ~/petgarden-release; mkdir -p ~/petgarden-release/in; tar xzf - -C ~/petgarden-release/in'; rm -rf $S
+  tar czf - -C $S . | R 'cd; rm -rf ~/petgarden-release/{in,new,x}; mkdir -p ~/petgarden-release/in; tar xzf - -C ~/petgarden-release/in'; rm -rf $S
   R 'bash -s' < "$(dirname "$0")/release_packs_server.sh";;
 check) R 'cd ~/petgarden-release && for n in patch-W patch-enUS-A all players stock; do cmp $n.live.sha256 /var/www/html/downloads/mados/patches/$n.sha256 && echo "$n: base is live"; done';;
 publish) "$0" check | tee /dev/stderr | grep -c "base is live" | grep -qx 5 || { echo "a pack changed since: build again"; exit 1; }
