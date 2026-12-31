@@ -34,6 +34,10 @@ class Player;
 // captive on the road, a camp, a grave. Some of either end with a bot walking
 // beside you for half an hour: it fights what you fight, and then it goes.
 //
+// About half of them hide something. What a bot says in passing is meant: lie
+// down where the seer saw you, sit with the drunk, burn the one who begs for it,
+// and there is a story in it and a purse. Nothing ever announces one.
+//
 // Nobody in a tale is protected. A bot with a part to play is neutral to
 // everybody near it whatever their War Mode says (PairStance::Peace), so it
 // starts nothing unannounced - and it can be cut down at any moment, which is
@@ -123,6 +127,10 @@ namespace Tales
         Fallen,             // it died beside you
 
         A, B, C, D, E, F, G, H,   // a scene's own beats, in the scene's order
+
+        Secret,             // somebody took it at its word: who it is, and why it said that
+        Letter,             // the same from one who died of it, by post
+        YouFound,           // meeting whoever did
         Max
     };
 
