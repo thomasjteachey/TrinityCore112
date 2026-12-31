@@ -210,7 +210,7 @@ class Player:
     def told(self, pattern, since=0): return any(re.search(pattern, t) for t in self.lines[since:])
 
 
-REALM = int(os.environ.get('REALM', '8')); WHAT = os.environ.get('WHAT', ''); PLAYERS = []    # quick: not the battle, the race and the drills
+REALM = int(os.environ.get('REALM', '8')); WHAT = os.environ.get('WHAT', ''); PLAYERS = []    # quick: not the battle, the race and the drills; logout: only logging out and in again
 KEEPER, MURLOC, CAT, SHRINE = 925700, 15186, 7385, 925706
 
 
@@ -371,6 +371,32 @@ def relog(player, port, key, guid):
     check(new.map == 1700, '%s: logs in where it logged out: map %d at %.0f %.0f' % (new.label, new.map, *new.pos[:2])); new.pump(3); return new
 
 
+def sql(text): return subprocess.run(['mysql', '--defaults-file=' + os.path.expanduser('~/itemforge/my.cnf'), '-N', '-B', 'rtstest_characters', '-e', text], capture_output=True, text=True, timeout=20, check=True).stdout.strip()
+
+
+def logouts(port, keys, one, two, host, guest):
+    """whoever logs out in a garden comes back to it, and never to one they have not been in"""
+    hosts = lambda player: any('invite' in t for t in player.talk(KEEPER) or [])
+    host.talk(KEEPER); host.pick('invite', os.environ['GUEST_NAME'])
+    if not guest.wait(lambda: guest.told('^INVITE:'), 5, 'got the invitation'): return
+    garden = int(re.match(r'INVITE:(\d+)', next(l for l in guest.lines if l.startswith('INVITE')))[1])
+    # the guest logged out in another garden long ago, and its number is that of the host's now
+    guest.sock.close(); PLAYERS.remove(guest); end = time.time() + 40
+    while sql('SELECT online FROM characters WHERE guid=%d' % two) != '0' and time.time() < end: host.pump(0.5)
+    sql('UPDATE characters SET map=1700, instance_id=%d, position_x=%f, position_y=%f, position_z=%f WHERE guid=%d' % (garden, *host.pos[:3], two)); said = len(host.said)
+    guest = Player('guest', port, *keys[1], two); PLAYERS.append(guest); guest.pump(3); host.pump(1)
+    check(guest.map == 1700 and hosts(guest) and not host.heard('comes to visit', said), 'with the number of a garden it was never in it gets one of its own: map %d' % guest.map)
+    guest.talk(KEEPER); guest.pick('Take me back'); guest.wait(lambda: guest.map != 1700, 15, 'outside again'); guest.pump(1)
+    # a guest and then the host, each while the other stays
+    guest.ask('ACCEPT:%d' % garden); guest.wait(lambda: guest.map == 1700, 15, 'in the garden of the host'); guest.pump(3); host.pump(1)
+    said = len(host.said); guest = relog(guest, port, keys[1], two); host.wait(lambda: host.heard('comes to visit', said), 5, 'the guest is back in the same garden'); check(not hosts(guest), 'and still a guest')
+    said = len(guest.said); host = relog(host, port, keys[0], one); guest.wait(lambda: guest.heard('comes to visit', said), 5, 'the host is back in the same garden'); check(hosts(host), 'and still the host')
+    # nobody else is in it
+    guest.talk(KEEPER); guest.pick('Take me back'); guest.wait(lambda: guest.map != 1700, 15, 'the guest goes home')
+    host = relog(host, port, keys[0], one); check(hosts(host), 'back in its garden although it stood empty')
+    host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map != 1700, 15, 'outside again')
+
+
 def contests(host, guest):
     # the ring: host's murloc against guest's cat
     since = len(host.lines), len(guest.lines)
@@ -397,6 +423,7 @@ def main():
     home = (guest.map, *guest.pos[:2]); host.pump(2); guest.pump(1)
     check(host.talk(KEEPER) is not None, 'the keeper outside talks'); host.pick('Take me to the Pet Garden')
     host.wait(lambda: host.map == 1700, 15, 'in the garden'); host.pump(3)
+    if WHAT == 'logout': return logouts(port, keys, one, two, host, guest)
     # a refusal, then the invitation
     menu = host.talk(KEEPER); check(menu and any('invite' in t for t in menu), 'the host can invite'); host.pick('invite', 'Nobodyatall')
     host.wait(lambda: host.heard('nobody called Nobodyatall'), 5, 'an unknown name is refused')

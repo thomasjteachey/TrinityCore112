@@ -18,9 +18,9 @@ try {
     $module = "$PSScriptRoot\..\..\clientedits\petgarden\CENTURION_PetGarden.lua"
     & python -c "import sys; sys.exit(b'CenturionPetBattle' in open(sys.argv[1],'rb').read())" $Exe; $lua_ = if ($LASTEXITCODE) { @{} } else { @{ Lua = $module } }
     foreach ($part in $Parts -split ' ') {
-        if ($part -in 'visit', 'quick') {    # two scripted players, no client; quick: without the battle, the race and the drills
+        if ($part -in 'visit', 'quick', 'logout') {    # two scripted players, no client; quick: without the battle, the race and the drills; logout: only logging out and in again
             if ($first) { $first = $false; & $bash $rts install $Server; if ($LASTEXITCODE) { throw 'that server build is not there' }; & $bash -c "'$rts' sql world < '$("$Out\world.sql" -replace '\\','/')'" }
-            & $bash $rts start; & $bash $lend visit $(if ($part -eq 'quick') { 'quick' }); & $bash $rts stop; continue
+            & $bash $rts start; & $bash $lend visit $(if ($part -ne 'visit') { $part }); & $bash $rts stop; continue
         }
         $lua = "$env:TEMP\pet_garden_part$part.lua"
         [IO.File]::WriteAllText($lua, ([IO.File]::ReadAllText("$repo\clientedits\mados\qa\scenarios\pet_garden.lua") -replace '(?m)^local PART = \d', "local PART = $part"))
