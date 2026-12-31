@@ -11,9 +11,9 @@
 --                        PETG:STAT:<near 1|0>^<health 1>^<of>^<energy 1>^<health 2>^<of>^<energy 2>
 --                        PETG:HIT:<who struck 1|2>^<move>^<damage, 0 dodged, -1 a step>
 --                        PETG:END:<winner 1|2>
---                        PETG:WOKE:<addon>^<name>^<kind>^<creature>    a pet of the shrine that is mine already
+--                        PETG:WOKE:<addon>^<name>^<kind>^<creature>^<rarity 0-2>    a pet of the shrine that is mine already
 --                        PETG:SHRINE:<how many it wakes today>         shows the shrine's window, after the WOKE lines
---                        PETG:WAKES:<addon>^<name>^<kind>^<creature>^<glow>^<first woken by, empty: me>^<how many more today>
+--                        PETG:WAKES:<addon>^<name>^<kind>^<creature>^<rarity>^<glow>^<first woken by, empty: me>^<how many more today>
 --                        PETG:CARD:<name>^<creature>^<place>^<day 1-3>^<story>^<what it brings>
 --   sends     CCGAMEREQ  PETG:MOVE:<1 quick|2 strong|3 closer or further> | PETG:ACCEPT:<garden> | PETG:WAKE:<addon>
 
@@ -409,7 +409,7 @@ shrine.woke, shrine.left, shrine.list = {}, 0, {}
 local about = shrine:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 about:SetPoint("TOP", shrine, "TOP", 0, -34)
 about:SetWidth(380)
-about:SetText("Every addon is a pet that sleeps. Click one to wake it: the same addon is the same pet for everybody.")
+about:SetText("In every addon sleeps a pet that is found nowhere else: rare, epic or legendary. Click one to wake it. Everybody who has the addon has the same pet.")
 
 local scroll = CreateFrame("ScrollFrame", "CenturionAddonShrineScroll", shrine, "FauxScrollFrameTemplate")
 scroll:SetPoint("TOPLEFT", shrine, "TOPLEFT", 14, -66)
@@ -433,6 +433,14 @@ local function Article(word)
 	return (word:find("^[AEIOUaeiou]") and "an " or "a ") .. word
 end
 
+-- Each addon has a pet of its own that nothing else gives out.
+local RARITIES = { [0] = { "rare", 0.25, 0.65, 1 }, { "epic", 0.75, 0.4, 1 }, { "legendary", 1, 0.55, 0.1 } }
+
+local function Colored(pet)
+	local rarity = RARITIES[pet.rarity]
+	return ("|cff%02x%02x%02x%s|r"):format(rarity[2] * 255, rarity[3] * 255, rarity[4] * 255, pet.kind)
+end
+
 local function DrawShrine()
 	local first = FauxScrollFrame_GetOffset(scroll)
 	FauxScrollFrame_Update(scroll, #shrine.list, ROWS, ROW_HEIGHT)
@@ -454,8 +462,7 @@ local function DrawShrine()
 			row.name:SetText("   " .. entry.title)
 			if pet then
 				row.name:SetTextColor(0.6, 1, 0.6)
-				row.state:SetText(pet.kind)
-				row.state:SetTextColor(0.6, 1, 0.6)
+				row.state:SetText(Colored(pet))
 			else
 				row.name:SetTextColor(1, 1, 1)
 				row.state:SetText(shrine.asked == entry.addon and "wakes..." or "asleep")
@@ -489,7 +496,7 @@ for i = 1, ROWS do
 		local pet = shrine.woke[entry.addon:lower()]
 		if pet then
 			picture:ShowPet(pet.creature)
-			news:SetText(("%s is %s, awake and yours."):format(pet.name, Article(pet.kind)))
+			news:SetText(("|cffffffff%s|r is %s, %s pet, awake and yours."):format(pet.name, Colored(pet), Article(RARITIES[pet.rarity][1])))
 		elseif shrine.left > 0 and not shrine.asked then
 			shrine.asked = entry.addon
 			PlaySound("igMainMenuOptionCheckBoxOn")
@@ -526,9 +533,9 @@ local function ListAddons()
 end
 
 function handlers.WOKE(payload)
-	local addon, name, kind, creature = payload:match("^([^^]+)%^([^^]+)%^([^^]+)%^(%d+)$")
+	local addon, name, kind, creature, rarity = payload:match("^([^^]+)%^([^^]+)%^([^^]+)%^(%d+)%^([012])$")
 	if addon then
-		shrine.woke[addon:lower()] = { name = name, kind = kind, creature = creature }
+		shrine.woke[addon:lower()] = { name = name, kind = kind, creature = creature, rarity = tonumber(rarity) }
 	end
 end
 
@@ -545,14 +552,15 @@ function handlers.SHRINE(payload)
 end
 
 function handlers.WAKES(payload)
-	local addon, name, kind, creature, glow, finder, more = payload:match("^([^^]+)%^([^^]+)%^([^^]+)%^(%d+)%^([^^]*)%^([^^]*)%^(%d+)$")
+	local addon, name, kind, creature, rarity, glow, finder, more = payload:match("^([^^]+)%^([^^]+)%^([^^]+)%^(%d+)%^([012])%^([^^]*)%^([^^]*)%^(%d+)$")
 	if not addon then
 		return
 	end
-	shrine.woke[addon:lower()] = { name = name, kind = kind, creature = creature }
+	local pet = { name = name, kind = kind, creature = creature, rarity = tonumber(rarity) }
+	shrine.woke[addon:lower()] = pet
 	shrine.left, shrine.asked = tonumber(more), nil
 	picture:ShowPet(creature)
-	news:SetText(("%s wakes! It is %s%s.\n%s"):format("|cffffffff" .. name .. "|r", Article(kind), glow ~= "" and " with " .. Article(glow) .. " glow" or "",
+	news:SetText(("|cffffffff%s|r wakes! It is %s, %s pet%s.\n%s"):format(name, Colored(pet), Article(RARITIES[pet.rarity][1]), glow ~= "" and " with " .. Article(glow) .. " glow" or "",
 		finder == "" and "|cff40ff40You are the first one ever to wake it.|r" or finder .. " was the first one to wake it."))
 	PlaySound("LEVELUPSOUND")
 	DrawShrine()
@@ -642,7 +650,8 @@ driver:SetScript("OnEvent", function(self, event, prefix, message)
 		wipe(shrine.woke)
 	elseif event == "GOSSIP_SHOW" then
 		-- The box for a name says "Enter Code" everywhere else.
-		StaticPopupDialogs["GOSSIP_ENTER_CODE"].text = GetRealZoneText() == "Pet Garden" and "Who may come and visit?" or ENTER_CODE
+		StaticPopupDialogs["GOSSIP_ENTER_CODE"].text = GetRealZoneText() ~= "Pet Garden" and ENTER_CODE or
+			UnitName("npc") == "Poppy Thistlewick" and "Who may come and visit?" or "What shall its name be? Nothing at all takes the name away again."
 	elseif prefix == "CCGAME" and type(message) == "string" then
 		local tag, payload = message:match("^PETG:(%u+):(.*)$")
 		if tag and handlers[tag] then

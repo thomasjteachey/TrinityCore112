@@ -14,7 +14,7 @@ install() {
   # undo: our rows out, the old companions' items as they were
   items=$(grep -E '^UPDATE item_template' world.sql | grep -oE '(entry = [0-9]+;|entry IN \([0-9,]+\))' | grep -oE '[0-9]+' | sort -un | paste -sd,)
   echo "DROP TABLE IF EXISTS zz_petgarden_items; CREATE TABLE zz_petgarden_items LIKE item_template; INSERT INTO zz_petgarden_items SELECT * FROM item_template WHERE entry IN ($items); SELECT 'items kept', COUNT(*) FROM zz_petgarden_items;" | db
-  { grep -oE '^DELETE FROM [^;]+;' world.sql; echo 'REPLACE INTO item_template SELECT * FROM zz_petgarden_items; DROP TABLE zz_petgarden_items; DROP TABLE IF EXISTS pet_garden_species;'; } > $B/undo.sql
+  { grep -oE '^DELETE FROM [^;]+;' world.sql; echo 'REPLACE INTO item_template SELECT * FROM zz_petgarden_items; DROP TABLE zz_petgarden_items; DROP TABLE IF EXISTS pet_garden_species, pet_garden_legend;'; } > $B/undo.sql
   db < world.sql > install.out 2>&1 || { echo 'SQL FAILED, taking it back:'; tail -3 install.out; db < $B/undo.sql; mv $B $B-failed-$(date +%H%M%S); exit 1; }
   for f in $(ls dbc); do cp dbc/$f $T/data/dbc/$f.new; mv $T/data/dbc/$f.new $T/data/dbc/$f; done      # never written into: could be a hard link
   (cd data; find . -type f) | while IFS= read -r f; do [ -e "$T/data/$f" ] || { cp "data/$f" "$T/data/$f"; echo "$f" >> $B/added; }; done
@@ -32,18 +32,18 @@ undo() {
   (cd $T/data; while IFS= read -r f; do rm -f "$f"; done < $B/added); db < $B/undo.sql; mv $B $B-undone-$(date +%H%M%S); echo undone
 }
 # What came after the first release: the tables that differ now, and the rows of update.sql (all of them ours, each deleted and written anew).
-ROWS="creature_template:entry = 925711 gameobject_template:entry BETWEEN 925706 AND 925721 gameobject:id BETWEEN 925706 AND 925721 npc_text:ID BETWEEN 925700 AND 925711"
+ROWS="creature_template:entry = 925711 OR entry BETWEEN 925800 AND 926299 gameobject_template:entry BETWEEN 925706 AND 925721 gameobject:id BETWEEN 925706 AND 925721 npc_text:ID BETWEEN 925700 AND 925711"
 rows() { echo "$ROWS" | sed 's/ \([a-z_]*:\)/\n\1/g'; }
 old_rows() { rows | while IFS=: read -r t where; do echo "DROP TABLE IF EXISTS zz_petgarden_old_$t; CREATE TABLE zz_petgarden_old_$t LIKE $t; INSERT INTO zz_petgarden_old_$t SELECT * FROM $t WHERE $where;"; done; }
 back_rows() { rows | while IFS=: read -r t where; do echo "DELETE FROM $t WHERE $where; INSERT INTO $t SELECT * FROM zz_petgarden_old_$t; DROP TABLE zz_petgarden_old_$t;"; done; }
 update() {
   [ -e $B/ours.md5 ] || { echo 'there is no garden yet: install'; exit 1; }; [ ! -e $B/update ] || { echo "$B/update exists: updated already"; exit 1; }
   (cd $T/data/dbc; md5sum -c --quiet $B/ours.md5) || { echo "the realm's tables changed since the garden came: build again"; exit 1; }
-  mkdir -p $B/update/dbc; cp -p $B/ours.md5 $B/update/; back_rows > $B/update/undo.sql; old_rows | db
+  mkdir -p $B/update/dbc; cp -p $B/ours.md5 $B/update/; { back_rows; echo 'DROP TABLE IF EXISTS pet_garden_legend;'; } > $B/update/undo.sql; old_rows | db
   db < update.sql > update.out 2>&1 || { echo 'SQL FAILED, taking it back:'; tail -3 update.out; db < $B/update/undo.sql; rm -r $B/update; exit 1; }
   (cd dbc; md5sum *) > $B/ours.md5; for f in $(ls dbc); do cmp -s dbc/$f $T/data/dbc/$f && continue; cp -p $T/data/dbc/$f $B/update/dbc/; cp dbc/$f $T/data/dbc/$f.new; mv $T/data/dbc/$f.new $T/data/dbc/$f; done
   (cd $T/data/dbc; md5sum -c --quiet $B/ours.md5); echo "tables replaced: $(ls $B/update/dbc | tr '\n' ' ')"
-  echo "SELECT 'barrel, objects, stands, texts', (SELECT COUNT(*) FROM creature_template WHERE entry = 925711), (SELECT COUNT(*) FROM gameobject_template WHERE entry BETWEEN 925706 AND 925721), (SELECT COUNT(*) FROM gameobject WHERE id = 925706), (SELECT COUNT(*) FROM npc_text WHERE ID BETWEEN 925700 AND 925711);" | db
+  echo "SELECT 'barrel, legends, objects, stands, texts', (SELECT COUNT(*) FROM creature_template WHERE entry = 925711), (SELECT COUNT(*) FROM creature_template c JOIN pet_garden_legend l ON l.entry = c.entry), (SELECT COUNT(*) FROM gameobject_template WHERE entry BETWEEN 925706 AND 925721), (SELECT COUNT(*) FROM gameobject WHERE id = 925706), (SELECT COUNT(*) FROM npc_text WHERE ID BETWEEN 925700 AND 925711);" | db
 }
 undo_update() {
   [ -e $B/update ] || { echo 'nothing to undo'; exit 1; }; (cd $T/data/dbc; md5sum -c --quiet $B/ours.md5) || { echo "a table changed since: put the DBCs back by hand from $B/update"; exit 1; }
