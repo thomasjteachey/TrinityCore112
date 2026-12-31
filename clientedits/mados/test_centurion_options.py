@@ -42,7 +42,7 @@ function GetBindingText(command) return command end
 
 CVARS = {
     centurionNameTags = "1", centurionOutline = "1", centurionSolidZoom = "0", centurionHDPortraits = "1",
-    centurionHDFonts = "1", centurionIconSnap = "0", clothPhysics = "0.5", bodyJiggle = "0.5", battleWear = "0.5", bloodSpray = "1", crunch = "0.4", killCam = "1",
+    centurionHDFonts = "1", centurionIconSnap = "0", clothPhysics = "0.5", bodyJiggle = "0.5", battleWear = "0.5", bloodSpray = "1", crunch = "0.4", killCam = "1", killAnnouncer = "0",
     victoryPodium = "1", ragdollDeaths = "1", sprayShowOthers = "1", gearPaintShowOthers = "1", showSwingTimer = "0", rightClickAutoShot = "1",
     autoRangedCombat = "1", gamepadEnabled = "1", gamepadFaceMovement = "1", gamepadFollowCamera = "0",
     gamepadInvertY = "0", gamepadHUD = "1", gamepadCameraSpeed = "1.00", gamepadCursorSpeed = "1.20",
@@ -411,6 +411,8 @@ end
 -- as the modules of the fight and match features ask for their sections (by the pages they knew)
 CenturionOptions.Section(CenturionCombatOptionsPanel, "killCam", "Kill cam"):CVarCheck("CenturionKillCamCheck",
     "killCam", "Show the kill cam when you die")
+CenturionOptions.Section(CenturionMatchOptionsPanel, "kills", "Your kills"):CVarCheck("CenturionKillAnnouncerCheck",
+    "killAnnouncer", "Kill announcer")
 for _, item in ipairs({ { "CenturionVictoryPodiumCheck", "victoryPodium" }, { "TestMatchMusic", "victoryPodium" },
     { "TestPlayOfTheGame", "victoryPodium" } }) do
     CenturionOptions.Section(CenturionOptions.home, "match", "In a match"):CVarCheck(item[1], item[2], item[1])
@@ -476,6 +478,7 @@ local function CVarBox(page, box, cvar)
 end
 CVarBox("InterfaceOptionsNamesPanel", "CenturionNameTagsCheck", "centurionNameTags")
 CVarBox("CenturionMatchOptionsPanel", "CenturionKillCamCheck", "killCam")
+CVarBox("CenturionMatchOptionsPanel", "CenturionKillAnnouncerCheck", "killAnnouncer")
 CVarBox("CenturionMatchOptionsPanel", "CenturionVictoryPodiumCheck", "victoryPodium")
 CVarBox("CenturionEffectsPanel", "CenturionBloodSprayCheck", "bloodSpray")
 CVarBox("InterfaceOptionsDisplayPanel", "CenturionOptionsSpraysOthers", "sprayShowOthers")
@@ -720,7 +723,7 @@ def exercise(root, wow):
                      "Gameplay/Realm/Modules/CenturionCooldownViewer.lua", "Gameplay/Realm/Modules/CenturionKillCam.lua",
                      "Gameplay/Realm/Modules/CenturionVictoryPodium.lua", "Gameplay/Realm/Modules/CenturionMatchMusic.lua",
                      "Gameplay/Realm/Modules/CenturionPlayOfTheGame.lua", "Gameplay/Realm/Modules/CenturionCharacterScreen.lua", "Gameplay/Realm/Modules/CenturionSprays.lua",
-                     "Gameplay/Realm/Modules/CenturionGearPaint.lua"):
+                     "Gameplay/Realm/Modules/CenturionGearPaint.lua", "Gameplay/Realm/Modules/CenturionKillAnnouncer.lua"):
         source = (ui / relative).read_text(encoding="utf-8-sig").replace("\r\n", "\n")
         count += 1
         compiled = loadstring(source, "@" + relative)

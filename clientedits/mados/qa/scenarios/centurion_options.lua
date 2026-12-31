@@ -501,7 +501,7 @@ CVarBox("InterfaceOptionsDisplayPanelShowClock", "showClock")
 Page("CenturionMatchOptionsPanel", "PvP")
 CVarBox("CenturionKillCamCheck", "killCam")
 for box, cvar in pairs({ CenturionVictoryPodiumCheck = "victoryPodium", CenturionPlayOfTheGameCheck = "playOfTheGame",
-    CenturionMatchMusicCheck = "matchMusic" }) do
+    CenturionMatchMusicCheck = "matchMusic", CenturionKillAnnouncerCheck = "killAnnouncer" }) do
     if _G[box] then CVarBox(box, cvar) end
 end
 Page("InterfaceOptionsSocialPanel", "Chat and Social")

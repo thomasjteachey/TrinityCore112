@@ -139,6 +139,14 @@ them. The harness has no mouse: clicks are the frames' own click handlers run as
 online, so the party frame is pointed at the player. The art must be in the profile's
 `Interface\Centurion\ClickCast\` until a published patch carries it.
 
+## Kill announcer (2026-12-31)
+
+`scenarios/kill_announcer_run.sh <exe> <voice folder>` while holding the queue, about three minutes. It joins Warsong Gulch,
+kills bots of our own side with `.die` (the server reports it as any killing blow of ours) and checks which lines are played:
+none while the setting is off, then the multi-kills, the streaks, a pause and our own death. The client's sound is recorded and
+`kill_announcer_report.py` looks for each line in it. The voice comes from `..\build_kill_announcer_voice.py <out> --check`; the
+headless half is `..\test_kill_announcer.py <centurion-mados checkout> <voice folder>`.
+
 ## Cloth and hair (2026-12-24)
 
 `cloth.lua` on Madosprobe, `-Place '-1777.2,-198.8,-9.0,0.8' -Map 1 -Sql scenarios\cloth_setup.sql`, then
@@ -228,7 +236,7 @@ in it for a moment, a big hit the player deals or takes kicks the camera, and me
 little late (`Engine/Source/Model2/M2PoseHold.h`); animation events, swings, movement and everything sent run on.
 
 `run_crunch.ps1 -Exe <exe>` (through `mf-lock.ps1 -Locks Queue`) does it all in one login of Madosprobe, about 4 minutes:
-it sets the character up, runs `crunch.lua`, puts the hearthstone's inn back, prints the verdict and makes the GIFs with
+it sets the character up, runs `crunch.lua`, puts him back as he was, prints the verdict and makes the GIFs with
 `make_crunch_gifs.py`. The scenario swings at a training dummy at 0, 40 and 100% (the time between swings, the moment they
 land, the swing timer, an ability and a step pressed in the middle of a freeze have to match 0%), swings on while he strafes,
 as himself and as a cat (`-Only moving` plays that alone, 1 minute), tries the options slider,

@@ -29,6 +29,7 @@
 #include "MapObject.h"
 #include <array>
 #include <list>
+#include <memory>
 
 class CreatureAI;
 class CreatureGroup;
@@ -37,6 +38,8 @@ class Quest;
 class Player;
 class SpellInfo;
 class WorldSession;
+
+namespace RolledGear { struct MonsterState; }
 
 enum MovementGeneratorType : uint8;
 
@@ -92,6 +95,11 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         bool LoadCreaturesAddon();
         void SelectLevel();
         void UpdateLevelDependantStats();
+
+        // What a monster with a modifier of its own (RolledGear.h) is up to; nullptr for every other creature.
+        RolledGear::MonsterState* GetMonsterState() const { return m_monsterState.get(); }
+        RolledGear::MonsterState& MakeMonsterState();
+        void ClearMonsterState() { m_monsterState.reset(); }
         void LoadEquipment(int8 id = 1, bool force = false);
         void SetSpawnHealth();
         void LoadTemplateRoot();
@@ -462,6 +470,7 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         // Formation var
         CreatureGroup* m_formation;
         bool m_triggerJustAppeared;
+        std::shared_ptr<RolledGear::MonsterState> m_monsterState;
         bool m_respawnCompatibilityMode;
 
         /* Spell focus system */
