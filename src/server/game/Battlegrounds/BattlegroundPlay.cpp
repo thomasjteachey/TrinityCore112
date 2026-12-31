@@ -90,7 +90,7 @@ namespace
     std::atomic<uint32> _serial{ 0 };
 
     std::atomic<bool> _enabled{ false };                    // Centurion.PlayOfTheGame.Enable
-    std::atomic<uint32> _minScore{ 200 };                   // Centurion.PlayOfTheGame.MinScore
+    std::atomic<uint32> _minScore{ 0 };                     // Centurion.PlayOfTheGame.MinScore
     std::atomic<bool> _measuring{ false };                  // Centurion.PlayOfTheGame.Measure
 
     // Everybody on the match's map: participants and spectators. The map's own list, so nobody else is asked.
@@ -275,6 +275,7 @@ void BattlegroundPlay::Forget()
     _areas.clear();
     _carriers.clear();
     _holds.clear();
+    _efforts.clear();
     _spareActors = {};
 }
 
@@ -475,6 +476,7 @@ void BattlegroundPlay::Record()
 
     Sample();
     NoteHolds(false);
+    NoteEfforts(false);
     if (std::optional<PlayScore::Play> const play = _judge.Take(now))
         Keep(*play);
 }
@@ -689,6 +691,13 @@ void BattlegroundPlay::OnKill(Player const* victim, Player const* killer)
         return;
 
     Spent const spent(_measure, _cost.Tick);
+    PlayScore::Moment death;
+    death.Time = Now();
+    death.What = PlayScore::Deed::Death;
+    death.Star = victim->GetGUID().GetRawValue();
+    death.StarIsBot = _bg->IsBotParticipantSession(victim->GetSession());
+    _judge.Add(death);
+
     if (!killer || killer == victim || !_bg->IsPlayerInBattleground(killer->GetGUID()) || _bg->AreTeammates(victim->GetGUID(), killer->GetGUID()))
         return;
 
@@ -794,6 +803,46 @@ void BattlegroundPlay::NoteHolds(bool last)
     std::erase_if(_holds, [&](Hold const& hold) { return now - hold.Seen > _numbers.ControlGapMs; });
 }
 
+void BattlegroundPlay::OnEffort(PlayScore::Deed what, Player const* player, Player const* target, uint32 amount)
+{
+    if (!_writing || !target->GetMaxHealth())
+        return;
+
+    Spent const spent(_measure, _cost.Tick);
+    uint64 const star = player->GetGUID().GetRawValue();
+    auto effort = std::find_if(_efforts.begin(), _efforts.end(), [&](Effort const& known) { return known.Done.Star == star && known.Done.What == what; });
+    if (effort == _efforts.end())
+    {
+        effort = _efforts.insert(_efforts.end(), Effort());
+        effort->Began = Now();
+        effort->Done.What = what;
+        effort->Done.Star = star;
+        effort->Done.StarIsBot = _bg->IsBotParticipantSession(player->GetSession());
+    }
+
+    effort->Done.Time = Now();
+    effort->Done.Amount += amount;
+    effort->Done.Bars += float(amount) / float(target->GetMaxHealth());
+    if (amount > effort->Hardest)
+    {
+        effort->Hardest = amount;
+        effort->Done.Target = target->GetGUID().GetRawValue();
+        effort->Done.TargetIsBot = _bg->IsBotParticipantSession(target->GetSession());
+    }
+}
+
+void BattlegroundPlay::NoteEfforts(bool last)
+{
+    uint32 const now = Now();
+    std::erase_if(_efforts, [&](Effort const& effort)
+    {
+        if (!last && now - effort.Began < _numbers.EffortMs)
+            return false;
+        _judge.Add(effort.Done);
+        return true;
+    });
+}
+
 void BattlegroundPlay::OnScore(Player const* player, uint32 type)
 {
     if (!_writing)
@@ -831,10 +880,12 @@ void BattlegroundPlay::Keep(PlayScore::Play const& play)
     request.Star = play.Star;
     request.Target = play.Target;
     request.Reason = uint8(play.Why);
-    request.Value = uint16(play.Value);
+    request.Value = uint16(std::min(play.Value, uint32(UINT16_MAX)));
     request.Carried = _bg->GetTypeID(true) == BATTLEGROUND_TOK ? 1 : 0;
+    // Whom they were hitting or healing meanwhile only matters where that is all there is.
+    bool const effort = play.Why == PlayScore::Reason::Damage || play.Why == PlayScore::Reason::Healing;
     for (PlayScore::Moment const& moment : play.Moments)
-        if (moment.Target)
+        if (moment.Target && (effort || (moment.What != PlayScore::Deed::Damage && moment.What != PlayScore::Deed::Healing)))
             request.Keys.emplace_back(moment.Time, moment.Target);
 
     uint16 const serial = uint16(++_serial);
@@ -873,6 +924,7 @@ uint32 BattlegroundPlay::End()
             // The moment that decided it, before the dead are raised and everybody is healed.
             Sample();
             NoteHolds(true);
+            NoteEfforts(true);
             _judge.EndMatch(Now(), _bg->isArena());
             if (std::optional<PlayScore::Play> const play = _judge.TakeLast(Now()))
                 Keep(*play);
@@ -1128,9 +1180,28 @@ void PlayOfTheGame::Area(DynamicObject const* area, bool added)
 
 void PlayOfTheGame::Heal(Unit const* healer, Unit const* victim, uint32 gain)
 {
-    if (Player const* healed = victim->ToPlayer())
-        if (Battleground* bg = MatchOf(healed))
-            bg->NoteHeal(healer, healed, gain);
+    Player const* const healed = victim->ToPlayer();
+    Battleground* const bg = healed ? MatchOf(healed) : nullptr;
+    if (!bg)
+        return;
+
+    bg->NoteHeal(healer, healed, gain);
+
+    // Not what is done about it after a fight. A totem or a pet heals for whoever it belongs to.
+    BattlegroundPlay* const play = bg->GetPlay();
+    Player const* const player = play && healed->IsInCombat() ? healer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    if (player && bg->IsPlayerInBattleground(player->GetGUID()) && bg->IsPlayerInBattleground(healed->GetGUID())
+        && (player == healed || bg->AreTeammates(player->GetGUID(), healed->GetGUID())))
+        play->OnEffort(PlayScore::Deed::Healing, player, healed, gain);
+}
+
+void PlayOfTheGame::Damage(Player const* attacker, Unit const* victim, uint32 damage)
+{
+    Player const* const hurt = victim->ToPlayer();
+    Battleground* const bg = hurt && hurt != attacker ? MatchOf(hurt) : nullptr;
+    if (bg && bg->GetPlay() && bg->IsPlayerInBattleground(attacker->GetGUID()) && bg->IsPlayerInBattleground(hurt->GetGUID())
+        && !bg->AreTeammates(attacker->GetGUID(), hurt->GetGUID()))
+        bg->GetPlay()->OnEffort(PlayScore::Deed::Damage, attacker, hurt, std::min(damage, hurt->GetHealth()));
 }
 
 void PlayOfTheGame::Interrupt(Unit const* caster, Unit const* target, SpellInfo const* spell)
@@ -1159,7 +1230,7 @@ void PlayOfTheGame::AfterMapUpdate(Battleground* bg, std::chrono::steady_clock::
 void PlayOfTheGame::OnConfigLoad()
 {
     _enabled = sConfigMgr->GetBoolDefault("Centurion.PlayOfTheGame.Enable", false);
-    _minScore = uint32(std::max(sConfigMgr->GetIntDefault("Centurion.PlayOfTheGame.MinScore", 200), 0));
+    _minScore = uint32(std::max(sConfigMgr->GetIntDefault("Centurion.PlayOfTheGame.MinScore", 0), 0));
     _measuring = sConfigMgr->GetBoolDefault("Centurion.PlayOfTheGame.Measure", false);
     Wanted = _enabled || _measuring;
 }
