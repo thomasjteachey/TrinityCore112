@@ -9,6 +9,8 @@ HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../../.." && pwd); RTS=
 P=plink; command -v plink > /dev/null || P="/c/Program Files/PuTTY/plink.exe"; H=brokilodeluxe@192.168.1.226
 EXE=$1; SERVER=$2; PACK=$3; WORK=$(mktemp -d)
 bash "$RTS" stop || true
+# Only the last six builds are kept, and the queue can be longer than that: a copy put aside in ~/rts-check/ember goes back
+"$P" -agent -batch $H "cd ~/wow/tools/tanaris-setup/build/kept; f=\$(ls ~/rts-check/ember/${SERVER:0:10} 2>/dev/null) && { ln -f \$f . 2>/dev/null; cp \$f.commit .; touch ${SERVER:0:10}; } || true"
 # The bot of the second test has to come along; put back at the end
 CONF='~/wow/servers/tc-rtstest/etc/playerbots.conf'
 trap '"$P" -agent -batch $H "[ ! -f $CONF.before-ember ] || mv -f $CONF.before-ember $CONF"' EXIT
