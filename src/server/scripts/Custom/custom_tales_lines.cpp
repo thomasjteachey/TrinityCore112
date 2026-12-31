@@ -638,7 +638,7 @@ namespace
 
         // ----------------------------------------------------------- the Stranger
         { Tale::Stranger, Moment::First, "Don't get up.\nI go from place to place, {name}, and I ask everybody one thing. It isn't a trick.\nThe last one you killed. Did you look at their face? Nod, or shake your head. I'll know." },
-        { Tale::Stranger, Moment::First, "You carry {weapon}. I knew the one who made the first of those. It wasn't meant for this.\nI've a question for you, {name}. If you could put it down for good, tonight, and nobody would ever think less of you... would you? Nod, or shake your head." },
+        { Tale::Stranger, Moment::First, "That {weapon} you carry. I knew the one who made the first of those. It wasn't meant for this.\nI've a question for you, {name}. If you could put it down for good, tonight, and nobody would ever think less of you... would you? Nod, or shake your head." },
         { Tale::Stranger, Moment::ItWon, "We had a misunderstanding, {name}. It happens. I've forgotten it already.\nLet me ask you again. Would you do it differently? Nod, or shake your head." },
         { Tale::Stranger, Moment::YouWon, "You killed me, {name}. {how}. It's all right. I'd wondered what it would be like.\nMy question is this. Did it make anything quieter? Nod, or shake your head." },
         { Tale::Stranger, Moment::YouHelped, "You answered me once, {name}. I wrote it down. I've thought of it on some long roads.\nWould you still give the same answer? Nod, or shake your head." },

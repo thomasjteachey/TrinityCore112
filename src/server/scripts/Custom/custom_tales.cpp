@@ -796,6 +796,15 @@ namespace
         EditCast(actor.Guid, [](CastInfo& info) { info.Foes.clear(); info.CanYield = false; info.Beaten = false; });
     }
 
+    // Nothing left burning: a poison running its course must not start the
+    // fight again, nor finish somebody who has just been spared.
+    void Cleanse(Player* bot)
+    {
+        bot->RemoveAurasByType(SPELL_AURA_PERIODIC_DAMAGE);
+        bot->RemoveAurasByType(SPELL_AURA_PERIODIC_DAMAGE_PERCENT);
+        bot->RemoveAurasByType(SPELL_AURA_PERIODIC_LEECH);
+    }
+
     // ---------------------------------------------------------------- letting go
 
     void Release(Scene& scene, Actor& actor, bool linger)
@@ -862,6 +871,7 @@ namespace
             if (!bot)
                 continue;
             MakePeace(scene, actor);
+            Cleanse(bot);
             Pose(scene, i, UNIT_STAND_STATE_STAND);
 
             float const away = person ? person->GetAbsoluteAngle(bot) : frand(0.0f, 6.28f);
@@ -1074,12 +1084,9 @@ namespace
                 HoldHere(scene, i, true, person->GetGUID());
             }
 
-        // Every blade down, and nothing left burning: what happens now is a
-        // choice, not a poison running its course.
+        // Every blade down: what happens now is a choice.
         bot->CombatStop(true);
-        bot->RemoveAurasByType(SPELL_AURA_PERIODIC_DAMAGE);
-        bot->RemoveAurasByType(SPELL_AURA_PERIODIC_DAMAGE_PERCENT);
-        bot->RemoveAurasByType(SPELL_AURA_PERIODIC_LEECH);
+        Cleanse(bot);
         person->AttackStop();
         for (Unit* controlled : person->m_Controlled)
             if (controlled->GetVictim() == bot)
@@ -2202,6 +2209,9 @@ namespace
 
     void OnHit(ObjectGuid bot, Player* person)
     {
+        // The last arrow of somebody who is already dead.
+        if (!person->IsAlive())
+            return;
         size_t who = 0;
         if (Scene* scene = SceneOf(bot, who))
         {
@@ -2367,7 +2377,11 @@ namespace
                     MakePeace(scene, actor);
             for (size_t i = 0; i < scene.Cast.size(); ++i)
                 if (scene.Cast[i].Here())
+                {
+                    if (Player* bot = BotOf(scene, i))
+                        Cleanse(bot);
                     HoldHere(scene, i, false, ObjectGuid::Empty);
+                }
             Remember(scene, voice, Last::ItWon);
             Enter(scene, Phase::Play);
             TC_LOG_INFO("scripts.tales", "Tale {} ({}): {} is dead.", scene.Id, Tales::KeyOf(scene.What), scene.PersonName);
