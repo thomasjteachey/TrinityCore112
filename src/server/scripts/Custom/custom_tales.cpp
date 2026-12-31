@@ -1053,6 +1053,11 @@ namespace
         scene.OnYes = scene.OnNo = scene.OnQuiet = nullptr;
         scene.Person = person->GetGUID();
         scene.PersonName = person->GetName();
+        // Whatever comes after this, nobody offers them a seat, tells them
+        // whose grave it is, or repays them anything.
+        if (scene.What == Tale::Camp || scene.What == Tale::Grave)
+            scene.Flag = true;
+        scene.Watching = scene.What == Tale::Camp;
         Enter(scene, Phase::Fight);
         TC_LOG_INFO("scripts.tales", "Tale {} ({}): {} and {} are fighting.", scene.Id, Tales::KeyOf(scene.What),
             scene.Cast[crier].Name, scene.PersonName);
