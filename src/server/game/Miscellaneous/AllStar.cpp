@@ -701,7 +701,7 @@ namespace
                 KitItem item;
                 item.Slot = slot;
                 item.Entry = row[14].GetUInt32();
-                item.RandomPropertyId = row[7].GetInt16();
+                item.RandomPropertyId = row[7].GetInt32();
                 std::vector<std::string_view> const tokens = Trinity::Tokenize(row[6].GetStringView(), ' ', false);
                 for (size_t i = 0; i < tokens.size() && i < item.Enchants.size(); ++i)
                     item.Enchants[i] = Trinity::StringTo<uint32>(tokens[i]).value_or(0);
