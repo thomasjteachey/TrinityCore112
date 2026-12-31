@@ -16,6 +16,7 @@
  */
 
 #include "DynamicObject.h"
+#include "BattlegroundPlay.h"
 #include "Chat.h"
 #include "Common.h"
 #include "GameTime.h"
@@ -59,6 +60,7 @@ void DynamicObject::AddToWorld()
         GetMap()->GetObjectsStore().Insert<DynamicObject>(GetGUID(), this);
         WorldObject::AddToWorld();
         BindToCaster();
+        PlayOfTheGame::OnArea(this, true);                  // Centurion: Play of the Game
     }
 }
 
@@ -78,6 +80,7 @@ void DynamicObject::RemoveFromWorld()
             return;
 
         UnbindFromCaster();
+        PlayOfTheGame::OnArea(this, false);                 // Centurion: Play of the Game
         WorldObject::RemoveFromWorld();
         GetMap()->GetObjectsStore().Remove<DynamicObject>(GetGUID());
 

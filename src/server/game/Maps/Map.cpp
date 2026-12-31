@@ -17,6 +17,7 @@
 
 #include "Map.h"
 #include "Battleground.h"
+#include "BattlegroundPlay.h"
 #include "CellImpl.h"
 #include "DatabaseEnv.h"
 #include "DisableMgr.h"
@@ -4401,6 +4402,12 @@ BattlegroundMap::~BattlegroundMap()
             delete m_bg;
         m_bg = nullptr;
     }
+}
+
+void BattlegroundMap::Update(uint32 diff)
+{
+    PlayOfTheGame::MapTick const recorder(m_bg);            // Centurion: Play of the Game, after the update
+    Map::Update(diff);
 }
 
 void BattlegroundMap::InitVisibilityDistance()

@@ -41,7 +41,8 @@ enum BltEntries : uint32
     BLT_NPC_REAVER         = 924040, // nC17
     BLT_NPC_SLAYER         = 924058, // oC10
     BLT_NPC_GOBLIN         = 924061, // uC09
-    BLT_NPC_SLASHER        = 924062  // uC11
+    BLT_NPC_SLASHER        = 924062, // uC11
+    BLT_NPC_BOOKSHELF      = 924107  // a loot destructable's twin; crates and barrels follow it
 };
 
 // The checkpoints (gameplay_analysis 2.4): entering one with most of the
@@ -73,11 +74,9 @@ enum BltEvents : uint32
 enum SiegeSpecial : uint8
 {
     SIEGE_WAVES = 0,
-    SIEGE_DRUMS,       // stage 0: drums and horns
-    SIEGE_GATE_SHUT,   // stage 1: gate kG shuts, the first wave hammers on it
-    SIEGE_BREACH,      // gate kG broken, the blockers behind it gone
-    SIEGE_TROLL,       // stage 9: the Cave Troll and his gate-breakers
-    SIEGE_TROLL_GATE,  // stage 10: gate kI breaks, the troll comes in
+    SIEGE_BREACH,      // the battleground starts: gate kG broken, the blockers behind it gone
+    SIEGE_TROLL,       // the Cave Troll and his gate-breakers
+    SIEGE_TROLL_GATE,  // gate kI breaks, the troll comes in
     SIEGE_REPEAT       // more rounds every 25 s while the troll lives
 };
 
@@ -95,9 +94,7 @@ constexpr uint8 P_GOB = 1 << 0, P_SLA = 1 << 1, P_SLY = 1 << 2, P_REA = 1 << 3;
 
 constexpr SiegeStage kSiege[] =
 {
-    { 13000, SIEGE_DRUMS,      0, 0, 0,                         false },
-    { 18000, SIEGE_GATE_SHUT,  0, 0, 0,                         false },
-    { 20000, SIEGE_BREACH,     0, 0, 0,                         false },
+    {     0, SIEGE_BREACH,     0, 0, 0,                         false },
     {  5000, SIEGE_WAVES,      1, 4, P_GOB | P_SLA,             false },
     {  8000, SIEGE_WAVES,      5, 3, P_GOB | P_SLA,             false },
     { 21000, SIEGE_WAVES,      6, 3, P_GOB | P_SLA | P_SLY,     true  },
@@ -179,6 +176,10 @@ BattlegroundBLT::BattlegroundBLT() : _humanTeam(ALLIANCE)
     StartDelayTimes[BG_STARTING_EVENT_SECOND] = BG_START_DELAY_15S;
     StartDelayTimes[BG_STARTING_EVENT_THIRD]  = BG_START_DELAY_10S;
     StartDelayTimes[BG_STARTING_EVENT_FOURTH] = BG_START_DELAY_NONE;
+    // The countdown's own words ("one minute" would be wrong here).
+    StartMessageIds[BG_STARTING_EVENT_FIRST]  = BG_TEXT_START_HALF_MINUTE;
+    StartMessageIds[BG_STARTING_EVENT_SECOND] = BG_TEXT_START_FIFTEEN_SEC;
+    StartMessageIds[BG_STARTING_EVENT_THIRD]  = 0;
 
     _phase = Phase::Siege;
     _partySize = 0;
@@ -191,11 +192,16 @@ BattlegroundBLT::BattlegroundBLT() : _humanTeam(ALLIANCE)
     _deathMeter = 0;
     _boardTimer = 0;
     _siegeStage = 0;
+    _opened = false;
+    _gateSquad = 0;
     _outsideAnnounced = false;
     _arashgulRisen = false;
     _angmarAwake = false;
     _cdceRemovedForGood = false;
-    _uglukPhase = 0;
+    _uglukGreeted = false;
+    _captainsGreeted = false;
+    _woodsWarned = false;
+    _arashgulWait = 0;
     _raidCount = 0;
     _barrierOpen.assign(BLT_BARRIER_COUNT, false);
     _zoneSpawned.assign(kBltZoneCount, false);
@@ -209,6 +215,20 @@ BltHeroLayer* BattlegroundBLT::Heroes() const
     if (!_heroSlot.layer)
         _heroSlot.layer = std::make_unique<BltHeroLayer>(const_cast<BattlegroundBLT*>(this));
     return _heroSlot.layer.get();
+}
+
+BltFoes* BattlegroundBLT::Foes() const
+{
+    if (!_foeSlot.layer)
+        _foeSlot.layer = std::make_unique<BltFoes>(const_cast<BattlegroundBLT*>(this));
+    return _foeSlot.layer.get();
+}
+
+BltFog* BattlegroundBLT::Fog() const
+{
+    if (!_fogSlot.layer)
+        _fogSlot.layer = std::make_unique<BltFog>(const_cast<BattlegroundBLT*>(this));
+    return _fogSlot.layer.get();
 }
 
 void BattlegroundBLT::AddPlayer(Player* player)
@@ -226,12 +246,24 @@ void BattlegroundBLT::AddPlayer(Player* player)
 
 void BattlegroundBLT::RemovePlayer(Player* /*player*/, ObjectGuid guid, uint32 /*team*/)
 {
+    Fog()->Forget(guid);
+    // A logout comes here too, with the player still on the battleground's list for
+    // the offline grace time: their hero, tries and place in the run wait for them.
+    // (A real leave takes them off the list first.)
+    if (IsPlayerInBattleground(guid))
+    {
+        _dead.erase(guid);
+        Heroes()->OnPlayerRemoved(guid, false);
+        UpdateScoreWorldStates();
+        return;
+    }
+
     // WC3: a leaving player takes one death's worth off the meter (ca drops too).
     if (GetStatus() == STATUS_IN_PROGRESS && !_eliminated.count(guid))
         _deathMeter = _deathMeter > BG_BLT_DEATH_METER ? _deathMeter - BG_BLT_DEATH_METER : 0;
     _eliminated.erase(guid);
     _dead.erase(guid);
-    Heroes()->OnPlayerRemoved(guid);
+    Heroes()->OnPlayerRemoved(guid, true);
     UpdateScoreWorldStates();
     if (GetStatus() == STATUS_IN_PROGRESS)
         CheckRunState();
@@ -241,6 +273,8 @@ void BattlegroundBLT::Reset()
 {
     Battleground::Reset();
     Heroes()->Reset();
+    Foes()->Reset();
+    Fog()->Reset();
     _phase = Phase::Siege;
     _partySize = 0;
     _partyLevel = 1;
@@ -265,12 +299,18 @@ void BattlegroundBLT::Reset()
     _eliminated.clear();
     _boardTimer = 0;
     _siegeQueue.clear();
+    _lines.clear();
     _siegeStage = 0;
+    _opened = false;
+    _gateSquad = 0;
     _outsideAnnounced = false;
     _arashgulRisen = false;
     _angmarAwake = false;
     _cdceRemovedForGood = false;
-    _uglukPhase = 0;
+    _uglukGreeted = false;
+    _captainsGreeted = false;
+    _woodsWarned = false;
+    _arashgulWait = 0;
     _raidCount = 0;
 }
 
@@ -314,9 +354,8 @@ void BattlegroundBLT::SpawnObjects()
         ObjectState& state = _objects[i];
         state = ObjectState();
 
-        // A barrier open at the start has nothing blocking yet: gate kG stands
-        // open (WC3 opens it at map start) until siege stage 1 shuts it, and the
-        // Cd/Ce blockers come only once the troll dies.
+        // A barrier open at the start has nothing blocking yet: the Cd/Ce
+        // blockers come only once the troll dies.
         bool const openAtStart = obj.barrier < BLT_BARRIER_COUNT && _barrierOpen[obj.barrier];
         if (openAtStart && !IsWc3Gate(obj))
         {
@@ -374,8 +413,52 @@ void BattlegroundBLT::StartingEventCloseDoors()
 {
 }
 
+// WC3's first half minute, played while the party still picks its heroes: they
+// stand in the tomb, gate kG is shut in front of them and the first wave hammers on
+// it. It breaks when the battleground starts (StartingEventOpenDoors).
+void BattlegroundBLT::StartOpening()
+{
+    if (_opened)
+        return;
+    _opened = true;
+    _partySize = std::max<uint32>(1, CountAliveHumans());
+    HeroYells(BLT_HERO_GANDALF, "Drums... drums in the deep...", 500);
+    HeroYells(BLT_HERO_LEGOLAS, "ORCS!", 2500);
+    HeroYells(BLT_HERO_ARAGORN, "Get back! Shut the gate!", 4000);
+    HeroYells(BLT_HERO_ARAGORN, "Stay close to Gandalf!", 9000);
+    HeroYells(BLT_HERO_GIMLI, "Let them come! There is one dwarf yet in Moria who still draws breath!", 14000);
+    Heroes()->FaceGate();
+    _gateSquad = SquadSize();
+    SpawnGateWave(0, _gateSquad);
+}
+
+// The first wave, held behind gate kG until it breaks: members from..to of its six squads.
+void BattlegroundBLT::SpawnGateWave(uint32 from, uint32 to)
+{
+    int32 const gate = FindObjectByVar("kG");
+    BltRect const& eG = kBltRects[BLT_RECT_eG];
+    for (uint32 entry : { BLT_NPC_GOBLIN, BLT_NPC_GOBLIN, BLT_NPC_SLASHER, BLT_NPC_GOBLIN, BLT_NPC_SLASHER, BLT_NPC_SPEARTHROWER })
+        for (uint32 n = from; n < to; ++n)
+        {
+            Position const pos = RandomPointIn(BLT_RECT_eG);
+            TempSummon* creature = SpawnUnit(entry, pos.GetPositionX(), pos.GetPositionY(), eG.z, pos.GetOrientation(), false);
+            if (!creature)
+                continue;
+            // A creature would walk through a closed gate object, and nobody fights
+            // before the battleground starts.
+            creature->SetReactState(REACT_PASSIVE);
+            creature->SetImmuneToAll(true);
+            if (gate >= 0)
+                creature->GetMotionMaster()->MovePoint(0, kBltObjects[gate].x + frand(-4.0f, 4.0f),
+                    kBltObjects[gate].y - frand(3.0f, 7.0f), kBltObjects[gate].z);
+            _hunters.push_back(creature->GetGUID());
+            Heroes()->MarkSiegeUnit(creature->GetGUID());
+        }
+}
+
 void BattlegroundBLT::StartingEventOpenDoors()
 {
+    StartOpening();
     _partySize = std::max<uint32>(1, CountAliveHumans());
 
     // The horde is levelled once, to the strongest member who made it in.
@@ -402,12 +485,13 @@ void BattlegroundBLT::StartingEventOpenDoors()
     // Picks close: the unpicked get a random hero, the heroes left fight beside them.
     Heroes()->OnDoorsOpen();
 
-    // From the selection room into Balin's tomb.
+    // The heroes were picked in the tomb itself; whoever is not there is brought in.
     Position const start = GetCheckpoint();
     for (ObjectGuid guid : GetHumanRoster())
         if (Player* player = ObjectAccessor::FindPlayer(guid))
         {
-            player->NearTeleportTo(start.GetPositionX() + frand(-3.0f, 3.0f), start.GetPositionY() + frand(-3.0f, 3.0f),
+            if (player->GetExactDist2d(&start) > 40.0f)
+                player->NearTeleportTo(start.GetPositionX() + frand(-3.0f, 3.0f), start.GetPositionY() + frand(-3.0f, 3.0f),
                 start.GetPositionZ(), start.GetOrientation());
             RestoreHealthAndMana(player);
         }
@@ -417,9 +501,14 @@ void BattlegroundBLT::StartingEventOpenDoors()
         if (kBltZoneOpenAtStart[zone])
             SpawnZone(zone);
 
+    // Whoever came after the opening began has his orcs at the gate too.
+    if (_gateSquad < SquadSize())
+        SpawnGateWave(_gateSquad, SquadSize());
+
+    // And the gate breaks.
     _phase = Phase::Siege;
     _siegeStage = 0;
-    _events.ScheduleEvent(EVENT_SIEGE_STAGE, Milliseconds(kSiege[0].delayMs));
+    HandleEvent(EVENT_SIEGE_STAGE);
     _events.ScheduleEvent(EVENT_CORPSE_SWEEP, 5s);
     UpdateScoreWorldStates();
 }
@@ -474,6 +563,7 @@ TempSummon* BattlegroundBLT::SpawnUnit(uint32 entry, float x, float y, float z, 
         creature->SetFullHealth();
     }
     _creatures.push_back(creature->GetGUID());
+    Foes()->OnSpawn(creature);
     return creature;
 }
 
@@ -492,7 +582,10 @@ void BattlegroundBLT::SpawnZone(uint32 zone)
             continue;
         if (TempSummon* creature = SpawnUnit(unit.entry, unit.x, unit.y, unit.z, unit.o, false))
         {
-            Heroes()->RegisterUnitDrop(creature->GetGUID(), uint32(&unit - kBltUnits));
+            // Arashgul leaves nothing the first time he falls.
+            if (unit.var != BLT_VAR_Jh)
+                Heroes()->RegisterUnitDrop(creature->GetGUID(), uint32(&unit - kBltUnits));
+            Foes()->OnTableUnit(creature, unit);
             ++count;
             if (unit.var != BLT_VAR_NONE)
                 _namedGuids[unit.var] = creature->GetGUID();
@@ -526,6 +619,7 @@ void BattlegroundBLT::SpawnUnitsWith(uint8 flag)
         if (TempSummon* creature = SpawnUnit(unit.entry, x, y, z, o, unit.var == BLT_VAR_JJ))
         {
             Heroes()->RegisterUnitDrop(creature->GetGUID(), uint32(&unit - kBltUnits));
+            Foes()->OnTableUnit(creature, unit);
             if (unit.var != BLT_VAR_NONE)
                 _namedGuids[unit.var] = creature->GetGUID();
         }
@@ -678,6 +772,7 @@ void BattlegroundBLT::OpenBarrier(uint8 barrier, bool spawnZones)
             SpawnUnitsWith(BLT_UNIT_K4);
             _cdceRemovedForGood = true;
             OpenBarrier(BLT_BARRIER_CDCE);
+            Foes()->StartPatrol(BltFoes::PATROL_DEEPS);
             SendTextToAll("The great doors give way!");
             break;
         case BLT_BARRIER_LEVER_KS:
@@ -695,7 +790,7 @@ void BattlegroundBLT::OpenBarrier(uint8 barrier, bool spawnZones)
             SendTextToAll("A door opens near the exit of Moria . . .");
             break;
         case BLT_BARRIER_ROCKS:
-            SendTextToAll("Glarug: \"Who dares dig into my lair?\"");
+            FoeYells(BLT_VAR_j6, "None will survive...");
             break;
         default:
             break;
@@ -760,47 +855,18 @@ void BattlegroundBLT::HandleEvent(uint32 eventId)
             SiegeStage const& stage = kSiege[_siegeStage];
             switch (stage.special)
             {
-                case SIEGE_DRUMS:
-                    SendTextToAll("Drums... drums in the deep...");
-                    SendTextToAll("Legolas: \"Orcs!\"");
-                    break;
-                case SIEGE_GATE_SHUT:
-                {
-                    // Gate kG slams shut; the first wave hammers on it until it breaks.
-                    CloseBarrier(BLT_BARRIER_KG);
-                    SendTextToAll("Aragorn: \"Get back! Shut the gate!\"");
-                    int32 const gate = FindObjectByVar("kG");
-                    BltRect const& eG = kBltRects[BLT_RECT_eG];
-                    for (SquadKind kind : { SQUAD_GOBLIN, SQUAD_GOBLIN, SQUAD_SLASHER, SQUAD_GOBLIN, SQUAD_SLASHER, SQUAD_SPEARTHROWER })
-                    {
-                        static constexpr uint32 kEntries[SQUAD_KIND_COUNT] = { BLT_NPC_GOBLIN, BLT_NPC_SLASHER, BLT_NPC_SLAYER,
-                            BLT_NPC_REAVER, BLT_NPC_SPEARTHROWER, BLT_NPC_GOBLIN_RIPPER };
-                        for (uint32 n = 0; n < SquadSize(); ++n)
-                        {
-                            Position const pos = RandomPointIn(BLT_RECT_eG);
-                            TempSummon* creature = SpawnUnit(kEntries[kind], pos.GetPositionX(), pos.GetPositionY(), eG.z, pos.GetOrientation(), false);
-                            if (!creature)
-                                continue;
-                            // Held at the gate (a creature would walk through a
-                            // closed gate object) until the breach.
-                            creature->SetReactState(REACT_PASSIVE);
-                            if (gate >= 0)
-                                creature->GetMotionMaster()->MovePoint(0, kBltObjects[gate].x + frand(-4.0f, 4.0f),
-                                    kBltObjects[gate].y + frand(-4.0f, 4.0f), kBltObjects[gate].z);
-                            _hunters.push_back(creature->GetGUID());
-                        }
-                    }
-                    break;
-                }
                 case SIEGE_BREACH:
                 {
                     OpenBarrier(BLT_BARRIER_KG);
                     OpenBarrier(BLT_BARRIER_BREACH);
-                    SendTextToAll("The gate is broken! They are in!");
+                    HeroYells(BLT_HERO_BOROMIR, "The gate is broken! They are in!");
                     if (Map* map = FindBgMap())
                         for (ObjectGuid guid : _hunters)
                             if (Creature* creature = map->GetCreature(guid))
+                            {
+                                creature->SetImmuneToAll(false);
                                 Hunt(creature);
+                            }
                     SpawnSquads(2, { SQUAD_SLASHER });
                     break;
                 }
@@ -824,6 +890,7 @@ void BattlegroundBLT::HandleEvent(uint32 eventId)
                         {
                             ripper->SetReactState(REACT_PASSIVE);
                             _hunters.push_back(ripper->GetGUID());
+                            Heroes()->MarkSiegeUnit(ripper->GetGUID());
                         }
                     }
                     SendTextToAll("The walls shake. Something huge is pounding on the far gate!");
@@ -831,7 +898,7 @@ void BattlegroundBLT::HandleEvent(uint32 eventId)
                 }
                 case SIEGE_TROLL_GATE:
                     OpenBarrier(BLT_BARRIER_KI);
-                    SendTextToAll("Boromir: \"They have a cave troll!\"");
+                    HeroYells(BLT_HERO_BOROMIR, "They have a cave troll!");
                     if (Map* map = FindBgMap())
                         for (ObjectGuid guid : _hunters)
                             if (Creature* creature = map->GetCreature(guid))
@@ -880,8 +947,16 @@ void BattlegroundBLT::HandleEvent(uint32 eventId)
             break;
         }
         case EVENT_ARASHGUL_OPEN:
+            // Twenty seconds on, the way opens as soon as half the party has gathered; after a minute in any case.
             if (!IsBarrierOpen(BLT_BARRIER_ARASHGUL))
             {
+                if (_arashgulWait < 40 && !PartyInRect(BLT_RECT_C0, true))
+                {
+                    if (!_arashgulWait++)
+                        SendTextToAll("The fires before the bridge burn on . . . gather at the fallen ogre to pass sooner.");
+                    _events.ScheduleEvent(EVENT_ARASHGUL_OPEN, 1s);
+                    break;
+                }
                 OpenBarrier(BLT_BARRIER_ARASHGUL);
                 SendTextToAll("The fires before the Bridge of Khazad-dum die down. The way is open.");
             }
@@ -966,20 +1041,17 @@ void BattlegroundBLT::CheckNamedUnits()
                 if (boss->IsInCombat())
                 {
                     OpenBarrier(BLT_BARRIER_GLARUG);
+                    Foes()->OnDenAttacked();
                     break;
                 }
 
-    // Ugluk attacked for the first time.
+    // Ugluk attacked for the first time (his calls and storms: BltFoes::UpdateUgluk).
     CheckUgluk();
 }
 
 void BattlegroundBLT::OnNamedDeath(uint8 var, Creature* creature)
 {
-    auto sidePath = [this](char const* what)
-    {
-        ++_sidePaths;
-        SendTextToAll(Trinity::StringFormat("{} has been slain! ({} side paths cleared)", what, _sidePaths));
-    };
+    auto sidePath = [this](char const* what) { ClearSidePath(Trinity::StringFormat("{} been slain!", what)); };
 
     // The bosses' gold (shared by the party; outdoors twice as much, to the heroes near).
     auto bossGold = [this, creature](uint32 amount)
@@ -1004,6 +1076,8 @@ void BattlegroundBLT::OnNamedDeath(uint8 var, Creature* creature)
         default:
             break;
     }
+    if (creature)
+        Foes()->OnBossDown(var, creature->GetPosition());
 
     switch (var)
     {
@@ -1018,6 +1092,9 @@ void BattlegroundBLT::OnNamedDeath(uint8 var, Creature* creature)
             // The Cd/Ce blockers stand again until gates kL/km fall (aGk/aGl).
             if (!_cdceRemovedForGood)
                 CloseBarrier(BLT_BARRIER_CDCE);
+            HeroYells(BLT_HERO_LEGOLAS, "We must move on, we cannot linger!", 15000);
+            Foes()->OnTrollDown(creature->GetPosition());
+            Heroes()->DismissCompanions();
             break;
         case BLT_VAR_j5: // the Banished Spirit of Angmar (XC)
             OpenBarrier(BLT_BARRIER_ANGMAR);
@@ -1032,14 +1109,9 @@ void BattlegroundBLT::OnNamedDeath(uint8 var, Creature* creature)
             if (!_arashgulRisen)
             {
                 _arashgulRisen = true;
-                SendTextToAll("Arashgul rises again, enraged!");
-                if (TempSummon* again = SpawnNamed(BLT_VAR_Jh, creature->GetPositionX(), creature->GetPositionY(),
-                    creature->GetPositionZ(), creature->GetOrientation()))
-                {
-                    again->SetObjectScale(again->GetObjectScale() * 1.3f);
-                    Hunt(again);
-                }
-                creature->DespawnOrUnsummon(2s);
+                SendTextToAll("Arashgul falls . . . but his body stirs. His guards charge!");
+                Foes()->OnArashgulFell(creature->GetPosition());
+                creature->DespawnOrUnsummon(10s);
                 // His guards (group h) charge in.
                 if (Map* map = FindBgMap())
                     for (ObjectGuid guid : _creatures)
@@ -1052,38 +1124,34 @@ void BattlegroundBLT::OnNamedDeath(uint8 var, Creature* creature)
                 break;
             }
             SendTextToAll("Arashgul has been slain!");
-            if (PartyInRect(BLT_RECT_C0, true))
-                _events.ScheduleEvent(EVENT_ARASHGUL_OPEN, 3s);
-            else
-            {
-                SendTextToAll("The fires before the bridge burn on . . . gather at the fallen ogre to pass sooner.");
-                _events.ScheduleEvent(EVENT_ARASHGUL_OPEN, 40s);
-            }
+            _events.ScheduleEvent(EVENT_ARASHGUL_OPEN, 20s);
             break;
         case BLT_VAR_Jg: // the Balrog (akA)
             _phase = Phase::Outside;
             Heroes()->OnOutdoors();
+            Foes()->OnOutside();
+            Fog()->Explore(BLT_RECT_Du);
             OpenBarrier(BLT_BARRIER_BALROG);
             SendTextToAll("The Balrog of Morgoth has been slain!! You can now escape the mines!");
             break;
         case BLT_VAR_JI: // the Watcher in the Water (ahJ)
             OpenBarrier(BLT_BARRIER_WATCHER);
-            sidePath("The Watcher in the Water");
+            sidePath("The Watcher in the Water has");
             break;
         case BLT_VAR_j7:
-            sidePath("Malice of Sauron");
+            sidePath("The Malice of Sauron has");
             break;
         case BLT_VAR_Jc:
-            sidePath("Ukharros");
+            sidePath("Ukharros has");
             break;
         case BLT_VAR_JD:
-            sidePath("The Brood Mother");
+            sidePath("The Brood Mother has");
             break;
         case BLT_VAR_JT:
-            sidePath("The Cavern Spitter");
+            sidePath("The Cavern Spitter has");
             break;
         case BLT_VAR_JS:
-            sidePath("The Raider of the crystal hall");
+            sidePath("The Raider of the crystal hall has");
             break;
         case BLT_VAR_j6:
         case BLT_VAR_j8:
@@ -1094,9 +1162,11 @@ void BattlegroundBLT::OnNamedDeath(uint8 var, Creature* creature)
         case BLT_VAR_Ju:
         case BLT_VAR_JQ:
             if (_namedDead[BLT_VAR_Jq] && _namedDead[BLT_VAR_Ju] && _namedDead[BLT_VAR_JQ])
-                sidePath("The last Dire Timber Wolf");
+                sidePath("The last Dire Timber Wolf has");
             break;
         case BLT_VAR_JJ: // Ugluk: victory (am4)
+            Yell(creature, "How... how can this be? NOOO!!");
+            HeroYells(-1, "We've escaped them at last! L\xC3\xB3rien will be safe from raids, hurry to the woods, it's not much further now!");
             SendTextToAll(Trinity::StringFormat("Ugluk has fallen! The Fellowship escapes to the woods of Lothlorien with {} of 10 side paths cleared!", _sidePaths));
             UpdateScoreWorldStates();
             EndBattleground(_humanTeam);
@@ -1104,6 +1174,13 @@ void BattlegroundBLT::OnNamedDeath(uint8 var, Creature* creature)
         default:
             break;
     }
+}
+
+// Ten in all: eight bosses' lairs, the Hall of Azir and the ledge of Khunbizal (WC3 BQ).
+void BattlegroundBLT::ClearSidePath(std::string const& text)
+{
+    ++_sidePaths;
+    SendTextToAll(Trinity::StringFormat("{} ({} of 10 side paths cleared)", text, _sidePaths));
 }
 
 void BattlegroundBLT::CheckBreakables()
@@ -1126,6 +1203,8 @@ void BattlegroundBLT::CheckBreakables()
             _objects[i].removed = true;
             if (BltObjectDrop const* loot = LootOf(i))
                 Heroes()->DropTable(loot->dropTable, obj.x, obj.y, twin ? twin->GetPositionZ() : obj.z);
+            if (obj.creatureEntry != BLT_NPC_BOOKSHELF)
+                Foes()->OnCrateBroken(Position(obj.x, obj.y, twin ? twin->GetPositionZ() : obj.z));
             continue;
         }
         // One of a pair breaking smashes the other (XG, XU): the whole barrier opens.
@@ -1173,15 +1252,39 @@ void BattlegroundBLT::CheckRects()
     if (_phase == Phase::Outside && !_outsideAnnounced && PartyInRect(BLT_RECT_DU, false))
         StartOutside();
 
+    if (_phase >= Phase::Outside && !_woodsWarned && PartyInRect(BLT_RECT_eo, false))
+    {
+        _woodsWarned = true;
+        HeroYells(-1, "Stick together, these woods are dangerous!");
+    }
+
     if (_phase == Phase::Outside && PartyInRect(BLT_RECT_eu, true))
         StartAmbush();
+
+    CheckPads();
+}
+
+// The stairs WC3 bridges with a jump (triggers hv, hV, hw, hW): onto one end, out at the other.
+void BattlegroundBLT::CheckPads()
+{
+    static constexpr struct { uint16 from, to; } kPads[] = { { BLT_RECT_Cj, BLT_RECT_Cl }, { BLT_RECT_CJ, BLT_RECT_Ck },
+        { BLT_RECT_Cp, BLT_RECT_Cr }, { BLT_RECT_CP, BLT_RECT_Cq } };
+    for (Player* player : GetLivingParty())
+        for (auto const& pad : kPads)
+            if (InRect(pad.from, player))
+            {
+                BltRect const& to = kBltRects[pad.to];
+                player->NearTeleportTo((to.minX + to.maxX) * 0.5f, (to.minY + to.maxY) * 0.5f, to.z + 0.5f, player->GetOrientation());
+                break;
+            }
 }
 
 void BattlegroundBLT::ReachCheckpoint(uint32 index)
 {
     if (!_checkpointsSeen.insert(index).second)
         return;
-    _checkpoint = index;
+    // A checkpoint skipped and touched later never moves the respawn point back.
+    _checkpoint = std::max(_checkpoint, index);
     _checkpointsReached = uint32(_checkpointsSeen.size());
     // The shops upgrade at WC3's checkpoints 2-4 (index 0 is checkpoint 1).
     Heroes()->OnCheckpoint(index + 1);
@@ -1200,6 +1303,12 @@ void BattlegroundBLT::ReachCheckpoint(uint32 index)
 void BattlegroundBLT::StartBalrog()
 {
     _phase = Phase::Balrog;
+    // The bridge is known, and the chasm before it stays in sight (aIB).
+    BltRect const& bridge = kBltRects[BLT_RECT_Cb];
+    Fog()->Explore(BLT_RECT_DX);
+    Fog()->Explore(BLT_RECT_Dy);
+    Fog()->Reveal(BLT_RECT_Ca);
+    Fog()->RevealCircle(Position((bridge.minX + bridge.maxX) * 0.5f, (bridge.minY + bridge.maxY) * 0.5f, bridge.z), 2250.0f * kBltWc3ToYards);
     // The far blockers the bridge cinematic removes (c7, CA: aIB, aiV).
     OpenBarrier(BLT_BARRIER_BALROG_EVENT);
     BltRect const& ds = kBltRects[BLT_RECT_Ds];
@@ -1208,19 +1317,22 @@ void BattlegroundBLT::StartBalrog()
         _hunters.push_back(balrog->GetGUID());
         Hunt(balrog);
     }
-    SendTextToAll("The earth shakes. A Balrog... a demon of the ancient world! Fight together!");
+    SendTextToAll("The earth shakes . . .");
+    HeroYells(BLT_HERO_GANDALF, "A Balrog... a demon of the ancient world!");
+    HeroYells(BLT_HERO_GANDALF, "Stand and fight!", 4000);
 }
 
 void BattlegroundBLT::StartOutside()
 {
     _outsideAnnounced = true;
-    SendTextToAll("Gandalf: \"By nightfall these hills will be swarming with orcs; we must reach the woods of Lothlorien!\"");
+    HeroYells(BLT_HERO_ARAGORN, "By nightfall these hills will be swarming with orcs; we must reach the woods of Lothl\xC3\xB3rien!");
 }
 
 void BattlegroundBLT::StartAmbush()
 {
     _phase = Phase::Raid;
-    SendTextToAll("The orcs have cut us off! Group up... quickly!");
+    Foes()->OnAmbush();
+    HeroYells(-1, "The orcs have cut us off! Group up... quickly!");
     if (Map* map = FindBgMap())
         for (ObjectGuid guid : _creatures)
             if (Creature* creature = map->GetCreature(guid))
@@ -1273,12 +1385,25 @@ void BattlegroundBLT::ReleaseArmy()
     _phase = Phase::Ugluk;
     SpawnUnitsWith(BLT_UNIT_EAST);
     Heroes()->OnArmyReleased();
+    Foes()->OnArmyReleased();
+    // Where the commander and his captains gather stays in sight (aKN).
+    auto light = [this](uint8 var, float units)
+    {
+        if (Creature* captain = GetNamed(var))
+            Fog()->RevealCircle(captain->GetPosition(), units * kBltWc3ToYards);
+    };
+    light(BLT_VAR_JJ, 900.0f);
+    light(BLT_VAR_JK, 700.0f);
+    for (uint8 var : { BLT_VAR_JL, BLT_VAR_JN, BLT_VAR_Jn, BLT_VAR_Jl })
+        light(var, 512.0f);
+    Fog()->Reveal(BLT_RECT_Dw);
     // Uruks of Dol Guldur and their stunbows come down the roads (aKN).
     for (uint16 rect : { BLT_RECT_Dg, BLT_RECT_DH, BLT_RECT_Dh, BLT_RECT_DG })
         SpawnHunters(BLT_NPC_URUK, rect, 1);
     for (uint16 rect : { BLT_RECT_Dg, BLT_RECT_DH })
         SpawnHunters(BLT_NPC_STUNBOW, rect, std::max<uint32>(1, SquadSize() / 2));
-    SendTextToAll("We've got to kill that commander of the goblin attacks before he can organize a raiding party to follow us into Lorien!");
+    FoeYells(BLT_VAR_JJ, "Let none survive!");
+    HeroYells(-1, "We've got to kill that commander of the goblin attacks before he can organize a raiding party to follow us into L\xC3\xB3rien!", 10000);
 }
 
 void BattlegroundBLT::CheckUgluk()
@@ -1286,33 +1411,25 @@ void BattlegroundBLT::CheckUgluk()
     Creature* ugluk = GetNamed(BLT_VAR_JJ);
     if (!ugluk || !ugluk->IsAlive())
         return;
-    if (_uglukPhase == 0 && ugluk->IsInCombat())
+    if (!_uglukGreeted && ugluk->IsInCombat())
     {
-        _uglukPhase = 1;
-        SendTextToAll("Ugluk: \"This one... is mine!\"");
+        _uglukGreeted = true;
+        FoeYells(BLT_VAR_JJ, "This one... is mine!");
     }
-    // Reinforcements at 75, 50 and 25 percent (ama, amD, amh).
-    static constexpr float kThresholds[] = { 75.0f, 50.0f, 25.0f };
-    while (_uglukPhase >= 1 && _uglukPhase <= 3 && ugluk->GetHealthPct() <= kThresholds[_uglukPhase - 1])
-    {
-        ++_uglukPhase;
-        SendTextToAll("Ugluk calls for reinforcements!");
-        ugluk->SetObjectScale(ugluk->GetObjectScale() * 1.17f);
-        for (uint32 n = 0; n < std::max<uint32>(1, SquadSize() - 1); ++n)
-            if (TempSummon* bow = SpawnUnit(BLT_NPC_STUNBOW, ugluk->GetPositionX() + frand(-6.0f, 6.0f), ugluk->GetPositionY() + frand(-6.0f, 6.0f),
-                ugluk->GetPositionZ(), ugluk->GetOrientation(), false))
-            {
-                _hunters.push_back(bow->GetGUID());
-                Hunt(bow);
-            }
-        for (uint32 n = 0; n < 1 + _partySize / 4; ++n)
-            if (TempSummon* uruk = SpawnUnit(BLT_NPC_URUK, ugluk->GetPositionX() + frand(-6.0f, 6.0f), ugluk->GetPositionY() + frand(-6.0f, 6.0f),
-                ugluk->GetPositionZ(), ugluk->GetOrientation(), false))
-            {
-                _hunters.push_back(uruk->GetGUID());
-                Hunt(uruk);
-            }
-    }
+    // The first blow against one of his captains (aLn).
+    if (!_captainsGreeted && !_uglukGreeted && _phase == Phase::Ugluk)
+        for (uint8 var : { BLT_VAR_jm, BLT_VAR_JM, BLT_VAR_Jo, BLT_VAR_Jk, BLT_VAR_jM })
+            if (Creature* captain = GetNamed(var))
+                if (captain->IsAlive() && captain->IsInCombat())
+                {
+                    _captainsGreeted = true;
+                    FoeYells(BLT_VAR_JJ, "All your One Ring are belong to us.");
+                    FoeYells(BLT_VAR_JJ, "You are on the way to destruction.", 3000);
+                    HeroYells(-1, "What you say?!", 5000);
+                    FoeYells(BLT_VAR_JJ, "You have no chance to survive make your time.", 9000);
+                    HeroYells(-1, "For great justice!", 11000);
+                    break;
+                }
 }
 
 // --- party ----------------------------------------------------------------------
@@ -1380,9 +1497,10 @@ void BattlegroundBLT::CheckRunState()
 
 uint32 BattlegroundBLT::ActiveHeroes() const
 {
+    // Whoever is only offline is still in the run until the battleground drops them.
     uint32 count = 0;
-    for (ObjectGuid guid : GetHumanRoster())
-        if (!_eliminated.count(guid))
+    for (auto const& itr : GetPlayers())
+        if (itr.second.Team == _humanTeam && !_eliminated.count(itr.first))
             ++count;
     return count;
 }
@@ -1447,8 +1565,8 @@ void BattlegroundBLT::SendBoard()
     };
     if (_phase == Phase::Balrog)
         bar(BLT_VAR_Jg, "Balrog of Ud\xC3\xBB" "n");
-    else if (_phase == Phase::Ugluk || _uglukPhase)
-        bar(BLT_VAR_JJ, "Urzul of Dol Guldur");
+    else if (_phase == Phase::Ugluk || _uglukGreeted)
+        bar(BLT_VAR_JJ, "Ugl\xC3\xBAk of Dol Guldur");
     Heroes()->SendToAll(Trinity::StringFormat("BOARD:{}:{}:{}:{}:{}:{}:{}", _checkpointsReached, kCheckpointCount,
         _sidePaths, 10, deathRate, bossPct, boss));
     GuidVector const roster = GetHumanRoster();
@@ -1469,7 +1587,14 @@ void BattlegroundBLT::PostUpdateImpl(uint32 diff)
 {
     // The heroes live through the pick (before the doors open) too.
     if (GetStatus() == STATUS_WAIT_JOIN || GetStatus() == STATUS_IN_PROGRESS)
+    {
         Heroes()->Update(diff);
+        Fog()->Update(diff);
+        // The opening does not wait for the countdown: it starts with the first player in.
+        if (!_opened && GetStatus() == STATUS_WAIT_JOIN && GetPlayersSize())
+            StartOpening();
+        UpdateLines(diff);
+    }
 
     if (GetStatus() != STATUS_IN_PROGRESS)
         return;
@@ -1481,6 +1606,10 @@ void BattlegroundBLT::PostUpdateImpl(uint32 diff)
         if (GetStatus() != STATUS_IN_PROGRESS)
             return;
     }
+
+    Foes()->Update(diff);
+    if (GetStatus() != STATUS_IN_PROGRESS)
+        return;
 
     _deathMeter = _deathMeter > diff ? _deathMeter - diff : 0;
     _boardTimer += diff;
@@ -1673,6 +1802,60 @@ void BattlegroundBLT::SendTextToAll(std::string const& text)
     }
 }
 
+void BattlegroundBLT::Yell(Unit* speaker, std::string const& text)
+{
+    if (!speaker)
+        return;
+    // As /yell looks: a player's own yell, or a creature's.
+    WorldPacket data;
+    ChatHandler::BuildChatPacket(data, speaker->IsPlayer() ? CHAT_MSG_YELL : CHAT_MSG_MONSTER_YELL, LANG_UNIVERSAL,
+        speaker, speaker->IsPlayer() ? speaker : nullptr, text);
+    SendPacketToAll(&data);
+    TC_LOG_DEBUG("bg.battleground", "BattlegroundBLT: {} yells: {}", speaker->GetName(), text);
+}
+
+void BattlegroundBLT::HeroYells(int32 hero, std::string text, uint32 delayMs /*= 0*/)
+{
+    SpokenLine line{ delayMs, hero, BLT_VAR_NONE, std::move(text) };
+    if (delayMs)
+        _lines.push_back(std::move(line));
+    else
+        Speak(line);
+}
+
+void BattlegroundBLT::FoeYells(uint8 var, std::string text, uint32 delayMs /*= 0*/)
+{
+    SpokenLine line{ delayMs, -1, var, std::move(text) };
+    if (delayMs)
+        _lines.push_back(std::move(line));
+    else
+        Speak(line);
+}
+
+void BattlegroundBLT::Speak(SpokenLine const& line)
+{
+    if (line.var == BLT_VAR_NONE)
+        Yell(Heroes()->Speaker(line.hero), line.text);
+    else if (Creature* foe = GetNamed(line.var))
+        if (foe->IsAlive())
+            Yell(foe, line.text);
+}
+
+void BattlegroundBLT::UpdateLines(uint32 diff)
+{
+    for (std::size_t i = 0; i < _lines.size();)
+    {
+        if (_lines[i].wait > diff)
+        {
+            _lines[i++].wait -= diff;
+            continue;
+        }
+        SpokenLine const line = std::move(_lines[i]);
+        _lines.erase(_lines.begin() + i);
+        Speak(line);
+    }
+}
+
 void BattlegroundBLT::DespawnAllCreatures()
 {
     Map* map = FindBgMap();
@@ -1721,7 +1904,91 @@ void BattlegroundBLT::EndBattleground(uint32 winner)
 {
     _events.Reset();
     Heroes()->OnEnd();
+    Foes()->OnEnd();
     UpdateScoreWorldStates();
     DespawnAllCreatures();
+    Fog()->OnEnd();
     Battleground::EndBattleground(winner);
+}
+
+// --- looking in from outside (.balin) -----------------------------------------
+
+std::vector<std::string> BattlegroundBLT::Describe(Player const* player) const
+{
+    static constexpr char const* kPhases[] = { "siege", "moria", "balrog", "outside", "raid", "ugluk" };
+    std::vector<std::string> lines;
+    lines.push_back(Trinity::StringFormat("status {}, {} (siege stage {}), party {} at level {}, checkpoint {}, {} side paths, {} foes awake, {} hunting",
+        uint32(GetStatus()), kPhases[uint32(_phase)], _siegeStage, _partySize, _partyLevel, _checkpoint, _sidePaths, CountFoesAwake(), _hunters.size()));
+
+    std::string open;
+    for (std::size_t i = 0; i < _barrierOpen.size(); ++i)
+        if (_barrierOpen[i])
+            open += " " + std::to_string(i);
+    lines.push_back(Trinity::StringFormat("open barriers:{}; {}", open, Fog()->Describe()));
+
+    lines.push_back(Trinity::StringFormat("{}: {}/{} health, at {:.1f} {:.1f} {:.1f}, {}, {}", player->GetName(), player->GetHealth(), player->GetMaxHealth(),
+        player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), player->IsAlive() ? "alive" : "dead", Heroes()->BoardRow(player->GetGUID())));
+
+    lines.push_back(Heroes()->Describe());
+
+    Map* map = FindBgMap();
+    std::vector<std::pair<float, Creature*>> near;
+    uint32 alive = 0, hidden = 0;
+    if (map)
+        for (ObjectGuid guid : _creatures)
+            if (Creature* creature = map->GetCreature(guid))
+                if (creature->IsAlive())
+                {
+                    ++alive;
+                    hidden += Foes()->HiddenByFog(guid);
+                    near.emplace_back(player->GetDistance(creature), creature);
+                }
+    std::sort(near.begin(), near.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
+    lines.push_back(Trinity::StringFormat("{} creatures alive, {} hidden by the fog; nearest:", alive, hidden));
+    for (std::size_t i = 0; i < near.size() && i < 8; ++i)
+    {
+        Creature* creature = near[i].second;
+        bool const hides = Foes()->HiddenByFog(creature->GetGUID());
+        lines.push_back(Trinity::StringFormat("  {} ({}) {:.0f} yd, {}/{} health, {:.0f} {:.0f} {:.0f}{}{}{}", creature->GetName(), creature->GetEntry(), near[i].first,
+            creature->GetHealth(), creature->GetMaxHealth(), creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(),
+            hides ? ", hidden" : "", player->CanSeeOrDetect(creature) ? "" : ", not visible", creature->GetVictim() ? ", fighting" : ""));
+    }
+    for (std::size_t var = 0; var < _namedGuids.size(); ++var)
+        if (Creature* named = GetNamed(uint8(var)))
+            lines.push_back(Trinity::StringFormat("  named {}: {} {}, {}/{} health, {:.0f} {:.0f}{}", var, named->GetName(), named->IsAlive() ? "alive" : "dead",
+                named->GetHealth(), named->GetMaxHealth(), named->GetPositionX(), named->GetPositionY(), _namedDead[var] ? ", done" : ""));
+    return lines;
+}
+
+void BattlegroundBLT::Hurry(uint32 seconds)
+{
+    UpdateLines(seconds * IN_MILLISECONDS);
+    if (GetStatus() == STATUS_WAIT_JOIN)
+        SetStartDelayTime(std::max<int32>(0, GetStartDelayTime() - int32(seconds * IN_MILLISECONDS)));
+    else
+        _events.Update(seconds * IN_MILLISECONDS);
+}
+
+bool BattlegroundBLT::OpenGate(uint8 barrier)
+{
+    if (barrier >= BLT_BARRIER_COUNT || _barrierOpen[barrier])
+        return false;
+    OpenBarrier(barrier);
+    return true;
+}
+
+uint32 BattlegroundBLT::KillNear(Player* player, float yards)
+{
+    Map* map = FindBgMap();
+    uint32 killed = 0;
+    if (map)
+        for (ObjectGuid guid : GuidVector(_creatures))
+            if (Creature* creature = map->GetCreature(guid))
+                if (creature->IsAlive() && creature->IsWithinDist(player, yards) && creature->IsHostileTo(player))
+                {
+                    creature->SetImmuneToAll(false);
+                    Unit::DealDamage(player, creature, creature->GetHealth(), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+                    ++killed;
+                }
+    return killed;
 }

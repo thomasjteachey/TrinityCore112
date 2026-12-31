@@ -72,6 +72,8 @@ OBJ_IDX_BUDGET = 65535            # indices before the terrain submesh
 TER_IDX_BUDGET = 65535
 VERT_BUDGET = 65535
 ATLAS = 2048                      # 4096 is unproven in the client
+LIT = False                       # leave objects to the screen's own lights (character screen)
+CHUNK_RES = 512                   # widest bake of one terrain chunk
 
 GLUE_DIR = "Interface\\Glues\\Models\\UI_MainMenu_Northrend"
 # Horde keeps the stock name: without the login script it is what loads
@@ -174,7 +176,7 @@ def build_terrain(tvis, scale=1.0):
         info[g] = {"c": c, "tk": tk, "p": p, "step": chunk_step(p * scale)}
     # bake sizes; shrink until they fit the atlas
     for g, inf in info.items():
-        inf["res"] = min(512, max(16, pow2(math.sqrt(inf["p"]) * 1.6)))
+        inf["res"] = min(CHUNK_RES, max(16, pow2(math.sqrt(inf["p"]) * 1.6)))
     while True:
         area = sum(inf["res"] ** 2 for inf in info.values())
         if area <= ATLAS * ATLAS * 0.97:
@@ -456,9 +458,10 @@ def keyed_track(B, interp, fmt, times, values):
     return struct.pack("<hh4I", interp, -1, 1, ts_arr, 1, val_arr)
 
 
-def write_m2(groups, textures, renderflags, colors, origin, name, anim=None):
+def write_m2(groups, textures, renderflags, colors, origin, name, anim=None, attachments=()):
     """groups: list of dict(pos, nrm, uv, idx(local), tex, rf, color) in DRAW
-    order; the last one may be big (terrain). Returns (m2 bytes, skin bytes)."""
+    order; the last one may be big (terrain). attachments: model-space places for
+    attachment ids 0, 1, ... on the root bone. Returns (m2 bytes, skin bytes)."""
     # vertex/index layout: submesh index ranges in group order; terrain last
     verts_pos, verts_nrm, verts_uv, verts_bw, verts_bi = [], [], [], [], []
     subs, all_idx = [], []
@@ -571,6 +574,9 @@ def write_m2(groups, textures, renderflags, colors, origin, name, anim=None):
         cams += cam
     ofs_cam = B.add(cams)
     ofs_camlk = B.add(struct.pack("<h", -1))
+    ofs_att = B.add(b"".join(struct.pack("<IHH3f", i, 0, 0, *p) + static_track(B, "B", (1,))
+                             for i, p in enumerate(attachments)))
+    ofs_attlk = B.add(struct.pack("<%dH" % len(attachments), *range(len(attachments))))
 
     hdr = struct.pack("<4sI", b"MD20", 264)
     hdr += struct.pack("<2I", len(name_b), ofs_name)
@@ -596,7 +602,9 @@ def write_m2(groups, textures, renderflags, colors, origin, name, anim=None):
     hdr += struct.pack("<6f", *vmn, *vmx) + struct.pack("<f", vrad)
     hdr += struct.pack("<6f", *vmn, *vmx) + struct.pack("<f", vrad)
     hdr += struct.pack("<2I", 0, 0) * 3                      # collision
-    hdr += struct.pack("<2I", 0, 0) * 3                      # attachments, lookup, events
+    hdr += struct.pack("<2I", len(attachments), ofs_att)
+    hdr += struct.pack("<2I", len(attachments), ofs_attlk)
+    hdr += struct.pack("<2I", 0, 0)                          # events
     hdr += struct.pack("<2I", 0, 0)                          # lights
     hdr += struct.pack("<2I", len(CAMS), ofs_cam)
     hdr += struct.pack("<2I", 1, ofs_camlk)
@@ -677,10 +685,11 @@ def main():
         for b in bl:
             tflags = (1 if b["wrap"][0] else 0) | (2 if b["wrap"][1] else 0)
             ti = tex_id(b["tex"], tflags)
-            fl = 0x1 | 0x2 | (0x4 if b["two_sided"] else 0) | (0x10 if b["blend"] >= 2 else 0)
+            lit = LIT and not b["unlit"] and b["blend"] < 2
+            fl = (0 if lit else 0x1) | 0x2 | (0x4 if b["two_sided"] else 0) | (0x10 if b["blend"] >= 2 else 0)
             ri = rf_id(fl, b["blend"])
             tri = b["idx"]
-            if b["unlit"]:
+            if b["unlit"] or lit:
                 lv = np.full(len(tri), -1)
             else:
                 fn = b["nrm"][tri].mean(1)

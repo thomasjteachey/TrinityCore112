@@ -54,6 +54,8 @@ namespace
     uint32 constexpr DEATH_DIALOG_DELAY = 5 * IN_MILLISECONDS;
     uint32 constexpr RELEASE_DELAY = 25 * IN_MILLISECONDS;  // a dropped hero rejoins the pool
     uint32 constexpr DOUBLE_CLICK = 15 * IN_MILLISECONDS;
+    // From the heroes' places in the tomb, gate kG lies this way.
+    float constexpr GATE_FACING = float(M_PI) * 1.5f;
     uint32 constexpr STATS_PERIOD = IN_MILLISECONDS;
     uint32 constexpr COMPANION_XP_PERIOD = 30 * IN_MILLISECONDS;
     float constexpr WOW_RUN_SPEED = 7.0f;                   // yards a second at speed rate 1
@@ -264,19 +266,33 @@ void BltHeroLayer::Reset()
     _ground.clear();
     _companionTimer = 0;
     _started = false;
+    _ended = false;
     _purses.clear();
     _groundItems.clear();
     _shops.clear();
     _unitDrops.clear();
     _siegeUnits.clear();
+    _wc3Summons.clear();
     _pendingHeals.clear();
     _goldCarry = 0;
     _itemTimer = 0;
     _revealTimer = 0;
     _wells.clear();
     _waygateOpen = false;
+    _farWaygates = -1;
+    _treasure.Clear();
     _wc3Checkpoint = 0;
     _outdoors = false;
+}
+
+BltFog* BltHeroLayer::GetFog() const
+{
+    return _bg->GetFog();
+}
+
+BltFoes* BltHeroLayer::GetFoes() const
+{
+    return _bg->GetFoes();
 }
 
 Map* BltHeroLayer::FindMap() const
@@ -300,6 +316,28 @@ Player* BltHeroLayer::FindPlayer(ObjectGuid guid) const
     return map ? ObjectAccessor::GetPlayer(map, guid) : nullptr;
 }
 
+// Everyone alive on the party's side: a player sees before picking a hero too.
+std::vector<Position> BltHeroLayer::Viewers() const
+{
+    std::vector<Position> viewers;
+    auto add = [this, &viewers](ObjectGuid guid)
+    {
+        if (Unit const* unit = FindUnit(guid))
+            if (unit->IsAlive())
+                viewers.push_back(unit->GetPosition());
+    };
+    for (auto const& entry : _bg->GetPlayers())
+        add(entry.first);
+    for (auto const& [guid, hero] : _heroes)
+    {
+        if (!hero.isPlayer)
+            add(guid);
+        for (ObjectGuid summon : hero.summons)
+            add(summon);
+    }
+    return viewers;
+}
+
 BltHeroLayer::Hero* BltHeroLayer::Find(ObjectGuid guid)
 {
     auto const itr = _heroes.find(guid);
@@ -317,12 +355,41 @@ uint32 BltHeroLayer::HeroCount() const
     return uint32(_heroes.size());
 }
 
+// WC3 levels its enemies by the heroes players hold (10 - az): four or more go on
+// alone after the troll. A smaller party keeps its companions, and they count.
+uint32 BltHeroLayer::PowerHeroes() const
+{
+    uint32 players = 0;
+    for (auto const& [guid, hero] : _heroes)
+        players += hero.isPlayer ? 1 : 0;
+    return players >= 4 ? std::min<uint32>(players, 9) : std::clamp<uint32>(HeroCount(), 4, 9);
+}
+
 int32 BltHeroLayer::HeroOfIndex(uint8 index) const
 {
     for (auto const& [guid, hero] : _heroes)
         if (hero.index == index)
             return hero.isPlayer ? 1 : 2;
     return -1;
+}
+
+// Who says a hero's line: whoever plays him, his companion, or the hero waiting to be
+// picked. When he is gone or dead (or for hero -1) any hero still on his feet does.
+Unit* BltHeroLayer::Speaker(int32 index) const
+{
+    std::vector<Unit*> standing;
+    for (auto const& [guid, hero] : _heroes)
+        if (Unit* unit = FindUnit(guid))
+            if (unit->IsAlive())
+            {
+                if (int32(hero.index) == index)
+                    return unit;
+                standing.push_back(unit);
+            }
+    if (index >= 0 && index < int32(_pickUnits.size()))
+        if (Unit* unit = FindUnit(_pickUnits[index]))
+            return unit;
+    return standing.empty() ? nullptr : Trinity::Containers::SelectRandomContainerElement(standing);
 }
 
 std::vector<uint8> BltHeroLayer::FreeHeroes() const
@@ -386,7 +453,7 @@ float BltHeroLayer::ArmorOf(Unit const* unit, uint8& armorType) const
     {
         if (BltCreatureStats const* stats = CreatureStatsFor(creature->GetEntry()))
         {
-            armor = stats->armor;
+            armor = stats->armor + _bg->GetFoes()->ArmorBonus(unit);
             armorType = stats->armorType;
         }
         else
@@ -505,7 +572,8 @@ bool BltHeroLayer::ApplyCreatureStats(Creature* creature) const
         creature->UpdateLevelDependantStats();
         hp = stats->hp;
         mana = stats->mana;
-        creature->SetAttackTime(BASE_ATTACK, uint32(std::max(0.2f, stats->cooldown) * IN_MILLISECONDS));
+        // No cooldown in the data: a unit that only fights unburrowed. WC3's own default is 1.5 s.
+        creature->SetAttackTime(BASE_ATTACK, uint32((stats->cooldown > 0.0f ? std::max(0.2f, stats->cooldown) : 1.5f) * IN_MILLISECONDS));
     }
     else
     {
@@ -671,7 +739,8 @@ void BltHeroLayer::OnUnitDeath(Unit* killer, Unit* victim)
     OnItemKill(killer, creature);
 
     float xp = KillXp(creature->GetLevel(), IsWc3Hero(creature));
-    if (creature->IsSummon())
+    // Every unit of the run is a TempSummon to the core; only what WC3 summons pays half.
+    if (_wc3Summons.erase(creature->GetGUID()))
         xp *= kBltSummonedKillFactor;
     xp *= kBltHeroFactorXP / 100.0f;
 
@@ -690,11 +759,11 @@ void BltHeroLayer::OnUnitDeath(Unit* killer, Unit* victim)
 
 // ------------------------------------------------------------------- combat
 
-float BltHeroLayer::DamageTakenFactor(Unit const* victim) const
+float BltHeroLayer::DamageTakenFactor(Unit const* victim, bool spell) const
 {
     if (victim->HasAura(BLT_SPELL_INVULNERABLE))
         return 0.0f;
-    float factor = 1.0f;
+    float factor = _bg->GetFoes()->DamageTaken(victim, spell);
     if (Hero const* hero = Find(victim->GetGUID()))
         for (uint8 slot = 0; slot < 5; ++slot)
             if (hero->Info().abilities[slot] == BLT_AB_A01H && hero->learned[slot])
@@ -708,6 +777,12 @@ bool BltHeroLayer::PreventDeath(Unit* victim, uint32& damage)
 {
     if (damage < victim->GetHealth())
         return false;
+    if (_deathless.count(victim->GetGUID()))
+    {
+        victim->SetFullHealth();
+        damage = std::min(damage, victim->GetHealth() - 1);
+        return true;
+    }
     Hero* hero = Find(victim->GetGUID());
     if (!hero)
         return false;
@@ -773,16 +848,17 @@ bool BltHeroLayer::CalculateMeleeDamage(Unit* attacker, Unit* victim, CalcDamage
         return true;
     }
 
-    // Item evasion (WC3 shows it as a miss).
-    if (Hero const* vh = Find(victim->GetGUID()))
-        if (vh->items.evasion > 0.0f && roll_chance_f(vh->items.evasion * 100.0f))
-        {
-            info->HitOutCome = MELEE_HIT_MISS;
-            info->HitInfo |= HITINFO_MISS;
-            info->TargetState = VICTIMSTATE_INTACT;
-            info->CleanDamage = 0;
-            return true;
-        }
+    // Evasion, a hero's items' or the foe's own (WC3 shows it as a miss).
+    Hero const* vh = Find(victim->GetGUID());
+    float const evasion = vh ? vh->items.evasion * 100.0f : _bg->GetFoes()->Evasion(victim);
+    if (evasion > 0.0f && roll_chance_f(evasion))
+    {
+        info->HitOutCome = MELEE_HIT_MISS;
+        info->HitInfo |= HITINFO_MISS;
+        info->TargetState = VICTIMSTATE_INTACT;
+        info->CleanDamage = 0;
+        return true;
+    }
 
     float damage = 0.0f;
     bool crit = false;
@@ -833,10 +909,12 @@ bool BltHeroLayer::CalculateMeleeDamage(Unit* attacker, Unit* victim, CalcDamage
         // hero factor against heroes, the unit factor against the rest.
         if (!DemolishExempt(attacker->GetEntry()) && !IsItemSummon(attacker) && roll_chance_f(kDemolishChance))
         {
-            uint32 const lv = uint32(std::clamp<int32>(10 - int32(HeroCount()), 1, 9) - 1);
-            damage *= Find(victim->GetGUID()) ? kDemolishHeroes[lv] : kDemolishUnits[lv];
+            uint32 const lv = uint32(std::clamp<int32>(10 - int32(PowerHeroes()), 1, 9) - 1);
+            damage *= vh ? kDemolishHeroes[lv] : kDemolishUnits[lv];
         }
     }
+    // The foes' own: bash, roar, howl, command auras, critical strikes.
+    _bg->GetFoes()->Swing(attacker, victim, damage, crit);
 
     // Aura of Courage on the attacker's side (the best one in range); Horn Call
     // doubles friendly damage.
@@ -860,9 +938,11 @@ bool BltHeroLayer::CalculateMeleeDamage(Unit* attacker, Unit* victim, CalcDamage
     float const armor = ArmorOf(victim, armorType);
     damage *= kBltDamageBonus[AttackTypeOf(attacker)][armorType];
     damage *= ArmorFactor(armor);
-    float const taken = DamageTakenFactor(victim);
+    float const taken = DamageTakenFactor(victim, false);
     if (taken <= 0.0f)
     {
+        uint32 nothing = 0;
+        _bg->GetFoes()->Struck(attacker, victim, nothing, true);
         info->HitInfo |= HITINFO_NORMALSWING;
         info->TargetState = VICTIMSTATE_IS_IMMUNE;
         info->HitOutCome = MELEE_HIT_NORMAL;
@@ -872,6 +952,7 @@ bool BltHeroLayer::CalculateMeleeDamage(Unit* attacker, Unit* victim, CalcDamage
     damage *= taken;
 
     uint32 dealt = uint32(std::max(0.0f, std::round(damage)));
+    _bg->GetFoes()->Struck(attacker, victim, dealt, true);
     PreventDeath(victim, dealt);
 
     // Aura of Resolve counterattacks whoever hits a protected hero (the best
@@ -955,7 +1036,7 @@ void BltHeroLayer::DealAbilityDamage(Unit* caster, Unit* victim, float amount, u
     float damage = amount * kBltDamageBonus[attack ? AttackTypeOf(caster) : uint8(BLT_ATTACK_SPELLS)][armorType];
     if (attack)
         damage *= ArmorFactor(armor);
-    damage *= DamageTakenFactor(victim);
+    damage *= DamageTakenFactor(victim, !attack);
     // A hostile spell meets the hero's spell shield, immunity or reduction items.
     if (!attack && caster->IsHostileTo(victim) && ItemSpellDefense(victim, damage))
     {
@@ -965,6 +1046,7 @@ void BltHeroLayer::DealAbilityDamage(Unit* caster, Unit* victim, float amount, u
         return;
     }
     uint32 dealt = uint32(std::max(0.0f, std::round(damage)));
+    _bg->GetFoes()->Struck(caster, victim, dealt, attack);
     if (!dealt)
         return;
     PreventDeath(victim, dealt);
@@ -1465,9 +1547,16 @@ void BltHeroLayer::ExecuteAbility(Unit* caster, Hero& hero, uint8 ability, uint8
 
 void BltHeroLayer::UpdateGround(uint32 diff)
 {
-    for (size_t i = 0; i < _ground.size();)
+    // A tick can kill, and a death can add effects (Aura of Resolve, a revive) or end
+    // the run, which clears them all: the list is worked off beside the member.
+    std::vector<Ground> working;
+    working.swap(_ground);
+    std::vector<Ground> kept;
+    kept.reserve(working.size());
+    for (Ground& g : working)
     {
-        Ground& g = _ground[i];
+        if (_ended)
+            break;
         Unit* caster = FindUnit(g.caster);
         uint32 const step = std::min(diff, g.left);
         g.left -= step;
@@ -1520,14 +1609,26 @@ void BltHeroLayer::UpdateGround(uint32 diff)
                         break;
                 }
         }
-        if (done || !caster)
-            _ground.erase(_ground.begin() + i);
-        else
-            ++i;
+        if (!done && caster)
+            kept.push_back(g);
     }
+    if (_ended)
+    {
+        _ground.clear();
+        return;
+    }
+    // New effects made meanwhile start on the next update.
+    _ground.insert(_ground.begin(), kept.begin(), kept.end());
 }
 
 // ------------------------------------------------------------------- picking
+
+void BltHeroLayer::FaceGate()
+{
+    for (ObjectGuid guid : _pickUnits)
+        if (Unit* unit = FindUnit(guid))
+            unit->SetFacingTo(GATE_FACING);
+}
 
 void BltHeroLayer::SpawnPickUnits()
 {
@@ -1618,6 +1719,10 @@ void BltHeroLayer::Pick(Player* player, uint8 index)
 
     Map* map = FindMap();
     Position spot(kBltHeroes[index].x, kBltHeroes[index].y, player->GetPositionZ(), kBltHeroes[index].o);
+    // Once the run is on the start chamber is behind everyone: a new hero steps in
+    // where the player stands (the checkpoint they were raised at).
+    if (_started)
+        spot = player->GetPosition();
     // A companion taken over: the player steps into its place.
     if (owner == 2)
         for (auto itr = _heroes.begin(); itr != _heroes.end(); ++itr)
@@ -1633,7 +1738,12 @@ void BltHeroLayer::Pick(Player* player, uint8 index)
             }
     if (Creature* unit = (map && !_pickUnits[index].IsEmpty()) ? map->GetCreature(_pickUnits[index]) : nullptr)
     {
-        spot = unit->GetPosition();
+        if (!_started)
+        {
+            // Where he stood, looking at the gate (WC3 turns every picked hero to kG).
+            spot = unit->GetPosition();
+            spot.SetOrientation(GATE_FACING);
+        }
         unit->DespawnOrUnsummon();
     }
     _pickUnits[index].Clear();
@@ -1780,6 +1890,13 @@ void BltHeroLayer::HandleRequest(Player* player, std::string_view request)
     else if (request == "NEW")
     {
         PickState& state = _picks[player->GetGUID()];
+        // The death dialog's answer: a living hero is not given up (the picker only
+        // opens on the revive, so the player would be left with no hero at all).
+        if (player->IsAlive())
+        {
+            SendLine(player, state.choosing ? "NONE" : "ERR:Your hero already stands.");
+            return;
+        }
         state.wantsNew = true;
         if (Hero* hero = Find(player->GetGUID()))
         {
@@ -1789,6 +1906,8 @@ void BltHeroLayer::HandleRequest(Player* player, std::string_view request)
     }
     else if (request == "REPICK")
         Repick(player);
+    else if (request == "FOG")
+        _bg->GetFog()->Listen(player);
     else if (request == "STATE")
     {
         SendState(player);
@@ -1797,6 +1916,37 @@ void BltHeroLayer::HandleRequest(Player* player, std::string_view request)
         if (_picks[player->GetGUID()].choosing && !Find(player->GetGUID()))
             Undress(player);
     }
+}
+
+bool BltHeroLayer::ToggleDeathless(Player* player)
+{
+    if (_deathless.erase(player->GetGUID()))
+        return false;
+    _deathless.insert(player->GetGUID());
+    return true;
+}
+
+std::string BltHeroLayer::Describe() const
+{
+    std::string line = "companions:";
+    for (auto const& [guid, hero] : _heroes)
+        if (!hero.isPlayer)
+        {
+            Unit const* unit = FindUnit(guid);
+            line += Trinity::StringFormat(" {} (level {}, {}/{}{})", hero.Info().properName, hero.level, unit ? unit->GetHealth() : 0,
+                unit ? unit->GetMaxHealth() : 0, unit && unit->IsInCombat() ? ", fighting" : "");
+        }
+    return line;
+}
+
+bool BltHeroLayer::RaiseTo(Player* player, uint8 level)
+{
+    Hero* hero = Find(player->GetGUID());
+    if (!hero)
+        return false;
+    while (hero->level < std::min<uint8>(level, kBltMaxHeroLevel))
+        AddXp(player, *hero, 200);
+    return true;
 }
 
 // ------------------------------------------------------------------- the run
@@ -1817,10 +1967,23 @@ void BltHeroLayer::OnPlayerAdded(Player* player)
         SendInventory(player);
 }
 
-void BltHeroLayer::OnPlayerRemoved(ObjectGuid guid)
+void BltHeroLayer::OnPlayerRemoved(ObjectGuid guid, bool left)
 {
     // The hero is kept for a relog; the persona came off with the leave.
     _picks.erase(guid);
+    if (!left)
+        return;
+    // Gone for good: the hero is free again and no longer counts as one in play.
+    if (Hero const* hero = Find(guid))
+    {
+        for (ObjectGuid const summon : hero->summons)
+            if (Unit* unit = FindUnit(summon))
+                if (Creature* creature = unit->ToCreature())
+                    creature->DespawnOrUnsummon();
+        _releaseAt[hero->index] = GameTime::GetGameTimeMS() + RELEASE_DELAY;
+        _heroes.erase(guid);
+    }
+    _purses.erase(guid);
 }
 
 void BltHeroLayer::OnDoorsOpen()
@@ -1892,6 +2055,38 @@ void BltHeroLayer::MakeCompanion(uint8 index)
     ApplyStats(unit, hero);
     unit->SetFullHealth();
     unit->SetPower(POWER_MANA, unit->GetMaxPower(POWER_MANA));
+}
+
+// WC3 sends the AI heroes away once the Cave Troll is dead: their XP is shared out,
+// each empty place pays 5000 gold, and their heroes can be picked again. That suits
+// a full party; one to three players keep their companions to the end.
+void BltHeroLayer::DismissCompanions()
+{
+    std::vector<ObjectGuid> players, companions;
+    for (auto const& [guid, hero] : _heroes)
+        (hero.isPlayer ? players : companions).push_back(guid);
+    if (players.size() < 4 || companions.empty())
+        return;
+
+    uint32 xp = 0;
+    for (ObjectGuid guid : companions)
+    {
+        xp += _heroes[guid].xp;
+        if (Unit* unit = FindUnit(guid))
+            if (Creature* creature = unit->ToCreature())
+                creature->DespawnOrUnsummon(2s);
+        _heroes.erase(guid);
+    }
+    uint32 const gold = 5000 * uint32(companions.size()) / uint32(players.size());
+    for (ObjectGuid guid : players)
+        if (Player* player = FindPlayer(guid))
+        {
+            AddGold(player, int32(gold));
+            ChatHandler(player->GetSession()).PSendSysMessage("|cffffcc00+%u gold|r", gold);
+            if (Hero* hero = Find(guid))
+                AddXp(player, *hero, xp / uint32(players.size()));
+        }
+    _bg->SendTextToAll("The others stay behind to guard the tomb. You go on without them.");
 }
 
 void BltHeroLayer::CompanionLearn(Creature* creature, Hero& hero)
@@ -2057,9 +2252,14 @@ void BltHeroLayer::OnPlayerRevived(Player* player)
         Undress(player);
         return;
     }
-    // "Same hero again": 85% of its stats and XP, compounding.
-    hero->scale *= 0.85f;
-    hero->xp = uint32(hero->xp * 0.85f);
+    // "Same hero again" keeps 1 - (1 - 0.85) / tries of its stats, XP and gold: 85%
+    // the first time, 92.5% the second, and so on (WC3, compounding).
+    hero->deaths = uint8(std::min<uint32>(hero->deaths + 1u, 255u));
+    float const kept = 1.0f - 0.15f / float(hero->deaths);
+    hero->scale *= kept;
+    hero->xp = uint32(hero->xp * kept);
+    if (Purse* purse = PurseOf(player->GetGUID()))
+        purse->gold = uint32(purse->gold * kept);
     hero->level = std::max<uint8>(1, LevelForXp(hero->xp));
     Dress(player, *hero, true);
 }
@@ -2069,6 +2269,8 @@ void BltHeroLayer::OnEnd()
     for (auto& [guid, hero] : _heroes)
         hero.fury = false;
     _ground.clear();
+    _pendingHeals.clear();
+    _ended = true;
 }
 
 void BltHeroLayer::Update(uint32 diff)
@@ -2202,6 +2404,17 @@ BltHeroLayer* BltHero::GetLayer(WorldObject const* object)
     return static_cast<BattlegroundBLT*>(bg)->GetHeroLayer();
 }
 
+bool BltHero::HiddenByFog(WorldObject const* seer, WorldObject const* object)
+{
+    if (object->GetTypeId() != TYPEID_UNIT || object->GetMapId() != MAP_ID)
+        return false;
+    Player const* player = seer->ToPlayer();
+    if (!player || player->IsGameMaster())
+        return false;
+    BltHeroLayer const* layer = GetLayer(object);
+    return layer && (layer->GetFoes()->HiddenByFog(object->GetGUID()) || layer->GetFog()->HidesObject(object->GetGUID()));
+}
+
 bool BltHero::UpdateMaxHealth(Player* player)
 {
     BltHeroLayer* layer = GetLayer(player);
@@ -2282,5 +2495,9 @@ void BltHero::OnUnitDeath(Unit* killer, Unit* victim)
     if (!victim || victim->GetMapId() != MAP_ID)
         return;
     if (BltHeroLayer* layer = GetLayer(victim))
+    {
         layer->OnUnitDeath(killer, victim);
+        if (Creature* creature = victim->ToCreature())
+            layer->GetFoes()->OnDeath(creature);
+    }
 }

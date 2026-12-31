@@ -41,6 +41,8 @@
 #include "BattlegroundScore.h"
 #include "EventMap.h"
 #include "Position.h"
+#include "BattlegroundBLTFoes.h"
+#include "BattlegroundBLTFog.h"
 #include "BattlegroundBLTHero.h"
 #include <memory>
 
@@ -64,7 +66,7 @@ enum BG_BLT_WorldStates
 
 enum BG_BLT_Constants
 {
-    // WorldSafeLocs.dbc: the WC3 hero-selection room, where the party waits.
+    // WorldSafeLocs.dbc: Balin's tomb, where the party arrives and picks its heroes.
     BG_BLT_SAFELOC_START       = 52712,
     BG_BLT_SAFELOC_ENEMY       = 52713,
     BG_BLT_STATE_CHECK_TIME    = 500,
@@ -173,15 +175,37 @@ public:
 
     // The WC3 hero layer (BattlegroundBLTHero.h).
     BltHeroLayer* GetHeroLayer() const { return Heroes(); }
+    // What the enemies do besides swinging (BattlegroundBLTFoes.h).
+    BltFoes* GetFoes() const { return Foes(); }
+    // What the party sees (BattlegroundBLTFog.h).
+    BltFog* GetFog() const { return Fog(); }
     bool UsesArenaDeathRules() const override { return true; }
     bool AllowsCorpseReclaim() const override { return false; }
     // The enemy side is never players; an empty Horde must not end the run.
     bool AllowsPrematureFinish() const override { return false; }
 
+    // Narration: a warning in the middle of the screen and a battleground line.
+    void SendTextToAll(std::string const& text);
+    // What somebody says is that somebody's /yell, bubble and all: the whole run
+    // hears it. A hero's line comes from whoever plays that hero (BltHeroIndex; -1
+    // any hero), a foe's from the named creature. delayMs waits a while first.
+    void HeroYells(int32 hero, std::string text, uint32 delayMs = 0);
+    void FoeYells(uint8 var, std::string text, uint32 delayMs = 0);
+    void Yell(Unit* speaker, std::string const& text);
+
+    // Looking into a run and hurrying it along (.balin, balin_heroes.cpp).
+    std::vector<std::string> Describe(Player const* player) const;
+    void Hurry(uint32 seconds);
+    bool OpenGate(uint8 barrier);
+    uint32 KillNear(Player* player, float yards);
+
     void ModifyEndOfMatchHonorRewards(uint32 winner, uint32 team, uint32& winnerHonor, uint32& loserHonor) const override;
     void ModifyEndOfMatchMoneyRewards(uint32 winner, uint32 team, uint32& winnerMoney, uint32& loserMoney) const override;
 
 private:
+    friend class BltFoes;
+    friend class BltFog;
+
     enum class Phase : uint8
     {
         Siege,      // waves until the Cave Troll dies
@@ -217,6 +241,15 @@ private:
         SQUAD_KIND_COUNT
     };
 
+    // A spoken line that still has to be said.
+    struct SpokenLine
+    {
+        uint32 wait;
+        int32 hero;
+        uint8 var;           // BLT_VAR_NONE: the hero's
+        std::string text;
+    };
+
     // setup and spawning
     void SpawnObjects();
     TempSummon* SpawnUnit(uint32 entry, float x, float y, float z, float o, bool boss);
@@ -237,6 +270,10 @@ private:
     int32 FindObjectByVar(char const* var) const;
 
     // the run
+    void StartOpening();
+    void SpawnGateWave(uint32 from, uint32 to);
+    void UpdateLines(uint32 diff);
+    void Speak(SpokenLine const& line);
     void HandleEvent(uint32 eventId);
     void SpawnSquads(uint8 squads, std::vector<SquadKind> const& pool);
     void CheckNamedUnits();
@@ -252,6 +289,8 @@ private:
     void RefreshHunters();
     void ReachCheckpoint(uint32 index);
     void OnNamedDeath(uint8 var, Creature* creature);
+    void ClearSidePath(std::string const& text);
+    void CheckPads();
     void StartBalrog();
     void StartOutside();
     void StartAmbush();
@@ -271,7 +310,6 @@ private:
     uint32 SquadSize() const;
     uint32 HunterCap() const;
     void UpdateScoreWorldStates();
-    void SendTextToAll(std::string const& text);
     void DespawnAllCreatures();
     Creature* GetNamed(uint8 var) const;
 
@@ -311,23 +349,34 @@ private:
     };
     std::vector<SiegeBatch> _siegeQueue;
     uint8 _siegeStage;
+    bool _opened;                         // the opening has begun: drums, the shut gate, the first wave behind it
+    uint32 _gateSquad;                    // how strong that wave's squads are
+    std::vector<SpokenLine> _lines;
     bool _outsideAnnounced;
     bool _arashgulRisen;
     bool _angmarAwake;
     bool _cdceRemovedForGood;
-    uint8 _uglukPhase;                    // reinforcement phases done (75/50/25%)
+    bool _uglukGreeted;                   // he has been attacked: his health bar is up
+    bool _captainsGreeted;                // one of his captains has
+    bool _woodsWarned;
+    uint8 _arashgulWait;                  // seconds the fires before the bridge have burned on
     uint32 _raidCount;
     // BattlegroundMgr copies the template BG for every instance, so the slot is
     // copyable: a copy starts empty and Heroes() builds that copy's own layer.
-    struct HeroLayerSlot
+    template <class Layer>
+    struct LayerSlot
     {
-        HeroLayerSlot() = default;
-        HeroLayerSlot(HeroLayerSlot const&) { }
-        HeroLayerSlot& operator=(HeroLayerSlot const&) { return *this; }
-        std::unique_ptr<BltHeroLayer> layer;
+        LayerSlot() = default;
+        LayerSlot(LayerSlot const&) { }
+        LayerSlot& operator=(LayerSlot const&) { return *this; }
+        std::unique_ptr<Layer> layer;
     };
-    mutable HeroLayerSlot _heroSlot;
+    mutable LayerSlot<BltHeroLayer> _heroSlot;
+    mutable LayerSlot<BltFoes> _foeSlot;
+    mutable LayerSlot<BltFog> _fogSlot;
     BltHeroLayer* Heroes() const;
+    BltFoes* Foes() const;
+    BltFog* Fog() const;
 };
 
 #endif

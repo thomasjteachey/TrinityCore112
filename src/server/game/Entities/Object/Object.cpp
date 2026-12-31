@@ -21,6 +21,8 @@
 #include "Configuration/Config.h"   // IsPvpLevelPenaltyWaived reads a config key
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
+#include "BattlegroundBLTHero.h"
+#include "BattlegroundPlay.h"
 #include "CellImpl.h"
 #include "CinematicMgr.h"
 #include "Common.h"
@@ -1689,6 +1691,10 @@ bool WorldObject::CanSeeOrDetect(WorldObject const* obj, bool implicitDetect, bo
                 if (bg->HidesFrom(hidden, this))
                     return false;
 
+    // Balin's Tomb: an enemy in the fog of war.
+    if (BltHero::HiddenByFog(this, obj))
+        return false;
+
     // Custom-game spectators watch the match together and from outside it:
     // they, and everything they bring or cast - pets, totems, summons, the
     // ground effect of a Blizzard - are seen by the other spectators and by
@@ -2082,12 +2088,14 @@ void WorldObject::SendMessageToSet(WorldPacket const* data, bool self) const
 
 void WorldObject::SendMessageToSetInRange(WorldPacket const* data, float dist, bool /*self*/) const
 {
+    PlayOfTheGame::OnBroadcast(this, data);                 // Centurion: Play of the Game
     Trinity::MessageDistDeliverer notifier(this, data, dist);
     Cell::VisitWorldObjects(this, notifier, dist);
 }
 
 void WorldObject::SendMessageToSet(WorldPacket const* data, Player const* skipped_rcvr) const
 {
+    PlayOfTheGame::OnBroadcast(this, data);                 // Centurion: Play of the Game
     Trinity::MessageDistDeliverer notifier(this, data, GetVisibilityRange(), false, skipped_rcvr);
     Cell::VisitWorldObjects(this, notifier, GetVisibilityRange());
 }
