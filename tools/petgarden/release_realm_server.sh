@@ -38,8 +38,7 @@ old_rows() { rows | while IFS=: read -r t where; do echo "DROP TABLE IF EXISTS z
 back_rows() { rows | while IFS=: read -r t where; do echo "DELETE FROM $t WHERE $where; INSERT INTO $t SELECT * FROM zz_petgarden_old_$t; DROP TABLE zz_petgarden_old_$t;"; done; }
 update() {
   [ -e $B/ours.md5 ] || { echo 'there is no garden yet: install'; exit 1; }; [ ! -e $B/update ] || { echo "$B/update exists: updated already"; exit 1; }
-  (cd $T/data/dbc; md5sum -c --quiet $B/ours.md5) || { echo "the realm's tables changed since the garden came: build again"; exit 1; }
-  mkdir -p $B/update/dbc; cp -p $B/ours.md5 $B/update/; { back_rows; echo 'DROP TABLE IF EXISTS pet_garden_legend;'; } > $B/update/undo.sql; old_rows | db
+  same; mkdir -p $B/update/dbc; cp -p $B/ours.md5 $B/update/; { back_rows; echo 'DROP TABLE IF EXISTS pet_garden_legend;'; } > $B/update/undo.sql; old_rows | db
   db < update.sql > update.out 2>&1 || { echo 'SQL FAILED, taking it back:'; tail -3 update.out; db < $B/update/undo.sql; rm -r $B/update; exit 1; }
   (cd dbc; md5sum *) > $B/ours.md5; for f in $(ls dbc); do cmp -s dbc/$f $T/data/dbc/$f && continue; cp -p $T/data/dbc/$f $B/update/dbc/; cp dbc/$f $T/data/dbc/$f.new; mv $T/data/dbc/$f.new $T/data/dbc/$f; done
   (cd $T/data/dbc; md5sum -c --quiet $B/ours.md5); echo "tables replaced: $(ls $B/update/dbc | tr '\n' ' ')"

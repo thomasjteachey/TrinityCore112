@@ -33,6 +33,7 @@ by it in the garden, in races and battles, on expeditions and as a companion out
 | `clientedits/petgarden/CENTURION_PetGarden.lua`, `CENTURION_PetGardenGames.lua` | battle window, invitation, shrine and expedition cards; the four games. In the client they are in `WoW/Source/Ui/Centurion/Gameplay/Realm/Modules` of centurion-mados |
 | `qa_run.ps1`, `qa_realm.sh` | the tests on the private realm: parts 1 to 8 in a client (`clientedits/mados/qa/scenarios/pet_garden.lua`), `visit` with two scripted players, `quick` the same without the battle, the race and the drills |
 | `visit.py`, `visit.sh` | those two: invited, arriving, a battle and a race against each other, sent home; the shrine, the games, expeditions, all five drills, and that all of it is remembered |
+| `remake.sh` | tables, packs and test archive again on what is live now, in one go; with `unmix.py` (takes our rows out of the live tables) and `compare.py` (what would change) |
 | `release_packs.sh` | the client packs for a release, made from the live ones and compared with them |
 | `release_realm.sh` | the live realm's part: tried on copies, installed with a backup, undone; `update` for a realm that has the garden |
 
@@ -44,6 +45,9 @@ The companions of 2004 to 2006 (cats, parrots, whelplings: 89 spells) had an eff
 Part one went to Centurion on 2026-12-31 with the two `release_` scripts, which do steps 3 and 5. `world.sql` creates a table and commits: it
 cannot be tried in a transaction on a live database. What came later (drills, shrine and its pets, expeditions, games,
 the slime's look) is `release_realm.sh stage`, `try-update`, `update`: one table and our own rows. Its character tables make themselves.
+
+For a realm that has the garden: `remake.sh`, then `release_realm.sh stage <out> <map data> <work folder>/now/server`, `try-update`, `release_packs.sh build <out>`.
+Both refuse when the live tables or packs are no longer those it was made from: then `remake.sh` again.
 
 1. Dump the tables players and the realm have **now** (other work changes them too) and run `garden.py <out>/client`, `build_pets.py`,
    `map_art.py <out>/client-art <base>` and `game_art.py <out>/client-art`.
