@@ -13254,6 +13254,7 @@ namespace
                 continue;
             }
 
+            bot->RemovePoisonOrShamanImbue(item);
             bot->MoveItemFromInventory(bagSlot, invSlot, true);
 
             // If it is still there the move did nothing, so nothing has been

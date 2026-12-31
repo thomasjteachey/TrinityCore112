@@ -1428,6 +1428,9 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void RemoveEnchantmentDurations(Item* item);
         void RemoveEnchantmentDurationsReferences(Item* item);
         void RemoveArenaEnchantments(EnchantmentSlot slot);
+        // Takes a poison or shaman imbue off an item that is about to go to
+        // somebody else. Call it while the item is still in this inventory.
+        void RemovePoisonOrShamanImbue(Item* item);
         void AddEnchantmentDuration(Item* item, EnchantmentSlot slot, uint32 duration);
         void ApplyEnchantment(Item* item, EnchantmentSlot slot, bool apply, bool apply_dur = true, bool ignore_condition = false);
         void ApplyEnchantment(Item* item, bool apply);
