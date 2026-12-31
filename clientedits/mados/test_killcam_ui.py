@@ -33,6 +33,19 @@ function methods:GetName() return self.name end
 function methods:Disable() self.grey = true end
 function methods:Enable() self.grey = false end
 function methods:SetTextColor(...) self.colour = { ... } end
+-- places, in each frame's own units: a hidden popup has none, as in the game
+function methods:GetEffectiveScale() return self.scale or 1 end
+function methods:ClearAllPoints() self.point = nil end
+function methods:SetPoint(...) self.point = { ... } end
+function methods:SetWidth(w) self.w = w end
+function methods:SetHeight(h) self.h = h end
+function methods:GetWidth() return self.w end
+function methods:GetHeight() return self.h end
+local function Placed(self) return self.x and (not self.of or self.of.shown) end
+function methods:GetLeft() return Placed(self) and self.x or nil end
+function methods:GetBottom() return Placed(self) and self.y or nil end
+function methods:GetTop() return Placed(self) and self.y + self.h or nil end
+function methods:GetCenter() if Placed(self) then return self.x + self.w / 2, self.y + self.h / 2 end end
 function methods:CreateFontString() return CreateFrame("FontString") end
 FRAMES = {}
 function CreateFrame(_, name)
@@ -53,12 +66,27 @@ PRESSED, POPUPS = {}, {}
 local function Popup(which)
     if not POPUPS[which] then
         POPUPS[which] = CreateFrame("Frame", "Popup_" .. which)
-        POPUPS[which].shown, POPUPS[which].which = false, which
+        local popup = POPUPS[which]
+        popup.shown, popup.which = false, which
+        popup.x, popup.y, popup.w, popup.h, popup.scale = 1000, 1200, 320, 80, SCALE
+        for i = 1, 2 do
+            local button = CreateFrame("Button", "Popup_" .. which .. "Button" .. i)
+            button.of, button.scale, button.w, button.h, button.y = popup, SCALE, 128, 20, 1216
+        end
     end
     return POPUPS[which]
 end
 FULL = false      -- four other popups are up
-function StaticPopup_Show(which) if FULL and which == "DEATH" then return end Popup(which).shown = true; return Popup(which) end
+function StaticPopup_Show(which)
+    if FULL and which == "DEATH" then return end
+    local popup = Popup(which)
+    popup.shown = true
+    -- one button in the middle, or two around it, as StaticPopup.lua lays them out
+    _G[popup.name .. "Button1"].x = STONE and 1026 or 1096
+    _G[popup.name .. "Button2"].x = 1167
+    _G[popup.name .. "Button2"].shown = STONE ~= nil
+    return popup
+end
 function StaticPopup_Hide(which) Popup(which).shown = false end
 function StaticPopup_Visible(which) return Popup(which).shown and Popup(which).name or nil end
 function StaticPopup_OnClick(popup, index) table.insert(PRESSED, popup.which .. index); popup.shown = false; GHOST = index == 1 end
@@ -115,6 +143,12 @@ def main(root):
     cam = "CenturionKillCamFrame.shown"
     popup = "StaticPopup_Visible('DEATH') ~= nil"
 
+    small = LuaRuntime(unpack_returned_tuples=True)
+    small.execute(MOCK)
+    small.execute(module.read_text(encoding="utf-8"))
+    small.execute("SCALE = 0.5; Die(true); Play()")
+    check("a popup of another scale", tuple(small.eval("{CenturionKillCamRelease.w, CenturionKillCamRelease.point[4], CenturionKillCamRelease.point[5]}").values()), (64, 548, 608))
+
     check("its box is on the Combat page", (ev("BOX.key"), ev("BOX.cvar")), ("killCam", "killCam"))
     check("Escape closes it", ev("UISpecialFrames[1]"), "CenturionKillCamFrame")
     check("hidden at login", ev(cam), False)
@@ -126,8 +160,12 @@ def main(root):
     check("one Release Spirit at a time", ev(popup), False)
     check("Release Spirit is there", (ev("CenturionKillCamRelease.shown"), ev("CenturionKillCamRelease.text")), (True, "Release Spirit"))
     check("no soulstone button without one", ev("CenturionKillCamRise.shown"), False)
+    place = "{p.w, p.h, p.point[1], p.point[3], p.point[4], p.point[5]}"
+    where = lambda button: tuple(ev(f"(function() local p = {button} return {place} end)()").values())
+    check("Release Spirit lies where the popup had it", where("CenturionKillCamRelease"), (128, 20, "BOTTOMLEFT", "BOTTOMLEFT", 1096, 1216))
     run("StaticPopup_Show('DEATH'); Tick()")
     check("the game's popup does not come up over it", ev(popup), False)
+    check("and does not move it", where("CenturionKillCamRelease")[4], 1096)
     run("STATE = 'done'; Tick()")
     check("over: gone", ev(cam), False)
     check("over: the popup is back", ev(popup))
@@ -139,6 +177,7 @@ def main(root):
     check("release: no popup left", ev(popup), False)
 
     run("STONE = 'Use Soulstone'; Die(true); Play()")
+    check("with a soulstone, both lie on the popup's two", (where("CenturionKillCamRelease")[4], where("CenturionKillCamRise")[4]), (1026, 1167))
     check("a soulstone has its button", (ev("CenturionKillCamRise.shown"), ev("CenturionKillCamRise.text")), (True, "Use Soulstone"))
     run("CenturionKillCamRise.scripts.OnClick(CenturionKillCamRise)")
     check("soulstone: the popup's second button", ev("PRESSED[1]"), "DEATH2")
