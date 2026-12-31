@@ -5,7 +5,7 @@ pets against each other, and both go home. Speaks the 3.3.5 world protocol; runs
   visit.py <world port> <guid of the host> <guid of the guest>    reads two lines "account session-key-in-hex" from stdin
 
 The accounts exist for this run only and have no password; visit.sh makes them with a random session key and removes them again."""
-import hashlib, hmac, os, re, socket, struct, sys, time, zlib
+import hashlib, hmac, math, os, re, socket, struct, sys, time, zlib
 
 T0 = time.time(); FAILED = []
 def log(who, text): print('%6.1f %-6s %s' % (time.time() - T0, who, text), flush=True)
@@ -122,7 +122,7 @@ class Player:
                 self.units[guid] = start
                 if kind != 1:
                     flags, ms = struct.unpack_from('<II', d, at)
-                    if not flags & 0x200800: self.going[guid] = start, struct.unpack_from('<3f', d, at + 12), time.time(), max(ms, 1) / 1000
+                    if not flags & 0x200800: self.going[guid] = self.path(start, d, at + 8), time.time(), max(ms, 1) / 1000
                 else: self.going.pop(guid, None)
         elif op in (0xA9, 0x1F6):
             self.objects(zlib.decompress(d[4:]) if op == 0x1F6 else d)
@@ -151,10 +151,24 @@ class Player:
         self.send(0x26A, struct.pack('<Q', self.guid))    # it is the character this client moves
         self.send(0xEE, pack(self.guid) + struct.pack('<IHI4fI', 0, 0, int(time.time() * 1000) & 0xffffffff, x, y, z, 0, 0))
 
+    @staticmethod
+    def path(start, d, at):
+        """all points of a walk: the last one in full, those between packed as quarters of a yard from the middle (MovementPacketBuilder.cpp)"""
+        n = struct.unpack_from('<I', d, at)[0]; end = struct.unpack_from('<3f', d, at + 4); points = [start]
+        signed = lambda v, bits: v - (1 << bits) if v >> bits - 1 else v
+        for k in range(n - 1):
+            v = struct.unpack_from('<I', d, at + 16 + 4 * k)[0]; off = signed(v & 0x7FF, 11) / 4, signed(v >> 11 & 0x7FF, 11) / 4, signed(v >> 22, 10) / 4
+            points.append(tuple((p + q) / 2 - o for p, q, o in zip(start, end, off)))
+        return points + [end]
+
     def where(self, guid):
-        """where it is now, a straight line between the two ends of its walk"""
+        """where it is now on its way"""
         if guid not in self.going: return self.units[guid]
-        a, b, since, long = self.going[guid]; t = min(1, (time.time() - since) / long); return tuple(p + (q - p) * t for p, q in zip(a, b))
+        points, since, long = self.going[guid]; steps = [math.dist(p, q) for p, q in zip(points, points[1:])]; left = min(1, (time.time() - since) / long) * sum(steps)
+        for p, q, step in zip(points, points[1:], steps):
+            if left <= step: return tuple(a + (b - a) * (left / step if step else 1) for a, b in zip(p, q))
+            left -= step
+        return points[-1]
 
     def talk(self, entry, mine=None):
         """opens the menu of the creature, standing beside it"""
@@ -190,8 +204,8 @@ def skills(menu): return [int(re.search(r': (\d+)', next(t for t in menu if t.st
 
 def train(host):
     """two pets at once through all five drills; the murloc does three and is worn out after them"""
-    plan = {MURLOC: ['Climbs up the cliff', 'Lengths in the pond', 'Jump off the ledge'], CAT: ['Laps around the meadow', 'Walk the long way round']}
-    name = {MURLOC: 'Murky', CAT: 'Bombay Cat'}; gifted = {MURLOC: (1, 3)}; now, was, high = {}, {}, {}; moods = {MURLOC: [], CAT: []}; mark = len(host.said)
+    plan = {MURLOC: ['Climbs up the cliff', 'Laps around the meadow', 'Lengths in the pond'], CAT: ['Walk the long way round', 'Jump off the ledge']}    # each second one costs what the first gave
+    name = {MURLOC: 'Murky', CAT: 'Bombay Cat'}; gifted = {MURLOC: (1, 3)}; now, was, high = {}, {}, {}; moods = {MURLOC: [], CAT: []}; lost = 0
     for pet in plan:
         menu = host.talk(pet, mine=True); check(menu and any(t == 'Train! (rested)' for t in menu), '%s is rested: %s' % (name[pet], menu)); was[pet] = skills(menu)
     end = time.time() + 200
@@ -211,9 +225,9 @@ def train(host):
             del now[pet]; up, down = DRILLS[drill]; how, a, a0, a1, b, b0, b1, mood = told.groups(); gain = int(re.search(r'\+(\d+)', line).group(1))
             gain = {'did great!': gain * 3 // 2, 'did well.': gain}.get(how, gain // 2); moods[pet].append(mood)
             check(a == SKILLS[up] and int(a0) == was[pet][up] and int(a1) == min(100, int(a0) + gain), '%s after %d s: %s' % (drill, time.time() - began, told.group(0))); was[pet][up] = int(a1)
-            low = min(2, was[pet][down]); check((b == SKILLS[down] and int(b0) - int(b1) == low) if low else b is None, 'and what it costs'); was[pet][down] -= low
-            if drill in ('Jump off the ledge', 'Climbs up the cliff'): check(high[pet] > 4, 'it was up there: %.1f' % high[pet])
-    check(not now and not any(plan.values()), 'all drills are done')
+            low = min(2, was[pet][down]); check((b == SKILLS[down] and int(b0) - int(b1) == low) if low else b is None, 'and what it costs'); was[pet][down] -= low; lost += low > 0
+            if drill in ('Jump off the ledge', 'Climbs up the cliff'): check(high[pet] > 8, 'it was up there: %.1f' % high[pet])
+    check(not now and not any(plan.values()), 'all drills are done'); check(lost == 2, 'two of them cost something: %d' % lost)
     check(moods == {MURLOC: ['a little tired', 'tired', 'worn out'], CAT: ['a little tired', 'tired']}, 'it tires them: %s' % moods)
     menu = host.talk(MURLOC, mine=True); check('Train! (worn out)' in menu and skills(menu) == was[MURLOC], 'the murloc is worn out, its skills are %s' % skills(menu))
     host.pick('Train!'); rest = [t for _, t in (host.menu or (0, []))[1]]; check(any(re.search(r'worn out and needs a rest.* in about \d+ minutes', t) for t in rest) and len(rest) == 2, 'it does not train: %s' % rest)
