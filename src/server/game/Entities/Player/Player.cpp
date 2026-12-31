@@ -18331,6 +18331,8 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
         SetQuestSlot(log_slot, 0);
 
     bool rewarded = IsQuestRewarded(quest_id) && !quest->IsDFQuest();
+    if (!rewarded)
+        RolledGear::GiveQuestOrbs(this, quest);
 
     // Not give XP in case already completed once repeatable quest
     uint32 XP = rewarded ? 0 : uint32(quest->GetXPReward(this) * sWorld->getRate(RATE_XP_QUEST));
@@ -31238,7 +31240,8 @@ void Player::BuildEnchantmentsInfoData(WorldPacket* data)
 
         *data << int16(item->GetItemRandomPropertyId());                 // Random item property id
         *data << item->GetGuidValue(ITEM_FIELD_CREATOR).WriteAsPacked(); // item creator
-        *data << uint32(item->GetItemSuffixFactor());                    // SuffixFactor
+        // Rolled gear has no suffix factor, and once rerolled it needs all 32 bits of its random property: the upper half goes here
+        *data << uint32(RolledGear::IsRolled(item->GetEntry()) ? uint32(item->GetItemRandomPropertyId()) >> 16 : item->GetItemSuffixFactor()); // SuffixFactor
     }
 
     data->put<uint32>(slotUsedMaskPos, slotUsedMask);

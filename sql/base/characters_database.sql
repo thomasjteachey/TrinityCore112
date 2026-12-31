@@ -2036,7 +2036,7 @@ CREATE TABLE `item_instance` (
   `charges` tinytext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
   `flags` mediumint unsigned NOT NULL DEFAULT '0',
   `enchantments` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-  `randomPropertyId` smallint NOT NULL DEFAULT '0',
+  `randomPropertyId` int NOT NULL DEFAULT '0',
   `durability` smallint unsigned NOT NULL DEFAULT '0',
   `playedTime` int unsigned NOT NULL DEFAULT '0',
   `text` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,

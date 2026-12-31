@@ -7652,6 +7652,24 @@ Centurion.PlayOfTheGame.Measure = 0
 #                     or 100 (purple: two items, orange: four).
 #        Default:     3, 8, 35, 100, 25
 #
+#    Centurion.RolledGear.Ember
+#        Description: Wildforge Embers, which reroll one modifier of such an item, drop from the same creatures and
+#                     chests, by themselves: this is their chance in percent of the chance of a piece of gear there.
+#                     Needs item 305900 and spell 94700 (tools/rolledgear/make_ember.py).
+#        Default:     25 (an ordinary creature: 0.75%, a boss: 25%) - 0 for none
+#
+#    Centurion.RolledGear.Orb.Quest
+#        Description: Chance in percent that a quest gives an orb which changes such an item, on top of its own reward:
+#                     Reforging (30 of 100), Prefixes or Suffixes (20 each), Unstable Prefixes or Suffixes (15 each).
+#                     Only quests worth experience, once each; never gray, repeatable, daily or seasonal ones.
+#                     Needs the items 305901-305906 and spells 94701-94706 (tools/rolledgear/make_ember.py).
+#        Default:     25 - 0 for none
+#
+#    Centurion.RolledGear.Orb.Ascension / Ascension.Hard
+#        Description: Chance in percent that the same quests also give an Orb of Ascension, which raises the rarity:
+#                     ordinary quests, and group, dungeon and raid quests.
+#        Default:     3, 100 - 0 for none
+#
 #    Centurion.MonsterRarity.Enable
 #        Description: Creatures come to life green, blue, purple or orange now and then: more health and damage,
 #                     one random modifier for each step, better loot. Needs RolledGear.Enable. Battlegrounds,
@@ -7674,6 +7692,10 @@ Centurion.RolledGear.Drop.Elite = 8
 Centurion.RolledGear.Drop.Rare = 35
 Centurion.RolledGear.Drop.Boss = 100
 Centurion.RolledGear.Drop.Chest = 25
+Centurion.RolledGear.Ember = 25
+Centurion.RolledGear.Orb.Quest = 25
+Centurion.RolledGear.Orb.Ascension = 3
+Centurion.RolledGear.Orb.Ascension.Hard = 100
 Centurion.MonsterRarity.Enable = 0
 Centurion.MonsterRarity.MinLevel = 5
 Centurion.MonsterRarity.Normal = "6 2 0.5 0.1"
