@@ -238,11 +238,12 @@ namespace
     }
 
     // A person's weapon is really taken. Bots cannot chase a thief, or read the mail: they are disarmed for a while. So is
-    // everybody whose gear is not their own just now.
+    // everybody whose gear is not their own just now, or whose weapon is a free one of the field kit: those may not lie in
+    // bags or mail (ItemTemplate.h).
     bool CanSteal(Player const* player, Item const* weapon)
     {
         return !player->GetSession()->IsVirtualSession() && MayHave(player) && !player->HasAllStarPersona() && !Tournament::HasBattlegroundLoadout(player)
-            && !weapon->IsInTrade() && !weapon->GetUInt32Value(ITEM_FIELD_DURATION) && weapon->GetTemplate()->Class != ITEM_CLASS_QUEST;
+            && !IsFieldKitDuplicateEntry(weapon->GetEntry()) && !weapon->IsInTrade() && !weapon->GetUInt32Value(ITEM_FIELD_DURATION) && weapon->GetTemplate()->Class != ITEM_CLASS_QUEST;
     }
 
     std::string WeaponName(Item const* weapon)
@@ -276,6 +277,8 @@ namespace
         if (!MayHave(player) || player->HasAllStarPersona() || Tournament::HasBattlegroundLoadout(player))
             return false;
 
+        ObjectGuid::LowType const item = weapon->GetGUID().GetCounter();
+        std::string const name = WeaponName(weapon);
         uint16 hand = 0;
         if (player->IsAlive() && !player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND)
             && player->CanEquipItem(EQUIPMENT_SLOT_MAINHAND, hand, weapon, false) == EQUIP_ERR_OK && (hand & 255) == EQUIPMENT_SLOT_MAINHAND)
@@ -294,9 +297,9 @@ namespace
 
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
         player->SaveInventoryAndGoldToDB(trans);
-        trans->PAppend("DELETE FROM character_stolen_weapon WHERE item = {}", weapon->GetGUID().GetCounter());
+        trans->PAppend("DELETE FROM character_stolen_weapon WHERE item = {}", item);
         CharacterDatabase.CommitTransaction(trans);
-        ChatHandler(player->GetSession()).PSendSysMessage("You take back your %s.", WeaponName(weapon).c_str());
+        ChatHandler(player->GetSession()).PSendSysMessage("You take back your %s.", name.c_str());
         return true;
     }
 

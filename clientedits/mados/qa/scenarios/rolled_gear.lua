@@ -222,6 +222,12 @@ local function Monsters()
         GameTooltip:Hide()
     end
     -- what it drops
+    heard = {}
+    GM(".npc info", 0.6)                            -- it may have walked away: to its side first
+    for _, text in ipairs(heard) do
+        local x, y, z = text:match("Position: (%-?[%d%.]+) (%-?[%d%.]+) (%-?[%d%.]+)")
+        if x then GM((".go xyz %s %s %.1f 1"):format(x, y, z:gsub("%.$", "") + 0.5), 0.8) break end
+    end
     GM(".gm off")
     GM(".damage " .. UnitHealth("target"), 0.5)     -- a blow of my own: what .die kills is nobody's and has no loot
     for try = 1, 5 do

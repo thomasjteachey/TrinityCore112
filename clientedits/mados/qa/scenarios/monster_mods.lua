@@ -225,7 +225,24 @@ local function Carried(link)
     for bag = 0, 4 do for slot = 1, GetContainerNumSlots(bag) do if GetContainerItemLink(bag, slot) == link then count = count + 1 end end end
     return count
 end
+local function Wear(link)
+    for bag = 0, 4 do for slot = 1, GetContainerNumSlots(bag) do
+        if GetContainerItemLink(bag, slot) == link then Secure(("PickupContainerItem(%d, %d) PickupInventoryItem(16)"):format(bag, slot)) wait(1) return end
+    end end
+end
+-- A weapon of my own: free ones of the field kit (92000 to 93999) are not stolen, and other tests leave them here.
+local function Arm()
+    local id = GetInventoryItemID("player", 16)
+    if id and (id < 92000 or id > 93999) then return end
+    GM(".additem 1194", 1)                          -- Bastard Sword
+    for bag = 0, 4 do for slot = 1, GetContainerNumSlots(bag) do
+        if GetContainerItemID(bag, slot) == 1194 then Wear(GetContainerItemLink(bag, slot)) return end
+    end end
+end
 local function Robbed(mods)
+    GM(".gm on", 0.3)
+    GM(".combatstop", 0.3)
+    Arm()
     if not Start(KNIGHT, 1, mods or "borrowing") then return end
     local mine = Hand()
     if not mine then Check(false, "Borrowing: I have a weapon to begin with") return end
@@ -249,11 +266,6 @@ local function Post(link, take)
     end
     CloseMail()
     return found
-end
-local function Wear(link)
-    for bag = 0, 4 do for slot = 1, GetContainerNumSlots(bag) do
-        if GetContainerItemLink(bag, slot) == link then Secure(("PickupContainerItem(%d, %d) PickupInventoryItem(16)"):format(bag, slot)) wait(1) return end
-    end end
 end
 function tests.borrowing()
     local mine = Robbed()
@@ -316,16 +328,17 @@ function tests.borrowing_restart()
     if mine then Log("LEFT WITH IT " .. mine:gsub("|", "!")) end
 end
 function tests.after_restart()
-    Check(not Hand(), "Borrowing: after the restart the hand is empty")
+    if not OLD_LETTER then Check(not Hand(), "Borrowing: after the restart the hand is empty") end
     GM(".mailbox", 1)
     CheckInbox()
     wait(1.5)
     local link
-    for i = 1, GetInboxNumItems() do local _, _, _, subject = GetInboxHeaderInfo(i) if subject == "Your stolen weapon" then link = GetInboxItemLink(i, 1) end end
+    for i = 1, GetInboxNumItems() do local _, _, _, subject = GetInboxHeaderInfo(i) if subject == "Your stolen weapon" then link = link or GetInboxItemLink(i, 1) end end
     CloseMail()
     Check(link ~= nil, "Borrowing: after the restart it is in the mail: " .. tostring(link and link:gsub("|", "!")))
     if not link then return end
     Check(Post(link, true) == 1 and Carried(link) == 1, "Borrowing: once")
+    GM(".combatstop", 0.3)
     Wear(link)
     Check(Hand() == link, "Borrowing: and in my hand again")
 end
