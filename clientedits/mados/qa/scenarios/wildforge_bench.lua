@@ -182,6 +182,7 @@ end
 
 local function Script()
     wait(4)
+    GM(".revive", 1)                                -- a test before this one may have died
     Clean()
     GM(".gm on")
     local mine = {}
@@ -317,6 +318,7 @@ local function Script()
         Secure('TargetUnit("Frostsaber Stalker") if not UnitExists("target") then TargetNearestEnemy() end')
         wait(0.4)
         GM(".gm off", 0.3)
+        if not UnitExists("target") then Secure('TargetUnit("Frostsaber Stalker") if not UnitExists("target") then TargetNearestEnemy() end') wait(0.4) end
         GM(".damage " .. UnitHealth("target"), 0.6)     -- first: then it no longer walks
         GM(".npc info", 0.5)
         for _, text in ipairs(heard) do
