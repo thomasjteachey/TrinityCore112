@@ -17,7 +17,8 @@ try {
     $module = "$PSScriptRoot\..\..\clientedits\petgarden\CENTURION_PetGarden.lua"
     & python -c "import sys; sys.exit(b'CenturionPetBattle' in open(sys.argv[1],'rb').read())" $Exe; $lua_ = if ($LASTEXITCODE) { @{} } else { @{ Lua = $module } }
     foreach ($part in $Parts -split ' ') {
-        if ($part -eq 'visit') {    # two scripted players, no client: the realm must have our build and rows from a part before it
+        if ($part -eq 'visit') {    # two scripted players, no client
+            if ($first) { $first = $false; & $bash $rts install $Server; if ($LASTEXITCODE) { throw 'that server build is not there' }; & $bash -c "'$rts' sql world < '$("$Out\world.sql" -replace '\\','/')'" }
             & $bash $rts start; & $bash $lend visit; & $bash $rts stop; continue
         }
         $lua = "$env:TEMP\pet_garden_part$part.lua"
