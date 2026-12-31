@@ -2,7 +2,7 @@
  * Violet Hold class boons (artifact tier) - the parts that hang off one class
  * spell. The rules that live in the core are in
  * game/Miscellaneous/VioletHoldClassBoons.{h,cpp}; this file only has the
- * spell scripts. Every script does nothing unless the caster holds the boon.
+ * spell scripts, including Firewall, which is taught for the run.
  *
  * spell_script_names (applied to the world databases, not kept in the repo):
  *   spell_vhr_juggernaut      7922, 20253, 20614, 20615, 25273, 25274   Charge / Intercept stun
@@ -22,10 +22,12 @@
 #include "CellImpl.h"
 #include "BattlegroundVHR.h"
 #include "Corpse.h"
+#include "DynamicObject.h"
 #include "ObjectAccessor.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -41,8 +43,11 @@
 #include "VioletHoldClassBoons.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <list>
+#include <memory>
+#include <set>
 #include <vector>
 
 using namespace VioletHoldClassBoons;
@@ -64,6 +69,61 @@ std::vector<Unit*> EnemiesAround(WorldObject* around, Unit* attacker, float radi
         if (unit != around && unit->IsAlive() && attacker->IsValidAttackTarget(unit))
             out.push_back(unit);
     return out;
+}
+
+constexpr uint32 FIREWALL_FLAME_VISUAL = 46836;
+constexpr float FIREWALL_HALF_LENGTH = 6.0f;
+constexpr float FIREWALL_HALF_WIDTH = 2.0f;
+constexpr float FIREWALL_HEIGHT_TOLERANCE = 3.0f;
+
+class FirewallPulse : public BasicEvent
+{
+public:
+    FirewallPulse(Player* mage, ObjectGuid wall) : _mage(mage), _wall(wall) { }
+
+    bool Execute(uint64 /*time*/, uint32 /*diff*/) override
+    {
+        if (!_mage->IsInWorld() || !_mage->HasSpell(VioletHoldBoons::SPELL_FIREWALL))
+            return true;
+
+        DynamicObject* wall = _mage->GetMap()->GetDynamicObject(_wall);
+        if (!wall || wall->GetCaster() != _mage || !wall->InSamePhase(_mage))
+            return true;
+
+        float const cosAngle = std::cos(wall->GetOrientation());
+        float const sinAngle = std::sin(wall->GetOrientation());
+        for (Unit* enemy : EnemiesAround(wall, _mage, 8.0f))
+        {
+            float const dx = enemy->GetPositionX() - wall->GetPositionX();
+            float const dy = enemy->GetPositionY() - wall->GetPositionY();
+            if (std::abs(dx * cosAngle + dy * sinAngle) > FIREWALL_HALF_WIDTH ||
+                std::abs(dy * cosAngle - dx * sinAngle) > FIREWALL_HALF_LENGTH ||
+                std::abs(enemy->GetPositionZ() - wall->GetPositionZ()) > FIREWALL_HEIGHT_TOLERANCE ||
+                !wall->IsWithinLOSInMap(enemy) || !_hit.insert(enemy->GetGUID()).second)
+                continue;
+
+            _mage->CastSpell(enemy, VioletHoldBoons::SPELL_FIREWALL_HIT, TRIGGERED_FULL_MASK);
+        }
+
+        _mage->m_Events.AddEventAtOffset(this, 100ms);
+        return false;
+    }
+
+private:
+    Player* _mage;
+    ObjectGuid _wall;
+    std::set<ObjectGuid> _hit;
+};
+
+DynamicObject* PlaceFirewallFlame(Player* mage, Position const& pos, int32 duration)
+{
+    auto flame = std::make_unique<DynamicObject>(false);
+    if (!flame->CreateDynamicObject(mage->GetMap()->GenerateLowGuid<HighGuid::DynamicObject>(), mage,
+        FIREWALL_FLAME_VISUAL, pos, 2.0f, DYNAMIC_OBJECT_AREA_SPELL))
+        return nullptr;
+
+    flame->SetDuration(duration);
+    return flame.release(); // The map removes the object when it expires.
 }
 
 // Frostwalker: the landing nova waits for the client to finish the Blink
@@ -100,6 +160,61 @@ private:
     uint8 _tries;
 };
 }
+
+class spell_vhr_firewall : public SpellScript
+{
+    PrepareSpellScript(spell_vhr_firewall);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ FIREWALL_FLAME_VISUAL, VioletHoldBoons::SPELL_FIREWALL_HIT });
+    }
+
+    SpellCastResult CheckLocation()
+    {
+        Player const* mage = GetCaster()->ToPlayer();
+        Battleground const* bg = mage ? mage->GetBattleground() : nullptr;
+        return bg && bg->GetTypeID() == BATTLEGROUND_VHR ? SPELL_CAST_OK : SPELL_FAILED_NOT_HERE;
+    }
+
+    void RaiseWall(SpellEffIndex /*effIndex*/)
+    {
+        Player* mage = GetCaster()->ToPlayer();
+        WorldLocation const* dest = GetExplTargetDest();
+        if (!mage || !dest)
+            return;
+
+        // Place the wall across the line from the mage to the reticle.
+        Position center = *dest;
+        center.SetOrientation(mage->GetExactDist2d(center) > 0.1f ? mage->GetAbsoluteAngle(center) : mage->GetOrientation());
+        int32 const duration = GetSpellInfo()->GetDuration();
+        DynamicObject* wall = PlaceFirewallFlame(mage, center, duration);
+        if (!wall)
+            return;
+
+        for (float offset : { -4.0f, -2.0f, 2.0f, 4.0f })
+        {
+            Position flame = center;
+            flame.RelocateOffset(Position(0.0f, offset));
+            float const ground = wall->GetMapHeight(flame.GetPositionX(), flame.GetPositionY(), center.GetPositionZ() + FIREWALL_HEIGHT_TOLERANCE,
+                true, 2.0f * FIREWALL_HEIGHT_TOLERANCE);
+            if (std::abs(ground - center.GetPositionZ()) > FIREWALL_HEIGHT_TOLERANCE ||
+                !wall->IsWithinLOS(flame.GetPositionX(), flame.GetPositionY(), ground + 0.5f))
+                continue;
+
+            flame.m_positionZ = ground;
+            PlaceFirewallFlame(mage, flame, duration);
+        }
+
+        mage->m_Events.AddEventAtOffset(new FirewallPulse(mage, wall->GetGUID()), 0ms);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_vhr_firewall::CheckLocation);
+        OnEffectHit += SpellEffectFn(spell_vhr_firewall::RaiseWall, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
 
 // Boon of the Juggernaut: the stun Charge or Intercept lands also lands on
 // every other enemy within JUGGERNAUT_RADIUS of the target.
@@ -942,6 +1057,7 @@ class spell_vhr_wrath_of_the_light : public SpellScript
 
 void AddSC_violet_hold_class_boons()
 {
+    RegisterSpellScript(spell_vhr_firewall);
     RegisterSpellScript(spell_vhr_wrath_of_the_light);
     RegisterSpellScript(spell_vhr_domination);
     RegisterSpellScript(spell_vhr_dominated);

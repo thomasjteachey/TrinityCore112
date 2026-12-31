@@ -577,7 +577,10 @@ namespace VioletHoldBoons
         // WotLK Disengage rebuilt as its own spell: the backwards leap, and
         // nothing else. See the deploy notes in the handoff; EffectLeapBack
         // reads its negative EffectMiscValue as "jump the other way".
-        SPELL_BACKFLIP = 90263
+        SPELL_BACKFLIP = 90263,
+
+        SPELL_FIREWALL     = 94478,
+        SPELL_FIREWALL_HIT = 94479
     };
 
     struct BoonInfo

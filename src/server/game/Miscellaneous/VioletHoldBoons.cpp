@@ -351,7 +351,7 @@ ClassSpellInfo const kClassSpells[CLASS_SPELL_COUNT] =
     { CLASS_HUNTER,  SPELL_BACKFLIP, 0, 0, "Backflip" },
     { CLASS_HUNTER,  53271, 0,     0,     "Master's Call" },
 
-    { CLASS_MAGE,    11129, 0,     0,     "Combustion" },
+    { CLASS_MAGE,    SPELL_FIREWALL, 0, 0, "Firewall" },
     { CLASS_MAGE,    31687, 0,     0,     "Summon Water Elemental" },
     { CLASS_MAGE,    31589, 0,     0,     "Slow" },
 
@@ -786,9 +786,8 @@ bool TeachClassSpell(Player* player, ClassSpellInfo const& info)
 
     // Player::AddSpell books a talent spell's cost against
     // m_usedTalentCount, and a strip would not give it back - that is a
-    // guaranteed talent wipe at the next InitTalentForLevel. None of the
-    // 27 sit in this realm's (classic) Talent.dbc today; refuse rather
-    // than corrupt if that ever changes.
+    // guaranteed talent wipe at the next InitTalentForLevel. Reject any
+    // spell listed as a talent in the realm's Talent.dbc.
     if (GetTalentSpellCost(rank) > 0 || (info.companion && GetTalentSpellCost(info.companion) > 0))
     {
         TC_LOG_ERROR("bg.battleground", "VioletHoldBoons: class spell {} ({}) is a talent spell on this realm; not teaching it.",
@@ -1311,6 +1310,9 @@ PickResult CanTake(Player const* player, Offer offer)
     ClassSpellInfo const& info = kClassSpells[offer.index];
     if (player->GetClass() != info.classId)
         return PickResult::WrongClass;
+
+    if (!sSpellMgr->GetSpellInfo(info.spellId))
+        return PickResult::Failed;
 
     if (KnowsAny(player, info))
         return PickResult::AlreadyKnown;
@@ -1942,10 +1944,12 @@ void StripAll(Player* player)
     // is also left alone if any known rank in it is non-dependent (a real
     // rank owns it); RecordTaught only ever happens on a chain with no known
     // rank at all, so a recorded chain is entirely the broker's.
+    // Older knowledge markers can still record broker-taught Combustion.
+    constexpr ClassSpellInfo retiredCombustion{ CLASS_MAGE, 11129, 0, 0, "Combustion" };
     MarkerSlots const taught = ReadKnowledge(player);
     for (uint32 tableSpellId : taught)
     {
-        ClassSpellInfo const* info = FindClassSpell(tableSpellId);
+        ClassSpellInfo const* info = tableSpellId == retiredCombustion.spellId ? &retiredCombustion : FindClassSpell(tableSpellId);
         if (!info)
             continue;
 
