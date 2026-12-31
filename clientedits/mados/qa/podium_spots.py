@@ -1,9 +1,10 @@
 """Where a victory podium can stand on a battleground map: flat, clear ground with room for the camera in front.
 
-    python podium_spots.py <folder with the map's .mmtile files> <map id> <x> <y> [yards around it] [how many]
+    python podium_spots.py <folder with the map's .mmtile files> <map id> <x> <y> [yards around it] [how many] [ceiling]
 
 Prints the best places around x y, the nearest first: x, y, z and the way the podium faces, then how much the ground
-rises and falls under it and on the way to the camera. The ground is what the navigation
+rises and falls under it and on the way to the camera. Of several floors it is the highest one below the ceiling, a
+height on the map: without one that may be a roof. The ground is what the navigation
 mesh says can be walked on, so trees, fences and houses are left out. One of the lines goes into SpotOf() in
 BattlegroundPodium.cpp; look at it in the game before it stays.
 """
@@ -23,14 +24,14 @@ VIEW, VIEW_HALF_WIDTH = 13.0, 5.0               # from the podium to the camera
 LEVEL, VIEW_LEVEL = 0.45, 1.6                   # how much the ground may rise and fall
 
 
-def heights(files, low, high):
+def heights(files, low, high, ceiling):
     """The highest walkable height of every cell between two corners, not a number where nobody can walk."""
     corners = []
     for tile in map(Tile, files):
         for vertices, _, _, area, kind in tile.polys:
             c = np.array([world(v) for v in tile.verts[list(vertices)]])
             # no off-mesh connections, no NAV_AREA_WATER and NAV_AREA_MAGMA_SLIME
-            if kind != 1 and area not in (8, 9) and (c[:, :2].max(axis=0) > low).all() and (c[:, :2].min(axis=0) < high).all():
+            if kind != 1 and area not in (8, 9) and (c[:, :2].max(axis=0) > low).all() and (c[:, :2].min(axis=0) < high).all() and c[:, 2].max() < ceiling:
                 corners.append(c)
     size = np.ceil((high - low) / CELL).astype(int) + 1
     grid = np.full(size, np.nan)
@@ -81,8 +82,9 @@ def main():
     near = np.array([float(sys.argv[3]), float(sys.argv[4])])
     around = float(sys.argv[5]) if len(sys.argv) > 5 else 60.0
     count = int(sys.argv[6]) if len(sys.argv) > 6 else 6
+    ceiling = float(sys.argv[7]) if len(sys.argv) > 7 else math.inf
     low = near - around - VIEW
-    grid = heights(sorted(glob.glob(os.path.join(folder, "%03d[0-9][0-9][0-9][0-9].mmtile" % map_id))), low, near + around + VIEW)
+    grid = heights(sorted(glob.glob(os.path.join(folder, "%03d[0-9][0-9][0-9][0-9].mmtile" % map_id))), low, near + around + VIEW, ceiling)
     found = []
     for step in range(8):
         facing = step * math.pi / 4
