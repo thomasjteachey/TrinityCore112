@@ -33,7 +33,7 @@ PVPParentFrameTab2 = Frame(function() return true end)
 CenturionPlayOfTheGameCheck = { GetChecked = function() return CV.playOfTheGame == "1" end, IsVisible = function() return PAGE ~= nil end }
 function CenturionPlayOfTheGameCheck.GetParent() return { GetParent = function() return BAD ~= "nopage" and { name = "Display", GetParent = UIParent } or nil end } end
 CenturionOptions = { Open = function(page) PAGE = page end }
-function Out() if BAD == "stuck" then return end KIND, WINNER, QUEUED, PLAYING, SCORES, UI = "none", nil, nil, nil, false, BAD ~= "uilost" end
+function Out() if BAD == "stuck" then return end PODIUM = nil KIND, WINNER, QUEUED, PLAYING, SCORES, UI = "none", nil, nil, nil, false, BAD ~= "uilost" end
 WorldStateScoreFrameLeaveButton.Click = Out
 function IsInInstance() return KIND ~= "none" and 1 or nil, KIND end
 function GetInstanceInfo() return "Somewhere" end
@@ -51,6 +51,12 @@ function MadosQASecure(t)
     elseif t:find("ToggleGameMenu") then if BAD == "menu" then MENU = true else UI, SCORES, OVERAT = true, true, T + 0.8 end end
 end
 function MadosQAMovement() return BAD == "falls" and PLAYING and -T or 0, 0, 0 end
+-- The podium in the world: nine seconds for itself after a play, then the scores beside it.
+if BAD:find("^podium") then
+    function CenturionAfterPlayOfTheGame() end
+    function CenturionPodium_GetNumPlaces() return BAD == "podiumnone" and 0 or 3 end
+    CenturionVictoryPodium = Frame(function() return PODIUM ~= nil end)
+end
 CenturionPlayOfTheGameFrame = Frame(function() return PLAYING ~= nil end)
 CenturionPlayOfTheGameSkip = Frame(function() return PLAYING ~= nil and BAD ~= "nobuttons" end)
 CenturionPlayOfTheGameLeave = Frame(function() return PLAYING ~= nil end)
@@ -80,7 +86,11 @@ for i = 1, 60000 do
         if (CV.playOfTheGame == "1" or BAD == "notoff") and BAD ~= "noplay" and (MATCHES[MATCH] ~= "keyoff" or BAD == "keyignored") then PLAYING, UI = T, false end
         if PLAYING and BAD == "log" then for _, f in ipairs(EV) do f(nil, "COMBAT_LOG_EVENT_UNFILTERED", T, "UNIT_DIED", "0xF000000000000101", "Star", 0, "0x0", "", 0) end end
     end
-    if PLAYING and (OVERAT and T > OVERAT or T > PLAYING + 7.8 or LATE and BAD ~= "waits" and T > PLAYING + 1.5) and BAD ~= "endlessplay" then PLAYING, UI, OVERAT = nil, true, nil end
+    if PLAYING and (OVERAT and T > OVERAT or T > PLAYING + 7.8 or LATE and BAD ~= "waits" and T > PLAYING + 1.5) and BAD ~= "endlessplay" then
+        if CenturionAfterPlayOfTheGame and BAD ~= "podiumnone" and CV.victoryPodium == "1" and (not OVERAT or BAD == "podiumcovers") then PODIUM = T end
+        PLAYING, UI, OVERAT = nil, not PODIUM or BAD == "podiumflash" or BAD == "podiumcovers", nil
+    end
+    if PODIUM and T > PODIUM + 10 then UI = BAD ~= "podiumstays" elseif PODIUM and BAD == "podiumflash" and T > PODIUM + 0.3 then UI = false end
     for _, f in ipairs(UPD) do f(nil, 0.05) end
     if QUITS > 0 then break end
 end
@@ -91,7 +101,8 @@ BAD = {     # what is wrong with the client, and what the scenario has to say ab
     "missing": "stand-ins were there", "camera": "the camera stayed", "packets": "packets were played", "falls": "the player stood still",
     "log": "combat log", "leftover": "nothing of it is left", "uilost": "the interface is there", "endlessplay": "it ended",
     "keyignored": "FAIL keyoff: nothing plays", "tooearly": "still under way when we left",
-    "nopage": "on the page that opened", "noqueue": "quit: never invited", "endless": "quit: the match never ended", "stuck": "quit: never got out",
+    "podium": None, "podiumnone": None, "podiumflash": "nothing between them", "podiumcovers": "no podium over the scores",
+    "podiumstays": "then the final scores", "nopage": "on the page that opened", "noqueue": "quit: never invited", "endless": "quit: the match never ended", "stuck": "quit: never got out",
 }
 
 

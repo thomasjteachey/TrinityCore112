@@ -251,7 +251,8 @@ by it. The art must be in the profile's `Interface\Centurion\Podium\` until a pu
 `scenarios/play_of_the_game_run.sh <exe> ["keyoff watch escape off cancel empty"] ["75 75 75 15 0 0"]` plays six real matches on
 CenturionDev in one login of Madosprobe, about ten minutes, and looks at the end of each: the realm's key off, a play far away seen to
 its end (filmed), Escape in the middle of one in an arena, the option off, an arena broken off because we leave it, and a battleground
-that everybody leaves. "leave late" are two more: Leave Battleground in the middle of a play, and a card whose clip never arrives. The
+that everybody leaves. The victory podium is on in the second, where it follows the play under the same black, and in the third, where
+the skip keeps it away. "leave late" are two more: Leave Battleground in the middle of a play, and a card whose clip never arrives. The
 matches start and end over the realm's console (`.bgstart`, `.bgend`). The script sets `Centurion.PlayOfTheGame.Enable`, `MinScore = 1`
 (everybody but Madosprobe is a bot there, and bots count for less) and `Measure = 1` on the realm and puts back what was there. It prints
 the verdict of the client and, from the realm's log, of `play_of_the_game_realm.py`: what recording cost, and that every recording was
