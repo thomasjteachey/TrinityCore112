@@ -20,8 +20,9 @@ $qa = Resolve-Path (Join-Path $PSScriptRoot '..\..\..\clientedits\mados\qa')
 foreach ($file in $Exe, $Scenario, $Drive, $Sql, $Lua, $Pack) { if ($file -and -not (Test-Path -LiteralPath $file)) { throw "not found: $file" } }
 
 $queue = New-Object System.Threading.Mutex($false, 'Global\MadosForeverBuild')
+$held = $env:MF_HELD -split ',' -contains 'Queue'    # mf-lock.ps1 has it for us
 Write-Output 'Waiting for the build/test queue...'
-try { [void]$queue.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
+if (-not $held) { try { [void]$queue.WaitOne() } catch [System.Threading.AbandonedMutexException] { } }
 $tunnel = $null; $driver = $null; $up = $false
 try {
     $until = (Get-Date).AddMinutes(15)
@@ -66,5 +67,5 @@ try {
     if ($driver) { & taskkill /T /F /PID $driver.Id 2>&1 | Out-Null }
     if ($tunnel) { Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue }
     if ($up) { & $bash $rts stop }
-    $queue.ReleaseMutex()
+    if (-not $held) { $queue.ReleaseMutex() }
 }

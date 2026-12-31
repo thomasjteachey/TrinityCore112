@@ -91,6 +91,7 @@ void AddSC_custom_spawn_commands();
 void AddSC_custom_death_throw_command();
 void AddSC_custom_play_of_the_game();
 void AddSC_custom_sprays();
+void AddSC_custom_gear_paint();
 void AddSC_custom_tactical_mastery();
 void AddSC_custom_eternity_zephras();
 void AddSC_custom_eternity_outfitter();
@@ -175,6 +176,7 @@ void AddCustomScripts()
     AddSC_custom_death_throw_command();
     AddSC_custom_play_of_the_game();
     AddSC_custom_sprays();
+    AddSC_custom_gear_paint();
     AddSC_custom_tactical_mastery();
     AddSC_custom_eternity_zephras();
     AddSC_custom_eternity_outfitter();

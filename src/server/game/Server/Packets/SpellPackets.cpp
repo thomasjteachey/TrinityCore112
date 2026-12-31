@@ -19,6 +19,8 @@
 #include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellInfo.h"
+#include <algorithm>
+#include <cmath>
 
 void WorldPackets::Spells::CancelCast::Read()
 {
@@ -109,6 +111,17 @@ ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::Spells::CreatureImmunitie
     return data;
 }
 
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::Spells::MissilePath const& path)
+{
+    data << uint16(WorldPackets::Spells::MissilePath::MARKER);
+    data << uint8(path.Heights.size());
+    data << float(path.Step);
+    // Hundredths of a yard above or below the destination, the last height.
+    for (float height : path.Heights)
+        data << int16(std::lround(std::clamp(height - path.Heights.back(), -300.0f, 300.0f) * 100.0f));
+    return data;
+}
+
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::Spells::SpellCastData const& spellCastData)
 {
     data << spellCastData.CasterGUID.WriteAsPacked();
@@ -166,6 +179,9 @@ ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::Spells::SpellCastData con
 
     if (spellCastData.Target.Flags & TARGET_FLAG_DEST_LOCATION)
         data << uint8(0);
+
+    if (spellCastData.Path)
+        data << *spellCastData.Path;
     return data;
 }
 

@@ -18,6 +18,7 @@
 #include "AccountCollections.h"
 #include "Item.h"
 #include "ItemTemplate.h"
+#include "Miscellaneous/GearPaint.h"
 #include "Miscellaneous/Transmogrification.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -38,6 +39,8 @@ constexpr uint32 ACTION_MAIN       = GOSSIP_ACTION_INFO_DEF + 1;
 constexpr uint32 ACTION_TOGGLE     = GOSSIP_ACTION_INFO_DEF + 2;
 constexpr uint32 ACTION_REMOVE_ALL = GOSSIP_ACTION_INFO_DEF + 3;
 constexpr uint32 ACTION_CLOSE      = GOSSIP_ACTION_INFO_DEF + 4;
+constexpr uint32 ACTION_PAINT      = GOSSIP_ACTION_INFO_DEF + 5;
+constexpr uint32 ACTION_WASH       = GOSSIP_ACTION_INFO_DEF + 6;
 
 // The gossip action is the only state that survives a menu round trip, so slot and
 // page are encoded into it rather than kept in a server-side map (maps update in
@@ -118,6 +121,15 @@ void SendMainMenu(Player* player, Creature* creature)
                 Trinity::StringFormat("{}: {}", GetSlotName(slot), DescribeSlot(player, slot)),
                 GOSSIP_SENDER_MAIN, ACTION_SLOT_BASE + slot * PAGES_PER_SLOT);
         }
+
+        GearPaint::Offer const paint = GearPaint::GetOffer(player);
+        if (paint != GearPaint::Offer::None)
+            AddGossipItemFor(player, GOSSIP_ICON_VENDOR, "Paint my armor", GOSSIP_SENDER_MAIN, ACTION_PAINT);
+
+        if (paint == GearPaint::Offer::PaintOrWash)
+            AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, "Wash the paint off my armor",
+                GOSSIP_SENDER_MAIN, ACTION_WASH,
+                "Wash off your painting? It cannot be brought back.", 0, false);
 
         AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, "Remove all transmogrifications",
             GOSSIP_SENDER_MAIN, ACTION_REMOVE_ALL,
@@ -286,6 +298,16 @@ public:
                         ? "Transmogrification is now visible to you."
                         : "You and everyone around you now see your real gear.");
                     SendMainMenu(player, me);
+                    return true;
+                case ACTION_PAINT:
+                    CloseGossipMenuFor(player);
+                    if (GearPaint::GetOffer(player) != GearPaint::Offer::None)
+                        GearPaint::Open(player, me);
+                    return true;
+                case ACTION_WASH:
+                    CloseGossipMenuFor(player);
+                    GearPaint::Wash(player->GetGUID());
+                    Notify(player, "Your armor is clean again.");
                     return true;
                 case ACTION_REMOVE_ALL:
                 {

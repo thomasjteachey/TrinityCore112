@@ -1171,7 +1171,7 @@ class spell_hun_sniper_shot : public SpellScript
 
     // Walks the arrow along the ground once, on the first check (before
     // SMSG_SPELL_START), and moves the aim point to where it stops, so the
-    // client's missile flies there. The spell carries
+    // client's missile flies there, over the same ground. The spell carries
     // SPELL_ATTR2_CAN_TARGET_NOT_IN_LOS: this walk is the line-of-sight test.
     SpellCastResult CheckAim()
     {
@@ -1254,6 +1254,15 @@ class spell_hun_sniper_shot : public SpellScript
 
         if (_path.size() < 2)
             _path.push_back({ startX + dx * 0.5f, startY + dy * 0.5f, _path.back().Z });
+        else
+        {
+            // The client draws the arrow along this same walk.
+            std::vector<float> heights;
+            heights.reserve(_path.size());
+            for (PathPoint const& point : _path)
+                heights.push_back(point.Z);
+            GetSpell()->SetMissilePath(Step, std::move(heights));
+        }
 
         PathPoint const& end = _path.back();
         WorldLocation dest(caster->GetMapId(), end.X, end.Y, end.Z, caster->GetOrientation());
