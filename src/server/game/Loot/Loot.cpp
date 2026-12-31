@@ -84,7 +84,7 @@ bool LootItem::AllowedForPlayer(Player const* player, bool isGivenByMasterLooter
     if (pProto->HasFlag(ITEM_FLAG2_FACTION_ALLIANCE) && player->GetTeam() != ALLIANCE)
         return false;
 
-    if (RolledGear::IsRolled(itemid) && !RolledGear::MayHave(player))
+    if (RolledGear::IsLoot(itemid) && !RolledGear::MayHave(player))
         return false;
 
     // Master looter can see all items even if the character can't loot them

@@ -1,4 +1,4 @@
-"""The plain items under rolled gear: item_template rows 300000-305999 and their Item.dbc rows.
+"""The plain items under rolled gear: item_template rows 300000-305199 and their Item.dbc rows.
 
     python make_items.py stock.tsv out/ [Item.dbc ...]
 
@@ -111,7 +111,7 @@ def main():
 
     columns = list(items[0])
     quote = lambda v: "'" + v.replace("'", "''") + "'" if isinstance(v, str) else str(v)
-    sql = ["-- Made by tools/rolledgear/make_items.py", f"DELETE FROM item_template WHERE entry BETWEEN {FIRST} AND {FIRST + 5999};"]
+    sql = ["-- Made by tools/rolledgear/make_items.py", f"DELETE FROM item_template WHERE entry BETWEEN {FIRST} AND {FIRST + 5199};"]
     for i in range(0, len(items), 200):
         sql.append(f"INSERT INTO item_template ({', '.join('`' + c + '`' for c in columns)}) VALUES")
         sql.append(",\n".join("(" + ", ".join(quote(r[c]) for c in columns) + ")" for r in items[i:i + 200]) + ";")
@@ -123,7 +123,7 @@ def main():
         assert (magic, fields, size) == (b"WDBC", 8, 32), path
         rows = [data[20 + i * 32:52 + i * 32] for i in range(count)]
         assert struct.pack("<8i", 25, 2, 7, -1, 1, 1542, 21, 3) in rows, "not the Item.dbc this was written for"
-        rows = [r for r in rows if not FIRST <= struct.unpack_from("<I", r)[0] < FIRST + 6000]
+        rows = [r for r in rows if not FIRST <= struct.unpack_from("<I", r)[0] < FIRST + 5200]
         body = b"".join(rows + dbc) + data[20 + count * 32:]
         (out / path.name).write_bytes(struct.pack("<4s4I", magic, len(rows) + len(dbc), fields, size, strings) + body)
         print(f"{path.name}: {count} rows before, {len(rows) + len(dbc)} now")

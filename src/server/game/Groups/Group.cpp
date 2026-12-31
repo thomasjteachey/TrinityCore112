@@ -1072,7 +1072,7 @@ bool CanRollOnItem(const LootItem& item, Player const* player)
         return false;
 
     // A bot is in a group to help a person: it leaves rolled gear to the people there, and nobody waits a minute for its roll.
-    if (RolledGear::IsRolled(item.itemid) && player->GetSession()->IsVirtualSession())
+    if (RolledGear::IsLoot(item.itemid) && player->GetSession()->IsVirtualSession())
         return false;
 
     return true;

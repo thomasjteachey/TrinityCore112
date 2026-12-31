@@ -15,6 +15,11 @@ int main()
     Check(Near(Scaled(40, 1), 4.0f), "item level 1 of the Mender");
     Check(Near(Scaled(2 * 1.8f, 100), 3.6f), "Slicing on a two-hander");
 
+    // Names players saw in the client before 12-31: they stay, whatever compiler builds this (the server's is clang)
+    Check(Name(302464, 14997, "") == "Hatestrike Helm" && Name(302464, 15762, "") == "Bloodvow, Helm of the First Light"
+        && Name(302464, 20667, "") == "Bloodwrath" && Name(303464, 9589, "") == "Band of the Broken Crown"
+        && Name(303664, 25937, "") == "Gravemourn Bulwark" && Name(304269, 24079, "") == "Dreadfury Blade", "names of orange pieces");
+
     long both = 0, prefixOnly = 0, suffixOnly = 0, blues = 0, tripled = 0;
     for (uint32_t kind = 0; kind < KIND_COUNT; ++kind)
         for (uint32_t rarity = 0; rarity < RARITY_COUNT; ++rarity)
@@ -48,6 +53,83 @@ int main()
         }
     std::printf("blue: both %.1f%%, prefix only %.1f%%, suffix only %.1f%%; tripled rows %ld\n", 100.0 * both / blues, 100.0 * prefixOnly / blues, 100.0 * suffixOnly / blues, tripled);
     Check(std::fabs(100.0 * both / blues - 40) < 1 && std::fabs(100.0 * prefixOnly / blues - 30) < 1 && std::fabs(100.0 * suffixOnly / blues - 30) < 1, "30/30/40");
+    // Rerolls: what a new item may have, nothing else, one modifier changed, and the number says the same as the modifiers
+    Dice dice(20261231);
+    uint32_t biggest = 0;
+    long rerolls = 0, strengths = 0;
+    for (uint32_t kind = 0; kind < KIND_COUNT; ++kind)
+        for (uint32_t rarity = GREEN; rarity < RARITY_COUNT; ++rarity)
+        {
+            uint32_t const entry = EntryOf(kind, dice.Below(BAND_COUNT), rarity);
+            uint8_t const hold = KindAt(kind).hold;
+            Rolled item;
+            for (int32_t n = 0; n < 4000; ++n)
+            {
+                if (n % 40 == 0)
+                    item = Roll(entry, 1 + int32_t(dice.Below(MAX_SEED)));      // a new piece now and then, else the same one on and on
+                uint32_t const which = dice.Below(item.prefixCount + item.suffixCount);
+                Rolled const next = Reroll(entry, item, which, dice);
+                ++rerolls;
+                Check(next.prefixCount == item.prefixCount && next.suffixCount == item.suffixCount, "a reroll keeps the numbers of prefixes and suffixes");
+
+                std::set<int> had, has, rows;
+                for (int i = 0; i < item.prefixCount; ++i) had.insert(item.prefixes[i] + 100 * item.triple[i]);
+                for (int i = 0; i < item.suffixCount; ++i) had.insert(1000 + item.suffixes[i]);
+                for (int i = 0; i < next.prefixCount; ++i)
+                {
+                    has.insert(next.prefixes[i] + 100 * next.triple[i]);
+                    Check(rows.insert(next.prefixes[i]).second, "a rerolled prefix twice");
+                    Check(Fits(PrefixAt(next.prefixes[i]).needs, hold), "a rerolled prefix on the wrong item");
+                    Check(!next.triple[i] || (Fits(NEEDS_WEAPON, hold) && PrefixAt(next.prefixes[i]).needs == ANY), "a rerolled 300% on the wrong item");
+                }
+                for (int i = 0; i < next.suffixCount; ++i) has.insert(1000 + next.suffixes[i]);
+                int kept = 0;
+                for (int mod : has) kept += int(had.count(mod));
+                Check(int(has.size()) == next.prefixCount + next.suffixCount && kept == int(has.size()) - 1, "exactly one modifier is another one");
+                if (which < item.prefixCount)
+                    strengths += rows.count(item.prefixes[which]) != 0;
+
+                int32_t const seed = Pack(entry, next);
+                Rolled const back = Roll(entry, seed);
+                Check(IsCode(seed) && IsSeed(entry, seed) && !std::memcmp(&back, &next, sizeof(Rolled)), "there and back");
+                Totals t; AddItem(entry, seed, t);
+                float sum = 0;
+                for (float value : t.value) sum += value;
+                Check(sum > 0 && !Name(entry, seed, "Base Item").empty(), "a rerolled item has bonuses and a name");
+                item = next;
+            }
+
+            // The numbers of the last sets are the last numbers
+            Options const options(hold);
+            uint64_t sets = 0;
+            for (uint32_t shape = 0; shape < SHAPES; ++shape)
+                sets += uint64_t(Choose(options.count, PrefixesOf(shape, rarity))) * Choose(SUFFIX_COUNT, SuffixesOf(shape, rarity));
+            Check(FIRST_CODE + sets < (1ull << 32), "too many sets for 32 bits");
+            Check(!IsSeed(entry, int32_t(uint32_t(FIRST_CODE + sets))) && !IsSeed(entry, int32_t(MAX_SEED) + 1) && !IsSeed(entry, FIRST_CODE - 1), "a number that is nothing");
+            if (sets > biggest) biggest = uint32_t(sets);
+        }
+    Check(biggest == 2620725800u, "the biggest number of sets");
+    Check(!IsSeed(EntryOf(0, 5, WHITE), int32_t(FIRST_CODE)), "a white one has nothing to reroll");
+    std::printf("%ld rerolls, %ld of them the same modifier at another strength\n", rerolls, strengths);
+
+    // Each modifier has the share it has on a new item: a blue two-handed axe that lost one of its two prefixes
+    {
+        uint32_t const entry = EntryOf(43, 11, BLUE);
+        Rolled axe;
+        axe.prefixCount = 2; axe.suffixCount = 1;
+        axe.prefixes[0] = 0; axe.prefixes[1] = 15;          // Crushing, Swift
+        int const tries = 200000;
+        int triple = 0, held = 0, swift = 0;
+        for (int i = 0; i < tries; ++i)
+        {
+            Rolled const r = Reroll(entry, axe, 0, dice);
+            uint32_t const at = r.prefixes[0] == 15 && !r.triple[0] ? 1 : 0;
+            triple += r.triple[at]; held += r.prefixes[at] < HELD_PREFIXES; swift += r.prefixes[at] == 15;
+        }
+        // 9 held rows left (Crushing went), 19 general ones, 4 at 300%
+        Check(std::fabs(100.0 * triple / tries - 100.0 * 4 / 32) < 0.4 && std::fabs(100.0 * held / tries - 100.0 * 9 / 32) < 0.4 && !swift, "the shares of a reroll");
+    }
+
     for (uint8_t stat = 0; stat < STAT_COUNT; ++stat)
         Check(StatText(stat) && std::strstr(StatText(stat), "%s") || stat == NO_WEAR, "a line without its number");
 
