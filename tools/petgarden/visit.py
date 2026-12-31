@@ -381,8 +381,11 @@ def logouts(port, keys, one, two, host, guest):
     if not guest.wait(lambda: guest.told('^INVITE:'), 5, 'got the invitation'): return
     garden = int(re.match(r'INVITE:(\d+)', next(l for l in guest.lines if l.startswith('INVITE')))[1])
     # the guest logged out in another garden long ago, and its number is that of the host's now
-    guest.sock.close(); PLAYERS.remove(guest); end = time.time() + 40
-    while sql('SELECT online FROM characters WHERE guid=%d' % two) != '0' and time.time() < end: host.pump(0.5)
+    # (a proper logout: a lost connection stays in the world for a minute, and then saves its own place over this one)
+    away = lambda: sql('SELECT online FROM characters WHERE guid=%d' % two) == '0'
+    guest.send(0x4B); end = time.time() + 75
+    while not away() and time.time() < end: guest.pump(0.5); host.pump(0.3)
+    check(away(), 'guest: logged out'); guest.sock.close(); PLAYERS.remove(guest)
     sql('UPDATE characters SET map=1700, instance_id=%d, position_x=%f, position_y=%f, position_z=%f WHERE guid=%d' % (garden, *host.pos[:3], two)); said = len(host.said)
     guest = Player('guest', port, *keys[1], two); PLAYERS.append(guest); guest.pump(3); host.pump(1)
     check(guest.map == 1700 and hosts(guest) and not host.heard('comes to visit', said), 'with the number of a garden it was never in it gets one of its own: map %d' % guest.map)
