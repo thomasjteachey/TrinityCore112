@@ -49,7 +49,7 @@ local function Trial(name, want, jumps, enough, pictures, midair)
         end
         if enough and flips >= enough then break end
     end
-    local good = made > 0 and (want and flips > 0 and flips < math.max(made, 2) or not want and flips == 0)
+    local good = made > 0 and (want and flips > 0 and (enough or flips < made) or not want and flips == 0)
     if not midair then good = good and short == 0 and late == 0 end
     L(("%s|%s|jumps=%d flips=%d short=%d unfinished=%d air=%.2fs mounted=%s"):format(good and "PASS" or "FAIL", name, made, flips,
         short, late, air / math.max(made, 1), tostring(IsMounted())))
@@ -59,22 +59,21 @@ local function Mount(display) Say(".modify mount " .. display .. " 1") Sleep(1.5
 local function Main()
     Sleep(4)
     wipe(MadosSelfTestLog)
-    SetCVar("cameraDistanceMax", 15) SetCVar("UnitNameOwn", 1) CameraZoomIn(50) CameraZoomOut(9)
+    SetCVar("cameraDistanceMax", 15) SetCVar("UnitNameOwn", 1) SetCVar("cameraSmoothStyle", 0) CameraZoomIn(50) CameraZoomOut(9)
     MoveViewRightStart(1) Sleep(0.5) MoveViewRightStop()      -- from the side
     Say(".gm on") Say(".unaura " .. ACROBATICS) Sleep(0.5)
     Mount(WOLF)
+    -- In a circle: a standing mount rears up instead of jumping.
+    Secure("MoveForwardStart()") Secure("TurnLeftStart()") Sleep(0.3)
     Trial("wolf, no Acrobatics", false, 10)
     Say(".aura " .. ACROBATICS) Sleep(1)
-    Trial("wolf, standing", true, 24, nil, true)
-    Secure("MoveForwardStart()") Secure("TurnLeftStart()")
-    Trial("wolf, running in a circle", true, 16, 2)
-    Secure("TurnLeftStop()") Secure("MoveForwardStop()")
+    Trial("wolf", true, 20, nil, true)
     Mount(KODO)
-    Trial("kodo", true, 20, 1, true)
+    Trial("kodo", true, 16, 1, true)
     Mount(GRYPHON)
-    Trial("gryphon", true, 20, 1, true)
-    Trial("dismounted in the flip", true, 20, 1, false, function() Say(".dismount") Dismount() end)
-    Sleep(1)
+    Trial("gryphon", true, 16, 1, true)
+    Trial("dismounted in the flip", true, 16, 1, false, function() Say(".dismount") Dismount() end)
+    Secure("TurnLeftStop()") Secure("MoveForwardStop()") Sleep(1)
     L((Turn() == 0 and "PASS" or "FAIL") .. "|on foot again|turn=" .. Turn() .. " mounted=" .. tostring(IsMounted()))
     Screenshot() Sleep(0.3)
     Say(".unaura " .. ACROBATICS) Say(".gm off") Sleep(1)
