@@ -8456,7 +8456,7 @@ int32 Player::ScaleHonorGain(float honor) const
 
 bool Player::RewardHonor(Unit* victim, uint32 groupsize, int32 honor, bool pvptoken)
 {
-    if (Battleground const* bg = GetBattleground(); bg && bg->IsCustomGame())
+    if (Battleground const* bg = GetBattleground(); bg && !bg->PaysHonor())
         return false;
 
     // 'Inactive' this aura prevents the player from gaining honor points and battleground tokens

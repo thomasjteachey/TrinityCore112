@@ -108,6 +108,7 @@ namespace Tales
         Blade,              // it is the sword that wants to
         Toll,               // for a bridge that is not there
         Verdict,            // is a murloc a fish?
+        Challenge,          // three of them, a booked arena, and nobody to fight in it
 
         // Whoever is at the other end of one. Never set out by themselves.
         Rival,

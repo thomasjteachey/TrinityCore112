@@ -42,9 +42,11 @@
 
 #include "custom_barracks_hardcore.h"
 #include "custom_bounty_board.h"
+#include "custom_challenge.h"
 #include "custom_hirelings.h"
 #include "custom_nemesis.h"
 #include "Playerbot/Pve/PlayerbotPveManager.h"
+#include "Playerbot/Pvp/PlayerbotResourceGovernor.h"
 
 #include "Chat.h"
 #include "ChatCommand.h"
@@ -64,6 +66,7 @@
 #include "Miscellaneous/RolledGear.h"
 #include "Miscellaneous/Hirelings.h"
 #include "Miscellaneous/PairStance.h"
+#include "Miscellaneous/TournamentMode.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
@@ -132,6 +135,9 @@ namespace
         uint32 ErrandMinutes = 20;
         uint32 RivalJoinsChance = 60;
         uint32 RepeatHours = 3;
+        std::vector<uint32> Battlegrounds;  // where a crew may call somebody out to
+        uint32 ArenaChance = 50;
+        float Stakes = 2.0f;
     };
 
     Config s_cfg;
@@ -175,6 +181,12 @@ namespace
         c.ErrandMinutes = number("Centurion.Tales.Errands.Minutes", 20, 5, 120);
         c.RivalJoinsChance = number("Centurion.Tales.Errands.RivalJoinsChance", 60, 0, 100);
         c.RepeatHours = number("Centurion.Tales.RepeatHours", 3, 0, 168);
+        std::istringstream places(sConfigMgr->GetStringDefault("Centurion.Tales.Challenge.Battlegrounds", "100,101,102,106"));
+        for (std::string type; std::getline(places, type, ','); )
+            if (int const id = std::atoi(type.c_str()); id > 0)
+                c.Battlegrounds.push_back(uint32(id));
+        c.ArenaChance = number("Centurion.Tales.Challenge.ArenaChance", 50, 0, 100);
+        c.Stakes = std::clamp(sConfigMgr->GetFloatDefault("Centurion.Tales.Challenge.Reward", 2.0f), 1.0f, 10.0f);
         c.SecretCopperPerLevel = number("Centurion.Tales.Secrets.CopperPerLevel", 500, 0, 1000000);
         s_cfg = c;
     }
@@ -474,6 +486,7 @@ namespace
         uint8 Story = 0;                // which of its stories
         ObjectGuid Rival;               // who a grudge is about; who the hunters are after
         WorldLocation Goal;             // where somebody wants to be walked
+        uint32 Place = 0;               // the battleground a crew has booked
         bool Quarry = false;            // waits where it is, however long that takes
         std::set<std::string> Said;
     };
@@ -502,6 +515,7 @@ namespace
         uint32 NextTalk = 0;
         uint32 BetrayAt = 0;            // 0: it is honest
         uint32 FarSince = 0;
+        uint32 AwayUntil = 0;           // they are fighting a match, and coming back
         uint32 NextLanding = 0;
         uint32 KillLineAt = 0;
         std::string NextLine;           // said once the fighting stops
@@ -1228,7 +1242,7 @@ namespace
     // The small strange ones.
     bool IsOdd(Tale tale)
     {
-        return tale >= Tale::Marked && tale <= Tale::Verdict;
+        return tale >= Tale::Marked && tale <= Tale::Challenge;
     }
 
     // The tales whose first bot is there to walk along.
@@ -2678,6 +2692,113 @@ namespace
         });
     }
 
+    // --- a crew with somewhere booked -----------------------------------------
+
+    // Everybody of their party who is not a hired fighter, themselves left out.
+    std::vector<Player*> PartyOf(Player* person)
+    {
+        std::vector<Player*> party;
+        if (Group* group = Hirelings::SharedGroup(person))
+            for (GroupReference* itr = group->GetFirstMember(); itr; itr = itr->next())
+                if (Player* member = itr->GetSource(); member && member != person && IsPerson(member))
+                    party.push_back(member);
+        return party;
+    }
+
+    // Whom a side can be filled up with, nearest their own level first. They
+    // are only copied, so it does not matter what they are doing.
+    std::vector<ObjectGuid> StandIns(Scene const& scene, Player const* person, int32 levels)
+    {
+        std::vector<std::pair<int32, ObjectGuid>> found;
+        for (auto const& pair : ObjectAccessor::GetPlayers())
+        {
+            Player* bot = pair.second;
+            if (!bot || !IsWorldBot(bot) || !bot->IsInWorld() || Hirelings::IsHireling(bot) ||
+                std::any_of(scene.Cast.begin(), scene.Cast.end(), [bot](Actor const& actor) { return actor.Guid == bot->GetGUID(); }))
+                continue;
+            int32 const gap = std::abs(int32(bot->GetLevel()) - int32(person->GetLevel()));
+            if (gap <= levels)
+                found.emplace_back(gap, bot->GetGUID());
+        }
+        Trinity::Containers::RandomShuffle(found);
+        std::stable_sort(found.begin(), found.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
+        std::vector<ObjectGuid> guids;
+        for (auto const& [gap, guid] : found)
+            guids.push_back(guid);
+        return guids;
+    }
+
+    bool BookPlace(Scene& scene, Player* person)
+    {
+        uint32 const people = 1 + uint32(PartyOf(person).size());
+        if (people > 5)
+            return false;       // a raid
+        scene.Story = uint8(urand(0, 2));
+        // Five a side takes more bots than there are at some levels.
+        bool const crowd = StandIns(scene, person, 4).size() >= 6;
+        bool const arena = !crowd || roll_chance_i(int32(s_cfg.ArenaChance));
+        scene.Place = Challenge::PickPlace(person, arena, s_cfg.Battlegrounds, arena ? std::max(3u, people) : 5);
+        if (!scene.Place)
+            scene.Place = Challenge::PickPlace(person, true, s_cfg.Battlegrounds, std::max(3u, people));
+        scene.Flag = scene.Place && std::find(s_cfg.Battlegrounds.begin(), s_cfg.Battlegrounds.end(), scene.Place) != s_cfg.Battlegrounds.end();
+        scene.Other = Challenge::NameOf(scene.Place);
+        return scene.Place && !scene.Other.empty();
+    }
+
+    void OffToTheMatch(Scene& scene)
+    {
+        Player* person = PersonOf(scene);
+        if (!person || !person->IsAlive())
+            return Finish(scene, 0, Moment::Farewell);
+
+        Challenge::Terms terms;
+        terms.Caller = person->GetGUID();
+        terms.Type = scene.Place;
+        terms.Where = scene.Other;
+        terms.Stakes = s_cfg.Stakes;
+        for (Player* member : PartyOf(person))
+        {
+            // Whoever is standing there goes along; anybody busy is asked.
+            bool const beside = InOpenWorld(member) && member->GetMapId() == person->GetMapId() && member->GetDistance(person) < 100.0f &&
+                member->IsAlive() && !member->IsInCombat() && !member->IsInFlight() && !member->isAFK() && !member->duel;
+            (beside ? terms.Beside : terms.Called).push_back(member->GetGUID());
+        }
+        for (Actor const& actor : scene.Cast)
+            if (actor.Here())
+                terms.Crew.push_back(actor.Guid);
+        // Whoever walks with them fights at their side there too.
+        for (auto const& pair : ObjectAccessor::GetPlayers())
+            if (Player* bot = pair.second; bot && Hirelings::EmployerGuid(bot->GetGUID()) == person->GetGUID() && IsWorldBot(bot))
+                terms.Allies.push_back(bot->GetGUID());
+
+        size_t const people = 1 + terms.Beside.size() + terms.Called.size();
+        size_t side = std::max<size_t>({ scene.Flag ? size_t(5) : size_t(3), people, terms.Crew.size() });
+        std::vector<ObjectGuid> const standIns = StandIns(scene, person, 80);
+        size_t next = 0;
+        // Taken in turns, so that neither side gets all the good ones.
+        while (next < standIns.size() && (terms.Crew.size() < side || people + terms.Allies.size() < side))
+        {
+            if (terms.Crew.size() < side)
+                terms.Crew.push_back(standIns[next++]);
+            if (next < standIns.size() && people + terms.Allies.size() < side)
+                terms.Allies.push_back(standIns[next++]);
+        }
+        // Somebody of the party may not come, and the places are kept even.
+        for (size_t spare = 0; spare < people && next < standIns.size(); ++spare)
+            terms.Allies.push_back(standIns[next++]);
+
+        terms.Over = [leader = scene.Cast[0].Guid, name = scene.Cast[0].Name, where = scene.Other, story = scene.Story % 3,
+            testing = scene.Testing](Player* caller, bool won)
+        {
+            static Moment const kBeaten[] = { Moment::YouWon, Moment::YouSpared, Moment::YouMocked };
+            static Moment const kBeat[] = { Moment::ItWon, Moment::YouFled, Moment::Hates };
+            Post(Tale::Challenge, won ? kBeaten[story] : kBeat[story], caller, leader, name, testing, 0, where);
+        };
+        if (!Challenge::Start(std::move(terms)))
+            return Finish(scene, 0, Moment::Farewell);
+        End(scene, true, "off to a match");
+    }
+
     void PlayOdd(Scene& scene)
     {
         switch (scene.What)
@@ -2883,6 +3004,22 @@ namespace
                 }
                 return Ask(scene, 40, [](Scene& s) { SettleVerdict(s, 1); }, [](Scene& s) { SettleVerdict(s, 0); },
                     Finishing(1, Moment::Leave));
+
+            case Tale::Challenge:
+            {
+                static Moment const kSpeech[3][3] = { { Moment::A, Moment::B, Moment::C }, { Moment::D, Moment::E, Moment::F },
+                    { Moment::G, Moment::H, Moment::Offer } };
+                for (size_t i = 0; i < 3; ++i)
+                    Say(scene, i % 2, kSpeech[scene.Story % 3][i]);
+                return Ask(scene, 45, [](Scene& s)
+                {
+                    Enter(s, Phase::Play);
+                    s.Watching = true;
+                    Gesture(s, 0, EMOTE_ONESHOT_CHEER);
+                    Say(s, 0, Moment::Accept);
+                    After(s, 300, OffToTheMatch);
+                }, Finishing(0, Moment::Refuse), Finishing(0, Moment::Leave));
+            }
 
             default:
                 return WalkOff(scene);
@@ -4242,6 +4379,16 @@ namespace
             Player* bot = Find(guid);
             bool const travelling = ObjectAccessor::FindConnectedPlayer(guid) && ObjectAccessor::FindConnectedPlayer(recruit->Person);
 
+            // Called out to a match: it waits for them. A copy of it has gone in.
+            if (Challenge::IsIn(ObjectAccessor::FindConnectedPlayer(recruit->Person)))
+                recruit->AwayUntil = now + 90 * IN_MILLISECONDS;
+            if (now < recruit->AwayUntil && travelling && (!person || !InOpenWorld(person)))
+            {
+                recruit->Until = std::max(recruit->Until, now + 2 * MINUTE * IN_MILLISECONDS);
+                recruit->FarSince = 0;
+                continue;
+            }
+
             // Somewhere it cannot follow, or gone.
             if (!travelling || (person && !InOpenWorld(person)) || (bot && bot->InBattleground()) || !On() || !s_cfg.Recruits)
             {
@@ -4408,6 +4555,7 @@ namespace
             case Tale::Verdict:
             case Tale::Tavern:    return 2;
             case Tale::Captive:
+            case Tale::Challenge:
             case Tale::Deserter:  return 3;
             case Tale::LastStand: return 4;
             case Tale::Camp:      return urand(2, 3);
@@ -4446,7 +4594,8 @@ namespace
             case Tale::Marked:      // whose hunters may
             case Tale::Apprentice:
             case Tale::Blade:
-            case Tale::Toll:        return false;
+            case Tale::Toll:
+            case Tale::Challenge:   return false;
             default:                return IsOdd(tale);
         }
     }
@@ -4570,7 +4719,8 @@ namespace
         }
 
         // Somebody they have met on the way already knows where it is.
-        else if ((IsErrand(tale) || (tale == Tale::Homeward && !lead)) && !PrepareErrand(scene, person, cast[0]))
+        else if (((IsErrand(tale) || (tale == Tale::Homeward && !lead)) && !PrepareErrand(scene, person, cast[0])) ||
+            (tale == Tale::Challenge && !BookPlace(scene, person)))
         {
             for (Actor& actor : scene.Cast)
                 Release(scene, actor, false);
@@ -4643,6 +4793,11 @@ namespace
             return HasRoom(person) ? 70 : 0;
         if (IsErrand(tale))
             return HasRoom(person) ? 160 : 0;
+        // Nobody is called away from an errand, whose twenty minutes run on.
+        if (tale == Tale::Challenge && (person->GetLevel() < 10 || Tournament::IsTournamentCharacter(person) ||
+            playerbot::ResourceGovernor::GetPressureLevel() == playerbot::ResourcePressureLevel::Hard ||
+            std::any_of(g_errands.begin(), g_errands.end(), [person](Errand const& errand) { return errand.Person == person->GetGUID(); })))
+            return 0;
         switch (tale)
         {
             case Tale::Rhymer:      return 130;
@@ -5097,6 +5252,7 @@ public:
         TickBodies();
         TickErrands();
         TickSitters();
+        Challenge::Update();
         PairStance::Update();
 
         if (_sinceDirector >= 5000)
@@ -5143,6 +5299,11 @@ public:
         if (note.Text.find('|') != std::string::npos)
             return;
         Leave(std::move(note));
+    }
+
+    bool OnCustomGameSummonResponse(Player* invitee, ObjectGuid summonerGuid, bool agree) override
+    {
+        return Challenge::OnSummonAnswer(invitee, summonerGuid, agree);
     }
 
     // Party chat with nobody else in the party is talking to them.

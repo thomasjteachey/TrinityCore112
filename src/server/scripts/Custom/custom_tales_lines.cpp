@@ -51,7 +51,7 @@ namespace
         "berserker", "friend", "duel", "laststand", "captive", "deserter", "blooddebt", "debtrepaid",
         "lastwords", "camp", "grave", "tavern", "stranger", "traveller",
         "grudge", "marked", "homeward", "census", "statue", "house", "double", "funeral", "auction", "countdown",
-        "tomorrow", "egg", "unseen", "apprentice", "blade", "toll", "verdict", "rival", "hunters"
+        "tomorrow", "egg", "unseen", "apprentice", "blade", "toll", "verdict", "challenge", "rival", "hunters"
     };
     static_assert(std::size(kKeys) == size_t(Tale::Max));
 
@@ -302,6 +302,37 @@ namespace
         { Tale::Verdict, Moment::Secret, "BOTH? {other}! {other}, did you hear that? It can be BOTH!\nNine YEARS. We had a shop, {name}. We had a little sign, with a net on it. We drew a line down the middle of the floor.\nHere. That's what was in the till. Neither of us would let the other one touch it." },
         { Tale::Verdict, Moment::Struck, "This is about FISH! It's a PRIVATE matter!" },
         { Tale::Verdict, Moment::Slain, "It was... never... about the murloc..." },
+        // Challenge: a crew with somewhere booked, which is {other}. Three crews: the record (A to C), the one
+        // who is missing (D to F), and what they told everybody at home (G, H and Offer).
+        { Tale::Challenge, Moment::A, "{name}? THE {name}? No. No, I'd pictured somebody taller.\nWe're the Ninepins. Forty-one matches, and we've never lost ONE. Ask anybody." },
+        { Tale::Challenge, Moment::B, "Thirty of them didn't turn up." },
+        { Tale::Challenge, Moment::C, "It still COUNTS if they don't turn up!\nWe've got {other} booked, {name}. You and yours against us. Nod, and we'll go now. Or do your knees hurt?" },
+        { Tale::Challenge, Moment::D, "Right. Ahem. {name}! Your mother was... hold on. I can't read this.\nWas your mother a BARREL?" },
+        { Tale::Challenge, Moment::E, "It says barbarian. That's not even an insult. Pell always did the insults." },
+        { Tale::Challenge, Moment::F, "Well, Pell's not HERE, is he?\nLook. We've got {other}, and it's paid for. You and yours, us and ours.\n\"Nod, if you dare.\" That's how Pell used to finish. So. If you dare, {name}." },
+        { Tale::Challenge, Moment::G, "Hold still, {name}. We need to know what you look like.\nIt's only that we've told everybody at home we beat you. Last month, in {other}. There was a DINNER." },
+        { Tale::Challenge, Moment::H, "My aunt gave a toast." },
+        { Tale::Challenge, Moment::Offer, "So you can see it's got to happen now. It's only fair to the aunt.\nYou and yours, against us. Nod, and we'll go and make it true. Shake your head, and we'll just go on saying it." },
+        { Tale::Challenge, Moment::Accept, "HA! We'll wipe the... oh. Oh, that was a yes.\nRight. RIGHT. Everybody hold hands!" },
+        { Tale::Challenge, Moment::Refuse, "No? THERE. Did you see that? Write it down. That's a win, that is." },
+        { Tale::Challenge, Moment::Leave, "Nothing. Not one word. That's either very wise or very rude.\nCome on. SOMEBODY will want to fight us." },
+        { Tale::Challenge, Moment::Farewell, "It's locked. They've LOCKED it. Who had the key?\n...Another day, {name}. You were lucky." },
+        { Tale::Challenge, Moment::NoWar, "Not here. There's nowhere for anybody to SIT." },
+        { Tale::Challenge, Moment::Attack, "What, HERE? There's nowhere for anybody to SIT!" },
+        { Tale::Challenge, Moment::Struck, "We haven't rung the BELL!" },
+        { Tale::Challenge, Moment::Mid, "This doesn't count! It doesn't count with nobody WATCHING!" },
+        { Tale::Challenge, Moment::Low, "Time out! TIME OUT! That's a real rule!" },
+        { Tale::Challenge, Moment::Yield, "All right. All right! That's one to you." },
+        { Tale::Challenge, Moment::Spared, "We won't put this one in the book, if you won't." },
+        { Tale::Challenge, Moment::Kills, "And THAT is what the booking was for." },
+        { Tale::Challenge, Moment::Slain, "Tell them... it was a draw..." },
+        // The post, by crew: beaten, and then not.
+        { Tale::Challenge, Moment::YouWon, "Forty-one and one\nWe have had a meeting about the record, {name}.\nThirty of them never turned up. Six were asleep. Four thought we were selling something, and one was a scarecrow. You are the first that ever hit back.\nWe would like to say that it was horrible, and could we do it again when the arm is better. We had no idea that was what it was LIKE." },
+        { Tale::Challenge, Moment::ItWon, "Forty-two\nThat makes forty-two, {name}. We are having it painted on the cart.\nIt is the first one with anybody awake in it, and we did not care for it. You looked so surprised. Nobody ever tells you about that part.\nWe have gone back to asking people who are out." },
+        { Tale::Challenge, Moment::YouSpared, "About the match\nYou will have seen that we were not much good, {name}. Pell was the good one.\nPell booked the whole year, in the winter, and then there was the spring, and only three of us. We said that we would turn up to every one of them all the same. You were the last in the book.\nPell would have liked losing to you. There would have been something about your hat." },
+        { Tale::Challenge, Moment::YouFled, "About the match\nWe have not won since the spring, {name}. We did not know what to do. We stood there. Somebody should have shouted something, and that was always Pell.\nSo we went up the hill and told Pell about it, all three of us at once. We may have made you out to be a bit bigger than you are.\nThank you for coming. You were the last in the book." },
+        { Tale::Challenge, Moment::YouMocked, "We have told them\nWe said at home that it was a rematch, {name}. The aunt asked how you fight, and none of us could think of a bad word to say, so it was a quiet supper.\nShe says that you are to come to dinner. We said we would ask.\nShe says that you are to come INSTEAD of us." },
+        { Tale::Challenge, Moment::Hates, "It is true now\nWe only wanted to put in writing that it really happened, {name}, as of today.\nWe thought it would be better. It was a much better fight when we made it up. You had a beard, and there was a bridge.\nThe aunt says that she never doubted us. We feel dreadful. There is pie, if you are ever by." },
 
         // ------------------------------------------------------------ the secrets
         // What somebody hears who took one of them at its word, and how it greets them afterwards.

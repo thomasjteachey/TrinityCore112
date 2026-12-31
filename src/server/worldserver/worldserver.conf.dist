@@ -5311,7 +5311,7 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #                     laststand, captive, deserter, blooddebt, debtrepaid, lastwords, camp, grave,
 #                     tavern, stranger, traveller, grudge, marked, homeward, census, statue, house,
 #                     double, funeral, auction, countdown, tomorrow, egg, unseen, apprentice, blade,
-#                     toll, verdict.
+#                     toll, verdict, challenge.
 #        Default:     ""
 #
 #    Centurion.Tales.FirstMinutes
@@ -5388,6 +5388,20 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #                     0 for no secrets. Nothing in the game mentions them.
 #        Default:     500
 #
+#    Centurion.Tales.Challenge.Battlegrounds
+#    Centurion.Tales.Challenge.ArenaChance
+#    Centurion.Tales.Challenge.Reward
+#        Description: A crew calls somebody of level 10 and up out to a match. Their whole party goes
+#                     along: whoever stands beside them at once, the rest by a summons they have 40
+#                     seconds to take. Bots fill both sides, three against three in an arena and five
+#                     against five in a battleground, or as many as the party is.
+#                     The battlegrounds it may be in (type ids; one the level or the size does not fit
+#                     is left out), the chance (%) that it is an arena instead (the rotation of All
+#                     Arenas), and how many times over the winners are paid the honor and experience of
+#                     the match. It pays what a queued one does otherwise; marks, spoils and arena points
+#                     it never pays.
+#        Default:     "100,101,102,106" (Scarlet Chapel, Blackrock Throne, Obsidian Colosseum, Temple of Kotmogu), 50, 2
+#
 #    Centurion.Tales.CampfireObject
 #    Centurion.Tales.GraveObject
 #        Description: Gameobject entries set down for a camp and a grave. 0 for none.
@@ -5416,6 +5430,9 @@ Centurion.Tales.Recruits.BetrayChance = 12
 Centurion.Tales.Errands.Minutes = 20
 Centurion.Tales.Errands.RivalJoinsChance = 60
 Centurion.Tales.Secrets.CopperPerLevel = 500
+Centurion.Tales.Challenge.Battlegrounds = "100,101,102,106"
+Centurion.Tales.Challenge.ArenaChance = 50
+Centurion.Tales.Challenge.Reward = 2
 Centurion.Tales.CampfireObject = 29784
 Centurion.Tales.GraveObject = 192256
 
