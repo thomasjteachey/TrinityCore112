@@ -49,6 +49,18 @@ int main() {
     const std::vector<uint8_t> hostile = Pack(wrong);
     CHECK(!Unpack(hostile.data(), hostile.size(), two));
 
+    // thin paint: a color of its own, there and back, and half of the armor still shows
+    Painting thin;
+    CHECK(thin.ColorCell(0xFF0000) == 1 && thin.ColorCell(0x80FF0000) == 2 && thin.ColorCell(0x80FF0000) == 2);
+    thin.cells.fill(2);
+    const std::vector<uint8_t> thinPacked = Pack(thin);
+    CHECK(Unpack(thinPacked.data(), thinPacked.size(), two) && two.colors == thin.colors && two.colors[1] == 0x80FF0000u);
+    const Picture half(thin.cells.data(), kSize, thin.colors);
+    for (const int32_t size : { 512, 256, 64 }) {
+        const Picture::Texel texel = half.Sample(size / 2, size / 4, size, size);
+        CHECK(texel.a > 126 && texel.a < 128 && texel.r > 126 && texel.r < 128 && texel.g == 0);
+    }
+
     // more colors than fit: unused ones go first, then the nearest is taken
     Painting many;
     for (uint32_t i = 0; i < kColors; i++) many.cells[i] = many.ColorCell(i * 3);
@@ -172,6 +184,7 @@ int main() {
     blade.key = 9;
     for (int32_t y = 0; y < kPieceSize / 2; y++) for (int32_t x = 0; x < kPieceSize; x++) blade.cells[y * kPieceSize + x] = 1;
     const PieceCanvas paint(blade, { 0xFF0000 });
+    const PieceCanvas thinPaint(blade, { 0x80FF0000 });
     const int32_t shapes[][2] = { { 128, 128 }, { 64, 256 }, { 256, 64 }, { 512, 512 }, { 32, 32 }, { 8, 256 } };
     for (const auto& shape : shapes) {
         const int32_t w = shape[0], h = shape[1];
@@ -196,6 +209,11 @@ int main() {
             CHECK(off.m_r == 128 && off.m_g == 128 && off.m_a == 40);
         }
         for (uint32_t i = 0; i < levels; i++) for (const C4Pixel& texel : to[i]) CHECK(texel.m_a == 40);   // every texel written
+
+        thinPaint.Blend(target, plain, w, h, levels, Cells::All());
+        const C4Pixel through = to[0][(h / 4) * w + w / 2];
+        CHECK(through.m_r > 160 && through.m_r < 230 && through.m_g > 55 && through.m_g < 75 && through.m_a == 40);
+        paint.Blend(target, plain, w, h, levels, Cells::All());
 
         // a dab alone: only its corner is mixed again, and all of it
         for (auto& level : to) for (C4Pixel& texel : level) texel = { 1, 2, 3, 4 };

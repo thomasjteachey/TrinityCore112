@@ -30,7 +30,7 @@ function methods:IsShown() return self.shown end
 function methods:Enable() self.enabled = true end
 function methods:Disable() self.enabled = false end
 function methods:SetText(text) self.text = text end
-function methods:SetValue(value) self.value = value end
+function methods:SetValue(value) self.value = value if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, self.value) end end
 function methods:GetValue() return self.value end
 function methods:SetChecked(on) self.checked = on end
 function methods:GetChecked() return self.checked end
@@ -116,11 +116,11 @@ assert(window:IsShown() and MOCK.open)
 eq(window.cost.text, "Cost: 1 x Mark of Honor: Horde")
 eq(model.unit, "player") eq(MOCK.bare, 1) eq(window.undo.enabled, false)
 
--- a stroke: scale 0.5, frame at 100, 200, 320 x 430
-MOCK.x, MOCK.y, MOCK.down.LeftButton = (100 + 160) * 0.5, (200 + 107.5) * 0.5, true
+-- a stroke: scale 0.5, frame at 100, 200, 320 x 470
+MOCK.x, MOCK.y, MOCK.down.LeftButton = (100 + 160) * 0.5, (200 + 117.5) * 0.5, true
 model.scripts.OnMouseDown(model, "LeftButton")
 local s = MOCK.strokes[1]
-near(s[2], 0.5) near(s[3], 0.25) near(s[4], 0.5) near(s[6], 20 / 2 / 430, "radius") eq(s[7], 0xC81E1E)
+near(s[2], 0.5) near(s[3], 0.25) near(s[4], 0.5) near(s[6], 20 / 2 / 470, "radius") eq(s[7], 0xC81E1E)
 eq(window.undo.enabled, true)
 model.scripts.OnUpdate(model) eq(#MOCK.strokes, 1, "a mouse at rest does not paint again")
 MOCK.x = (100 + 240) * 0.5 model.scripts.OnUpdate(model)
@@ -134,6 +134,12 @@ model.scripts.OnMouseDown(model, "LeftButton") eq(MOCK.strokes[3][7], nil, "the 
 window.swatches[1].scripts.OnClick(window.swatches[1]) eq(window.eraser.checked, false)
 model.scripts.OnMouseDown(model, "LeftButton") eq(MOCK.strokes[4][7], 0xF2F2F2)
 model.painting = nil
+
+-- thin paint
+eq(CenturionGearPaintOpacityText.text, "Opacity: 100%")
+CenturionGearPaintOpacity:SetValue(40) eq(CenturionGearPaintOpacityText.text, "Opacity: 40%")
+model.scripts.OnMouseDown(model, "LeftButton") eq(table.remove(MOCK.strokes)[7], 0x99F2F2F2, "how far the armor shows through goes with the color")
+CenturionGearPaintOpacity:SetValue(100) model.painting = nil
 
 -- turn and zoom
 MOCK.x, MOCK.y, MOCK.down.RightButton = 100, 100, true
