@@ -7565,6 +7565,63 @@ Centurion.Sprays.AreaCap = 12
 Centurion.Sprays.BoxItem = 35721
 
 #
+#    Centurion.ArenaScreen.Enable
+#        A four-sided screen hangs over the Gurubashi Arena, and everybody there with the Mados
+#        client watches the same YouTube video on it. Players pay gold to put one in the queue.
+#        What was paid for survives a restart (arena_screen_queue in the characters database,
+#        made at the start when it is missing). Staff: .arenascreen, .arenascreen remove <n>,
+#        .arenascreen block <n>.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
+#    Centurion.ArenaScreen.MaxLength
+#        The longest video that is taken, in seconds (10-3600).
+#        Default:     300
+#
+#    Centurion.ArenaScreen.MaxQueue
+#        No more videos than this, the one that is on included (1-50).
+#        Default:     20
+#
+#    Centurion.ArenaScreen.Price.Base
+#    Centurion.ArenaScreen.Price.PerMinute
+#    Centurion.ArenaScreen.Price.QueuePercent
+#        What a video costs, in copper: (Base + PerMinute for every minute it lasts, by the
+#        second), and QueuePercent more for each video in front of it, the one that is on
+#        included. As set here three minutes cost 8 gold with nothing on and 20 behind three.
+#        Default:     20000
+#                     20000
+#                     50
+#
+#    Centurion.ArenaScreen.X
+#    Centurion.ArenaScreen.Y
+#    Centurion.ArenaScreen.Z
+#    Centurion.ArenaScreen.Facing
+#    Centurion.ArenaScreen.Width
+#        The middle of the lower edge on map 0, where the first of the four sides faces, and how
+#        wide one side is, in yards (4-80).
+#        Default:     over the middle of the sand, 26 yards wide
+#
+#    Centurion.ArenaScreen.SeenFrom
+#        How far from its middle the screen is seen and heard and videos can be queued, in
+#        yards (20-400).
+#        Default:     130
+#        Changes to these keys apply at once after .reload config.
+#
+
+Centurion.ArenaScreen.Enable = 0
+Centurion.ArenaScreen.MaxLength = 300
+Centurion.ArenaScreen.MaxQueue = 20
+Centurion.ArenaScreen.Price.Base = 20000
+Centurion.ArenaScreen.Price.PerMinute = 20000
+Centurion.ArenaScreen.Price.QueuePercent = 50
+Centurion.ArenaScreen.X = -13205.9
+Centurion.ArenaScreen.Y = 271.8
+Centurion.ArenaScreen.Z = 52
+Centurion.ArenaScreen.Facing = 0
+Centurion.ArenaScreen.Width = 26
+Centurion.ArenaScreen.SeenFrom = 130
+
+#
 #    Centurion.PetGarden.Enable
 #        The Pet Garden (map 1700): a walled meadow where the companion pets a player has
 #        collected run free, are fed fruit and race the pets of other players. Creature 925700

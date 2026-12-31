@@ -1,0 +1,516 @@
+/*
+ * Centurion: the screen over the Gurubashi Arena.
+ *
+ * Everybody in the arena sees the same YouTube video at the same second. A player who wants to show one pays gold for
+ * it: the longer the video and the more videos are in front of it, the more. Nothing longer than MaxLength is taken.
+ *
+ * The realm never talks to YouTube. It keeps the queue, the clock and the money, and knows a video by its 11 letters;
+ * the Mados client plays it with YouTube's own player (WorldClient/ArenaScreen.cpp). The client that asks for a video
+ * also tells its length and title. Nobody gains by lying: a video is shown for as long as was paid for, then the next
+ * one starts, and what is said to be too long is not taken.
+ *
+ * The queue is in arena_screen_queue in the characters database, so what was paid for is still there after a restart
+ * (the video that was on starts over). arena_screen_block has the videos nobody may show any more.
+ *
+ * What travels on the addon channel (seconds, copper; angles in radians):
+ *   CCGAMEREQ  SCREEN:HI:<protocol>                              near the arena, until HERE answers
+ *              SCREEN:ADD:<video>:<seconds>:<copper agreed to>:<title>
+ *   CCGAME     SCREEN:HERE:<x>:<y>:<z>:<facing>:<width>:<seen from>
+ *              SCREEN:RULES:<longest>:<most in the queue>:<copper base>:<copper a minute>:<percent more for each in front>
+ *              SCREEN:LIST:<count>:<ms the first has been on; under 0: it starts in as many>
+ *              SCREEN:ITEM:<n, from 1>:<id>:<mine>:<video>:<seconds>:<who>:<title>      <count> of these follow
+ *              SCREEN:OK:<copper paid>:<videos in front>
+ *              SCREEN:NO:<far|muted|full|long|video|price|gold>
+ *              SCREEN:OFF
+ *
+ * Everything runs on the world thread. Off unless Centurion.ArenaScreen.Enable = 1.
+ */
+
+#include "Chat.h"
+#include "ChatCommand.h"
+#include "Config.h"
+#include "DatabaseEnv.h"
+#include "Log.h"
+#include "Miscellaneous/AddonRequestRoutes.h"
+#include "ObjectAccessor.h"
+#include "ObjectGuid.h"
+#include "Player.h"
+#include "RBAC.h"
+#include "ScriptMgr.h"
+#include "SharedDefines.h"
+#include "StringConvert.h"
+#include "StringFormat.h"
+#include "Timer.h"
+#include "Util.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
+#include <algorithm>
+#include <array>
+#include <deque>
+#include <unordered_map>
+#include <unordered_set>
+
+using namespace Trinity::ChatCommands;
+
+namespace
+{
+    constexpr uint32 MAP_ID = 0;
+    constexpr size_t TITLE_LENGTH = 80;
+    // Between two videos: time for the clients to load the next one.
+    constexpr int32 BREAK_MS = 3000;
+    // A video of 3:20 is a little longer than 200 seconds.
+    constexpr int32 TAIL_MS = 1000;
+    // Told a little before they are close enough to see it.
+    constexpr float TELL_MARGIN = 40.0f;
+
+    struct Video
+    {
+        uint32 Id = 0;
+        std::string Code;
+        uint32 Length = 0;
+        std::string Title;
+        ObjectGuid::LowType Owner = 0;
+        std::string OwnerName;
+    };
+
+    struct Listener
+    {
+        uint32 Hello = 0;           // when it last said HI
+        uint32 Revision = 0;        // of the queue it was told
+    };
+
+    std::deque<Video> _queue;       // the first one is on the screen
+    uint32 _firstStarts = 0;        // getMSTime() at which it begins; may be ahead
+    uint32 _revision = 1;
+    uint32 _nextId = 1;
+    bool _loaded = false;
+    std::unordered_map<ObjectGuid, Listener> _listeners;
+    std::unordered_set<std::string> _blocked;
+
+    bool Enabled()
+    {
+        return sConfigMgr->GetBoolDefault("Centurion.ArenaScreen.Enable", false, true);
+    }
+
+    uint32 Number(char const* key, int32 fallback, int32 lowest, int32 highest)
+    {
+        return uint32(std::clamp(sConfigMgr->GetIntDefault(key, fallback, true), lowest, highest));
+    }
+
+    uint32 MaxLength() { return Number("Centurion.ArenaScreen.MaxLength", 300, 10, 3600); }
+    uint32 MaxQueue() { return Number("Centurion.ArenaScreen.MaxQueue", 20, 1, 50); }
+    uint32 PriceBase() { return Number("Centurion.ArenaScreen.Price.Base", 20000, 0, 10000000); }
+    uint32 PriceMinute() { return Number("Centurion.ArenaScreen.Price.PerMinute", 20000, 0, 10000000); }
+    uint32 PriceQueue() { return Number("Centurion.ArenaScreen.Price.QueuePercent", 50, 0, 1000); }
+    float SeenFrom() { return std::clamp(sConfigMgr->GetFloatDefault("Centurion.ArenaScreen.SeenFrom", 130.0f, true), 20.0f, 400.0f); }
+
+    Position Place()
+    {
+        return Position(sConfigMgr->GetFloatDefault("Centurion.ArenaScreen.X", -13205.9f, true),
+            sConfigMgr->GetFloatDefault("Centurion.ArenaScreen.Y", 271.8f, true),
+            sConfigMgr->GetFloatDefault("Centurion.ArenaScreen.Z", 52.0f, true),
+            sConfigMgr->GetFloatDefault("Centurion.ArenaScreen.Facing", 0.0f, true));
+    }
+
+    // The client works it out the same way (CenturionArenaScreen.lua): keep the two alike, down to the rounding.
+    uint32 Price(uint32 seconds, size_t inFront)
+    {
+        uint64 const price = (uint64(PriceBase()) + uint64(PriceMinute()) * seconds / 60) * (100 + uint64(PriceQueue()) * inFront) / 100;
+        return uint32(std::min<uint64>(price, MAX_MONEY_AMOUNT));
+    }
+
+    bool IsCode(std::string_view code)
+    {
+        return code.size() == 11 && std::all_of(code.begin(), code.end(), [](char c)
+        {
+            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+        });
+    }
+
+    // What a player's client says a video is called goes on the screens of others: no colours, links or line breaks,
+    // and no emojis, which neither the client's fonts nor the database connection know.
+    std::string CleanTitle(std::string_view text)
+    {
+        std::wstring wide;
+        if (!Utf8toWStr(text, wide))
+            return "Untitled";
+
+        std::wstring clean;
+        for (wchar_t c : wide)
+            if (c >= 32 && (c < 127 || c >= 160) && uint32(c) <= 0xFFFF && clean.size() < TITLE_LENGTH)
+                clean += c == L'|' ? L'/' : c;
+
+        std::string title;
+        if (clean.find_first_not_of(L' ') == std::wstring::npos || !WStrToUtf8(clean, title))
+            return "Untitled";
+
+        return title;
+    }
+
+    void SendLine(Player* player, std::string const& line)
+    {
+        if (!player->GetSession() || player->GetSession()->IsVirtualSession())
+            return;
+
+        WorldPacket data;
+        ChatHandler::BuildChatPacket(data, CHAT_MSG_WHISPER, LANG_ADDON, player->GetGUID(), player->GetGUID(),
+            "CCGAME\t" + line, 0, player->GetName(), player->GetName());
+        player->SendDirectMessage(&data);
+    }
+
+    bool IsNear(Player const* player, float margin)
+    {
+        return player->IsInWorld() && player->GetMapId() == MAP_ID && player->GetExactDist2d(Place()) <= SeenFrom() + margin;
+    }
+
+    int32 Elapsed()
+    {
+        return _queue.empty() ? 0 : int32(getMSTime() - _firstStarts);
+    }
+
+    void SendRules(Player* player)
+    {
+        Position const place = Place();
+        SendLine(player, Trinity::StringFormat("SCREEN:HERE:{:.2f}:{:.2f}:{:.2f}:{:.3f}:{:.1f}:{:.0f}", place.GetPositionX(),
+            place.GetPositionY(), place.GetPositionZ(), place.GetOrientation(),
+            std::clamp(sConfigMgr->GetFloatDefault("Centurion.ArenaScreen.Width", 26.0f, true), 4.0f, 80.0f), SeenFrom()));
+        SendLine(player, Trinity::StringFormat("SCREEN:RULES:{}:{}:{}:{}:{}", MaxLength(), MaxQueue(), PriceBase(), PriceMinute(), PriceQueue()));
+    }
+
+    void SendQueue(Player* player, Listener& listener)
+    {
+        listener.Revision = _revision;
+        SendLine(player, Trinity::StringFormat("SCREEN:LIST:{}:{}", _queue.size(), Elapsed()));
+        uint32 n = 0;
+        for (Video const& video : _queue)
+            SendLine(player, Trinity::StringFormat("SCREEN:ITEM:{}:{}:{}:{}:{}:{}:{}", ++n, video.Id,
+                video.Owner == player->GetGUID().GetCounter() ? 1 : 0, video.Code, video.Length, video.OwnerName, video.Title));
+    }
+
+    // Takes a video out, whether it has been shown or not. The first: the next one comes on.
+    void Remove(size_t index)
+    {
+        CharacterDatabase.Execute(Trinity::StringFormat("DELETE FROM arena_screen_queue WHERE id = {}", _queue[index].Id).c_str());
+        _queue.erase(_queue.begin() + index);
+        if (!index)
+            _firstStarts = getMSTime() + BREAK_MS;
+
+        ++_revision;
+    }
+
+    void Hello(Player* player)
+    {
+        Listener& listener = _listeners[player->GetGUID()];
+        if (listener.Hello && GetMSTimeDiffToNow(listener.Hello) < 1 * IN_MILLISECONDS)
+            return;
+
+        listener.Hello = std::max<uint32>(getMSTime(), 1);
+        listener.Revision = 0;      // the queue follows as soon as they are near
+        SendRules(player);
+    }
+
+    // Why this player cannot show this video, or nullptr.
+    char const* Refusal(Player* player, std::string_view code, uint32 seconds, uint32 agreed, uint32 price)
+    {
+        if (!IsNear(player, 0.0f))
+            return "far";
+
+        if (!player->GetSession()->CanSpeak())
+            return "muted";
+
+        if (_queue.size() >= MaxQueue())
+            return "full";
+
+        if (!IsCode(code) || !seconds || _blocked.count(std::string(code)))
+            return "video";
+
+        if (seconds > MaxLength())
+            return "long";
+
+        // Somebody was quicker, and it costs more than the window said.
+        if (price > agreed)
+            return "price";
+
+        if (!player->HasEnoughMoney(price))
+            return "gold";
+
+        return nullptr;
+    }
+
+    void Add(Player* player, std::string_view argument)
+    {
+        // The title comes last and may have colons.
+        std::array<std::string_view, 3> parts;
+        for (std::string_view& part : parts)
+        {
+            size_t const colon = argument.find(':');
+            if (colon == std::string_view::npos)
+                return;
+
+            part = argument.substr(0, colon);
+            argument.remove_prefix(colon + 1);
+        }
+
+        Optional<uint32> const seconds = Trinity::StringTo<uint32>(parts[1]);
+        Optional<uint32> const agreed = Trinity::StringTo<uint32>(parts[2]);
+        if (!seconds || !agreed)
+            return;
+
+        size_t const inFront = _queue.size();
+        uint32 const price = Price(*seconds, inFront);
+        if (char const* why = Refusal(player, parts[0], *seconds, *agreed, price))
+        {
+            SendLine(player, Trinity::StringFormat("SCREEN:NO:{}", why));
+            return;
+        }
+
+        Video video;
+        video.Id = _nextId++;
+        video.Code = parts[0];
+        video.Length = *seconds;
+        video.Title = CleanTitle(argument);
+        video.Owner = player->GetGUID().GetCounter();
+        video.OwnerName = player->GetName();
+
+        // The gold goes and the video comes together, whatever happens to the server next.
+        player->ModifyMoney(-int32(price));
+        std::string title = video.Title;
+        CharacterDatabase.EscapeString(title);
+        std::string name = video.OwnerName;
+        CharacterDatabase.EscapeString(name);
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        player->SaveInventoryAndGoldToDB(trans);
+        trans->Append(Trinity::StringFormat("INSERT INTO arena_screen_queue (id, video, length, title, owner, owner_name, paid) "
+            "VALUES ({}, '{}', {}, '{}', {}, '{}', {})", video.Id, video.Code, video.Length, title, video.Owner, name, price).c_str());
+        CharacterDatabase.CommitTransaction(trans);
+
+        TC_LOG_INFO("entities.player", "Arena screen: {} ({}) queued {} '{}', {} s, behind {}, for {} copper", player->GetName(),
+            player->GetGUID().ToString(), video.Code, video.Title, video.Length, inFront, price);
+
+        if (_queue.empty())
+            _firstStarts = getMSTime() + BREAK_MS;
+
+        _queue.push_back(std::move(video));
+        ++_revision;
+        SendLine(player, Trinity::StringFormat("SCREEN:OK:{}:{}", price, inFront));
+    }
+
+    void HandleRequest(Player* player, std::string_view argument)
+    {
+        if (!player || !player->GetSession() || !Enabled())
+            return;
+
+        size_t const colon = argument.find(':');
+        std::string_view const verb = argument.substr(0, colon);
+        if (verb == "HI")
+            Hello(player);
+        else if (verb == "ADD" && colon != std::string_view::npos)
+            Add(player, argument.substr(colon + 1));
+    }
+
+    void Load()
+    {
+        CharacterDatabase.DirectExecute("CREATE TABLE IF NOT EXISTS arena_screen_queue ("
+            "id INT UNSIGNED NOT NULL, video CHAR(11) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'YouTube', "
+            "length INT UNSIGNED NOT NULL COMMENT 'seconds', title VARCHAR(255) CHARACTER SET utf8mb4 NOT NULL, "
+            "owner INT UNSIGNED NOT NULL COMMENT 'characters.guid', owner_name VARCHAR(64) CHARACTER SET utf8mb4 NOT NULL, "
+            "paid INT UNSIGNED NOT NULL COMMENT 'copper', PRIMARY KEY (id)) ENGINE=InnoDB");
+        CharacterDatabase.DirectExecute("CREATE TABLE IF NOT EXISTS arena_screen_block ("
+            "video CHAR(11) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, PRIMARY KEY (video)) ENGINE=InnoDB");
+
+        if (QueryResult result = CharacterDatabase.Query("SELECT video FROM arena_screen_block"))
+        {
+            do
+                _blocked.insert((*result)[0].GetString());
+            while (result->NextRow());
+        }
+
+        if (QueryResult result = CharacterDatabase.Query("SELECT id, video, length, title, owner, owner_name FROM arena_screen_queue ORDER BY id"))
+        {
+            do
+            {
+                Field const* fields = result->Fetch();
+                Video video;
+                video.Id = fields[0].GetUInt32();
+                video.Code = fields[1].GetString();
+                video.Length = fields[2].GetUInt32();
+                video.Title = fields[3].GetString();
+                video.Owner = fields[4].GetUInt32();
+                video.OwnerName = fields[5].GetString();
+                _nextId = video.Id + 1;
+                _queue.push_back(std::move(video));
+            } while (result->NextRow());
+        }
+
+        _firstStarts = getMSTime() + BREAK_MS;
+        _loaded = true;
+    }
+
+    std::string Clock(uint32 seconds)
+    {
+        return Trinity::StringFormat("{}:{:02}", seconds / 60, seconds % 60);
+    }
+}
+
+class custom_arena_screen_world : public WorldScript
+{
+public:
+    custom_arena_screen_world() : WorldScript("custom_arena_screen_world") { }
+
+    void OnConfigLoad(bool reload) override
+    {
+        bool const enabled = Enabled();
+        if (enabled && !_loaded)
+            Load();
+
+        if (!reload)
+            return;
+
+        // Everybody who knows the screen learns where it is now, what it costs, or that it is gone. The clock went on.
+        for (auto& [guid, listener] : _listeners)
+        {
+            if (Player* player = ObjectAccessor::FindConnectedPlayer(guid))
+            {
+                if (enabled)
+                    SendRules(player);
+                else
+                    SendLine(player, "SCREEN:OFF");
+            }
+            listener.Revision = 0;
+        }
+    }
+
+    void OnUpdate(uint32 diff) override
+    {
+        if (_untilLook > diff)
+        {
+            _untilLook -= diff;
+            return;
+        }
+
+        _untilLook = 500;
+        if (!Enabled())
+            return;
+
+        if (!_queue.empty() && Elapsed() >= int32(_queue.front().Length) * IN_MILLISECONDS + TAIL_MS)
+            Remove(0);
+
+        for (auto& [guid, listener] : _listeners)
+            if (listener.Revision != _revision)
+                if (Player* player = ObjectAccessor::FindConnectedPlayer(guid))
+                    if (IsNear(player, TELL_MARGIN))
+                        SendQueue(player, listener);
+    }
+
+private:
+    uint32 _untilLook = 0;
+};
+
+class custom_arena_screen_player : public PlayerScript
+{
+public:
+    custom_arena_screen_player() : PlayerScript("custom_arena_screen_player") { }
+
+    void OnLogout(Player* player) override
+    {
+        _listeners.erase(player->GetGUID());
+    }
+};
+
+// .arenascreen                  what is on and what comes, with who paid for it
+// .arenascreen remove <n>       takes the n-th out; 1 is the one on the screen
+// .arenascreen block <n>        the same, and nobody can show that video again
+// .arenascreen unblock <video>  the 11 letters of its address
+// No gold goes back by itself.
+class custom_arena_screen_commandscript : public CommandScript
+{
+public:
+    custom_arena_screen_commandscript() : CommandScript("custom_arena_screen_commandscript") { }
+
+    ChatCommandTable GetCommands() const override
+    {
+        static ChatCommandTable screenCommandTable =
+        {
+            { "remove",  HandleRemove,  rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
+            { "block",   HandleBlock,   rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
+            { "unblock", HandleUnblock, rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
+            { "",        HandleShow,    rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
+        };
+        static ChatCommandTable commandTable =
+        {
+            { "arenascreen", screenCommandTable },
+        };
+        return commandTable;
+    }
+
+    static bool HandleShow(ChatHandler* handler)
+    {
+        if (_queue.empty())
+            handler->SendSysMessage(Enabled() ? "Nothing is on the arena screen." : "The arena screen is off (Centurion.ArenaScreen.Enable).");
+
+        uint32 n = 0;
+        for (Video const& video : _queue)
+            handler->SendSysMessage(Trinity::StringFormat("{}. {} ({}) by {}, {}", ++n, video.Title, Clock(video.Length),
+                video.OwnerName, video.Code).c_str());
+
+        return true;
+    }
+
+    static bool HandleRemove(ChatHandler* handler, uint32 n)
+    {
+        return Take(handler, n, false);
+    }
+
+    static bool HandleBlock(ChatHandler* handler, uint32 n)
+    {
+        return Take(handler, n, true);
+    }
+
+    static bool HandleUnblock(ChatHandler* handler, std::string code)
+    {
+        if (!_blocked.erase(code))
+            return Refuse(handler, "That video is not blocked.");
+
+        CharacterDatabase.Execute(Trinity::StringFormat("DELETE FROM arena_screen_block WHERE video = '{}'", code).c_str());
+        handler->SendSysMessage("Players can show it again.");
+        return true;
+    }
+
+private:
+    static bool Refuse(ChatHandler* handler, char const* why)
+    {
+        handler->SendSysMessage(why);
+        handler->SetSentErrorMessage(true);
+        return false;
+    }
+
+    static bool Take(ChatHandler* handler, uint32 n, bool block)
+    {
+        if (!n || n > _queue.size())
+            return Refuse(handler, "There is no such video, see .arenascreen.");
+
+        Video const video = _queue[n - 1];
+        Remove(n - 1);
+        if (block)
+        {
+            // Every other copy in the queue goes too.
+            for (size_t i = _queue.size(); i--;)
+                if (_queue[i].Code == video.Code)
+                    Remove(i);
+
+            _blocked.insert(video.Code);
+            CharacterDatabase.Execute(Trinity::StringFormat("INSERT IGNORE INTO arena_screen_block (video) VALUES ('{}')", video.Code).c_str());
+        }
+
+        handler->SendSysMessage(Trinity::StringFormat("{} {} by {}.", block ? "Blocked" : "Removed", video.Title, video.OwnerName).c_str());
+        return true;
+    }
+};
+
+void AddSC_custom_arena_screen()
+{
+    AddonRequestRoutes::Register("SCREEN", &HandleRequest);
+    new custom_arena_screen_world();
+    new custom_arena_screen_player();
+    new custom_arena_screen_commandscript();
+}
