@@ -264,6 +264,17 @@ The offline half is `..\test_loose_items.py <centurion-mados checkout>`: the cli
 on its own, dropped on flat ground, slopes, stairs, bumps and ledges and beside walls, at 15 to 240 frames a second.
 `..\test_ragdoll.py` also shoves its bodies once they lie still.
 
+## The /fart emote (2026-12-31)
+
+`scenarios/fart.lua` (`-Place '-1777.2,-198.8,-9.0,0.8' -Map 1 -TimeoutSeconds 180`) films the pose from the side, from behind and
+while walking off, and checks that the cloud comes at the right moment and stays where the character stood. `MadosQAFart([true])`
+(automation builds) returns clouds, poses, cut, the last cloud's x, y, z and whether the player is posed now; `true` performs the emote
+first. `make_fart_gif.py <run folder> <out.gif> [film ...]` makes the GIF.
+
+The offline half is `..\test_gesture.py <centurion-mados checkout> --models <folder of player .M2 files>`: the client's own pose code
+(`M2Gesture.cpp`) on every player model: feet stay planted, no bone is stretched, nothing jumps, hands reach the knees, the start and
+end fit the stand animation, stopping early is smooth. `--sheet x.png` and `--gif x.gif` draw it (these need the `.skin` files too).
+
 ## Victory podium (2026-12-30)
 
 `scenarios/victory_podium_run.sh <exe> "Arathi Basin, arena" [alliance|horde] [full|short]` plays real matches on CenturionDev
