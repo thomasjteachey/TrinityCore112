@@ -20,7 +20,7 @@ tar czf - -C "$ROOT/tools/rolledgear" make_ember.py | "$P" -agent -batch $H 'set
   sed -i "/^Centurion.RolledGear.\(Ember\|Orb\)/d" $T/etc/worldserver.conf
   printf "%s\n" "Centurion.RolledGear.Ember = 100" "Centurion.RolledGear.Orb.Drop = 100" "Centurion.RolledGear.Orb.Quest = 100" "Centurion.RolledGear.Orb.Ascension = 0" "Centurion.RolledGear.Orb.Ascension.Hard = 100" >> $T/etc/worldserver.conf; cat out/ember.sql; rm -r $W' > "$WORK/ember.sql"
 bash "$RTS" sql world < "$WORK/ember.sql"
-for n in ${TESTS:-wildforge_ember wildforge_colors wildforge_orbs wildforge_bench wildforge_ember_after}; do      # the last goes on with what the one before it left
+for n in ${TESTS:-wildforge_ember wildforge_colors wildforge_orbs wildforge_drops wildforge_bench wildforge_ember_after}; do      # the last goes on with what the one before it left
   echo "===== $n"
   MF_HELD=Queue pwsh -NoProfile -File "$(cygpath -w "$ROOT/tools/tanaris/realm/rts-qa.ps1")" -Exe "$EXE" -Server "$SERVER" -Pack "$PACK" -Map 1 -Place '7766.5,-4100.8,697.6,2.66' \
     -TimeoutSeconds 520 -Scenario "$(cygpath -w "$HERE/$n.lua")" > "$WORK/$n.txt" 2>&1 || true

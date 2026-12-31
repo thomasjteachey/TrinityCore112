@@ -1,7 +1,7 @@
 -- The Wildforge window and Path of Exile's twelve orbs on the private test realm (tools/tanaris/realm/rts-qa.ps1): needs what
--- wildforge_orbs.lua needs, and Centurion.RolledGear.Orb.Drop = 100. -Map 1 -Place '7766.5,-4100.8,697.6,2.66'.
+-- wildforge_orbs.lua needs. -Map 1 -Place '7766.5,-4100.8,697.6,2.66'.
 -- Checks: opening it from the bags, every orb used in it on gear in the bags and worn, that the realm refuses what the window
--- refuses, corrupted and mirrored pieces, and that creatures drop orbs. wildforge_ember_after.lua goes on with the same
+-- refuses, and corrupted and mirrored pieces; wildforge_drops.lua: that creatures drop orbs. wildforge_ember_after.lua goes on with the same
 -- character (the notes are for it, so they say EMBER).
 local FOUND = { transmutation = 305907, augmentation = 305908, alteration = 305909, alchemy = 305910, chance = 305911, regal = 305912,
     chaos = 305913, exalted = 305914, annulment = 305915, scouring = 305916, vaal = 305917, mirror = 305918 }
@@ -310,42 +310,6 @@ local function Script()
     Check(GetItemCount(FOUND.scouring) == count and not W.bar:IsShown(), "stopped: no orb used: " .. tostring(W.result:GetText()))
     Use("scouring", bag, slot, State(bag, slot).rarity >= 3)
     Secure("CenturionWildforgeFrame:Hide()")
-
-    -- They drop
-    local seen = 0
-    for n = 1, 6 do
-        GM(".npc add 7432", 1.2)
-        Secure('TargetUnit("Frostsaber Stalker") if not UnitExists("target") then TargetNearestEnemy() end')
-        wait(0.4)
-        GM(".gm off", 0.3)
-        if not UnitExists("target") then Secure('TargetUnit("Frostsaber Stalker") if not UnitExists("target") then TargetNearestEnemy() end') wait(0.4) end
-        GM(".damage " .. UnitHealth("target"), 0.6)     -- first: then it no longer walks
-        GM(".npc info", 0.5)
-        for _, text in ipairs(heard) do
-            local x, y, z = text:match("Position: (%-?[%d%.]+) (%-?[%d%.]+) (%-?[%d%.]+)")
-            if x then GM((".go xyz %s %s %.1f 1"):format(x, y, z:gsub("%.$", "") + 0.5), 0.8) break end
-        end
-        for _ = 1, 5 do
-            if not UnitExists("target") then Secure("TargetLastTarget()") end
-            Secure('InteractUnit("target")')
-            wait(0.8)
-            if GetNumLootItems() > 0 then break end
-        end
-        local orbs = 0
-        for at = 1, GetNumLootItems() do
-            local loot = GetLootSlotLink(at)
-            local id = loot and Entry(loot) or 0
-            if id >= 305907 and id <= 305918 then orbs = orbs + 1 Log("    dropped " .. Name(loot)) end
-            if id >= 305901 and id <= 305906 then Check(false, "a quest's orb dropped") end
-        end
-        seen = seen + orbs
-        if n == 1 then Shot("loot") end
-        CloseLoot()
-        Secure("TargetLastTarget()")
-        GM(".npc delete", 0.4)
-        GM(".gm on", 0.3)
-    end
-    Check(seen == 6, "six creatures, " .. seen .. " orbs")
 
     for at = 0, 4 do                                -- all but what is worn, for the test after this one
         for n = 1, GetContainerNumSlots(at) do
