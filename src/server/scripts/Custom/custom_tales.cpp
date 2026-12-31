@@ -2797,7 +2797,7 @@ namespace
             if (recruit->BetrayAt && now >= recruit->BetrayAt && beside && person->IsAlive() && !person->IsMounted())
             {
                 bool const war = MayAttack(person, bot);
-                if (!war || person->HealthBelowPct(80) || now - recruit->BetrayAt > 4 * MINUTE * IN_MILLISECONDS)
+                if (!war || person->HealthBelowPct(80) || now - recruit->BetrayAt > 4 * MINUTE * IN_MILLISECONDS || now >= recruit->Until)
                 {
                     Recruit copy = *recruit;
                     ForgetRecruit(guid);
