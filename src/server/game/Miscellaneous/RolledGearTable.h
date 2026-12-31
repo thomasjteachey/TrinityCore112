@@ -439,47 +439,111 @@ namespace RolledGear
     // ---- monsters ----
     //
     // A creature's rarity and modifiers are its UNIT_FIELD_PET_NAME_TIMESTAMP, which everybody sees and only named pets use:
-    //   0xCE000000 | rarity | first modifier << 4 | second << 8 | third << 12 | fourth << 16
+    //   0xCE000000 | rarity | four modifiers, each a code of five bits: the low four at bit 4, 8, 12 and 16, the fifth at 20 to 23
+    // The clients up to 1.00092 know the first ten modifiers and only read the low four bits. The codes of the others are
+    // chosen so that such a client finds nothing it knows there (0 or 11 to 15) and shows no name rather than a wrong one.
 
-    enum MonsterMod : uint8_t { MOD_NONE, SWIFT, FRENZIED, SAVAGE, STONEHIDE, WARDED, ELUSIVE, VAMPIRIC, GIANT, UNSHAKABLE, HOARDING, MONSTER_MOD_COUNT };
-
-    enum : uint32_t { MONSTER_MARK = 0xCE000000u, MONSTER_MARK_MASK = 0xFF000000u };
-
-    inline char const* MonsterModName(uint8_t mod)
+    enum MonsterMod : uint8_t
     {
-        static char const* const names[MONSTER_MOD_COUNT] = { "", "Swift", "Frenzied", "Savage", "Stonehide", "Warded", "Elusive", "Vampiric", "Giant", "Unshakable", "Hoarding" };
-        return mod < MONSTER_MOD_COUNT ? names[mod] : "";
+        MOD_NONE, SWIFT, FRENZIED, SAVAGE, STONEHIDE, WARDED, ELUSIVE, VAMPIRIC, GIANT, UNSHAKABLE, HOARDING,
+        POUNDING, PURIFYING, EXPLOSIVE, SPLITTING, POPULAR, JITTERY, COPYCAT, MIRRORED, FEAST, COWARDICE, BORROWING, MONSTER_MOD_COUNT
+    };
+
+    enum : uint32_t { MONSTER_MARK = 0xCE000000u, MONSTER_MARK_MASK = 0xFF000000u, MONSTER_MODS = 4 };
+
+    // 1 to 16 are their own code, 17 to 21 are 27 to 31. There are no more of these: the next one is one old clients misread.
+    static_assert(MONSTER_MOD_COUNT <= 22, "no code left that old clients do not misread");
+    inline uint32_t MonsterModCode(uint8_t mod)     { return mod <= 16 ? mod : mod + 10u; }
+    inline uint8_t MonsterModOfCode(uint32_t code)  { return code <= 16 ? uint8_t(code) : code >= 27 ? uint8_t(code - 10) : uint8_t(MOD_NONE); }
+
+    struct MonsterModInfo { char const* name; bool suffix; char const* text; };
+
+    inline MonsterModInfo const& MonsterModAbout(uint8_t mod)
+    {
+        static MonsterModInfo const mods[MONSTER_MOD_COUNT] =
+        {
+            { "", false, "" },
+            { "Swift",       false, "Runs 30% faster" },
+            { "Frenzied",    false, "Attacks and casts 30% faster" },
+            { "Savage",      false, "Deals 30% more damage" },
+            { "Stonehide",   false, "Takes 30% less physical damage" },
+            { "Warded",      false, "Takes 30% less spell damage" },
+            { "Elusive",     false, "15% more likely to dodge" },
+            { "Vampiric",    false, "Heals for 25% of the damage it deals" },
+            { "Giant",       false, "Has 50% more health" },
+            { "Unshakable",  false, "Stuns, slows and other control last half as long" },
+            { "Hoarding",    false, "Drops one more item" },
+            { "Pounding",    false, "Its hits send you flying" },
+            { "Purifying",   false, "Its hits strip your magic buffs" },
+            { "Explosive",   false, "Explodes two seconds after it dies" },
+            { "Splitting",   false, "Splits into three at half health" },
+            { "Popular",     false, "Calls two friends to help" },
+            { "Jittery",     false, "Keeps teleporting around you" },
+            { "Copycat",     false, "Casts your spells back at you" },
+            { "Mirrored",    false, "30% chance to reflect spells" },
+            { "the Feast",   true,  "Killing a player heals it fully and raises its level" },
+            { "Cowardice",   true,  "Bubbles at 20% health and hearths home" },
+            { "Borrowing",   true,  "Disarms you and hits you with your own weapon" }
+        };
+        return mods[mod < MONSTER_MOD_COUNT ? mod : uint8_t(MOD_NONE)];
     }
 
-    inline char const* MonsterModText(uint8_t mod)
+    inline char const* MonsterModText(uint8_t mod) { return MonsterModAbout(mod).text; }
+
+    // As it stands at the start of a line: "The Feast".
+    inline std::string MonsterModTitle(uint8_t mod)
     {
-        static char const* const text[MONSTER_MOD_COUNT] = { "", "Runs 30% faster", "Attacks and casts 30% faster", "Deals 30% more damage",
-            "Takes 30% less physical damage", "Takes 30% less spell damage", "15% more likely to dodge", "Heals for 25% of the damage it deals",
-            "Has 50% more health", "Stuns, slows and other control last half as long", "Drops one more item" };
-        return mod < MONSTER_MOD_COUNT ? text[mod] : "";
+        std::string title = MonsterModAbout(mod).name;
+        if (!title.empty() && title[0] >= 'a' && title[0] <= 'z')
+            title[0] = char(title[0] - 'a' + 'A');
+        return title;
     }
 
-    inline bool IsMonster(uint32_t field)        { return (field & MONSTER_MARK_MASK) == MONSTER_MARK && (field & 0xF) < RARITY_COUNT; }
-    inline uint8_t MonsterRarity(uint32_t field) { return IsMonster(field) ? uint8_t(field & 0xF) : uint8_t(WHITE); }
+    inline uint32_t WithMonsterMod(uint32_t field, uint32_t index, uint8_t mod)
+    {
+        uint32_t const code = MonsterModCode(mod);
+        return field | (code & 15) << (4 + index * 4) | (code >> 4) << (20 + index);
+    }
+
+    inline bool IsMonster(uint32_t field)        { return (field & MONSTER_MARK_MASK) == MONSTER_MARK && (field & 15) < RARITY_COUNT; }
+    inline uint8_t MonsterRarity(uint32_t field) { return IsMonster(field) ? uint8_t(field & 15) : uint8_t(WHITE); }
     inline uint8_t MonsterModAt(uint32_t field, uint32_t index)
     {
-        return IsMonster(field) && index < 4 ? uint8_t((field >> (4 + index * 4)) & 0xF) : uint8_t(MOD_NONE);
+        if (!IsMonster(field) || index >= MONSTER_MODS)
+            return MOD_NONE;
+        return MonsterModOfCode(((field >> (4 + index * 4)) & 15) | ((field >> (20 + index)) & 1) << 4);
     }
     inline bool HasMonsterMod(uint32_t field, uint8_t mod)
     {
-        for (uint32_t i = 0; i < 4; ++i)
+        for (uint32_t i = 0; i < MONSTER_MODS; ++i)
             if (MonsterModAt(field, i) == mod)
                 return true;
         return false;
     }
 
+    // "Swift Pounding Murloc of the Feast and Cowardice"
     inline std::string MonsterName(uint32_t field, char const* name)
     {
-        std::string out;
-        for (uint32_t i = 0; i < 4; ++i)
-            if (uint8_t const mod = MonsterModAt(field, i))
-                out += std::string(MonsterModName(mod)) + " ";
-        return out + (name ? name : "");
+        std::string before, after;
+        uint32_t left = 0;
+        for (uint32_t i = 0; i < MONSTER_MODS; ++i)
+            left += MonsterModAbout(MonsterModAt(field, i)).suffix;
+        for (uint32_t i = 0; i < MONSTER_MODS; ++i)
+        {
+            uint8_t const mod = MonsterModAt(field, i);
+            if (!mod)
+                continue;
+            MonsterModInfo const& about = MonsterModAbout(mod);
+            if (!about.suffix)
+                before += std::string(about.name) + " ";
+            else
+            {
+                after += after.empty() ? " of " : left == 1 ? " and " : ", ";
+                after += about.name;
+                --left;
+            }
+        }
+        return before + (name ? name : "") + after;
     }
 }
 

@@ -13,13 +13,13 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
-HEIGHT = 330
+HEIGHT = 240         # each GIF stays under 8 MB
 LABELS = {"0": "Off", "0.4": "40%", "1": "100%"}
 
 
 def main():
     run, out = Path(sys.argv[1]), Path(sys.argv[2])
-    crop = [float(v) for v in sys.argv[3].split(",")] if len(sys.argv) > 3 else [0.25, 0.1, 0.75, 0.9]
+    crop = [float(v) for v in sys.argv[3].split(",")] if len(sys.argv) > 3 else [0.34, 0.15, 0.83, 0.93]
     out.mkdir(parents=True, exist_ok=True)
     log = (run / "MadosSelfTestLog.lua").read_text(encoding="utf-8", errors="replace")
     log = log[log.rindex("CRUNCH crunch starts"):]           # the saved log holds earlier runs too
@@ -36,10 +36,11 @@ def main():
     for value, taken in [*fights.items(), *runs.items()]:
         gaps = [b[0] - a[0] for a, b in zip(taken, taken[1:])]
         print("%s: %d pictures, %.0f ms apart, %.0f at most" % (value, len(taken), 1000 * sum(gaps) / len(gaps), 1000 * max(gaps)))
-    save(fights, crop, out / "crunch_0_40_100.gif", [i * 0.04 for i in range(int(4.5 / 0.04))], 40)
+    save(fights, crop, out / "crunch_0_40_100.gif", [i * 0.04 for i in range(int(4.9 / 0.04))], 40)
     save(fights, crop, out / "crunch_slow.gif", [0.3 + i * 0.01 for i in range(110)], 40)
     if runs:
-        save(runs, crop, out / "crunch_running.gif", [i * 0.04 for i in range(43)] * 2 + [0.35 + i * 0.01 for i in range(90)], 40)
+        crop = [crop[0], crop[1], min(1.0, crop[2] + 0.1), crop[3]] if len(sys.argv) <= 3 else crop      # he runs out of the middle
+        save(runs, crop, out / "crunch_running.gif", [i * 0.04 for i in range(43)] + [0.35 + i * 0.01 for i in range(90)], 40)
 
 
 def save(bursts, crop, path, moments, duration):

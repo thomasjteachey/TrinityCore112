@@ -44,10 +44,11 @@ TILES = [(x, y) for x in range(27, 31) for y in range(27, 31)]
 # camera 0: a second camera in one model was ignored by the login screen
 # (SetCamera(1) still showed camera 0). AccountLogin.lua picks the model. Each
 # flag keeps its own bone animation (seq 0, a 3300 ms wave) via a global sequence.
+# "target" decides what of the room is kept, "aim" is where the published camera looks since 2026-12-21, a little lower.
 CAMS = [
-    {"eye": (926.0, 1430.5, 348.3), "target": (916.0, 1435.0, 346.8),
+    {"eye": (926.0, 1430.5, 348.3), "target": (916.0, 1435.0, 346.8), "aim": (916.0943842, 1435.2097421, 346.05),
      "fov": 1.0, "sway": (0.0, 0.0, 0.0), "period_ms": 60000},
-    {"eye": (1530.4, 1485.2, 354.7), "target": (1540.4, 1480.7, 353.2),
+    {"eye": (1530.4, 1485.2, 354.7), "target": (1540.4, 1480.7, 353.2), "aim": (1540.3589634, 1480.6088078, 352.45),
      "fov": 1.0, "sway": (0.0, 0.0, 0.0), "period_ms": 60000},
 ]
 CAM = CAMS[0]                     # model origin, sky centre, sequence length
@@ -582,7 +583,7 @@ def write_m2(groups, textures, renderflags, colors, origin, name, anim=None, att
     cams = b""
     for C in CAMS:
         eye = np.array(C["eye"]) - origin
-        tgt = np.array(C["target"]) - origin
+        tgt = np.array(C.get("aim", C["target"])) - origin
         sw = np.array(C["sway"])
         # three keys, zero tangents: an eased back-and-forth
         times = [0, dur // 2, dur]

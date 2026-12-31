@@ -2,7 +2,7 @@
  * Centurion: gear paint, the script half. The rules are in game/Miscellaneous/GearPaint.cpp and the menu is the
  * transmogrifier's (npc_transmogrifier.cpp); this feeds them, and gives game masters a sponge:
  *
- *   .gearpaint wipe [<player>]      takes the paint off a character, online or not
+ *   .gearpaint wipe [<player>]      takes the paint off all a character wears and carries, online or not
  */
 
 #include "Chat.h"
@@ -21,9 +21,9 @@ class custom_gear_paint_world : public WorldScript
 public:
     custom_gear_paint_world() : WorldScript("custom_gear_paint_world") { }
 
-    void OnConfigLoad(bool /*reload*/) override
+    void OnConfigLoad(bool reload) override
     {
-        GearPaint::OnConfigLoad();
+        GearPaint::OnConfigLoad(reload);
     }
 
     void OnUpdate(uint32 diff) override
@@ -37,19 +37,9 @@ class custom_gear_paint_player : public PlayerScript
 public:
     custom_gear_paint_player() : PlayerScript("custom_gear_paint_player") { }
 
-    void OnLogin(Player* player, bool /*firstLogin*/) override
-    {
-        GearPaint::OnLogin(player);
-    }
-
     void OnLogout(Player* player) override
     {
         GearPaint::OnLogout(player);
-    }
-
-    void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
-    {
-        GearPaint::OnDelete(guid);
     }
 };
 
@@ -75,7 +65,7 @@ public:
         if (!player)
             return false;
 
-        GearPaint::Wash(player->GetGUID());
+        GearPaint::Wash(player->GetGUID(), true);
         handler->SendSysMessage(Trinity::StringFormat("Washed the paint off {}.", player->GetName()).c_str());
         return true;
     }
