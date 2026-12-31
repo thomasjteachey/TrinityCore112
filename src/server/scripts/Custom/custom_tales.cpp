@@ -73,6 +73,7 @@
 #include "WorldSession.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <cmath>
@@ -173,14 +174,19 @@ namespace
 
     // ---------------------------------------------------------------- who is who
 
-    // On a test realm one bot can stand in for a person (.tales person), so a
-    // tale can be watched from the log with nobody logged in. Never saved.
-    std::atomic<uint64> g_testPerson{ 0 };
+    // On a test realm a few bots can stand in for people (.tales person), so
+    // tales can be watched from the log with nobody logged in. Never saved.
+    std::array<std::atomic<uint64>, 8> g_testPeople{};
 
     bool IsTestPerson(Player const* player)
     {
-        uint64 const raw = g_testPerson.load(std::memory_order_relaxed);
-        return raw && player && player->GetGUID().GetRawValue() == raw;
+        if (!player || !g_testPeople[0].load(std::memory_order_relaxed))
+            return false;
+        uint64 const raw = player->GetGUID().GetRawValue();
+        return std::any_of(g_testPeople.begin(), g_testPeople.end(), [raw](std::atomic<uint64> const& one)
+        {
+            return one.load(std::memory_order_relaxed) == raw;
+        });
     }
 
     bool IsPerson(Player const* player)
@@ -3600,19 +3606,26 @@ public:
         return true;
     }
 
-    // .tales person <bot> - a bot stands in for a person, until the realm
-    // restarts or this is called with nobody.
+    // .tales person <bot> - a bot stands in for a person (up to eight do),
+    // until the realm restarts or this is called with nobody.
     static bool HandlePerson(ChatHandler* handler, Optional<std::string> who)
     {
-        EndEverything("the stand-in changed");
-        g_testPerson.store(0);
-        Player* bot = who && normalizePlayerName(*who) ? ObjectAccessor::FindPlayerByName(*who) : nullptr;
-        if (!bot || !IsWorldBot(bot))
+        if (!who)
         {
+            EndEverything("the stand-ins go home");
+            for (std::atomic<uint64>& one : g_testPeople)
+                one.store(0);
             handler->SendSysMessage("Nobody stands in for a person now.");
             return true;
         }
-        g_testPerson.store(bot->GetGUID().GetRawValue());
+        Player* bot = normalizePlayerName(*who) ? ObjectAccessor::FindPlayerByName(*who) : nullptr;
+        auto const free = std::find_if(g_testPeople.begin(), g_testPeople.end(), [](std::atomic<uint64> const& one) { return !one.load(); });
+        if (!bot || !IsWorldBot(bot) || Tales::IsInTale(bot->GetGUID()) || free == g_testPeople.end())
+        {
+            handler->SendSysMessage("Not a free world bot, or eight stand in already.");
+            return true;
+        }
+        free->store(bot->GetGUID().GetRawValue());
         handler->PSendSysMessage("%s stands in for a person.", bot->GetName().c_str());
         return true;
     }
