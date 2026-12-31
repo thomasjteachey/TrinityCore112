@@ -343,7 +343,7 @@ namespace
     uint32 FruitSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.FruitMinutes", 120, true), 1, 10080)) * MINUTE; }
     uint32 FruitMax() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.FruitPerTree", 3, true), 1, 20)); }
     uint32 RestSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.RestMinutes", 240, true), 1, 10080)) * MINUTE; }
-    uint32 WakesADay() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.WakesADay", 3, true), 0, 1000)); }
+    uint32 WakesADay() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.WakesADay", 1, true), 0, 1000)); }
     uint32 HourSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.ExpeditionHour", 60, true), 0, 10080)) * MINUTE; }
     uint32 PrizeItem() { return uint32(std::max(sConfigMgr->GetIntDefault("Centurion.PetGarden.PrizeItem", 204200, true), 0)); }
 
@@ -2019,7 +2019,7 @@ namespace
             uint32 const woken = visitor->WokenToday();
             if (woken >= WakesADay())
             {
-                ChatHandler(player->GetSession()).SendSysMessage("The shrine is quiet. It will wake more addons tomorrow.");
+                ChatHandler(player->GetSession()).SendSysMessage("The shrine is quiet for today. Come back tomorrow to wake another addon.");
                 return;
             }
 

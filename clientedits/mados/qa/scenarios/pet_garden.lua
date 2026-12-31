@@ -4,7 +4,7 @@
 -- PART 3  the races: every course once, two of one's own pets in one; a cup won with a pet that has been trained
 -- PART 4  the battles: a cup played with the keys, a friendly one between two of one's own pets
 -- PART 6  the five drills, each filmed; a pet that is worn out
--- PART 7  the addon shrine: its window, three addons woken, a pet given a name; three expeditions (they take no time on this realm) and all ornaments
+-- PART 7  the addon shrine: its window, one addon woken and no second one that day, a pet given a name; three expeditions (they take no time on this realm) and all ornaments
 -- PART 9  every pet of the addon shrine, eight to a picture (tools\petgarden\qa_gallery.sql puts them up)
 -- PART 8  the six games: hide and seek and the barrels in the garden, the four windows played through, each with its score and its prize
 -- PART 2  boxes opened, the pets in them learned and called; every one of Forever's companions beside the player, one picture each
@@ -103,7 +103,7 @@ local function Pick(options, words)
 end
 
 -- Two of my pets that are out today: twelve of all that are known, whoever turns up.
-local function TwoOut()
+local function TwoOut(atLeast)
     local out, seen = {}, {}
     Pick(Talk(KEEPER), "choose which of my pets")
     for _ = 1, 6 do
@@ -111,7 +111,7 @@ local function TwoOut()
             local name = text:match("^(.-) |c%x+%(in the garden%)") name = name and (name:match("^(.-), |c") or name)    -- "Auction, Little Sjonnir": it answers to the first
             if name and not seen[name] then seen[name] = true out[#out + 1] = name end
         end
-        if #out >= 2 or not Pick(Options(), "Next page") then break end
+        if #out >= (atLeast or 2) or not Pick(Options(), "Next page") then break end
     end
     CloseGossip() Wait(0.4)
     Log("out today: " .. table.concat(out, ", "))
@@ -399,26 +399,30 @@ parts[7] = function()
     local rows = {}
     for i = 1, 11 do local row = _G["CenturionAddonShrineRow" .. i] rows[i] = row:IsShown() and row.name:GetText() or "-" end
     Log("rows: " .. table.concat(rows, " | ")) Shot("the shrine's window")
-    for i, addon in ipairs({ "MadosSelfTest", "Blizzard_AuctionUI", "Blizzard_Calendar" }) do
+    for i, addon in ipairs({ "MadosSelfTest" }) do
         local row for k = 1, 11 do local r = _G["CenturionAddonShrineRow" .. k] if r:IsShown() and r.entry and r.entry.addon == addon then row = r end end
         if Check(row, "a row for " .. addon) then
             local from = #hits + 1
             row:Click() Check(Told("^PETG:WAKES:" .. addon, 5, from), addon .. " wakes") Wait(1.6) Shot("woken: " .. addon)
         end
     end
-    local from = #hits + 1
-    CenturionAddonShrineRow6:Click() Wait(1) Check(not Told("^PETG:WAKES", 0, from), "three a day, and no more")
+    local from, quiet = #hits + 1, #system + 1
+    CenturionAddonShrineRow6:Click() Wait(1) Check(not Told("^PETG:WAKES", 0, from), "one a day: a click on a second one does nothing")
+    local used for _, region in ipairs({ window:GetRegions() }) do if region.GetText and (region:GetText() or ""):find("quiet for today") then used = true end end
+    Check(used, "the window says that it is used up") Shot("used up for today")
+    SendAddonMessage("CCGAMEREQ", "PETG:WAKE:Blizzard_Calendar", "WHISPER", UnitName("player")) Check(Heard("Come back tomorrow", 5, quiet), "asked all the same, the server says no") Check(not Told("^PETG:WAKES", 0, from), "and wakes nothing")
     local names = {}
     for i = 1, #hits do local name = hits[i]:match("^PETG:WAKES:[^^]+%^([^^]+)") if name then names[#names + 1] = name end end
-    window:Hide() Wait(0.5) Look(0, 9) Shot("the three beside the shrine")
+    window:Hide() Wait(0.5) Look(0, 9) Shot("the new one beside the shrine")
     Go(-20, 8, 3, 0) DoEmote("WHISTLE") Wait(7) Look(180, 8) Shot("whistled for")
     -- its name and its menu
     local menu = Talk(names[1]) Check(#menu == 11, "its menu has eleven lines: " .. #menu) Check(UnitName("target") == names[1], "it has its own name: " .. tostring(UnitName("target")))
     Shot("the menu of a shrine pet") Look(180, 4) Shot("a shrine pet, close")
     -- a name of its own for one that has none, here and out in the world
     -- one that can also be called by its spell
-    local known, cat = {} for i = 1, GetNumCompanions("CRITTER") do local _, name = GetCompanionInfo("CRITTER", i) known[name] = i end
-    for _, name in ipairs((select(3, TwoOut()))) do if known[name] then cat = name end end
+    local known, cat, others = {} for i = 1, GetNumCompanions("CRITTER") do local _, name = GetCompanionInfo("CRITTER", i) known[name] = i end
+    others = select(3, TwoOut(5)) for _, name in ipairs(others) do if known[name] then cat = name end end
+    for _, name in ipairs(others) do if name ~= cat and name ~= names[1] then names[#names + 1] = name end end
     Go(-20, 8, 3, 0)
     if Check(cat and Pick(Talk(cat), "Give it a name"), "it can have a name: " .. tostring(cat)) then
         local box = _G[StaticPopup_Visible("GOSSIP_ENTER_CODE") or ""]

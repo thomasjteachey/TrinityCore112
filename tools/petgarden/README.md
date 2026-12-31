@@ -8,7 +8,7 @@ another skill and tires the pet; it rests with the hours), entered in races on f
 or a friend's. Both have cups of rank E to S; the first cup of a day gives a Random Pet. GamBot sells the same box for 1 gold: 198
 companions, 33 of them WoW: Forever's.
 
-The **Addon Shrine** wakes three addons a day. In each sleeps a pet that nothing else gives out: a small one of the great names of the world
+The **Addon Shrine** wakes one addon a day for each character (`Centurion.PetGarden.WakesADay`). In each sleeps a pet that nothing else gives out: a small one of the great names of the world
 (`legends.txt`: 222 of them; of a hundred addons 60 are rare, 30 epic, 10 legendary). Everybody with the addon has the same pet, and no two
 addons share one: the first who wakes an addon settles for the realm which it is (`pet_garden_shrine`). When all are taken, further addons
 get one again with another glow. New ones go to the end of `legends.txt`. The client sends the names of the player's own addons and offers the parts of the game's interface to

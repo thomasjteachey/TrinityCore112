@@ -7542,7 +7542,7 @@ Centurion.Sprays.BoxItem = 35721
 #
 #    Centurion.PetGarden.WakesADay
 #        How many addons one character can wake at the addon shrine each day (0-1000).
-#        Default:     3
+#        Default:     1
 #
 #    Centurion.PetGarden.ExpeditionHour
 #        Minutes an hour of an expedition takes: those to the shore, the hills and the isles take 2, 4 and 8.
@@ -7559,7 +7559,7 @@ Centurion.PetGarden.MaxPets = 12
 Centurion.PetGarden.FruitMinutes = 120
 Centurion.PetGarden.FruitPerTree = 3
 Centurion.PetGarden.RestMinutes = 240
-Centurion.PetGarden.WakesADay = 3
+Centurion.PetGarden.WakesADay = 1
 Centurion.PetGarden.ExpeditionHour = 60
 Centurion.PetGarden.PrizeItem = 204200
 

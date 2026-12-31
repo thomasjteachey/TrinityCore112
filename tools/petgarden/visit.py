@@ -5,7 +5,7 @@ pets against each other, and both go home. Speaks the 3.3.5 world protocol; runs
   visit.py <world port> <guid of the host> <guid of the guest>    reads two lines "account session-key-in-hex" from stdin
 
 The accounts exist for this run only and have no password; visit.sh makes them with a random session key and removes them again."""
-import hashlib, hmac, math, os, re, socket, struct, sys, time, zlib
+import hashlib, hmac, math, os, re, socket, struct, subprocess, sys, time, zlib
 
 T0 = time.time(); FAILED = []
 def log(who, text): print('%6.1f %-6s %s' % (time.time() - T0, who, text), flush=True)
@@ -253,18 +253,25 @@ def train(host):
     return was
 
 
+def wakes_a_day(count):
+    """The rest of the visit takes three of the shrine's pets, so the private realm wakes more a day from here on (qa_realm.sh back takes its settings away again)."""
+    with open(os.path.expanduser('~/wow/servers/tc-rtstest/etc/worldserver.conf'), 'a') as f: f.write('Centurion.PetGarden.WakesADay = %d\n' % count)
+    subprocess.run(['bash', os.path.expanduser('~/wow/tools/tanaris-setup/testrealm.sh'), 'cmd', 'reload config'], stdout=subprocess.DEVNULL, timeout=40)
+
+
 def shrine(host, guest):
-    """three addons a day, the same pet for both, nothing for a name that is none"""
-    host.use(SHRINE); check(host.told(r'^SHRINE:3$') and not host.told('^WOKE'), 'three to wake, none awake yet')
+    """one addon a day, the same pet for both, nothing for a name that is none"""
+    host.use(SHRINE); check(host.told(r'^SHRINE:1$') and not host.told('^WOKE'), 'one to wake, none awake yet')
     for bad in ('', 'a^b', 'x' * 65, 'a|b'): host.ask('WAKE:' + bad)
     host.pump(0.8); check(not host.told('^WAKES'), 'a name that is none wakes nothing')
     since = len(host.said); host.ask('WAKE:Recount'); host.wait(lambda: host.told('^WAKES'), 5, 'Recount wakes'); first = next(l for l in host.lines if l.startswith('WAKES'))
-    addon, name, kind, creature, rarity, glow, finder, more = first[6:].split('^'); check(925800 <= int(creature) < 926300 and kind.startswith('Little ') and rarity in '012', 'one that only the shrine has'); check((addon, name, finder, more) == ('Recount', 'Recount', '', '2') and host.heard('first one ever to wake it', since), 'a new one: %s' % first)
+    addon, name, kind, creature, rarity, glow, finder, more = first[6:].split('^'); check(925800 <= int(creature) < 926300 and kind.startswith('Little ') and rarity in '012', 'one that only the shrine has'); check((addon, name, finder, more) == ('Recount', 'Recount', '', '0') and host.heard('first one ever to wake it', since), 'a new one: %s' % first)
     n = len(host.lines); host.ask('WAKE:recount'); host.pump(0.8); check(not host.told('^WAKES', n), 'not twice')
-    host.ask('WAKE:Prat-3.0_Libraries'); host.pump(0.8); host.ask('WAKE:Blizzard_GuildBankUI'); host.pump(0.8)
+    since, n = len(host.said), len(host.lines); host.ask('WAKE:Auctionator'); host.pump(0.8); check(host.heard('Come back tomorrow', since) and not host.told('^WAKES', n), 'a second one the same day has to wait')
+    host.use(SHRINE); check(host.told(r'^SHRINE:0$', n), 'the window says that it is used up')
+    wakes_a_day(3); host.pump(0.5); host.ask('WAKE:Prat-3.0_Libraries'); host.pump(0.8); host.ask('WAKE:Blizzard_GuildBankUI'); host.pump(0.8)
     names = [l[6:].split('^')[1] for l in host.lines if l.startswith('WAKES')]; check(names == ['Recount', 'Prat-3.0', 'Guild Bank'], 'their names: %s' % names)
     kinds = [l.split('^')[3] for l in host.lines if l.startswith('WAKES')]; check(len(set(kinds)) == 3, 'three addons, three kinds: %s' % kinds)
-    since = len(host.said); host.ask('WAKE:Auctionator'); host.pump(0.8); check(host.heard('The shrine is quiet', since), 'three are enough for a day')
     guest.pump(0.5); n = len(guest.lines); guest.ask('WAKE:RECOUNT'); guest.wait(lambda: guest.told('^WAKES', n), 5, 'the guest has it too'); same = next(l for l in guest.lines[n:] if l.startswith('WAKES'))
     check(same.split('^')[1:6] == first.split('^')[1:6] and same.split('^')[6] == os.environ['HOST_NAME'], 'the same pet, and who was first: %s' % same)
     guest.use(SHRINE); check(guest.told(r'^SHRINE:2$', n) and guest.told(r'^WOKE:Recount\^Recount', n), 'the window of the guest knows it')

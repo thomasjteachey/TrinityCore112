@@ -472,7 +472,7 @@ local function DrawShrine()
 			row:Show()
 		end
 	end
-	left:SetText(shrine.left > 0 and ("You can wake %d more today."):format(shrine.left) or "The shrine is quiet for today. Come again tomorrow.")
+	left:SetText(shrine.left == 1 and "You can wake one addon today." or shrine.left > 0 and ("You can wake %d addons today."):format(shrine.left) or "The shrine is quiet for today. Come again tomorrow.")
 end
 
 for i = 1, ROWS do
