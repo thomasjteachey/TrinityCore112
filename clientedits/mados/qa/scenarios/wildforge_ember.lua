@@ -140,10 +140,10 @@ local function Script()
     -- What it does nothing to, at no cost: a plain item, a white piece, itself
     GM(".additem 25", 1)
     GM(".additem 300060", 1)
-    for _, entry in ipairs({ 25, 300060 }) do
+    for _, entry in ipairs({ 300060, 25, 300060 }) do
         bag, slot = Find(entry)
         local used, report, aiming = Use(("UseContainerItem(%d, %d)"):format(bag, slot))
-        Check(aiming and used == 0 and not report and errors[1] ~= nil, "refused on " .. entry .. ": " .. tostring(errors[1]))
+        Check(aiming and used == 0 and not report and errors[1] ~= nil, "refused on " .. entry .. ": " .. tostring(errors[1]) .. ", aimed " .. tostring(aiming) .. ", used " .. used)
         wait(1.5)                                   -- the global cooldown of the try
     end
 
@@ -177,7 +177,7 @@ local function Script()
         Reroll(worn[2], ("PickupInventoryItem(%d)"):format(worn[1]), function() return GetInventoryItemLink("player", worn[1]) end,
             function(tip) tip:SetInventoryItem("player", worn[1]) end)
         local sum = {}
-        for _, at in ipairs({ 1, 16 }) do
+        for at = 1, 18 do                             -- others test with this character too: it may wear more than these two
             for key, value in pairs(Sum(Lines(function(tip) tip:SetInventoryItem("player", at) end))) do
                 -- its armor and damage are the item's own
                 if not key:find("Armor") and not key:find("Damage$") or key:find("Spell Damage") then sum[key] = (sum[key] or 0) + value end

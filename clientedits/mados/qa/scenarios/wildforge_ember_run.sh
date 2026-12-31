@@ -9,6 +9,10 @@ HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../../.." && pwd); RTS=
 P=plink; command -v plink > /dev/null || P="/c/Program Files/PuTTY/plink.exe"; H=brokilodeluxe@192.168.1.226
 EXE=$1; SERVER=$2; PACK=$3; WORK=$(mktemp -d)
 bash "$RTS" stop || true
+# The bot of the second test has to come along; put back at the end
+CONF='~/wow/servers/tc-rtstest/etc/playerbots.conf'
+trap '"$P" -agent -batch $H "[ ! -f $CONF.before-ember ] || mv -f $CONF.before-ember $CONF"' EXIT
+"$P" -agent -batch $H "[ -f $CONF.before-ember ] || cp -p $CONF $CONF.before-ember; sed 's/^\(Playerbot.Pve.DeclineGroupInvites\).*/\1 = 0/' $CONF.before-ember > $CONF; grep -n '^Playerbot.Pve.DeclineGroupInvites' $CONF"
 tar czf - -C "$ROOT/tools/rolledgear" make_ember.py | "$P" -agent -batch $H 'set -e; T=$HOME/wow/servers/tc-rtstest; W=$(mktemp -d); cd $W; tar xzf -
   python3 make_ember.py out $T/data/dbc/Item.dbc $T/data/dbc/Spell.dbc >&2; for f in Item Spell; do cp out/$f.dbc $T/data/dbc/$f.dbc.new; mv -f $T/data/dbc/$f.dbc.new $T/data/dbc/$f.dbc; done
   sed -i "/^Centurion.RolledGear.Ember/d" $T/etc/worldserver.conf; echo "Centurion.RolledGear.Ember = 100" >> $T/etc/worldserver.conf; cat out/ember.sql; rm -r $W' > "$WORK/ember.sql"
