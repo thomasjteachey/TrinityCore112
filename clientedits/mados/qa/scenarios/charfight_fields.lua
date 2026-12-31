@@ -10,7 +10,8 @@ local script = coroutine.create(function()
         local began = now
         DevCharacterScreen("2", "0", tostring(10 + field))
         wait(0.3)
-        Check(CharacterFight() == 1 and CharacterFightPicture:IsShown() and CharacterFightLoading() > 0, ("field %d: %s loads behind %s"):format(field, tostring(select(2, CharacterFightLoading())), tostring(select(3, CharacterFightLoading()))))
+        -- the first is made ready behind the login screen, and can be there already
+        Check((CharacterFight() == 0 and field == FIRST) or (CharacterFight() == 1 and CharacterFightPicture:IsShown() and CharacterFightLoading() > 0), ("field %d: %s loads behind %s"):format(field, tostring(select(2, CharacterFightLoading())), tostring(select(3, CharacterFightLoading()))))
         Screenshot()
         while (CharacterFight() or 0) > 0 and now - began < 25 do wait(0) end
         local on, loaded = CharacterFight() == 0, now - began
