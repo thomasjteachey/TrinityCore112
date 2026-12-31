@@ -48,6 +48,8 @@ FOREVER = [
     (1320758, 276331, 286604, None)]
 OWN_NAME = {8221035: 'wisp', 7867342: 'azurky'}     # models Forever's list has no name for
 SPELL_ICON = {1309545, 1309546}                                                   # the spell's picture says more than the item's
+# Forever's server makes these smaller, its files do not say by how much: a companion is about as big as the cats and the whelplings
+SCALE = {249698: .35, 249699: .35, 249700: .35, 249702: .35, 263559: .7, 271368: .2, 271867: .45, 273956: .3, 275487: .65, 276331: .25}
 # the realm's items that are not for the box: doubles, things worn, a two-minute doll
 NOT_IN_BOX = {12185, 15778, 21325, 21579, 40110, 46831, 44972, 44723, 46892, 46821, 54857}
 
@@ -145,7 +147,8 @@ class Build:
         m = md[r['ModelID']]; fid = m['FileDataID']; path = self.names.get(fid) or ''
         skins = [f for f in r['TextureVariationFileDataID'][:3] if f]
         ours = self.client_model(path)
-        have = ours is not None and self.chain.where(os.path.splitext(path)[0] + '.m2') and all(self.chain.where(self.names.get(f, '?')) for f in skins)
+        have = ours is not None and self.chain.where(os.path.splitext(path)[0] + '.m2') and all(
+            self.chain.where(self.names.get(f, '?')) and os.path.dirname(self.names[f]) == os.path.dirname(path) for f in skins)      # the client looks for them beside the model
         scale = r['CreatureModelScale'] * m['ModelScale']
         if have:
             row = ours; tex = [os.path.splitext(self.names[f].split('/')[-1])[0] for f in skins]; how = 'the client\'s own model'
@@ -235,7 +238,7 @@ class Build:
             else: item, spare, n, quality, price = spare, spare + 1, name, 1, 1250
             view = self.item_look(icon_name)
             r = list(ilike); r[0], r[5] = item, view; self.both('Item', r)
-            made.append((item, n, view, quality, price, s)); npcs.append((c, name, d, x.get('DisplayScale') or 1))
+            made.append((item, n, view, quality, price, s)); npcs.append((c, name, d, SCALE.get(c, 1)))
             self.pool.append((item, n)); self.kinds[c] = (name, d)
         assert spare == BOX + 2, spare
         ids = ','.join(str(c) for c, *_ in npcs); ds = sorted({d for _, _, d, _ in npcs} - self.displays_before)
@@ -325,14 +328,14 @@ class Build:
                 'DELETE FROM creature WHERE guid IN (%d, %d);' % KEEPER_GUIDS,
                 'INSERT INTO creature (guid, id, map, spawnMask, phaseMask, modelid, equipment_id, position_x, position_y, position_z, orientation, spawntimesecs, curhealth) VALUES '
                 '(%d, %d, 0, 1, 1, 0, 0, %s, 300, 1000), (%d, %d, %d, 1, 1, 0, 0, %s, 300, 1000);' % (KEEPER_GUIDS[0], KEEPER, self.a.outside, KEEPER_GUIDS[1], KEEPER, MAP, '%.3f, %.3f, %.3f, 2.5' % (CENTRE - 41, CENTRE + 13, garden.height(-41, 13)))]
-        fruit = [('Oranges', 435), ('Melons', 434), ('Pears', 473), ('Apples', 433), ('Bananas', 367)]         # what they raise: run, swim, fly, power, stamina
+        fruit = [('Oranges', 435, 5), ('Melons', 434, 3), ('Pears', 473, 5), ('Apples', 433, 6), ('Bananas', 367, 5)]         # what they raise: run, swim, fly, power, stamina
         sql += ['DELETE FROM gameobject_template WHERE entry BETWEEN %d AND %d;' % (FRUIT, FRUIT + 4),
                 'DELETE FROM gameobject WHERE id BETWEEN %d AND %d;' % (FRUIT, FRUIT + 4)]
-        for k, (n, view) in enumerate(fruit):
-            x, y = garden.FRUIT_TREES[k]; far = (x * x + y * y) ** .5; x, y = x - 2.2 * x / far, y - 2.2 * y / far          # at the foot of the tree, on the lawn's side
+        for k, (n, view, size) in enumerate(fruit):
+            x, y = garden.FRUIT_TREES[k]; far = (x * x + y * y) ** .5; x, y = x - 3.4 * x / far, y - 3.4 * y / far          # at the foot of the tree, on the lawn's side
             z = garden.height(x, y)
             sql += ["INSERT INTO gameobject_template (entry, type, displayId, name, IconName, size, ScriptName) VALUES (%d, 10, %d, %s, 'Interact', %g, 'go_pet_garden_fruit');" % (
-                        FRUIT + k, view, q(n), self.a.fruit_size),
+                        FRUIT + k, view, q(n), size),
                     'INSERT INTO gameobject (guid, id, map, spawnMask, phaseMask, position_x, position_y, position_z, orientation, rotation2, rotation3, spawntimesecs, animprogress, state) '
                     'VALUES (%d, %d, %d, 1, 1, %.3f, %.3f, %.3f, 0, 0, 1, 60, 100, 1);' % (FRUIT_GUIDS + k, FRUIT + k, MAP, CENTRE + x, CENTRE + y, z)]
         for i, text in json.load(open(os.path.join(HERE, 'texts.json'), encoding='utf-8')).items():
@@ -380,7 +383,6 @@ if __name__ == '__main__':
     for n in ('base', 'server', 'items', 'creatures', 'out'): p.add_argument('--' + n, required=True)
     p.add_argument('--keeper-look', type=int, default=25791)
     p.add_argument('--outside', default='-13226.5, 221.6, 33.24, 0')
-    p.add_argument('--fruit-size', type=float, default=5)
     a = p.parse_args()
     sys.path.insert(0, HERE)
     Build(a).run()

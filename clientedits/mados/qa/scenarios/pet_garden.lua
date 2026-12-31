@@ -55,8 +55,7 @@ end
 SetCVar("cameraViewBlendStyle", 2)
 SetCVar("cameraSmoothStyle", 0)
 SetCVar("cameraDistanceMoveSpeed", 50)
-SetCVar("cameraDistanceMax", 50)
-SetCVar("cameraDistanceMaxFactor", 4)
+pcall(SetCVar, "cameraDistanceMax", 50)
 local flipped = 0
 local function Look(yaw, distance)
     SetView(2)
@@ -116,8 +115,8 @@ parts[1] = function()
     SetCVar("softTargetInteract", 3) SetCVar("SoftTargetInteractArc", 0)
     for i, at in ipairs({ { -22, -20 }, { 8, 27 }, { 6, -19 }, { -26, 49 }, { -46, -25 } }) do
         local far = math.sqrt(at[1] ^ 2 + at[2] ^ 2)
-        Go(at[1] - 4 * at[1] / far, at[2] - 4 * at[2] / far, 4, math.atan2(at[2], at[1]))
-        Wait(1) Look(0, 6)
+        Go(at[1] - 5.8 * at[1] / far, at[2] - 5.8 * at[2] / far, 4, math.atan2(at[2], at[1]))
+        Wait(1) Look(25, 7)
         local before = #system + 1
         Log("soft: " .. tostring(UnitName("softinteract"))) Shot("fruit " .. i)
         Secure("RunBinding('INTERACTTARGET')")
@@ -192,7 +191,7 @@ parts[2] = function()
             Secure(("TargetUnit(%q)"):format(tostring(pet[2])))
             Wait(0.3)
             Check(UnitName("target") == pet[2], "it stands here: " .. tostring(UnitName("target")))
-            Look(140, 4) Shot(tostring(pet[2]))
+            Look(115, 4) Shot(tostring(pet[2]))
         end
     end
     Secure('ToggleCharacter("PetPaperDollFrame")') Wait(1)

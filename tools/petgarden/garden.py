@@ -108,9 +108,9 @@ def props():
     for x, y, k, o in ((13, 46, 3, 30), (50, 35, 1, 200), (47, -18, 3, 100), (-50, 27, 3, 0), (-50, -8, 1, 60), (-8, -28, 2, 210), (20, -52, 3, 90), (-6, -56, 1, 20), (-10, 56, 1, 140)):
         add(D % k, x, y, o, .95 + .02 * k, dz=-.2)
     add('World\\Kalimdor\\ThousandNeedles\\PassiveDoodads\\RacingFlags\\RacingFlag01.m2', -38, 0, 90, 1.0)
-    add(G + 'PassiveDoodads\\TestBall\\TestBall.m2', -12, 9, 0, 1.3)
     add(G + 'Tauren\\Passive Doodads\\BallAndHoop\\TaurenBallHoopStand.m2', -2, -7, 40, .8)
     add(G + 'Tauren\\Passive Doodads\\BallAndHoop\\TaurenLeatherBall.m2', -4, -4, 0, 1.6)
+    add(G + 'Tauren\\Passive Doodads\\BallAndHoop\\TaurenLeatherBall.m2', -12, 9, 70, 2.2)
     add(G + 'Human\\Passive Doodads\\Toys\\ToyTrain_01.m2', -21, 6, 0, 1.0)
     add('World\\Goober\\G_BlanketUmbrella.m2', 7, 4, 200, 1.0)
     for i, (x, y) in enumerate(((-17, 22), (-4, 29), (-30, -8))): add(G + 'Tauren\\Passive Doodads\\Kites\\TaurenKite0%d.m2' % (i + 1), x, y, i * 90, 1.2)
@@ -121,8 +121,8 @@ def props():
         a = 2 * math.pi * (i + .5 * rng.random()) / 30; r = rng.uniform(1.0, 1.05)
         x, y = 57 * r * math.cos(a), 65 * r * math.sin(a)
         if abs(y - 10) < 17 and x > 30 or plateau(x, y) > .1: continue
-        if i % 3: add(E_ + 'Bush\\ElwynnBush0%d.m2' % rng.integers(3, 10), x * .98, y * .98, rng.uniform(0, 360), rng.uniform(.7, 1.0), dz=-.3)
-        else: add(E_ + 'CliffRocks\\ElwynnCliffRock0%d.m2' % rng.integers(1, 3), x * 1.05, y * 1.05, rng.uniform(0, 360), rng.uniform(.6, .9), dz=-2)
+        if i % 3: add(E_ + 'Bush\\ElwynnBush0%d.m2' % rng.integers(3, 10), x * .92, y * .92, rng.uniform(0, 360), rng.uniform(.7, 1.0), dz=-.3)
+        else: add(E_ + 'CliffRocks\\ElwynnCliffRock0%d.m2' % rng.integers(1, 3), x * .97, y * .97, rng.uniform(0, 360), rng.uniform(.6, .9), dz=-1.5)
     n = 0
     while n < 85:
         x, y = rng.uniform(-54, 40), rng.uniform(-58, 60)
@@ -175,7 +175,9 @@ def mcnk(ix, iy, refs):
             cell = [w[k][r * 8:r * 8 + 8, c * 8:c * 8 + 8].mean() for k in used]; best = int(np.argmax(cell))
             low |= best << (2 * (r * 8 + c))
             cx, cy = ox - (r + .5) * UNIT, oy - (c + .5) * UNIT
-            if used[best] in (DIRT, ROCK) or height(cx, cy) < WATER: none |= 1 << (r * 8 + c)
+            # tufts here and there: small pets would be lost in a whole meadow of tall grass
+            open_lawn = used[best] == GRASS and noise(cx + 40, cy - 25, 9) < .25
+            if used[best] in (DIRT, ROCK) or open_lawn or height(cx, cy) < WATER: none |= 1 << (r * 8 + c)
     hdr = bytearray(128); body = b''; at = {}
     for m, d in (('MCVT', h.astype('<f4').tobytes()), ('MCNR', nb), ('MCLY', mcly), ('MCRF', struct.pack('<%dI' % len(refs), *refs)), ('MCAL', mcal)):
         at[m] = 136 + len(body)
