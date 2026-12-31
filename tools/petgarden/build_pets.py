@@ -391,7 +391,7 @@ class Build:
         rows, kinds, n = [], [], 0
         for l in open(os.path.join(HERE, 'legends.txt'), encoding='utf-8'):
             if l.startswith('#') or not l.strip(): continue
-            rarity, like, name, gift = l.strip().split('|'); entry = LEGEND + n; n += 1
+            rarity, like, name, gift, less = (l.strip() + '|1').split('|')[:5]; entry = LEGEND + n; n += 1
             d = displays[looks[int(like)]]; m = models[d[1]]
             m2 = self.chain.read(os.path.splitext(self.C['CreatureModelData'].s(m[2]))[0] + '.m2')
             count, at = struct.unpack_from('<2I', m2, 0x3c); box = []
@@ -399,7 +399,7 @@ class Build:
                 v = sorted(struct.unpack_from('<f', m2, at + 48 * i + 4 * k)[0] for i in range(count)); box.append((v[int(count * .99) - 1] - v[int(count * .01)]) * u2f(m[4]) * u2f(d[4]))
             count, at = struct.unpack_from('<2I', m2, 28); moves = {struct.unpack_from('<H', m2, at + 64 * i)[0] for i in range(count)}
             assert 4 in moves, (name, 'cannot walk')
-            tier = 'REL'.index(rarity); size = min(1.15 / box[2], 1.9 / max(box[0], box[1])) * (1, 1.05, 1.15)[tier]
+            tier = 'REL'.index(rarity); size = min(1.15 / box[2], 1.9 / max(box[0], box[1])) * (1, 1.05, 1.15)[tier] * float(less)
             rows.append((entry, name, d[0], size, tier)); kinds.append((entry, tier, letters.index(gift[0]), letters.index(gift[1]), int(100 in moves), name))
         assert len({r[1] for r in rows}) == n and LEGEND + n <= LEGEND_END
         self.sql += ['-- the pets of the addon shrine', 'DELETE FROM creature_template WHERE entry BETWEEN %d AND %d;' % (LEGEND, LEGEND_END), 'DROP TEMPORARY TABLE IF EXISTS pg_pet;',

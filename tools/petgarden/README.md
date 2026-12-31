@@ -8,17 +8,22 @@ another skill and tires the pet; it rests with the hours), entered in races on f
 or a friend's. Both have cups of rank E to S; the first cup of a day gives a Random Pet. GamBot sells the same box for 1 gold: 198
 companions, 33 of them WoW: Forever's.
 
-The **Addon Shrine** wakes three addons a day: an addon's name always gives the same pet (kind, size, glow, skills), and the realm remembers
-who woke it first (`pet_garden_shrine`). The client sends the names of the player's own addons and offers the parts of the game's interface to
+The **Addon Shrine** wakes three addons a day. In each sleeps a pet that nothing else gives out: a small one of the great names of the world
+(`legends.txt`: 222 of them; of a hundred addons 60 are rare, 30 epic, 10 legendary). Everybody with the addon has the same pet, and no two
+addons share one: the first who wakes an addon settles for the realm which it is (`pet_garden_shrine`). When all are taken, further addons
+get one again with another glow. New ones go to the end of `legends.txt`. The client sends the names of the player's own addons and offers the parts of the game's interface to
 everybody. **Expeditions** take up to three pets away for 2, 4 or 8 real hours; they bring fruit, now and then an ornament for the garden or a
 Random Pet: nothing to wear or use, so nothing that counts in an arena or a battleground. The keeper has **six games**: hide and seek and three
 barrels are played in the garden, Memory, Rock Paper Scissors, Bounce and Ball in a window. Each brings one to three fruit a day by the day's
 best score; what a window reports has to be possible in the time it took.
 
+Every pet can be given a **name** in its menu (2 to 16 letters, checked against the realm's list of bad words, `pet_garden_pet.nick`). It goes
+by it in the garden, in races and battles, on expeditions and as a companion out in the world.
+
 | file | what |
 |---|---|
 | `garden.py` | the ground: `World/Maps/PetGarden` (terrain, water, trees, rocks) and a preview picture |
-| `build_pets.py` | Forever's companions, the repaired old ones, the box, all tables, `world.sql` |
+| `build_pets.py`, `legends.txt` | Forever's companions, the repaired old ones, the box, the shrine's pets, all tables, `world.sql` |
 | `map_art.py` | its world map and minimap |
 | `game_art.py` | the pictures of the games in windows, for patch-W |
 | `pack.sh` | all client files in one archive, for tests only |
@@ -37,7 +42,7 @@ The companions of 2004 to 2006 (cats, parrots, whelplings: 89 spells) had an eff
 ## Putting it on a realm
 
 Part one went to Centurion on 2026-12-31 with the two `release_` scripts, which do steps 3 and 5. `world.sql` creates a table and commits: it
-cannot be tried in a transaction on a live database. What came later (drills, shrine, expeditions, games,
+cannot be tried in a transaction on a live database. What came later (drills, shrine and its pets, expeditions, games,
 the slime's look) is `release_realm.sh stage`, `try-update`, `update`: one table and our own rows. Its character tables make themselves.
 
 1. Dump the tables players and the realm have **now** (other work changes them too) and run `garden.py <out>/client`, `build_pets.py`,

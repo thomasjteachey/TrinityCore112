@@ -18,5 +18,5 @@ visit)
   tar czf - -C "$(dirname "$0")" visit.sh visit.py | "$P" -agent -batch $H 'd=$(mktemp -d); tar xzf - -C $d; WHAT='"${2:-}"' bash $d/visit.sh; r=$?; rm -r $d; exit $r';;
 back)
   "$P" -agent -batch $H "[ -e $K ] || exit 0; mv -f $K/dbc/*.dbc $T/data/dbc/; cp -p $K/worldserver.conf $T/etc/; [ ! -e $K/added ] || (cd $T/data; xargs -d '\n' rm -f < $K/added); rm -r $K; echo given back"
-  echo "DELETE FROM creature WHERE id = 925700; DELETE FROM gameobject WHERE id BETWEEN 925701 AND 925721; DELETE FROM instance_template WHERE map = 1700; DELETE FROM npc_vendor WHERE item = 204200;" | "$(dirname "$0")/../tanaris/realm/rts.sh" sql world;;
+  echo "DELETE FROM creature WHERE id = 925700 OR id BETWEEN 925800 AND 926299; DELETE FROM gameobject WHERE id BETWEEN 925701 AND 925721; DELETE FROM instance_template WHERE map = 1700; DELETE FROM npc_vendor WHERE item = 204200;" | "$(dirname "$0")/../tanaris/realm/rts.sh" sql world;;
 esac

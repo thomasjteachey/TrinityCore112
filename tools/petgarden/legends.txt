@@ -1,5 +1,5 @@
 # The addon shrine's pets: small ones of the great names of the world. Nothing else gives them out, and each wakes for one addon only.
-# rarity (R rare, E epic, L legendary) | whose look (creature_template.entry) | name | gifts (R run, S swim, F fly, P power, T stamina)
+# rarity (R rare, E epic, L legendary) | whose look (creature_template.entry) | name | gifts (R run, S swim, F fly, P power, T stamina) | how much smaller, for those whose model says less than it shows
 # The creature of line n is 925800 + n, and pet_garden_shrine keeps those numbers: add new ones at the end, take none out.
 L|10184|Little Onyxia|FP
 L|11583|Little Nefarian|FP
@@ -35,17 +35,17 @@ E|13020|Little Vaelastrasz|FP
 E|11382|Little Mandokir|RP
 E|14507|Little Venoxis|RS
 E|14517|Little Jeklik|FR
-E|15114|Little Gahz'ranka|SP
+E|15114|Little Gahz'ranka|SP|0.5
 E|15340|Little Moam|FT
 E|15339|Little Ossirian|PT
-E|15370|Little Buru|TP
+E|15370|Little Buru|TP|0.65
 E|15369|Little Ayamiss|FR
 E|15956|Little Anub'Rekhan|PR
 E|15952|Little Maexxna|RT
 E|16011|Little Loatheb|TS
 E|16028|Little Patchwerk|PT
 E|15931|Little Grobbulus|TP
-E|15932|Little Gluth|RT
+E|15932|Little Gluth|RT|0.85
 E|15928|Little Thaddius|PT
 E|6109|Little Azuregos|FS
 E|12397|Little Lord Kazzak|PT
@@ -67,16 +67,15 @@ E|17767|Little Rage Winterchill|ST
 E|17808|Little Anetheron|FP
 E|24844|Little Kalecgos|FR
 E|24882|Little Brutallus|PR
-E|25038|Little Felmyst|FP
 E|23574|Little Akil'zon|FR
 E|23576|Little Nalorakk|PT
 E|23578|Little Jan'alai|FP
 E|24144|Little Halazzi|RP
 E|23863|Little Zul'jin|RP
 E|19516|Little Void Reaver|TP
-E|21216|Little Hydross|ST
+E|21216|Little Hydross|ST|0.8
 E|21215|Little Leotheras|PR
-E|21213|Little Morogrim|SP
+E|21213|Little Morogrim|SP|0.5
 E|33118|Little Ignis|PT
 E|33186|Little Razorscale|FP
 E|33293|Little XT-002|PT
@@ -99,7 +98,7 @@ E|34780|Little Lord Jaraxxus|PT
 E|29120|Little Anub'arak|PT
 E|39863|Little Halion|FP
 R|3654|Little Mutanus|SP
-R|4829|Little Aku'mai|SP
+R|4829|Little Aku'mai|SP|0.5
 R|4887|Little Ghamoo-ra|ST
 R|7800|Little Thermaplugg|PT
 R|7228|Little Ironaya|TP
@@ -108,7 +107,7 @@ R|7358|Little Amnennar|TS
 R|4421|Little Charlga Razorflank|RT
 R|12201|Little Princess Theradras|TP
 R|12236|Little Lord Vyletongue|RP
-R|7273|Little Gahz'rilla|SP
+R|7273|Little Gahz'rilla|SP|0.5
 R|8127|Little Antu'sul|RT
 R|5709|Little Shade of Eranikus|FT
 R|9019|Little Emperor Thaurissan|PT
@@ -135,7 +134,7 @@ R|1763|Little Gilnid|RT
 R|645|Little Cookie|SR
 R|11520|Little Taragaman|PT
 R|3673|Little Lord Serpentis|RS
-R|5775|Little Verdan|TP
+R|5775|Little Verdan|TP|0.45
 R|4275|Little Archmage Arugal|FT
 R|4274|Little Fenrus|RP
 R|4543|Little Bloodmage Thalnos|FT

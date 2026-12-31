@@ -4,7 +4,8 @@
 -- PART 3  the races: every course once, two of one's own pets in one; a cup won with a pet that has been trained
 -- PART 4  the battles: a cup played with the keys, a friendly one between two of one's own pets
 -- PART 6  the five drills, each filmed; a pet that is worn out
--- PART 7  the addon shrine: its window, three addons woken; three expeditions (they take no time on this realm) and all ornaments
+-- PART 7  the addon shrine: its window, three addons woken, a pet given a name; three expeditions (they take no time on this realm) and all ornaments
+-- PART 9  every pet of the addon shrine, eight to a picture (tools\petgarden\qa_gallery.sql puts them up)
 -- PART 8  the six games: hide and seek and the barrels in the garden, the four windows played through, each with its score and its prize
 -- PART 2  boxes opened, the pets in them learned and called; every one of Forever's companions beside the player, one picture each
 -- "CHECK ok" and "CHECK FAIL" lines are the result; every screenshot is logged as "shot N ...".
@@ -157,7 +158,7 @@ parts[1] = function()
     Go(-15, 10, 3, 0)
     local pet = TwoOut()
     menu = Talk(pet)
-    Check(#menu == 10, "a pet's menu has its ten lines: " .. #menu) Shot("a pet's menu")
+    Check(#menu == 11, "a pet's menu has its eleven lines: " .. #menu) Shot("a pet's menu")
     Pick(menu, "Pet it") Shot("petted") Wait(0.7) Shot("petted, later")
     menu = Talk(pet) Pick(menu, "Run:") Check(Heard("eats the orange", 3), "it ate") Shot("fed")
     Pick(Options(), "Power:")
@@ -178,7 +179,7 @@ parts[1] = function()
     Check(math.abs(x - wantX) < 0.01 and math.abs(y - wantY) < 0.01, ("I am on it at %.3f %.3f, expected %.3f %.3f"):format(x, y, wantX, wantY))
     Shot("the map") Secure('ToggleFrame(WorldMapFrame)') Wait(0.5)
     -- choosing
-    menu = Talk(KEEPER) Check(#menu == 4, "the keeper inside has four lines: " .. #menu) Shot("the keeper inside")
+    menu = Talk(KEEPER) Check(#menu == 5, "the keeper inside has five lines: " .. #menu) Shot("the keeper inside")
     Pick(menu, "choose") Shot("choosing") Pick(Options(), "Bombay") Shot("choosing, one changed")
     menu = Talk(KEEPER) Pick(menu, "Take me back")
     Check(Until(40, function() return GetRealZoneText() ~= "Pet Garden" end), "back outside: " .. tostring(GetRealZoneText()))
@@ -411,8 +412,19 @@ parts[7] = function()
     window:Hide() Wait(0.5) Look(0, 9) Shot("the three beside the shrine")
     Go(-20, 8, 3, 0) DoEmote("WHISTLE") Wait(7) Look(180, 8) Shot("whistled for")
     -- its name and its menu
-    local menu = Talk(names[1]) Check(#menu == 10, "its menu has ten lines: " .. #menu) Check(UnitName("target") == names[1], "it has its own name: " .. tostring(UnitName("target")))
+    local menu = Talk(names[1]) Check(#menu == 11, "its menu has eleven lines: " .. #menu) Check(UnitName("target") == names[1], "it has its own name: " .. tostring(UnitName("target")))
     Shot("the menu of a shrine pet") Look(180, 4) Shot("a shrine pet, close")
+    -- a name of its own for one that has none, here and out in the world
+    local cat = "Bombay Cat"
+    if Check(Pick(Talk(cat), "Give it a name"), "it can have a name") then
+        local box = _G[StaticPopup_Visible("GOSSIP_ENTER_CODE") or ""]
+        if Check(box and _G[box:GetName() .. "Text"]:GetText():find("What shall its name be"), "the box asks for it") then
+            local edit = _G[box:GetName() .. "EditBox"] edit:SetText("Sir Purr") Shot("a name") _G[box:GetName() .. "Button1"]:Click() Wait(1)
+            Secure('TargetUnit("Sir Purr")') Wait(0.6) Check(UnitName("target") == "Sir Purr", "it goes by it: " .. tostring(UnitName("target")))
+            GameTooltip:SetOwner(UIParent, "ANCHOR_CURSOR") GameTooltip:SetUnit("target") Log("tooltip: " .. tostring(GameTooltipTextLeft1:GetText()) .. " | " .. tostring(GameTooltipTextLeft2:GetText())) GameTooltip:Hide()
+            Look(180, 5) Shot("a pet with a name")
+        end
+    end
     -- away
     from = #hits + 1
     for i, place in ipairs({ "The coral shore", "The jungle hills", "The cloud isles" }) do
@@ -431,6 +443,20 @@ parts[7] = function()
     end
     Go(-20, 8, 3, 0) for yaw = 0, 270, 90 do Look(yaw, 20) Shot("the garden with everything, camera " .. yaw) end
     menu = Talk(KEEPER) Pick(menu, "choose") Shot("the list")
+    Pick(Talk(KEEPER), "Take me back") Check(Until(40, function() return GetRealZoneText() ~= "Pet Garden" end), "outside") Wait(4)
+    Secure('CastSpellByName("Bombay Cat")') Wait(3) Secure('TargetUnit("Sir Purr")') Wait(0.5)
+    Check(UnitName("target") == "Sir Purr", "out in the world it keeps its name: " .. tostring(UnitName("target"))) Look(180, 6) Shot("out in the world with its name")
+end
+
+parts[9] = function()
+    GM(".gm off") GM(".cheat god on") GM(".go xyz -13205 265 22.2 0 1.571") Wait(2)
+    for _, name in ipairs({ "UnitNameNPC", "UnitNameNonCombatCreatureName", "UnitNameFriendlyPetName" }) do pcall(SetCVar, name, 1) end
+    Look(0, 0) CameraZoomIn(20) Wait(1) Secure("ToggleFrame(UIParent)")
+    for page = 0, 27 do
+        if page == 14 then GM(".go xyz -13205 265 22.2 0 4.712") Wait(1.5) end
+        SendChatMessage((".modify phase %d"):format(2 ^ (page % 14 + 1)), "SAY") Wait(page == 0 and 6 or 2.2) Shot("legends " .. page)
+    end
+    GM(".modify phase 1")
 end
 
 parts[8] = function()

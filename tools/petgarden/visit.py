@@ -279,7 +279,7 @@ def named(player, entry):
 
 def nicknames(host, guest, woken):
     """only names that are names, everybody sees them, and they stay"""
-    for bad in ('x', '12345', 'Two  Spaces', "Trailing-", 'a' * 17, "x';--", '|cffff0000Red|r', 'Fuck'):
+    for bad in ('x', '12345', 'Two  Spaces', "Trailing-", 'a' * 17, "x';--", '|cffff0000Red|r', 'Fuck', 'Mr Sh-it'):
         since = len(host.said); host.talk(CAT, mine=True); host.pick('Give it a name', bad); check(host.heard('does not listen to that', since), 'no name: %s' % bad)
     since = len(host.said); host.talk(CAT, mine=True); host.pick('Give it a name', " sir Purr-O'Neil "); check(host.heard("Bombay Cat listens to the name Sir Purr-O'Neil now", since), 'a name'); guest.pump(1)
     for p in (host, guest): names = named(p, CAT); check("Sir Purr-O'Neil" in names and len(names) == 2, '%s sees it: %s' % (p.label, names))

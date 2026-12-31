@@ -299,6 +299,20 @@ namespace
         return text;
     }
 
+    // Whether others can be made to read it. The client's own lists (NamesProfanity.dbc) let the plainest words through.
+    bool IsClean(std::string const& name)
+    {
+        std::string letters;
+        for (unsigned char sign : Lower(name))
+            if (sign < 128 && std::isalpha(sign))
+                letters += char(sign);
+        for (char const* word : { "fuck", "shit", "cunt", "nigg", "faggot", "whore", "bitch", "hitler", "pussy", "penis", "vagina" })
+            if (letters.find(word) != std::string::npos)
+                return false;
+        std::wstring wide;
+        return Utf8toWStr(name, wide) && ValidateName(wide, LOCALE_enUS) == CHAR_NAME_SUCCESS;
+    }
+
     std::unordered_map<uint32 /*entry*/, Species> _species;
     std::unordered_map<uint32 /*spell*/, Companion> _companions;
     std::vector<uint32 /*spell*/> _companionSpells;
@@ -537,8 +551,7 @@ namespace
             while (!name.empty() && !std::isalnum(static_cast<unsigned char>(name.back())))
                 name.pop_back();
 
-            std::wstring wide;
-            if (!letters || name.size() < 2 || !Utf8toWStr(name, wide) || ValidateName(wide, LOCALE_enUS) != CHAR_NAME_SUCCESS)
+            if (!letters || name.size() < 2 || !IsClean(name))
                 return kind;
             name[0] = char(std::toupper(static_cast<unsigned char>(name[0])));
             return name;
@@ -773,8 +786,7 @@ namespace
                     return false;
                 letter = another;
             }
-            std::wstring wide;
-            return letter && Utf8toWStr(name, wide) && ValidateName(wide, LOCALE_enUS) == CHAR_NAME_SUCCESS;
+            return letter && IsClean(name);
         }
 
     private:
@@ -2637,10 +2649,15 @@ namespace
 
         Creature* Keeper() { return instance->GetCreature(_keeper); }
 
+        // The keeper says it, and it is heard on the ledge and behind the pond as well.
         void Call(std::string const& text)
         {
             if (Creature* keeper = Keeper())
-                keeper->Say(text, LANG_UNIVERSAL);
+            {
+                WorldPacket data;
+                ChatHandler::BuildChatPacket(data, CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, keeper, nullptr, text);
+                instance->SendToPlayers(&data);
+            }
         }
 
         bool IsEntered(ObjectGuid pet) const
