@@ -210,7 +210,7 @@ class Player:
     def told(self, pattern, since=0): return any(re.search(pattern, t) for t in self.lines[since:])
 
 
-REALM = int(os.environ.get('REALM', '8')); WHAT = os.environ.get('WHAT', ''); PLAYERS = []    # quick: not the battle, the race and the drills; logout: only logging out and in again
+REALM = int(os.environ.get('REALM', '8')); WHAT = os.environ.get('WHAT', ''); PLAYERS = []    # quick: not the battle, the race and the drills; logout: only logging out and in again; day: only the shrine's one addon a day
 KEEPER, MURLOC, CAT, SHRINE = 925700, 15186, 7385, 925706
 
 
@@ -254,8 +254,10 @@ def train(host):
 
 
 def wakes_a_day(count):
-    """The rest of the visit takes three of the shrine's pets, so the private realm wakes more a day from here on (qa_realm.sh back takes its settings away again)."""
-    with open(os.path.expanduser('~/wow/servers/tc-rtstest/etc/worldserver.conf'), 'a') as f: f.write('Centurion.PetGarden.WakesADay = %d\n' % count)
+    """how many the private realm wakes a day from now on; whoever changes it sets it back to 1, the parts after this one count on that"""
+    path = os.path.expanduser('~/wow/servers/tc-rtstest/etc/worldserver.conf')
+    with open(path) as f: lines = [l for l in f if not l.startswith('Centurion.PetGarden.WakesADay')]
+    with open(path, 'w') as f: f.write(''.join(lines).rstrip('\n') + '\nCenturion.PetGarden.WakesADay = %d\n' % count)
     subprocess.run(['bash', os.path.expanduser('~/wow/tools/tanaris-setup/testrealm.sh'), 'cmd', 'reload config'], stdout=subprocess.DEVNULL, timeout=40)
 
 
@@ -269,12 +271,13 @@ def shrine(host, guest):
     n = len(host.lines); host.ask('WAKE:recount'); host.pump(0.8); check(not host.told('^WAKES', n), 'not twice')
     since, n = len(host.said), len(host.lines); host.ask('WAKE:Auctionator'); host.pump(0.8); check(host.heard('Come back tomorrow', since) and not host.told('^WAKES', n), 'a second one the same day has to wait')
     host.use(SHRINE); check(host.told(r'^SHRINE:0$', n), 'the window says that it is used up')
+    # (the rest of the visit takes three of the shrine's pets)
     wakes_a_day(3); host.pump(0.5); host.ask('WAKE:Prat-3.0_Libraries'); host.pump(0.8); host.ask('WAKE:Blizzard_GuildBankUI'); host.pump(0.8)
     names = [l[6:].split('^')[1] for l in host.lines if l.startswith('WAKES')]; check(names == ['Recount', 'Prat-3.0', 'Guild Bank'], 'their names: %s' % names)
     kinds = [l.split('^')[3] for l in host.lines if l.startswith('WAKES')]; check(len(set(kinds)) == 3, 'three addons, three kinds: %s' % kinds)
     guest.pump(0.5); n = len(guest.lines); guest.ask('WAKE:RECOUNT'); guest.wait(lambda: guest.told('^WAKES', n), 5, 'the guest has it too'); same = next(l for l in guest.lines[n:] if l.startswith('WAKES'))
     check(same.split('^')[1:6] == first.split('^')[1:6] and same.split('^')[6] == os.environ['HOST_NAME'], 'the same pet, and who was first: %s' % same)
-    guest.use(SHRINE); check(guest.told(r'^SHRINE:2$', n) and guest.told(r'^WOKE:Recount\^Recount', n), 'the window of the guest knows it')
+    guest.use(SHRINE); check(guest.told(r'^SHRINE:2$', n) and guest.told(r'^WOKE:Recount\^Recount', n), 'the window of the guest knows it'); wakes_a_day(1)
     here = [g for g in host.units if g >> 24 & 0xFFFFFF == int(creature)]; names = {host.name(g, 0x80000000 | k) for k, g in enumerate(here)}; check('Recount' in names, 'it answers to its name: %s' % names)
     menu = host.talk(int(creature), mine=True); check(menu and len(menu) == 11 and all(v <= 30 for v in skills(menu)) and sum('gifted' in t for t in menu) == 2, 'it is a pet like the others: %s' % menu)
     return {l[6:].split('^')[1]: int(l[6:].split('^')[3]) for l in host.lines if l.startswith('WAKES')}
@@ -374,6 +377,30 @@ def relog(player, port, key, guid):
 def sql(text): return subprocess.run(['mysql', '--defaults-file=' + os.path.expanduser('~/itemforge/my.cnf'), '-N', '-B', 'rtstest_characters', '-e', text], capture_output=True, text=True, timeout=20, check=True).stdout.strip()
 
 
+def leave(player, guid, other):
+    """a proper logout, until the character is saved and gone"""
+    away = lambda: sql('SELECT online FROM characters WHERE guid=%d' % guid) == '0'
+    player.send(0x4B); end = time.time() + 75
+    while not away() and time.time() < end: player.pump(0.5); other.pump(0.3)
+    check(away(), '%s: logged out' % player.label); player.sock.close(); PLAYERS.remove(player)
+
+
+def days(port, keys, one, host, guest):
+    """one addon a day: logging out and in again does not bring another, the next day does"""
+    def left(count, what):
+        n = len(host.lines); host.use(SHRINE); host.pump(0.5); check(host.told('^SHRINE:%d$' % count, n), what)
+    def wake(addon, works, what):
+        said, n = len(host.said), len(host.lines); host.ask('WAKE:' + addon); host.pump(1)
+        check(bool(host.told('^WAKES:' + addon, n)) == works and bool(host.heard('Come back tomorrow', said)) != works, what)
+    left(1, 'one to wake today'); wake('Questie', True, 'the first wakes'); left(0, 'none left'); wake('Omen', False, 'the second does not')
+    host = relog(host, port, keys[0], one); left(0, 'none left after logging in again'); wake('Omen', False, 'and the second still does not')
+    # it woke yesterday
+    leave(host, one, guest); sql('UPDATE pet_garden_pet SET since = since - 86400 WHERE guid = %d AND since > 0' % one)
+    host = Player('host', port, *keys[0], one); PLAYERS.append(host); host.pump(3); n = len(host.lines)
+    left(1, 'the next day: one to wake'); check(host.told(r'^WOKE:Questie\^', n), 'the one of yesterday is still there')
+    wake('Omen', True, 'the second wakes now'); left(0, 'none left again'); wake('Skada', False, 'the third has to wait')
+
+
 def logouts(port, keys, one, two, host, guest):
     """whoever logs out in a garden comes back to it, and never to one they have not been in"""
     hosts = lambda player: any('invite' in t for t in player.talk(KEEPER) or [])
@@ -382,10 +409,7 @@ def logouts(port, keys, one, two, host, guest):
     garden = int(re.match(r'INVITE:(\d+)', next(l for l in guest.lines if l.startswith('INVITE')))[1])
     # the guest logged out in another garden long ago, and its number is that of the host's now
     # (a proper logout: a lost connection stays in the world for a minute, and then saves its own place over this one)
-    away = lambda: sql('SELECT online FROM characters WHERE guid=%d' % two) == '0'
-    guest.send(0x4B); end = time.time() + 75
-    while not away() and time.time() < end: guest.pump(0.5); host.pump(0.3)
-    check(away(), 'guest: logged out'); guest.sock.close(); PLAYERS.remove(guest)
+    leave(guest, two, host)
     sql('UPDATE characters SET map=1700, instance_id=%d, position_x=%f, position_y=%f, position_z=%f WHERE guid=%d' % (garden, *host.pos[:3], two)); said = len(host.said)
     guest = Player('guest', port, *keys[1], two); PLAYERS.append(guest); guest.pump(3); host.pump(1)
     check(guest.map == 1700 and hosts(guest) and not host.heard('comes to visit', said), 'with the number of a garden it was never in it gets one of its own: map %d' % guest.map)
@@ -427,6 +451,7 @@ def main():
     check(host.talk(KEEPER) is not None, 'the keeper outside talks'); host.pick('Take me to the Pet Garden')
     host.wait(lambda: host.map == 1700, 15, 'in the garden'); host.pump(3)
     if WHAT == 'logout': return logouts(port, keys, one, two, host, guest)
+    if WHAT == 'day': return days(port, keys, one, host, guest)
     # a refusal, then the invitation
     menu = host.talk(KEEPER); check(menu and any('invite' in t for t in menu), 'the host can invite'); host.pick('invite', 'Nobodyatall')
     host.wait(lambda: host.heard('nobody called Nobodyatall'), 5, 'an unknown name is refused')

@@ -18,7 +18,7 @@ try {
     $module = "$PSScriptRoot\..\..\clientedits\petgarden\CENTURION_PetGarden.lua"
     & python -c "import sys; sys.exit(b'CenturionPetBattle' in open(sys.argv[1],'rb').read())" $Exe; $lua_ = if ($LASTEXITCODE) { @{} } else { @{ Lua = $module } }
     foreach ($part in $Parts -split ' ') {
-        if ($part -in 'visit', 'quick', 'logout') {    # two scripted players, no client; quick: without the battle, the race and the drills; logout: only logging out and in again
+        if ($part -in 'visit', 'quick', 'logout', 'day') {    # two scripted players, no client; quick: without the battle, the race and the drills; logout: only logging out and in again; day: the shrine's one addon a day (before visit, or without it)
             if ($first) { $first = $false; & $bash $rts install $Server; if ($LASTEXITCODE) { throw 'that server build is not there' }; & $bash -c "'$rts' sql world < '$("$Out\world.sql" -replace '\\','/')'" }
             & $bash $rts start; & $bash $lend visit $(if ($part -ne 'visit') { $part }); & $bash $rts stop; continue
         }
@@ -30,7 +30,14 @@ try {
         }
         $more = @{}; if ($first) { $first = $false; $more = @{ Server = $Server; Sql = $sql } }
         if ($part -eq '7') { $more.Drive = "$PSScriptRoot\qa_ornaments.sh" }
-        & pwsh -NoProfile -File $qa -Exe $Exe -Scenario $lua -Pack "$Out\petgarden.MPQ" @lua_ -Map 0 -Place '-13223.2,225.4,33.3,4.2' -TimeoutSeconds 560 @more
+        & pwsh -NoProfile -File $qa -Exe $Exe -Scenario $lua -Pack "$Out\petgarden.MPQ" @lua_ -Map 0 -Place '-13223.2,225.4,33.3,4.2' -TimeoutSeconds 560 @more | Tee-Object -Variable said
+        # What failed inside the client: its log holds the runs before this one too.
+        $run = ($said | Select-String '^run: (.*) \(\d+ s').Matches | ForEach-Object { $_.Groups[1].Value } | Select-Object -Last 1
+        $mine = if ($run) { @(Get-Content "$run\MadosSelfTestLog.lua" | Where-Object { $_ -match ' PET ' }) } else { @() }
+        $ends = @(0..($mine.Count) | Where-Object { $mine[$_] -match ' PET RESULT' })
+        if ($ends) { $mine = $mine[$(if ($ends.Count -gt 1) { $ends[-2] + 1 } else { 0 })..$ends[-1]] }
+        $failed = @($mine -match 'CHECK FAIL'); $failed
+        Write-Output "CLIENT part ${part}: $(@($mine -match 'CHECK ok').Count) ok, $($failed.Count) failed$(if (-not $ends) { ', and it did not come to its end' })"
     }
 } finally {
     & $bash $rts stop
