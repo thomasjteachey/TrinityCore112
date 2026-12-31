@@ -91,7 +91,7 @@ local function Script()
     GM(".gm on")
     GM(".playerbot pve summon " .. BOT, 5)
     local bot
-    for _ = 1, 40 do
+    for _ = 1, 120 do                               -- it finishes what it does first
         Secure(('TargetUnit("%s")'):format(BOT))
         wait(1)
         if UnitName("target") == BOT and CheckInteractDistance("target", 1) then bot = BOT break end
@@ -139,4 +139,4 @@ CreateFrame("Frame"):SetScript("OnUpdate", function()
         if coroutine.status(script) == "dead" then script = nil else wake = at end
     end
 end)
-MadosSelfTestScenario = { {"wait", 330}, {"quit"} }
+MadosSelfTestScenario = { {"wait", 400}, {"quit"} }

@@ -50,6 +50,7 @@ namespace
         float QuestAscension = 3.0f;
         float HardQuestAscension = 100.0f;
         bool WideSeeds = false;                             // the database can hold what a reroll makes
+        Chances Gear{ { 32.0f, 21.3f, 4.0f, 0.2f } };       // what is left is white
         Chances Normal{ { 6.0f, 2.0f, 0.5f, 0.1f } };
         Chances Elite{ { 10.0f, 4.0f, 1.2f, 0.3f } };
         Chances Boss{ { 25.0f, 15.0f, 8.0f, 3.0f } };
@@ -257,11 +258,7 @@ namespace
         {
             uint8 rarity = WHITE;
             for (uint32 roll = 0; roll < rolls; ++roll)
-            {
-                // Nick's table: 40% white, 30% green, 20% blue, 8% purple, 2% orange
-                uint32 const dice = urand(0, 99);
-                rarity = std::max<uint8>(rarity, dice < 40 ? WHITE : dice < 70 ? GREEN : dice < 90 ? BLUE : dice < 98 ? PURPLE : ORANGE);
-            }
+                rarity = std::max<uint8>(rarity, PickRarity(Config.Gear));
             AddLoot(loot, looter, group, PickEntry(level, rarity));
         }
     }
@@ -381,6 +378,8 @@ void LoadConfig()
     Config.QuestOrb = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Quest", 25.0f);
     Config.QuestAscension = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Ascension", 3.0f);
     Config.HardQuestAscension = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Ascension.Hard", 100.0f);
+    // Nick's table was 30 20 8 2; since 12-31 purple is half and orange a tenth of that, and the others share what they gave up
+    Config.Gear = ReadChances("Centurion.RolledGear.Rarity", "32 21.3 4 0.2");
     Config.Normal = ReadChances("Centurion.MonsterRarity.Normal", "6 2 0.5 0.1");
     Config.Elite = ReadChances("Centurion.MonsterRarity.Elite", "10 4 1.2 0.3");
     Config.Boss = ReadChances("Centurion.MonsterRarity.Boss", "25 15 8 3");
