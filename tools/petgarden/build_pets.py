@@ -14,9 +14,9 @@ What it does
   old companions         the companions from before the Burning Crusade have the effect 97 in Spell.dbc, which was "summon critter"
                          then and does nothing now: they become ordinary companions (effect 28), and their items teach them.
   the box                item 204200 "Random Pet" with one row a companion, on GamBot (920023), slot 5
-  the garden             map 1700, its area, light and difficulty; keeper, fruit trees, texts; what each kind is gifted in
+  the garden             map 1700, its area, light and difficulty; keeper, fruit trees, the addon shrine, ornaments, texts; what each kind is gifted in
 """
-import argparse, collections, json, os, re, shutil, struct, sys
+import argparse, collections, json, math, os, re, shutil, struct, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.environ.get('ETERNITY_TOOLS', r'C:\Projects\Gamedev\wow\servers\tc-lplus\centurion\eternity\tools')
@@ -29,6 +29,7 @@ U = lambda v: int(v) & 0xffffffff
 MAP, AREA, AREA_BIT, KEEPER, FRUIT, BOX, GAMBOT = 1700, 30640, 3839, 925700, 925701, 204200, 920023
 KEEPER_GUIDS, FRUIT_GUIDS = (925700, 925701), 5925701                             # fixed, clear of every spawn of ours
 CENTRE = -266.67
+SHRINE, ORNAMENT, SHRINE_AT = 925706, 925710, (-34.0, -17.0)                       # as in pet_garden.cpp
 PET_LIKE = 11327                                                                  # Zergling: a stock ground companion
 SPELL_LIKE, ITEM_LIKE = 35239, 29364                                              # Brown Rabbit: a companion of the 3.3.5 form
 PROFILES = ('all', 'players', 'stock')                                        # original.MPQ has no tables
@@ -362,6 +363,15 @@ class Build:
                         FRUIT + k, view, q(n), size),
                     'INSERT INTO gameobject (guid, id, map, spawnMask, phaseMask, position_x, position_y, position_z, orientation, rotation2, rotation3, spawntimesecs, animprogress, state) '
                     'VALUES (%d, %d, %d, 1, 1, %.3f, %.3f, %.3f, 0, 0, 1, 60, 100, 1);' % (FRUIT_GUIDS + k, FRUIT + k, MAP, CENTRE + x, CENTRE + y, z)]
+        # the addon shrine, and what pets bring back from expeditions: pet_garden.cpp puts those up (ORNAMENTS there has their places)
+        ORNAMENTS = [('Old Rowboat', 124, .7), ('Great Pearl', 429, .8), ("Ship's Anchor", 4873, .5), ('Coral Tree', 887, .6), ('Laughing Tiki', 653, .6), ('Troll Gong', 1827, .8),
+                     ('Stone Bear', 6821, .5), ('Giant Drum', 3613, .6), ('Moon Lantern', 6540, .8), ('Globe', 5265, 1), ('Floating Crystal', 1667, .5), ('Elven Fountain', 439, .6)]
+        x, y = SHRINE_AT
+        sql += ['DELETE FROM gameobject_template WHERE entry BETWEEN %d AND %d;' % (SHRINE, SHRINE + 15), 'DELETE FROM gameobject WHERE id = %d;' % SHRINE,
+                "INSERT INTO gameobject_template (entry, type, displayId, name, IconName, size, ScriptName) VALUES (%d, 10, 2048, 'Addon Shrine', 'Interact', %g, 'go_pet_garden_shrine');" % (SHRINE, .8),
+                'INSERT INTO gameobject (guid, id, map, spawnMask, phaseMask, position_x, position_y, position_z, orientation, rotation2, rotation3, spawntimesecs, animprogress, state) '
+                'VALUES (%d, %d, %d, 1, 1, %.3f, %.3f, %.3f, 1.1, %.5f, %.5f, 60, 100, 1);' % (FRUIT_GUIDS + 5, SHRINE, MAP, CENTRE + x, CENTRE + y, garden.height(x, y), math.sin(.55), math.cos(.55)),
+                'INSERT INTO gameobject_template (entry, type, displayId, name, size) VALUES %s;' % ', '.join('(%d, 5, %d, %s, %g)' % (ORNAMENT + k, d, q(n), z) for k, (n, d, z) in enumerate(ORNAMENTS))]
         for i, text in json.load(open(os.path.join(HERE, 'texts.json'), encoding='utf-8')).items():
             sql += ['DELETE FROM npc_text WHERE ID = %s;' % i, 'INSERT INTO npc_text (ID, text0_0, text0_1, Probability0) VALUES (%s, %s, %s, 1);' % (i, q(text), q(text))]
 
