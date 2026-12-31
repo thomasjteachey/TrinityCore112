@@ -21069,6 +21069,22 @@ namespace playerbot
         return SceneLanding::Refused;
     }
 
+    PveManager::SceneLanding PveManager::LandAt(Player* bot, Map* map, float x, float y, float z)
+    {
+        if (!bot || !map || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight() ||
+            bot->InBattleground() || bot->IsBeingTeleported() || map->Instanceable() || !BotCanTeleportNow(bot) ||
+            WouldLandInSightOfAnybody(map, x, y) || map->IsInWater(PHASEMASK_NORMAL, x, y, z) ||
+            !bot->TeleportTo(map->GetId(), x, y, z, frand(0.0f, 6.28f)))
+            return SceneLanding::Refused;
+
+        RestorePlayerbotTeleportVitals(bot);
+        PveBotState& state = playerbot::LockedGetOrCreate(g_PveBotStateByGuid, bot->GetGUID().GetRawValue());
+        state.engaged = false;
+        state.journeyActive = false;
+        state.walkFallbackUntil = {};
+        return SceneLanding::Done;
+    }
+
     PveManager::SceneLanding PveManager::FindSceneSpot(Player* person, float yards, float angle,
         float& x, float& y, float& z)
     {

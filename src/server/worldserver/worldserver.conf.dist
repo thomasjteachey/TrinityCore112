@@ -5366,6 +5366,14 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #                     that it means to turn on them.
 #        Default:     40, 12
 #
+#    Centurion.Tales.Errands.Minutes
+#    Centurion.Tales.Errands.RivalJoinsChance
+#        Description: Some bots ask for help with one thing and walk with a person until it is done:
+#                     a rival to kill, people to be kept off them, a town to be walked to (grudge,
+#                     marked, homeward). For how long at most; and the chance (%) that the rival of a
+#                     bot the person turned on and killed walks with them instead.
+#        Default:     20, 60
+#
 #    Centurion.Tales.Secrets.CopperPerLevel
 #        Description: About half of the tales hide something: a purse, and a story, for whoever takes
 #                     a bot at its word. What is in the purse, in copper, times the person's level.
@@ -5396,6 +5404,8 @@ Centurion.Tales.Recruits.Enable = 1
 Centurion.Tales.Recruits.Minutes = 30
 Centurion.Tales.Recruits.OfferChance = 40
 Centurion.Tales.Recruits.BetrayChance = 12
+Centurion.Tales.Errands.Minutes = 20
+Centurion.Tales.Errands.RivalJoinsChance = 60
 Centurion.Tales.Secrets.CopperPerLevel = 500
 Centurion.Tales.CampfireObject = 29784
 Centurion.Tales.GraveObject = 192256

@@ -281,6 +281,14 @@ bool MayHave(Player const* player)
     return session && !session->IsTransientPlayerSession() && !Tournament::IsTournamentCharacter(player);
 }
 
+uint32 PickGift(Player const* player)
+{
+    if (!Config.Enabled || !MayHave(player))
+        return 0;
+    uint32 const dice = urand(0, 99);
+    return PickEntry(player->GetLevel(), dice < 60 ? GREEN : dice < 90 ? BLUE : dice < 98 ? PURPLE : ORANGE);
+}
+
 int32 NewSeed(uint32 entry)
 {
     return IsRolled(entry) ? int32(urand(1, MAX_SEED)) : 0;

@@ -42,6 +42,8 @@ namespace RolledGear
     TC_GAME_API bool MayHave(Player const* player);
     // The seed of a new item, 0 for any other item.
     TC_GAME_API int32 NewSeed(uint32 entry);
+    // A piece for somebody to be given, of their level and never a white one. 0: nothing for them.
+    TC_GAME_API uint32 PickGift(Player const* player);
     // Puts the player's totals from one set of values to another.
     TC_GAME_API void Change(Player* player, Totals const& now);
 

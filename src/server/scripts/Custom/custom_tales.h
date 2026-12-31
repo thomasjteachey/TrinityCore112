@@ -25,7 +25,7 @@
 
 class Player;
 
-// The realm's tales: thirty small things that happen to people on the road.
+// The realm's tales: some thirty small things that happen to people on the road.
 //
 // Most are CHARACTERS - a world bot given a voice, a reason and a memory. The
 // one that hunts you in limericks is the same bot every time, and it remembers
@@ -86,6 +86,16 @@ namespace Tales
         Tavern,             // two drinkers, and what they have heard
         Stranger,           // one question, asked at dusk
         Traveller,          // hurt, and asking
+
+        // The errands: somebody wants one thing, and walks with you until it
+        // is done or the time is up. All of them can be betrayed.
+        Grudge,             // help it kill a rival, who tells it differently
+        Marked,             // people are coming for it, and they pay
+        Homeward,           // it has been putting off going home
+
+        // Whoever is at the other end of one. Never set out by themselves.
+        Rival,
+        Hunters,
 
         Max
     };
