@@ -5418,8 +5418,9 @@ Centurion.Tales.GraveObject = 192256
 #        Default:     25
 #
 #    Centurion.BountyBoard.Hirelings.MaxLevelsAbove
-#        Description: How many levels above its employer a hireling may be.
-#        Default:     3
+#        Description: How many levels above its employer a hireling may be. 0: the employer's level
+#                     and below.
+#        Default:     0
 #
 #    Centurion.BountyBoard.Hirelings.ReturnSeconds
 #        Description: How long after its death a hireling is back.
@@ -5455,7 +5456,7 @@ Centurion.Tales.GraveObject = 192256
 Centurion.BountyBoard.Hirelings.Enable = 0
 Centurion.BountyBoard.Hirelings.Minutes = "30,60,120"
 Centurion.BountyBoard.Hirelings.CopperPerLevelSquared = 25
-Centurion.BountyBoard.Hirelings.MaxLevelsAbove = 3
+Centurion.BountyBoard.Hirelings.MaxLevelsAbove = 0
 Centurion.BountyBoard.Hirelings.ReturnSeconds = 60
 Centurion.BountyBoard.Hirelings.UnavailableMinutes = 10
 Centurion.BountyBoard.Hirelings.LapseHours = 72
