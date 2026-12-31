@@ -185,6 +185,23 @@ def main(root):
     check("never the nameplates without the interface", ev("MISMATCH"), 0)
     run("Leave()")
 
+    # Something else takes over the black screen (the ceremony), or does not want to.
+    run("ASKED = 0; function CenturionAfterPlayOfTheGame() ASKED = ASKED + 1; TOOK = { UIParent.shown, VISIBLE, CenturionPlayOfTheGameFrame:IsVisible(), DARK }; return TAKES end")
+    run("TAKES = true; Enter('pvp'); Over({ 'Star', 1, false, 1, 3, 'Victim', 0 }); Until(4.0)")
+    check("handed over: not before the end", ev("ASKED"), 0)
+    run("Until(99); Tick(20)")
+    check("handed over: once, with the interface still away", (ev("ASKED"), ev("TOOK[1]"), ev("TOOK[2]"), ev("TOOK[3]")), (1, False, False, True))
+    check("handed over: the black and the scores are the other's now", (ev(here), ev("UIParent.shown"), ev("VISIBLE"), ev(scores)), (False, False, False, False))
+    run("UIParent:Show(); SetUIVisibility(true); Leave()")
+    run("TAKES = false; Enter('pvp'); Over({ 'Star', 1, false, 1, 3, 'Victim', 0 }); Until(99); Tick(20)")
+    back("handed over to nobody")
+    run("Leave(); TAKES = true; ASKED = 0; Enter('pvp'); Over({ 'Star', 1, false, 1, 3, 'Victim', 0 }); Until(4.0); Press('CenturionPlayOfTheGameSkip'); Until(99); Tick(20)")
+    check("handed over: never once the player has asked for the scores", ev("ASKED"), 0)
+    back("handed over after the scores were asked for")
+    run("Leave(); ASKED = 0; LATE = true; Enter('pvp'); Over({ 'Star', 1, false, 1, 3, 'Victim', 0 }); Until(99); Tick(20); LATE = nil")
+    check("handed over: also when the clip came too late", (ev("ASKED"), ev(here), ev("UIParent.shown")), (1, False, False))
+    run("UIParent:Show(); SetUIVisibility(true); Leave(); CenturionAfterPlayOfTheGame = nil")
+
     # Each way out, at each moment.
     moments = {"on the way to black": 0.1, "on the card": 1.0, "in the play": 4.0}
     for when, clock in moments.items():
