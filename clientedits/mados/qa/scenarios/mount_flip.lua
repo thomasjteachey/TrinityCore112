@@ -1,5 +1,6 @@
--- Acrobatics (94301) on a mount: some mounted jumps turn the mount over with its rider, none without the aura.
--- Run with -Place '-13204,275,21.9,0' as Madosprobe (an orc man: one jump in four); about 80 s. The test account is a GM on
+-- Acrobatics (94301) on a mount: one mounted jump in 256 turns the mount over with its rider, none without the aura.
+-- MadosQAMountFlipOdds makes that one in 1 or in 3 here, after 12 jumps at the real odds.
+-- Run with -Place '-13204,275,21.9,0' as Madosprobe ; about 60 s. The test account is a GM on
 -- the dev realm: the aura comes from .aura, the mounts from .modify mount. Pictures: the first flip on each mount.
 -- Log: "MFLIP|PASS or FAIL|trial|numbers". turn = how far round the mount got (0 to 1) in its flips.
 local ACROBATICS, FALLING = 94301, 0x1000
@@ -65,14 +66,19 @@ local function Main()
     Mount(WOLF)
     -- In a circle: a standing mount rears up instead of jumping.
     Secure("MoveForwardStart()") Secure("TurnLeftStart()") Sleep(0.3)
-    Trial("wolf, no Acrobatics", false, 10)
+    MadosQAMountFlipOdds(1)
+    Trial("wolf, no Acrobatics", false, 5)
+    MadosQAMountFlipOdds(256)
     Say(".aura " .. ACROBATICS) Sleep(1)
-    Trial("wolf", true, 20, nil, true)
+    Trial("wolf, real odds (a flip here is a 1 in 20 fluke)", false, 12)
+    MadosQAMountFlipOdds(3)
+    Trial("wolf, one in three", true, 14, nil, true)
+    MadosQAMountFlipOdds(1)
     Mount(KODO)
-    Trial("kodo", true, 16, 1, true)
+    Trial("kodo", true, 3, 1, true)
     Mount(GRYPHON)
-    Trial("gryphon", true, 16, 1, true)
-    Trial("dismounted in the flip", true, 16, 1, false, function() Say(".dismount") Dismount() end)
+    Trial("gryphon", true, 3, 1, true)
+    Trial("dismounted in the flip", true, 3, 1, false, function() Say(".dismount") Dismount() end)
     Secure("TurnLeftStop()") Secure("MoveForwardStop()") Sleep(1)
     L((Turn() == 0 and "PASS" or "FAIL") .. "|on foot again|turn=" .. Turn() .. " mounted=" .. tostring(IsMounted()))
     Screenshot() Sleep(0.3)

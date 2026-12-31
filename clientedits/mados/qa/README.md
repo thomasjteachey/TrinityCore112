@@ -92,7 +92,7 @@ The second checks that the favorite was saved and that `/randommount` uses it.
 
 `mount_flip.lua` on Madosprobe, `-Place '-13204,275,21.9,0'`, about 80 s, no setup script (the test account is a GM on the
 dev realm). It jumps on a wolf without the aura (no flips), then with it on a wolf, a kodo and a gryphon, always
-running (a standing mount rears up instead of jumping), and checks that some jumps but not all turn the mount over, that each flip is finished on landing, and that
+running (a standing mount rears up instead of jumping), and checks that one jump in 256 (`MadosQAMountFlipOdds(n)` makes it one in n) turns the mount over, that each flip is finished on landing, and that
 dismounting in the middle of one leaves the character upright. `MadosQAAnimation("player")` gives the turn (0 to 1) as
 its fourth value. Pictures: the first flip on each mount.
 
