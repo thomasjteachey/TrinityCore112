@@ -1122,12 +1122,6 @@ namespace
         return s_cfg.Recruits && Hirelings::CountOf(person->GetGUID()) < s_cfg.RecruitMax;
     }
 
-    void Hint(Player* person, std::string const& text)
-    {
-        if (person && person->GetSession())
-            ChatHandler(person->GetSession()).SendSysMessage(("|cffd8c49a" + text + "|r").c_str());
-    }
-
     // One of the cast stops being part of the tale and falls in beside them.
     void Join(Scene& scene, size_t who, uint32 minutes, bool betrays)
     {
@@ -1148,6 +1142,14 @@ namespace
         recruit.Testing = scene.Testing;
         recruit.Until = Now() + minutes * MINUTE * IN_MILLISECONDS;
         recruit.NextTalk = Now() + urand(60, 120) * IN_MILLISECONDS;
+        // How to be rid of them, in their own words.
+        static char const* const kTerms[] =
+        {
+            "When you've had enough of me, just say goodbye.",
+            "Say goodbye whenever you like, and I'll go my own way. No hard feelings.",
+            "I'll keep up. Say goodbye when you want the road to yourself again.",
+        };
+        recruit.NextLine = kTerms[urand(0, 2)];
         if (betrays)
             recruit.BetrayAt = Now() + urand(minutes / 6 * MINUTE + 30, minutes * 2 / 3 * MINUTE + 30) * IN_MILLISECONDS;
         g_recruits.push_back(recruit);
@@ -1156,8 +1158,6 @@ namespace
         // From here it is a hired fighter like one off a bounty board, only
         // without the contract: its fights, its kills and its side are theirs.
         PveManager::StartHireling(bot, person->GetGUID());
-        Hint(person, Trinity::StringFormat("{} walks with you for a while. Say goodbye (/bye) to send them off, or "
-            "threaten them (/threaten) to turn on them.", actor.Name));
         TC_LOG_INFO("scripts.tales", "{} joins {} for {} minutes{}.", actor.Name, person->GetName(), minutes,
             betrays ? ", and means to turn on them" : "");
     }
@@ -2667,6 +2667,41 @@ namespace
         }
     }
 
+    bool Mentions(std::string const& said, std::initializer_list<char const*> wanted)
+    {
+        std::istringstream words(said);
+        for (std::string word; words >> word; )
+        {
+            word.erase(std::remove_if(word.begin(), word.end(), [](unsigned char ch) { return !std::isalpha(ch); }), word.end());
+            std::transform(word.begin(), word.end(), word.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+            for (char const* one : wanted)
+                if (word == one)
+                    return true;
+        }
+        return false;
+    }
+
+    // What a person says out loud does whatever the gesture would.
+    void OnSpeech(Player* person, std::string const& said)
+    {
+        if (Mentions(said, { "goodbye", "bye", "farewell" }))
+            for (Recruit const& recruit : g_recruits)
+                if (recruit.Person == person->GetGUID())
+                {
+                    ObjectGuid const bot = recruit.Bot;
+                    return OnAnswer(person, bot, Answer::None, TEXT_EMOTE_BYE, "");
+                }
+
+        Answer answer = AnswerOf(said);
+        // "Or say you object, and see where it gets you."
+        if (Mentions(said, { "object", "stop", "release", "unhand", "enough" }))
+            for (Scene const& scene : g_scenes)
+                if (scene.Person == person->GetGUID() && IsRescue(scene.What) &&
+                    (scene.Now == Phase::Play || scene.Now == Phase::Spar) && !scene.Flag)
+                    answer = Answer::Threat;
+        OnAnswer(person, ObjectGuid::Empty, answer, 0, said);
+    }
+
     void ReadNotes()
     {
         std::vector<Note> notes;
@@ -2749,7 +2784,7 @@ namespace
                     break;
                 case NoteKind::Speech:
                     if (Player* person = Find(note.Who))
-                        OnAnswer(person, ObjectGuid::Empty, AnswerOf(note.Text), 0, note.Text);
+                        OnSpeech(person, note.Text);
                     break;
             }
         }
