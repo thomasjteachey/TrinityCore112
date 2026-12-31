@@ -237,14 +237,15 @@ on its own, dropped on flat ground, slopes, stairs, bumps and ledges and beside 
 
 ## Victory podium (2026-12-30)
 
-`scenarios/victory_podium_run.sh <exe> "arena ab" [alliance|horde] [0 with the conf key off]` plays real matches on
-CenturionDev in one login and looks at their end: a 3v3 skirmish from the battlemaster in Orgrimmar with the winners near,
-then Arathi Basin from the PvP window with the winners far away. The server's part goes over the realm's console: `.bgstart
-<player>` skips the countdown and `.bgend <player> alliance|horde|draw` ends the match (both need the realm to have the
-commands of `cs_bgqueue.cpp`). The realm needs `Centurion.VictoryPodium.Enable = 1`; with 0 the scoreboard has to look as it
-always did, which the first 20 seconds of Arathi Basin check by themselves. The run also reads the Hard CC column and sorts
-by it. The art must be in the profile's `Interface\Centurion\Podium\` until a published patch carries it
-(`..\build_podium_art.py`). `make_podium_gif.py <run folder> <out.gif> [crop] [width] [seconds]` turns the burst into a GIF.
+`scenarios/victory_podium_run.sh <exe> "Arathi Basin, arena" [alliance|horde] [full|short|off]` plays real matches on CenturionDev
+in one login and looks at their end: the podium in the world, the scores beside it, the Hard CC column. The scenario starts and
+ends the matches itself (`.bgstart <player>` skips the countdown, `.bgend <player> alliance|horde|draw` ends the match), so the realm
+needs those commands of `cs_bgqueue.cpp`, and `Centurion.VictoryPodium.Enable` in its worldserver.conf. `full` has the key off for the
+first 20 seconds of the first match and tries the option and the buttons in it; `off` leaves it off: the end has to look as it always did.
+`make_podium_gif.py <run folder> <out.gif> [crop] [width] [seconds]` turns the pictures around the last match's end into a GIF.
+
+The podium stands at one spot of each map, `SpotOf()` in the server's `BattlegroundPodium.cpp`. `podium_spots.py <mmaps folder> <map> <x>
+<y>` finds level and open ground around a place; look at it in a run before it stays. A map without a spot has no ceremony.
 
 ## Play of the Game (2026-12-30)
 

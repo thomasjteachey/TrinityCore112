@@ -19,15 +19,23 @@
 #include "Battleground.h"
 #include "BattlegroundScore.h"
 #include "Config.h"
-#include "ItemTemplate.h"
+#include "GameObjectData.h"
+#include "Map.h"
+#include "MovementInfo.h"
 #include "ObjectAccessor.h"
-#include "ObjectMgr.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
+#include "Surnames.h"
+#include "UpdateData.h"
+#include "UpdateFieldFlags.h"
+#include "UpdateMask.h"
 #include "WorldPacket.h"
 #include "Zones/BattlegroundTRT.h"
 #include <algorithm>
+#include <bit>
+#include <cmath>
 #include <tuple>
+#include <unordered_map>
 
 std::vector<VictoryPodium::Place> VictoryPodium::Choose(std::vector<Candidate> players, PodiumReason kills, PodiumReason objective)
 {
@@ -202,51 +210,146 @@ uint32 InSeconds(uint32 milliseconds)
     return (milliseconds + IN_MILLISECONDS / 2) / IN_MILLISECONDS;
 }
 
-// The look the player wears, transmogrification and hidden helm included: what they see on themselves.
-void AppendLook(ByteBuffer& data, Player const* player)
+// Where the podium stands on a map, and the way it faces: level ground, nothing between it and the camera 13 yards in
+// front of it (clientedits/mados/qa/podium_spots.py finds such places). A map that is not here has no ceremony.
+Position const* SpotOf(uint32 mapId)
 {
-    auto const itemAt = [player](uint8 slot) -> ItemTemplate const*
+    static std::unordered_map<uint32, Position> const spots =
     {
-        uint32 const entry = player->GetVisibleItemEntryFor(player, slot);
-        return entry ? sObjectMgr->GetItemTemplate(entry) : nullptr;
+        { 529, { 984.f, 1037.f, -44.06f, 5.50f } },     // Arathi Basin: the blacksmith, its flag behind them
     };
 
-    data << uint32(player->GetNativeDisplayId());
-    data << uint8(player->GetRace());
-    data << uint8(player->GetNativeGender());
-    data << uint8(player->GetClass());
-    data << uint8(player->GetSkinId());
-    data << uint8(player->GetFaceId());
-    data << uint8(player->GetHairStyleId());
-    data << uint8(player->GetHairColorId());
-    data << uint8(player->GetFacialStyle());
-    data << uint32(player->GetGuildId());
-
-    static constexpr std::array<uint8, 11> worn =
-    {
-        EQUIPMENT_SLOT_HEAD, EQUIPMENT_SLOT_SHOULDERS, EQUIPMENT_SLOT_BODY, EQUIPMENT_SLOT_CHEST, EQUIPMENT_SLOT_WAIST,
-        EQUIPMENT_SLOT_LEGS, EQUIPMENT_SLOT_FEET, EQUIPMENT_SLOT_WRISTS, EQUIPMENT_SLOT_HANDS, EQUIPMENT_SLOT_BACK,
-        EQUIPMENT_SLOT_TABARD
-    };
-
-    for (uint8 slot : worn)
-    {
-        bool const hidden = (slot == EQUIPMENT_SLOT_HEAD && player->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_HIDE_HELM))
-            || (slot == EQUIPMENT_SLOT_BACK && player->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_HIDE_CLOAK));
-        ItemTemplate const* item = hidden ? nullptr : itemAt(slot);
-        data << uint32(item ? item->DisplayInfoID : 0);
-    }
-
-    data << uint8(player->GetAppearanceByte());
-
-    for (uint8 slot : { EQUIPMENT_SLOT_MAINHAND, EQUIPMENT_SLOT_OFFHAND, EQUIPMENT_SLOT_RANGED })
-    {
-        ItemTemplate const* item = itemAt(slot);
-        data << uint32(item ? item->DisplayInfoID : 0);
-        data << uint8(item ? item->InventoryType : 0);
-        data << uint32(item ? player->GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENCHANTMENT + slot * 2) : 0);
-    }
+    auto const itr = spots.find(mapId);
+    return itr != spots.end() ? &itr->second : nullptr;
 }
+
+// What the client builds the scene from: packets it knows how to handle, about objects that are nowhere in the world.
+class PodiumScene
+{
+public:
+    PodiumScene(Battleground* bg, Position const& spot) : _map(bg->GetBgMap()), _spot(spot), _serial(bg->GetInstanceID()) { }
+
+    // Somewhere beside the middle as the camera sees it, and in front of it. On the ground, or so much above it.
+    Position At(float right, float front, float up, float turn = 0.f) const
+    {
+        float const facing = _spot.GetOrientation();
+        float const x = _spot.GetPositionX() + front * std::cos(facing) - right * std::sin(facing);
+        float const y = _spot.GetPositionY() + front * std::sin(facing) + right * std::cos(facing);
+        float const ground = _map->GetHeight(PHASEMASK_NORMAL, x, y, _spot.GetPositionZ() + 2.f);
+        return { x, y, (ground > INVALID_HEIGHT ? ground : _spot.GetPositionZ()) + up, Position::NormalizeOrientation(facing + turn) };
+    }
+
+    // As they look to themselves, transmogrification and hidden helm included, but on their own two feet and in good
+    // health: no mount, no other shape, nothing that hangs on them.
+    ObjectGuid AddPlayer(Player const* player, Position const& place)
+    {
+        ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(0xE0000000 | (_serial & 0xFFFFF) << 8 | ++_objects);
+
+        ByteBuffer name;
+        name << guid.WriteAsPacked() << uint8(0) << Surnames::Decorated(player->GetGUID(), player->GetName()) << uint8(0);
+        name << uint8(player->GetRace()) << uint8(player->GetNativeGender()) << uint8(player->GetClass()) << uint8(0);
+        Add(SMSG_NAME_QUERY_RESPONSE, name);
+
+        std::vector<uint32> fields(PLAYER_END);
+        for (uint16 index = 0; index < PLAYER_END; ++index)
+            if (UnitUpdateFieldFlags[index] & UF_FLAG_PUBLIC)
+                fields[index] = player->GetUInt32Value(index);
+
+        std::fill(fields.begin() + UNIT_FIELD_CHARM, fields.begin() + UNIT_CHANNEL_SPELL + 1, 0);
+        std::fill(fields.begin() + PLAYER_DUEL_ARBITER, fields.begin() + PLAYER_FLAGS, 0);
+        for (EUnitFields index : { UNIT_FIELD_FLAGS_2, UNIT_FIELD_AURASTATE, UNIT_FIELD_MOUNTDISPLAYID, UNIT_FIELD_BYTES_1, UNIT_FIELD_PETNUMBER,
+            UNIT_CREATED_BY_SPELL, UNIT_NPC_EMOTESTATE, PLAYER_DUEL_TEAM, PLAYER_FAKE_INEBRIATION })
+            fields[index] = 0;
+
+        SetHead(fields, guid, player->GetUInt32Value(OBJECT_FIELD_TYPE), 0, 1.f);
+        fields[UNIT_FIELD_HEALTH] = fields[UNIT_FIELD_MAXHEALTH];
+        fields[UNIT_FIELD_FLAGS] = UNIT_FLAG_PLAYER_CONTROLLED | UNIT_FLAG_UNINTERACTIBLE;
+        fields[UNIT_FIELD_DISPLAYID] = player->GetNativeDisplayId();
+        fields[UNIT_FIELD_BYTES_2] = player->GetClass() == CLASS_HUNTER ? SHEATH_STATE_RANGED : SHEATH_STATE_MELEE;
+        fields[PLAYER_FLAGS] &= PLAYER_FLAGS_HIDE_HELM | PLAYER_FLAGS_HIDE_CLOAK;
+        for (uint8 slot = 0; slot < EQUIPMENT_SLOT_END; ++slot)
+            fields[PLAYER_VISIBLE_ITEM_1_ENTRYID + slot * 2] = player->GetVisibleItemEntryFor(player, slot);
+
+        ByteBuffer movement;
+        MovementInfo standing;
+        Unit::BuildMovementPacket(place, Position(), standing, &movement);
+        for (UnitMoveType type : { MOVE_WALK, MOVE_RUN, MOVE_RUN_BACK, MOVE_SWIM, MOVE_SWIM_BACK, MOVE_FLIGHT, MOVE_FLIGHT_BACK, MOVE_TURN_RATE, MOVE_PITCH_RATE })
+            movement << playerBaseMoveSpeed[type];
+
+        AddObject(guid, TYPEID_PLAYER, UPDATEFLAG_LIVING, movement, fields);
+        return guid;
+    }
+
+    void AddGameObject(uint32 entry, uint32 displayId, float scale, Position const& place)
+    {
+        ObjectGuid const guid = ObjectGuid::Create<HighGuid::GameObject>(entry, 0xE00000 | ++_objects);
+
+        std::vector<uint32> fields(GAMEOBJECT_END);
+        SetHead(fields, guid, TYPEMASK_OBJECT | TYPEMASK_GAMEOBJECT, entry, scale);
+        fields[GAMEOBJECT_DISPLAYID] = displayId;
+        fields[GAMEOBJECT_FLAGS] = GO_FLAG_NOT_SELECTABLE;
+        fields[GAMEOBJECT_BYTES_1] = GO_STATE_READY | GAMEOBJECT_TYPE_GENERIC << 8 | 0xFF000000;
+
+        // A turn about the upright axis, packed as GameObject::UpdatePackedRotation does it.
+        float const half = place.GetOrientation() / 2.f;
+        int64 const turn = int32(std::sin(half) * (1 << 20)) * (std::cos(half) < 0.f ? -1 : 1) & ((1 << 21) - 1);
+
+        ByteBuffer movement;
+        movement << place.GetPositionX() << place.GetPositionY() << place.GetPositionZ() << place.GetOrientation() << turn;
+        AddObject(guid, TYPEID_GAMEOBJECT, UPDATEFLAG_STATIONARY_POSITION | UPDATEFLAG_ROTATION, movement, fields);
+    }
+
+    // How many packets, then each one's opcode, size and body.
+    void AppendTo(ByteBuffer& data) const
+    {
+        data << uint8(_count);
+        data.append(_packets);
+    }
+
+private:
+    static void SetHead(std::vector<uint32>& fields, ObjectGuid guid, uint32 type, uint32 entry, float scale)
+    {
+        fields[OBJECT_FIELD_GUID] = uint32(guid.GetRawValue());
+        fields[OBJECT_FIELD_GUID + 1] = uint32(guid.GetRawValue() >> 32);
+        fields[OBJECT_FIELD_TYPE] = type;
+        fields[OBJECT_FIELD_ENTRY] = entry;
+        fields[OBJECT_FIELD_SCALE_X] = std::bit_cast<uint32>(scale);
+    }
+
+    void AddObject(ObjectGuid guid, TypeID type, uint16 flags, ByteBuffer const& movement, std::vector<uint32> const& fields)
+    {
+        UpdateMaskPacketBuilder mask(fields.size());
+        ByteBuffer values;
+        for (std::size_t index = 0; index < fields.size(); ++index)
+        {
+            if (!fields[index])
+                continue;
+            mask.SetBit(index);
+            values << fields[index];
+        }
+
+        ByteBuffer data;
+        data << uint32(1) << uint8(UPDATETYPE_CREATE_OBJECT) << guid.WriteAsPacked() << uint8(type) << flags;
+        data.append(movement);
+        mask.AppendToPacket(&data);
+        data.append(values);
+        Add(SMSG_UPDATE_OBJECT, data);
+    }
+
+    void Add(uint16 opcode, ByteBuffer const& body)
+    {
+        _packets << opcode << uint32(body.size());
+        _packets.append(body);
+        ++_count;
+    }
+
+    Map const* _map;
+    Position _spot;
+    uint32 _serial;
+    uint32 _objects = 0;
+    uint8 _count = 0;
+    ByteBuffer _packets;
+};
 }
 
 // Every update of a running match: whose crowd control holds an enemy now, and who is dead. Two players holding the same
@@ -311,7 +414,8 @@ void Battleground::BuildVictoryPodium(uint32 winner)
 {
     m_VictoryPodium.clear();
 
-    if (!winner || !IsEnabled() || !HasPodium(this))
+    Position const* spot = SpotOf(GetMapId());
+    if (!winner || !spot || !IsEnabled() || !HasPodium(this))
         return;
 
     PodiumReason objective = PodiumReason::Bases;
@@ -345,14 +449,41 @@ void Battleground::BuildVictoryPodium(uint32 winner)
     if (places.empty())
         return;
 
-    m_VictoryPodium << uint32(VictoryPodium::Magic);
-    m_VictoryPodium << uint8(VictoryPodium::Version);
-    m_VictoryPodium << uint8(places.size());
-    for (VictoryPodium::Place const& place : places)
+    // The best in the middle, the second to the left of them and the third to the right, as the camera sees it. The
+    // pedestals are one and the same model, sunk into the ground for the lower steps.
+    static constexpr uint32 PedestalEntry = 187702, PedestalDisplay = 7695;         // Shattrath Battlemaster Pedestal
+    static constexpr float PedestalScale = 1.6f, PedestalTop = 0.80f * PedestalScale;
+    struct Step
     {
-        m_VictoryPodium << uint64(place.Guid.GetRawValue());
+        float Right, Front, Top, Turn;
+    };
+    static constexpr std::array<Step, VictoryPodium::Places> steps =
+    {{
+        { 0.f, 0.f, 1.6f, 0.f }, { -3.2f, 0.f, 1.15f, 0.15f }, { 3.2f, 0.f, 0.75f, -0.15f }
+    }};
+
+    PodiumScene scene(this, *spot);
+    for (Step const& step : steps)
+        scene.AddGameObject(PedestalEntry, PedestalDisplay, PedestalScale, scene.At(step.Right, step.Front, step.Top - PedestalTop));
+
+    // An arena's teams are not Horde and Alliance.
+    if (!isArena())
+        for (float side : { -6.f, 6.f })
+            scene.AddGameObject(winner == HORDE ? 194278 : 194274, winner == HORDE ? 8621 : 8623, 1.f, scene.At(side, -1.f, 0.f));
+
+    m_VictoryPodium << uint32(VictoryPodium::Magic);
+    m_VictoryPodium << uint8(VictoryPodium::PodiumVersion);
+    m_VictoryPodium << spot->GetPositionX() << spot->GetPositionY() << scene.At(0.f, 0.f, 0.f).GetPositionZ() << spot->GetOrientation();
+    m_VictoryPodium << uint8(places.size());
+    for (std::size_t i = 0; i < places.size(); ++i)
+    {
+        VictoryPodium::Place const& place = places[i];
+        Player const* player = _GetPlayer(place.Guid, false, "BuildVictoryPodium");
+        m_VictoryPodium << uint64(scene.AddPlayer(player, scene.At(steps[i].Right, steps[i].Front, steps[i].Top, steps[i].Turn)).GetRawValue());
+        m_VictoryPodium << Surnames::Decorated(place.Guid, player->GetName());
+        m_VictoryPodium << uint8(player->GetClass());
         m_VictoryPodium << uint8(place.Reason);
         m_VictoryPodium << uint32(place.Value);
-        AppendLook(m_VictoryPodium, _GetPlayer(place.Guid, false, "BuildVictoryPodium"));
     }
+    scene.AppendTo(m_VictoryPodium);
 }
