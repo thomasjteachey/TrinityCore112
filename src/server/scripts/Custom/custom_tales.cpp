@@ -2591,6 +2591,10 @@ namespace
 
         if (answer == Answer::None)
             return;
+        // Only the one it is about has a say: a bystander's nod must not spend
+        // somebody else's gold. Picking a fight is anybody's business.
+        if (answer != Answer::Threat && person->GetGUID() != scene->Person)
+            return;
 
         switch (scene->Now)
         {
@@ -2694,7 +2698,12 @@ namespace
                 case NoteKind::Healed:
                     if (Scene* scene = SceneOf(note.Who, who); scene && scene->What == Tale::Traveller && scene->Now == Phase::Ask)
                         if (Player* person = Find(note.By))
+                        {
+                            // It is whoever stopped to help that it remembers.
+                            scene->Person = person->GetGUID();
+                            scene->PersonName = person->GetName();
                             OnAnswer(person, note.Who, Answer::Yes, 0, "");
+                        }
                     break;
                 case NoteKind::Death:
                     OnDeath(note);
