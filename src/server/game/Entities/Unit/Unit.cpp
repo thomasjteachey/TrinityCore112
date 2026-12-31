@@ -64,6 +64,7 @@
 #include "Log.h"
 #include "LootMgr.h"
 #include "Miscellaneous/BotPvePower.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Miscellaneous/PairStance.h"
 #include "Miscellaneous/RiftLeague.h"
 #include "Miscellaneous/RiftProgression.h"
@@ -13603,6 +13604,25 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
     if (creature && creature->IsPet() && creature->GetOwnerGUID().IsPlayer())
         isRewardAllowed = false;
 
+    // Hired fighters (Hirelings.h). What one of them kills is its employer's
+    // kill, from here down to the scripts. Killing one pays nobody: it is back
+    // on its feet within a minute, and two friends could take turns at it.
+    Unit* creditedAttacker = attacker;
+    if (attacker && Hirelings::Any())
+    {
+        Player* const playerVictim = victim->ToPlayer();
+        if (Hirelings::IsHireling(playerVictim))
+            isRewardAllowed = false;
+        else if (Player* employer = Hirelings::EmployerOf(attacker->GetCharmerOrOwnerPlayerOrPlayerItself());
+            employer && employer != playerVictim)
+        {
+            creditedAttacker = employer;
+            // A creature's rewards already follow its tag.
+            if (playerVictim)
+                player = employer;
+        }
+    }
+
     // Reward player, his pets, and group/raid members
     // call kill spell proc event (before real die and combat stop to triggering auras removed at death/combat stop)
     if (isRewardAllowed && player && player != victim)
@@ -13709,7 +13729,7 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
     // A script asked after either one can no longer see the victim's auras or
     // who was fighting them, which is the whole reason this hook exists.
     if (Player* dyingPlayer = victim->ToPlayer())
-        sScriptMgr->OnPlayerJustDied(dyingPlayer, attacker);
+        sScriptMgr->OnPlayerJustDied(dyingPlayer, creditedAttacker);
 
     // Violet Hold Contagion (DoTs jump) and Eternal Pact (the demon returns):
     // the victim's auras and owner are still there to read.
@@ -13929,10 +13949,14 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
     // Hook for OnPVPKill Event
     if (attacker)
     {
-        if (Player* killerPlr = attacker->ToPlayer())
+        if (Player* killerPlr = creditedAttacker->ToPlayer())
         {
             if (Player* killedPlr = victim->ToPlayer())
-                sScriptMgr->OnPVPKill(killerPlr, killedPlr);
+            {
+                // Nobody scores a hired fighter (see above).
+                if (!Hirelings::IsHireling(killedPlr))
+                    sScriptMgr->OnPVPKill(killerPlr, killedPlr);
+            }
             else if (Creature* killedCre = victim->ToCreature())
                 sScriptMgr->OnCreatureKill(killerPlr, killedCre);
         }
@@ -16716,13 +16740,33 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player const* t
                 // is not armed as well, and a bot shown green there could
                 // attack somebody whose client would not let them hit back.
                 // Only the truce needs the bot armed to mean anything.
+                // A hired fighter (Hirelings.h) is shown to each viewer the way
+                // IsValidAttackTarget will treat them: green to its employer's
+                // side and to anybody who may not fight it, red to the rest.
+                Hirelings::Relation const hiredRelation = (Hirelings::Any() && target != this && ffaBotOwner &&
+                    !GetMap()->IsBattlegroundOrArena()) ? Hirelings::Between(this, target) : Hirelings::Relation::None;
+
                 PairStance::Stance const pairStance = (PairStance::Any() && target != this && ffaBotOwner &&
                     ffaBotOwner->GetSession() && !GetMap()->IsBattlegroundOrArena() &&
                     IsManagedPlayerbotAccountIdForDisplay(ffaBotOwner->GetSession()->GetAccountId()))
                     ? PairStance::Between(this, target) : PairStance::Stance::None;
 
                 uint32 squadViewFaction = 0;
-                if (index == UNIT_FIELD_FACTIONTEMPLATE && target != this &&
+                if (hiredRelation == Hirelings::Relation::Enemy)
+                {
+                    if (index == UNIT_FIELD_FACTIONTEMPLATE)
+                        fieldBuffer << uint32(target->GetTeamId() == TEAM_ALLIANCE ? 2 : 1);
+                    else
+                        fieldBuffer << m_uint32Values[index];
+                }
+                else if (hiredRelation != Hirelings::Relation::None)
+                {
+                    if (index == UNIT_FIELD_FACTIONTEMPLATE)
+                        fieldBuffer << uint32(target->GetFaction());
+                    else
+                        fieldBuffer << (m_uint32Values[UNIT_FIELD_BYTES_2] & ~(uint32(UNIT_BYTE2_FLAG_FFA_PVP) << 8));
+                }
+                else if (index == UNIT_FIELD_FACTIONTEMPLATE && target != this &&
                     Battleground::GetSquadViewFaction(this, target, squadViewFaction))
                 {
                     // A squad match: a rival squad seated on the viewer's own

@@ -26,6 +26,7 @@
 
 class Player;
 class WorldObject;
+struct Position;
 
 namespace playerbot
 {
@@ -473,11 +474,34 @@ public:
     // way to a summons.
     static bool IsSpokenFor(Player const* bot);
 
-    // A bot that has thrown in with a person for a while. It behaves as their
-    // companion - follows, joins their fights - without being in their party.
-    // An empty recruiter lets it go. Ends with the bot's session.
-    static void SetRecruiter(ObjectGuid bot, ObjectGuid recruiter);
-    static ObjectGuid GetRecruiter(ObjectGuid bot);
+    // --- hired fighters (scripts/Custom/custom_hirelings.cpp) ---------------
+    //
+    // A world bot or a likeness (a transient copy) working for one person. The
+    // hirelings script owns the contract and says when one starts and stops;
+    // the manager owns what the fighter does in between. World thread, except
+    // IsHirelingToldToStay.
+
+    // Whether this bot could be hired right now, and if not, a few words that
+    // finish "They are ...".
+    static bool CanTakeHire(Player* bot, std::string& whyNot);
+
+    // Ground a short walk behind the employer.
+    static bool PickHirelingLanding(Player* employer, Position& landing);
+    // Teleport a hired fighter to its employer. False when it cannot go yet.
+    static bool BringHireling(Player* hireling, Player* employer);
+
+    static void StartHireling(Player* hireling, ObjectGuid employer);
+    static void StopHireling(ObjectGuid hireling);
+    static bool IsHirelingToldToStay(ObjectGuid hireling);
+
+    enum class HirelingOrder : uint8
+    {
+        Follow  = 0,
+        Stay    = 1,
+        Passive = 2,
+        Attack  = 3,
+    };
+    static void OrderHireling(Player* hireling, HirelingOrder order, ObjectGuid target);
 
     // How aggressive this bot is by nature, 1-100 (the same figure the hunt
     // schedule and the GM stats feed read).

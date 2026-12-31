@@ -36,6 +36,7 @@
 #include "Map.h"
 #include "MiscPackets.h"
 #include "Miscellaneous/BotUpdatePolicy.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Miscellaneous/PairStance.h"
 #include "Miscellaneous/RiftProgression.h"
 #include "Miscellaneous/TournamentMode.h"
@@ -3217,6 +3218,23 @@ ReputationRank WorldObject::GetReactionTo(WorldObject const* target) const
                     }
                 }
 
+                // A hired fighter stands where its employer stands
+                // (Hirelings.h), whatever its own faction or flags say.
+                if (Hirelings::Any())
+                {
+                    switch (Hirelings::Between(selfPlayerOwner, targetPlayerOwner))
+                    {
+                        case Hirelings::Relation::Ally:
+                            return REP_FRIENDLY;
+                        case Hirelings::Relation::Enemy:
+                            return REP_HOSTILE;
+                        case Hirelings::Relation::Peace:
+                            return REP_NEUTRAL;
+                        default:
+                            break;
+                    }
+                }
+
                 // A bounty-board notice's pair (PairStance): a Mok'gora
                 // challenger on its way is friendly whatever either FFA byte
                 // says, a feud is hostile whatever War Mode says. Below the
@@ -3675,6 +3693,73 @@ namespace
     }
 }
 
+// Declared in Miscellaneous/Hirelings.h; here because the rules between two
+// employers are the open-world rules above.
+Hirelings::Relation Hirelings::Between(WorldObject const* a, WorldObject const* b)
+{
+    if (!a || !b || !Any())
+        return Relation::None;
+
+    Player const* playerA = a->GetAffectingPlayer();
+    Player const* playerB = b->GetAffectingPlayer();
+    if (!playerA || !playerB || playerA == playerB)
+        return Relation::None;
+
+    bool const hiredA = IsHireling(playerA->GetGUID());
+    bool const hiredB = IsHireling(playerB->GetGUID());
+    if (!hiredA && !hiredB)
+        return Relation::None;
+
+    // Its own duel is its own affair: the ordinary duel rules have it.
+    if (playerA->duel && playerA->duel->Opponent == playerB)
+        return Relation::None;
+
+    Player const* sideA = hiredA ? EmployerOf(playerA) : playerA;
+    Player const* sideB = hiredB ? EmployerOf(playerB) : playerB;
+
+    // An employer on another map, or gone: nobody to fight for.
+    if (!sideA || !sideB)
+        return Relation::Peace;
+
+    if (sideA == sideB || sideA->IsInRaidWith(sideB))
+        return Relation::Ally;
+
+    if (playerA->IsInSanctuary() || playerB->IsInSanctuary() ||
+        IsWarModePausedInteraction(sideA, sideB) || Tournament::AreKeptFromFighting(sideA, sideB))
+        return Relation::Peace;
+
+    // The two of them are settling it alone.
+    if (sideA->duel && sideA->duel->Opponent == sideB)
+        return Relation::Peace;
+
+    switch (PairStance::Between(sideA, sideB))
+    {
+        // Peace is for the pair themselves to break (custom_tales.cpp). Once
+        // they have it is a feud, and their hired help is in it with them.
+        case PairStance::Stance::Truce:
+        case PairStance::Stance::Peace:
+            return Relation::Peace;
+        case PairStance::Stance::Feud:
+            return Relation::Enemy;
+        default:
+            break;
+    }
+
+    if (IsPlayerbotAndUnarmedPlayer(sideA, sideB))
+        return Relation::Peace;
+    if (IsHostilePlayerbotPvpPair(sideA, sideB))
+        return Relation::Enemy;
+
+    if (sideA->IsFFAPvP() && sideB->IsFFAPvP())
+        return Relation::Enemy;
+
+    // Two players of opposite factions, both flagged for it.
+    if (sideA->IsPvP() && sideB->IsPvP() && sideA->IsHostileTo(sideB))
+        return Relation::Enemy;
+
+    return Relation::Peace;
+}
+
 bool WorldObject::IsValidAttackTarget(WorldObject const* target, SpellInfo const* bySpell /*= nullptr*/, bool ignoreStealth /*= false*/) const
 {
     ASSERT(target);
@@ -3686,8 +3771,14 @@ bool WorldObject::IsValidAttackTarget(WorldObject const* target, SpellInfo const
     if (!bySpell && this == target)
         return false;
 
+    // A hired fighter's side is its employer's (Hirelings.h). Read here, ahead
+    // of the fleet's own truce below: a hired bot and an armed one do fight.
+    Hirelings::Relation const hiredRelation = Hirelings::Between(this, target);
+    if (hiredRelation == Hirelings::Relation::Ally || hiredRelation == Hirelings::Relation::Peace)
+        return false;
+
     // Playerbots never fight each other outside battlegrounds.
-    if (AreOpenWorldTeamedPlayerbots(this, target))
+    if (hiredRelation == Hirelings::Relation::None && AreOpenWorldTeamedPlayerbots(this, target))
         return false;
 
     // War Mode paused on either side: no player may attack, and no player may
@@ -3784,6 +3875,12 @@ bool WorldObject::IsValidAttackTarget(WorldObject const* target, SpellInfo const
             if (unitTarget && !unitTarget->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED))
                 return IsHostileTo(unitTarget) || unitTarget->IsHostileTo(this);
     }
+
+    // The other half of a hired fighter's side: whoever its employer may fight,
+    // it may fight, and the other way round. The general checks above still
+    // hold; everything below is about sides, and that is settled.
+    if (hiredRelation == Hirelings::Relation::Enemy)
+        return true;
 
     // A bounty-board notice's pair (PairStance), ahead of everything War Mode
     // decides below. A truce holds while a Mok'gora challenger walks up - no
@@ -3943,7 +4040,15 @@ bool WorldObject::IsValidAssistTarget(WorldObject const* target, SpellInfo const
     //
     // Positive spells only. The assist path is also how some negative spells
     // reach a friendly unit, and this waiver has no business opening that.
-    if ((!bySpell || bySpell->IsPositive()) && AreOpenWorldTeamedPlayerbots(this, target))
+    //
+    // A hired fighter (Hirelings.h) is off the fleet's team for as long as it is
+    // paid: it helps its employer's side and nobody else, and only that side
+    // helps it.
+    Hirelings::Relation const hiredRelation = Hirelings::Between(this, target);
+    if (hiredRelation == Hirelings::Relation::Enemy || hiredRelation == Hirelings::Relation::Peace)
+        return false;
+    if (hiredRelation == Hirelings::Relation::None && (!bySpell || bySpell->IsPositive()) &&
+        AreOpenWorldTeamedPlayerbots(this, target))
         return true;
 
     // War Mode paused on either side: no heals, no shields, no buffs, no
@@ -3956,7 +4061,10 @@ bool WorldObject::IsValidAssistTarget(WorldObject const* target, SpellInfo const
     // itself for your own group. Turning War Mode off to heal your friends is
     // still fine and still works; what is not on offer is being unkillable and
     // useful at the same time.
-    if (IsWarModePausedInteraction(this, target))
+    //
+    // Not between an employer and the fighter they hired: that one is at peace
+    // with everybody while its employer is paused, so there is no fight to prop up.
+    if (hiredRelation != Hirelings::Relation::Ally && IsWarModePausedInteraction(this, target))
         return false;
 
     // War Mode off: no healing, no buffing, of a playerbot or of anybody who has
@@ -3967,8 +4075,8 @@ bool WorldObject::IsValidAssistTarget(WorldObject const* target, SpellInfo const
     // Except a bot that stands in a truce or at peace with them (PairStance):
     // the sword they hired, or the wounded traveller asking for exactly this.
     PairStance::Stance const aidStance = PairStance::Between(this, target);
-    if (aidStance != PairStance::Stance::Truce && aidStance != PairStance::Stance::Peace &&
-        IsUnarmedPlayerAidingArmed(this, target))
+    if (hiredRelation != Hirelings::Relation::Ally && aidStance != PairStance::Stance::Truce &&
+        aidStance != PairStance::Stance::Peace && IsUnarmedPlayerAidingArmed(this, target))
         return false;
 
     if (IsPlayerbotTournamentAid(this, target))

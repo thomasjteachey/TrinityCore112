@@ -2035,7 +2035,8 @@ bool PlayerbotObcCloneManager::LoadOfflineCloneSourceOnWorldThread(ObjectGuid so
     return true;
 }
 
-Player* PlayerbotObcCloneManager::CreateWorldClone(Player* source, Map* map, Position const& position)
+Player* PlayerbotObcCloneManager::CreateWorldClone(Player* source, Map* map, Position const& position,
+    bool immuneToCreatures, std::string const& displayName)
 {
     if (!source || !map || map->Instanceable())
         return nullptr;
@@ -2101,7 +2102,8 @@ Player* PlayerbotObcCloneManager::CreateWorldClone(Player* source, Map* map, Pos
     // on the way and it never picks a fight with the wildlife. Players are
     // untouched - the flag only answers units that are not player-controlled.
     // After InitStatsForLevel, which clears it.
-    clone->SetImmuneToNPC(true);
+    if (immuneToCreatures)
+        clone->SetImmuneToNPC(true);
 
     clone->ResetMap();
     clone->Relocate(position);
@@ -2113,14 +2115,15 @@ Player* PlayerbotObcCloneManager::CreateWorldClone(Player* source, Map* map, Pos
     }
 
     ObjectGuid const cloneGuid = clone->GetGUID();
-    sCharacterCache->AddCharacterCacheEntry(cloneGuid, 0, source->GetName(), clone->GetNativeGender(), clone->GetRace(),
-        clone->GetClass(), clone->GetLevel(), false);
+    sCharacterCache->AddCharacterCacheEntry(cloneGuid, 0, displayName.empty() ? source->GetName() : displayName,
+        clone->GetNativeGender(), clone->GetRace(), clone->GetClass(), clone->GetLevel(), false);
     Surnames::AdoptTransient(cloneGuid, source->GetGUID());
     ObjectAccessor::AddObject(clone);
     clone->SetInGameTime(GameTime::GetGameTimeMS());
     SynchronizeHunterPetMirror(source, clone);
-    if (Pet* pet = clone->GetPet())
-        pet->SetImmuneToNPC(true);
+    if (immuneToCreatures)
+        if (Pet* pet = clone->GetPet())
+            pet->SetImmuneToNPC(true);
 
     {
         std::lock_guard<std::mutex> lock(g_ObcCloneLock);

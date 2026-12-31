@@ -57,6 +57,7 @@
 #include "Item.h"
 #include "Log.h"
 #include "Map.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Miscellaneous/PairStance.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -404,6 +405,7 @@ namespace
         uint32 NextTarget = 0;
         bool Watching = false;          // a debt waiting for its moment
         bool Flag = false;              // the tale's own
+        std::set<std::string> Said;
     };
 
     std::list<Scene> g_scenes;
@@ -429,11 +431,9 @@ namespace
         uint32 Until = 0;
         uint32 NextTalk = 0;
         uint32 BetrayAt = 0;            // 0: it is honest
-        uint32 QuietSince = 0;          // the person's last fight ended
         uint32 FarSince = 0;
         uint32 NextLanding = 0;
         uint32 KillLineAt = 0;
-        std::set<uint64> Feuds;         // bots it was set against
         std::string NextLine;           // said once the fighting stops
     };
     std::list<Recruit> g_recruits;
@@ -541,7 +541,13 @@ namespace
     void Put(std::string& text, char const* token, std::string const& value)
     {
         for (size_t at = text.find(token); at != std::string::npos; at = text.find(token, at + value.size()))
+        {
             text.replace(at, std::strlen(token), value);
+            // The start of a sentence, though not after a pause ("so... the Defias").
+            if (!value.empty() && at >= 2 && text[at - 1] == ' ' && (text[at - 2] == '!' || text[at - 2] == '?' ||
+                (text[at - 2] == '.' && (at < 3 || text[at - 3] != '.'))))
+                text[at] = char(std::toupper(static_cast<unsigned char>(text[at])));
+        }
     }
 
     std::string Fill(std::string text, Player const* person, ObjectGuid botGuid, std::string const& botName,
@@ -642,16 +648,23 @@ namespace
         Player* person = PersonOf(scene);
         if (who >= scene.Cast.size() || !person)
             return false;
-        char const* line = Tales::PickLine(words == Tale::Any ? scene.What : words, moment);
-        if (!line)
-            return false;
-
         Actor const& actor = scene.Cast[who];
+        std::string text;
+        // Nobody at one fire tells the same story twice.
+        for (uint32 tries = 0; tries < 6 && (text.empty() || scene.Said.count(text)); ++tries)
+        {
+            char const* line = Tales::PickLine(words == Tale::Any ? scene.What : words, moment);
+            if (!line)
+                return false;
+            text = Fill(line, person, actor.Guid, actor.Name, scene.Other, scene.Killer);
+        }
+        scene.Said.insert(text);
+
         // The dead get their last word in; after that they are quiet.
         bool const dying = moment == Moment::Slain || scene.Cast[who].Dead;
         bool const whisper = scene.What == Tale::Whisperer && scene.Now != Phase::Fight && scene.Now != Phase::Kneel;
         bool const shout = (scene.What == Tale::Herald && who == 0) || moment == Moment::Chase;
-        for (std::string const& part : Parts(Fill(line, person, actor.Guid, actor.Name, scene.Other, scene.Killer)))
+        for (std::string const& part : Parts(text))
         {
             scene.Cursor = std::max(scene.Cursor, Now());
             scene.Beats.push_back({ scene.Cursor, [who, part, whisper, shout, dying](Scene& s)
@@ -1082,15 +1095,10 @@ namespace
 
     // ---------------------------------------------------------------- recruits
 
-    uint32 RecruitsOf(ObjectGuid person)
-    {
-        return uint32(std::count_if(g_recruits.begin(), g_recruits.end(),
-            [person](Recruit const& recruit) { return recruit.Person == person; }));
-    }
-
     bool HasRoom(Player const* person)
     {
-        return s_cfg.Recruits && RecruitsOf(person->GetGUID()) < s_cfg.RecruitMax;
+        // One off a bounty board counts: two shadows are a crowd.
+        return s_cfg.Recruits && Hirelings::CountOf(person->GetGUID()) < s_cfg.RecruitMax;
     }
 
     void Hint(Player* person, std::string const& text)
@@ -1124,34 +1132,25 @@ namespace
         g_recruits.push_back(recruit);
 
         EditCast(actor.Guid, [](CastInfo& info) { info = CastInfo(); info.Recruit = true; });
-        PairStance::Set(actor.Guid, person->GetGUID(), Stance::Truce);
-        PveManager::SetNoticeHeld(actor.Guid, true);
-        PveManager::SetRecruiter(actor.Guid, person->GetGUID());
+        // From here it is a hired fighter like one off a bounty board, only
+        // without the contract: its fights, its kills and its side are theirs.
+        PveManager::StartHireling(bot, person->GetGUID());
         Hint(person, Trinity::StringFormat("{} walks with you for a while. Say goodbye (/bye) to send them off, or "
             "threaten them (/threaten) to turn on them.", actor.Name));
         TC_LOG_INFO("scripts.tales", "{} joins {} for {} minutes{}.", actor.Name, person->GetName(), minutes,
             betrays ? ", and means to turn on them" : "");
     }
 
-    void DropFeuds(Recruit& recruit)
-    {
-        for (uint64 raw : recruit.Feuds)
-            PairStance::Clear(recruit.Bot, ObjectGuid(raw));
-        recruit.Feuds.clear();
-    }
-
     // Out of the recruit's life, into a tale of one: a farewell, or a fight.
     Scene* PartWays(Recruit& recruit, Player* person)
     {
-        DropFeuds(recruit);
-        PveManager::SetRecruiter(recruit.Bot, ObjectGuid::Empty);
-        PairStance::Clear(recruit.Bot, recruit.Person);
+        PveManager::StopHireling(recruit.Bot);
         if (!person || !Find(recruit.Bot))
         {
-            PveManager::SetNoticeHeld(recruit.Bot, false);
             DropCast(recruit.Bot);
             return nullptr;
         }
+        PveManager::SetNoticeHeld(recruit.Bot, true);
 
         Scene& scene = g_scenes.emplace_back();
         scene.Id = ++g_nextScene;
@@ -2444,10 +2443,7 @@ namespace
                 bond.At = GameTime::GetGameTime();
                 SaveBond(bond, recruit->Testing);
             }
-            DropFeuds(*recruit);
-            PveManager::SetRecruiter(recruit->Bot, ObjectGuid::Empty);
-            PairStance::Clear(recruit->Bot, recruit->Person);
-            PveManager::SetNoticeHeld(recruit->Bot, false);
+            PveManager::StopHireling(recruit->Bot);
             DropCast(recruit->Bot);
             ForgetRecruit(note.Who);
             return;
@@ -2760,39 +2756,16 @@ namespace
                 continue;
 
             bool const fighting = person->IsInCombat() || bot->IsInCombat();
-            if (fighting)
-                recruit->QuietSince = 0;
-            else if (!recruit->QuietSince)
-                recruit->QuietSince = now;
 
-            // Whoever is fighting them is fighting it.
-            auto const setOn = [&](Unit* enemy)
-            {
-                Player* owner = enemy ? enemy->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-                if (!owner || owner == person || owner == bot || !IsWorldBot(owner) || RecruitOf(owner->GetGUID()))
-                    return;
-                if (recruit->Feuds.insert(owner->GetGUID().GetRawValue()).second)
-                {
-                    PairStance::Set(guid, owner->GetGUID(), Stance::Feud);
-                    TC_LOG_INFO("scripts.tales", "{} joins {}'s fight with {}.", recruit->Name, person->GetName(), owner->GetName());
-                }
-            };
-            for (Unit* attacker : person->getAttackers())
-                setOn(attacker);
-            if (person->IsInCombat())
-                setOn(person->GetVictim());
-            if (recruit->QuietSince && now - recruit->QuietSince > 12 * IN_MILLISECONDS && !recruit->Feuds.empty())
-                DropFeuds(*recruit);
-
-            // Left behind: it comes up the road again, from out of sight.
-            if (bot->GetMapId() == person->GetMapId() && bot->GetDistance(person) < 190.0f)
+            // Left behind: it catches up, from behind them.
+            if (bot->GetMapId() == person->GetMapId() && bot->GetDistance(person) < 100.0f)
                 recruit->FarSince = 0;
             else if (!recruit->FarSince)
                 recruit->FarSince = now;
             else if (now - recruit->FarSince > 10 * IN_MILLISECONDS && now >= recruit->NextLanding && !bot->IsInCombat())
             {
                 recruit->NextLanding = now + 5 * IN_MILLISECONDS;
-                if (PveManager::LandSceneCast({ bot }, person) == PveManager::SceneLanding::Done)
+                if (!person->IsInFlight() && PveManager::BringHireling(bot, person))
                     recruit->FarSince = 0;
                 else if (now - recruit->FarSince > 5 * MINUTE * IN_MILLISECONDS)
                 {
@@ -2937,7 +2910,7 @@ namespace
             !InOpenWorld(bot) || bot->GetVehicle())
             return false;
         return !Tales::IsInTale(bot->GetGUID()) && !PveManager::IsPvpOnlyBot(bot) && !PveManager::IsSpokenFor(bot) &&
-            !Nemesis::IsHunting(bot->GetGUID()) && !Nemesis::IsWarchief(bot->GetGUID());
+            !Hirelings::IsHireling(bot) && !Nemesis::IsHunting(bot->GetGUID()) && !Nemesis::IsWarchief(bot->GetGUID());
     }
 
     bool InBand(Player const* bot, Player const* person)
@@ -3238,7 +3211,7 @@ namespace
                 return;
             CastInfo const& info = itr->second;
 
-            if (!person)
+            if (!person && !Hirelings::IsHireling(striker))
             {
                 auto const other = g_cast.find(by);
                 if (other == g_cast.end())
@@ -3254,7 +3227,7 @@ namespace
                         return;
                     beaten = true;
                 }
-                else if (!other->second.Recruit)
+                else
                     return;
             }
 
@@ -3589,9 +3562,9 @@ public:
         {
             Player* person = Find(recruit.Person);
             Player* bot = Find(recruit.Bot);
-            handler->PSendSysMessage("  %s walks with %s, %u s left, %u feuds%s, %.0f yd", recruit.Name.c_str(),
+            handler->PSendSysMessage("  %s walks with %s, %u s left%s%s, %.0f yd", recruit.Name.c_str(),
                 person ? person->GetName().c_str() : "?", recruit.Until > Now() ? (recruit.Until - Now()) / 1000 : 0,
-                uint32(recruit.Feuds.size()), recruit.BetrayAt ? ", and means to turn" : "",
+                bot && bot->GetVictim() ? ", fighting" : "", recruit.BetrayAt ? ", and means to turn" : "",
                 bot && person && bot->GetMapId() == person->GetMapId() ? bot->GetDistance(person) : -1.0f);
         }
         return true;
