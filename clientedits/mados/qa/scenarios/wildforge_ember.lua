@@ -6,7 +6,10 @@
 local EMBER = 305900
 local function Log(text) table.insert(MadosSelfTestLog, ("%.2f EMBER %s"):format(GetTime(), text)) end
 local function Check(ok, text) Log(("CHECK %s %s"):format(ok and "ok" or "FAIL", text)) return ok end
-seterrorhandler(function(message) Log("CHECK FAIL LUA ERROR " .. tostring(message)) end)
+seterrorhandler(function(message)
+    if tostring(message):find("'CharacterSelect'", 1, true) then return end        -- the login screen's, in every test of this realm
+    Log("CHECK FAIL LUA ERROR " .. tostring(message))
+end)
 ActionStatus:UnregisterAllEvents()
 local Secure = MadosQASecure or MadosQARagdollSecure
 local function wait(seconds) coroutine.yield(GetTime() + seconds) end
@@ -65,7 +68,8 @@ local function Clean()
     wait(1)
 end
 
--- An ember on something: click is what a player's click on it does
+-- An ember on something: click is what a player's click on it does (in a bag that is UseContainerItem while a spell asks for an
+-- item, see ContainerFrameItemButton_OnClick; picking the item up would end the spell)
 local function Use(click)
     heard, errors = {}, {}
     local before = GetItemCount(EMBER)
@@ -73,7 +77,11 @@ local function Use(click)
     wait(0.3)
     local aiming = SpellIsTargeting()
     Secure(click)
-    wait(3)
+    wait(0.5)
+    local casting = UnitCastingInfo("player") ~= nil
+    local till = GetTime() + 4
+    while casting and GetTime() < till and GetItemCount(EMBER) == before and #errors == 0 do wait(0.1) end
+    wait(0.4)
     if SpellIsTargeting() then Secure("SpellStopTargeting()") end
     ClearCursor()
     local report
@@ -96,7 +104,7 @@ local function Reroll(label, click, link, set)
     if seed < 0 then seen.negative = seen.negative + 1 end
     if seed > 65535 then seen.big = seen.big + 1 end
     Check(old ~= new and (seed < 0 or seed > 65535), label .. ": its number is another one, " .. seed)
-    Check(old:find("[" .. name .. "]", 1, true) ~= nil, label .. ": the report names it as it was")
+    Check(old:find("[" .. name .. "]", 1, true) ~= nil, label .. ": the report names it as it was: " .. old:gsub("|", "!"))
     local lines = Lines(set)
     Check(new:find("[" .. lines[1] .. "]", 1, true) ~= nil, label .. ": tooltip and link name it alike")
     if Seed(old) and tonumber(old:match("item:(%d+)")) % 5 ~= 4 then
@@ -117,7 +125,7 @@ local function Script()
     wait(4)
     Clean()
     GM(".gm on")
-    GM(".additem 305900 60", 1)
+    GM(".additem 305900 100", 1)
     local bag, slot = Find(EMBER)
     if not Check(bag ~= nil, "got embers") then return end
     local lines = Lines(function(tip) tip:SetBagItem(bag, slot) end)
@@ -134,8 +142,8 @@ local function Script()
     GM(".additem 300060", 1)
     for _, entry in ipairs({ 25, 300060 }) do
         bag, slot = Find(entry)
-        local used, report = Use(("PickupContainerItem(%d, %d)"):format(bag, slot))
-        Check(used == 0 and not report, "refused on " .. entry .. ": " .. tostring(errors[1]))
+        local used, report, aiming = Use(("UseContainerItem(%d, %d)"):format(bag, slot))
+        Check(aiming and used == 0 and not report and errors[1] ~= nil, "refused on " .. entry .. ": " .. tostring(errors[1]))
     end
 
     -- In the bags: a blue necklace, a purple shield, orange axes
@@ -144,8 +152,10 @@ local function Script()
     for _, entry in ipairs({ 303362, 303663, 304364, 304364, 304364 }) do
         bag, slot = Find(entry, done)
         done[bag * 100 + slot] = true
-        for try = 1, entry == 304364 and 2 or 4 do
-            local new = Reroll(entry .. " #" .. try, ("PickupContainerItem(%d, %d)"):format(bag, slot),
+        for try = 1, entry == 304364 and 24 or 4 do
+            -- the axes until numbers of both halves have come up: about one in six of theirs is below zero
+            if try > 2 and entry == 304364 and seen.negative > 0 and seen.big > seen.negative then break end
+            local new = Reroll(entry .. " #" .. try, ("UseContainerItem(%d, %d)"):format(bag, slot),
                 function() return GetContainerItemLink(bag, slot) end, function(tip) tip:SetBagItem(bag, slot) end)
             if new and try == 1 then
                 Shot("rerolled " .. entry)
@@ -184,9 +194,15 @@ local function Script()
     GM(".save", 1)
 
     -- They drop
-    GM(".npc add temp loot 7432", 1.5)
+    GM(".npc add 7432", 1.5)          -- no summon: those drop nothing of ours
     Secure('TargetUnit("Frostsaber Stalker") if not UnitExists("target") then TargetNearestEnemy() end')
     wait(0.5)
+    heard = {}
+    GM(".npc info", 0.6)
+    for _, text in ipairs(heard) do
+        local x, y, z = text:match("Position: (%-?[%d%.]+) (%-?[%d%.]+) (%-?[%d%.]+)")
+        if x then GM((".go xyz %s %s %.1f 1"):format(x, y, z:gsub("%.$", "") + 0.5), 0.8) break end
+    end
     GM(".gm off")
     GM(".damage " .. UnitHealth("target"), 0.8)
     for _ = 1, 5 do
@@ -204,6 +220,8 @@ local function Script()
     Check(embers == 1, "a creature drops an ember: " .. embers)
     Shot("loot")
     CloseLoot()
+    Secure("TargetLastTarget()")
+    GM(".npc delete", 0.5)
     GM(".save", 1)
 end
 

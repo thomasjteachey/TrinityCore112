@@ -4,7 +4,7 @@
 #   pwsh -NoProfile -File D:\mados-forever\mf-lock.ps1 -Locks Queue -Command "& 'C:\Program Files\Git\bin\bash.exe' <this> ..."
 # The realm gets the ember's rows in its Item.dbc, Spell.dbc and world database and keeps them: nothing else is changed by them. Its data
 # files can be hard links to those of other realms, so they are replaced, never written into.
-set -eo pipefail
+set -eo pipefail; export LC_ALL=C.UTF-8
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../../.." && pwd); RTS="$ROOT/tools/tanaris/realm/rts.sh"
 P=plink; command -v plink > /dev/null || P="/c/Program Files/PuTTY/plink.exe"; H=brokilodeluxe@192.168.1.226
 EXE=$1; SERVER=$2; PACK=$3; WORK=$(mktemp -d)

@@ -15,6 +15,11 @@ int main()
     Check(Near(Scaled(40, 1), 4.0f), "item level 1 of the Mender");
     Check(Near(Scaled(2 * 1.8f, 100), 3.6f), "Slicing on a two-hander");
 
+    // Names players saw in the client before 12-31: they stay, whatever compiler builds this (the server's is clang)
+    Check(Name(302464, 14997, "") == "Hatestrike Helm" && Name(302464, 15762, "") == "Bloodvow, Helm of the First Light"
+        && Name(302464, 20667, "") == "Bloodwrath" && Name(303464, 9589, "") == "Band of the Broken Crown"
+        && Name(303664, 25937, "") == "Gravemourn Bulwark" && Name(304269, 24079, "") == "Dreadfury Blade", "names of orange pieces");
+
     long both = 0, prefixOnly = 0, suffixOnly = 0, blues = 0, tripled = 0;
     for (uint32_t kind = 0; kind < KIND_COUNT; ++kind)
         for (uint32_t rarity = 0; rarity < RARITY_COUNT; ++rarity)

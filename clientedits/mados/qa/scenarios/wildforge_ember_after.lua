@@ -4,7 +4,10 @@ local EMBER = 305900
 local BOT = "Corbrith"         -- a level 60 character of the realm's bot accounts
 local function Log(text) table.insert(MadosSelfTestLog, ("%.2f EMBER %s"):format(GetTime(), text)) end
 local function Check(ok, text) Log(("CHECK %s %s"):format(ok and "ok" or "FAIL", text)) return ok end
-seterrorhandler(function(message) Log("CHECK FAIL LUA ERROR " .. tostring(message)) end)
+seterrorhandler(function(message)
+    if tostring(message):find("'CharacterSelect'", 1, true) then return end        -- the login screen's, in every test of this realm
+    Log("CHECK FAIL LUA ERROR " .. tostring(message))
+end)
 ActionStatus:UnregisterAllEvents()
 local Secure = MadosQASecure or MadosQARagdollSecure
 local function wait(seconds) coroutine.yield(GetTime() + seconds) end

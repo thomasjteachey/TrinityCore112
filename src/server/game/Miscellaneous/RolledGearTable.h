@@ -576,7 +576,10 @@ namespace RolledGear
             "the First Light", "the Forgotten", "the Hollow Queen", "the Last Dawn", "the Lost Legion", "the Old Blood", "the Pale Rider", "the Red Moon",
             "the Silent Order", "the Sleeping Giant", "the Unburied", "the Unforgiven", "the Wandering Star", "the Whispering Dark" };
         Dice dice((uint64_t(entry) << 32) ^ uint64_t(uint32_t(seed)) ^ 0x4F52414E4745ull);
-        std::string word = std::string(first[dice.Below(32)]) + second[dice.Below(32)];
+        // One draw a line: in one expression each compiler takes them in its own order, and server and client named a piece differently.
+        // The second word is drawn first because the client's compiler did so when the first of these pieces dropped.
+        char const* const end = second[dice.Below(32)];
+        std::string const word = std::string(first[dice.Below(32)]) + end;
         std::string const noun = KindAt(KindOf(entry)).noun;
         switch (dice.Below(4))
         {
