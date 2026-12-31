@@ -741,9 +741,9 @@ namespace RolledGear
             case ALCHEMY:           entry += BLUE; anew(); break;
             case CHANCE:
             {
-                // Nick's shares of green, blue, purple and orange
-                uint32_t const pick = dice.Below(60);
-                entry += pick < 30 ? GREEN : pick < 50 ? BLUE : pick < 58 ? PURPLE : ORANGE;
+                // The shares of green, blue, purple and orange among what drops (Centurion.RolledGear.Rarity)
+                uint32_t const pick = dice.Below(575);
+                entry += pick < 320 ? GREEN : pick < 533 ? BLUE : pick < 573 ? PURPLE : ORANGE;
                 anew();
                 break;
             }
@@ -753,14 +753,15 @@ namespace RolledGear
             case ANNULMENT:         seed = Pack(entry, RemoveOne(old, dice)); break;
             case SCOURING:          entry -= RarityOf(entry); anew(); break;
             case VAAL:
-                // one of four: nothing, everything anew, one modifier anew, a rarity up with one modifier more
+                // one of four: nothing, everything anew, one modifier anew, a rarity up with one modifier more. It makes nothing
+                // legendary: those are meant to be found. A purple piece only gains the modifier.
                 switch (dice.Below(4))
                 {
                     case 0:  break;
                     case 1:  other(); break;
                     case 2:  one(); break;
                     default:
-                        if (RarityOf(entry) != ORANGE)
+                        if (RarityOf(entry) < PURPLE)
                             ++entry;
                         else if (!CanAdd(entry, old, true) && !CanAdd(entry, old, false))
                         {

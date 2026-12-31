@@ -58,7 +58,7 @@ THINGS = [
     Thing(305910, 94710, 24730, 1757, 2, 8000, 2000, "spell_wildforge_orb", "Orb of Alchemy",
           "Upgrades a white Wildforged item to a blue one with random modifiers."),
     Thing(305911, 94711, 12309, 3714, 1, 4000, 1000, "spell_wildforge_orb", "Orb of Chance",
-          "Upgrades a white Wildforged item to a random rarity: mostly green, sometimes blue, seldom purple, hardly ever legendary."),
+          "Upgrades a white Wildforged item to a random rarity: mostly green, sometimes blue, seldom epic, hardly ever legendary."),
     Thing(305912, 94712, 40687, 2371, 3, 40000, 10000, "spell_wildforge_orb", "Regal Orb",
           "Upgrades a green Wildforged item to a blue one. It keeps its modifiers and gains a new random one."),
     Thing(305913, 94713, 3231, 1595, 2, 16000, 4000, "spell_wildforge_orb", "Chaos Orb",
@@ -70,7 +70,7 @@ THINGS = [
     Thing(305916, 94716, 38616, 2381, 2, 10000, 2500, "spell_wildforge_orb", "Orb of Scouring",
           "Removes all modifiers from a Wildforged item and makes it white."),
     Thing(305917, 94717, 16300, 1521, 3, 40000, 10000, "spell_wildforge_orb", "Vaal Orb",
-          "Corrupts a Wildforged item with an unpredictable result: it may stay as it is, change one or all of its modifiers, or rise in rarity. Nothing can change it afterwards."),
+          "Corrupts a Wildforged item with an unpredictable result: it may stay as it is, change one or all of its modifiers, gain one, or rise in rarity, up to epic. Nothing can change it afterwards."),
     Thing(305918, 94718, 46253, 2688, 5, 4000000, 1000000, "spell_wildforge_orb", "Mirror of Kalandra",
           "Creates a mirrored copy of a Wildforged item. Nothing can change the copy.", 10),
 ]

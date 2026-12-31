@@ -254,7 +254,8 @@ int main()
                         case VAAL:
                             Check(step == 0 || step == 1, "vaal");
                             if (step) Check(has == had + 1 && keeps(old, now), "vaal: a rarity up keeps what was there");
-                            if (rarity != ORANGE) ++vaal[step ? 3 : same ? 0 : 1];
+                            Check(RarityOf(next) != ORANGE || rarity == ORANGE, "vaal makes nothing legendary");
+                            if (rarity < PURPLE) ++vaal[step ? 3 : same ? 0 : 1];
                             break;
                         case MIRROR:        Check(next == entry && after == seed, "the mirror changes nothing"); break;
                         default:            Check(!step && !same, "one side"); break;
@@ -266,7 +267,19 @@ int main()
         std::printf("vaal: %.1f%% nothing, %.1f%% changed, %.1f%% a rarity up; chance: %.1f%% green, %.1f%% blue, %.1f%% purple, %.1f%% orange\n",
             100 * vaal[0] / all, 100 * vaal[1] / all, 100 * vaal[3] / all, 100 * chance[GREEN] / lucky, 100 * chance[BLUE] / lucky, 100 * chance[PURPLE] / lucky, 100 * chance[ORANGE] / lucky);
         Check(std::fabs(100 * vaal[0] / all - 25) < 3 && std::fabs(100 * vaal[3] / all - 25) < 3, "vaal's four ends");
-        Check(std::fabs(100 * chance[GREEN] / lucky - 50) < 4 && std::fabs(100 * chance[BLUE] / lucky - 33.3) < 4 && chance[ORANGE] > 0, "Nick's shares for the Orb of Chance");
+        {
+            long made[RARITY_COUNT] = {};
+            for (int i = 0; i < 1000000; ++i)
+            {
+                uint32_t entry = EntryOf(0, 11, WHITE);
+                int32_t seed = 1;
+                Change(CHANCE, entry, seed, dice);
+                ++made[RarityOf(entry)];
+            }
+            double const want[RARITY_COUNT] = { 0, 320 / 575.0, 213 / 575.0, 40 / 575.0, 2 / 575.0 };
+            for (int r = 0; r < RARITY_COUNT; ++r)
+                Check(std::fabs(made[r] / 1e6 - want[r]) < 0.002 && (made[r] > 0) == (r != WHITE), "the Orb of Chance has the shares of what drops");
+        }
 
         // Path of Exile's rarity: each as often as its share, none of the quest orbs, and the order of the table
         long drops[ORB_COUNT] = {};
