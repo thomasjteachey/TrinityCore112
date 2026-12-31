@@ -103,9 +103,9 @@ local function Run()
     Kills(1, 3) Said("three", "triple_kill killing_spree")
     Kills(1, 2) Said("four", "multi_kill")
     Kills(1, 3) Said("five", "mega_kill dominating")
-    Sleep(10)
-    Kills(1, 2) Said("six, after a pause", "")
-    Kills(1, 3) Said("seven", "double_kill rampage")
+    -- Our side has nine bots and nobody gets up again before the gates open: two went above, five here, two are left. Without
+    -- the death the next kill would be the sixth in a row, "ultra_kill". (A pause of ten seconds and the seventh kill's
+    -- "double_kill rampage" passed on 2026-12-31, in the run that had no bots left for this.)
     MadosQASecure('TargetUnit("player")') Sleep(0.2) SendChatMessage(".die", "SAY") Sleep(2)
     Check(UnitIsDeadOrGhost("player"), "we are dead") Said("our own death", "")
     Kills(1, 2) Said("after a death, one", "")
