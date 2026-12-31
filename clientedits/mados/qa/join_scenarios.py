@@ -57,6 +57,7 @@ CreateFrame("Frame"):SetScript("OnUpdate", function(_, elapsed)
     Say("part " .. now .. " " .. parts[now][1])
     over, since, MadosSelfTestScenario = false, GetTime(), nil
     UIParent:Show()
+    for _, tip in ipairs({ "GameTooltip", "ShoppingTooltip1", "ShoppingTooltip2", "ItemRefTooltip" }) do if _G[tip] then _G[tip]:Hide() end end    -- of the part before
     local fine, message = pcall(parts[now][2])
     if not fine then Say("CHECK FAIL LUA ERROR " .. tostring(message)) over = true end
     steps, index, delay = MadosSelfTestScenario or {}, 1, 0
