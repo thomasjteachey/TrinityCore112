@@ -224,7 +224,7 @@ def skills(menu): return [int(re.search(r': (\d+)', next(t for t in menu if t.st
 def train(host):
     """two pets at once through all five drills; the murloc does three and is worn out after them"""
     plan = {MURLOC: ['Climbs up the cliff', 'Laps around the meadow', 'Lengths in the pond'], CAT: ['Walk the long way round', 'Jump off the ledge']}    # each later one costs what an earlier one gave
-    name = {MURLOC: 'Murky', CAT: 'Bombay Cat'}; gifted = {MURLOC: (1, 3)}; now, was, high = {}, {}, {}; moods = {MURLOC: [], CAT: []}; lost = 0
+    name = {MURLOC: 'Murky', CAT: "Sir Purr-O'Neil"}; gifted = {MURLOC: (1, 3)}; now, was, high = {}, {}, {}; moods = {MURLOC: [], CAT: []}; lost = 0
     for pet in plan:
         menu = host.talk(pet, mine=True); check(menu and any(t == 'Train! (rested)' for t in menu), '%s is rested: %s' % (name[pet], menu)); was[pet] = skills(menu)
     end = time.time() + 200
@@ -236,10 +236,10 @@ def train(host):
                 want = '%s: %s +%d' % (drill, SKILLS[up], gain) + (', %s -%d' % (SKILLS[down], min(2, was[pet][down])) if was[pet][down] else '')
                 if pet in gifted: check(line == want, 'the menu says "%s"' % line)
                 since = len(host.said); host.pick(drill); now[pet] = drill, since, time.time(), line; high[pet] = 0
-        host.pump(0.3)
+        host.pump(0.3); [p.pump(0.0) for p in PLAYERS if p is not host]
         for pet, (drill, since, began, line) in list(now.items()):
             high[pet] = max([high[pet]] + [host.where(g)[2] for g in host.units if g >> 24 & 0xFFFFFF == pet])
-            told = next((m for m in (re.match(name[pet] + r' (did great!|did well\.|was too tired to do well\.) (\w+) (\d+) -> (\d+)(?:, (\w+) (\d+) -> (\d+))?\. It is ([\w ]+) now\.', t) for t in host.said[since:]) if m), None)
+            told = next((m for m in (re.match(re.escape(name[pet]) + r' (did great!|did well\.|was too tired to do well\.) (\w+) (\d+) -> (\d+)(?:, (\w+) (\d+) -> (\d+))?\. It is ([\w ]+) now\.', t) for t in host.said[since:]) if m), None)
             if not told: continue
             del now[pet]; up, down = DRILLS[drill]; how, a, a0, a1, b, b0, b1, mood = told.groups(); gain = int(re.search(r'\+(\d+)', line).group(1))
             gain = {'did great!': gain * 3 // 2, 'did well.': gain}.get(how, gain // 2); moods[pet].append(mood)
