@@ -108,7 +108,7 @@ namespace
     {
         return Position(sConfigMgr->GetFloatDefault("Centurion.ArenaScreen.X", -13205.9f, true),
             sConfigMgr->GetFloatDefault("Centurion.ArenaScreen.Y", 271.8f, true),
-            sConfigMgr->GetFloatDefault("Centurion.ArenaScreen.Z", 52.0f, true),
+            sConfigMgr->GetFloatDefault("Centurion.ArenaScreen.Z", 38.0f, true),
             sConfigMgr->GetFloatDefault("Centurion.ArenaScreen.Facing", 0.0f, true));
     }
 
