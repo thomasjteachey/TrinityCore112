@@ -7287,11 +7287,12 @@ Centurion.DeathThrow.MaxHeightChange = 2.5
 #
 #    Centurion.GearPaint.Enable
 #        Players on the Mados client can paint their gear at the transmogrifier: armor, helm,
-#        shoulders, cape and weapons. A painting
-#        costs what one transmogrified piece costs (Centurion.Transmog.TokenEntry and
-#        TokenCost), and is seen only between players who have transmog on. One painting per
-#        character, kept in character_gear_paint in the characters database (made when it is
-#        missing). Needs Centurion.Transmog.Enable. ".gearpaint wipe <player>" removes one.
+#        shoulders, cape and weapons. All that is painted in one go costs what one
+#        transmogrified piece costs (Centurion.Transmog.TokenEntry and TokenCost), and is
+#        seen only between players who have transmog on. The paint belongs to the item and
+#        goes along with it into a mail, an auction or a trade: item_gear_paint in the
+#        characters database (made when it is missing). Needs Centurion.Transmog.Enable.
+#        ".gearpaint wipe <player>" washes all that a character wears and carries.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
 #

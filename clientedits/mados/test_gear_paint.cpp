@@ -1,4 +1,5 @@
 // Offline test of WoW/Common/ComponentCore/GearPaint.cpp; built and run by test_gear_paint.py.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -57,8 +58,14 @@ int main() {
     many.cells[0] = late;                           // now all of them are in use
     CHECK(many.colors[many.ColorCell(0x000004) - 1] == 3 || many.colors[many.ColorCell(0x000004) - 1] == 6);
 
-    // an armor that covers the right half, on a grey body, at 256 and at 512
+    // an armor that covers the right half, on a grey body, at 256 and at 512; over it, from three quarters on, another
+    // item: clean, then with its own paint
     const Canvas canvas(one);
+    Painting other;
+    const uint8_t green = other.ColorCell(0x00FF00);
+    for (int32_t y = 0; y < 64; y++) for (int32_t x = 0; x < kSize; x++) other.cells[y * kSize + x] = green;
+    const Canvas over(other);
+    for (const Canvas* upper : { static_cast<const Canvas*>(nullptr), &over })
     for (int32_t size = 256; size <= 512; size *= 2) {
         const uint32_t levels = size == 256 ? 8 : 9;
         const C2iVector pos(0, 0), extent(size / 2, size / 4);
@@ -70,12 +77,32 @@ int main() {
         Fill(white, pos, extent, size, levels, 255);
         Cover(black, size, levels, size / 4, 90);
         Cover(white, size, levels, size / 4, 90);
+        MipBits* open = Texture(size, levels);
+        Fill(open, pos, extent, size, levels, 255);
+        MipBits* upperBlack = Texture(size, levels);
+        MipBits* upperWhite = Texture(size, levels);
+        Fill(upperBlack, pos, extent, size, levels, 0);
+        Fill(upperWhite, pos, extent, size, levels, 255);
+        Cover(upperBlack, size, levels, size * 7 / 16, 128);
+        Cover(upperWhite, size, levels, size * 7 / 16, 128);
         CHECK(canvas.Covers(pos, extent, size) && !canvas.Covers(C2iVector(size / 2, size * 7 / 8), C2iVector(size / 2, size / 8), size));
-        canvas.Blend(body, black, white, pos, extent, size, levels);
+        Lay(upper, body, upperBlack, upperWhite, open, pos, extent, size, levels);
+        Lay(&canvas, body, black, white, open, pos, extent, size, levels);
+        Owners owners;
+        owners.fill(kNobody);
+        Own(owners, 8, upperBlack, upperWhite, pos, extent, size);
+        Own(owners, 3, black, white, pos, extent, size);
+        const auto owner = [&](int32_t x, int32_t y) { return owners[y * kSize + x]; };
+        CHECK(owner(63, 5) == kNobody && owner(64, 5) == 3 && owner(111, 63) == 3 && owner(112, 5) == 8 && owner(127, 5) == 8);
+        CHECK(owner(128, 5) == kNobody && owner(100, 64) == kNobody);
+        Widen(owners, pos, extent, size);
+        CHECK(owner(61, 5) == kNobody && owner(62, 5) == 3 && owner(112, 5) == 8 && owner(111, 5) == 3 && owner(128, 5) == kNobody);
         for (uint32_t level = 0; level < 4; level++) {
             const int32_t n = size >> level;
             const C4Pixel skin = body->m_mip[level][(n / 16) * n + n / 8];
             const C4Pixel armor = body->m_mip[level][(n / 16) * n + n * 3 / 8];
+            const C4Pixel top = body->m_mip[level][(n / 16) * n + n * 15 / 32];
+            CHECK(upper ? top.m_g > 200 && top.m_r < 8 : top.m_g == 128 && top.m_r == 128);     // never the red below it
             const C4Pixel outside = body->m_mip[level][(n / 16) * n + n * 3 / 4];
             CHECK(skin.m_r == 128 && skin.m_g == 128 && skin.m_b == 128);
             CHECK(armor.m_r > 200 && armor.m_g < 8 && armor.m_b < 8);
@@ -104,7 +131,7 @@ int main() {
     const std::vector<uint8_t> withPieces = Pack(full);
     printf("with %zu pieces: %zu bytes\n", kPieces, withPieces.size());
     CHECK(Unpack(withPieces.data(), withPieces.size(), two) && two.pieces == full.pieces && two.cells == full.cells);
-    CHECK(two.Find(105) && !two.Find(5) && !two.Empty());
+    CHECK(two.Find(102) && !two.Find(5) && !two.Empty());
     CHECK(Unpack(packed.data(), packed.size(), two) && two.pieces.empty());     // nothing left of the one before
     for (size_t i = 0; i < withPieces.size(); i++) {
         std::vector<uint8_t> bad = withPieces;
@@ -127,9 +154,9 @@ int main() {
     evil = full;
     evil.pieces.emplace_back().key = 999;
     CHECK(refused(evil));
-    full.pieces[4].cells.fill(0);
+    full.pieces[1].cells.fill(0);
     full.DropEmptyPieces();
-    CHECK(full.pieces.size() == kPieces - 1 && !full.Find(104));
+    CHECK(full.pieces.size() == kPieces - 1 && !full.Find(101));
 
     // a color used on a piece alone is in use, and follows when the palette is packed together
     Painting shared;
