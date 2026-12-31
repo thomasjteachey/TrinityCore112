@@ -389,8 +389,8 @@ end)
 
 -- ------------------------------------------------------------------ the run
 local LIST = "Controls|>Mouse|>Camera|>Gamepad|>Gamepad Bindings|Combat|>Timers and Meters|>Combat Text|Action Bars|"
-    .. "Unit Frames|>Status Text|>Buffs and Debuffs|>Combo Points and DR|Nameplates|>Names|Display|Quests and Map|"
-    .. (next(CenturionMatchOptionsPanel.sections) and "Battlegrounds and Arenas|" or "")
+    .. "Unit Frames|>Buffs and Debuffs|>Combo Points and DR|Nameplates|>Names|Display|"
+    .. (CenturionCharacterScreenOptionsPanel and ">Character Screen|" or "") .. "Quests and Map|PvP|"
     .. "Chat and Social|Auction House|Accessibility|Help|Presets"
 local NAMEPLATES = "CENTURION_FOREVER_NAMEPLATES"
 local AUCTION = "CenturionAutoAuction_Options.Get('%s')"
@@ -452,10 +452,9 @@ Page("CenturionGamePadButtonsPanel", "Gamepad Bindings")
 Page("InterfaceOptionsCombatPanel", "Combat")
 CVarBox("InterfaceOptionsCombatPanelAutoRange", "autoRangedCombat")
 CVarBox("CenturionRightClickAutoShotCheck", "rightClickAutoShot")
-CVarBox("InterfaceOptionsControlsPanelStickyTargeting", "deselectOnClick")
+Box("InterfaceOptionsControlsPanelStickyTargeting", "GetCVar('deselectOnClick') == '0'") -- the setting is the other way round
 CVarBox("InterfaceOptionsDisplayPanelPlayAggroSounds", "threatPlaySounds")
 CVarBox("CenturionLossOfControlCheck", "lossOfControl")
-CVarBox("CenturionKillCamCheck", "killCam")
 Page("CenturionCombatOptionsPanel", "Timers and Meters")
 CVarBox("CenturionCooldownViewerEnableCheck", "cooldownViewerEnabled")
 CVarBox("CenturionSwingTimerCheck", "showSwingTimer")
@@ -468,7 +467,7 @@ Page("InterfaceOptionsUnitFramePanel", "Unit Frames")
 CVarBox("InterfaceOptionsCombatPanelTargetOfTarget", "showTargetOfTarget")
 CVarBox("InterfaceOptionsCombatPanelEnemyCastBarsOnPortrait", "showTargetCastbar")
 Box("CenturionForeverPlayerCastBarCheck", "type(" .. NAMEPLATES .. ") ~= 'table' or " .. NAMEPLATES .. ".playerCastBar ~= false")
-Page("InterfaceOptionsStatusTextPanel", "Status Text")
+CVarBox("InterfaceOptionsStatusTextPanelPlayer", "playerStatusText")
 Page("InterfaceOptionsBuffsPanel", "Buffs and Debuffs")
 Page("CenturionUnitFrameOptionsPanel", "Combo Points and DR")
 Drop("CenturionComboPointsDropDown",
@@ -495,11 +494,11 @@ CVarBox("InterfaceOptionsFeaturesPanelPreviewTalentChanges", "previewTalents")
 CVarBox("InterfaceOptionsHelpPanelEnhancedTooltips", "UberTooltips")
 Run("OptDefaults()")
 
+if CenturionCharacterScreenOptionsPanel then Page("CenturionCharacterScreenOptionsPanel", "Character Screen") end
 Page("InterfaceOptionsObjectivesPanel", "Quests and Map")
 CVarBox("InterfaceOptionsDisplayPanelShowClock", "showClock")
-if next(CenturionMatchOptionsPanel.sections) then
-    Page("CenturionMatchOptionsPanel", "Battlegrounds and Arenas")
-end
+Page("CenturionMatchOptionsPanel", "PvP")
+CVarBox("CenturionKillCamCheck", "killCam")
 if CenturionVictoryPodiumCheck then CVarBox("CenturionVictoryPodiumCheck", "victoryPodium") end
 Page("InterfaceOptionsSocialPanel", "Chat and Social")
 CVarBox("InterfaceOptionsControlsPanelBlockTrades", "blockTrades")

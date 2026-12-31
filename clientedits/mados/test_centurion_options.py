@@ -322,7 +322,7 @@ end
 -- 1. the list ---------------------------------------------------------------------------
 check("list", table.concat(ListRows(), "|"),
     "Controls|  Mouse|  Camera|  Gamepad|  Gamepad Bindings|Combat|  Timers and Meters|  Combat Text|Action Bars|"
-    .. "Unit Frames|  Status Text|  Buffs and Debuffs|  Combo Points and DR|Nameplates|  Names|Display|Quests and Map|"
+    .. "Unit Frames|  Buffs and Debuffs|  Combo Points and DR|Nameplates|  Names|Display|Quests and Map|PvP|"
     .. "Chat and Social|Auction House|Accessibility|Help|Presets")
 check("folds Controls away", (function()
     InterfaceOptionsListButton_ToggleSubCategories(InterfaceOptionsFrameCategories.buttons[1])
@@ -377,6 +377,14 @@ for _, control in ipairs(STOCK_CONTROLS) do
 end
 check("stock settings found", stockCount > 100, true)
 check("Features page is off the list", inList[InterfaceOptionsFeaturesPanel], nil)
+check("so is Status Text", inList[InterfaceOptionsStatusTextPanel], nil)
+for page, instead in pairs({ [InterfaceOptionsStatusTextPanel] = InterfaceOptionsUnitFramePanel,
+    [InterfaceOptionsFeaturesPanel] = InterfaceOptionsDisplayPanel }) do
+    InterfaceOptionsFrame_OpenToCategory(page)
+    check("an emptied page opens the one that has its settings", InterfaceOptionsFramePanelContainer.displayedPanel, instead)
+    InterfaceOptionsFrame_OpenToCategory(page.name)
+    check("also by its name", InterfaceOptionsFramePanelContainer.displayedPanel, instead)
+end
 
 -- a moved box still does its job, under the label that suits its new page
 check("relabelled", InterfaceOptionsCombatPanelNameplateClassColorsText:GetText(), "Class Colors")
@@ -405,14 +413,11 @@ CenturionOptions.Section(CenturionCombatOptionsPanel, "killCam", "Kill cam"):CVa
     "killCam", "Show the kill cam when you die")
 for _, item in ipairs({ { "CenturionVictoryPodiumCheck", "victoryPodium" }, { "TestMatchMusic", "victoryPodium" },
     { "TestPlayOfTheGame", "victoryPodium" } }) do
-    check("an empty page is not listed", table.concat(ListRows(), "|"):find("Battlegrounds and Arenas") ~= nil,
-        item[1] ~= "CenturionVictoryPodiumCheck")
     CenturionOptions.Section(CenturionOptions.home, "match", "In a match"):CVarCheck(item[1], item[2], item[1])
 end
-check("one with something on it is, in its place", table.concat(ListRows(), "|"):find("Quests and Map|Battlegrounds and Arenas|Chat and Social", 1, true) ~= nil, true)
 CenturionOptions.Section(CenturionOptions.home, "sprays", "Sprays"):CVarCheck("CenturionOptionsSpraysOthers",
     "sprayShowOthers", "Show other players' sprays")
-check("the kill cam is on Combat", InterfaceOptionsCombatPanel.sections.killCam ~= nil, true)
+check("the kill cam is on PvP", CenturionMatchOptionsPanel.sections.killCam ~= nil, true)
 check("and not on Timers and Meters", CenturionCombatOptionsPanel.sections.killCam, nil)
 check("what a match shows has its own page", CenturionMatchOptionsPanel.sections.match ~= nil, true)
 check("and is not on Display", InterfaceOptionsDisplayPanel.sections.match, nil)
@@ -467,7 +472,7 @@ local function CVarBox(page, box, cvar)
     check(box .. " clears " .. cvar, CVARS[cvar], "0")
 end
 CVarBox("InterfaceOptionsNamesPanel", "CenturionNameTagsCheck", "centurionNameTags")
-CVarBox("InterfaceOptionsCombatPanel", "CenturionKillCamCheck", "killCam")
+CVarBox("CenturionMatchOptionsPanel", "CenturionKillCamCheck", "killCam")
 CVarBox("CenturionMatchOptionsPanel", "CenturionVictoryPodiumCheck", "victoryPodium")
 CVarBox("InterfaceOptionsDisplayPanel", "CenturionOptionsSpraysOthers", "sprayShowOthers")
 CVarBox("InterfaceOptionsDisplayPanel", "CenturionOutlineCheck", "centurionOutline")
