@@ -68,7 +68,9 @@ end
 local listener = CreateFrame("Frame")
 listener:RegisterEvent("CHAT_MSG_SYSTEM")
 listener:RegisterEvent("CHAT_MSG_ADDON")
+listener:RegisterEvent("UI_ERROR_MESSAGE")
 listener:SetScript("OnEvent", function(_, event, a, b)
+    if event == "UI_ERROR_MESSAGE" then return Log("game says: " .. tostring(a)) end
     if event == "CHAT_MSG_SYSTEM" then
         table.insert(system, a)
         Log("system: " .. a:sub(1, 160))
@@ -334,15 +336,36 @@ parts[1] = function()
     Check(Painted("player"), "painted again with the breastplate back on")
 end
 
-local function Wear(item)
-    if GetItemCount(item) == 0 then GM(".additem " .. item) Wait(0.3) end
-    EquipItemByName(item)
-    Wait(0.4)
+local function AcceptBind()
     for i = 1, STATICPOPUP_NUMDIALOGS do
         local popup = _G["StaticPopup" .. i]
         if popup:IsShown() and popup.which:find("EQUIP_BIND") then _G["StaticPopup" .. i .. "Button1"]:Click() end
     end
     Wait(0.4)
+end
+local function IsWorn(item)
+    for slot = 1, 19 do if GetInventoryItemID("player", slot) == item then return true end end
+end
+local function Wear(item)
+    if GetItemCount(item) == 0 then GM(".additem " .. item) Wait(0.3) end
+    EquipItemByName(item)
+    Wait(0.4)
+    AcceptBind()
+    if IsWorn(item) then return end
+    Log(("not put on: %s, count %d, dead %s, fighting %s, casting %s, cursor %s"):format(item, GetItemCount(item),
+        tostring(UnitIsDeadOrGhost("player")), tostring(UnitAffectingCombat("player")), tostring(UnitCastingInfo("player")), tostring(GetCursorInfo())))
+    for i = 1, STATICPOPUP_NUMDIALOGS do local popup = _G["StaticPopup" .. i] if popup:IsShown() then Log("popup: " .. tostring(popup.which)) end end
+    ClearCursor()
+    for bag = 0, 4 do for s = 1, GetContainerNumSlots(bag) do
+        if GetContainerItemID(bag, s) == item then
+            Log(("it is in bag %d at %d, locked %s"):format(bag, s, tostring((select(3, GetContainerItemInfo(bag, s))))))
+            UseContainerItem(bag, s)
+            Wait(0.5)
+            AcceptBind()
+            Log("used from the bag: " .. tostring(IsWorn(item)))
+            return
+        end
+    end end
 end
 local function Cloak()                                          -- the test character had it hidden
     Log("shows its cloak: " .. tostring(ShowingCloak()))

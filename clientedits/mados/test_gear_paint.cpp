@@ -61,6 +61,25 @@ int main() {
         CHECK(texel.a > 126 && texel.a < 128 && texel.r > 126 && texel.r < 128 && texel.g == 0);
     }
 
+    // full paint is the same on dark and on bright armor, thin paint is not
+    Piece all;
+    all.key = 5;
+    all.cells.fill(1);
+    uint8_t reds[2][2] = {};
+    for (int32_t bright = 0; bright < 2; bright++) {
+        for (int32_t t = 0; t < 2; t++) {
+            const uint8_t grey = bright ? 240 : 15;
+            C4Pixel from[16], to[16];
+            std::fill(from, from + 16, C4Pixel{ grey, grey, grey, 255 });
+            C4Pixel* fromBits = from;
+            C4Pixel* toBits = to;
+            PieceCanvas(all, { t ? 0x80C81E1Eu : 0xC81E1Eu }).Blend(reinterpret_cast<MipBits*>(&toBits), reinterpret_cast<MipBits*>(&fromBits), 4, 4, 1, Cells::All());
+            reds[t][bright] = to[5].m_r;
+            CHECK(t || (to[5].m_r == 0xC8 && to[5].m_g == 0x1E && to[5].m_b == 0x1E));
+        }
+    }
+    CHECK(reds[1][1] > reds[1][0] + 60);
+
     // more colors than fit: unused ones go first, then the nearest is taken
     Painting many;
     for (uint32_t i = 0; i < kColors; i++) many.cells[i] = many.ColorCell(i * 3);
