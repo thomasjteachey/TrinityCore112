@@ -134,7 +134,7 @@ class Player:
         for m in re.finditer(rb'[\x02\x03]', d):
             try:
                 guid, at = packed(d, m.start() + 1)
-                if guid >> 48 == 0xF110 and d[at] == 5 and struct.unpack_from('<H', d, at + 1)[0] & 0x40: self.things[guid] = struct.unpack_from('<3f', d, at + 3)
+                if guid >> 48 == 0xF110 and d[at] == 5 and struct.unpack_from('<H', d, at + 1)[0] & 0x140: self.things[guid] = struct.unpack_from('<3f', d, at + (4 if d[at + 2] & 1 else 3))    # after an empty transport
                 if guid >> 48 != 0xF130 or d[at] != 3: continue
                 flags = struct.unpack_from('<H', d, at + 1)[0]
                 if not flags & 0x20: continue
@@ -203,7 +203,7 @@ class Player:
     def told(self, pattern, since=0): return any(re.search(pattern, t) for t in self.lines[since:])
 
 
-REALM = int(os.environ.get('REALM', '8')); PLAYERS = []
+REALM = int(os.environ.get('REALM', '8')); WHAT = os.environ.get('WHAT', ''); PLAYERS = []    # quick: not the battle, the race and the drills
 KEEPER, MURLOC, CAT, SHRINE = 925700, 15186, 7385, 925706
 
 
@@ -292,6 +292,26 @@ def expeditions(host, woken):
     return put
 
 
+def contests(host, guest):
+    # the ring: host's murloc against guest's cat
+    since = len(host.lines), len(guest.lines)
+    host.talk(MURLOC, mine=True); host.pick('Battle!'); host.pick('A friendly battle'); guest.pump(1)
+    guest.talk(CAT, mine=True); guest.pick('Battle!'); guest.pick('Step into the ring')
+    host.wait(lambda: host.told(r'^RING:3\^1', since[0]), 40, 'commands the first'); guest.wait(lambda: guest.told(r'^RING:3\^2', since[1]), 5, 'commands the second')
+    end = time.time() + 95; n = 0
+    while time.time() < end and not host.told('^END', since[0]):
+        host.ask('MOVE:%d' % (3 if n == 2 else 1)); guest.ask('MOVE:%d' % (2 if n % 3 == 0 else 1)); n += 1; host.pump(0.6); guest.pump(0.6)
+    check(host.told('^END', since[0]) and guest.told('^END', since[1]), 'the battle ended for both')
+    stats = [l for l in host.lines[since[0]:] if l.startswith('STAT')]; check(len(stats) > 20, '%d reports, last %s' % (len(stats), stats[-1:]))
+    host.wait(lambda: host.told('^RING:0', since[0]), 12, 'the ring is free'); guest.pump(1)
+    # the race: both in one
+    heard = len(host.said)
+    host.talk(CAT, mine=True); host.pick('Race!'); host.pick('A friendly race: Meadow Dash')
+    guest.talk(MURLOC, mine=True); guest.pick('Race!'); guest.pick('Join the Meadow Dash')
+    host.wait(lambda: host.heard('The finish:', heard), 80, 'the race is over'); board = next((t for t in host.said[heard:] if 'The finish:' in t), '')
+    check(os.environ['HOST_NAME'] in board and os.environ['GUEST_NAME'] in board, 'both are on the board'); host.pump(9); guest.pump(1)
+
+
 def main():
     port, one, two = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); keys = [l.split() for l in sys.stdin.read().strip().split('\n')]
     host = Player('host', port, *keys[0], one); PLAYERS.append(host); guest = Player('guest', port, *keys[1], two); PLAYERS.append(guest)
@@ -313,23 +333,7 @@ def main():
     menu = guest.talk(MURLOC, mine=False); check(menu == ['Pet it.'], 'somebody else\'s pet can only be petted: %s' % menu)
     # an option the menu does not offer
     if guest.menu: guest.send(0x17C, struct.pack('<QII', guest.menu[0], 0, 5)); guest.pump(0.5)
-    # the ring: host's murloc against guest's cat
-    since = len(host.lines), len(guest.lines)
-    host.talk(MURLOC, mine=True); host.pick('Battle!'); host.pick('A friendly battle'); guest.pump(1)
-    guest.talk(CAT, mine=True); guest.pick('Battle!'); guest.pick('Step into the ring')
-    host.wait(lambda: host.told(r'^RING:3\^1', since[0]), 40, 'commands the first'); guest.wait(lambda: guest.told(r'^RING:3\^2', since[1]), 5, 'commands the second')
-    end = time.time() + 95; n = 0
-    while time.time() < end and not host.told('^END', since[0]):
-        host.ask('MOVE:%d' % (3 if n == 2 else 1)); guest.ask('MOVE:%d' % (2 if n % 3 == 0 else 1)); n += 1; host.pump(0.6); guest.pump(0.6)
-    check(host.told('^END', since[0]) and guest.told('^END', since[1]), 'the battle ended for both')
-    stats = [l for l in host.lines[since[0]:] if l.startswith('STAT')]; check(len(stats) > 20, '%d reports, last %s' % (len(stats), stats[-1:]))
-    host.wait(lambda: host.told('^RING:0', since[0]), 12, 'the ring is free'); guest.pump(1)
-    # the race: both in one
-    heard = len(host.said)
-    host.talk(CAT, mine=True); host.pick('Race!'); host.pick('A friendly race: Meadow Dash')
-    guest.talk(MURLOC, mine=True); guest.pick('Race!'); guest.pick('Join the Meadow Dash')
-    host.wait(lambda: host.heard('The finish:', heard), 80, 'the race is over'); board = next((t for t in host.said[heard:] if 'The finish:' in t), '')
-    check(os.environ['HOST_NAME'] in board and os.environ['GUEST_NAME'] in board, 'both are on the board'); host.pump(9); guest.pump(1)
+    if WHAT != 'quick': contests(host, guest)
     woken = shrine(host, guest)
     # home again
     host.talk(KEEPER); host.pick('A visitor should go home'); host.pick(os.environ['GUEST_NAME'])
@@ -337,7 +341,7 @@ def main():
     host.wait(lambda: host.heard('went home'), 5, 'hears that it left')
     guest.ask('ACCEPT:' + garden[1]); guest.pump(2); check(guest.map != 1700, 'an invitation is good for one visit')
     ornaments = expeditions(host, woken)
-    was = train(host)
+    was = train(host) if WHAT != 'quick' else {}
     # one is away while its owner is elsewhere: they are told, and find it on their next visit
     said, far = len(host.said), len(host.lines); last = list(woken.values())[0]; send(host, last, 'The coral shore'); host.pump(0.5)
     host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again')
@@ -347,7 +351,7 @@ def main():
     host.wait(lambda: len(cards(host, far)) == 1, 6, 'it comes home'); host.pump(1)
     put = {g >> 24 & 0xFFFFFF for g in host.things if 925710 <= g >> 24 & 0xFFFFFF <= 925721}; check(put >= ornaments, 'the ornaments are still there: %s' % sorted(put))
     host.use(SHRINE); check(host.told('^SHRINE:0$', far) and sum(l.startswith('WOKE') for l in host.lines[far:]) == 3, 'the shrine remembers')
-    for pet, mood in ((MURLOC, 'worn out'), (CAT, 'tired')):
+    for pet, mood in ((MURLOC, 'worn out'), (CAT, 'tired')) if was else ():
         menu = host.talk(pet, mine=True); check(menu and 'Train! (%s)' % mood in menu and skills(menu) == was[pet], 'still %s: %s' % (mood, menu))
     host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again')
 

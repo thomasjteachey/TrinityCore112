@@ -29,7 +29,7 @@ U = lambda v: int(v) & 0xffffffff
 MAP, AREA, AREA_BIT, KEEPER, FRUIT, BOX, GAMBOT = 1700, 30640, 3839, 925700, 925701, 204200, 920023
 KEEPER_GUIDS, FRUIT_GUIDS = (925700, 925701), 5925701                             # fixed, clear of every spawn of ours
 CENTRE = -266.67
-SHRINE, ORNAMENT, SHRINE_AT = 925706, 925710, (-34.0, -17.0)                       # as in pet_garden.cpp
+BARREL, SHRINE, ORNAMENT, SHRINE_AT = 925711, 925706, 925710, (-34.0, -17.0)                       # as in pet_garden.cpp
 PET_LIKE = 11327                                                                  # Zergling: a stock ground companion
 SPELL_LIKE, ITEM_LIKE = 35239, 29364                                              # Brown Rabbit: a companion of the 3.3.5 form
 PROFILES = ('all', 'players', 'stock')                                        # original.MPQ has no tables
@@ -372,6 +372,10 @@ class Build:
                 'INSERT INTO gameobject (guid, id, map, spawnMask, phaseMask, position_x, position_y, position_z, orientation, rotation2, rotation3, spawntimesecs, animprogress, state) '
                 'VALUES (%d, %d, %d, 1, 1, %.3f, %.3f, %.3f, 1.1, %.5f, %.5f, 60, 100, 1);' % (FRUIT_GUIDS + 5, SHRINE, MAP, CENTRE + x, CENTRE + y, garden.height(x, y), math.sin(.55), math.cos(.55)),
                 'INSERT INTO gameobject_template (entry, type, displayId, name, size) VALUES %s;' % ', '.join('(%d, 5, %d, %s, %g)' % (ORNAMENT + k, d, q(n), z) for k, (n, d, z) in enumerate(ORNAMENTS))]
+        # the barrels of the game with three of them
+        sql += ['DELETE FROM creature_template WHERE entry = %d;' % BARREL, 'DROP TEMPORARY TABLE IF EXISTS pg_npc;', 'CREATE TEMPORARY TABLE pg_npc AS SELECT * FROM creature_template WHERE entry = %d;' % PET_LIKE,
+                "UPDATE pg_npc SET entry = %d, name = 'Barrel', subname = '', modelid1 = 29775, scale = .8, npcflag = 0, type = 10, ScriptName = 'npc_pet_garden_barrel';" % BARREL,
+                'INSERT INTO creature_template SELECT * FROM pg_npc;', 'DROP TEMPORARY TABLE pg_npc;']
         for i, text in json.load(open(os.path.join(HERE, 'texts.json'), encoding='utf-8')).items():
             sql += ['DELETE FROM npc_text WHERE ID = %s;' % i, 'INSERT INTO npc_text (ID, text0_0, text0_1, Probability0) VALUES (%s, %s, %s, 1);' % (i, q(text), q(text))]
 

@@ -4,7 +4,7 @@
 param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$MapData, [Parameter(Mandatory)][string]$Server, [string]$Parts = '1 2 3 4 5 6 7 visit', [string]$Ui = '')
 $ErrorActionPreference = 'Stop'
 if ($Ui) { $env:MADOS_DEV_UI_DIR = (Resolve-Path $Ui).Path }
-$repo = Resolve-Path "$PSScriptRoot\..\.."; $bash = 'C:\Program Files\Git\bin\bash.exe'; $qa = "$repo\tools\tanaris\realm\rts-qa.ps1"; $rts = "$repo\tools\tanaris\realm\rts.sh" -replace '\\', '/'
+$repo = Resolve-Path "$PSScriptRoot\..\.."; $Exe, $Out, $MapData = $Exe, $Out, $MapData | ForEach-Object { (Resolve-Path $_).Path }; Set-Location $repo; $bash = 'C:\Program Files\Git\bin\bash.exe'; $qa = "$repo\tools\tanaris\realm\rts-qa.ps1"; $rts = "$repo\tools\tanaris\realm\rts.sh" -replace '\\', '/'
 $lend = "$PSScriptRoot\qa_realm.sh" -replace '\\', '/'
 $queue = New-Object System.Threading.Mutex($false, 'Global\MadosForeverBuild'); $held = $env:MF_HELD -split ',' -contains 'Queue'
 Write-Output "$(Get-Date -Format T) waiting for the client queue"
@@ -18,9 +18,9 @@ try {
     $module = "$PSScriptRoot\..\..\clientedits\petgarden\CENTURION_PetGarden.lua"
     & python -c "import sys; sys.exit(b'CenturionPetBattle' in open(sys.argv[1],'rb').read())" $Exe; $lua_ = if ($LASTEXITCODE) { @{} } else { @{ Lua = $module } }
     foreach ($part in $Parts -split ' ') {
-        if ($part -eq 'visit') {    # two scripted players, no client
+        if ($part -in 'visit', 'quick') {    # two scripted players, no client; quick: without the battle, the race and the drills
             if ($first) { $first = $false; & $bash $rts install $Server; if ($LASTEXITCODE) { throw 'that server build is not there' }; & $bash -c "'$rts' sql world < '$("$Out\world.sql" -replace '\\','/')'" }
-            & $bash $rts start; & $bash $lend visit; & $bash $rts stop; continue
+            & $bash $rts start; & $bash $lend visit $(if ($part -eq 'quick') { 'quick' }); & $bash $rts stop; continue
         }
         $lua = "$env:TEMP\pet_garden_part$part.lua"
         [IO.File]::WriteAllText($lua, ([IO.File]::ReadAllText("$repo\clientedits\mados\qa\scenarios\pet_garden.lua") -replace '(?m)^local PART = \d', "local PART = $part"))
