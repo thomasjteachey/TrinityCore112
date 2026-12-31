@@ -4433,6 +4433,24 @@ namespace
         return gap >= -int32(s_cfg.LevelsBelow) && gap <= int32(s_cfg.LevelsAbove);
     }
 
+    // Nobody in these ever starts a fight, so their level hardly matters; and
+    // there are levels with three or four bots to be had.
+    bool IsHarmless(Tale tale)
+    {
+        switch (tale)
+        {
+            case Tale::Camp:
+            case Tale::Grave:
+            case Tale::Stranger:
+            case Tale::Traveller:   return true;
+            case Tale::Marked:      // whose hunters may
+            case Tale::Apprentice:
+            case Tale::Blade:
+            case Tale::Toll:        return false;
+            default:                return IsOdd(tale);
+        }
+    }
+
     // Nobody is taken from under somebody else's nose.
     bool Unwatched(Player const* bot, Player const* person)
     {
@@ -4466,7 +4484,8 @@ namespace
 
         std::vector<Player*> free;
         for (auto const& pair : ObjectAccessor::GetPlayers())
-            if (Player* bot = pair.second; bot != lead && bot != person && IsFree(bot) && InBand(bot, person) && Unwatched(bot, person))
+            if (Player* bot = pair.second; bot != lead && bot != person && IsFree(bot) && Unwatched(bot, person) &&
+                (InBand(bot, person) || (IsHarmless(tale) && std::abs(int32(bot->GetLevel()) - int32(person->GetLevel())) <= 6)))
                 free.push_back(bot);
         Trinity::Containers::RandomShuffle(free);
 
