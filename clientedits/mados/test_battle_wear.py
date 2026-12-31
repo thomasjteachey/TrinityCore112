@@ -4,10 +4,12 @@
 
 1. BattleWearTable.inc is what the pattern gives today.
 2. The table run as the graphics card would: clean numbers leave the texel alone to the bit, each kind of
-   wear lands where it should, faces keep their skin, the alpha never changes.
+   wear lands where it should, faces keep their skin, the alpha never changes. With the blood everywhere and
+   red it is what it was before blood had a place and a colour (bloodSpray off); with it in one place it stays
+   there, and it takes the colour it is given.
 3. Every translated model shader of the client folder patched the way BattleWear.hpp does it (a Python twin of
    that file: change both) and the result checked: types, order, names defined once, the interface, and that
-   nothing but the texel's name changed in what was there.
+   nothing but the texel's name changed in what was there. None of them reads the two rows the numbers are in.
 """
 import math
 import os
@@ -24,6 +26,7 @@ import build_battle_wear_shader as build
 MADOS = sys.argv[1] if len(sys.argv) > 1 else 'D:/mados-forever/wt-battle-wear'
 CLIENT = sys.argv[2] if len(sys.argv) > 2 else 'C:/Projects/Gamedev/wow/clients/centurion-qa'
 CONSTANTS, CODE, COUNT = build.table()
+ROWS = (13, 1)      # Cmd::kWearRow, Cmd::kWearMarksRow
 VALUE = 0x80000000
 
 
@@ -32,8 +35,11 @@ def as_float(bits):
     return struct.unpack('<f', struct.pack('<I', bits))[0]
 
 
-def run(base, place, normal, row, grain=0.002):
-    values = [list(base), list(place), list(normal), list(row)] + [[as_float(b)] for b in CONSTANTS]
+EVERYWHERE = [16777215.0, 16777215.0, 0.0, 16777215.0]
+
+
+def run(base, place, normal, row, marks=EVERYWHERE, grain=0.002):
+    values = [list(base), list(place), list(normal), list(row), list(marks)] + [[as_float(b)] for b in CONSTANTS]
     names = {v: k for k, v in build.EXT.items()}
     names_op = {v: k for k, v in build.OPS.items()}
     i = 0
@@ -127,6 +133,59 @@ def check_pattern():
     assert changed(chest, up, {'mud': 1.0, 'snow': 1.0, 'kind': 2}) < 0.02
     assert changed(feet, front, {'mud': 1.0, 'kind': 1}) < 0.02
     assert changed(feet, up, {'snow': 1.0, 'kind': 1}) > 0.2
+
+
+def sixes(front, left, behind, right):
+    return float(sum(int(round(v * 63)) << s for v, s in ((front, 18), (left, 12), (behind, 6), (right, 0))))
+
+
+def check_marks():
+    # The graph without places and colours, as it was live before the spray.
+    from battle_wear_pattern import wear
+    global CONSTANTS, CODE
+    now = CONSTANTS, CODE
+    today = build.table(wear(marks=False))[:2]
+    points = [(0.15 * math.cos(a), 0.22 * math.sin(a), 0.07 + 0.1 * k) for k in range(20) for a in (0.3, 1.4, 2.5, 3.9, 5.6)]
+    most = 0.0
+    for blood in (0.15, 0.4, 0.75, 1.0):
+        for place in points:
+            r = row(blood=blood, mud=0.3, snow=0.4)
+            a = run([0.42, 0.44, 0.47, 0.73], [*place, 1.0], [0.8, 0.3, 0.4, 1.0], r)
+            CONSTANTS, CODE = today
+            b = run([0.42, 0.44, 0.47, 0.73], [*place, 1.0], [0.8, 0.3, 0.4, 1.0], r)
+            CONSTANTS, CODE = now
+            most = max(most, max(abs(x - y) for x, y in zip(a, b)))
+    assert most < 1.0e-5, 'red blood everywhere is not what it was: %g' % most
+
+    def stained(points, normal, marks, tint=0, share=0):
+        out = []
+        for seed in range(0, 64, 3):
+            r = row(blood=1.0, seed=seed)
+            r[1] += 65536 * share
+            m = [marks[0], marks[1], float(tint), marks[2]]
+            out += [run([0.42, 0.44, 0.47, 0.73], [*p, 1.0], [*normal, 1.0], r, m) for p in points]
+        return out
+
+    def much(texels):
+        return sum(max(abs(x - y) for x, y in zip(t[:3], (0.42, 0.44, 0.47))) for t in texels) / len(texels)
+
+    grid = [(d * 0.03 - 0.06, k * 0.025) for d in range(5) for k in range(5)]
+    chest = [(0.16, d, 1.15 + k) for d, k in grid]
+    back = [(-0.16, d, 1.15 + k) for d, k in grid]
+    left = [(0.0, 0.35 + d, 1.35 + k) for d, k in grid]
+    legs = [(0.12, d, 0.45 + k) for d, k in grid]
+    front_only = [sixes(0, 0, 0, 0), sixes(1, 0, 0, 0), sixes(0, 0, 0, 0)]
+    a = [much(stained(p, n, front_only)) for p, n in ((chest, (1.0, 0.0, 0.1)), (back, (-1.0, 0.0, 0.1)), (left, (0.0, 1.0, 0.1)), (legs, (1.0, 0.0, 0.1)))]
+    print('marks  on the chest only: chest %.3f back %.3f left arm %.3f legs %.3f' % tuple(a))
+    assert a[0] > 0.12 and max(a[1:]) < 0.012, a
+    legs_only = [sixes(1, 1, 1, 1), sixes(0, 0, 0, 0), sixes(0, 0, 0, 0)]
+    assert much(stained(legs, (1.0, 0.0, 0.1), legs_only)) > 0.06 and much(stained(chest, (1.0, 0.0, 0.1), legs_only)) < 0.012
+    everywhere = [sixes(1, 1, 1, 1)] * 3
+    for name, tint, strong in (('green', (22, 38, 5), 1), ('blue', (5, 13, 42), 2)):
+        texels = [t for t in stained(chest, (1.0, 0.0, 0.1), everywhere, tint[0] << 16 | tint[1] << 8 | tint[2], 255)
+                  if max(abs(x - y) for x, y in zip(t[:3], (0.42, 0.44, 0.47))) > 0.2]
+        assert texels and all(max(t[:3]) == t[strong] for t in texels), name
+    print('marks  red and everywhere as before (%.1e), green and blue keep their colour' % most)
 
 
 # ------------------------------------------------------------------ the twin of BattleWear.hpp
@@ -270,10 +329,11 @@ def patch_pixel(code):
             w.emit(32, pointer[storage], storage, m.vec[2])
     w.emit(59, pointer[1], a, 1)
     w.emit(59, pointer[1], b, 1)
-    first, row_ = w.id(), w.id()
+    first, row_, marks = w.id(), w.id(), w.id()
     w.emit(43, m.integer, first, 0)
     w.emit(43, m.integer, row_, 13)
-    value = [0] * 4
+    w.emit(43, m.integer, marks, 1)
+    value = [0] * 5
     for bits in CONSTANTS:
         value.append(w.id())
         w.emit(43, m.number, value[-1], bits)
@@ -282,12 +342,14 @@ def patch_pixel(code):
     renamed = len(w.out) + 2
     w.copy(sample + (code[sample] >> 16))
     value[0] = w.out[renamed] = w.id()
-    chain = w.id()
-    value[1:4] = [w.id(), w.id(), w.id()]
+    chain, second = w.id(), w.id()
+    value[1:5] = [w.id(), w.id(), w.id(), w.id()]
     w.emit(61, m.vec[2], value[1], a)
     w.emit(61, m.vec[2], value[2], b)
     w.emit(65, pointer[2], chain, rows, first, row_)
     w.emit(61, m.vec[2], value[3], chain)
+    w.emit(65, pointer[2], second, rows, first, marks)
+    w.emit(61, m.vec[2], value[4], second)
     i = 0
     while i < len(CODE):
         op, n = CODE[i] & 65535, CODE[i] >> 16
@@ -355,6 +417,13 @@ def texel_of(code):
         if op == 87 and code[i + 3] in loaded: return code[i + 2]
 
 
+def rows_read(code):
+    m = Module(code)
+    rows = m.find(33, 0, 1, 2)
+    number = {code[i + 2]: code[i + 3] for i, op, n in walk(code) if op == 43 and n == 4}
+    return {number.get(code[i + 5], -1) for i, op, n in walk(code, m.functions) if op in (65, 66) and code[i + 3] == rows and n > 5}
+
+
 def model_modules():
     root = CLIENT + '/Vulkan/shaders/translated/'
     wanted, record, names = {}, None, []
@@ -377,6 +446,7 @@ def patch_file(path):
     pixel = '/pixel/' in path
     new = (patch_pixel if pixel else patch_vertex)(code)
     if new is None: return pixel, False, None
+    if pixel and rows_read(code) & set(ROWS): return pixel, True, '%s reads a row of the wear' % os.path.basename(path)
     try:
         check(code, new, texel_of(code) if pixel else 0)
     except (AssertionError, KeyError) as error:
@@ -390,6 +460,7 @@ if __name__ == '__main__':
     assert written == build.text(), 'BattleWearTable.inc is stale: run build_battle_wear_shader.py'
     print('table: %d constants, %d instructions, as the pattern gives it' % (len(CONSTANTS), COUNT))
     check_pattern()
+    check_marks()
     files = model_modules()
     counts, wrong = {}, []
     with ProcessPoolExecutor(4) as pool:

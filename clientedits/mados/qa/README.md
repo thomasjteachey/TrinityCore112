@@ -301,3 +301,20 @@ GM rights (automation builds only).
 **Other graphics packs, original models for one:** make a profile of its own with `make_own_packs_profile.ps1 -Profile <folder>`,
 take `hd-creatures` and `hd-players` out of `<folder>\CenturionOptions\ActiveTestPacks.txt` and run with `-Profile <folder>`. In
 the usual profiles `CenturionOptions` is a link into the installed client: changing the file there changes the player's own game.
+
+## Blood spray (2026-12-30)
+
+Client `Object/ObjectClient/UnitBloodSpray.h` says how blood flies out of whoever is hit (CVar `bloodSpray`), `UnitBattleWear.h` how
+it stains, by twelve parts of the body and in more than one colour.
+
+- `run_blood_spray.ps1 -Exe <exe> -Part look` runs `scenarios/blood_spray.lua` (3 minutes): who bleeds and in what colour, where
+  the drops land, what throws none, the two settings on and off, an ability, a real fight; and films it. `-Part cost` runs
+  `scenarios/blood_spray_cost.lua` (5 minutes): thirty in a close fight at the Dark Portal, always the same, with the spray off and on and
+  battle wear off and on, and the longest frame at the first blood without kept pipelines. Both end with `blood_spray_report.py`.
+- `make_blood_spray_gif.py <run folder> <out.gif>` makes the GIF: a hit, a crit, the crit again slowly, one column per kind of blood.
+- `MadosQABloodRound(attacker, victim, part, crit)` makes one blow up, `MadosQABloodMelee(units, ms, reach)` a whole fight,
+  `MadosQABloodSpray(reset)` tells what flew and where it landed, `MadosQAWearMarks(unit)` the stains, `MadosQABloodKind(unit)` the
+  blood, `MadosQABloodClock(12, 0)` makes it noon on this client (automation builds only).
+
+Without the client: `..\test_battle_wear.py <centurion-mados checkout>` (the stains in the shader) and
+`..\test_blood_spray_scenario.py` (both scenarios against a pretend client, good and bad).

@@ -125,10 +125,18 @@ BASE = N('in', 'v4', (), ('base',))        # the texel the shader has just read
 POSITION = N('in', 'v4', (), ('position',))  # bind pose, model space: x forward, z up
 NORMAL = N('in', 'v4', (), ('normal',))
 ROW = N('in', 'v4', (), ('row',))          # p[13], see BattleWear.hpp
-INPUTS = [BASE, POSITION, NORMAL, ROW]
+MARKS = N('in', 'v4', (), ('marks',))      # p[1], the same: where the blood is and of what colour
+INPUTS = [BASE, POSITION, NORMAL, ROW, MARKS]
 
 
-def wear():
+def sixes(packed):
+    """Four numbers of six bits each out of one float, 0..1."""
+    whole = floor(packed / vec(262144.0, 4096.0, 64.0, 1.0))
+    return (whole - floor(whole / 64.0) * 64.0) / 63.0
+
+
+def wear(marks=True):
+    """marks=False: as it was before the blood had a place and a colour, for the test."""
     row, position = ROW, POSITION.xyz
     normal = normalize(NORMAL.xyz + 1.0e-4)
 
@@ -138,8 +146,10 @@ def wear():
     mud = floor(rest / 256.0)
     snow = (rest - mud * 256.0) / 255.0
     blood, mud = blood / 255.0, mud / 255.0
-    skull = floor(row.y / 256.0)
-    rest = row.y - skull * 256.0
+    share = floor(row.y / 65536.0)           # of the blood: how much of it is not red
+    rest = row.y - share * 65536.0
+    skull = floor(rest / 256.0)
+    rest = rest - skull * 256.0
     skull = skull / 100.0
     kind = floor(rest / 64.0)                # 0 the body, 1 a helm or a shoulder piece, 2 something held
     seed = rest - kind * 64.0
@@ -163,6 +173,17 @@ def wear():
     near = (1.0 - smoothstep(skull, skull * 1.35, reach)) * (1.0 - worn)
     face = near * smoothstep(skull * -0.35, skull * 0.2, head.x)
 
+    # Where on the body the blood is: the front, the left, the back and the right of its legs, its trunk and its head.
+    # On an item all twelve are the same.
+    if marks:
+        side = vec(position.x - row.z * q.z, position.y)
+        part = side * side
+        part = part / fmax(part.x + part.y, 1.0e-6)
+        ahead, left = step(0.0, side.x), step(0.0, side.y)
+        quarter = vec(part.x * ahead, part.y * left, part.x * (1.0 - ahead), part.y * (1.0 - left))
+        low, middle, top = (dot(sixes(packed), quarter) for packed in (MARKS.x, MARKS.y, MARKS.w))
+        blood = blood * mix(mix(low, middle, smoothstep(0.34, 0.60, q.z)), top, smoothstep(0.76, 0.98, q.z))
+
     # Blood: splashes that run down, most on the chest and the arms.
     high = (q.z - 0.68) / 0.36
     chest = (1.0 - clamp(high * high)) * (1.0 - worn)
@@ -175,6 +196,13 @@ def wear():
     base = BASE.xyz
     stain = base * vec(0.52, 0.10, 0.08) + vec(0.085, 0.004, 0.003)
     clot = vec(0.155, 0.012, 0.009) * (0.65 + runs * 0.7)
+    if marks:
+        red = floor(MARKS.z / 65536.0)
+        rest = MARKS.z - red * 65536.0
+        green = floor(rest / 256.0)
+        tint, share = vec(red, green, rest - green * 256.0) / 255.0, share / 255.0
+        stain = mix(stain, base * (tint * 3.0 + 0.06) + tint * 0.5, share)
+        clot = mix(clot, tint * (0.65 + runs * 0.7), share)
     colour = mix(base, mix(stain, clot, thick * 0.75), wet * 0.90)
 
     # Mud: caked on the feet, thinning to a ragged line, a few flecks above it.
@@ -221,7 +249,7 @@ def order(result):
 
 
 def glsl(result, function='wear'):
-    """The same graph as a GLSL function: vec4 wear(vec4 base, vec4 position, vec4 normal, vec4 row)."""
+    """The same graph as a GLSL function: vec4 wear(vec4 base, vec4 position, vec4 normal, vec4 row, vec4 marks)."""
     consts, code = order(result)
     names = {id(n): n.lit[0] for n in INPUTS}
     for n in consts:
@@ -231,7 +259,7 @@ def glsl(result, function='wear'):
     call = {'FAbs': 'abs', 'Floor': 'floor', 'Fract': 'fract', 'FMin': 'min', 'FMax': 'max', 'FClamp': 'clamp',
             'FMix': 'mix', 'Step': 'step', 'SmoothStep': 'smoothstep', 'Length': 'length', 'Normalize': 'normalize',
             'Fwidth': 'fwidth', 'Dot': 'dot'}
-    lines = ['vec4 %s(vec4 base, vec4 position, vec4 normal, vec4 row) {' % function]
+    lines = ['vec4 %s(vec4 base, vec4 position, vec4 normal, vec4 row, vec4 marks) {' % function]
     for k, n in enumerate(code):
         a = [names[id(x)] for x in n.args]
         if n.kind in infix:

@@ -204,12 +204,23 @@ local function Play()
     while filming do Sleep(0.25) end
     Sleep(1)
 end
+local function OptionsPage()
+    InterfaceOptionsFrame_Show()
+    CenturionOptions.Open(CenturionMatchOptionsPanel) Sleep(1)
+    local box = CenturionMatchMusicCheck
+    Check(box and box:IsVisible() and box:GetChecked() and true, "the box is on the Battlegrounds page, and on")
+    shots = shots + 1 Screenshot() L("SHOT|the options page|shot " .. shots) Sleep(1)
+    HideUIPanel(InterfaceOptionsFrame) Sleep(0.5)
+    Check(not InterfaceOptionsFrame:IsShown() and not GameMenuFrame:IsShown(), "the options are closed again")
+    InterfaceOptionsFrame:Hide() GameMenuFrame:Hide()
+end
 local function Run()
     L("SOUND|music " .. GetCVar("Sound_EnableMusic") .. ", box " .. GetCVar("matchMusic") .. ", master " .. GetCVar("Sound_MasterVolume"))
     local second = time()
     while time() == second do Sleep(0) end
     L("CLOCK|" .. time())                                   -- this instant on the PC's clock, for the film
     SetCVar("softTargetInteract", "3") SetCVar("SoftTargetInteractArc", "2") SetCVar("SoftTargetInteractRange", "10") Sleep(1)
+    OptionsPage()
     for _, name in ipairs(MATCHES) do
         where = name
         L("MATCH|" .. name)
