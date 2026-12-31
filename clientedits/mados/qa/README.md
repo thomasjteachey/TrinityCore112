@@ -156,3 +156,115 @@ is the viewer's own: how much the parts move.
 - Changing it later, at Mirri Twiceborn (100 gold): `-Only appearance_npc,appearance_change`, in that order, after
   `body_shape_create`. The first buys, calls off and buys again; the second makes the change on the character screen.
   `appearance_barber` (after `body_shape_create`): the same with hair the creation screen does not have.
+
+## A stun or a root in mid-air (2026-12-30)
+
+On Eternity, as in Forever, it takes the momentum out of a jump and the character drops straight down; on Centurion the
+jump goes on and the character is held when it lands (`CMovement_C::Root` in the client, nothing on the server).
+`midair_root.lua` on Madosprobe, `-Place '-13204,275,21.9,0' -Sql scenarios\midair_root_setup.sql -TimeoutSeconds 120`,
+then `scenarios\midair_root_cleanup.sql` through `~/wq.sh` once the character is offline. It measures jumps and
+knock-backs with a stun or a root in them and logs `MID|PASS` or `MID|FAIL` with the numbers.
+
+- The client's own data decides the rule. For Eternity's on CenturionDev use a profile whose `Data\patch-{.MPQ` is a
+  pack that holds only `CenturionBuild.txt` with `12343`; the first log line says which rule was played.
+- Put `MIDAIR_DEATH = true` in front of the scenario for the death trial alone (a body keeps the jump it died in). It
+  leaves the character dead: always run the cleanup.
+- `MIDAIR_REPEAT = 8` in the same place repeats the stun on the way up, to see how often the held key takes over again.
+  On 2026-12-30 it did not after about one stun in six, on both rules: the key is still held, but the character stands
+  until it is pressed anew. That is a fault of its own in the client; `then moves on` fails for it, not for the drop.
+- `CastSpellByID` does nothing at all, without an error, for a spell with the attribute 0x80 (hidden), even when
+  `character_spell` has it: the client gives it no place in the spellbook. Pick another spell for a test.
+- It needs an exe with `MadosQAMovement` (automation builds since `claude/eternity-midair-root`).
+
+## Battle wear (2026-12-30)
+
+Blood, mud and snow on characters (`battleWear`, 0 to 1, Interface > Centurion > Graphics). In the client the tracker is
+`WoW/Source/Object/ObjectClient/UnitBattleWear.cpp` and the drawing `.../wxl/src/vulkan/BattleWear.hpp`: worn characters are
+drawn through a second copy of the stock pixel shader with the wear spliced in, everybody else through the stock one.
+The pattern itself is `..\battle_wear_pattern.py`; after changing it run `python build_battle_wear_shader.py <centurion-mados
+checkout>`, which writes `BattleWearTable.inc`, and `python test_battle_wear.py <checkout> <client folder>`, which patches every
+character shader of the client offline and checks where the blood, mud and snow land.
+
+All on Madosprobe; add `-Sql scenarios\battle_wear_life_setup.sql` (alive, no corpse, some health). The places are at the top
+of each scenario.
+
+- `battle_wear_look.lua`: each kind and all of them, front, back and face, the camera very close, the slider at 0. With
+  `-Sql scenarios\battle_wear_stealth_setup.sql` it looks at a stealthed character instead.
+- `battle_wear_life.lua`: where it comes from and what takes it off, for real, in three places: snowfall, a fight, death and
+  the way back in Winterspring; mud on Durotar's dirt in the rain, melting and fading; the sea.
+- `battle_wear_crowd.lua`: every citizen in sight worn, six directions: many races at once.
+- `battle_wear_cost.lua`: the frame time with the Orgrimmar crowd, off and full in turn. It runs on a client without battle wear
+  too, for a comparison.
+
+`MadosQAWear(unit|"all", blood, mud, snow, held)` sets it, `MadosQAWearInfo(unit)` tells it, `MadosQAWearEverybody(true)` gives it to
+citizens as well (automation builds only). Original models: take `hd-creatures` and `hd-players` out of the profile's
+`CenturionOptions\ActiveTestPacks.txt` for the run.
+
+## Crunch (2026-12-30)
+
+The `crunch` setting (0..1, Interface > Centurion > Combat): a critical melee hit holds the drawn poses of the two units
+in it for a moment, a big hit the player deals or takes kicks the camera, and metal on metal sparks. The pose is drawn a
+little late (`Engine/Source/Model2/M2PoseHold.h`); animation events, swings, movement and everything sent run on.
+
+`run_crunch.ps1 -Exe <exe>` (through `mf-lock.ps1 -Locks Queue`) does it all in one login of Madosprobe, about 4 minutes:
+it sets the character up, runs `crunch.lua`, puts the hearthstone's inn back, prints the verdict and makes the GIFs with
+`make_crunch_gifs.py`. The scenario swings at a training dummy at 0, 40 and 100% (the time between swings, the moment they
+land, the swing timer, an ability and a step pressed in the middle of a freeze have to match 0%), swings on while he strafes,
+as himself and as a cat (`-Only moving` plays that alone, 1 minute), tries the options slider,
+films the same made-up crit, block and parry at each setting in a Scarlet camp (`MadosQACrunchRound`), and then lets the
+camp attack for real blocks and parries.
+
+## Dropped weapons (2026-12-30)
+
+`dropped_weapons.lua` on Madosprobe: `-Place '-13204.6,276.6,22.2,0.6' -Sql scenarios\dropped_weapons_setup.sql`,
+about 140 s. It summons a fighter with a two-handed sword and one with sword and shield in the empty Gurubashi Arena
+(the account is a GM on CenturionDev), kills them, and checks that what they held lies still on the ground within reach
+of the corpse; that a Goblin Sapper Charge and a Thunder Clap move bodies and weapons, which come to rest again; that
+sheathed weapons stay; that all is back in the hands on standing up; and that dropped things go with their corpse. Then
+the same on a building's floor (a Scarlet camp in a tower, back some 5 minutes after a run), and nothing may be left
+after a journey in the middle of a fall or with `ragdollDeaths` off. Last, the Death Physics slider (the same CVar, 0 to
+1) at 5 %: of two killed by one blast one goes limp, the other plays the animation, and both lie where the server has
+them. Pass: `DROP RESULT 0 failed` in `MadosSelfTestLog`.
+
+The QA build's `MadosQALoose(unit)` tells what each held item is doing, `MadosQALooseCounts()` how many there are,
+`MadosQALooseGround(unit)` which ground they go by and where they are drawn, `MadosQABodyPlace(unit)` the unit's place, its model's
+and whether it is limp, and `MadosQAShove(unit, dx, dy, radius)` is an explosion beside a unit (`UnitLoose.cpp`).
+`make_burst_gif.py <run folder> <out.gif> taskmaster praetorian sapper` turns bursts of screenshots into one GIF.
+
+The offline half is `..\test_loose_items.py <centurion-mados checkout>`: the client's own simulation of the item built
+on its own, dropped on flat ground, slopes, stairs, bumps and ledges and beside walls, at 15 to 240 frames a second.
+`..\test_ragdoll.py` also shoves its bodies once they lie still.
+
+## Victory podium (2026-12-30)
+
+`scenarios/victory_podium_run.sh <exe> "arena ab" [alliance|horde] [0 with the conf key off]` plays real matches on
+CenturionDev in one login and looks at their end: a 3v3 skirmish from the battlemaster in Orgrimmar with the winners near,
+then Arathi Basin from the PvP window with the winners far away. The server's part goes over the realm's console: `.bgstart
+<player>` skips the countdown and `.bgend <player> alliance|horde|draw` ends the match (both need the realm to have the
+commands of `cs_bgqueue.cpp`). The realm needs `Centurion.VictoryPodium.Enable = 1`; with 0 the scoreboard has to look as it
+always did, which the first 20 seconds of Arathi Basin check by themselves. The run also reads the Hard CC column and sorts
+by it. The art must be in the profile's `Interface\Centurion\Podium\` until a published patch carries it
+(`..\build_podium_art.py`). `make_podium_gif.py <run folder> <out.gif> [crop] [width] [seconds]` turns the burst into a GIF.
+
+## Sprays (2026-12-30)
+
+Client `WorldClient/Sprays.h` says how a spray is cut from the ground and drawn, server `Miscellaneous/Sprays.h` how one
+travels. Pictures: `build_sprays_art.py` (the twelve emblems, the sprayed edge and the hiss, for patch-R) and
+`build_spray_icons.py` (the list of WoW icons, for both sides).
+
+- `scenarios/sprays_run.sh <exe>` runs `sprays.lua` in three parts, one login each: Madosprobe sprays a wall, uneven ground
+  and the ground by a dead zombie, opens two boxes and sprays indoors; Madoshunt finds that spray in Undercity, watches it
+  run out, dies, and sees sprays go when the realm switches them off; the last one logs in with the key off. Hold the DevServer
+  and Queue locks around it; the script's head says what CenturionDev needs. `sprays_cleanup.sql` puts the two characters back.
+- `MadosQASprayRay(yaw, yards)` turns the character and reports what is in front, `MadosQASprayInfo(n)` reads the nth
+  spray (automation builds only).
+- `make_sprays_gif.py <out.gif> <run folder>:<burst>[:<caption>] ...` makes the GIF from the bursts.
+
+`battle_wear_sheet.py <run folder>` puts the pictures of a run on one labelled sheet, `make_battle_wear_gif.py` makes a GIF of the
+filmed stretches. `MadosQAWear(unit|"all", blood, mud, snow, held)` sets it, `MadosQAWearInfo(unit)` tells it,
+`MadosQAWearEverybody(true)` gives it to citizens as well, `MadosQAWearWeather(type, strength)` makes rain (1) or snow (2) without
+GM rights (automation builds only).
+
+**Other graphics packs, original models for one:** make a profile of its own with `make_own_packs_profile.ps1 -Profile <folder>`,
+take `hd-creatures` and `hd-players` out of `<folder>\CenturionOptions\ActiveTestPacks.txt` and run with `-Profile <folder>`. In
+the usual profiles `CenturionOptions` is a link into the installed client: changing the file there changes the player's own game.
