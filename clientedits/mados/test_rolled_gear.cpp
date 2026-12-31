@@ -189,6 +189,116 @@ int main()
         }
     std::printf("orbs: %ld added, %ld removed, %ld could do nothing\n", added, removed, stuck);
     Check(!IsSeed(EntryOf(0, 5, WHITE), int32_t(FIRST_CODE)), "a white one has nothing to reroll");
+
+    // Every orb on every kind of piece in every rarity, with each number of modifiers: where it is not refused it does what its
+    // text says, and what comes out is a piece the realm and the client read back the same
+    {
+        auto keeps = [](Rolled const& less, Rolled const& more)
+        {
+            Taken const all = TakenOf(more, true, true);
+            for (int i = 0; i < less.prefixCount; ++i)
+                if (!all.prefix[less.prefixes[i]]) return false;
+            for (int i = 0; i < less.suffixCount; ++i)
+                if (!all.suffix[less.suffixes[i]]) return false;
+            return true;
+        };
+        long used[ORB_COUNT] = {}, refused[ORB_COUNT] = {}, vaal[5] = {}, chance[RARITY_COUNT] = {};
+        for (uint32_t kind = 0; kind < KIND_COUNT; ++kind)
+            for (uint32_t rarity = WHITE; rarity < RARITY_COUNT; ++rarity)
+                for (uint32_t n = 0; n < 1200; ++n)
+                {
+                    uint32_t const entry = EntryOf(kind, dice.Below(BAND_COUNT), rarity);
+                    int32_t seed = 1 + int32_t(dice.Below(MAX_SEED));
+                    for (uint32_t less = rarity ? dice.Below(2 * rarity) : 0; less; --less)
+                        if (Rolled const r = Roll(entry, seed); r.prefixCount + r.suffixCount > 1)
+                            seed = Pack(entry, RemoveOne(r, dice));
+                    Rolled const old = Roll(entry, seed);
+                    int const had = old.prefixCount + old.suffixCount;
+                    Orb const orb = Orb(dice.Below(ORB_COUNT));
+                    Check(Refusal(FIRST_ORB + orb, entry, seed, CORRUPTED) && Refusal(FIRST_ORB + orb, entry, seed, MIRROR_IMAGE)
+                        && Refusal(EMBER, entry, seed, CORRUPTED) && Refusal(FIRST_ORB + orb, 2828, seed, 0), "locked pieces and other items");
+                    Check((Refusal(EMBER, entry, seed, 0) != nullptr) == !had, "the ember wants a modifier");
+                    if (Refusal(FIRST_ORB + orb, entry, seed, 0))
+                    {
+                        ++refused[orb];
+                        continue;
+                    }
+                    ++used[orb];
+                    uint32_t next = entry;
+                    int32_t after = seed;
+                    Change(orb, next, after, dice);
+                    Rolled const now = Roll(next, after);
+                    int const has = now.prefixCount + now.suffixCount, step = int(RarityOf(next)) - int(rarity);
+                    Check(KindOf(next) == KindOf(entry) && BandOf(next) == BandOf(entry) && IsRolled(next), "the same kind and level");
+                    Check(IsSeed(next, after) && now.prefixCount <= RarityOf(next) && now.suffixCount <= RarityOf(next) && (has > 0) == (RarityOf(next) != WHITE), "a piece that can be");
+                    std::set<int> rows;
+                    for (int i = 0; i < now.prefixCount; ++i)
+                        Check(rows.insert(now.prefixes[i]).second && Fits(PrefixAt(now.prefixes[i]).needs, KindAt(kind).hold), "its prefixes fit, each once");
+                    for (int i = 0; i < now.suffixCount; ++i)
+                        Check(rows.insert(1000 + now.suffixes[i]).second, "its suffixes, each once");
+                    bool const same = SameModifiers(old, now);
+                    switch (orb)
+                    {
+                        case REFORGING:     Check(!step && !same, "reforging"); break;
+                        case ASCENSION:     Check(step == 1, "ascension"); break;
+                        case TRANSMUTATION: Check(rarity == WHITE && step == GREEN, "transmutation"); break;
+                        case ALCHEMY:       Check(rarity == WHITE && step == BLUE, "alchemy"); break;
+                        case CHANCE:        Check(rarity == WHITE && step >= GREEN, "chance"); ++chance[RarityOf(next)]; break;
+                        case AUGMENTATION:  Check(rarity == GREEN && !step && has == had + 1 && keeps(old, now), "augmentation"); break;
+                        case ALTERATION:    Check(rarity == GREEN && !step && !same, "alteration"); break;
+                        case REGAL:         Check(rarity == GREEN && step == 1 && has == had + 1 && keeps(old, now), "regal"); break;
+                        case CHAOS:         Check(rarity >= BLUE && !step && !same, "chaos"); break;
+                        case EXALTED:       Check(rarity >= BLUE && !step && has == had + 1 && keeps(old, now), "exalted"); break;
+                        case ANNULMENT:     Check(!step && has == had - 1 && has && keeps(now, old), "annulment"); break;
+                        case SCOURING:      Check(RarityOf(next) == WHITE && !has, "scouring"); break;
+                        case VAAL:
+                            Check(step == 0 || step == 1, "vaal");
+                            if (step) Check(has == had + 1 && keeps(old, now), "vaal: a rarity up keeps what was there");
+                            Check(RarityOf(next) != ORANGE || rarity == ORANGE, "vaal makes nothing legendary");
+                            if (rarity < PURPLE) ++vaal[step ? 3 : same ? 0 : 1];
+                            break;
+                        case MIRROR:        Check(next == entry && after == seed, "the mirror changes nothing"); break;
+                        default:            Check(!step && !same, "one side"); break;
+                    }
+                }
+        for (uint8_t orb = 0; orb < ORB_COUNT; ++orb)
+            Check(used[orb] > 500 && (refused[orb] > 0), "every orb used and refused");
+        double const all = vaal[0] + vaal[1] + vaal[3], lucky = chance[GREEN] + chance[BLUE] + chance[PURPLE] + chance[ORANGE];
+        std::printf("vaal: %.1f%% nothing, %.1f%% changed, %.1f%% a rarity up; chance: %.1f%% green, %.1f%% blue, %.1f%% purple, %.1f%% orange\n",
+            100 * vaal[0] / all, 100 * vaal[1] / all, 100 * vaal[3] / all, 100 * chance[GREEN] / lucky, 100 * chance[BLUE] / lucky, 100 * chance[PURPLE] / lucky, 100 * chance[ORANGE] / lucky);
+        Check(std::fabs(100 * vaal[0] / all - 25) < 3 && std::fabs(100 * vaal[3] / all - 25) < 3, "vaal's four ends");
+        {
+            long made[RARITY_COUNT] = {};
+            for (int i = 0; i < 1000000; ++i)
+            {
+                uint32_t entry = EntryOf(0, 11, WHITE);
+                int32_t seed = 1;
+                Change(CHANCE, entry, seed, dice);
+                ++made[RarityOf(entry)];
+            }
+            double const want[RARITY_COUNT] = { 0, 320 / 575.0, 213 / 575.0, 40 / 575.0, 2 / 575.0 };
+            for (int r = 0; r < RARITY_COUNT; ++r)
+                Check(std::fabs(made[r] / 1e6 - want[r]) < 0.002 && (made[r] > 0) == (r != WHITE), "the Orb of Chance has the shares of what drops");
+        }
+
+        // Path of Exile's rarity: each as often as its share, none of the quest orbs, and the order of the table
+        long drops[ORB_COUNT] = {};
+        long const picks = 20000000;
+        double weights = 0;
+        for (uint8_t orb = 0; orb < ORB_COUNT; ++orb) weights += OrbWeight(orb);
+        // as the realm does it: new dice for every drop
+        for (long i = 0; i < picks; ++i)
+        {
+            Dice fresh((uint64_t(dice.Below(0xFFFFFFFFu)) << 32) | dice.Below(0xFFFFFFFFu));
+            ++drops[PickOrb(fresh)];
+        }
+        for (uint8_t orb = 0; orb < ORB_COUNT; ++orb)
+        {
+            double const want = double(picks) * OrbWeight(orb) / weights;
+            Check(OrbWeight(orb) ? std::fabs(drops[orb] - want) < 5 * std::sqrt(want) : !drops[orb], "an orb's share of the drops");
+            if (OrbWeight(orb)) std::printf("   orb %2u: %8.4f%%, one in %.1f (%ld of %ld)\n", orb, 100 * OrbWeight(orb) / weights, weights / OrbWeight(orb), drops[orb], picks);
+        }
+    }
     std::printf("%ld rerolls, %ld of them the same modifier at another strength\n", rerolls, strengths);
 
     // Each modifier has the share it has on a new item: a blue two-handed axe that lost one of its two prefixes
