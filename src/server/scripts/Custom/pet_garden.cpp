@@ -334,7 +334,7 @@ namespace
     class Shrine
     {
     public:
-        static constexpr size_t NAME_MAX = 64;
+        static constexpr size_t LONGEST = 64;
 
         static uint64 HashOf(std::string const& addon)
         {
@@ -796,8 +796,8 @@ namespace
     //   PETG:HIT:<who struck 1|2>^<move>^<damage, 0 dodged>
     //   PETG:END:<winner 1|2|0>
     //   PETG:SHRINE:<how many it wakes today>             the shrine's window; follows a WOKE line for each pet this player has from it
-    //   PETG:WOKE:<addon>^<name>^<kind>                   one that is awake already
-    //   PETG:WAKES:<addon>^<name>^<kind>^<glow>^<first woken by>^<how many more today>    it wakes now
+    //   PETG:WOKE:<addon>^<name>^<kind>^<creature>        one that is awake already
+    //   PETG:WAKES:<addon>^<name>^<kind>^<creature>^<glow>^<first woken by>^<how many more today>    it wakes now
     //   PETG:CARD:<name>^<creature>^<place 1-3>^<how it went 1-3>^<story>^<what it brings>    back from an expedition
     // and from it: PETG:MOVE:<1 quick|2 strong|3 closer or further>, PETG:ACCEPT:<garden>, PETG:WAKE:<addon>
     void Tell(Player const* player, std::string const& line)
@@ -1564,7 +1564,7 @@ namespace
 
             for (auto const& [key, spell] : visitor->owned)
                 if (ShrinePet const* pet = key & SHRINE_PET ? _shrine.Find(key) : nullptr)
-                    Tell(player, Trinity::StringFormat("WOKE:{}^{}^{}", pet->addon, pet->companion.name, pet->kind));
+                    Tell(player, Trinity::StringFormat("WOKE:{}^{}^{}^{}", pet->addon, pet->companion.name, pet->kind, pet->companion.entry));
             Tell(player, Trinity::StringFormat("SHRINE:{}", WakesADay() - std::min(WakesADay(), visitor->WokenToday())));
         }
 
@@ -1613,7 +1613,7 @@ namespace
                 ENSURE_AI(GardenPetAI, creature->AI())->Attend(player);
             }
             Call(Trinity::StringFormat("{} wakes in the shrine! It is a {}{}{}.", pet->companion.name, glow, *glow ? " " : "", pet->kind));
-            Tell(player, Trinity::StringFormat("WAKES:{}^{}^{}^{}^{}^{}", addon, pet->companion.name, pet->kind, glow, pet->finder == player->GetName() ? "" : pet->finder, WakesADay() - woken - 1));
+            Tell(player, Trinity::StringFormat("WAKES:{}^{}^{}^{}^{}^{}^{}", addon, pet->companion.name, pet->kind, pet->companion.entry, glow, pet->finder == player->GetName() ? "" : pet->finder, WakesADay() - woken - 1));
             ChatHandler chat(player->GetSession());
             if (pet->finder == player->GetName())
                 chat.PSendSysMessage("%s lives in your garden now. You are the first one ever to wake it!", pet->companion.name.c_str());
@@ -3346,7 +3346,7 @@ static void HandlePetGardenRequest(Player* player, std::string_view request)
         // Anything a folder can be called. What it says is up to the one who names it, so NameOf() looks at it before others see it.
         std::string const addon(request.substr(colon + 1));
         instance_pet_garden* garden = GardenOf(player);
-        if (garden && !addon.empty() && addon.size() <= Shrine::NAME_MAX && std::none_of(addon.begin(), addon.end(), [](unsigned char letter) { return letter < 32 || letter == '^' || letter == '|'; }))
+        if (garden && !addon.empty() && addon.size() <= Shrine::LONGEST && std::none_of(addon.begin(), addon.end(), [](unsigned char letter) { return letter < 32 || letter == '^' || letter == '|'; }))
             garden->WakeAddon(player, addon);
         return;
     }

@@ -1,8 +1,8 @@
--- CENTURION_PetGarden: battles in the Pet Garden's ring, and invitations to it.
+-- CENTURION_PetGarden: the Pet Garden's windows: battles in the ring, invitations, the
+-- addon shrine and what a pet brings from an expedition.
 --
 -- The garden itself is played in the world, by talking to the pets
--- (scripts/Custom/pet_garden.cpp). Two things need more than a menu: calling a
--- pet's moves while the energy fills, and being asked to visit somebody.
+-- (scripts/Custom/pet_garden.cpp). These need more than a menu.
 --
 --   receives  CCGAME     PETG:INVITE:<garden>^<host>
 --                        PETG:RING:<stage>^<yours>^<name 1>^<name 2>^<what>^<seconds>^<energy a second 1>^<2>
@@ -11,7 +11,11 @@
 --                        PETG:STAT:<near 1|0>^<health 1>^<of>^<energy 1>^<health 2>^<of>^<energy 2>
 --                        PETG:HIT:<who struck 1|2>^<move>^<damage, 0 dodged, -1 a step>
 --                        PETG:END:<winner 1|2>
---   sends     CCGAMEREQ  PETG:MOVE:<1 quick|2 strong|3 closer or further> | PETG:ACCEPT:<garden>
+--                        PETG:WOKE:<addon>^<name>^<kind>^<creature>    a pet of the shrine that is mine already
+--                        PETG:SHRINE:<how many it wakes today>         shows the shrine's window, after the WOKE lines
+--                        PETG:WAKES:<addon>^<name>^<kind>^<creature>^<glow>^<first woken by, empty: me>^<how many more today>
+--                        PETG:CARD:<name>^<creature>^<place>^<day 1-3>^<story>^<what it brings>
+--   sends     CCGAMEREQ  PETG:MOVE:<1 quick|2 strong|3 closer or further> | PETG:ACCEPT:<garden> | PETG:WAKE:<addon>
 
 local REQUEST_PREFIX = "CCGAME" .. "REQ"
 
@@ -315,6 +319,303 @@ window:SetScript("OnUpdate", function(self, elapsed)
 	end
 end)
 
+------------------------------------------------------------------
+-- windows of the garden
+------------------------------------------------------------------
+local garden = CreateFrame("Frame")	-- what the garden's other module (the games) shares with this one
+CenturionPetGarden = garden
+garden.Send = Send
+
+function garden.Window(name, width, height, caption)
+	local w = CreateFrame("Frame", name, UIParent)
+	w:SetWidth(width)
+	w:SetHeight(height)
+	w:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+	w:SetFrameStrata("HIGH")
+	w:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+		edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16,
+		insets = { left = 4, right = 4, top = 4, bottom = 4 } })
+	w:SetBackdropColor(0.05, 0.07, 0.05, 0.94)
+	w:SetBackdropBorderColor(0.6, 0.5, 0.3, 1)
+	w:SetClampedToScreen(true)
+	w:SetMovable(true)
+	w:EnableMouse(true)
+	w:RegisterForDrag("LeftButton")
+	w:SetScript("OnDragStart", w.StartMoving)
+	w:SetScript("OnDragStop", w.StopMovingOrSizing)
+	w.caption = w:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+	w.caption:SetPoint("TOP", w, "TOP", 0, -12)
+	w.caption:SetText(caption)
+	w.close = CreateFrame("Button", nil, w, "UIPanelCloseButton")
+	w.close:SetPoint("TOPRIGHT", w, "TOPRIGHT", 2, 2)
+	w:Hide()
+	tinsert(UISpecialFrames, name)
+	return w
+end
+
+-- A pet to look at. The client may have to ask for the creature first, so it is set a few times.
+function garden.Picture(parent, width, height)
+	local model = CreateFrame("PlayerModel", nil, parent)
+	model:SetWidth(width)
+	model:SetHeight(height)
+	model.turn = 0.5
+	function model:ShowPet(creature)
+		self.creature, self.tries, self.wait = tonumber(creature), 4, 0
+		self:Show()
+	end
+	model:SetScript("OnUpdate", function(self, elapsed)
+		if self.tries and self.tries > 0 and self.creature then
+			self.wait = self.wait - elapsed
+			if self.wait <= 0 then
+				self.tries, self.wait = self.tries - 1, 0.4
+				self:SetCreature(self.creature)
+			end
+		end
+		self.turn = self.turn + 0.5 * elapsed
+		self:SetFacing(self.turn)
+	end)
+	model:Hide()
+	return model
+end
+
+------------------------------------------------------------------
+-- the addon shrine
+------------------------------------------------------------------
+local ROWS, ROW_HEIGHT = 11, 22
+
+-- Those that are part of the game: everybody can wake these.
+local PARTS = {
+	{ "Blizzard_AuctionUI", "Auction House" }, { "Blizzard_BarbershopUI", "Barbershop" }, { "Blizzard_BattlefieldMinimap", "Zone Map" },
+	{ "Blizzard_Calendar", "Calendar" }, { "Blizzard_CombatLog", "Combat Log" }, { "Blizzard_CombatText", "Floating Combat Text" },
+	{ "Blizzard_GlyphUI", "Glyphs" }, { "Blizzard_GuildBankUI", "Guild Bank" }, { "Blizzard_InspectUI", "Inspect" },
+	{ "Blizzard_ItemSocketingUI", "Gem Sockets" }, { "Blizzard_MacroUI", "Macros" }, { "Blizzard_RaidUI", "Raid" },
+	{ "Blizzard_TalentUI", "Talents" }, { "Blizzard_TimeManager", "Clock" }, { "Blizzard_TradeSkillUI", "Professions" }, { "Blizzard_TrainerUI", "Trainers" },
+}
+
+local shrine = garden.Window("CenturionAddonShrine", 420, 430, "Addon Shrine")
+shrine.woke, shrine.left, shrine.list = {}, 0, {}
+
+local about = shrine:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+about:SetPoint("TOP", shrine, "TOP", 0, -34)
+about:SetWidth(380)
+about:SetText("Every addon is a pet that sleeps. Click one to wake it: the same addon is the same pet for everybody.")
+
+local scroll = CreateFrame("ScrollFrame", "CenturionAddonShrineScroll", shrine, "FauxScrollFrameTemplate")
+scroll:SetPoint("TOPLEFT", shrine, "TOPLEFT", 14, -66)
+scroll:SetWidth(368)
+scroll:SetHeight(ROWS * ROW_HEIGHT)
+
+local picture = garden.Picture(shrine, 84, 84)
+picture:SetPoint("BOTTOMLEFT", shrine, "BOTTOMLEFT", 14, 14)
+local news = shrine:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+news:SetPoint("TOPLEFT", shrine, "BOTTOMLEFT", 108, 96)
+news:SetWidth(298)
+news:SetHeight(50)
+news:SetJustifyH("LEFT")
+news:SetJustifyV("TOP")
+local left = shrine:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+left:SetPoint("BOTTOMLEFT", shrine, "BOTTOMLEFT", 108, 18)
+
+local rows = {}
+
+local function Article(word)
+	return (word:find("^[AEIOUaeiou]") and "an " or "a ") .. word
+end
+
+local function DrawShrine()
+	local first = FauxScrollFrame_GetOffset(scroll)
+	FauxScrollFrame_Update(scroll, #shrine.list, ROWS, ROW_HEIGHT)
+	for i, row in ipairs(rows) do
+		local entry = shrine.list[first + i]
+		row.entry = entry
+		if not entry then
+			row:Hide()
+		elseif not entry.addon then
+			row.name:SetText(entry.title)
+			row.name:SetTextColor(1, 0.82, 0)
+			row.state:SetText("")
+			row:EnableMouse(false)
+			row:Show()
+		else
+			local pet = shrine.woke[entry.addon:lower()]
+			row.name:SetText("   " .. entry.title)
+			if pet then
+				row.name:SetTextColor(0.6, 1, 0.6)
+				row.state:SetText(pet.name == pet.kind and pet.kind or pet.name .. ", " .. pet.kind)
+				row.state:SetTextColor(0.6, 1, 0.6)
+			else
+				row.name:SetTextColor(1, 1, 1)
+				row.state:SetText(shrine.asked == entry.addon and "wakes..." or "asleep")
+				row.state:SetTextColor(0.6, 0.6, 0.6)
+			end
+			row:EnableMouse(true)
+			row:Show()
+		end
+	end
+	left:SetText(shrine.left > 0 and ("You can wake %d more today."):format(shrine.left) or "The shrine is quiet for today. Come again tomorrow.")
+end
+
+for i = 1, ROWS do
+	local row = CreateFrame("Button", "CenturionAddonShrineRow" .. i, shrine)
+	row:SetWidth(368)
+	row:SetHeight(ROW_HEIGHT)
+	row:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, -(i - 1) * ROW_HEIGHT)
+	row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+	row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	row.name:SetPoint("LEFT", row, "LEFT", 4, 0)
+	row.name:SetWidth(180)
+	row.name:SetHeight(ROW_HEIGHT)
+	row.name:SetJustifyH("LEFT")
+	row.state = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	row.state:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+	row.state:SetWidth(176)
+	row.state:SetHeight(ROW_HEIGHT)
+	row.state:SetJustifyH("RIGHT")
+	row:SetScript("OnClick", function(self)
+		local entry = self.entry
+		local pet = shrine.woke[entry.addon:lower()]
+		if pet then
+			picture:ShowPet(pet.creature)
+			news:SetText(("%s is %s, awake and yours."):format(pet.name, Article(pet.kind)))
+		elseif shrine.left > 0 and not shrine.asked then
+			shrine.asked = entry.addon
+			PlaySound("igMainMenuOptionCheckBoxOn")
+			Send("WAKE:" .. entry.addon)
+		end
+		DrawShrine()
+	end)
+	rows[i] = row
+end
+scroll:SetScript("OnVerticalScroll", function(self, offset) FauxScrollFrame_OnVerticalScroll(self, offset, ROW_HEIGHT, DrawShrine) end)
+
+local function Plain(text)
+	return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("^%s+", ""))
+end
+
+local function ListAddons()
+	local mine = {}
+	for i = 1, GetNumAddOns() do
+		local name, label = GetAddOnInfo(i)
+		if name and not name:find("^Blizzard_") and #name <= 64 and not name:find("[|%^]") then
+			label = label and Plain(label) or name
+			mine[#mine + 1] = { addon = name, title = label ~= "" and label or name }
+		end
+	end
+	table.sort(mine, function(a, b) return a.title:lower() < b.title:lower() end)
+	local list = {}
+	if #mine > 0 then
+		list[1] = { title = "Your addons" }
+		for _, entry in ipairs(mine) do list[#list + 1] = entry end
+	end
+	list[#list + 1] = { title = "Parts of the game, which everybody has" }
+	for _, part in ipairs(PARTS) do list[#list + 1] = { addon = part[1], title = part[2] } end
+	shrine.list = list
+end
+
+function handlers.WOKE(payload)
+	local addon, name, kind, creature = payload:match("^([^^]+)%^([^^]+)%^([^^]+)%^(%d+)$")
+	if addon then
+		shrine.woke[addon:lower()] = { name = name, kind = kind, creature = creature }
+	end
+end
+
+function handlers.SHRINE(payload)
+	shrine.left, shrine.asked = tonumber(payload) or 0, nil
+	ListAddons()
+	if not shrine:IsShown() then
+		news:SetText("")
+		picture:Hide()
+		PlaySound("igQuestLogOpen")
+		shrine:Show()
+	end
+	DrawShrine()
+end
+
+function handlers.WAKES(payload)
+	local addon, name, kind, creature, glow, finder, more = payload:match("^([^^]+)%^([^^]+)%^([^^]+)%^(%d+)%^([^^]*)%^([^^]*)%^(%d+)$")
+	if not addon then
+		return
+	end
+	shrine.woke[addon:lower()] = { name = name, kind = kind, creature = creature }
+	shrine.left, shrine.asked = tonumber(more), nil
+	picture:ShowPet(creature)
+	news:SetText(("%s wakes! It is %s.\n%s"):format("|cffffffff" .. name .. "|r", Article((glow ~= "" and glow .. " " or "") .. kind),
+		finder == "" and "|cff40ff40You are the first one ever to wake it.|r" or finder .. " was the first one to wake it."))
+	PlaySound("LEVELUPSOUND")
+	DrawShrine()
+end
+
+------------------------------------------------------------------
+-- back from an expedition
+------------------------------------------------------------------
+-- A piece of a map to each place: file, and how it is coloured.
+local PLACES = {
+	{ "the coral shore", "Interface\\WorldMap\\Tanaris\\Tanaris7" },
+	{ "the jungle hills", "Interface\\WorldMap\\Stranglethorn\\Stranglethorn6" },
+	{ "the cloud isles", "Interface\\WorldMap\\Netherstorm\\Netherstorm6" },
+}
+local DAYS = { "It was not its best day.", "It had a good time.", "What a day!" }
+
+local card = garden.Window("CenturionPetCard", 380, 210, "")
+card:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
+card.queue = {}
+local ground = card:CreateTexture(nil, "BORDER")
+ground:SetPoint("TOPLEFT", card, "TOPLEFT", 5, -5)
+ground:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -5, 5)
+ground:SetTexCoord(0, 1, 0.2, 0.75)
+ground:SetVertexColor(0.55, 0.55, 0.55)
+local traveller = garden.Picture(card, 120, 130)
+traveller:SetPoint("LEFT", card, "LEFT", 10, -4)
+local tale = card:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+tale:SetPoint("TOPLEFT", card, "TOPLEFT", 136, -42)
+tale:SetWidth(230)
+tale:SetHeight(66)
+tale:SetJustifyH("LEFT")
+tale:SetJustifyV("TOP")
+local brings = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+brings:SetPoint("TOPLEFT", tale, "BOTTOMLEFT", 0, -4)
+brings:SetWidth(230)
+brings:SetHeight(48)
+brings:SetJustifyH("LEFT")
+brings:SetJustifyV("TOP")
+local welcome = CreateFrame("Button", "CenturionPetCardWelcome", card, "UIPanelButtonTemplate")
+welcome:SetWidth(130)
+welcome:SetHeight(22)
+welcome:SetPoint("BOTTOM", card, "BOTTOM", 60, 12)
+welcome:SetText("Welcome back!")
+welcome:SetScript("OnClick", function() card:Hide() end)
+
+local function NextCard()
+	local c = not card:IsShown() and table.remove(card.queue, 1)
+	if not c then
+		return
+	end
+	local place = PLACES[c.place] or PLACES[1]
+	card.caption:SetText(("%s is back from %s"):format(c.name, place[1]))
+	ground:SetTexture(place[2])
+	tale:SetText(c.story .. " " .. (DAYS[c.day] or ""))
+	brings:SetText("It brings you " .. c.brings .. ".")
+	traveller:ShowPet(c.creature)
+	PlaySound("igQuestListComplete")
+	card:Show()
+end
+card:SetScript("OnHide", function() garden.later = GetTime() + 0.3 end)
+
+function handlers.CARD(payload)
+	local name, creature, place, day, story, list = payload:match("^([^^]+)%^(%d+)%^(%d+)%^(%d+)%^([^^]+)%^([^^]+)$")
+	if name then
+		tinsert(card.queue, { name = name, creature = creature, place = tonumber(place), day = tonumber(day), story = story, brings = list })
+		garden.later = garden.later or GetTime()
+	end
+end
+
+garden:SetScript("OnUpdate", function(self)
+	if self.later and GetTime() >= self.later then
+		self.later = nil
+		NextCard()
+	end
+end)
+
 local driver = CreateFrame("Frame")
 driver:RegisterEvent("CHAT_MSG_ADDON")
 driver:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -324,6 +625,8 @@ driver:SetScript("OnEvent", function(self, event, prefix, message)
 		-- Whatever was going on, it was in the garden that has just been left.
 		bout.stage = 0
 		DrawRing()
+		shrine:Hide()
+		wipe(shrine.woke)
 	elseif event == "GOSSIP_SHOW" then
 		-- The box for a name says "Enter Code" everywhere else.
 		StaticPopupDialogs["GOSSIP_ENTER_CODE"].text = GetRealZoneText() == "Pet Garden" and "Who may come and visit?" or ENTER_CODE
