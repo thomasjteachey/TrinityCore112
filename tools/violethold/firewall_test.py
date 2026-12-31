@@ -8,7 +8,7 @@ import math, os, re, struct, sys, time
 port, guid = int(sys.argv[1]), int(sys.argv[2])
 source = open(sys.argv[3]).read(); exec(compile(source[:source.rindex('\nmain();')], sys.argv[3], 'exec'))    # its Player, check and log
 
-WALL, HIT, FLAME, COMBUSTION, BROKER, ENEMY = 94478, 94479, 46836, 11129, 900117, 10811
+WALL, HIT, FLAME, COMBUSTION, BROKER, ENEMY = 94478, 94479, 46836, 11129, 900117, 15773    # an enemy without spells
 CENTRE = 1886.3, 803.1, 38.5
 
 

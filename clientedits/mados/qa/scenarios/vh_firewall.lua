@@ -8,7 +8,7 @@ MadosSelfTestScenario = {
     {"run", tip}, {"wait", 1}, {"shot", "tooltip"}, {"run", "GameTooltip:Hide()"}, {"wait", 20},
     say(".go xyz 1886.3 803.1 38.5"), {"wait", 3}, {"zoom", 8}, {"wait", 1},
     say(".cooldown"), say(".cast dist 94478 10"), {"wait", 1}, {"shot", "wall ahead"}, {"wait", 1}, {"shot", "wall ahead, later"}, {"wait", 5}, {"shot", "burnt out"},
-    say(".npc add temp 10811"), {"wait", 0.5}, say(".cooldown"), say(".cast dist 94478 2"), {"wait", 1}, {"shot", "enemy in it"}, {"wait", 1}, {"shot", "enemy in it, later"},
+    say(".npc add temp 15773"), {"wait", 0.5}, say(".cooldown"), say(".cast dist 94478 2"), {"wait", 1}, {"shot", "enemy in it"}, {"wait", 1}, {"shot", "enemy in it, later"},
     {"run", "for i = 1, 40 do local n, _, _, _, _, _, _, _, _, _, id = UnitDebuff('target', i) if id == 94479 then table.insert(MadosSelfTestLog, 'DEBUFF ' .. n) end end"},
     {"wait", 1}, {"quit"},
 }
