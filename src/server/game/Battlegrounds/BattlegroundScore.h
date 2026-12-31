@@ -120,6 +120,14 @@ struct BattlegroundScore
         uint32 BonusHonor;
         uint32 DamageDone;
         uint32 HealingDone;
+
+        // Battleground::TrackHardControl's, in milliseconds
+        uint32 HardControlTime = 0;     // enemies kept in hard crowd control
+        uint32 DeadTime = 0;
+
+        // Counted by BattlegroundPlay.cpp whether or not there is a Play of the Game; read by the victory podium
+        uint32 ClutchHeals = 0;         // heals that kept somebody alive who was nearly dead
+        uint32 Interrupts = 0;          // enemy casts cut off
 };
 
 #endif // TRINITY_BATTLEGROUND_SCORE_H

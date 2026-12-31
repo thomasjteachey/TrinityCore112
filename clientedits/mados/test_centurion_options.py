@@ -675,14 +675,8 @@ def stock_pages(wow):
     return "\n".join(out)
 
 
-def exercise(root, wow):
-    ui = root / "WoW/Source/Ui/Centurion"
-    modules = ui / "Gameplay/Realm/Modules"
-    lua = LuaRuntime()
-
-    def load(path):
-        lua.execute(path.read_text(encoding="utf-8-sig").replace("\r\n", "\n"), name="@" + path.name)
-
+def start_client(lua, wow):
+    """The stock options windows and pages, as they are when Options.lua loads."""
     lua.execute(MOCK)
     lua.execute(stock_frame_xml(wow, "InterfaceOptionsFrame.lua"), name="@InterfaceOptionsFrame.lua")
     lua.execute(stock_frame_xml(wow, "GlobalStrings.lua"), name="@GlobalStrings.lua")
@@ -691,6 +685,17 @@ def exercise(root, wow):
         lua.execute(stock_frame_xml(wow, name), name="@" + name)
     lua.execute(stock_pages(wow), name="@InterfaceOptionsPanels.xml")
     lua.execute(MODULES)
+
+
+def exercise(root, wow):
+    ui = root / "WoW/Source/Ui/Centurion"
+    modules = ui / "Gameplay/Realm/Modules"
+    lua = LuaRuntime()
+
+    def load(path):
+        lua.execute(path.read_text(encoding="utf-8-sig").replace("\r\n", "\n"), name="@" + path.name)
+
+    start_client(lua, wow)
     # client order: Options, (ComboPoints), GamePadOptions, (QuickKeybind), then the modules
     load(ui / "Options.lua")
     load(ui / "GamePadOptions.lua")

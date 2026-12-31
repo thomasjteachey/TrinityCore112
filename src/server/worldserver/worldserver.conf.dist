@@ -7285,6 +7285,50 @@ Centurion.DeathThrow.Scale = 1
 Centurion.DeathThrow.MaxHeightChange = 2.5
 
 #
+#    Centurion.Sprays.Enable
+#        Players on the Mados client can spray an emblem on the wall, floor or ground they
+#        look at (a key they bind themselves). Everybody near by sees it. One per player: a
+#        new one replaces the old. The dead, the stealthed and the invisible cannot spray.
+#        Other clients neither see nor hear of it. Twelve emblems are free; the WoW icons are
+#        won from the box below and kept per account (account_spray in the characters
+#        database, made at the start when it is missing).
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
+#    Centurion.Sprays.Duration
+#        Seconds a spray stays (5-3600). In a battleground or an arena it is gone once the
+#        match is decided.
+#        Default:     180
+#
+#    Centurion.Sprays.Cooldown
+#        Seconds between two sprays of one player (0-600).
+#        Default:     5
+#
+#    Centurion.Sprays.Range
+#        How far from the player the spot may be, in yards (2-40).
+#        Default:     12
+#
+#    Centurion.Sprays.AreaCap
+#        No more sprays than this within 20 yards of each other (1-100): the oldest there
+#        makes room for the new one.
+#        Default:     12
+#
+#    Centurion.Sprays.BoxItem
+#        The item that holds a random WoW icon the account does not have yet (item_template
+#        needs it, with the flag that lets it be opened). 0: no box.
+#        Default:     35721
+#        Changes to these keys apply at once after .reload config; turning sprays off
+#        takes away the ones there are.
+#
+
+Centurion.Sprays.Enable = 0
+Centurion.Sprays.Duration = 180
+Centurion.Sprays.Cooldown = 5
+Centurion.Sprays.Range = 12
+Centurion.Sprays.AreaCap = 12
+Centurion.Sprays.BoxItem = 35721
+
+#
 #    Centurion.VoidPull.KnockbackDistance
 #        Maximum inward knockback per pulse in yards (0-6).
 #        0 disables the knockback. Changes apply to the next pulse after .reload config.
@@ -7325,3 +7369,49 @@ Centurion.TanarisWar.Enable = 0
 Centurion.TanarisWar.TechTree = 0
 Centurion.TanarisWar.ArmySize = 20
 Centurion.TanarisWar.MountSpeed = 32
+
+#
+#    Centurion.VictoryPodium.Enable
+#        Description: Two additions to the scoreboard of battlegrounds and arenas, for clients that
+#                     know them; the others are not disturbed. How long everybody kept enemies in
+#                     hard crowd control, as a column. And at the end the victory podium: the three
+#                     best players of the winning side stand on it somewhere on the map, for every
+#                     player to see, ranked by takedowns, time dead, and who led in damage, healing,
+#                     objectives and hard control. Maps with a spot for it: SpotOf() in
+#                     BattlegroundPodium.cpp.
+#                     "reload config" changes running matches too, but only counts from then on.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
+Centurion.VictoryPodium.Enable = 0
+
+#
+#    Centurion.PlayOfTheGame.Enable
+#        Description: When a battleground or arena is decided, everybody whose client asks for it
+#                     (the Mados client's Play of the Game option) is sent the best few seconds of
+#                     the match and sees them played again, with the name of whoever did it. Other
+#                     clients are sent nothing. "reload config" starts it in matches under way too,
+#                     and stops it everywhere.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
+#    Centurion.PlayOfTheGame.MinScore
+#        Description: Points a play needs to be shown at all; an arena needs 70% of it. A killing
+#                     blow has 100, the second in a row 150, the third 200, a captured flag 140, a
+#                     teammate healed back from death's door 120. What bots do counts half. All
+#                     the numbers: BattlegroundPlayScore.h. "reload config" changes the matches
+#                     that begin afterwards.
+#        Default:     200
+#
+#    Centurion.PlayOfTheGame.Measure
+#        Description: Writes to the log (server.play, INFO) at the end of every battleground and arena
+#                     that could have a play what it cost: the time of the map's updates, average and
+#                     worst, the recorder's part of it, the packets, the memory at its largest, and
+#                     the clip. Also with Enable = 0, to compare with. "reload config" changes the
+#                     matches that begin afterwards.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
+Centurion.PlayOfTheGame.Enable = 0
+Centurion.PlayOfTheGame.MinScore = 200
+Centurion.PlayOfTheGame.Measure = 0

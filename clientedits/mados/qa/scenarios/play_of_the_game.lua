@@ -1,0 +1,359 @@
+-- The Play of the Game (client: Object/ObjectClient/PlayOfTheGame.cpp, CenturionPlayOfTheGame.lua; server:
+-- Battlegrounds/BattlegroundPlay*.cpp) at the end of real matches on CenturionDev, in one login. Run it through
+-- play_of_the_game_run.sh, which starts and ends each match over the realm's console and switches the realm's settings.
+--   watch    Arathi Basin, the player at the own base and the play far away: seen to its end, filmed for the GIF
+--   escape   a 3v3 arena skirmish: Escape two seconds into the picture
+--   leave    Arathi Basin: Leave Battleground pressed two seconds into the picture
+--   late     Arathi Basin: the card comes and the clip does not: the final scores as soon as the card is over
+--   off      Arathi Basin with the option off: the stock end of a match
+--   keyoff   Arathi Basin with the option on and the realm's key off: the same
+--   cancel   a 3v3 arena skirmish, left while it is under way: the realm breaks it off (EndNow)
+--   empty    Arathi Basin, left while it is under way: nobody but bots is in it any more, so the realm ends it
+-- The victory podium is on in watch, where it follows the play without the scores between them, and in escape, where it must not
+-- come by itself; off in the others, which are about the scores.
+-- It starts beside the arena battlemaster in Orgrimmar, where every match puts it back. The realm needs
+-- Centurion.PlayOfTheGame.Enable = 1 and, as its matches here are all bots, MinScore = 1.
+-- "CHECK ok/FAIL" lines are the verdict.
+local MATCHES = MATCHES or { "keyoff", "watch", "escape", "off", "cancel", "empty" }
+local MODE = "-"
+local shotCount = 0
+local function L(text) table.insert(MadosSelfTestLog, ("%.2f PLAY %s: %s"):format(GetTime(), MODE, text)) end
+local function Check(good, text) L(("CHECK %s %s: %s"):format(good and "ok" or "FAIL", MODE, text)) end
+seterrorhandler(function(message) L("LUA ERROR " .. tostring(message)) end)
+local function Sleep(seconds) coroutine.yield(seconds) end
+local function Shot(label)
+    shotCount = shotCount + 1
+    L(("shot %d %s"):format(shotCount, label))
+    Screenshot()
+    Sleep(1)
+end
+ActionStatus:UnregisterAllEvents()      -- no "Screen Captured" across the picture
+local function Quit(why)
+    L("quit: " .. why)
+    Sleep(1)
+    ForceQuit()
+    Sleep(60)
+end
+
+local function QA()
+    local q = {}
+    q.why, q.clock, q.from, q.to, q.size, q.packets, q.handled, q.actors, q.here, q.loaded, q.missing,
+        q.cx, q.cy, q.cz, q.sx, q.sy, q.sz, q.tx, q.ty, q.tz, q.said, q.arrived = MadosQAPlayOfTheGame()
+    return q
+end
+local function Describe(q)
+    return ("'%s' at %d ms of %d to %d; %d bytes, %d of %d packets; %d of %d stand-ins here, %d missing at first, whole after %d ms, land after %d ms; camera %.1f %.1f %.1f, star %.1f %.1f %.1f, target %.1f %.1f %.1f; realm told %d")
+        :format(q.why, q.clock, q.from, q.to, q.size, q.handled, q.packets, q.here, q.actors, q.missing, q.arrived, q.loaded, q.cx, q.cy, q.cz, q.sx, q.sy, q.sz, q.tx, q.ty, q.tz, q.said)
+end
+local function Showing() return CenturionPlayOfTheGameFrame ~= nil and CenturionPlayOfTheGameFrame:IsVisible() and true or false end
+local function Inside() return select(2, IsInInstance()) ~= "none" end
+-- The podium in the world (CenturionVictoryPodium.lua): a client from before it has it beside the scoreboard and no such function.
+local function PodiumUp() return CenturionVictoryPodium ~= nil and CenturionVictoryPodium:IsVisible() and true or false end
+local function PodiumFollows() return CenturionAfterPlayOfTheGame ~= nil and GetCVar("victoryPodium") == "1" and CenturionPodium_GetNumPlaces() > 0 end
+
+-- What the play must not cause: the interface hearing of its stand-ins, whose GUIDs begin with F000.
+local heard = { log = 0, arena = 0 }
+local events = CreateFrame("Frame")
+for _, event in ipairs({ "UI_ERROR_MESSAGE", "CHAT_MSG_SYSTEM", "CHAT_MSG_MONSTER_YELL", "COMBAT_LOG_EVENT_UNFILTERED", "ARENA_OPPONENT_UPDATE" }) do events:RegisterEvent(event) end
+events:SetScript("OnEvent", function(_, event, ...)
+    if event == "COMBAT_LOG_EVENT_UNFILTERED" then
+        local _, _, source, _, _, dest = ...
+        if tostring(source):find("^0x[fF]000") or tostring(dest):find("^0x[fF]000") then heard.log = heard.log + 1 end
+    elseif event == "ARENA_OPPONENT_UPDATE" then
+        if Showing() then heard.arena = heard.arena + 1 end
+    else
+        L(event .. " " .. tostring((...)))
+    end
+end)
+
+-- The end of a match, frame by frame.
+local seen, burstNext, burstUntil = nil, 0, 0
+local function Forget() seen = { frames = 0, longest = 0, nearest = 1e9, farthest = 0, moved = 0, most = 0, maxDark = 0 } end
+Forget()
+local watch = CreateFrame("Frame")
+watch:SetScript("OnUpdate", function(_, elapsed)
+    local now = GetTime()
+    if now < burstUntil and now >= burstNext then
+        burstNext = math.max(burstNext + 1 / 12, now)
+        shotCount = shotCount + 1
+        Screenshot()
+    end
+    if (MODE == "cancel" or MODE == "empty") and Inside() and Showing() then seen.flash = (seen.flash or 0) + 1 end
+    if not seen.ended then
+        if not (Inside() and GetBattlefieldWinner()) then return end
+        seen.ended = now
+        seen.x, seen.y, seen.z = MadosQAMovement()
+        L("the match is over at shot " .. shotCount)
+        if MODE == "watch" or MODE == "escape" then
+            L(("burst from shot %d"):format(shotCount + 1))
+            burstNext, burstUntil = now, now + (MODE == "watch" and 45 or 25)
+        end
+    end
+    if not Inside() then return end
+    local state, dark = CenturionPlayOfTheGame("state")
+    if WorldStateScoreFrame:IsVisible() and (seen.over or not seen.began) and not seen.scores then seen.scores = now end
+    if state == "playing" then
+        if not seen.began and Showing() then
+            seen.began, seen.scores = now, nil
+            seen.play = { CenturionPlayOfTheGame("play") }
+            L(("begins %.2f s after the end: star %s, class %s, bot %s, reason %s, value %s, target %s, carried %s"):format(now - seen.ended, tostringall(unpack(seen.play, 1, 7))))
+            Check(CenturionPlayOfTheGameSkip:IsVisible() and CenturionPlayOfTheGameLeave:IsVisible(), "both buttons are there from the first moment")
+            Check(not UIParent:IsShown(), "the interface is away")
+        end
+        seen.frames, seen.longest, seen.maxDark = seen.frames + 1, math.max(seen.longest, elapsed), math.max(seen.maxDark, dark)
+        if seen.maxDark == 1 and dark < 1 and not seen.picture then
+            seen.picture = now
+            local q = QA()
+            seen.missing, seen.actors, seen.arrived = q.missing, q.actors, q.arrived
+            L("the picture begins: " .. Describe(q))
+        end
+        if seen.picture and not seen.over then
+            local q = QA()
+            if q.here > 0 and dark < 1 then
+                local distance = math.sqrt((q.cx - q.sx) ^ 2 + (q.cy - q.sy) ^ 2 + (q.cz - q.sz) ^ 2)
+                seen.nearest, seen.farthest, seen.most = math.min(seen.nearest, distance), math.max(seen.farthest, distance), math.max(seen.most, q.here)
+                seen.packets, seen.handled = q.packets, q.handled
+                if not seen.lineAt or now > seen.lineAt + 1 then
+                    seen.lineAt = now
+                    L("playing: " .. Describe(q))
+                end
+            end
+            if seen.shown == nil and dark == 0 then
+                seen.shown = now
+            end
+            -- Nobody there can be made a target, by a key or by the name of whoever it is about.
+            if MODE == "watch" and not seen.tabbed and now > seen.picture + 1 then
+                seen.tabbed = true
+                for _, way in ipairs({ "TargetNearestEnemy()", "TargetNearestFriend()", "TargetNearest()", ("TargetUnit(%q)"):format(seen.play[1]) }) do
+                    MadosQASecure(way)
+                    if UnitExists("target") then seen.target = way .. ": " .. tostring(UnitName("target")) end
+                end
+            end
+            if not seen.acted and now > seen.picture + 2 then
+                seen.acted = now
+                if MODE == "escape" then
+                    MadosQASecure("ToggleGameMenu()")
+                elseif MODE == "leave" then
+                    CenturionPlayOfTheGameLeave:Click()
+                end
+            end
+        end
+        if seen.acted and MODE == "escape" and not seen.scoresAfter and WorldStateScoreFrame:IsVisible() then
+            seen.scoresAfter = now
+        end
+    elseif seen.began and not seen.over then
+        seen.over = now
+        L(("over %.2f s after it began: %s"):format(now - seen.began, Describe(QA())))
+    end
+    local x, y, z = MadosQAMovement()
+    if x and seen.x then seen.moved = math.max(seen.moved, math.sqrt((x - seen.x) ^ 2 + (y - seen.y) ^ 2 + (z - seen.z) ^ 2)) end
+    if seen.over and now > seen.over and PodiumFollows() then
+        if PodiumUp() then seen.podium = true end
+        if now < seen.over + 5 and (UIParent:IsShown() or not PodiumUp()) then seen.gap = true end
+    end
+    local after = MODE == "watch" and seen.over and PodiumFollows() and 13 or 5          -- with the podium behind it
+    if seen.over and burstUntil > seen.over + after then burstUntil = seen.over + after end
+end)
+
+local function JoinArathi()
+    local index
+    for n = 1, 40 do
+        local name = GetBattlegroundInfo(n)
+        if not name then break end
+        if name:find("Arathi") then index = n end
+    end
+    if not index then return Quit("Arathi Basin is not in the list") end
+    ShowUIPanel(PVPParentFrame)
+    PVPParentFrameTab2:Click()
+    Sleep(1)
+    RequestBattlegroundInstanceInfo(index)
+    Sleep(2)
+    MadosQASecure("JoinBattlefield(0)")
+    Sleep(1)
+    HideUIPanel(PVPParentFrame)
+end
+
+-- As in victory_podium.lua: the battlemaster opens the arena window by gossip or at once, asked in three ways.
+local function JoinArena()
+    SetCVar("autointeract", "1")
+    SetCVar("softTargetInteract", "3")
+    SetCVar("SoftTargetInteractArc", "2")
+    SetCVar("SoftTargetInteractRange", "10")
+    Sleep(1)
+    for _, way in ipairs({ "RunBinding('INTERACTTARGET')", 'TargetUnit("Zeggon Botsnap") InteractUnit("target")', "RunBinding('INTERACTTARGET')" }) do
+        MadosQASecure(way)
+        Sleep(2)
+        if GetGossipOptions() and not ArenaFrame:IsShown() then
+            SelectGossipOption(1)
+            Sleep(2)
+        end
+        if ArenaFrame:IsShown() then break end
+    end
+    if not ArenaFrame:IsShown() then return Quit("the arena window never opened") end
+    MadosQASecure("JoinBattlefield(2)")             -- the second practice row: a 3v3 skirmish
+    HideUIPanel(ArenaFrame)
+end
+
+local function WaitFor(seconds, condition)
+    local until_ = GetTime() + seconds
+    while GetTime() < until_ do
+        if condition() then return true end
+        Sleep(0.1)
+    end
+    return condition()
+end
+
+-- Wherever it ended: nothing of it is left, the interface is as it was.
+local function Clean(where)
+    local q = QA()
+    Check(not Showing() and UIParent:IsShown() and q.here == 0 and q.size == 0, where .. ": nothing of it is left, the interface is there")
+end
+
+local function Verdict()
+    if MODE == "off" or MODE == "keyoff" then
+        local off = MODE == "off"
+        Sleep(4)
+        Check(not seen.began and not Showing() and CenturionPlayOfTheGame("state") == (off and "off" or "idle"), "nothing plays")
+        Check(seen.scores and seen.scores - seen.ended < 1, ("the final scores are there at once (%.2f s)"):format(seen.scores and seen.scores - seen.ended or -1))
+        local q = QA()
+        Check(q.said == (off and 0 or 1) and q.size == 0, "the realm knows and sent none: " .. Describe(q))
+        return
+    end
+    WaitFor(6, function() return seen.began end)
+    if not seen.began then
+        L("state " .. Describe(QA()))
+        return Check(false, "a play came")
+    end
+    WaitFor(20, function() return seen.over or not Inside() end)
+    if MODE == "late" then
+        Check(not seen.picture and seen.over and seen.over - seen.began > 1 and seen.over - seen.began < 2.5, ("only the card (%.2f s)"):format(seen.over and seen.over - seen.began or -1))
+        Check(QA().why == "came too late", "because the clip was late: " .. QA().why)
+        WaitFor(2, function() return seen.scores end)
+        Check(seen.scores and seen.over and seen.scores - seen.over < 0.5, "the final scores follow at once")
+        Clean("in the match")
+        return Shot("after a card without a play")
+    end
+    L(("%d frames, longest %.0f ms, %d stand-ins at most, camera %.1f to %.1f yd from the star's feet, the player moved %.1f yd"):format(seen.frames, seen.longest * 1000, seen.most, seen.nearest, seen.farthest, seen.moved))
+    Check(seen.picture and seen.picture - seen.began < 5.5, ("the picture was there in time (%.2f s)"):format(seen.picture and seen.picture - seen.began or -1))
+    if not seen.picture then return end
+    Check(seen.arrived and seen.arrived < 1200, ("the clip was whole %d ms after the card"):format(seen.arrived or -1))
+    if MODE == "watch" then Check(seen.tabbed and not seen.target, "nobody in it can be targeted " .. tostring(seen.target or "")) end
+    Check(seen.missing == 0 and seen.actors >= 1, ("all %d stand-ins were there when it began"):format(seen.actors))
+    Check(seen.nearest > 0.5 and seen.farthest < 16, "the camera stayed behind the star")
+    Check(heard.log == 0 and heard.arena == 0, ("neither the combat log nor the arena frames heard of it (%d, %d)"):format(heard.log, heard.arena))
+    if MODE == "leave" then
+        Check(WaitFor(25, function() return not Inside() end), ("Leave Battleground left the match (%.1f s)"):format(GetTime() - seen.acted))
+        Sleep(4)
+        Clean("outside")
+        return Shot("outside after leaving in the middle")
+    end
+    Check(seen.over, "it ended")
+    if not seen.over then return end
+    Check(seen.moved < 0.5, "the player stood still meanwhile")
+    if MODE == "escape" then
+        Check(seen.scoresAfter and seen.scoresAfter - seen.acted < 0.3, ("Escape: the final scores at once (%.2f s)"):format(seen.scoresAfter and seen.scoresAfter - seen.acted or -1))
+        Check(not GameMenuFrame:IsShown(), "Escape: no game menu")
+        Check(seen.over - seen.acted < 4, ("Escape: over %.2f s later"):format(seen.over - seen.acted))
+        Sleep(4)
+        Check(not (PodiumFollows() and seen.podium), "Escape: no podium over the scores")
+    else
+        local seconds = seen.over - seen.picture
+        Check(seconds > 3 and seconds < 14, ("the picture took %.1f s"):format(seconds))
+        Check(seen.handled == seen.packets, ("%s of %s packets were played"):format(tostring(seen.handled), tostring(seen.packets)))
+        if PodiumFollows() then
+            WaitFor(30, function() return seen.scores end)
+            Check(seen.podium and not seen.gap, "the podium follows the play, with nothing between them")
+            Check(seen.scores, ("then the final scores, %.1f s after the play"):format(seen.scores and seen.scores - seen.over or -1))
+        else
+            WaitFor(2, function() return seen.scores end)
+            Check(seen.scores and seen.scores - seen.over < 0.5, "the final scores follow at once")
+        end
+    end
+    WaitFor(8, function() return burstUntil <= GetTime() end)
+    L(("burst ended at shot %d"):format(shotCount))
+    Clean("in the match")
+    Check(WorldStateScoreFrame:IsVisible() and WorldStateScoreFrameLeaveButton:IsVisible(), "the final scores and their button are up")
+    L("the podium is " .. tostring(PodiumUp()))
+    Shot("after it")
+end
+
+local function Match(mode)
+    MODE = mode
+    Forget()
+    heard.log, heard.arena = 0, 0
+    SetCVar("playOfTheGame", mode == "off" and "0" or "1")
+    pcall(SetCVar, "victoryPodium", (mode == "watch" or mode == "escape") and "1" or "0")
+    MadosQAPlayOfTheGame(mode == "late" and "late" or "in time")
+    Sleep(2)
+    L("begins: " .. Describe(QA()))
+    if mode == "escape" or mode == "cancel" then JoinArena() else JoinArathi() end
+    local invited = WaitFor(60, function()
+        for queue = 1, MAX_BATTLEFIELD_QUEUES do
+            if GetBattlefieldStatus(queue) == "confirm" then
+                MadosQASecure(("AcceptBattlefieldPort(%d, 1)"):format(queue))
+                return true
+            end
+        end
+    end)
+    if not invited then return Quit("never invited") end
+    StaticPopup_Hide("CONFIRM_BATTLEFIELD_ENTRY")
+    if not WaitFor(30, Inside) then return Quit("never got in") end
+    Sleep(4)
+    CameraZoomOut(6)
+    L(("in %s, %s"):format(tostring((GetInstanceInfo())), tostring(select(2, IsInInstance()))))
+    if mode == "cancel" or mode == "empty" then
+        Sleep(18)       -- the realm's console opens the gates within a few seconds
+        Check(not seen.ended, "the match was still under way when we left")
+        MadosQASecure("LeaveBattlefield()")
+        WaitFor(25, function() return not Inside() end)
+        L(("the card was up for %d frames on the way out"):format(seen.flash or 0))
+    else
+        if not WaitFor(200, function() return seen.ended end) then return Quit("the match never ended") end
+        Verdict()
+    end
+    if Inside() then
+        WorldStateScoreFrameLeaveButton:Click()
+        WaitFor(25, function() return not Inside() end)
+    end
+    if Inside() then return Quit("never got out") end
+    Sleep(5)
+    Clean("outside")
+end
+
+local function All()
+    L("run starts")         -- the saved log may hold earlier ones too
+    for _, mode in ipairs(MATCHES) do Match(mode) end
+    MODE = "end"
+    SetCVar("playOfTheGame", "1")
+    pcall(SetCVar, "victoryPodium", "1")
+    local page = CenturionPlayOfTheGameCheck:GetParent()
+    while page and not page.name do page = page:GetParent() end     -- an options page has a name, its sections have none
+    L("its box is on the page " .. tostring(page and page.name))
+    CenturionOptions.Open(page)
+    Sleep(1)
+    Check(GetCVarDefault("playOfTheGame") == "1" and CenturionPlayOfTheGameCheck:GetChecked(), "its box is on by default")
+    Check(CenturionPlayOfTheGameCheck:IsVisible(), "its box is on the page that opened")
+    Shot("the options page")
+    Quit("done")
+end
+
+local due, driver = 0, nil
+local pump = CreateFrame("Frame")
+function PlayRun()
+    driver = coroutine.create(All)
+    pump:SetScript("OnUpdate", function()
+        if GetTime() < due then return end
+        local ok, wait = coroutine.resume(driver)
+        if not ok then L("LUA ERROR in the scenario: " .. tostring(wait)) end
+        if not ok or coroutine.status(driver) == "dead" then
+            pump:SetScript("OnUpdate", nil)
+            ForceQuit()
+            return
+        end
+        due = GetTime() + (wait or 0)
+    end)
+end
+MadosSelfTestScenario = {
+    { "cvar", "screenshotFormat", "jpeg" }, { "cvar", "screenshotQuality", "9" }, { "cvar", "cameraSmoothStyle", "0" },
+    { "wait", 8 }, { "run", "PlayRun()" },
+}
