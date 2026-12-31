@@ -108,14 +108,14 @@ local function TwoOut()
     Pick(Talk(KEEPER), "choose which of my pets")
     for _ = 1, 6 do
         for _, text in ipairs(Options()) do
-            local name = text:match("^(.-) |c%x+%(in the garden%)")
+            local name = text:match("^(.-) |c%x+%(in the garden%)") name = name and (name:match("^(.-), |c") or name)    -- "Auction, Little Sjonnir": it answers to the first
             if name and not seen[name] then seen[name] = true out[#out + 1] = name end
         end
         if #out >= 2 or not Pick(Options(), "Next page") then break end
     end
     CloseGossip() Wait(0.4)
     Log("out today: " .. table.concat(out, ", "))
-    return out[1], out[2]
+    return out[1], out[2], out
 end
 
 local parts = {}
@@ -418,7 +418,7 @@ parts[7] = function()
     -- a name of its own for one that has none, here and out in the world
     -- one that can also be called by its spell
     local known, cat = {} for i = 1, GetNumCompanions("CRITTER") do local _, name = GetCompanionInfo("CRITTER", i) known[name] = i end
-    for _, name in ipairs({ TwoOut() }) do if known[name] then cat = name end end
+    for _, name in ipairs((select(3, TwoOut()))) do if known[name] then cat = name end end
     Go(-20, 8, 3, 0)
     if Check(cat and Pick(Talk(cat), "Give it a name"), "it can have a name: " .. tostring(cat)) then
         local box = _G[StaticPopup_Visible("GOSSIP_ENTER_CODE") or ""]

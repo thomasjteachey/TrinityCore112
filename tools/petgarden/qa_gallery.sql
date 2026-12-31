@@ -2,4 +2,7 @@
 SET @n = -1;
 DELETE FROM creature WHERE id BETWEEN 925800 AND 926299;
 INSERT INTO creature (guid, id, map, spawnMask, phaseMask, modelid, equipment_id, position_x, position_y, position_z, orientation, spawntimesecs, curhealth)
-SELECT 5925800 + n, entry, 0, 1, 2 << (n DIV 8 % 14), 0, 0, -13211.5 + 1.85 * (n % 8), IF(n < 112, 271.5, 258.5), 21.9, IF(n < 112, 4.35, 1.2), 300, 42 FROM (SELECT @n := @n + 1 n, entry FROM pet_garden_legend ORDER BY entry) l;
+SELECT 5925800 + n, entry, 0, 1, 2 << (n DIV 8 % 14), 0, 0, -13210.4 + 1.5 * (n % 8), IF(n < 112, 271.5, 258.5), 21.9, IF(n < 112, 4.35, 1.2), 300, 42 FROM (SELECT @n := @n + 1 n, entry FROM pet_garden_legend ORDER BY entry) l;
+-- The second eight show the shrine's glows (GLOWS in pet_garden.cpp), the last of them none.
+DELETE FROM creature_addon WHERE guid BETWEEN 5925800 AND 5926299;
+INSERT INTO creature_addon (guid, auras) VALUES (5925808, '45457'), (5925809, '7742'), (5925810, '40071'), (5925811, '46821'), (5925812, '45455'), (5925813, '45832'), (5925814, '26388');

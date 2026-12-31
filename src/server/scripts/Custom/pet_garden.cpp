@@ -377,9 +377,10 @@ namespace
         uint32 aura;
     };
 
+    // Light tints with particles of their own: the game's "Glowy" auras paint the whole pet over.
     constexpr std::array<Glow, 8> GLOWS =
     {{
-        { "", 0 }, { "red", 22518 }, { "blue", 22576 }, { "green", 22577 }, { "orange", 22579 }, { "yellow", 22580 }, { "purple", 22581 }, { "pale", 26388 }
+        { "", 0 }, { "fiery", 45457 }, { "frosty", 7742 }, { "fel", 40071 }, { "golden", 46821 }, { "shadowy", 45455 }, { "arcane", 45832 }, { "sparkling", 26388 }
     }};
 
     class Shrine

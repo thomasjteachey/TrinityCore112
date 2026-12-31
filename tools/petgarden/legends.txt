@@ -143,7 +143,7 @@ R|3977|Little Whitemane|TF
 R|3974|Little Houndmaster Loksey|RT
 R|23682|Little Headless Horseman|RF
 R|23872|Little Coren Direbrew|TP
-R|17942|Little Quagmirran|TS
+R|17942|Little Quagmirran|TS|0.4
 R|17882|Little Black Stalker|RT
 R|18105|Little Ghaz'an|SP
 R|17826|Little Swamplord Musel'ek|RS
@@ -186,7 +186,7 @@ R|38113|Little Marwyn|PT
 R|36476|Little Ick|PT
 R|36494|Little Garfrost|PT
 R|36497|Little Bronjahm|PF
-R|36502|Little Devourer of Souls|FT
+R|16808|Little Kargath|PR
 R|21838|Little Terokk|FP
 R|32517|Little Loque'nahak|RP
 R|35189|Little Skoll|RP
@@ -206,7 +206,7 @@ R|731|Little King Bangalash|RP
 R|1559|Little King Mukla|PR
 R|728|Little Bhag'thera|RP
 R|730|Little Tethis|RP
-R|10041|Little Gorishi Hive Queen|FR
+R|10041|Little Gorishi Hive Queen|FR|0.7
 R|8301|Little Clack|RP
 R|5838|Little Brokespear|RP
 R|30411|Little King Magni|TP
