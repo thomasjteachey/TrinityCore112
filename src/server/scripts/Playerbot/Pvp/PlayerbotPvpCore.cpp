@@ -6894,8 +6894,15 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
     AddDecisionCandidate(candidates, !isFeralDruid && feralMayUseCasterUtility && rogueTarget && !HasAuraFromSpellChain(rogueTarget, kDruidCasterFaerieFireSpellId) &&
         IsSpellReady(player, kDruidCasterFaerieFireSpellId) && !playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kDruidCasterFaerieFireSpellId), 30.0f,
         { "druid faerie fire", "apply faerie fire to nearby rogues", kDruidCasterFaerieFireSpellId, playerbot::PvpClassSpellContext::TargetMode::Enemy, rogueTarget ? rogueTarget->GetGUID() : ObjectGuid::Empty });
-    AddDecisionCandidate(candidates, ((!isFeralDruid && !isBalanceDruid && meleeThreat) || (isFeralDruid && player->HealthBelowPct(60) && heavyMeleePressure)) && IsSpellReady(player, 5487), 29.0f,
-        { "druid bear form", isFeralDruid ? "swap to bear only under heavy melee pressure below 60 percent health" : "swap to bear under physical melee pressure", 5487, playerbot::PvpClassSpellContext::TargetMode::Self, meleeThreat ? meleeThreat->GetGUID() : ObjectGuid::Empty });
+    // Feral only. A restoration druid can heal nothing in bear form, so every
+    // pick after the shift was refused for the form, the fallback pick took the
+    // form off again, and the druid spent its globals and its mana going in and
+    // out of bear. It roots its attacker instead (outdoors only, as the spell
+    // demands) and keeps healing.
+    AddDecisionCandidate(candidates, isFeralDruid && player->HealthBelowPct(60) && heavyMeleePressure && IsSpellReady(player, 5487), 29.0f,
+        { "druid bear form", "swap to bear only under heavy melee pressure below 60 percent health", 5487, playerbot::PvpClassSpellContext::TargetMode::Self, meleeThreat ? meleeThreat->GetGUID() : ObjectGuid::Empty });
+    AddDecisionCandidate(candidates, !isFeralDruid && !isBalanceDruid && meleeThreat && player->IsOutdoors() && !HasAuraFromSpellChain(player, 17329) && IsSpellReady(player, 17329), 44.2f,
+        { "druid natures grasp", "root the next melee attacker and keep healing", 17329, playerbot::PvpClassSpellContext::TargetMode::Self });
     // Dire Bear Form (9634) is rank 2 of Bear Form, so any druid past level 40
     // holds 9634 and never 5487 - this gate was permanently false and Feral
     // Charge could not fire at all off the non-feral path. The feral fast path
@@ -6910,7 +6917,7 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
     // could pick and simply stood there watching a base being capped.
     //
     // Deliberately the bottom of the list: healing, dispels, faerie fire on a
-    // rogue and dropping to bear under melee all still come first. This is
+    // rogue and rooting a melee attacker all still come first. This is
     // only the filler for a druid that would otherwise do nothing at all.
     AddDecisionCandidate(candidates, !isBalanceDruid && (!isFeralDruid || feralAsCaster) && HasHostileTarget(player, target) &&
         !HasAuraFromSpellChain(target, 8921) && IsSpellReady(player, 8921), 27.5f,
