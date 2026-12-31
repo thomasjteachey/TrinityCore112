@@ -13950,7 +13950,7 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
             {
                 if (Player* owner = pet->GetOwner())
                 {
-                    if (Creature* killedCre = victim->ToCreature())
+                    if (Creature* killedCre = victim->ToCreature(); killedCre && !RolledGear::IsMinion(killedCre))
                         sScriptMgr->OnCreatureKill(owner, killedCre);
                 }
             }
