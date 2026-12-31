@@ -59,6 +59,7 @@
 #include "Loot.h"
 #include "Miscellaneous/PairStance.h"
 #include "Miscellaneous/Mokgora.h"
+#include "Miscellaneous/RolledGear.h"
 #include "MapManager.h"
 #include "Map.h"
 #include "ModelIgnoreFlags.h"
@@ -638,8 +639,30 @@ namespace
     bool BotHasIncompleteQuest(Player* bot);
     template<typename Fn>
     void ForEachBagItem(Player* bot, Fn&& fn);
-    bool IsEquipUpgrade(Player const* bot, ItemTemplate const* candidate, ItemTemplate const* incumbent, uint8 slot);
-    float ScoreItemForSpec(Player const* bot, ItemTemplate const* proto);
+
+    // A piece of gear as the scorer sees it: its template and, for rolled gear
+    // (RolledGear.h), the seed its bonuses come from. Made from an item wherever
+    // there is one; a quest reward or anything else that is only a template has
+    // no rolls to know about.
+    struct GearPiece
+    {
+        ItemTemplate const* proto = nullptr;
+        int32 seed = 0;
+
+        GearPiece(std::nullptr_t) { }
+        GearPiece(ItemTemplate const* itemTemplate) : proto(itemTemplate) { }
+        GearPiece(Item const* item) : proto(item ? item->GetTemplate() : nullptr)
+        {
+            if (proto && RolledGear::IsRolled(proto->ItemId))
+                seed = item->GetItemRandomPropertyId();
+        }
+
+        ItemTemplate const* operator->() const { return proto; }
+        operator ItemTemplate const*() const { return proto; }
+    };
+
+    bool IsEquipUpgrade(Player const* bot, GearPiece const& candidate, GearPiece const& incumbent, uint8 slot);
+    float ScoreItemForSpec(Player const* bot, GearPiece const& piece);
     GameObject* FindRegisteredDeathChest(Player* bot, uint32 entry, float maxDistance);
     bool IsAuctionableSurplus(Player* bot, Item* item, bool ignoreLotSize = false);
     uint32 CountFreeBagSlots(Player* bot);
@@ -1378,6 +1401,11 @@ namespace
     bool LooksLikeScaffoldingItem(ItemTemplate const* proto)
     {
         if (!proto)
+            return false;
+
+        // Rolled gear comes from creatures and chests by itself, so no loot table
+        // knows it and the obtainability test below would throw the white ones away.
+        if (RolledGear::IsRolled(proto->ItemId))
             return false;
 
         // Only things a bot might WEAR or carry loot in. Test and placeholder
@@ -5177,10 +5205,10 @@ namespace
     // still carried the dagger its off hand was first given. Here a one-hander
     // that loses the main hand is asked again against the off hand, and `dest`
     // moves there when it wins.
-    bool IsEquipUpgradeForEitherHand(Player const* bot, ItemTemplate const* candidate, uint16& dest)
+    bool IsEquipUpgradeForEitherHand(Player const* bot, GearPiece const& candidate, uint16& dest)
     {
         Item const* worn = bot->GetItemByPos(dest);
-        if (IsEquipUpgrade(bot, candidate, worn ? worn->GetTemplate() : nullptr, uint8(dest & 255)))
+        if (IsEquipUpgrade(bot, candidate, worn, uint8(dest & 255)))
             return true;
 
         if (!worn || candidate->InventoryType != INVTYPE_WEAPON ||
@@ -5195,7 +5223,7 @@ namespace
         if (!offProto || offProto->Class != ITEM_CLASS_WEAPON)
             return false;
 
-        if (!IsEquipUpgrade(bot, candidate, offProto, EQUIPMENT_SLOT_OFFHAND))
+        if (!IsEquipUpgrade(bot, candidate, offHand, EQUIPMENT_SLOT_OFFHAND))
             return false;
 
         dest = offHandPos;
@@ -5656,7 +5684,11 @@ namespace
             // just meant it accumulated. Never the food, water, ammunition or
             // bags that keep the bot running, and never something it would rather
             // be wearing.
-            if (!sellable && proto->Quality == ITEM_QUALITY_NORMAL &&
+            //
+            // Rolled gear it has worn goes the same way: wearing it bound it, so
+            // the house will not take it and the merchant is all that is left.
+            bool const wornOutRolled = RolledGear::IsRolled(proto->ItemId) && item->IsSoulBound();
+            if (!sellable && (proto->Quality == ITEM_QUALITY_NORMAL || wornOutRolled) &&
                 (proto->Class == ITEM_CLASS_WEAPON || proto->Class == ITEM_CLASS_ARMOR) &&
                 !IsQuestRequiredItem(bot, proto->ItemId))
             {
@@ -5682,7 +5714,7 @@ namespace
                         if (ShouldRedirectToOffHand(bot, proto, dest))
                             dest = uint16((uint16(INVENTORY_SLOT_BAG_0) << 8) | EQUIPMENT_SLOT_OFFHAND);
 
-                        wantsToWear = IsEquipUpgradeForEitherHand(bot, proto, dest);
+                        wantsToWear = IsEquipUpgradeForEitherHand(bot, item, dest);
                     }
                     else if (!EquipRefusalIsPermanentFor(bot, probe))
                         wantsToWear = true;
@@ -6631,9 +6663,7 @@ namespace
 
                     if (IsEquipUpgradeForEitherHand(bot, proto, dest))
                     {
-                        ItemTemplate const* incumbent = nullptr;
-                        if (Item const* equipped = bot->GetItemByPos(dest))
-                            incumbent = equipped->GetTemplate();
+                        GearPiece const incumbent = bot->GetItemByPos(dest);
 
                         // Upgrades always outrank sellable rewards; between two
                         // upgrades the margin over the incumbent decides.
@@ -7744,10 +7774,67 @@ namespace
         return w;
     }
 
-    float ScoreItemForSpec(Player const* bot, ItemTemplate const* proto)
+    // What one school's spell damage is worth to a class, against damage with
+    // every school.
+    float SchoolShare(Player const* bot, uint8 stat)
+    {
+        switch (bot->GetClass())
+        {
+        case CLASS_MAGE:    return stat == RolledGear::FIRE || stat == RolledGear::FROST ? 0.5f : 0.0f;
+        case CLASS_WARLOCK: return stat == RolledGear::SHADOW ? 0.7f : (stat == RolledGear::FIRE ? 0.3f : 0.0f);
+        case CLASS_PRIEST:  return stat == RolledGear::SHADOW ? 0.8f : (stat == RolledGear::HOLY ? 0.2f : 0.0f);
+        case CLASS_SHAMAN:  return stat == RolledGear::NATURE ? 0.8f : (stat == RolledGear::FIRE || stat == RolledGear::FROST ? 0.1f : 0.0f);
+        case CLASS_DRUID:   return stat == RolledGear::NATURE ? 0.9f : 0.0f;
+        case CLASS_PALADIN: return stat == RolledGear::HOLY ? 0.9f : 0.0f;
+        default:            return 0.0f;
+        }
+    }
+
+    // The bonuses rolled gear carries on the item, in the points the rest of an
+    // item is scored in. A percentage of damage or speed is worth about what a
+    // percent of critical strikes is.
+    float ScoreRolledBonuses(Player const* bot, GearScoreWeights const& w, GearPiece const& piece)
+    {
+        using namespace RolledGear;
+
+        Totals rolled;
+        AddItem(piece->ItemId, piece.seed, rolled);
+
+        bool const casts = w.spellDamage > 0.0f || w.healing > 0.0f;
+        bool const shoots = bot->GetClass() == CLASS_HUNTER;
+        bool const tanks = w.defense > 0.0f;
+        float const pct = casts ? w.spellCritPct : w.meleeCritPct;
+
+        float score = w.strength * rolled[STR] + w.agility * rolled[AGI] + w.stamina * rolled[STA] +
+            w.intellect * rolled[INT_] + w.spirit * rolled[SPI];
+        score += std::max(w.spellDamage, w.healing) * rolled[SPELL_POWER] + w.healing * rolled[HEALING];
+        for (uint8 school : { FIRE, HOLY, FROST, SHADOW, NATURE })
+            score += w.spellDamage * SchoolShare(bot, school) * rolled[school];
+
+        score += pct * (rolled[ALL_CRIT] + rolled[casts ? SPELL_CRIT : shoots ? RANGED_CRIT : MELEE_CRIT]);
+        score += pct * (rolled[ALL_HASTE] + rolled[casts ? CAST_HASTE : shoots ? RANGED_HASTE : MELEE_HASTE]);
+        // Spell damage in percent does nothing for a healer's heals.
+        float const damagePct = w.healing > 0.0f ? 2.0f : pct;
+        score += damagePct * (rolled[ALL_DAMAGE] + rolled[casts ? SPELL_DAMAGE : shoots ? RANGED_DAMAGE : MELEE_DAMAGE]);
+
+        // Staying alive: everybody's business, a tank's trade.
+        score += (tanks ? 14.0f : 5.0f) * (rolled[ALL_TAKEN] + 0.6f * rolled[PHYSICAL_TAKEN] + 0.4f * rolled[SPELL_TAKEN]);
+        score += (tanks ? 10.0f : 3.0f) * rolled[DODGE] + (tanks ? 10.0f : casts ? 0.0f : 2.0f) * rolled[PARRY];
+        if (tanks)
+            score += 6.0f * rolled[BLOCK];
+        score += 2.0f * rolled[RESIST];
+
+        // Small comforts.
+        score += 3.0f * rolled[RUN_SPEED] + 0.5f * rolled[MOUNT_SPEED] + rolled[DEBUFF_TAKEN] + rolled[DEBUFF_DONE] +
+            0.2f * rolled[RolledGear::GOLD] + 2.0f * rolled[LUCK];
+        return score;
+    }
+
+    float ScoreItemForSpec(Player const* bot, GearPiece const& piece)
     {
         GearScoreWeights const w = GetGearWeights(bot);
-        float score = 0.0f;
+        ItemTemplate const* proto = piece;
+        float score = piece.seed ? ScoreRolledBonuses(bot, w, piece) : 0.0f;
 
         for (uint32 statIdx = 0; statIdx < MAX_ITEM_PROTO_STATS; ++statIdx)
         {
@@ -7869,6 +7956,11 @@ namespace
         if (RollsItsOwnStats(proto))
             return true;
 
+        // The same for rolled gear, whose bonuses come from the item's seed: every
+        // piece above white has some.
+        if (RolledGear::IsRolled(proto->ItemId) && RolledGear::RarityOf(proto->ItemId) != RolledGear::WHITE)
+            return true;
+
         for (uint32 statIndex = 0; statIndex < proto->StatsCount && statIndex < MAX_ITEM_PROTO_STATS; ++statIndex)
             if (proto->ItemStat[statIndex].ItemStatValue != 0)
                 return true;
@@ -7946,7 +8038,7 @@ namespace
         return proto ? float(proto->ItemLevel) * ItemQualityBudgetFactor(proto->Quality) : 0.0f;
     }
 
-    bool IsEquipUpgrade(Player const* bot, ItemTemplate const* candidate, ItemTemplate const* incumbent, uint8 slot)
+    bool IsEquipUpgrade(Player const* bot, GearPiece const& candidate, GearPiece const& incumbent, uint8 slot)
     {
         // Bags compare by slot count - but only bags that take anything are
         // worth wearing at all. A 28-slot mining bag beats every general bag a
@@ -8149,6 +8241,20 @@ namespace
                     std::fabs(candidateScore - incumbentScore) > 0.5f)
                     return candidateScore > incumbentScore;
                 return EffectiveItemLevel(candidate) > EffectiveItemLevel(incumbent);
+            }
+
+            // A rolled weapon's bonuses can be worth more than its swing, so with
+            // one on either side the two are weighed together: one point of damage
+            // per second is fourteen attack power.
+            if (candidate.seed || incumbent.seed)
+            {
+                auto const worth = [&](GearPiece const& weapon)
+                {
+                    bool const slow = bot->GetClass() == CLASS_ROGUE && slot == EQUIPMENT_SLOT_MAINHAND && RogueTreeIndex(bot) != 0;
+                    float const swing = slow ? WeaponAverageHit(weapon) / 2.4f : WeaponDps(weapon);
+                    return swing * 8.4f * (slot == EQUIPMENT_SLOT_OFFHAND ? 0.5f : 1.0f) + ScoreItemForSpec(bot, weapon);
+                };
+                return worth(candidate) > worth(incumbent) + 0.5f;
             }
 
             // Combat and Subtlety mainhands: slow and hard-hitting beats fast,
@@ -8357,7 +8463,7 @@ namespace
 
             if (Item* equipped = bot->GetItemByPos(dest))
             {
-                if (!IsEquipUpgradeForEitherHand(bot, proto, dest))
+                if (!IsEquipUpgradeForEitherHand(bot, item, dest))
                     continue;
                 equipped = bot->GetItemByPos(dest);   // the off hand, when that is the hand it won
 
@@ -8424,7 +8530,7 @@ namespace
                 // bot looks, not how it fights, and cost it nothing to wear.
                 bool const cosmetic = proto->InventoryType == INVTYPE_BODY || proto->InventoryType == INVTYPE_TABARD;
                 if (cosmetic ? (proto->Duration || LooksLikeScaffoldingItem(proto))
-                    : !IsEquipUpgrade(bot, proto, nullptr, uint8(dest & 255)))
+                    : !IsEquipUpgrade(bot, item, nullptr, uint8(dest & 255)))
                     continue;
 
                 bot->RemoveItem(position.first, position.second, true);
@@ -12599,7 +12705,7 @@ namespace
                     if (ShouldRedirectToOffHand(bot, proto, dest))
                         dest = uint16((uint16(INVENTORY_SLOT_BAG_0) << 8) | EQUIPMENT_SLOT_OFFHAND);
 
-                    if (IsEquipUpgradeForEitherHand(bot, proto, dest))
+                    if (IsEquipUpgradeForEitherHand(bot, item, dest))
                         return false;
                 }
             }
@@ -13466,7 +13572,7 @@ namespace
                 // armor tier before item level. Asked of either hand, so a
                 // one-hander that loses the main hand can still be bought for
                 // the off hand - and only then is the slot it would fill known.
-                if (!IsEquipUpgradeForEitherHand(bot, proto, dest))
+                if (!IsEquipUpgradeForEitherHand(bot, item, dest))
                     continue;
 
                 if (slotsBought.count(uint8(dest & 255)))

@@ -13855,7 +13855,7 @@ InventoryResult Player::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool
             if (pItem->IsBindedNotWith(this))
                 return EQUIP_ERR_DONT_OWN_THAT_ITEM;
 
-            // Rolled gear is for world characters: no tournament character, no bot
+            // Rolled gear is for world characters: no tournament character
             if (not_loading && RolledGear::IsRolled(pProto->ItemId) && !RolledGear::MayHave(this))
                 return EQUIP_ERR_YOU_CAN_NEVER_USE_THAT_ITEM;
 

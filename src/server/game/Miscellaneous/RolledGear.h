@@ -5,7 +5,8 @@
  * up to four prefixes and four suffixes. What an item is and what it does: RolledGearTable.h, which the Mados client has
  * too. Creatures themselves are white to orange: the better ones hit harder, last longer, carry modifiers and drop more.
  *
- * It is gear for world characters: tournament characters and bots neither get it nor wear it. It has no rules of its own
+ * It is gear for world characters, the bots that live in the world among them: tournament characters neither get it nor
+ * wear it, and the copies that fill battlegrounds only have what the character they copy wears. It has no rules of its own
  * for battlegrounds: it is no tournament gear, so a tournament match puts it away like everything else that has no
  * tournament twin (TournamentLoadout.cpp), and the world queue lets it in like any other gear of the world.
  *
@@ -34,7 +35,7 @@ namespace RolledGear
 
     // ---- items ----
 
-    // World characters only: no tournament character, no bot.
+    // World characters, people's and bots': no tournament character, no copy that fills a battleground.
     TC_GAME_API bool MayHave(Player const* player);
     // The seed of a new item, 0 for any other item.
     TC_GAME_API int32 NewSeed(uint32 entry);

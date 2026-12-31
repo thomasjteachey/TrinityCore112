@@ -184,7 +184,7 @@ namespace
         return 0;
     }
 
-    // Whoever of the looter's group is here and may have such an item; bots and tournament characters open no loot of it.
+    // Whoever of the looter's group is here and may have such an item; tournament characters open no loot of it.
     Player* WhoGetsIt(Player* looter, WorldObject const* from)
     {
         if (!looter)
@@ -257,7 +257,7 @@ void LoadConfig()
 bool MayHave(Player const* player)
 {
     WorldSession const* session = player ? player->GetSession() : nullptr;
-    return session && !session->IsVirtualSession() && !Tournament::IsTournamentCharacter(player);
+    return session && !session->IsTransientPlayerSession() && !Tournament::IsTournamentCharacter(player);
 }
 
 int32 NewSeed(uint32 entry)
