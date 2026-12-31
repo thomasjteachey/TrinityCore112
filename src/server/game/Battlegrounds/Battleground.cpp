@@ -356,6 +356,7 @@ void Battleground::Update(uint32 diff)
             if (!IsBetweenRounds())
             {
                 TrackHardControl(diff);
+                SettleClutchHeals(false);
                 _CheckStartExits(diff);
                 _CheckBounds(diff);
             }
@@ -1697,6 +1698,7 @@ void Battleground::EndBattleground(uint32 winner)
     //we must set it this way, because end time is sent in packet!
     m_EndTime = TIME_TO_AUTOREMOVE;
 
+    SettleClutchHeals(true);                                // before the podium looks at the scores
     BuildVictoryPodium(winner);
     m_PlayTime = m_Play ? m_Play->End() : 0;                // Centurion: Play of the Game, before anybody is raised
     if (m_Play && m_Play->IsDone())
@@ -2245,6 +2247,7 @@ void Battleground::Reset()
     m_VictoryPodium.clear();
     m_Play.reset();
     m_PlayTime = 0;
+    m_ClutchHeals.clear();
     m_TrackedTime = 0;
 
     if (m_InvitedAlliance > 0 || m_InvitedHorde > 0)
@@ -3665,6 +3668,8 @@ void Battleground::HandleKillPlayer(Player* victim, Player* killer)
 {
     // Keep in mind that for arena this will have to be changed a bit
 
+    // Centurion: whoever is dead was not saved.
+    std::erase_if(m_ClutchHeals, [&](ClutchHeal const& heal) { return heal.Victim == victim->GetGUID(); });
     if (m_Play)                                             // Centurion: Play of the Game
         m_Play->OnKill(victim, killer);
 

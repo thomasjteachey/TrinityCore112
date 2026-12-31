@@ -104,6 +104,7 @@ end
 
 -- the options page
 BOX = {}
+CenturionMatchOptionsPanel = "battlegrounds"
 CenturionOptions = { home = "home", Section = function(page, key) return { CVarCheck = function(_, name, cvar) BOX = { page = page, key = key, name = name, cvar = cvar } end } end }
 
 function Enter(kind) KIND, WINNER, ARENA = kind, nil, kind == "arena"; WorldStateScoreFrame:Hide(); Fire("PLAYER_ENTERING_WORLD"); Tick(3) end
@@ -157,7 +158,7 @@ def main(root):
     def back(name):
         check(f"{name}: interface, nameplates and scores are back, nothing of ours is left", (ev("UIParent.shown"), ev("VISIBLE"), ev(scores), ev(here)), (True, True, True, False))
 
-    check("its box is on the Centurion page", (ev("BOX.page"), ev("BOX.key"), ev("BOX.cvar")), ("home", "match", "playOfTheGame"))
+    check("its box is on the Battlegrounds page", (ev("BOX.page"), ev("BOX.key"), ev("BOX.cvar")), ("battlegrounds", "match", "playOfTheGame"))
 
     # Nothing comes: the end of a match is the stock one.
     run("Enter('pvp'); Over(); Tick(200)")
@@ -184,6 +185,14 @@ def main(root):
     back("over")
     check("never the nameplates without the interface", ev("MISMATCH"), 0)
     run("Leave()")
+
+    # The words for interrupts and hard crowd control.
+    for reason, count, name, words in ((9, 1, "Victim", "Interrupted Victim"), (9, 3, "Victim", "Interrupted 3 casts"), (9, 1, "", "Interrupted an enemy"),
+                                       (10, 1, "Victim", "Kept Victim out of the fight"), (10, 3, "Victim", "Kept 3 enemies out of the fight"),
+                                       (10, 1, "", "Kept an enemy out of the fight"), (11, 1, "Victim", None)):
+        run(f"Enter('pvp'); Over({{ 'Star', 1, false, {reason}, {count}, '{name}', 0 }}); Until(1.0)")
+        check(f"the card for reason {reason}, {count} of '{name}'", ev("(Line(1, 3))") or None, words)
+        run("Leave()")
 
     # Something else takes over the black screen (the ceremony), or does not want to.
     run("ASKED = 0; function CenturionAfterPlayOfTheGame() ASKED = ASKED + 1; TOOK = { UIParent.shown, VISIBLE, CenturionPlayOfTheGameFrame:IsVisible(), DARK }; return TAKES end")

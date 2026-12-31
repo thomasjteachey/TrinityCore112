@@ -66,6 +66,19 @@ namespace PlayScore
         uint32_t SaveSurviveMs = 3000;
         uint32_t SaveAgainMs = 5000;            // the same player is saved once in this time
 
+        // A cast of an enemy's cut off. Alone it is no play, not even in an arena.
+        float Interrupt = 40.f;
+        float InterruptHeal = 30.f;             // it was a heal
+        // An enemy kept in hard crowd control: this much for the shortest that counts, rising to ControlLong. One alone
+        // is no play either; what one player holds within a play is worth ControlMost and no more, less than two kills.
+        float Control = 30.f;
+        float ControlLong = 70.f;
+        float ControlMost = 200.f;
+        uint32_t ControlFromMs = 4000;
+        uint32_t ControlLongMs = 8000;
+        uint32_t ControlGapMs = 500;            // from one stun into the next is one hold
+        float HinderedCarrier = 30.f;           // either of them on the carrier
+
         float BaseTaken = 60.f;
         float BaseDefended = 60.f;
         float FlagReturn = 60.f;
@@ -92,7 +105,9 @@ namespace PlayScore
         Save,
         BaseTaken,
         BaseDefended,
-        FlagReturn
+        FlagReturn,
+        Interrupt,
+        HardControl                             // its time is the middle of it, so that a kill meanwhile is always near
     };
 
     // One thing a player did.
@@ -108,6 +123,8 @@ namespace PlayScore
         float CarrierToCapture = -1.f;          // yards the carrier still had to go, below 0: unknown
         float StarHealthPct = 100.f;
         float TargetHealthPct = 100.f;          // Save: before the heal
+        bool WasHeal = false;                   // Interrupt: of a heal
+        uint32_t HeldMs = 0;                    // HardControl: how long, ControlLongMs at most
         uint32_t EnemiesNear = 0;               // within NearYards, or ContestedYards for a capture
         uint32_t FriendsNear = 0;               // the star not counted
         bool EndedMatch = false;
@@ -123,7 +140,9 @@ namespace PlayScore
         BaseTaken = 5,
         BaseDefended = 6,
         FlagReturn = 7,
-        LastBlow = 8
+        LastBlow = 8,
+        Interrupts = 9,                         // value: how many casts
+        HardControl = 10                        // value: how many enemies
     };
 
     struct Play

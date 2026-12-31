@@ -26,10 +26,14 @@
 #include "Map.h"
 #include "MoveSpline.h"
 #include "MovementPacketBuilder.h"
+#include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Pet.h"
 #include "Player.h"
+#include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "UpdateFieldFlags.h"
 #include "UpdateFields.h"
 #include "WorldPacket.h"
@@ -46,7 +50,8 @@ std::atomic<bool> PlayOfTheGame::Wanted{ false };
 
 namespace
 {
-    // A clip reaches back at most eight seconds from a play's last, and a save is only known three seconds later.
+    // A clip ends a second and a half after a play's last deed and is at most eight seconds long, and that somebody was held
+    // or saved may be known only four and a half seconds after it.
     constexpr uint32 PagesKept = 13;
     constexpr uint32 PageMs = 1000;
     constexpr uint32 SampleMs = 100;
@@ -98,10 +103,10 @@ namespace
                     act(player);
     }
 
-    // Matches that end some other way than with one side having won over the other: the same as have no podium.
-    bool HasPlay(Battleground* bg)
+    // Whether what somebody does is counted for them: the matches whose scores the podium looks at, too.
+    bool CountsDeeds(Battleground* bg)
     {
-        if (bg->IsSoloShuffle() || bg->IsAllStar() || bg->IsReplay())
+        if (bg->IsReplay())
             return false;
 
         switch (bg->GetTypeID(true))
@@ -117,6 +122,33 @@ namespace
             default:
                 return true;
         }
+    }
+
+    // Not where a match ends some other way than with one side having won over the other: the same as have no podium.
+    bool HasPlay(Battleground* bg)
+    {
+        return CountsDeeds(bg) && !bg->IsSoloShuffle() && !bg->IsAllStar();
+    }
+
+    // What takes a character out of its player's hands; the same as the scoreboard's column (BattlegroundPodium.cpp).
+    constexpr AuraType HoldingAuras[] =
+    {
+        SPELL_AURA_MOD_STUN, SPELL_AURA_MOD_FEAR, SPELL_AURA_MOD_CONFUSE, SPELL_AURA_MOD_CHARM, SPELL_AURA_MOD_POSSESS, SPELL_AURA_AOE_CHARM
+    };
+
+    // By itself or by what it sets off every so often.
+    bool IsHeal(SpellInfo const* spell, bool andTriggered = true)
+    {
+        for (SpellEffectInfo const& effect : spell->GetEffects())
+        {
+            if (effect.IsEffect(SPELL_EFFECT_HEAL) || effect.IsEffect(SPELL_EFFECT_HEAL_PCT) || effect.IsEffect(SPELL_EFFECT_HEAL_MAX_HEALTH)
+                || effect.IsAura(SPELL_AURA_PERIODIC_HEAL))
+                return true;
+            if (andTriggered && effect.IsAura(SPELL_AURA_PERIODIC_TRIGGER_SPELL))
+                if (SpellInfo const* triggered = sSpellMgr->GetSpellInfo(effect.TriggerSpell); triggered && IsHeal(triggered, false))
+                    return true;
+        }
+        return false;
     }
 
     // Two numbers of a field's value in one: the second half of a GUID is never left out.
@@ -242,6 +274,7 @@ void BattlegroundPlay::Forget()
     _tracks.clear();
     _areas.clear();
     _carriers.clear();
+    _holds.clear();
     _spareActors = {};
 }
 
@@ -441,7 +474,7 @@ void BattlegroundPlay::Record()
     }
 
     Sample();
-    SettleSaves(false);
+    NoteHolds(false);
     if (std::optional<PlayScore::Play> const play = _judge.Take(now))
         Keep(*play);
 }
@@ -656,10 +689,6 @@ void BattlegroundPlay::OnKill(Player const* victim, Player const* killer)
         return;
 
     Spent const spent(_measure, _cost.Tick);
-
-    // Whoever is dead was not saved.
-    std::erase_if(_saves, [&](Save const& save) { return save.Done.Target == victim->GetGUID().GetRawValue(); });
-
     if (!killer || killer == victim || !_bg->IsPlayerInBattleground(killer->GetGUID()) || _bg->AreTeammates(victim->GetGUID(), killer->GetGUID()))
         return;
 
@@ -675,33 +704,94 @@ void BattlegroundPlay::OnKill(Player const* victim, Player const* killer)
     _judge.Add(moment);
 }
 
-void BattlegroundPlay::OnHeal(Unit const* by, Player const* victim, uint32 gain)
+PlayScore::Moment BattlegroundPlay::SaveBy(Player const* healer, Player const* victim, float healthPct)
 {
-    if (!_writing || !victim->IsAlive() || !victim->IsInCombat() || !victim->GetMaxHealth())
-        return;
+    if (!_writing)
+        return {};
 
-    float const share = 100.f / float(victim->GetMaxHealth());
-    float const before = (float(victim->GetHealth()) - float(gain)) * share;
-    if (before > _numbers.SaveHealthPct || float(gain) * share < _numbers.SaveGainPct)
+    Spent const spent(_measure, _cost.Tick);
+    PlayScore::Moment moment = MomentOf(PlayScore::Deed::Save, healer, victim, _numbers.NearYards);
+    moment.TargetHealthPct = healthPct;
+    return moment;
+}
+
+// The recorder may have been switched off and on since the heal: that one's time is not this one's.
+void BattlegroundPlay::OnSaved(PlayScore::Moment const& moment)
+{
+    if (_writing && moment.Star && moment.Time <= Now())
+        _judge.Add(moment);
+}
+
+void BattlegroundPlay::OnInterrupt(Player const* player, Player const* target, bool wasHeal)
+{
+    if (!_writing)
         return;
 
     Spent const spent(_measure, _cost.Tick);
-    // A totem or a pet heals for whoever it belongs to.
-    Player const* const healer = by->ToPlayer() ? by->ToPlayer() : FindPlayer(by->GetCharmerOrOwnerGUID());
-    if (!healer || healer == victim || !_bg->AreTeammates(healer->GetGUID(), victim->GetGUID()))
-        return;
+    PlayScore::Moment moment = MomentOf(PlayScore::Deed::Interrupt, player, target, _numbers.NearYards);
+    moment.WasHeal = wasHeal;
+    moment.TargetCarried = Carries(target->GetGUID());
+    _judge.Add(moment);
+}
 
+bool BattlegroundPlay::Carries(ObjectGuid guid) const
+{
+    return std::any_of(_carriers.begin(), _carriers.end(), [&](Carrier const& carrier) { return carrier.Guid == guid; });
+}
+
+// Whose stuns, fears and the like hold an enemy right now. What has lasted counts once it is over, or as soon as it has
+// lasted for as long as makes a difference.
+void BattlegroundPlay::NoteHolds(bool last)
+{
     uint32 const now = Now();
-    auto const last = _lastSaved.find(victim->GetGUID());
-    if (last != _lastSaved.end() && now - last->second < _numbers.SaveAgainMs)
-        return;
+    EachPlayer(_bg, [&](Player const* held)
+    {
+        ObjectGuid const guid = held->GetGUID();
+        if (!held->IsAlive() || !_bg->IsPlayerInBattleground(guid))
+            return;
 
-    _lastSaved[victim->GetGUID()] = now;
-    Save save;
-    save.Done = MomentOf(PlayScore::Deed::Save, healer, victim, _numbers.NearYards);
-    save.Done.TargetHealthPct = std::max(before, 0.f);
-    save.Due = now + _numbers.SaveSurviveMs;
-    _saves.push_back(save);
+        for (AuraType const type : HoldingAuras)
+        {
+            for (AuraEffect const* effect : held->GetAuraEffectsByType(type))
+            {
+                Unit const* const caster = effect->GetCaster();
+                Player const* const holder = caster ? caster->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+                if (!holder || holder == held || !_bg->IsPlayerInBattleground(holder->GetGUID()) || _bg->AreTeammates(holder->GetGUID(), guid))
+                    continue;
+
+                auto hold = std::find_if(_holds.begin(), _holds.end(), [&](Hold const& known) { return known.Held == guid && known.Holder == holder->GetGUID(); });
+                if (hold == _holds.end())
+                {
+                    _holds.push_back({ holder->GetGUID(), guid, now });
+                    hold = std::prev(_holds.end());
+                }
+                hold->Seen = now;
+                hold->Carried |= Carries(guid);
+            }
+        }
+    });
+
+    for (Hold& hold : _holds)
+    {
+        uint32 const lasted = std::min(hold.Seen - hold.Began, _numbers.ControlLongMs);
+        bool const over = last || now - hold.Seen > _numbers.ControlGapMs;
+        if (hold.Told || lasted < _numbers.ControlFromMs || (!over && lasted < _numbers.ControlLongMs))
+            continue;
+
+        hold.Told = true;
+        Player const* const holder = FindPlayer(hold.Holder);
+        Player const* const held = FindPlayer(hold.Held);
+        if (!holder || !held || !_bg->IsPlayerInBattleground(hold.Holder) || !_bg->IsPlayerInBattleground(hold.Held))
+            continue;
+
+        PlayScore::Moment moment = MomentOf(PlayScore::Deed::HardControl, holder, held, _numbers.NearYards);
+        moment.Time = hold.Began + lasted / 2;
+        moment.HeldMs = lasted;
+        moment.TargetCarried = hold.Carried;
+        _judge.Add(moment);
+    }
+
+    std::erase_if(_holds, [&](Hold const& hold) { return now - hold.Seen > _numbers.ControlGapMs; });
 }
 
 void BattlegroundPlay::OnScore(Player const* player, uint32 type)
@@ -730,25 +820,6 @@ void BattlegroundPlay::OnScore(Player const* player, uint32 type)
             break;
         default:
             break;
-    }
-}
-
-// Those who are still alive some seconds after the heal were saved by it.
-void BattlegroundPlay::SettleSaves(bool last)
-{
-    uint32 const now = Now();
-    for (auto itr = _saves.begin(); itr != _saves.end();)
-    {
-        if (!last && now < itr->Due)
-        {
-            ++itr;
-            continue;
-        }
-
-        Player const* const victim = FindPlayer(ObjectGuid(itr->Done.Target));
-        if (victim && victim->IsAlive() && _bg->IsPlayerInBattleground(victim->GetGUID()))
-            _judge.Add(itr->Done);
-        itr = _saves.erase(itr);
     }
 }
 
@@ -801,7 +872,7 @@ uint32 BattlegroundPlay::End()
         {
             // The moment that decided it, before the dead are raised and everybody is healed.
             Sample();
-            SettleSaves(true);
+            NoteHolds(true);
             _judge.EndMatch(Now(), _bg->isArena());
             if (std::optional<PlayScore::Play> const play = _judge.TakeLast(Now()))
                 Keep(*play);
@@ -950,14 +1021,95 @@ void BattlegroundPlay::Report() const
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Counted in every match, whether or not there is a recorder.
 
 namespace
 {
-    BattlegroundPlay* RecorderOf(WorldObject const* object)
+    constexpr PlayScore::Numbers DeedNumbers{};
+}
+
+void Battleground::NoteHeal(Unit const* healer, Player const* victim, uint32 gain)
+{
+    if (GetStatus() != STATUS_IN_PROGRESS || !victim->IsAlive() || !victim->IsInCombat() || !victim->GetMaxHealth())
+        return;
+
+    float const share = 100.f / float(victim->GetMaxHealth());
+    float const before = (float(victim->GetHealth()) - float(gain)) * share;
+    if (before > DeedNumbers.SaveHealthPct || float(gain) * share < DeedNumbers.SaveGainPct || !CountsDeeds(this))
+        return;
+
+    // A totem or a pet heals for whoever it belongs to.
+    Player const* const player = healer->GetCharmerOrOwnerPlayerOrPlayerItself();
+    if (!player || player == victim || !AreTeammates(player->GetGUID(), victim->GetGUID()))
+        return;
+
+    // Once in a while for each of them.
+    ObjectGuid const guid = victim->GetGUID();
+    if (std::any_of(m_ClutchHeals.begin(), m_ClutchHeals.end(), [&](ClutchHeal const& heal) { return heal.Victim == guid; }))
+        return;
+
+    m_ClutchHeals.push_back({ player->GetGUID(), guid, GameTime::GetGameTimeMS(), false,
+        m_Play ? m_Play->SaveBy(player, victim, std::max(before, 0.f)) : PlayScore::Moment() });
+}
+
+void Battleground::SettleClutchHeals(bool last)
+{
+    if (m_ClutchHeals.empty())
+        return;
+
+    uint32 const now = GameTime::GetGameTimeMS();
+    for (ClutchHeal& heal : m_ClutchHeals)
+    {
+        if (heal.Settled || (!last && now - heal.Time < DeedNumbers.SaveSurviveMs))
+            continue;
+
+        heal.Settled = true;
+        Player const* const victim = FindBgMap() ? ObjectAccessor::GetPlayer(FindBgMap(), heal.Victim) : nullptr;
+        if (!victim || !victim->IsAlive() || !IsPlayerInBattleground(heal.Victim))
+            continue;
+
+        if (auto const itr = PlayerScores.find(heal.Healer.GetCounter()); itr != PlayerScores.end())
+            ++itr->second->ClutchHeals;
+        if (m_Play)
+            m_Play->OnSaved(heal.Done);
+    }
+
+    if (last)
+        m_ClutchHeals.clear();
+    else
+        std::erase_if(m_ClutchHeals, [&](ClutchHeal const& heal) { return now - heal.Time >= DeedNumbers.SaveAgainMs; });
+}
+
+void Battleground::NoteInterrupt(Unit const* caster, Player const* target, bool wasHeal)
+{
+    if (GetStatus() != STATUS_IN_PROGRESS || !IsPlayerInBattleground(target->GetGUID()) || !CountsDeeds(this))
+        return;
+
+    // A pet's is its owner's.
+    Player const* const player = caster->GetCharmerOrOwnerPlayerOrPlayerItself();
+    if (!player || player == target || !IsPlayerInBattleground(player->GetGUID()) || AreTeammates(player->GetGUID(), target->GetGUID()))
+        return;
+
+    if (auto const itr = PlayerScores.find(player->GetGUID().GetCounter()); itr != PlayerScores.end())
+        ++itr->second->Interrupts;
+    if (m_Play)
+        m_Play->OnInterrupt(player, target, wasHeal);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+    Battleground* MatchOf(WorldObject const* object)
     {
         Map const* const map = object->FindMap();
         BattlegroundMap const* const bgMap = map ? map->ToBattlegroundMap() : nullptr;
-        Battleground* const bg = bgMap ? const_cast<BattlegroundMap*>(bgMap)->GetBG() : nullptr;
+        return bgMap ? const_cast<BattlegroundMap*>(bgMap)->GetBG() : nullptr;
+    }
+
+    BattlegroundPlay* RecorderOf(WorldObject const* object)
+    {
+        Battleground* const bg = MatchOf(object);
         return bg ? bg->GetPlay() : nullptr;
     }
 }
@@ -976,11 +1128,16 @@ void PlayOfTheGame::Area(DynamicObject const* area, bool added)
 
 void PlayOfTheGame::Heal(Unit const* healer, Unit const* victim, uint32 gain)
 {
-    Player const* const saved = healer && victim ? victim->ToPlayer() : nullptr;
-    if (!saved)
-        return;
-    if (BattlegroundPlay* play = RecorderOf(victim))
-        play->OnHeal(healer, saved, gain);
+    if (Player const* healed = victim->ToPlayer())
+        if (Battleground* bg = MatchOf(healed))
+            bg->NoteHeal(healer, healed, gain);
+}
+
+void PlayOfTheGame::Interrupt(Unit const* caster, Unit const* target, SpellInfo const* spell)
+{
+    if (Player const* interrupted = target->ToPlayer())
+        if (Battleground* bg = MatchOf(interrupted))
+            bg->NoteInterrupt(caster, interrupted, IsHeal(spell));
 }
 
 void PlayOfTheGame::AfterMapUpdate(Battleground* bg, std::chrono::steady_clock::time_point began)

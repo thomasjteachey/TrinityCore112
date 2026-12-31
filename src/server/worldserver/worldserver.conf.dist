@@ -7398,9 +7398,10 @@ Centurion.VictoryPodium.Enable = 0
 #    Centurion.PlayOfTheGame.MinScore
 #        Description: Points a play needs to be shown at all; an arena needs 70% of it. A killing
 #                     blow has 100, the second in a row 150, the third 200, a captured flag 140, a
-#                     teammate healed back from death's door 120. What bots do counts half. All
-#                     the numbers: BattlegroundPlayScore.h. "reload config" changes the matches
-#                     that begin afterwards.
+#                     teammate healed back from death's door 120, a cast cut off 40 (a heal 70), an
+#                     enemy kept in hard crowd control 30 for 4 seconds, up to 70 for 8. What bots
+#                     do counts half. All the numbers: BattlegroundPlayScore.h. "reload config"
+#                     changes the matches that begin afterwards.
 #        Default:     200
 #
 #    Centurion.PlayOfTheGame.Measure
