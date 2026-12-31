@@ -43,7 +43,7 @@ class Player:
     def __init__(self, label, port, account, key, guid):
         self.label, self.guid, self.account = label, guid, account
         self.sock = socket.create_connection(('127.0.0.1', port)); self.buffer, self.crypt = b'', None
-        self.map, self.pos, self.lines, self.said, self.units, self.menu, self.inworld = None, None, [], [], {}, None, False
+        self.map, self.pos, self.lines, self.said, self.units, self.going, self.menu, self.inworld = None, None, [], [], {}, {}, None, False
         self.head = None; key = bytes.fromhex(key)
         op, data = self.packet(10); assert op == 0x1EC, hex(op)
         seed, mine = data[4:8], os.urandom(4)
@@ -96,7 +96,7 @@ class Player:
         if op == 0x236: self.map, *self.pos = struct.unpack_from('<I4f', d); self.inworld = True
         elif op == 0x390: self.send(0x391, d[:4] + struct.pack('<I', int(time.time() * 1000) & 0xffffffff))
         elif op == 0x3E:
-            self.map, *self.pos = struct.unpack_from('<I4f', d); self.units = {}; self.menu = None; self.send(0xDC); log(self.label, 'now on map %d at %.1f %.1f' % (self.map, *self.pos[:2]))
+            self.map, *self.pos = struct.unpack_from('<I4f', d); self.units, self.going = {}, {}; self.menu = None; self.send(0xDC); log(self.label, 'now on map %d at %.1f %.1f' % (self.map, *self.pos[:2]))
         elif op == 0xC7:
             guid, at = packed(d, 0)
             if guid == self.guid: self.send(0xC7, pack(guid) + struct.pack('<II', struct.unpack_from('<I', d, at)[0], 0))
@@ -117,7 +117,13 @@ class Player:
                 e = d.index(0, at); t = d[at:e].decode(); at = d.index(0, e + 1) + 1; self.menu[1].append((k, t))
         elif op == 0xDD:    # it starts to walk: from here
             guid, at = packed(d, 0)
-            if guid in self.units: self.units[guid] = struct.unpack_from('<3f', d, at + 1)
+            if guid in self.units:
+                start = struct.unpack_from('<3f', d, at + 1); kind = d[at + 17]; at += 18 + {2: 12, 3: 8, 4: 4}.get(kind, 0)
+                self.units[guid] = start
+                if kind != 1:
+                    flags, ms = struct.unpack_from('<II', d, at)
+                    if not flags & 0x200800: self.going[guid] = start, struct.unpack_from('<3f', d, at + 12), time.time(), max(ms, 1) / 1000
+                else: self.going.pop(guid, None)
         elif op in (0xA9, 0x1F6):
             self.objects(zlib.decompress(d[4:]) if op == 0x1F6 else d)
 
@@ -142,19 +148,23 @@ class Player:
         return check(True, '%s: %s' % (self.label, what))
 
     def walk(self, x, y, z):
+        self.send(0x26A, struct.pack('<Q', self.guid))    # it is the character this client moves
         self.send(0xEE, pack(self.guid) + struct.pack('<IHI4fI', 0, 0, int(time.time() * 1000) & 0xffffffff, x, y, z, 0, 0))
 
-    def unit(self, entry): return next((g for g in self.units if g >> 24 & 0xFFFFFF == entry), None)
+    def where(self, guid):
+        """where it is now, a straight line between the two ends of its walk"""
+        if guid not in self.going: return self.units[guid]
+        a, b, since, long = self.going[guid]; t = min(1, (time.time() - since) / long); return tuple(p + (q - p) * t for p, q in zip(a, b))
 
     def talk(self, entry, mine=None):
-        """opens the menu of the creature; pets wander, so it is followed by asking where the menu opens"""
-        end = time.time() + 12
+        """opens the menu of the creature, standing beside it"""
+        end = time.time() + 15
         while time.time() < end:
             for guid in [g for g in self.units if g >> 24 & 0xFFFFFF == entry]:
-                self.menu = None; self.walk(*self.units[guid]); self.pump(0.15); self.send(0x17B, struct.pack('<Q', guid)); self.pump(0.5)
+                self.menu = None; self.walk(*self.where(guid)); self.send(0x17B, struct.pack('<Q', guid)); self.pump(0.4)
                 if self.menu and (mine is None or mine == any(t.startswith('Run:') for _, t in self.menu[1])): return [t for _, t in self.menu[1]]
-            self.pump(0.3)
-        return None
+            self.pump(0.1)
+        log(self.label, 'nothing of %d answers; known: %s' % (entry, [(hex(g), [round(v) for v in self.where(g)]) for g in self.units if g >> 24 & 0xFFFFFF == entry])); return None
 
     def pick(self, words, code=None):
         guid, options = self.menu or (0, []); k = next((k for k, t in options if words in t), None)

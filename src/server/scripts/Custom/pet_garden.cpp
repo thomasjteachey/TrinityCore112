@@ -401,6 +401,8 @@ namespace
         return std::hypot((x - cx) / rx, (y - cy) / ry);
     }
 
+    G3D::Vector2 const LAWN(-20.0f, 15.0f);             // the open grass between start and pond
+
     bool OnLawn(float x, float y)
     {
         return EllipseOf(x, y, 0, 0, 57, 65) < 0.84f && EllipseOf(x, y, 30, 10, 17, 27) > 1.3f && y > -28.0f
@@ -531,6 +533,17 @@ namespace
             Trails.clear();
             me->StopMoving();
             me->SetFacingToObject(who);
+            Next = 12 * IN_MILLISECONDS;
+        }
+
+        // Runs over there and stays for a while.
+        void Come(G3D::Vector2 const& to)
+        {
+            if (Busy)
+                return;
+
+            Wake();
+            GoTo(to.x, to.y, 9.0f);
             Next = 12 * IN_MILLISECONDS;
         }
 
@@ -1714,6 +1727,28 @@ namespace
             TellAll(Trinity::StringFormat("STAT:{}^{:.0f}^{:.0f}^{:.0f}^{:.0f}^{:.0f}^{:.0f}", _bout.near ? 1 : 0, a.health, a.maxHealth, a.energy, b.health, b.maxHealth, b.energy));
         }
 
+        // /whistle: their pets run to them, in rows before their feet, or as near as the lawn goes.
+        void Whistle(Player* player)
+        {
+            Visitor* visitor = Find(player);
+            if (!visitor)
+                return;
+
+            uint32 number = 0;
+            for (auto const& [entry, guid] : visitor->out)
+                if (Creature* pet = instance->GetCreature(guid))
+                {
+                    float const angle = player->GetOrientation() + (float(number % 5) - 2.0f) * 0.5f;
+                    float const away = 2.8f + 1.5f * float(number / 5);
+                    G3D::Vector2 at(player->GetPositionX() - CENTRE + away * std::cos(angle), player->GetPositionY() - CENTRE + away * std::sin(angle));
+                    for (uint32 tries = 0; tries < 20 && !OnLawn(at.x, at.y); ++tries)
+                        at = at.lerp(LAWN, 0.15f);
+
+                    ENSURE_AI(GardenPetAI, pet->AI())->Come(at);
+                    ++number;
+                }
+        }
+
         // ------------------------------------------------------------------------------------------------ visits
 
         void Invite(Player* host, std::string name)
@@ -2047,7 +2082,7 @@ namespace
                 AddGossipItemFor(player, GOSSIP_ICON_CHAT, "I want to choose which of my pets are out.", GOSSIP_SENDER_MAIN, CHOOSE);
                 if (IsHost(player))
                 {
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, "I would like to invite somebody.", GOSSIP_SENDER_MAIN, INVITE, "Who may come and visit?", 0, true);
+                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, "I would like to invite somebody.", GOSSIP_SENDER_MAIN, INVITE, "", 0, true);
                     if (garden->_visitors.size() > 1)
                         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "A visitor should go home now.", GOSSIP_SENDER_MAIN, VISITORS);
                 }
@@ -2307,11 +2342,19 @@ namespace
         }
     };
 
-    // A deleted character's pets do not race on.
     class pet_garden_player : public PlayerScript
     {
     public:
         pet_garden_player() : PlayerScript("pet_garden_player") { }
+
+        void OnTextEmote(Player* player, uint32 textEmote, uint32 /*emoteNum*/, ObjectGuid /*guid*/) override
+        {
+            if (textEmote == TEXT_EMOTE_WHISTLE)
+                if (instance_pet_garden* garden = GardenOf(player))
+                    garden->Whistle(player);
+        }
+
+        // A deleted character's pets do not race on.
 
         void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
         {

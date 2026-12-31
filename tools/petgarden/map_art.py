@@ -59,12 +59,22 @@ def minimap(out):
     big = picture(g.TILE / 2, g.TILE / 2, g.TILE, g.TILE, g.TILE / 1024).resize((512, 512), Image.LANCZOS)
     d = os.path.join(out, 'textures', 'Minimap'); os.makedirs(d, exist_ok=True)
     open(os.path.join(d, 'petgarden_32_32.blp'), 'wb').write(write_blp2_dxt1(big, with_mips=False))
+    # The tiles around it, its mirror image: from the garden one sees a strip of forest there. They have to be listed: clients up to runtime
+    # 1.00096 lose the minimap for good when somebody crosses the middle of a tile whose neighbours have no picture.
+    small = big.resize((256, 256), Image.LANCZOS); across, down = small.transpose(Image.FLIP_LEFT_RIGHT), small.transpose(Image.FLIP_TOP_BOTTOM)
+    for name, tile in ('across', across), ('down', down), ('both', across.transpose(Image.FLIP_TOP_BOTTOM)):
+        open(os.path.join(d, 'petgarden_%s.blp' % name), 'wb').write(write_blp2_dxt1(tile, with_mips=False))
     return big
 
 
 def listing(out, base):
     lines = [l for l in open(os.path.join(base, 'md5translate_centurion.trs'), 'rb').read().decode('latin1').split('\r\n') if l]
-    if 'dir: %s' % NAME not in lines: lines += ['dir: %s' % NAME, '%s\\map32_32.blp\tpetgarden_32_32.blp' % NAME, '%s\\end.blp\tend.blp' % NAME]
+    if 'dir: %s' % NAME not in lines:
+        lines.append('dir: %s' % NAME)
+        for x in 31, 32, 33:
+            for y in 31, 32, 33:
+                lines.append('%s\\map%d_%d.blp\tpetgarden_%s.blp' % (NAME, x, y, '32_32' if x == y == 32 else 'down' if x == 32 else 'across' if y == 32 else 'both'))
+        lines.append('%s\\end.blp\tend.blp' % NAME)
     open(os.path.join(out, 'textures', 'Minimap', 'md5translate_centurion.trs'), 'wb').write(('\r\n'.join(lines) + '\r\n').encode('latin1'))
 
 

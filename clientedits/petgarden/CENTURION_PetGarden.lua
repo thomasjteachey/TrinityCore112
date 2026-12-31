@@ -318,11 +318,15 @@ end)
 local driver = CreateFrame("Frame")
 driver:RegisterEvent("CHAT_MSG_ADDON")
 driver:RegisterEvent("PLAYER_ENTERING_WORLD")
+driver:RegisterEvent("GOSSIP_SHOW")
 driver:SetScript("OnEvent", function(self, event, prefix, message)
 	if event == "PLAYER_ENTERING_WORLD" then
 		-- Whatever was going on, it was in the garden that has just been left.
 		bout.stage = 0
 		DrawRing()
+	elseif event == "GOSSIP_SHOW" then
+		-- The box for a name says "Enter Code" everywhere else.
+		StaticPopupDialogs["GOSSIP_ENTER_CODE"].text = GetRealZoneText() == "Pet Garden" and "Who may come and visit?" or ENTER_CODE
 	elseif prefix == "CCGAME" and type(message) == "string" then
 		local tag, payload = message:match("^PETG:(%u+):(.*)$")
 		if tag and handlers[tag] then

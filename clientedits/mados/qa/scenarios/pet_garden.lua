@@ -76,10 +76,15 @@ local function Options()
 end
 local function Talk(name)
     if GossipFrame:IsShown() then CloseGossip() Wait(0.4) end
-    Secure(("TargetUnit(%q)"):format(name))
-    Wait(0.2)
-    Secure('InteractUnit("target")')
-    if not Until(4, function() return GossipFrame:IsShown() and GetNumGossipOptions() > 0 end) then
+    local function Ask(seconds)
+        Secure(("TargetUnit(%q)"):format(name))
+        Wait(0.2)
+        Secure('InteractUnit("target")')
+        return Until(seconds, function() return GossipFrame:IsShown() and GetNumGossipOptions() > 0 end)
+    end
+    -- One that is far away comes when it is whistled for.
+    if not Ask(1.5) then DoEmote("WHISTLE") Wait(7) Log("whistled for " .. name) end
+    if not GossipFrame:IsShown() and not Ask(4) then
         Log("no menu; target " .. tostring(UnitName("target")))
         return {}
     end
