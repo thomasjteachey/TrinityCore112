@@ -71,6 +71,25 @@ struct View
     bool regenerating = false;  // Frenzied Regeneration is running
 };
 
+// Charging an enemy is the one leap either form has, so getting away means
+// charging somebody who stands well clear of whoever is hitting the bot.
+constexpr float ChargeClearDistance = 12.0f;
+constexpr float ChargeGainDistance = 8.0f;
+constexpr float ChargeCompanyRange = 10.0f;
+
+struct ChargeSpot
+{
+    float clearanceNow = 0.0f;      // nearest melee enemy to the bot
+    float clearanceThere = 0.0f;    // and to the enemy it would land beside
+    uint32_t company = 0;           // other enemies around that one
+};
+
+inline bool ChargeGetsAway(ChargeSpot const& spot)
+{
+    return !spot.company && spot.clearanceThere >= ChargeClearDistance &&
+        spot.clearanceThere >= spot.clearanceNow + ChargeGainDistance;
+}
+
 struct Memory
 {
     uint32_t sinceMs = 0;       // 0: not in the form

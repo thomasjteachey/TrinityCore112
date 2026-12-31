@@ -343,6 +343,7 @@ Playerbot.PvpClassSpells.Interrupt.OffTargetNoticePct = 50
 #        Description: How often (percent) a running bot that casts an instant at something
 #                     behind it jumps, turns to it in the air, casts, turns back and lands
 #                     running. Without the jump it casts while it runs on, facing away.
+#                     Only for spells that need the target in front (not Hunter's Mark).
 #        Default:     100 - (Whenever there is room to jump)
 #                     0   - (Never)
 

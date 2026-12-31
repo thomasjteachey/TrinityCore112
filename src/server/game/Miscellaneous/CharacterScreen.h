@@ -42,6 +42,11 @@ class WorldSession;
 //                               created, bit n = ChallengeModeSettings n
 //   "SURNAME\t<name>\t<surname>" the family name for that character, applied
 //                               when it is created (Miscellaneous/Surnames.h)
+//   "TALENTS\t"                 what every character on the account has learned
+//                               of its active spec; the Mados client's
+//                               battleground fight plays them with it. Answered
+//                               on SMSG_DBLOOKUP: "TALENTS", uint32 characters,
+//                               each uint64 guid, uint32 count, uint32 spells
 // Everything is inert with the keys at their defaults.
 namespace CharacterScreen
 {

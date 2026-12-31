@@ -5276,6 +5276,13 @@ void Spell::SendSpellGo()
         UpdateSpellCastDataAmmo(*castData.Ammo);
     }
 
+    if (m_targets.HasDst() && m_missilePathHeights.size() >= 2 && m_missilePathHeights.size() <= WorldPackets::Spells::MissilePath::MAX_POINTS)
+    {
+        castData.Path.emplace();
+        castData.Path->Step = m_missilePathStep;
+        castData.Path->Heights = m_missilePathHeights;
+    }
+
     // should be sent to self only
     if (castFlags & CAST_FLAG_POWER_LEFT_SELF && m_caster->IsPlayer())
     {

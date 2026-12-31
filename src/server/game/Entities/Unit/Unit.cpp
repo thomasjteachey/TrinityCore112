@@ -15376,6 +15376,12 @@ uint32 Unit::GetModelForForm(ShapeshiftForm form, uint32 spellId) const
                 if (Player::TeamForRace(GetRace()) == ALLIANCE)
                     return 21243;
                 return 21244;
+            case FORM_MOONKIN:
+                // Empowered Moonkin (81514) wears the owlkin's body: blue for the Alliance, brown for the Horde,
+                // like the two druid moonkins. Aura::HandleAuraSpecificMods changes it with the talent.
+                if (HasAura(81514))
+                    return Player::TeamForRace(GetRace()) == ALLIANCE ? 12237 : 5927;
+                break;
             default:
                 break;
         }

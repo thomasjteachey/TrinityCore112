@@ -1504,6 +1504,8 @@
                 Unit const* chargeTarget = pick.Ready(1238122) ? SelectEnemyGapCloserTarget(player, target, 8.0f, 25.0f, false) : nullptr;
                 Unit const* loose = player->GetGroup() ? ForeverLooseAttacker(player, target, 15.0f) : nullptr;
                 Unit const* casting = pick.Ready(5211) ? SelectEnemyCastingTarget(player, 8.0f, target) : nullptr;
+                Unit const* awayTarget = pressured && rage >= 50 && player->HealthBelowPct(40) ? SelectChargeAwayTarget(player, 1238122) : nullptr;
+                pick.Enemy(awayTarget, 71.2f, "druid feral charge", "charge away from the attackers", 1238122, awayTarget);
                 pick.Enemy(chargeTarget && player->IsWithinLOSInMap(chargeTarget), 70.7f, "druid feral charge", "close the gap and hold the target", 1238122, chargeTarget);
                 pick.Enemy(casting, 66.0f, "druid bash", "stun a caster", 5211, casting);
                 pick.Self(player->HealthBelowPct(45) && rage >= 200, 65.0f, "druid frenzied regeneration", "turn rage into health", 22842);

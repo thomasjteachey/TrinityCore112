@@ -7285,6 +7285,19 @@ Centurion.DeathThrow.Scale = 1
 Centurion.DeathThrow.MaxHeightChange = 2.5
 
 #
+#    Centurion.GearPaint.Enable
+#        Players on the Mados client can paint their armor at the transmogrifier. A painting
+#        costs what one transmogrified piece costs (Centurion.Transmog.TokenEntry and
+#        TokenCost), and is seen only between players who have transmog on. One painting per
+#        character, kept in character_gear_paint in the characters database (made when it is
+#        missing). Needs Centurion.Transmog.Enable. ".gearpaint wipe <player>" removes one.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
+
+Centurion.GearPaint.Enable = 0
+
+#
 #    Centurion.Sprays.Enable
 #        Players on the Mados client can spray an emblem on the wall, floor or ground they
 #        look at (a key they bind themselves). Everybody near by sees it. One per player: a
