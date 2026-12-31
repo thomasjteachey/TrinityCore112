@@ -10,11 +10,12 @@ HERE=$(pwd -W); OUT=${QA_OUT:-$(mktemp -d)}; mkdir -p "$OUT"; OUTW=$(cd "$OUT" &
 export QA_HOST=${QA_HOST:-brokilodeluxe@192.168.1.226}
 sql() { "/c/Program Files/PuTTY/plink.exe" -agent -batch "$QA_HOST" "$QA_AS bash -c '~/wq.sh world'" < "$1"; }
 gm() { "/c/Program Files/PuTTY/plink.exe" -agent -batch "$QA_HOST" "$QA_AS bash -c '~/wow/bin/soapcmd.sh centuriondev \"$1\"'" >/dev/null; }
-conf() { "/c/Program Files/PuTTY/plink.exe" -agent -batch "$QA_HOST" "$QA_AS bash -c 'sed -i \"s/^Centurion.Sprays.Enable = .*/Centurion.Sprays.Enable = $1/\" ~/wow/servers/tc-centuriondev/etc/worldserver.conf; ~/wow/bin/soapcmd.sh centuriondev \".reload config\"'" | tail -1; }
+conf() { "/c/Program Files/PuTTY/plink.exe" -agent -batch "$QA_HOST" "$QA_AS bash -c 'sed -i \"s/^Centurion.Sprays.Enable = .*/Centurion.Sprays.Enable = $1/\" ~/wow/servers/tc-centuriondev/etc/worldserver.conf; ~/wow/bin/soapcmd.sh centuriondev \".reload config\"'" >/dev/null; }
 for p in $PARTS; do
-  sed "s/^local PART = 1/local PART = $p/" sprays.lua > "$OUT/sprays_part$p.lua"
+  stamp=$(date +%Y%m%d-%H%M%S)-$p
+  sed "s/^local PART = 1/local PART = $p/; s/^local RUN = \"[^\"]*\"/local RUN = \"$stamp\"/" sprays.lua > "$OUT/sprays_part$p.lua"
   who=Madosprobe; place='1774.2,238.1,61,0'; more=(-Sql "$HERE/sprays_setup.sql"); [ "$p" = 1 ] || more=()
-  [ "$p" = 2 ] && { who=Madoshunt; place='1642.1,239.8,63.2,0'; }
+  [ "$p" = 2 ] && who=Madoshunt
   [ "$p" = 2 ] && gm ".revive $who"     # it died in the last run
   [ "$p" = 3 ] && conf 0
   ./sprays_drive.sh "$p" "$OUT/drive$p.log" & drive=$!
@@ -22,6 +23,7 @@ for p in $PARTS; do
   kill $drive 2>/dev/null; wait $drive 2>/dev/null
   run=$(ls -td "$PROFILE"/qa-runs/*sprays_part"$p" 2>/dev/null | head -1)
   echo "== part $p: $run"; tail -2 "$OUT/run$p.log"
-  cat "$run"/*.lua "$run"/*.txt 2>/dev/null | grep -a "SPR " | grep -a "CHECK\|ERROR\|RESULT" | sed 's/^[^"]*"//; s/",* *-*.*$//'
+  # the saved log holds the runs before this one too
+  grep -ah "SPR " "$run"/*.lua | awk -v s="$stamp" 'index($0, "SPR START " s) { on = 1 } on { print } END { if (!on) print "\"SPR CHECK FAIL the scenario did not start" }' | grep -a "CHECK\|ERROR\|RESULT" | sed 's/^[^"]*"//; s/",* *-*.*$//'
 done
 conf 1

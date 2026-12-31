@@ -18,6 +18,7 @@ say ".reload game_tele"         # run_qa.ps1 has put the places in by now
 if [ "$PART" = 1 ]; then
   at 62; say ".tele name $WHO SprayZombie"
   at 104; say ".tele name $WHO SprayHall"
+  at 128; say ".tele name $WHO SprayWall"
 else
   at 140; say ".tele name $WHO SprayFall"
   at 156; conf Enable 0; say ".reload config"
