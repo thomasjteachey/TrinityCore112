@@ -72,7 +72,9 @@ namespace VictoryPodium
         Alterac         = 6,    // towers, graveyards and mines
         Siege           = 7,    // gates and demolishers destroyed
         HonorableKills  = 8,    // killing blows and assists
-        HardControl     = 9     // seconds enemies were stunned, feared, polymorphed or otherwise out of control
+        HardControl     = 9,    // seconds enemies were stunned, feared, polymorphed or otherwise out of control
+        ClutchHeals     = 10,   // heals that kept somebody alive who was nearly dead
+        Interrupts      = 11    // enemy casts cut off
     };
 
     // One player of the match, as the scoreboard has them.
@@ -86,6 +88,8 @@ namespace VictoryPodium
         uint32 Healing = 0;
         uint32 Objectives = 0;
         uint32 HardControl = 0;     // seconds
+        uint32 ClutchHeals = 0;
+        uint32 Interrupts = 0;
         float DeadPercent = 0.f;    // of the match
     };
 
@@ -97,15 +101,21 @@ namespace VictoryPodium
     };
 
     // Who stands on the podium, and only this decides it: the winners with the three highest scores, worked out as Heroes
-    // of the Storm works out its most valuable player.
+    // of the Storm works out its most valuable player, with what everybody did themselves added.
     //
-    //   + 1    for every takedown
+    //   + 1    for every takedown, a killing blow or an assist
+    //   + 0.5  more for every killing blow
+    //   + 1    for every clutch heal
+    //   + 0.4  for every interrupt
+    //   + 1    for every 15 seconds of hard control
     //   - 0.5  for every percent of the match spent dead
-    //   + 1    for the winning side's best damage, healing, objectives and hard control, each,
+    //   + 1    for the winning side's best damage, healing, objectives, hard control, clutch heals and interrupts, each,
     //   + 1    more when that is also the best of the match
     //
     // Heroes of the Storm's numbers are for matches in which the best player has about a dozen takedowns. Where there are
-    // more, everything but the takedowns counts for more in proportion, or forty kills would drown it.
+    // more, being dead and being the best count for more in proportion, or forty kills would drown them. To be the best
+    // at hard control, clutch heals and interrupts takes some of them, and in such a match more: one interrupt is not
+    // what won it.
     //
     // `kills` and `objective` are what this match's kills and objectives are called. The number a winner is shown with is
     // the one closest to the best of their side.
