@@ -3,7 +3,8 @@
 --   1  the transmogrifier's menu without and with transmog, painting with the mouse, undo, eraser, turning; no token,
 --      then one: the price, the picture in the world, transmog off and on, a second look at the window.
 --   2  after a new login: the paint is still there; another player's paint (a bot: needs the throwaway server build of
---      gear_paint_run.sh), the option that hides it, .gearpaint wipe.
+--      gear_paint_run.sh), the option that hides it, washing it off
+--      at the vendor, .gearpaint wipe.
 -- "CHECK ok" and "CHECK FAIL" lines are the result; every screenshot is logged as "shot N ...".
 local PART = 1
 
@@ -333,6 +334,40 @@ parts[2] = function()
         Check(Until(3, function() return Painted("target") end), "and shows it again")
     end
     ClearTarget()
+
+    -- washed off at the vendor, for nothing; a new painting costs a token again
+    GM(".go xyz -7096 -3770 10 1 3.14")
+    Wait(1)
+    GM(".npc add temp 110228")
+    Wait(1)
+    local tokens = GetItemCount(TOKEN)
+    Check(Pick("Wash the paint"), "asked the vendor to wash it off")
+    local sure
+    for i = 1, STATICPOPUP_NUMDIALOGS do
+        local popup = _G["StaticPopup" .. i]
+        if popup:IsShown() and popup.which == "GOSSIP_CONFIRM" then sure = i end
+    end
+    if Check(sure, "it asks first") then
+        Check(Painted("player"), "still painted while it asks")
+        Shot("wash it off?")
+        _G["StaticPopup" .. sure .. "Button1"]:Click()
+    end
+    Check(Until(4, function() return not Painted("player") end), "washed off")
+    Check(GetItemCount(TOKEN) == tokens, "washing is free")
+    Check(not Has(Menu(), "Wash the paint"), "nothing left to wash")
+    Pick("Paint my armor")
+    Wait(2.5)
+    Check(Cells() == 0, "the window begins clean again")
+    Swatch(0x2A6FDB)
+    Drag("LeftButton", 0.42, 0.66, 0.58, 0.66, 0.5)
+    CenturionGearPaintFrame.save:Click()
+    Wait(0.4)
+    Accept()
+    Check(Until(15, function() return Painted("player") end), "painted anew")
+    Wait(1)
+    Check(GetItemCount(TOKEN) == tokens - 1, "for one token")
+    CloseGossip()
+
     GM(".gearpaint wipe Madosprobe")
     Check(Until(4, function() return not Painted("player") end), "a game master wiped mine")
     Wait(0.7)
