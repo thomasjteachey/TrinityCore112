@@ -3838,6 +3838,14 @@ namespace
             return true;
         }
 
+        // A box that was left empty comes as a plain click.
+        if (action == ACTION_NAME)
+        {
+            CloseGossipMenuFor(player);
+            Garden->Rename(player, me, *this, "");
+            return true;
+        }
+
         if (action == ACTION_RACE)
             return ShowRaces(player, *Garden->Find(player));
         if (action == ACTION_TRAIN)
