@@ -12,7 +12,7 @@ function Sql([string]$File) { Get-Content "$PSScriptRoot\$File" -Raw | & 'C:\Pro
 & "$PSScriptRoot\roster.ps1" -Exe $Exe -Archive $Archive -DataOnly
 & "$qa\make_qa_profile.ps1" -Profile $Profile | Out-Null
 $config = "$Profile\WTF\Config.wtf"
-@(Get-Content $config | Where-Object { $_ -notmatch '^SET (character(Group|Place)|gxResolution) ' }) + 'SET characterGroup "2"' + 'SET characterPlace "0"' + "SET gxResolution `"$Size`"" | Set-Content $config -Encoding ASCII
+@(Get-Content $config | Where-Object { $_ -notmatch '^SET (character(Group|Place|Fight)|gxResolution) ' }) + 'SET characterGroup "2"' + 'SET characterPlace "0"' + 'SET characterFight "1"' + "SET gxResolution `"$Size`"" | Set-Content $config -Encoding ASCII
 $env:MADOS_DEV_GLUE_AFTER_WORLD = '1'
 $began = Get-Date
 try {
