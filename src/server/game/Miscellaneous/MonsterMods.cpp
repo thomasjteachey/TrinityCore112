@@ -705,7 +705,7 @@ void MailLeftWeapons()
         trans->Append(stmt);
         trans->PAppend("DELETE FROM character_stolen_weapon WHERE item = {}", item);
     } while (left->NextRow());
-    CharacterDatabase.DirectCommitTransaction(trans);
+    CharacterDatabase.CommitTransaction(trans);             // the two statements only exist on the async connections
     TC_LOG_INFO("server.loading", ">> Mailed {} stolen weapons home", left->GetRowCount());
 }
 

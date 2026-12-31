@@ -287,7 +287,7 @@ function tests.borrowing_bags()
     GM(".additem 2488", 1)                          -- Gladius, white
     local _, other = GetItemInfo(2488)
     for bag = 0, 4 do for slot = 1, GetContainerNumSlots(bag) do local link = GetContainerItemLink(bag, slot) if link and link:find("item:2488:") then other = link end end end
-    Wear(other)
+    Until(12, function() Wear(other) return Hand() == other end)     -- it may stun me now and then
     Check(Hand() == other, "Borrowing: I drew another weapon in the fight")
     wait(1)
     Check(Kill(), "Borrowing: it is dead again")
