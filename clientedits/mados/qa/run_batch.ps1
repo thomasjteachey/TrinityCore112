@@ -25,7 +25,9 @@ $runs = @(
  @{n='auto_shot'; s='auto_shot'; a=@('-Character','Madoshunt','-Place',$far)}
  @{n='swing_timer'; s='swing_timer'; a=@('-Place',$dummy)}
  @{n='ragdoll'; s='ragdoll'; a=@('-Place','1936.4,1571.2,83.4,0')}
+ @{n='dropped_weapons'; s='dropped_weapons'; a=@('-Place','-13204.6,276.6,22.2,0.6'); sql='dropped_weapons_setup'}
  @{n='dead_chat'; s='dead_chat'; a=@('-Place','-13207,275,160,0'); sql='dead_chat_setup'; down='ragdoll_player_cleanup'}
+ @{n='killcam'; s='killcam'; a=@('-Place','2782.1,-1603.5,130.9,1.863','-TimeoutSeconds','780'); sql='ragdoll_player_setup'; drive='killcam_drive'; down='ragdoll_player_cleanup'}
  @{n='mail_refresh'; s='mail_refresh'; a=@('-Map','1','-Place','-7153.0,-3826.9,9.2,4.22'); sql='mail_refresh_setup'; down='mail_refresh_cleanup'}
  @{n='swing_anim'; s='swing_anim'; a=@('-Place',$dummy)}
  @{n='body_shape_create'; s='body_shape'; a=@(); glue='body_shape_create'}
@@ -35,7 +37,6 @@ $runs = @(
  @{n='appearance_change'; s='body_shape'; a=@(); glue='appearance_change'}
  @{n='appearance_barber'; s='body_shape'; a=@(); sql='appearance_barber'; glue='appearance_barber'}
 )
-if ($Only) { $Only = $Only -split ','; $runs = $runs | Where-Object { $Only -contains $_.n } }
 $plink = 'C:\Program Files\PuTTY\plink.exe'
 # The addon's log keeps growing across runs: only what this run added counts.
 function Get-SavedLog { $f = Get-ChildItem 'C:\Projects\Gamedev\wow\clients\centurion-qa\WTF\Account' -Recurse -Filter MadosSelfTest.lua -ErrorAction SilentlyContinue | Select-Object -First 1; if ($f) { @(Get-Content $f.FullName).Count } else { 0 } }
@@ -43,13 +44,32 @@ $lock = New-Object System.Threading.Mutex($false, 'Global\MadosForeverBuild')
 "waiting for the queue..."
 try { [void]$lock.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
 "got the queue $(Get-Date -Format HH:mm:ss)"
+# Runs named in <Scen>\also.txt join in: a batch that already waits for its turn can take more along.
+if ($Only) {
+    $Only = $Only -split ','
+    if (Test-Path "$Scen\also.txt") { $Only += @(Get-Content "$Scen\also.txt" | ForEach-Object Trim | Where-Object { $_ }) }
+    $runs = @($runs | Where-Object { $Only -contains $_.n }); "runs: $($runs.n -join ', ')"
+}
 try {
 foreach ($r in $runs) {
+    # As mf-qa.ps1: a client takes 1-1.5 GB, so wait (up to 15 min) for memory rather than push the machine into swapping.
+    $until = (Get-Date).AddMinutes(15)
+    while (((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB) -lt 1.8 -and (Get-Date) -lt $until) { Start-Sleep -Seconds 20 }
     $before = Get-SavedLog
     $args2 = @('-Exe', $Exe, '-Scenario', "$Scen\$($r.s).lua") + $r.a
     if ($r.sql) { $args2 += @('-Sql', "$Scen\$($r.sql).sql") }
     if ($r.glue) { $args2 += @('-GlueScript', "$Scen\$($r.glue).lua") }
+    # A scenario's part on the realm's console, beside the client; it gets a moment to take back what it set up.
+    $drive = $null
+    if ($r.drive) {
+        Get-ChildItem 'C:\Projects\Gamedev\wow\clients\centurion-qa\Screenshots' -File -ErrorAction SilentlyContinue | Remove-Item -Force
+        $drive = Start-Process 'C:\Program Files\Git\bin\bash.exe' -ArgumentList "`"$Scen\$($r.drive).sh`"", '"C:\Projects\Gamedev\wow\clients\centurion-qa"' -NoNewWindow -PassThru -RedirectStandardOutput "$env:TEMP\$($r.drive).log"
+    }
     $out = & pwsh -NoProfile -File "$PSScriptRoot\run_qa.ps1" @args2 2>&1 | Out-String
+    if ($drive) {
+        if (-not $drive.WaitForExit(250000)) { Stop-Process -Id $drive.Id -Force }
+        Get-Content "$env:TEMP\$($r.drive).log" | ForEach-Object { "     $_" }
+    }
     if ($r.down) {
         # The cleanups leave a character alone that is still online: the realm keeps it for a minute after the client quits.
         for ($i = 0; $i -lt 15; $i++) {

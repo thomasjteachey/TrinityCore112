@@ -13,6 +13,7 @@
 #undef private
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -68,12 +69,14 @@ static const C3Vector kStart(100.0f, 200.0f, 50.0f);
 // A rail 1 yard high this far from the unit on both sides (0: none), with a beam on the wall behind it 0.6 above it, and
 // another 0.6 above that. A body part beside them must not be lifted onto one, and from there onto the next.
 static float railAt = 0.0f;
+static int rays = 0;           // looks at the ground so far
 
 static float GroundAt(float x) {
     return kStart.z + groundSlope * (x - kStart.x);
 }
 
 static bool Ground(const C3Vector& pos, float up, float down, float* height) {
+    rays++;
     float z = GroundAt(pos.x);
     if (railAt > 0.0f) {
         float off = fabsf(pos.x - kStart.x) - railAt;
@@ -190,7 +193,7 @@ static bool Rigid(const CM2Ragdoll* rag) {
     return true;
 }
 
-struct Result { float labelTurn, boneTurn, labelOver; float worstAt, headHeight, away, hipsFromUnit, lowest, worstStick, sleptAt, travel; bool asleep; uint32_t bodies, particles; float size; };
+struct Result { float hop, hopTime; float labelTurn, boneTurn, labelOver; float worstAt, headHeight, away, hipsFromUnit, lowest, worstStick, sleptAt, travel; bool asleep; uint32_t bodies, particles; float size; };
 
 // The push a body starts with (UnitRagdoll::PreAnimate): 1.2 and 0.2 for a blow that only just killed, 5.9 and 1.5 for
 // a throw of 20 yards, 9.3 and 2.5 for 60, the furthest a server can ask for.
@@ -314,6 +317,60 @@ static Result SimulateOne(const char* name, float frameTime, float throwYards, f
     CHECK(result.worstStick < 0.15f);                       // bones keep their length, even for a frame
     CHECK(result.hipsFromUnit < params.leash * result.size + 0.35f);     // the body lies where the unit is
 
+    // Claude LOOSE: an explosion a yard from it. It hops, turns over and lies down again, still where its unit is.
+    for (float speed : {3.25f, 6.5f}) {
+        const float hipsWere = rag->m_particles[0].pos.z;
+        float highest = hipsWere, last = 0.0f;
+        rag->Shove(C3Vector(anchor.x - 1.0f, anchor.y + 0.3f, anchor.z), speed);
+        CHECK(!rag->Asleep() && CM2Ragdoll::ActiveCount() == 1);
+        for (float t = 0.0f; t < 8.0f && !rag->Asleep(); t += frameTime) {
+            rag->Step(frameTime, anchor);
+            rigid = rigid && Rigid(rag);
+            highest = std::fmax(highest, rag->m_particles[0].pos.z);
+            last = t;
+        }
+        hips = Pivot(fake, rag, 1);
+        const float off = sqrtf((hips.x - anchor.x) * (hips.x - anchor.x) + (hips.y - anchor.y) * (hips.y - anchor.y));
+        result.hop = std::fmax(result.hop, highest - hipsWere);
+        result.hopTime = std::fmax(result.hopTime, last);
+        CHECK(rigid);
+        CHECK(rag->Asleep() && CM2Ragdoll::ActiveCount() == 0);
+        CHECK(highest - hipsWere > (speed > 5.0f ? 0.3f : 0.05f) && highest - hipsWere < 1.8f);
+        CHECK(off < params.leash * result.size + 0.35f);
+        for (int i = 0; i < sticks; i++) {
+            C3Vector p = Pivot(fake, rag, kSticks[i][0]);
+            CHECK(p.z - GroundAt(p.x) > -0.05f - fabsf(slope) * 0.25f);
+            CHECK(fabsf(Dist(p, Pivot(fake, rag, kSticks[i][1])) - rest[i]) < 0.15f * rest[i]);
+        }
+    }
+
+    // Shoved when it has been awake for almost its whole time: it still gets the seconds to come down (it used to be put
+    // to rest in the air).
+    {
+        const float hipsWere = rag->m_particles[0].pos.z;
+        const C3Vector from(anchor.x - 1.0f, anchor.y + 0.3f, anchor.z);
+        float awake = 0.0f;
+        rag->Shove(from, 3.25f);
+        rag->m_age = 11.9f;
+        rag->Shove(from, 6.5f);
+        for (; awake < 8.0f && !rag->Asleep(); awake += frameTime) rag->Step(frameTime, anchor);
+        CHECK(rag->Asleep() && CM2Ragdoll::ActiveCount() == 0);
+        CHECK(awake > 0.5f);
+        CHECK(fabsf(rag->m_particles[0].pos.z - hipsWere) < 0.35f + fabsf(slope));
+    }
+
+    // Its unit goes out of sight while it lies still: nothing to it. While it moves: it leaves its place to others.
+    rag->Suspend();
+    CHECK(!rag->Suspended());
+    if (seed == 7919) {
+        CM2Ragdoll* gone = CM2Ragdoll::Create(fake.model, params);
+        CHECK(CM2Ragdoll::ActiveCount() == 1);
+        gone->Suspend();
+        CHECK(gone->Suspended() && gone->Asleep() && CM2Ragdoll::ActiveCount() == 0);
+        delete gone;
+        CHECK(CM2Ragdoll::ActiveCount() == 0);
+    }
+
     // A body at rest still goes where the unit goes.
     C3Vector before = Pivot(fake, rag, 3);
     anchor.x += 3.0f;
@@ -338,12 +395,87 @@ static void Simulate(const char* name, float frameTime, float throwYards, float 
         worst.lowest = std::fmin(worst.lowest, r.lowest);
         worst.labelTurn = std::fmax(worst.labelTurn, r.labelTurn);
         worst.boneTurn = std::fmax(worst.boneTurn, r.boneTurn);
+        worst.hop = std::fmax(worst.hop, r.hop);
+        worst.hopTime = std::fmax(worst.hopTime, r.hopTime);
         if (r.worstStick > worst.worstStick) { worst.worstStick = r.worstStick; worst.worstAt = r.worstAt; }
         worst.sleptAt = r.sleptAt == 0.0f || worst.sleptAt == 0.0f ? 0.0f : std::fmax(worst.sleptAt, r.sleptAt);
     }
     std::printf("%-24s %s | %u bodies, %u particles | head at most %.2f up, hips at most %.2f yd from the unit, lowest joint %.2f, "
-        "worst stick %.1f%% (at %.2f s), all asleep by %.1f s, sharpest turn of the name %.2f yd/s (its bone %.2f)\n", name, failures == before ? "ok    " : "FAILED", worst.bodies, worst.particles,
-        worst.headHeight, worst.hipsFromUnit, worst.lowest, worst.worstStick * 100.0f, worst.worstAt, worst.sleptAt, worst.labelTurn, worst.boneTurn);
+        "worst stick %.1f%% (at %.2f s), all asleep by %.1f s, sharpest turn of the name %.2f yd/s (its bone %.2f), shoved: %.2f up, still in %.1f s\n", name, failures == before ? "ok    " : "FAILED", worst.bodies, worst.particles,
+        worst.headHeight, worst.hipsFromUnit, worst.lowest, worst.worstStick * 100.0f, worst.worstAt, worst.sleptAt, worst.labelTurn, worst.boneTurn, worst.hop, worst.hopTime);
+}
+
+// The Death Physics slider (UnitRagdoll::Share): `level` of 10 bodies and of 60 looks at the ground a frame. They all die in
+// the same frame, thrown or not. Making them costs no look at all, a frame no more than their share, and every body comes to
+// lie where the server has its unit, whatever the level.
+static void Crowd(const char* name, float level, float frameTime, float throwYards, float slope) {
+    run = name;
+    const int before = failures;
+    groundSlope = slope;
+    auto share = [&](uint32_t most) { return std::max(static_cast<uint32_t>(ceilf(most * level - 0.001f)), 1u); };
+    const uint32_t count = share(10), budget = share(CM2Ragdoll::kFrameRays);
+    CM2Ragdoll::SetFrameRays(budget);
+    std::vector<Fake> fakes;
+    std::vector<CM2Ragdoll*> bodies;
+    for (uint32_t i = 0; i < count; i++) fakes.push_back(MakeFake(0.6f * i));
+    rays = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        M2RagdollParams params;
+        params.ground = &Ground;
+        params.seed = (i + 1) * 7919u;
+        params.push = throwYards > 0.0f ? C3Vector(5.9f, 0.0f, 1.5f) : C3Vector(-cosf(0.6f * i) * 2.0f, -sinf(0.6f * i) * 2.0f, 0.4f);
+        bodies.push_back(CM2Ragdoll::Create(fakes[i].model, params));
+        CHECK(bodies.back() != nullptr);
+    }
+    const int created = rays;
+    CHECK(created == 0);
+    CHECK(CM2Ragdoll::ActiveCount() == count);
+
+    const float throwTime = throwYards > 0.0f ? throwYards / sqrtf(throwYards * 19.29f / 1.1f) : 0.0f;
+    const float throwUp = 19.29f * 0.5f * throwTime * throwTime;
+    C3Vector anchor = kStart;
+    int most = 0;
+    float time = 0.0f, longest = 0.0f, slept = 0.0f, off = 0.0f, lowest = 1000.0f, head = 0.0f;
+    double total = 0.0;
+    uint32_t frames = 0;
+    while (time < 9.0f && CM2Ragdoll::ActiveCount()) {
+        time += frameTime;
+        if (throwYards > 0.0f) {
+            const float t = std::fmin(time / throwTime, 1.0f);
+            anchor.x = kStart.x + throwYards * t;
+            anchor.z = GroundAt(anchor.x) + throwUp * t * (1.0f - t);
+        }
+        rays = 0;
+        const auto begin = std::chrono::steady_clock::now();
+        for (CM2Ragdoll* rag : bodies) rag->Step(frameTime, anchor);
+        const float took = std::chrono::duration<float, std::micro>(std::chrono::steady_clock::now() - begin).count();
+        total += took;
+        longest = std::fmax(longest, took);
+        frames++;
+        most = std::max(most, rays);
+        slept = time;
+        for (CM2Ragdoll* rag : bodies) CHECK(Rigid(rag));
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        const C3Vector hips = Pivot(fakes[i], bodies[i], 1), top = Pivot(fakes[i], bodies[i], 5);
+        CHECK(bodies[i]->Asleep());
+        off = std::fmax(off, sqrtf((hips.x - anchor.x) * (hips.x - anchor.x) + (hips.y - anchor.y) * (hips.y - anchor.y)));
+        head = std::fmax(head, top.z - GroundAt(top.x));
+        for (const auto& stick : kSticks) {
+            const C3Vector p = Pivot(fakes[i], bodies[i], stick[0]);
+            lowest = std::fmin(lowest, p.z - GroundAt(p.x));
+        }
+    }
+    CHECK(most <= static_cast<int>(std::max(budget, 6 * count)));
+    CHECK(slept < 7.0f);
+    CHECK(off < 0.55f);                     // the leash: half the body's size
+    CHECK(head < 0.75f);
+    CHECK(lowest > -0.05f - fabsf(slope) * 0.25f);
+    CHECK(CM2Ragdoll::ActiveCount() == 0);
+    std::printf("%-24s %s | %u bodies at once: %d looks at the ground to make them, at most %d in a frame (allowed %u), %.0f us a frame (%.0f at most) | hips at most %.2f yd from the unit, "
+        "head at most %.2f up, lowest joint %.2f, all asleep by %.1f s\n", name, failures == before ? "ok    " : "FAILED", count, created, most, budget, total / std::max(frames, 1u), longest, off, head, lowest, slept);
+    for (uint32_t i = 0; i < count; i++) { delete bodies[i]; FreeFake(fakes[i]); }
+    CM2Ragdoll::SetFrameRays(CM2Ragdoll::kFrameRays);
 }
 
 // test_ragdoll.exe --model <file.m2> <out.txt> [throw yards]: the body a real skeleton gets, dropped (or thrown)
@@ -496,6 +628,32 @@ int main(int argc, char** argv) {
     loose.bendMinCos = cosf(20.0f * 0.017453292f);
     loose.drag = 0.4f;
     Simulate("loose joints", 1.0f / 60.0f, 0.0f, 0.0f, loose, false);
+
+    // The slider: as many as it lets move, on what it leaves them.
+    Crowd("slider at 100%", 1.0f, 1.0f / 60.0f, 0.0f, 0.0f);
+    Crowd("slider at 100%, thrown", 1.0f, 1.0f / 60.0f, 20.0f, 0.0f);
+    Crowd("slider at 100%, slope", 1.0f, 1.0f / 60.0f, 0.0f, 0.35f);
+    Crowd("slider at 50%", 0.5f, 1.0f / 60.0f, 0.0f, 0.0f);
+    Crowd("slider at 50%, thrown", 0.5f, 1.0f / 60.0f, 20.0f, 0.2f);
+    Crowd("slider at 25%, 20 fps", 0.25f, 1.0f / 20.0f, 20.0f, 0.2f);
+    Crowd("slider at 5%", 0.05f, 1.0f / 60.0f, 0.0f, 0.0f);
+    Crowd("slider at 5%, thrown", 0.05f, 1.0f / 60.0f, 20.0f, 0.2f);
+    Crowd("slider at 5%, slope", 0.05f, 1.0f / 20.0f, 0.0f, 0.35f);
+
+    // And the least that is ever left to one body, in the hard cases above.
+    CM2Ragdoll::SetFrameRays(1);
+    Simulate("few looks", 1.0f / 60.0f, 0.0f, 0.0f, normal, false);
+    Simulate("few looks, 12 fps", 1.0f / 12.0f, 0.0f, 0.0f, normal, false);
+    Simulate("few looks, slope", 1.0f / 60.0f, 0.0f, 0.35f, normal, false);
+    Simulate("few looks, hillside", 1.0f / 60.0f, 0.0f, 0.9f, normal, false);
+    pushLevel = 5.9f; pushUp = 1.5f;
+    Simulate("few looks, 20 yd uphill", 1.0f / 60.0f, 20.0f, 0.2f, normal, false);
+    Simulate("few looks, 20 yd, 20 fps", 1.0f / 20.0f, 20.0f, 0.0f, normal, false);
+    railAt = 0.35f;
+    Simulate("few looks, rail", 1.0f / 60.0f, 0.0f, 0.0f, normal, false);
+    railAt = 0.0f;
+    pushLevel = 2.0f; pushUp = 0.4f;
+    CM2Ragdoll::SetFrameRays(CM2Ragdoll::kFrameRays);
 
     // A model with too little to simulate gives no body, and says so with nullptr.
     run = "no body";
