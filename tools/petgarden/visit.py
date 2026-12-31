@@ -331,7 +331,7 @@ def games(host, guest):
     host.pump(1.5); guest.pump(1); said = len(host.said), len(guest.said); start = time.time(); find = lambda: next((m[1] for m in (re.search(r'Find ([^!]+)!', t) for t in reversed(host.said)) if m), None)
     old = None; found = 0; wrong = False
     while time.time() - start < 100 and not host.heard('You found them all!', said[0]):
-        name = find(); guid = next((g for g in host.units if g >> 24 & 0xFFFFFF not in (KEEPER, 925711) and host.kind(g >> 24 & 0xFFFFFF) == name and g not in (old,)), None)
+        name = find(); guid = next((g for g in list(host.units) if g >> 24 & 0xFFFFFF not in (KEEPER, 925711) and host.kind(g >> 24 & 0xFFFFFF) == name and g not in (old,)), None)
         if not guid: host.pump(0.3); guest.pump(0.1); continue
         if not wrong:
             other = next(g for g in host.units if g != guid and g >> 24 & 0xFFFFFF not in (KEEPER, MURLOC, CAT) and math.dist(host.units[g], host.units[guid]) > 3); host.touch(other); wrong = True; check(find() == name, 'another one does not count')
