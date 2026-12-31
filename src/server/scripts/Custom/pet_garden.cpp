@@ -294,7 +294,7 @@ namespace
     uint32 FruitMax() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.FruitPerTree", 3, true), 1, 20)); }
     uint32 RestSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.RestMinutes", 240, true), 1, 10080)) * MINUTE; }
     uint32 WakesADay() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.WakesADay", 3, true), 0, 1000)); }
-    uint32 HourSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.ExpeditionHour", 60, true), 1, 10080)) * MINUTE; }
+    uint32 HourSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.ExpeditionHour", 60, true), 0, 10080)) * MINUTE; }
     uint32 PrizeItem() { return uint32(std::max(sConfigMgr->GetIntDefault("Centurion.PetGarden.PrizeItem", 204200, true), 0)); }
 
     Species SpeciesOfKind(uint32 entry)

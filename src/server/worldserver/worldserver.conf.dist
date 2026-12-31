@@ -7535,6 +7535,7 @@ Centurion.Sprays.BoxItem = 35721
 #
 #    Centurion.PetGarden.ExpeditionHour
 #        Minutes an hour of an expedition takes: those to the shore, the hills and the isles take 2, 4 and 8.
+#        0: a pet is back as soon as it has left, for tests.
 #        Default:     60
 #
 #    Centurion.PetGarden.PrizeItem

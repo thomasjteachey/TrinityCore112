@@ -16,4 +16,4 @@ M rtstest_characters -e "UPDATE characters SET account=990001, map=0, position_x
   DELETE FROM character_spell WHERE guid IN ($one,$two) AND spell IN ($pets);
   INSERT INTO character_spell (guid, spell, active, disabled) SELECT g.g, s.s, 1, 0 FROM (SELECT $one g UNION SELECT $two) g, (SELECT ${pets/,/ s UNION SELECT }) s;"
 export HOST_NAME=$HOST GUEST_NAME=$GUEST REALM=$(awk -F= '/^RealmID/{gsub(/ /,"",$2);print $2}' "$HOME/wow/servers/tc-rtstest/etc/worldserver.conf" | tr -d '\r')
-printf 'GARDENQA1 %s\nGARDENQA2 %s\n' "$k1" "$k2" | timeout 420 python3 "$HERE/visit.py" 8103 "$one" "$two"
+printf 'GARDENQA1 %s\nGARDENQA2 %s\n' "$k1" "$k2" | timeout 560 python3 "$HERE/visit.py" 8103 "$one" "$two"

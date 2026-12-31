@@ -43,7 +43,7 @@ class Player:
     def __init__(self, label, port, account, key, guid):
         self.label, self.guid, self.account = label, guid, account
         self.sock = socket.create_connection(('127.0.0.1', port)); self.buffer, self.crypt = b'', None
-        self.map, self.pos, self.lines, self.said, self.units, self.going, self.menu, self.inworld = None, None, [], [], {}, {}, None, False
+        self.map, self.pos, self.lines, self.said, self.units, self.going, self.menu, self.inworld = None, None, [], [], {}, {}, None, False; self.things, self.names = {}, {}
         self.head = None; key = bytes.fromhex(key)
         op, data = self.packet(10); assert op == 0x1EC, hex(op)
         seed, mine = data[4:8], os.urandom(4)
@@ -96,7 +96,7 @@ class Player:
         if op == 0x236: self.map, *self.pos = struct.unpack_from('<I4f', d); self.inworld = True
         elif op == 0x390: self.send(0x391, d[:4] + struct.pack('<I', int(time.time() * 1000) & 0xffffffff))
         elif op == 0x3E:
-            self.map, *self.pos = struct.unpack_from('<I4f', d); self.units, self.going = {}, {}; self.menu = None; self.send(0xDC); log(self.label, 'now on map %d at %.1f %.1f' % (self.map, *self.pos[:2]))
+            self.map, *self.pos = struct.unpack_from('<I4f', d); self.units, self.going, self.things = {}, {}, {}; self.menu = None; self.send(0xDC); log(self.label, 'now on map %d at %.1f %.1f' % (self.map, *self.pos[:2]))
         elif op == 0xC7:
             guid, at = packed(d, 0)
             if guid == self.guid: self.send(0xC7, pack(guid) + struct.pack('<II', struct.unpack_from('<I', d, at)[0], 0))
@@ -110,6 +110,8 @@ class Player:
                 self.said += texts
                 if self.map == 1700 or 'garden' in ' '.join(texts).lower():
                     for t in texts: log(self.label, '"%s"' % t[:180])
+        elif op == 0x53: self.names[struct.unpack_from('<I', d)[0]] = d[4:d.index(0, 4)].decode()
+        elif op == 0xAA and len(d) >= 8: self.things.pop(struct.unpack_from('<Q', d)[0], None); self.units.pop(struct.unpack_from('<Q', d)[0], None)
         elif op == 0x17D:
             guid, _, text, n = struct.unpack_from('<QIII', d); at = 20; self.menu = (guid, [])
             for _ in range(n):
@@ -132,6 +134,7 @@ class Player:
         for m in re.finditer(rb'[\x02\x03]', d):
             try:
                 guid, at = packed(d, m.start() + 1)
+                if guid >> 48 == 0xF110 and d[at] == 5 and struct.unpack_from('<H', d, at + 1)[0] & 0x40: self.things[guid] = struct.unpack_from('<3f', d, at + 3)
                 if guid >> 48 != 0xF130 or d[at] != 3: continue
                 flags = struct.unpack_from('<H', d, at + 1)[0]
                 if not flags & 0x20: continue
@@ -188,12 +191,20 @@ class Player:
 
     def ask(self, request): self.send(0x95, struct.pack('<II', 7, 0xffffffff) + b'x\0' + ('CCGAMEREQ\tPETG:' + request).encode() + b'\0')
 
+    def use(self, entry):
+        guid = next((g for g in self.things if g >> 24 & 0xFFFFFF == entry), None)
+        if not check(guid is not None, '%s: object %d is here' % (self.label, entry)): return
+        x, y, z = self.things[guid]; self.walk(x + 2.5, y + 1.5, z + .3); self.send(0xB1, struct.pack('<Q', guid)); self.pump(0.6)
+
+    def name(self, guid, number):
+        self.send(0x52, struct.pack('<IQ', number, guid)); self.pump(0.5); return self.names.get(number)
+
     def heard(self, pattern, since=0): return any(re.search(pattern, t) for t in self.said[since:])
     def told(self, pattern, since=0): return any(re.search(pattern, t) for t in self.lines[since:])
 
 
 REALM = int(os.environ.get('REALM', '8')); PLAYERS = []
-KEEPER, MURLOC, CAT = 925700, 15186, 7385
+KEEPER, MURLOC, CAT, SHRINE = 925700, 15186, 7385, 925706
 
 
 SKILLS = 'Run', 'Swim', 'Fly', 'Power', 'Stamina'
@@ -235,6 +246,52 @@ def train(host):
     return was
 
 
+def shrine(host, guest):
+    """three addons a day, the same pet for both, nothing for a name that is none"""
+    host.use(SHRINE); check(host.told(r'^SHRINE:3$') and not host.told('^WOKE'), 'three to wake, none awake yet')
+    for bad in ('', 'a^b', 'x' * 65, 'a|b'): host.ask('WAKE:' + bad)
+    host.pump(0.8); check(not host.told('^WAKES'), 'a name that is none wakes nothing')
+    since = len(host.said); host.ask('WAKE:Recount'); host.wait(lambda: host.told('^WAKES'), 5, 'Recount wakes'); first = next(l for l in host.lines if l.startswith('WAKES'))
+    addon, name, kind, creature, glow, finder, more = first[6:].split('^'); check((addon, name, finder, more) == ('Recount', 'Recount', '', '2') and host.heard('first one ever to wake it', since), 'a new one: %s' % first)
+    n = len(host.lines); host.ask('WAKE:recount'); host.pump(0.8); check(not host.told('^WAKES', n), 'not twice')
+    host.ask('WAKE:Prat-3.0_Libraries'); host.pump(0.8); host.ask('WAKE:Blizzard_GuildBankUI'); host.pump(0.8)
+    names = [l[6:].split('^')[1] for l in host.lines if l.startswith('WAKES')]; check(names == ['Recount', 'Prat-3.0', 'Guild Bank'], 'their names: %s' % names)
+    since = len(host.said); host.ask('WAKE:Auctionator'); host.pump(0.8); check(host.heard('The shrine is quiet', since), 'three are enough for a day')
+    guest.pump(0.5); n = len(guest.lines); guest.ask('WAKE:RECOUNT'); guest.wait(lambda: guest.told('^WAKES', n), 5, 'the guest has it too'); same = next(l for l in guest.lines[n:] if l.startswith('WAKES'))
+    check(same.split('^')[1:5] == first.split('^')[1:5] and same.split('^')[5] == os.environ['HOST_NAME'], 'the same pet, and who was first: %s' % same)
+    guest.use(SHRINE); check(guest.told(r'^SHRINE:2$', n) and guest.told(r'^WOKE:Recount\^Recount', n), 'the window of the guest knows it')
+    here = [g for g in host.units if g >> 24 & 0xFFFFFF == int(creature)]; names = {host.name(g, 0x80000000 | k) for k, g in enumerate(here)}; check('Recount' in names, 'it answers to its name: %s' % names)
+    menu = host.talk(int(creature), mine=True); check(menu and len(menu) == 10 and all(v <= 20 for v in skills(menu)) and sum('gifted' in t for t in menu) == 2, 'it is a pet like the others: %s' % menu)
+    return {l[6:].split('^')[1]: int(l[6:].split('^')[3]) for l in host.lines if l.startswith('WAKES')}
+
+
+def cards(host, since=0): return [dict(zip(('name', 'creature', 'place', 'day', 'story', 'brings'), l[5:].split('^'))) for l in host.lines[since:] if l.startswith('CARD')]
+
+
+def send(host, pet, place):
+    host.talk(pet, mine=True); host.pick('Go on an expedition'); options = [t for _, t in (host.menu or (0, []))[1]]
+    if any(place in t for t in options): host.pick(place)
+    return options
+
+
+def expeditions(host, woken):
+    """an hour takes no time on this realm: they come back as soon as they are gone"""
+    since = len(host.lines); pets = [MURLOC, CAT, *woken.values()]; places = 'The coral shore: 2 hours', 'The jungle hills: 4 hours', 'The cloud isles: 8 hours'
+    said = len(host.said)
+    for pet, place in zip(pets, places): check(any(place in t for t in send(host, pet, place)), 'sent to %s' % place[:-9])
+    check(sum(1 for t in host.said[said:] if ' sets off for ' in t) == 3, 'three set off')
+    full = send(host, pets[3], places[0]); check(any('are away already' in t for t in full) or len(cards(host, since)) > 0, 'a fourth has to wait: %s' % full)
+    host.wait(lambda: len(cards(host, since)) >= 3, 40, 'all three are back')
+    for round_ in range(3):
+        n = len(host.lines)
+        for pet, place in zip(pets, places): send(host, pet, place)
+        host.wait(lambda: len(cards(host, n)) >= 3, 40, 'and again')
+    got = cards(host, since); found = [c['brings'] for c in got if 'for your garden' in c['brings']]; check(len(got) == 12 and all(c['story'].startswith(c['name']) for c in got), '%d cards' % len(got))
+    for c in got: log('CARD', '%(place)s %(day)s %(story)s | %(brings)s' % c)
+    host.pump(1); put = {g >> 24 & 0xFFFFFF for g in host.things if 925710 <= g >> 24 & 0xFFFFFF <= 925721}; check(len(put) == len(found) > 0, 'what they found stands here: %s of %s' % (sorted(put), found))
+    return put
+
+
 def main():
     port, one, two = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); keys = [l.split() for l in sys.stdin.read().strip().split('\n')]
     host = Player('host', port, *keys[0], one); PLAYERS.append(host); guest = Player('guest', port, *keys[1], two); PLAYERS.append(guest)
@@ -273,15 +330,23 @@ def main():
     guest.talk(MURLOC, mine=True); guest.pick('Race!'); guest.pick('Join the Meadow Dash')
     host.wait(lambda: host.heard('The finish:', heard), 80, 'the race is over'); board = next((t for t in host.said[heard:] if 'The finish:' in t), '')
     check(os.environ['HOST_NAME'] in board and os.environ['GUEST_NAME'] in board, 'both are on the board'); host.pump(9); guest.pump(1)
+    woken = shrine(host, guest)
     # home again
     host.talk(KEEPER); host.pick('A visitor should go home'); host.pick(os.environ['GUEST_NAME'])
     guest.wait(lambda: guest.map != 1700, 15, 'sent home'); check((guest.map, round(guest.pos[0]), round(guest.pos[1])) == (home[0], round(home[1]), round(home[2])), 'back where it came from: %s' % (guest.pos[:2],))
     host.wait(lambda: host.heard('went home'), 5, 'hears that it left')
     guest.ask('ACCEPT:' + garden[1]); guest.pump(2); check(guest.map != 1700, 'an invitation is good for one visit')
+    ornaments = expeditions(host, woken)
     was = train(host)
+    # one is away while its owner is elsewhere: they are told, and find it on their next visit
+    said, far = len(host.said), len(host.lines); last = list(woken.values())[0]; send(host, last, 'The coral shore'); host.pump(0.5)
     host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again')
+    host.wait(lambda: host.heard('is back from its expedition and waits for you', said), 12, 'told that it is back')
     # all of it is remembered
-    host.pump(2); host.talk(KEEPER); host.pick('Take me to the Pet Garden'); host.wait(lambda: host.map == 1700, 15, 'in the garden again'); host.pump(3)
+    host.talk(KEEPER); host.pick('Take me to the Pet Garden'); host.wait(lambda: host.map == 1700, 15, 'in the garden again'); host.pump(3)
+    host.wait(lambda: len(cards(host, far)) == 1, 6, 'it comes home'); host.pump(1)
+    put = {g >> 24 & 0xFFFFFF for g in host.things if 925710 <= g >> 24 & 0xFFFFFF <= 925721}; check(put >= ornaments, 'the ornaments are still there: %s' % sorted(put))
+    host.use(SHRINE); check(host.told('^SHRINE:0$', far) and sum(l.startswith('WOKE') for l in host.lines[far:]) == 3, 'the shrine remembers')
     for pet, mood in ((MURLOC, 'worn out'), (CAT, 'tired')):
         menu = host.talk(pet, mine=True); check(menu and 'Train! (%s)' % mood in menu and skills(menu) == was[pet], 'still %s: %s' % (mood, menu))
     host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again')
