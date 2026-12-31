@@ -11,7 +11,7 @@ trap 'clean; exit' TERM INT
 echo "REPLACE INTO centuriondevworld.game_tele (id, position_x, position_y, position_z, orientation, map, name) VALUES
 (299760, 2224.3, -1783.7, 68, 2.618, 0, 'KcMages'), (299761, -13207, 275, 160, 0, 0, 'KcSky');" | sql
 say "reload game_tele"
-# after case:  1 off  2 watch  3 move  4 escape  5 release  6 hold (mages)
+# after case:  1 off  2 watch  3 walk  4 escape  5 release  6 hold (mages)
 for next in "" "" "" "" KcMages KcSky; do
     n=$((n + 1)); until=$((SECONDS + 240))
     until [ "$(ls "$SHOTS"/*.tga 2>/dev/null | wc -l)" -ge $n ]; do [ $SECONDS -gt $until ] && { echo "no call $n from the client"; break 2; }; sleep 0.5; done
