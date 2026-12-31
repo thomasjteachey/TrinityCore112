@@ -1,7 +1,8 @@
 -- The screen over the Gurubashi Arena (client: WorldClient/ArenaScreen.cpp, VideoPlayer.cpp, CenturionArenaScreen.lua;
 -- server: scripts/Custom/custom_arena_screen.cpp), on the private test realm. It plays real videos from YouTube, about 2 min:
---   pwsh -NoProfile -File tools\tanaris\realm\rts-qa.ps1 -Exe <exe> -Server <commit> -Map 0 -Place '-13256.7,236.2,39.5,0.611'
+--   pwsh -NoProfile -File tools\tanaris\realm\rts-qa.ps1 -Exe <exe> -Server <commit> -Map 0 -Place '-13226.2,220.6,33.3,1.137'
 --        -Scenario clientedits\mados\qa\scenarios\arena_screen.lua -Drive clientedits\mados\qa\scenarios\arena_screen_drive.sh
+--        -Sql clientedits\mados\qa\scenarios\arena_screen_npc.sql
 -- "CHECK ok" and "CHECK FAIL" lines are the result.
 local SHORT, LONG = "jNQXAC9IVRw", "aqz-KE-bpKQ"        -- 19 seconds; over 10 minutes
 local Look = CenturionArenaScreen_GetState
@@ -66,6 +67,16 @@ local script = coroutine.create(function()
     GM(".modify money 1000000")
     CenturionArenaScreen_Toggle()
     wait(0.5)
+    Check(not select(5, Look()) and not CenturionArenaScreenFrameAddress:IsShown(), "without the goblin nothing can be queued")
+    Shot("without the goblin")
+    Refused("npc", SHORT, 19, 99999999, "from afar")
+    CenturionArenaScreen_Toggle()
+    GM(".go xyz -13217.9 229 33.5 0 1.2", 2)
+    MadosQASecure([[TargetUnit("Flicks Reelspinner")]])
+    Check(UnitName("target") == "Flicks Reelspinner", "the goblin is there")
+    wait(0.5)
+    MadosQASecure([[InteractUnit("target")]])
+    Check(Until(4, function() return CenturionArenaScreenFrame:IsShown() end) and select(5, Look()) and CenturionArenaScreenFrameAddress:IsShown(), "talking to him opens the window")
     local window, cost = CenturionArenaScreenFrame, CenturionArenaScreenFrameCost
     Check(window and window:IsShown() and CenturionArenaScreenBar:IsShown(), "the bar and the window are there")
     SetView(2)
@@ -151,7 +162,7 @@ local script = coroutine.create(function()
     end
     GM(".go xyz -14300 500 10 0", 4)
     Check(not Look() and not CenturionArenaScreenBar:IsShown() and select(4, Look()) == "idle", "in Booty Bay there is nothing of it")
-    GM(".go xyz -13256.7 236.2 39.5 0 0.611", 3)
+    GM(".go xyz -13217.9 229 33.5 0 1.2", 3)
     Check(Until(12, function() return (Look()) end), "back: it is there again")
     CenturionArenaScreen_Add(SHORT, 200, 99999999, "stays on")
     Check(Until(4, function() local _, count = Look() return count > 0 and CenturionArenaScreen_GetItem(count) == 200 end), "another one")

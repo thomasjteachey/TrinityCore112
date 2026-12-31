@@ -1,8 +1,8 @@
 /*
  * Centurion: the screen over the Gurubashi Arena.
  *
- * Everybody in the arena sees the same YouTube video at the same second. A player who wants to show one pays gold for
- * it: the longer the video and the more videos are in front of it, the more. Nothing longer than MaxLength is taken.
+ * Everybody in the arena sees the same YouTube video at the same second. A player who wants to show one talks to the
+ * goblin who runs it (npc_arena_screen, beside the arena master) and pays gold: the longer the video and the more videos are in front of it, the more. Nothing longer than MaxLength is taken.
  *
  * The realm never talks to YouTube. It keeps the queue, the clock and the money, and knows a video by its 11 letters;
  * the Mados client plays it with YouTube's own player (WorldClient/ArenaScreen.cpp). The client that asks for a video
@@ -20,7 +20,8 @@
  *              SCREEN:LIST:<count>:<ms the first has been on; under 0: it starts in as many>
  *              SCREEN:ITEM:<n, from 1>:<id>:<mine>:<video>:<seconds>:<who>:<title>      <count> of these follow
  *              SCREEN:OK:<copper paid>:<videos in front>
- *              SCREEN:NO:<far|muted|full|long|video|price|gold>
+ *              SCREEN:OPEN                                     the player talks to the goblin
+ *              SCREEN:NO:<far|npc|muted|full|long|video|price|gold>
  *              SCREEN:OFF
  *
  * Everything runs on the world thread. Off unless Centurion.ArenaScreen.Enable = 1.
@@ -29,6 +30,7 @@
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "Config.h"
+#include "Creature.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
 #include "Miscellaneous/AddonRequestRoutes.h"
@@ -36,6 +38,7 @@
 #include "ObjectGuid.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "ScriptedCreature.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "StringConvert.h"
@@ -55,6 +58,9 @@ using namespace Trinity::ChatCommands;
 namespace
 {
     constexpr uint32 MAP_ID = 0;
+    constexpr uint32 NPC_OPERATOR = 925710;
+    // The client puts its window away sooner (ArenaScreen.cpp, kTalk).
+    constexpr float NPC_YARDS = 15.0f;
     constexpr size_t TITLE_BYTES = 120;
     // Between two videos: time for the clients to load the next one.
     constexpr int32 BREAK_MS = 3000;
@@ -224,6 +230,9 @@ namespace
         if (!IsNear(player, 0.0f))
             return "far";
 
+        if (!player->IsAlive() || !player->FindNearestCreature(NPC_OPERATOR, NPC_YARDS))
+            return "npc";
+
         if (!player->GetSession()->CanSpeak())
             return "muted";
 
@@ -360,6 +369,35 @@ namespace
         return Trinity::StringFormat("{}:{:02}", seconds / 60, seconds % 60);
     }
 }
+
+// The one who puts the videos on. Everything else happens in the client's window.
+class npc_arena_screen : public CreatureScript
+{
+public:
+    npc_arena_screen() : CreatureScript("npc_arena_screen") { }
+
+    struct npc_arena_screenAI : public ScriptedAI
+    {
+        npc_arena_screenAI(Creature* creature) : ScriptedAI(creature) { }
+
+        bool OnGossipHello(Player* player) override
+        {
+            if (!Enabled())
+                me->Whisper("The screen's out of order. Come back later, pal.", LANG_UNIVERSAL, player);
+            else if (!_listeners.count(player->GetGUID()))
+                me->Whisper("You can't work my screen with that old client, pal.", LANG_UNIVERSAL, player);
+            else
+                SendLine(player, "SCREEN:OPEN");
+
+            return true;
+        }
+    };
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        return new npc_arena_screenAI(creature);
+    }
+};
 
 class custom_arena_screen_world : public WorldScript
 {
@@ -519,6 +557,7 @@ private:
 void AddSC_custom_arena_screen()
 {
     AddonRequestRoutes::Register("SCREEN", &HandleRequest);
+    new npc_arena_screen();
     new custom_arena_screen_world();
     new custom_arena_screen_player();
     new custom_arena_screen_commandscript();
