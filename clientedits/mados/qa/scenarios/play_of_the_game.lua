@@ -1,15 +1,18 @@
 -- The Play of the Game (client: Object/ObjectClient/PlayOfTheGame.cpp, CenturionPlayOfTheGame.lua; server:
--- Battlegrounds/BattlegroundPlay*.cpp) at the end of five real matches on CenturionDev, in one login. Run it through
--- play_of_the_game_run.sh, which starts and ends each match over the realm's console.
+-- Battlegrounds/BattlegroundPlay*.cpp) at the end of real matches on CenturionDev, in one login. Run it through
+-- play_of_the_game_run.sh, which starts and ends each match over the realm's console and switches the realm's settings.
 --   watch    Arathi Basin, the player at the own base and the play far away: seen to its end, filmed for the GIF
 --   escape   a 3v3 arena skirmish: Escape two seconds into the picture
 --   leave    Arathi Basin: Leave Battleground pressed two seconds into the picture
 --   late     Arathi Basin: the card comes and the clip does not: the final scores as soon as the card is over
 --   off      Arathi Basin with the option off: the stock end of a match
+--   keyoff   Arathi Basin with the option on and the realm's key off: the same
+--   cancel   a 3v3 arena skirmish, left while it is under way: the realm breaks it off (EndNow)
+--   empty    Arathi Basin, left while it is under way: nobody but bots is in it any more, so the realm ends it
 -- It starts beside the arena battlemaster in Orgrimmar, where every match puts it back. The realm needs
 -- Centurion.PlayOfTheGame.Enable = 1 and, as its matches here are all bots, MinScore = 1.
 -- "CHECK ok/FAIL" lines are the verdict.
-local MATCHES = MATCHES or { "watch", "escape", "leave", "late", "off" }
+local MATCHES = MATCHES or { "keyoff", "watch", "escape", "off", "cancel", "empty" }
 local MODE = "-"
 local shotCount = 0
 local function L(text) table.insert(MadosSelfTestLog, ("%.2f PLAY %s: %s"):format(GetTime(), MODE, text)) end
@@ -70,6 +73,7 @@ watch:SetScript("OnUpdate", function(_, elapsed)
         shotCount = shotCount + 1
         Screenshot()
     end
+    if (MODE == "cancel" or MODE == "empty") and Inside() and Showing() then seen.flash = (seen.flash or 0) + 1 end
     if not seen.ended then
         if not (Inside() and GetBattlefieldWinner()) then return end
         seen.ended = now
@@ -196,12 +200,13 @@ local function Clean(where)
 end
 
 local function Verdict()
-    if MODE == "off" then
+    if MODE == "off" or MODE == "keyoff" then
+        local off = MODE == "off"
         Sleep(4)
-        Check(not seen.began and not Showing() and CenturionPlayOfTheGame("state") == "off", "nothing plays")
+        Check(not seen.began and not Showing() and CenturionPlayOfTheGame("state") == (off and "off" or "idle"), "nothing plays")
         Check(seen.scores and seen.scores - seen.ended < 1, ("the final scores are there at once (%.2f s)"):format(seen.scores and seen.scores - seen.ended or -1))
         local q = QA()
-        Check(q.said == 0 and q.size == 0, "the realm knows and sent none: " .. Describe(q))
+        Check(q.said == (off and 0 or 1) and q.size == 0, "the realm knows and sent none: " .. Describe(q))
         return
     end
     WaitFor(6, function() return seen.began end)
@@ -262,7 +267,7 @@ local function Match(mode)
     MadosQAPlayOfTheGame(mode == "late" and "late" or "in time")
     Sleep(2)
     L("begins: " .. Describe(QA()))
-    if mode == "escape" then JoinArena() else JoinArathi() end
+    if mode == "escape" or mode == "cancel" then JoinArena() else JoinArathi() end
     local invited = WaitFor(60, function()
         for queue = 1, MAX_BATTLEFIELD_QUEUES do
             if GetBattlefieldStatus(queue) == "confirm" then
@@ -277,8 +282,16 @@ local function Match(mode)
     Sleep(4)
     CameraZoomOut(6)
     L(("in %s, %s"):format(tostring((GetInstanceInfo())), tostring(select(2, IsInInstance()))))
-    if not WaitFor(200, function() return seen.ended end) then return Quit("the match never ended") end
-    Verdict()
+    if mode == "cancel" or mode == "empty" then
+        Sleep(18)       -- the realm's console opens the gates within a few seconds
+        Check(not seen.ended, "the match was still under way when we left")
+        MadosQASecure("LeaveBattlefield()")
+        WaitFor(25, function() return not Inside() end)
+        L(("the card was up for %d frames on the way out"):format(seen.flash or 0))
+    else
+        if not WaitFor(200, function() return seen.ended end) then return Quit("the match never ended") end
+        Verdict()
+    end
     if Inside() then
         WorldStateScoreFrameLeaveButton:Click()
         WaitFor(25, function() return not Inside() end)

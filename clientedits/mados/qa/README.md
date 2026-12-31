@@ -249,14 +249,17 @@ The podium stands at one spot of each map, `SpotOf()` in the server's `Battlegro
 
 ## Play of the Game (2026-12-30)
 
-`scenarios/play_of_the_game_run.sh <exe> ["watch escape leave late off"] ["75 150 50 50 15"]` plays five real matches on CenturionDev
-in one login of Madosprobe, about ten minutes, and looks at the end of each: a play far away seen to its end (filmed), Escape in the
-middle of one in an arena, Leave Battleground in the middle of one, a card whose clip never arrives, and the option off. The matches
-start and end over the realm's console (`.bgstart`, `.bgend`). The realm needs `Centurion.PlayOfTheGame.Enable = 1`, and
-`MinScore = 1` because everybody but Madosprobe is a bot there and bots count for less. The script prints the verdict and the run
-folder; `make_play_of_the_game_gif.py <run folder> <out.gif> [watch|escape]` makes the GIF. `MadosQAPlayOfTheGame()` (automation
-builds) tells how a play goes: its clock, packets and stand-ins, how long after the card the clip was whole, how long the land took,
-where the camera and the star are; `MadosQAPlayOfTheGame("late")` lets no clip arrive until `("in time")`.
+`scenarios/play_of_the_game_run.sh <exe> ["keyoff watch escape off cancel empty"] ["75 75 75 15 0 0"]` plays six real matches on
+CenturionDev in one login of Madosprobe, about ten minutes, and looks at the end of each: the realm's key off, a play far away seen to
+its end (filmed), Escape in the middle of one in an arena, the option off, an arena broken off because we leave it, and a battleground
+that everybody leaves. "leave late" are two more: Leave Battleground in the middle of a play, and a card whose clip never arrives. The
+matches start and end over the realm's console (`.bgstart`, `.bgend`). The script sets `Centurion.PlayOfTheGame.Enable`, `MinScore = 1`
+(everybody but Madosprobe is a bot there, and bots count for less) and `Measure = 1` on the realm and puts back what was there. It prints
+the verdict of the client and, from the realm's log, of `play_of_the_game_realm.py`: what recording cost, and that every recording was
+thrown away. Exit code 1 if anything was wrong. `make_play_of_the_game_gif.py <run folder> <out.gif> [watch|escape]` makes the GIF.
+`MadosQAPlayOfTheGame()` (automation builds) tells how a play goes: its clock, packets and stand-ins, how long after the card the clip
+was whole, how long the land took, where the camera and the star are; `MadosQAPlayOfTheGame("late")` lets no clip arrive until
+`("in time")`.
 
 What recording costs the realm: `Centurion.PlayOfTheGame.Measure = 1` writes two lines to the log (`server.play`) at the end of every
 match: the map's updates, the recorder's part of them in milliseconds, packets, memory, and how the clip went out. With `Enable = 0`
