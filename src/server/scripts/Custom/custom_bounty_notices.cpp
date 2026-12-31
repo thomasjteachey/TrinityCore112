@@ -82,6 +82,7 @@
 #include "GameObject.h"
 #include "GameTime.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Item.h"
 #include "Log.h"
 #include "Mail.h"
@@ -1169,7 +1170,8 @@ namespace
 
         uint32 people = 0;
         for (GroupReference* ref = group->GetFirstMember(); ref != nullptr; ref = ref->next())
-            if (Player* member = ref->GetSource(); member && !BarracksHardcore::IsPlayerbot(member))
+            if (Player* member = ref->GetSource(); member && !BarracksHardcore::IsPlayerbot(member) &&
+                !Hirelings::IsHireling(member->GetGUID()))
                 ++people;
         return std::max<uint32>(people, 1);
     }
@@ -1483,7 +1485,7 @@ namespace
                     {
                         Player* member = ref->GetSource();
                         if (!member || member == player || !member->IsInWorld() || BarracksHardcore::IsPlayerbot(member) ||
-                            member->GetZoneId() != player->GetZoneId())
+                            Hirelings::IsHireling(member->GetGUID()) || member->GetZoneId() != player->GetZoneId())
                             continue;
 
                         uint8 memberSlot = 0;

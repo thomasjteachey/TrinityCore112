@@ -88,6 +88,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "GroupMgr.h"
 #include "Guild.h"
 #include "GuildMgr.h"
@@ -8456,7 +8457,7 @@ int32 Player::ScaleHonorGain(float honor) const
 
 bool Player::RewardHonor(Unit* victim, uint32 groupsize, int32 honor, bool pvptoken)
 {
-    if (Battleground const* bg = GetBattleground(); bg && bg->IsCustomGame())
+    if (Battleground const* bg = GetBattleground(); bg && !bg->PaysHonor())
         return false;
 
     // 'Inactive' this aura prevents the player from gaining honor points and battleground tokens
@@ -10852,7 +10853,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
             {
                 loot->clear();
 
-                Group* group = GetGroup();
+                Group* group = Hirelings::SharedGroup(this);
                 bool groupRules = (group && go->GetGOInfo()->type == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules);
 
                 // check current RR player and get next if necessary
@@ -10887,7 +10888,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
 
             if (go->GetGOInfo()->type == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules)
             {
-                if (Group* group = GetGroup())
+                if (Group* group = Hirelings::SharedGroup(this))
                 {
                     switch (group->GetLootMethod())
                     {
@@ -10912,7 +10913,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
 
         if (go->getLootState() == GO_ACTIVATED)
         {
-            if (Group* group = GetGroup())
+            if (Group* group = Hirelings::SharedGroup(this))
             {
                 switch (group->GetLootMethod())
                 {
@@ -19612,7 +19613,7 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid /*= ObjectGuid::E
             continue;
         // just if !ingroup || !noraidgroup || raidgroup
         QuestStatusData& q_status = m_QuestStatus[questid];
-        if (q_status.Status == QUEST_STATUS_INCOMPLETE && (!GetGroup() || !GetGroup()->isRaidGroup() || qInfo->IsAllowedInRaid(GetMap()->GetDifficulty())))
+        if (q_status.Status == QUEST_STATUS_INCOMPLETE && (!Hirelings::SharedGroup(this) || !GetGroup()->isRaidGroup() || qInfo->IsAllowedInRaid(GetMap()->GetDifficulty())))
         {
             if (qInfo->HasSpecialFlag(QUEST_SPECIAL_FLAGS_KILL) /*&& !qInfo->HasSpecialFlag(QUEST_SPECIAL_FLAGS_CAST)*/)
             {
@@ -19661,7 +19662,7 @@ void Player::KilledPlayerCredit(uint16 count)
             continue;
         // just if !ingroup || !noraidgroup || raidgroup
         QuestStatusData& q_status = m_QuestStatus[questid];
-        if (q_status.Status == QUEST_STATUS_INCOMPLETE && (!GetGroup() || !GetGroup()->isRaidGroup() || qInfo->IsAllowedInRaid(GetMap()->GetDifficulty())))
+        if (q_status.Status == QUEST_STATUS_INCOMPLETE && (!Hirelings::SharedGroup(this) || !GetGroup()->isRaidGroup() || qInfo->IsAllowedInRaid(GetMap()->GetDifficulty())))
         {
             // PvP Killing quest require player to be in same zone as quest zone (only 2 quests so no doubt)
             if (qInfo->HasSpecialFlag(QUEST_SPECIAL_FLAGS_PLAYER_KILL) && GetZoneId() == static_cast<uint32>(qInfo->GetZoneOrSort()))
@@ -19916,7 +19917,7 @@ bool Player::HasQuestForItem(uint32 itemid, uint32 excludeQuestId /* 0 */, bool 
                 continue;
 
             // hide quest if player is in raid-group and quest is no raid quest
-            if (GetGroup() && GetGroup()->isRaidGroup() && !qinfo->IsAllowedInRaid(GetMap()->GetDifficulty()))
+            if (Hirelings::SharedGroup(this) && GetGroup()->isRaidGroup() && !qinfo->IsAllowedInRaid(GetMap()->GetDifficulty()))
                 if (!InBattleground()) //there are two ways.. we can make every bg-quest a raidquest, or add this code here.. i don't know if this can be exploited by other quests, but i think all other quests depend on a specific area.. but keep this in mind, if something strange happens later
                     continue;
 
@@ -22184,7 +22185,7 @@ InstanceSave* Player::GetInstanceSave(uint32 mapid, bool raid)
     InstancePlayerBind* pBind = GetBoundInstance(mapid, GetDifficulty(raid));
     InstanceSave* pSave = pBind ? pBind->save : nullptr;
     if (!pBind || !pBind->perm)
-        if (Group* group = GetGroup())
+        if (Group* group = Hirelings::SharedGroup(this))
             if (InstanceGroupBind* groupBind = group->GetBoundInstance(GetDifficulty(raid), mapid))
                 pSave = groupBind->save;
 
@@ -22492,10 +22493,10 @@ bool Player::CheckInstanceValidity(bool /*isLogin*/)
 
     // raid instances require the player to be in a raid group to be valid
     if (map->IsRaid() && !sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_RAID))
-        if (!GetGroup() || !GetGroup()->isRaidGroup())
+        if (!Hirelings::SharedGroup(this) || !GetGroup()->isRaidGroup())
             return false;
 
-    if (Group* group = GetGroup())
+    if (Group* group = Hirelings::SharedGroup(this))
     {
         // check if player's group is bound to this instance
         InstanceGroupBind* bind = group->GetBoundInstance(map->GetDifficulty(), map->GetId());
@@ -27772,7 +27773,7 @@ bool Player::HasQuestForGO(int32 GOId) const
             if (!qinfo)
                 continue;
 
-            if (GetGroup() && GetGroup()->isRaidGroup() && !qinfo->IsAllowedInRaid(GetMap()->GetDifficulty()))
+            if (Hirelings::SharedGroup(this) && GetGroup()->isRaidGroup() && !qinfo->IsAllowedInRaid(GetMap()->GetDifficulty()))
                 continue;
 
             for (uint8 j = 0; j < QUEST_OBJECTIVES_COUNT; ++j)
@@ -27854,6 +27855,10 @@ void Player::SendSummonRequestFrom(Unit* summoner)
             Tournament::SendRefusal(summonerPlayer, "be summoned");
         return;
     }
+
+    // Nor hired fighters (Hirelings.h).
+    if (Hirelings::IsHireling(GetGUID()))
+        return;
 
     m_summon_expire = GameTime::GetGameTime() + MAX_PLAYER_SUMMON_DELAY;
     m_summon_location.WorldRelocate(*summoner);

@@ -205,6 +205,7 @@ Battleground::Battleground()
     m_InBGFreeSlotQueue = false;
     m_SetDeleteThis     = false;
     m_IsCustomGame      = false;
+    m_Stakes            = 0.0f;
     m_CustomGameBotOnlyPreparation = false;
     m_CustomGamePendingCloneCount = 0;
     m_CustomRules       = BattlegroundCustomRules();
@@ -1395,7 +1396,7 @@ void Battleground::RemoveAuraOnTeam(uint32 SpellID, uint32 TeamID)
 // nobody meant them to have.
 void Battleground::CenturionRewardHonorToTeam(uint32 Honor, uint32 TeamID)
 {
-    if (m_IsCustomGame)
+    if (!PaysHonor())
         return;
 
     for (BattlegroundPlayerMap::const_iterator itr = m_Players.begin(); itr != m_Players.end(); ++itr)
@@ -1489,7 +1490,7 @@ void Battleground::AwardSpoilsChest(Player* player, bool won)
 
 void Battleground::RewardHonorToTeam(uint32 Honor, uint32 TeamID)
 {
-    if (m_IsCustomGame)
+    if (!PaysHonor())
         return;
 
     for (BattlegroundPlayerMap::const_iterator itr = m_Players.begin(); itr != m_Players.end(); ++itr)
@@ -1612,6 +1613,20 @@ static bool IsHumanOpponent(Player const* player)
 //
 // Nothing here reaches the hourly payout's records: they keep the configured
 // payout and the raw in-play medians.
+uint32 Battleground::MultiplyMatchHonor(Player* player, uint32 payout, float multiplier) const
+{
+    double total = double(payout) * double(multiplier);
+    if (uint32 const inPlay = GetMatchHonor(player->GetGUID()))
+    {
+        double const scale = double(player->ScaleHonorGain(1000000.0f)) / 1000000.0;
+        if (scale > 0.0)
+            total += double(inPlay) / scale * (double(multiplier) - 1.0);
+    }
+
+    // RewardHonor takes an int32.
+    return uint32(std::clamp(std::round(total), 0.0, double(std::numeric_limits<int32>::max())));
+}
+
 uint32 Battleground::ApplyHumanOpponentHonor(Player* player, uint32 payout) const
 {
     if (!FoughtHumanOpponent(player->GetGUID()))
@@ -1623,17 +1638,7 @@ uint32 Battleground::ApplyHumanOpponentHonor(Player* player, uint32 payout) cons
     if (multiplier <= 1.0f)
         return payout;
 
-    double total = double(payout) * double(multiplier);
-    if (uint32 const inPlay = GetMatchHonor(player->GetGUID()))
-    {
-        double const scale = double(player->ScaleHonorGain(1000000.0f)) / 1000000.0;
-        if (scale > 0.0)
-            total += double(inPlay) / scale * (double(multiplier) - 1.0);
-    }
-
-    // RewardHonor takes an int32.
-    uint32 const multiplied = uint32(std::min(std::round(total), double(std::numeric_limits<int32>::max())));
-
+    uint32 const multiplied = MultiplyMatchHonor(player, payout, multiplier);
     if (multiplied > payout)
         if (WorldSession* session = player->GetSession(); session && !session->IsVirtualSession())
         {
@@ -1716,7 +1721,8 @@ void Battleground::EndBattleground(uint32 winner)
     bool const paysOut = GetStartDelayTime() <= 0 && GetStartTime() >= 15 * IN_MILLISECONDS;
     bool const recordedMatch = paysOut && !m_IsCustomGame && !IsReplay() && PaysHourlyHonor();
     BattlegroundMgr::HourlyHonorPayout hourlyPayout{};
-    bool const hourlyHonor = recordedMatch && sBattlegroundMgr->GetHourlyHonorPayout(this, hourlyPayout);
+    bool const hourlyHonor = (recordedMatch || (paysOut && HasStakes() && PaysHourlyHonor())) &&
+        sBattlegroundMgr->GetHourlyHonorPayout(this, hourlyPayout);
     uint32 recordedPlayers = 0;
     uint32 recordedHumans = 0;
     std::vector<uint32> winnersMatchHonor;
@@ -1830,6 +1836,17 @@ void Battleground::EndBattleground(uint32 winner)
             else
                 loser_honor = ApplyHumanOpponentHonor(player, loser_honor);
         }
+        else if (paysOut && HasStakes() && won)
+        {
+            winner_honor = MultiplyMatchHonor(player, winner_honor, m_Stakes);
+            if (WorldSession* session = player->GetSession(); m_Stakes > 1.0f && session && !session->IsVirtualSession())
+            {
+                if (m_Stakes == 2.0f)
+                    ChatHandler(session).SendSysMessage("You beat them at their own challenge: this match's reward is doubled.");
+                else
+                    ChatHandler(session).PSendSysMessage("You beat them at their own challenge: this match's reward is multiplied by %.2f.", m_Stakes);
+            }
+        }
 
         // Rewards
         // only grant rewards if battle has lasted 15 seconds
@@ -1886,6 +1903,8 @@ void Battleground::EndBattleground(uint32 winner)
                     AwardSpoilsChest(player, true);
                     EternityRules::GiveBattlegroundMarks(player, GetTypeID(true), true);
                 }
+                else if (HasStakes())
+                    player->RewardHonor(nullptr, 1, winner_honor);
                 if (!RiftProgression::BankMoney(player, winner_money))
                     player->ModifyMoney(winner_money);
                 if (winner_money)
@@ -1909,6 +1928,8 @@ void Battleground::EndBattleground(uint32 winner)
                     AwardSpoilsChest(player, false);
                     EternityRules::GiveBattlegroundMarks(player, GetTypeID(true), false);
                 }
+                else if (HasStakes())
+                    player->RewardHonor(nullptr, 1, loser_honor);
                 if (!RiftProgression::BankMoney(player, loser_money))
                     player->ModifyMoney(loser_money);
                 if (loser_money)
@@ -3189,7 +3210,7 @@ bool Battleground::UpdatePlayerScore(Player* player, uint32 type, uint32 value, 
     if (itr == PlayerScores.end()) // player not found...
         return false;
 
-    if (type == SCORE_BONUS_HONOR && doAddHonor && isBattleground() && !m_IsCustomGame)
+    if (type == SCORE_BONUS_HONOR && doAddHonor && isBattleground() && PaysHonor())
         player->RewardHonor(nullptr, 1, value); // RewardHonor calls UpdatePlayerScore with doAddHonor = false
     else
     {

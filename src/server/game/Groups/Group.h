@@ -188,7 +188,9 @@ class TC_GAME_API Group
         void Update(uint32 diff);
 
         // group manipulation methods
-        bool Create(Player* leader);
+        // bringInstances: false for a "party" of one person and their hired
+        // fighters (Hirelings.h), whose dungeons stay their own.
+        bool Create(Player* leader, bool bringInstances = true);
         void LoadGroupFromDB(Field* field);
         void LoadMemberFromDB(ObjectGuid::LowType guidLow, uint8 memberFlags, uint8 subgroup, uint8 roles);
         bool AddInvite(Player* player);

@@ -21,6 +21,7 @@
 #include "Define.h"
 #include "ObjectGuid.h"
 
+class Group;
 class Player;
 class WorldObject;
 
@@ -68,6 +69,40 @@ namespace Hirelings
     // The employer, if standing on the hireling's map. Null otherwise, and for
     // anybody who is not hired.
     TC_GAME_API Player* EmployerOf(Player const* hireling);
+
+    // ---- in the employer's party or raid
+    //
+    // A fighter rides along in the group but takes nothing out of it: no share
+    // of experience, honor or coin, no rolls and no turns at the loot, no lead.
+    // And a "party" of one person and their fighters is that person alone for
+    // everything a party is asked about: what they kill is theirs, and their
+    // dungeons stay their own. All of it on the world thread, maps idle, except
+    // the three questions.
+
+    // People in this group, hired fighters not counted.
+    TC_GAME_API uint32 PeopleIn(Group const* group);
+    // The group this person shares with other people; null when they walk with
+    // nobody but fighters.
+    TC_GAME_API Group* SharedGroup(Player const* player);
+    TC_GAME_API bool HasFighters(Group const* group);
+
+    // Into the employer's group - a new one when they are in none - and out of
+    // any other. Does nothing while the fighter was put out of it, the group is
+    // full, or the employer is somewhere a party must be left alone.
+    TC_GAME_API void KeepInParty(Player* hireling, Player* employer);
+    TC_GAME_API void LeaveParty(ObjectGuid hireling);
+    // Every fighter steps out: before a queue or an invitation that counts
+    // heads. A person left alone by it is in no group any more. KeepInParty has
+    // them back a moment later, where they may be.
+    TC_GAME_API void StepOut(Player* person);
+    // One of them gives up its place in a full group to a person.
+    TC_GAME_API void MakeRoom(Group* group);
+
+    // Somebody took the fighter out of the group. By its employer's hand it
+    // stays out until invited back; by anybody else's, out of that group.
+    TC_GAME_API void PutOut(ObjectGuid hireling, ObjectGuid by);
+    TC_GAME_API void InviteBack(ObjectGuid hireling);
+    TC_GAME_API bool IsPutOutByEmployer(ObjectGuid hireling);
 
     // Between the players behind two world objects - a pet, a totem or a trap
     // answers for its owner. Defined in Object.cpp, beside the open-world rules

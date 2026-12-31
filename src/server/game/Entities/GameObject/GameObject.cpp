@@ -30,6 +30,7 @@
 #include "GossipDef.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "GroupMgr.h"
 #include "Log.h"
 #include "LootMgr.h"
@@ -3204,7 +3205,7 @@ void GameObject::SetLootRecipient(Unit* unit, Group* group)
     // either get the group from the passed parameter or from unit's one
     if (group)
         m_lootRecipientGroup = group->GetLowGUID();
-    else if (Group* unitGroup = player->GetGroup())
+    else if (Group* unitGroup = Hirelings::SharedGroup(player))
         m_lootRecipientGroup = unitGroup->GetLowGUID();
 }
 

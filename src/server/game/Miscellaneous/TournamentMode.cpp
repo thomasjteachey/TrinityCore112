@@ -16,6 +16,7 @@
  */
 
 #include "Miscellaneous/TournamentMode.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Miscellaneous/RiftProgression.h"
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
@@ -990,6 +991,10 @@ bool CanOpenLoot(Player const* player, ObjectGuid lootGuid)
 
 bool MayReceiveGroupLoot(Player const* player)
 {
+    // Hired fighters are paid, not given a share (Hirelings.h).
+    if (player && Hirelings::IsHireling(player->GetGUID()))
+        return false;
+
     if (!IsTournamentCharacter(player) || player->IsGameMaster())
         return true;
 

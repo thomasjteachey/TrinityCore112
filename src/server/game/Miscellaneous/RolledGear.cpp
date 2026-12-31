@@ -12,6 +12,7 @@
 #include "GameObject.h"
 #include "Group.h"
 #include "Item.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Legacy.h"
 #include "Log.h"
 #include "Loot.h"
@@ -220,10 +221,10 @@ namespace
             return nullptr;
         if (MayHave(looter))
             return looter;
-        if (Group* group = looter->GetGroup())
+        if (Group* group = Hirelings::SharedGroup(looter))
             for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
                 if (Player* member = ref->GetSource())
-                    if (MayHave(member) && member->IsAtGroupRewardDistance(from))
+                    if (MayHave(member) && !Hirelings::IsHireling(member->GetGUID()) && member->IsAtGroupRewardDistance(from))
                         return member;
         return nullptr;
     }
@@ -389,6 +390,14 @@ bool MayHave(Player const* player)
 {
     WorldSession const* session = player ? player->GetSession() : nullptr;
     return session && !session->IsTransientPlayerSession() && !Tournament::IsTournamentCharacter(player);
+}
+
+uint32 PickGift(Player const* player)
+{
+    if (!Config.Enabled || !MayHave(player))
+        return 0;
+    uint32 const dice = urand(0, 99);
+    return PickEntry(player->GetLevel(), dice < 60 ? GREEN : dice < 90 ? BLUE : dice < 98 ? PURPLE : ORANGE);
 }
 
 int32 NewSeed(uint32 entry)
@@ -745,8 +754,9 @@ void AddCreatureLoot(Creature* creature, Player* looter)
         ++items;
 
     uint32 const level = creature->GetLevel() + rarity * 2 + (boss ? (creature->GetMap()->IsRaid() ? 14 : 6) : creature->isElite() ? 2 : 0);
-    AddItems(creature->loot, who, looter->GetGroup(), items, 1 + rarity + LuckOf(who), level);
-    MaybeAddEmber(creature->loot, who, looter->GetGroup(), chance);
+    Group* group = Hirelings::SharedGroup(looter);
+    AddItems(creature->loot, who, group, items, 1 + rarity + LuckOf(who), level);
+    MaybeAddEmber(creature->loot, who, group, chance);
 }
 
 void AddChestLoot(GameObject* chest, Player* looter)
@@ -757,7 +767,7 @@ void AddChestLoot(GameObject* chest, Player* looter)
     if (chest->GetGOInfo()->chest.questId || chest->loot.empty() || !MayHave(looter))
         return;
 
-    Group* group = chest->GetGOInfo()->chest.groupLootRules ? looter->GetGroup() : nullptr;
+    Group* group = chest->GetGOInfo()->chest.groupLootRules ? Hirelings::SharedGroup(looter) : nullptr;
     MaybeAddEmber(chest->loot, looter, group, Config.DropChest);
     if (!roll_chance_f(Config.DropChest))
         return;

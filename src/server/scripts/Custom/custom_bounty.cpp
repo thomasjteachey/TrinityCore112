@@ -30,6 +30,7 @@
 #include "Duration.h"
 #include "GameTime.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "Chat.h"
@@ -458,6 +459,10 @@ namespace
         if (!count || !IsBountyContext(killer))
             return;
 
+        // A hired fighter's kills are its employer's, and so is the price.
+        if (Hirelings::IsHireling(killer))
+            return;
+
         // War Mode off is out of the PvP economy in both directions: you are
         // not hunted, and you do not build a price on your head either. The
         // flagger already refuses to disarm a bountied player, so together
@@ -598,7 +603,7 @@ namespace
     // somebody who would then be refused it.
     bool CanEarnBounty(Player const* player)
     {
-        return player && IsBountyContext(player) && !Tournament::IsTournamentCharacter(player) &&
+        return player && IsBountyContext(player) && !Hirelings::IsHireling(player->GetGUID()) && !Tournament::IsTournamentCharacter(player) &&
             (BarracksHardcore::IsPlayerbot(player) || BarracksHardcore::IsWarModeOptedIn(player));
     }
 

@@ -13636,7 +13636,7 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
         data << uint64(victim->GetGUID()); // victim
 
         Player* looter = player;
-        Group* group = player->GetGroup();
+        Group* group = Hirelings::SharedGroup(player);
         bool hasLooterGuid = false;
 
         if (group)
@@ -16561,10 +16561,22 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player const* t
     if (plr && plr->IsInSameRaidWith(target))
         visibleFlag |= UF_FLAG_PARTY_MEMBER;
 
+    // A bot met at peace (PairStance) can be attacked but will not start
+    // anything, and the client has a colour for that: yellow. It gives it to a
+    // player only when it is sure that player cannot attack, which to somebody
+    // with War Mode on - PvP flagged, all of them - it never is. Two flags make
+    // it sure. PLAYER_FLAGS_UBER, a player who attacks nobody, which nothing
+    // else here uses, for the bot; and for its pets and totems, which have no
+    // player flags, no longer being a player's.
+    bool const atPeace = target != this && PairStance::Any() && GetAffectingPlayer() &&
+        PairStance::Between(this, target) == PairStance::Stance::Peace;
+    bool const peacefulPlayer = atPeace && GetTypeId() == TYPEID_PLAYER;
+
     Creature const* creature = ToCreature();
     for (uint16 index = 0; index < m_valuesCount; ++index)
     {
         if (_fieldNotifyFlags & flags[index] ||
+            (peacefulPlayer && index == PLAYER_FLAGS && updateType != UPDATETYPE_VALUES) ||
             ((flags[index] & visibleFlag) & UF_FLAG_SPECIAL_INFO) ||
             ((updateType == UPDATETYPE_VALUES ? _changesMask.GetBit(index) : m_uint32Values[index]) && (flags[index] & visibleFlag)) ||
             (index == UNIT_FIELD_AURASTATE && HasFlag(UNIT_FIELD_AURASTATE, PER_CASTER_AURA_STATE_MASK)))
@@ -16606,9 +16618,13 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player const* t
                 uint32 appendValue = m_uint32Values[UNIT_FIELD_FLAGS];
                 if (target->IsGameMaster())
                     appendValue &= ~UNIT_FLAG_UNINTERACTIBLE;
+                if (atPeace && !peacefulPlayer)
+                    appendValue &= ~UNIT_FLAG_PLAYER_CONTROLLED;
 
                 fieldBuffer << uint32(appendValue);
             }
+            else if (peacefulPlayer && index == PLAYER_FLAGS)
+                fieldBuffer << (m_uint32Values[PLAYER_FLAGS] | uint32(PLAYER_FLAGS_UBER));
             // use modelid_a if not gm, _h if gm for CREATURE_FLAG_EXTRA_TRIGGER creatures
             else if (index == UNIT_FIELD_DISPLAYID)
             {

@@ -42,8 +42,11 @@
 
 #include "custom_barracks_hardcore.h"
 #include "custom_bounty_board.h"
+#include "custom_challenge.h"
+#include "custom_hirelings.h"
 #include "custom_nemesis.h"
 #include "Playerbot/Pve/PlayerbotPveManager.h"
+#include "Playerbot/Pvp/PlayerbotResourceGovernor.h"
 
 #include "Chat.h"
 #include "ChatCommand.h"
@@ -56,9 +59,14 @@
 #include "Group.h"
 #include "Item.h"
 #include "Log.h"
+#include "ItemEnchantmentMgr.h"
+#include "Mail.h"
 #include "Map.h"
+#include "MapManager.h"
+#include "Miscellaneous/RolledGear.h"
 #include "Miscellaneous/Hirelings.h"
 #include "Miscellaneous/PairStance.h"
+#include "Miscellaneous/TournamentMode.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
@@ -66,6 +74,7 @@
 #include "Random.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "Spell.h"
 #include "SpellInfo.h"
 #include "StringFormat.h"
 #include "Unit.h"
@@ -80,6 +89,7 @@
 #include <cmath>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <list>
 #include <map>
 #include <mutex>
@@ -117,11 +127,17 @@ namespace
         uint32 CopperPerLevel = 1500;
         bool Recruits = true;
         uint32 RecruitMinutes = 30;
-        uint32 RecruitMax = 1;
         uint32 OfferChance = 40;
         uint32 BetrayChance = 12;
         uint32 CampfireObject = 29784;
         uint32 GraveObject = 192256;
+        uint32 SecretCopperPerLevel = 500;  // 0: there are none
+        uint32 ErrandMinutes = 20;
+        uint32 RivalJoinsChance = 60;
+        uint32 RepeatHours = 3;
+        std::vector<uint32> Battlegrounds;  // where a crew may call somebody out to
+        uint32 ArenaChance = 50;
+        float Stakes = 2.0f;
     };
 
     Config s_cfg;
@@ -158,11 +174,20 @@ namespace
         c.CopperPerLevel = number("Centurion.Tales.Sellsword.CopperPerLevel", 1500, 0, 1000000);
         c.Recruits = sConfigMgr->GetBoolDefault("Centurion.Tales.Recruits.Enable", true);
         c.RecruitMinutes = number("Centurion.Tales.Recruits.Minutes", 30, 1, 1440);
-        c.RecruitMax = number("Centurion.Tales.Recruits.Max", 1, 1, 4);
         c.OfferChance = number("Centurion.Tales.Recruits.OfferChance", 40, 0, 100);
         c.BetrayChance = number("Centurion.Tales.Recruits.BetrayChance", 12, 0, 100);
         c.CampfireObject = number("Centurion.Tales.CampfireObject", 29784, 0, 100000000);
         c.GraveObject = number("Centurion.Tales.GraveObject", 192256, 0, 100000000);
+        c.ErrandMinutes = number("Centurion.Tales.Errands.Minutes", 20, 5, 120);
+        c.RivalJoinsChance = number("Centurion.Tales.Errands.RivalJoinsChance", 60, 0, 100);
+        c.RepeatHours = number("Centurion.Tales.RepeatHours", 3, 0, 168);
+        std::istringstream places(sConfigMgr->GetStringDefault("Centurion.Tales.Challenge.Battlegrounds", "100,101,102,106"));
+        for (std::string type; std::getline(places, type, ','); )
+            if (int const id = std::atoi(type.c_str()); id > 0)
+                c.Battlegrounds.push_back(uint32(id));
+        c.ArenaChance = number("Centurion.Tales.Challenge.ArenaChance", 50, 0, 100);
+        c.Stakes = std::clamp(sConfigMgr->GetFloatDefault("Centurion.Tales.Challenge.Reward", 2.0f), 1.0f, 10.0f);
+        c.SecretCopperPerLevel = number("Centurion.Tales.Secrets.CopperPerLevel", 500, 0, 1000000);
         s_cfg = c;
     }
 
@@ -232,7 +257,7 @@ namespace
 
     enum class Last : uint8
     {
-        None = 0, ItWon, YouWon, Spared, Mocked, YouFled, ItFled, Helped, Met
+        None = 0, ItWon, YouWon, Spared, Mocked, YouFled, ItFled, Helped, Met, Found
     };
 
     struct Bond
@@ -277,6 +302,52 @@ namespace
             bond.Helped, bond.Hate, uint32(bond.Outcome), how, bond.ZoneId, uint32(bond.At));
     }
 
+    // Which tales an account has seen, and when. By the clock on the wall:
+    // logging out, another character or a restart make none of them new again.
+    std::unordered_map<uint32, std::map<Tale, time_t>> g_seen;
+
+    time_t SeenAgo(uint32 account, Tale tale)
+    {
+        auto const who = g_seen.find(account);
+        if (who == g_seen.end())
+            return std::numeric_limits<time_t>::max();
+        auto const what = who->second.find(tale);
+        return what == who->second.end() ? std::numeric_limits<time_t>::max() : GameTime::GetGameTime() - what->second;
+    }
+
+    // Everybody who would be watching: them, and whoever is beside them.
+    template<typename Fn>
+    void ForAudience(Player* person, Fn&& fn)
+    {
+        fn(person);
+        if (Map* map = person->FindMap())
+            for (auto const& reference : map->GetPlayers())
+                if (Player* other = reference.GetSource(); other && other != person && IsPerson(other) && other->GetDistance(person) < 80.0f)
+                    fn(other);
+    }
+
+    bool SeenLately(Player* person, Tale tale)
+    {
+        bool seen = false;
+        ForAudience(person, [&seen, tale](Player* one)
+        {
+            seen |= SeenAgo(one->GetSession()->GetAccountId(), tale) < time_t(s_cfg.RepeatHours) * HOUR;
+        });
+        return seen;
+    }
+
+    void MarkSeen(Player* person, Tale tale)
+    {
+        ForAudience(person, [tale](Player* one)
+        {
+            uint32 const account = one->GetSession()->GetAccountId();
+            g_seen[account][tale] = GameTime::GetGameTime();
+            if (s_tablesReady && !IsTestPerson(one))
+                CharacterDatabase.PExecute("REPLACE INTO character_tales_seen (account, tale, at) VALUES ({}, '{}', {})",
+                    account, Tales::KeyOf(tale), uint32(GameTime::GetGameTime()));
+        });
+    }
+
     // What the realm has seen lately: camp talk, and who lies in the graves.
     struct Deed
     {
@@ -299,6 +370,7 @@ namespace
         bool Beaten = false;            // by another of the cast; said once
         std::vector<uint64> Foes;       // people it is already fighting
         std::string How;
+        uint32 FireAt = 0;              // when a person last burned it
     };
 
     std::shared_mutex g_castLock;
@@ -327,7 +399,7 @@ namespace
         return itr != g_cast.end() ? itr->second.How : std::string();
     }
 
-    enum class NoteKind : uint8 { Hit, Beaten, Yielded, Death, Healed, Emote, Speech };
+    enum class NoteKind : uint8 { Hit, Beaten, Yielded, Death, Healed, Emote, Speech, Fire };
 
     struct Note
     {
@@ -339,6 +411,9 @@ namespace
         std::string Text;
         uint32 Value = 0;               // the emote, or the zone
         bool OfPerson = false;          // a person died
+        bool Loud = false;              // yelled
+        uint32 MapId = 0;               // where a fire was set
+        float X = 0.0f, Y = 0.0f, Z = 0.0f;
     };
 
     std::mutex g_notesLock;
@@ -406,6 +481,13 @@ namespace
         uint32 NextTarget = 0;
         bool Watching = false;          // a debt waiting for its moment
         bool Flag = false;              // the tale's own
+        bool Found = false;             // its secret is out
+        bool SaidFacing = false;        // they have looked at it since it asked
+        uint8 Story = 0;                // which of its stories
+        ObjectGuid Rival;               // who a grudge is about; who the hunters are after
+        WorldLocation Goal;             // where somebody wants to be walked
+        uint32 Place = 0;               // the battleground a crew has booked
+        bool Quarry = false;            // waits where it is, however long that takes
         std::set<std::string> Said;
     };
 
@@ -433,9 +515,11 @@ namespace
         uint32 NextTalk = 0;
         uint32 BetrayAt = 0;            // 0: it is honest
         uint32 FarSince = 0;
+        uint32 AwayUntil = 0;           // they are fighting a match, and coming back
         uint32 NextLanding = 0;
         uint32 KillLineAt = 0;
         std::string NextLine;           // said once the fighting stops
+        std::string Other;              // {other}: an errand's
     };
     std::list<Recruit> g_recruits;
 
@@ -668,7 +752,8 @@ namespace
 
         // The dead get their last word in; after that they are quiet.
         bool const dying = moment == Moment::Slain || scene.Cast[who].Dead;
-        bool const whisper = scene.What == Tale::Whisperer && scene.Now != Phase::Fight && scene.Now != Phase::Kneel;
+        bool const whisper = scene.What == Tale::Whisperer && scene.Now != Phase::Fight && scene.Now != Phase::Kneel &&
+            moment != Moment::Secret && moment != Moment::YouFound;
         bool const shout = (scene.What == Tale::Herald && who == 0) || moment == Moment::Chase;
         for (std::string const& part : Parts(text))
         {
@@ -938,6 +1023,7 @@ namespace
             case Last::YouFled:
             case Last::ItFled:  bond.Hate += 1; break;
             case Last::Helped:  ++bond.Helped; bond.Hate -= std::min<uint32>(bond.Hate, 3); break;
+            case Last::Found:   ++bond.Helped; bond.Hate = 0; break;
             default: break;
         }
         if (outcome == Last::YouWon)
@@ -961,6 +1047,8 @@ namespace
         if (b == p->second.end() || !b->second.Met)
             return Moment::First;
         Bond const& bond = b->second;
+        if (bond.Outcome == Last::Found && scene.What == bond.Persona)
+            return Moment::YouFound;
         if (bond.Hate >= 10 && bond.YouKilled && urand(0, 1))
             return Moment::Hates;
         switch (bond.Outcome)
@@ -983,7 +1071,10 @@ namespace
         switch (tale)
         {
             case Tale::Duelist:
+            case Tale::Blade:
                 return 100;
+            case Tale::Apprentice:
+            case Tale::Toll:
             case Tale::Coward:
             case Tale::Sellsword:
             case Tale::BloodDebt:
@@ -1090,12 +1181,9 @@ namespace
         bot->KillSelf(false);
     }
 
-    void KneelDown(Scene& scene, size_t who, Player* person)
+    // Everybody stops where they stand.
+    void BladesDown(Scene& scene, size_t who, Player* bot, Player* person)
     {
-        ClearBeats(scene);
-        Player* bot = BotOf(scene, who);
-        if (!bot || !person)
-            return;
         for (size_t i = 0; i < scene.Cast.size(); ++i)
             if (scene.Cast[i].Here())
             {
@@ -1103,13 +1191,26 @@ namespace
                 HoldHere(scene, i, true, person->GetGUID());
             }
 
-        // Every blade down: what happens now is a choice.
+        EditCast(scene.Cast[who].Guid, [](CastInfo& info) { info.GraceUntil = std::max(info.GraceUntil, Now() + 2500); });
         bot->CombatStop(true);
         Cleanse(bot);
         person->AttackStop();
         for (Unit* controlled : person->m_Controlled)
             if (controlled->GetVictim() == bot)
                 controlled->AttackStop();
+        for (Unit* controlled : bot->m_Controlled)
+            if (controlled->GetVictim() == person)
+                controlled->AttackStop();
+    }
+
+    void KneelDown(Scene& scene, size_t who, Player* person)
+    {
+        ClearBeats(scene);
+        Player* bot = BotOf(scene, who);
+        if (!bot || !person)
+            return;
+        // Every blade down: what happens now is a choice.
+        BladesDown(scene, who, bot, person);
         bot->SetStandState(UNIT_STAND_STATE_KNEEL);
 
         Enter(scene, Phase::Kneel);
@@ -1123,8 +1224,8 @@ namespace
 
     bool HasRoom(Player const* person)
     {
-        // One off a bounty board counts: two shadows are a crowd.
-        return s_cfg.Recruits && Hirelings::CountOf(person->GetGUID()) < s_cfg.RecruitMax;
+        // One limit for these and for those off a bounty board.
+        return s_cfg.Recruits && CustomHirelings::HasRoom(person->GetGUID());
     }
 
     // As off a bounty board: nobody walks behind somebody below them.
@@ -1133,10 +1234,21 @@ namespace
         return bot && person && bot->GetLevel() <= person->GetLevel() && HasRoom(person);
     }
 
+    bool IsErrand(Tale tale)
+    {
+        return tale == Tale::Grudge;
+    }
+
+    // The small strange ones.
+    bool IsOdd(Tale tale)
+    {
+        return tale >= Tale::Marked && tale <= Tale::Challenge;
+    }
+
     // The tales whose first bot is there to walk along.
     bool IsForFollowing(Tale tale)
     {
-        return tale == Tale::Friend || tale == Tale::Sellsword || tale == Tale::DebtRepaid;
+        return tale == Tale::Friend || tale == Tale::Sellsword || tale == Tale::DebtRepaid || IsErrand(tale);
     }
 
     // One of the cast stops being part of the tale and falls in beside them.
@@ -1175,6 +1287,7 @@ namespace
         // From here it is a hired fighter like one off a bounty board, only
         // without the contract: its fights, its kills and its side are theirs.
         PveManager::StartHireling(bot, person->GetGUID());
+        Hirelings::KeepInParty(bot, person);
         TC_LOG_INFO("scripts.tales", "{} joins {} for {} minutes{}.", actor.Name, person->GetName(), minutes,
             betrays ? ", and means to turn on them" : "");
     }
@@ -1196,6 +1309,7 @@ namespace
         scene.Person = recruit.Person;
         scene.PersonName = person->GetName();
         scene.Testing = recruit.Testing;
+        scene.Other = recruit.Other;
         scene.Cursor = Now();
         Actor actor;
         actor.Guid = recruit.Bot;
@@ -1266,6 +1380,735 @@ namespace
         SayAndGo(scene, who, mocked ? Moment::Mocked : Moment::Spared);
     }
 
+    // ---------------------------------------------------------------- secrets
+
+    // Nothing hints at these but what the bots say anyway, and nothing should.
+
+    uint32 PurseFor(Player const* person)
+    {
+        return person->GetLevel() * s_cfg.SecretCopperPerLevel;
+    }
+
+    void Give(Player* person, uint32 copper)
+    {
+        person->ModifyMoney(int32(copper));
+        WorldPacket data(SMSG_LOOT_MONEY_NOTIFY, 4 + 1);
+        data << uint32(copper);
+        data << uint8(1);       // "You loot..."
+        person->SendDirectMessage(&data);
+    }
+
+    // It was taken at its word. The fight is over, if there was one; it says
+    // who it is, turns out its pockets and goes.
+    void Reveal(Scene& scene, size_t who, Player* person)
+    {
+        Player* bot = BotOf(scene, who);
+        if (!bot || !bot->IsAlive())
+            return;
+        if (scene.What == Tale::Verdict)
+            scene.Other = scene.Cast[who ? 0 : 1].Name;     // it turns to the other one
+        TC_LOG_INFO("scripts.tales", "Tale {} ({}): {} found out {}.", scene.Id, Tales::KeyOf(scene.What),
+            scene.PersonName, scene.Cast[who].Name);
+        scene.Found = true;
+        ClearBeats(scene);
+        scene.OnYes = scene.OnNo = scene.OnQuiet = nullptr;
+        BladesDown(scene, who, bot, person);
+        for (size_t i = 0; i < scene.Cast.size(); ++i)
+            if (scene.Cast[i].Here())
+            {
+                if (Player* one = BotOf(scene, i))
+                    one->SetHealth(std::max<uint32>(one->GetHealth(), one->CountPctFromMaxHealth(30)));
+                HoldHere(scene, i, false, person->GetGUID());
+            }
+        Pose(scene, who, scene.What == Tale::Drunk ? UNIT_STAND_STATE_SIT : UNIT_STAND_STATE_STAND);
+        Remember(scene, who, Last::Found);
+        Enter(scene, Phase::Play);
+        if (scene.What == Tale::Herald)
+            Gesture(scene, 1, EMOTE_ONESHOT_BOW);
+        else if (scene.What == Tale::Statue)
+            Gesture(scene, 0, EMOTE_ONESHOT_LAUGH);
+        else if (scene.What == Tale::Funeral)
+            Gesture(scene, 1, EMOTE_ONESHOT_CRY);
+        Say(scene, who, Moment::Secret);
+        After(scene, 200, [](Scene& s)
+        {
+            if (Player* finder = PersonOf(s))
+            {
+                if (s.What == Tale::Grave)
+                    finder->AddItem(2595, 1);       // Jug of Bourbon: "the good stuff"
+                else if (s.What == Tale::House)
+                    finder->AddItem(23435, 1);      // Elderberry Pie: "Wren's recipe"
+                else
+                    Give(finder, PurseFor(finder));
+            }
+        });
+        After(scene, 1500, [](Scene& s) { WalkOff(s); });
+    }
+
+    // Somebody dead who asked for something. It outlives the tale it was in.
+    struct Body
+    {
+        enum class Want : uint8 { Fire, Company };
+        Want Wants = Want::Fire;
+        Tale What = Tale::Any;
+        Moment Line = Moment::Letter;
+        ObjectGuid Person;
+        ObjectGuid Bot;
+        std::string Name;
+        uint32 MapId = 0;
+        float X = 0.0f, Y = 0.0f, Z = 0.0f;
+        uint32 Until = 0;
+        uint32 Since = 0;               // how long somebody has been sitting with it
+        bool Done = false;
+        bool Testing = false;
+    };
+    std::vector<Body> g_bodies;
+    std::atomic<bool> g_anyBody{ false };
+
+    Body* LayOut(Player* bot, std::string const& name, Player const* person, Tale tale, Body::Want wants, Moment letter, bool testing)
+    {
+        if (!bot || !person || !s_cfg.SecretCopperPerLevel)
+            return nullptr;
+        Body body;
+        body.Wants = wants;
+        body.What = tale;
+        body.Line = letter;
+        body.Person = person->GetGUID();
+        body.Bot = bot->GetGUID();
+        body.Name = name;
+        body.MapId = bot->GetMapId();
+        bot->GetPosition(body.X, body.Y, body.Z);
+        body.Until = Now() + 4 * MINUTE * IN_MILLISECONDS;
+        body.Testing = testing;
+        g_bodies.push_back(body);
+        g_anyBody.store(true, std::memory_order_relaxed);
+        return &g_bodies.back();
+    }
+
+    // What it could not say any more comes by post, with what it was carrying.
+    void Post(Tale tale, Moment letter, Player* person, ObjectGuid bot, std::string const& name, bool testing,
+        uint32 copper, std::string const& other = "", bool gear = false)
+    {
+        char const* line = Tales::PickLine(tale, letter);
+        if (!line)
+            return;
+        // The first line is what it says on the outside.
+        std::string const text = Fill(line, person, bot, name, other, "");
+        size_t const fold = text.find('\n');
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        MailDraft draft(text.substr(0, fold), fold == std::string::npos ? text : text.substr(fold + 1));
+        if (uint32 const entry = gear ? RolledGear::PickGift(person) : 0)
+            if (Item* item = Item::CreateItem(entry, 1, person))
+            {
+                item->SetItemRandomProperties(GenerateItemRandomPropertyId(entry));
+                item->SaveToDB(trans);
+                draft.AddItem(item);
+            }
+        draft.AddMoney(copper).SendMailTo(trans, MailReceiver(person), MailSender(MAIL_NORMAL, bot.GetCounter()));
+        CharacterDatabase.CommitTransaction(trans);
+        TC_LOG_INFO("scripts.tales", "{} ({}) writes to {}.", name, Tales::KeyOf(tale), person->GetName());
+
+        if (tale > Tale::Friend)
+            return;
+        Bond& bond = BondOf(person, bot);
+        bond.Outcome = Last::Found;
+        bond.Hate = 0;
+        bond.At = GameTime::GetGameTime();
+        SaveBond(bond, testing);
+    }
+
+    void TickBodies()
+    {
+        if (g_bodies.empty())
+            return;
+        uint32 const now = Now();
+        for (Body& body : g_bodies)
+        {
+            Player* person = Find(body.Person);
+            if (!person || body.Until <= now)
+            {
+                body.Until = 0;
+                continue;
+            }
+            if (body.Wants == Body::Want::Company)
+            {
+                bool const near = person->IsAlive() && person->GetMapId() == body.MapId && person->GetExactDist(body.X, body.Y, body.Z) < 9.0f;
+                if (!near)
+                    body.Since = 0;
+                else if (!body.Since)
+                    body.Since = now;
+                else if (now - body.Since > 40 * IN_MILLISECONDS)
+                    body.Done = true;
+            }
+            if (!body.Done)
+                continue;
+            body.Until = 0;
+            Player* bot = Find(body.Bot);
+            bool const there = bot && !bot->IsAlive() && bot->GetMapId() == body.MapId &&
+                bot->GetExactDist(body.X, body.Y, body.Z) < 5.0f;
+            // It takes light, whoever set it.
+            if (body.What == Tale::Preacher && s_cfg.CampfireObject && person->GetMapId() == body.MapId)
+                person->SummonGameObject(s_cfg.CampfireObject, body.X, body.Y, body.Z, 0.0f, QuaternionData(), 60s, GO_SUMMON_TIMED_DESPAWN);
+            if (char const* line = there ? Tales::PickLine(body.What, Moment::Secret) : nullptr)
+                Speak(bot, person, Fill(line, person, body.Bot, body.Name, "", ""), false, false);
+            Post(body.What, body.Line, person, body.Bot, body.Name, body.Testing, PurseFor(person));
+        }
+        g_bodies.erase(std::remove_if(g_bodies.begin(), g_bodies.end(), [](Body const& body) { return !body.Until; }), g_bodies.end());
+        g_anyBody.store(!g_bodies.empty(), std::memory_order_relaxed);
+    }
+
+    void OnFire(ObjectGuid person, uint32 mapId, float x, float y, float z)
+    {
+        for (Body& body : g_bodies)
+            if (body.Wants == Body::Want::Fire && body.Person == person && body.MapId == mapId &&
+                Position(body.X, body.Y, body.Z).GetExactDist(x, y, z) < 9.0f)
+                body.Done = true;
+    }
+
+    // One of the characters has just been killed by a person.
+    // before: how they killed it the last time.
+    void DiedInCharacter(Scene& scene, size_t who, std::string const& before)
+    {
+        Player* bot = BotOf(scene, who);
+        Player* person = PersonOf(scene);
+        if (!bot || !person || !s_cfg.SecretCopperPerLevel)
+            return;
+        ObjectGuid const guid = scene.Cast[who].Guid;
+        if (scene.What == Tale::Preacher)
+        {
+            uint32 fireAt = 0;
+            {
+                std::shared_lock<std::shared_mutex> guard(g_castLock);
+                if (auto const itr = g_cast.find(guid.GetRawValue()); itr != g_cast.end())
+                    fireAt = itr->second.FireAt;
+            }
+            if (Body* body = LayOut(bot, scene.Cast[who].Name, person, scene.What, Body::Want::Fire, Moment::Letter, scene.Testing))
+                body->Done = fireAt && Now() - fireAt < 2500;
+        }
+        else if (scene.What == Tale::Deathless && !before.empty())
+            // Nobody had done that one to it yet.
+            if (std::string const how = HowOf(guid).substr(0, 90); !how.empty() && how != before)
+                Post(scene.What, Moment::Letter, person, guid, scene.Cast[who].Name, scene.Testing, PurseFor(person));
+    }
+
+    // The last word somebody says, all in small letters.
+    std::vector<std::string> Words(std::string const& said)
+    {
+        std::vector<std::string> out;
+        std::istringstream words(said);
+        for (std::string word; words >> word; )
+        {
+            word.erase(std::remove_if(word.begin(), word.end(), [](unsigned char ch) { return !std::isalpha(ch); }), word.end());
+            std::transform(word.begin(), word.end(), word.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+            if (!word.empty())
+                out.push_back(word);
+        }
+        return out;
+    }
+
+    // Whether what they just did or said is what this one was asking for.
+    // emote 0 and said empty: neither, only how they are standing.
+    bool IsItsSecret(Scene const& scene, Player const* person, Player const* bot, uint32 emote, std::string const& said, bool loud, bool atPet)
+    {
+        bool const kneels = scene.Now == Phase::Kneel;
+        bool const fights = scene.Now == Phase::Fight;
+        std::vector<std::string> const words = Words(said);
+        auto const says = [&words](std::string const& wanted)
+        {
+            return std::find(words.begin(), words.end(), wanted) != words.end();
+        };
+        switch (scene.What)
+        {
+            case Tale::Rhymer:          // "There's no rhyme for I yield"
+            {
+                if (!kneels || words.empty() || words.back() == "yield")
+                    return false;
+                std::string const& last = words.back();
+                for (std::string const end : { "ield", "ealed", "eeled", "eald" })
+                    if (last.size() > end.size() && last.compare(last.size() - end.size(), end.size(), end) == 0)
+                        return true;
+                return false;
+            }
+            case Tale::Coward:          // "I've got two dogs"
+                return emote == TEXT_EMOTE_BARK || says("woof");
+            case Tale::Herald:          // the crowd that is never there
+                return (emote == TEXT_EMOTE_APPLAUD || emote == TEXT_EMOTE_CLAP || emote == TEXT_EMOTE_CHEER) &&
+                    scene.Cast.size() > 1 && scene.Cast[0].Here() && scene.Cast[1].Here();
+            case Tale::Collector:       // nothing to collect
+                return scene.Flag && !person->GetWeaponForAttack(BASE_ATTACK);
+            case Tale::Mimic:           // "You say 'I yield' too"
+                return kneels && says("yield");
+            case Tale::Duelist:         // bowed to, on its knees
+                return kneels && (emote == TEXT_EMOTE_BOW || emote == TEXT_EMOTE_CURTSEY || emote == TEXT_EMOTE_SALUTE);
+            case Tale::Drunk:           // "Sit down a minute"
+                return kneels && person->IsSitState() && person->GetDistance(bot) < 12.0f;
+            case Tale::Seer:            // "Lie down where I saw you"
+                return emote == TEXT_EMOTE_LAYDOWN || emote == TEXT_EMOTE_SLEEP || person->GetStandState() == UNIT_STAND_STATE_SLEEP;
+            case Tale::Cultist:         // "Masters, answer me"
+                return (kneels || (fights && scene.Cast[0].SaidLow)) && loud;
+            case Tale::Whisperer:       // "Why are you being so loud"
+                return (kneels || fights) && (loud || emote == TEXT_EMOTE_ROAR);
+            case Tale::Beastmaster:     // she has never liked anybody
+                return atPet && (emote == TEXT_EMOTE_PAT || emote == TEXT_EMOTE_PET || emote == TEXT_EMOTE_CUDDLE || emote == TEXT_EMOTE_HUG ||
+                    emote == TEXT_EMOTE_SOOTHE || emote == TEXT_EMOTE_COMFORT || emote == TEXT_EMOTE_SCRATCH || emote == TEXT_EMOTE_LOVE ||
+                    emote == TEXT_EMOTE_KISS);
+            case Tale::Berserker:       // the one name it does not know
+            {
+                std::vector<std::string> const own = Words(bot->GetName());
+                return !own.empty() && says(own.front());
+            }
+            case Tale::Friend:          // "Not after everything"
+                return kneels && (emote == TEXT_EMOTE_HUG || emote == TEXT_EMOTE_CUDDLE);
+            case Tale::Grave:           // "I brought you the good stuff"
+                return emote == TEXT_EMOTE_DRINK && scene.KillerGuid != person->GetGUID();
+            case Tale::Statue:          // nine hours of thinking about funerals
+                return !fights && scene.Cast[0].Here() && (emote == TEXT_EMOTE_TICKLE || emote == TEXT_EMOTE_CHICKEN ||
+                    emote == TEXT_EMOTE_JOKE || emote == TEXT_EMOTE_DANCE || emote == TEXT_EMOTE_POKE);
+            case Tale::House:           // "That's the good chair"
+                return scene.Flag && !fights && person->IsSitState() && person->GetExactDist2d(scene.X, scene.Y) < 20.0f;
+            case Tale::Funeral:         // "Would you say something"
+                return scene.Now == Phase::Ask && (!words.empty() || emote == TEXT_EMOTE_CRY || emote == TEXT_EMOTE_MOURN ||
+                    emote == TEXT_EMOTE_PRAY || emote == TEXT_EMOTE_SALUTE || emote == TEXT_EMOTE_KNEEL);
+            case Tale::Countdown:       // "Get DOWN"
+                return !fights && !scene.Flag && Now() - scene.PhaseSince > 5000 && (emote == TEXT_EMOTE_COWER || emote == TEXT_EMOTE_DUCK || emote == TEXT_EMOTE_LAYDOWN ||
+                    emote == TEXT_EMOTE_KNEEL || emote == TEXT_EMOTE_FLOP || emote == TEXT_EMOTE_GROVEL || !person->IsStandState());
+            case Tale::Unseen:          // whether a hand would go through
+                return !fights && (emote == TEXT_EMOTE_HUG || emote == TEXT_EMOTE_POKE || emote == TEXT_EMOTE_PAT ||
+                    emote == TEXT_EMOTE_TICKLE || emote == TEXT_EMOTE_COMFORT || emote == TEXT_EMOTE_CUDDLE);
+            case Tale::Apprentice:      // "Turn round?"
+                return !fights && !kneels && scene.Flag;
+            case Tale::Blade:           // "If somebody would only tell me to"
+                return kneels && says("drop");
+            case Tale::Verdict:         // "It can't be both"
+                return !fights && (says("both") || says("neither"));
+            default:
+                return false;
+        }
+    }
+
+    bool TrySecret(Scene& scene, Player* person, uint32 emote, std::string const& said, bool loud, bool atPet)
+    {
+        if (scene.Found || !s_cfg.SecretCopperPerLevel || person->GetGUID() != scene.Person || !person->IsAlive() ||
+            (scene.Now != Phase::Play && scene.Now != Phase::Ask && scene.Now != Phase::Fight && scene.Now != Phase::Kneel &&
+             scene.Now != Phase::Flee))
+            return false;
+        size_t const who = Voice(scene);
+        Player* bot = BotOf(scene, who);
+        // On their way out already.
+        if (IsOdd(scene.What) && scene.Now == Phase::Play && scene.Watching)
+            return false;
+        if (!bot || !bot->IsAlive() || !scene.Cast[who].Here() || !IsItsSecret(scene, person, bot, emote, said, loud, atPet))
+            return false;
+        Reveal(scene, who, person);
+        return true;
+    }
+
+    // ---------------------------------------------------------------- errands
+
+    bool IsFree(Player* bot);
+    bool InBand(Player const* bot, Player const* person);
+    bool Unwatched(Player const* bot, Player const* person);
+    Recruit* RecruitOf(ObjectGuid bot);
+    void ForgetRecruit(ObjectGuid bot);
+    void RecruitSays(Recruit const& recruit, Player* person, char const* line);
+    Scene* SceneOf(ObjectGuid bot, size_t& who);
+
+    // One that somebody said yes to. World thread.
+    struct Errand
+    {
+        Tale What = Tale::Any;
+        ObjectGuid Person;
+        ObjectGuid Asker;
+        std::string AskerName;
+        uint8 Story = 0;
+        ObjectGuid Rival;
+        std::string Other;              // the rival's name
+        WorldLocation Goal;             // where the rival is
+        uint32 Until = 0;
+        uint32 NextHint = 0;
+        uint32 WonAt = 0;
+        bool AskerDead = false;         // it fell beside them: what it owes comes by post
+        bool Warned = false;
+        bool Over = false;
+        bool Testing = false;
+    };
+    std::list<Errand> g_errands;
+
+    // Homebinds lent for one hearthstone.
+    struct Lodger
+    {
+        ObjectGuid Bot;
+        WorldLocation Home;
+        uint32 AreaId = 0;
+        WorldLocation Town;
+        uint32 At = 0;
+    };
+    std::vector<Lodger> g_lodgers;
+
+    char const* AreaName(uint32 areaId)
+    {
+        AreaTableEntry const* area = sAreaTableStore.LookupEntry(areaId);
+        return area && area->AreaName[LOCALE_enUS] ? area->AreaName[LOCALE_enUS] : "";
+    }
+
+    // The nearest inn of the zone where neither of them would be cut down at the door.
+    bool FindTown(Player const* person, Player const* bot, WorldLocation& town, std::string& name)
+    {
+        static std::vector<CreatureData const*> inns;
+        if (inns.empty())
+            for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
+                if (CreatureTemplate const* proto = sObjectMgr->GetCreatureTemplate(data.id);
+                    proto && (proto->npcflag & UNIT_NPC_FLAG_INNKEEPER) && (data.phaseMask & PHASEMASK_NORMAL))
+                    inns.push_back(&data);
+
+        float best = 6000.0f;
+        CreatureData const* found = nullptr;
+        for (CreatureData const* inn : inns)
+        {
+            float const yards = inn->mapId == person->GetMapId() ? person->GetExactDist2d(inn->spawnPoint) : best;
+            if (yards >= best || sMapMgr->GetZoneId(PHASEMASK_NORMAL, inn->mapId, inn->spawnPoint) != person->GetZoneId())
+                continue;
+            FactionTemplateEntry const* faction = sFactionTemplateStore.LookupEntry(sObjectMgr->GetCreatureTemplate(inn->id)->faction);
+            auto const unwelcome = [faction](Player const* who)
+            {
+                FactionTemplateEntry const* theirs = who ? who->GetFactionTemplateEntry() : nullptr;
+                return theirs && faction->IsHostileTo(*theirs);
+            };
+            if (!faction || unwelcome(bot) || unwelcome(person))
+                continue;
+            best = yards;
+            found = inn;
+        }
+        if (!found)
+            return false;
+        town = WorldLocation(found->mapId, found->spawnPoint);
+        name = AreaName(sMapMgr->GetAreaId(PHASEMASK_NORMAL, found->mapId, found->spawnPoint));
+        return !name.empty();
+    }
+
+    // "north-west of here, a good way off, near Ratchet"
+    std::string Where(Player const* person, WorldLocation const& place)
+    {
+        if (place.GetMapId() != person->GetMapId())
+            return "a long way from here";
+        static char const* const kWinds[] = { "north", "north-west", "west", "south-west", "south", "south-east", "east", "north-east" };
+        // North is +X and west is +Y.
+        float const angle = Position::NormalizeOrientation(std::atan2(place.GetPositionY() - person->GetPositionY(),
+            place.GetPositionX() - person->GetPositionX()));
+        float const yards = person->GetExactDist2d(place);
+        std::string where = kWinds[uint32(std::lround(angle / float(M_PI / 4))) % 8];
+        where += " of here, ";
+        where += yards < 90.0f ? "and very close" : yards < 300.0f ? "and not far" : "a good way off";
+        uint32 const areaId = sMapMgr->GetAreaId(PHASEMASK_NORMAL, place);
+        if (areaId != person->GetZoneId() && areaId != person->GetAreaId())
+            if (std::string const name = AreaName(areaId); !name.empty())
+                where += ", near " + name;
+        return where;
+    }
+
+    std::string Placed(char const* line, Player const* person, WorldLocation const& place)
+    {
+        std::string text = line ? line : "";
+        if (text.find("{where}") != std::string::npos)
+            Put(text, "{where}", Where(person, place));
+        return text;
+    }
+
+    Moment StoryMoment(uint8 story)
+    {
+        return Moment(uint8(Moment::A) + story);
+    }
+
+    // What is particular about it, before it sets out. False: not here, not now.
+    bool PrepareErrand(Scene& scene, Player* person, Player* asker)
+    {
+        if (scene.What == Tale::Homeward)
+        {
+            scene.Story = uint8(urand(0, 2));
+            return FindTown(person, asker, scene.Goal, scene.Other) && person->GetExactDist2d(scene.Goal) > 250.0f;
+        }
+
+        // Somebody who is about anyway, or somebody who is about to be.
+        scene.Story = uint8(urand(0, 3));
+        Player* rival = nullptr;
+        float best = 1500.0f;
+        std::vector<Player*> others;
+        for (auto const& pair : ObjectAccessor::GetPlayers())
+        {
+            Player* bot = pair.second;
+            if (!bot || bot == asker || bot == person || !IsFree(bot) || !InBand(bot, person) || bot->GetLevel() > person->GetLevel())
+                continue;
+            float const yards = bot->GetMapId() == person->GetMapId() && bot->GetZoneId() == person->GetZoneId() ? person->GetExactDist2d(bot) : 0.0f;
+            if (yards > 150.0f && yards < best)
+            {
+                best = yards;
+                rival = bot;
+            }
+            else if (!yards && Unwatched(bot, person))
+                others.push_back(bot);
+        }
+        if (!rival && !others.empty())
+            rival = others[urand(0, uint32(others.size()) - 1)];
+        if (!rival)
+            return false;
+        scene.Rival = rival->GetGUID();
+        scene.Other = rival->GetName();
+        return true;
+    }
+
+    // Where a creature of the zone lives, somebody can stand.
+    bool PlaceRival(Player* rival, Player* person, WorldLocation& place)
+    {
+        if (rival->GetMapId() == person->GetMapId() && rival->GetZoneId() == person->GetZoneId())
+        {
+            place = rival->GetWorldLocation();
+            return true;
+        }
+        std::vector<CreatureData const*> spots;
+        for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
+        {
+            if (data.mapId != person->GetMapId() || !(data.phaseMask & PHASEMASK_NORMAL))
+                continue;
+            float const yards = person->GetExactDist2d(data.spawnPoint);
+            CreatureTemplate const* proto = yards > 230.0f && yards < 700.0f ? sObjectMgr->GetCreatureTemplate(data.id) : nullptr;
+            if (proto && !proto->rank && !(proto->npcflag) && proto->maxlevel <= person->GetLevel() + 2)
+                spots.push_back(&data);
+        }
+        Trinity::Containers::RandomShuffle(spots);
+        uint32 tries = 0;
+        for (CreatureData const* spot : spots)
+        {
+            if (++tries > 12)
+                break;
+            Position const& at = spot->spawnPoint;
+            if (sMapMgr->GetZoneId(PHASEMASK_NORMAL, spot->mapId, at) != person->GetZoneId() ||
+                PveManager::LandAt(rival, person->GetMap(), at.GetPositionX(), at.GetPositionY(), at.GetPositionZ()) != PveManager::SceneLanding::Done)
+                continue;
+            place = WorldLocation(spot->mapId, at);
+            return true;
+        }
+        return false;
+    }
+
+    // The other end of a grudge: it waits where it is until somebody comes.
+    bool StageRival(Scene const& from, Player* person, WorldLocation& place)
+    {
+        Player* rival = Find(from.Rival);
+        if (!rival || !IsFree(rival) || !PlaceRival(rival, person, place))
+            return false;
+
+        Scene& scene = g_scenes.emplace_back();
+        scene.Id = ++g_nextScene;
+        scene.What = Tale::Rival;
+        scene.Person = person->GetGUID();
+        scene.PersonName = person->GetName();
+        scene.Testing = from.Testing;
+        scene.Other = from.Cast[0].Name;
+        scene.Story = from.Story;
+        scene.Quarry = true;
+        Actor actor;
+        actor.Guid = rival->GetGUID();
+        actor.Name = rival->GetName();
+        scene.Cast.push_back(actor);
+        uint32 const id = scene.Id;
+        EditCast(actor.Guid, [id](CastInfo& info) { info = CastInfo(); info.Scene = id; });
+        PveManager::SetNoticeHeld(actor.Guid, true);
+        PveManager::SceneOrder order;
+        order.X = place.GetPositionX();
+        order.Y = place.GetPositionY();
+        order.Z = place.GetPositionZ();
+        PveManager::SetSceneErrand(actor.Guid, order);
+        Enter(scene, Phase::Play);
+        return true;
+    }
+
+    void PlayErrand(Scene& scene)
+    {
+        Say(scene, 0, StoryMoment(scene.Story));
+        auto const no = [](Scene& s) { SayAndGo(s, 0, Moment::Refuse); };
+        Ask(scene, 30, [no](Scene& s)
+        {
+            Player* person = PersonOf(s);
+            Player* bot = BotOf(s, 0);
+            WorldLocation place = s.Goal;
+            if (!person || !MayFollow(bot, person) || !StageRival(s, person, place))
+                return SayAndGo(s, 0, Moment::Leave);
+
+            Enter(s, Phase::Play);
+            Say(s, 0, Moment::Accept);
+            After(s, 200, [place](Scene& t)
+            {
+                Player* who = PersonOf(t);
+                ObjectGuid const asker = t.Cast[0].Guid;
+                Join(t, 0, s_cfg.ErrandMinutes, false);
+                Recruit* recruit = RecruitOf(asker);
+                size_t at = 0;
+                if (!recruit || !who)
+                {
+                    if (Scene* rival = t.Rival.IsEmpty() ? nullptr : SceneOf(t.Rival, at))
+                        End(*rival, false, "nobody is coming");
+                    return WalkOff(t);
+                }
+                recruit->Other = t.Other;
+                Errand errand;
+                errand.What = t.What;
+                errand.Person = t.Person;
+                errand.Asker = asker;
+                errand.AskerName = t.Cast[0].Name;
+                errand.Story = t.Story;
+                errand.Rival = t.Rival;
+                errand.Other = t.Other;
+                errand.Goal = place;
+                errand.Until = recruit->Until + 3 * MINUTE * IN_MILLISECONDS;
+                errand.NextHint = Now() + 2 * MINUTE * IN_MILLISECONDS;
+                errand.Testing = t.Testing;
+                recruit->NextLine = Placed(Tales::PickLine(t.What, Moment::E), who, place);
+                g_errands.push_back(errand);
+                WalkOff(t);
+            });
+        }, no, no);
+    }
+
+    void GiveGear(Player* person)
+    {
+        uint32 const entry = RolledGear::PickGift(person);
+        ItemPosCountVec dest;
+        if (entry && person->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, entry, 1) == EQUIP_ERR_OK)
+        {
+            if (Item* item = person->StoreNewItem(dest, entry, true, GenerateItemRandomPropertyId(entry)))
+                person->SendNewItem(item, 1, true, false);
+            return;
+        }
+        if (Item* item = entry ? Item::CreateItem(entry, 1, person) : nullptr)
+        {
+            // No room: it is at the mailbox instead.
+            item->SetItemRandomProperties(GenerateItemRandomPropertyId(entry));
+            CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+            item->SaveToDB(trans);
+            MailDraft("You dropped this", "Your bags were full.").AddItem(item).SendMailTo(trans, MailReceiver(person), MailSender(MAIL_NORMAL, 0));
+            CharacterDatabase.CommitTransaction(trans);
+            return;
+        }
+        Give(person, std::max<uint32>(SILVER, PurseFor(person) * 2));   // the realm has no such gear
+    }
+
+    // Home by the usual way, to the inn of the zone they are standing in.
+    void Hearth(Scene& scene)
+    {
+        Player* bot = BotOf(scene, 0);
+        Player* person = PersonOf(scene);
+        Lodger lodger;
+        std::string name;
+        if (!bot || !bot->IsAlive() || !person || !FindTown(person, bot, lodger.Town, name))
+            return WalkOff(scene);
+        lodger.Bot = bot->GetGUID();
+        lodger.Home = WorldLocation(bot->m_homebindMapId, bot->m_homebindX, bot->m_homebindY, bot->m_homebindZ, 0.0f);
+        lodger.AreaId = bot->m_homebindAreaId;
+        lodger.At = Now() + 11500;
+        g_lodgers.push_back(lodger);
+        HoldHere(scene, 0, true, ObjectGuid::Empty);
+        bot->SetHomebind(lodger.Town, sMapMgr->GetAreaId(PHASEMASK_NORMAL, lodger.Town));
+        bot->CastSpell(bot, 8690, false);       // Hearthstone
+        After(scene, 14000, [](Scene& s) { End(s, false, "home"); });
+    }
+
+    void TickLodgers()
+    {
+        for (Lodger& lodger : g_lodgers)
+        {
+            if (Now() < lodger.At)
+                continue;
+            Player* bot = Find(lodger.Bot);
+            if (!bot && ObjectAccessor::FindConnectedPlayer(lodger.Bot))
+                continue;       // between maps
+            lodger.At = 0;
+            if (!bot)
+                continue;
+            // Somebody interrupted it. It gets there all the same.
+            if (bot->GetMapId() != lodger.Town.GetMapId() || bot->GetExactDist2d(lodger.Town) > 60.0f)
+                if (bot->IsAlive() && !bot->IsInCombat())
+                    bot->TeleportTo(lodger.Town);
+            bot->SetHomebind(lodger.Home, lodger.AreaId);
+        }
+        g_lodgers.erase(std::remove_if(g_lodgers.begin(), g_lodgers.end(), [](Lodger const& lodger) { return !lodger.At; }), g_lodgers.end());
+    }
+
+    void Reward(Errand& errand, Player* person)
+    {
+        errand.Over = true;
+        Recruit* recruit = RecruitOf(errand.Asker);
+        if (!recruit)
+            return;
+        Recruit copy = *recruit;
+        ForgetRecruit(errand.Asker);
+        Scene* scene = PartWays(copy, person);
+        if (!scene)
+            return;
+        TC_LOG_INFO("scripts.tales", "{} has done what {} wanted ({}).", person->GetName(), errand.AskerName, Tales::KeyOf(errand.What));
+        Remember(*scene, 0, Last::Helped);
+        HoldHere(*scene, 0, false, person->GetGUID());
+        Say(*scene, 0, Moment::H);
+        After(*scene, 200, [](Scene& s)
+        {
+            if (Player* who = PersonOf(s))
+                GiveGear(who);
+        });
+        After(*scene, 1500, Hearth);
+    }
+
+    // They turned on whoever they were helping, and it is dead.
+    void Turned(Errand& errand, Player* person)
+    {
+        errand.Over = true;
+        TC_LOG_INFO("scripts.tales", "{} killed {}, whom they were helping ({}).", person->GetName(), errand.AskerName, Tales::KeyOf(errand.What));
+        size_t who = 0;
+        Scene* scene = SceneOf(errand.Rival, who);
+        Player* rival = scene ? BotOf(*scene, 0) : nullptr;
+        if (!rival || !rival->IsAlive() || scene->Now == Phase::Fight)
+            return;
+        ClearBeats(*scene);
+        scene->Quarry = false;
+        if (MayFollow(rival, person) && roll_chance_i(int32(s_cfg.RivalJoinsChance)))
+        {
+            Join(*scene, 0, s_cfg.RecruitMinutes, false);
+            if (Recruit* recruit = RecruitOf(errand.Rival))
+            {
+                recruit->Other = errand.AskerName;
+                if (char const* line = Tales::PickLine(Tale::Rival, Moment::Accept))
+                    recruit->NextLine = line;
+            }
+            return End(*scene, false, "it walks with them now");
+        }
+        if (rival->GetMapId() == person->GetMapId() && rival->GetDistance(person) < 60.0f)
+            return SayAndGo(*scene, 0, Moment::Refuse);
+        End(*scene, false, "it never knew");
+    }
+
+    // Somebody of some errand's died. theirs: by the person, or by those with them.
+    void ErrandDeath(Scene& scene, size_t who, bool theirs)
+    {
+        ObjectGuid const guid = scene.Cast[who].Guid;
+        Player* person = PersonOf(scene);
+        for (Errand& errand : g_errands)
+        {
+            if (errand.Over || !person || errand.Person != person->GetGUID())
+                continue;
+            if (guid == errand.Asker)
+            {
+                if (theirs)
+                    Turned(errand, person);
+                errand.Over = true;
+            }
+            else if (guid == errand.Rival && !errand.WonAt)
+            {
+                if (theirs)
+                    errand.WonAt = Now();
+                else if (Recruit* recruit = RecruitOf(errand.Asker))
+                    recruit->Until = Now();
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- the characters
 
     void CharacterDecides(Scene& scene)
@@ -1316,6 +2159,16 @@ namespace
         Moment const greeting = Greeting(scene, person);
         size_t const fighter = scene.What == Tale::Herald ? 1 : 0;
         bool const war = MayAttack(person, BotOf(scene, fighter));
+        if (scene.What == Tale::Collector)
+            scene.Flag = person->GetWeaponForAttack(BASE_ATTACK) != nullptr;
+        // They know each other now. It only came to say how it went.
+        if (greeting == Moment::YouFound && scene.What != Tale::Friend)
+        {
+            scene.Found = true;
+            Gesture(scene, 0, scene.What == Tale::Duelist ? EMOTE_ONESHOT_BOW : EMOTE_ONESHOT_WAVE);
+            Remember(scene, 0, Last::Found);
+            return SayAndGo(scene, 0, greeting);
+        }
         switch (scene.What)
         {
             case Tale::Twins:
@@ -1385,7 +2238,7 @@ namespace
                 Gesture(scene, 0, EMOTE_ONESHOT_WAVE);
                 if (!MayFollow(BotOf(scene, 0), person))
                     return SayAndGo(scene, 0, Moment::Leave);
-                AskToJoin(scene, 0, greeting, s_cfg.RecruitMinutes, true);
+                AskToJoin(scene, 0, greeting, s_cfg.RecruitMinutes, greeting != Moment::YouFound);
                 return;
             default:
                 break;
@@ -1602,6 +2455,599 @@ namespace
         });
     }
 
+    // ---------------------------------------------------------------- small strange things
+
+    bool Begin(Player* person, Tale tale, Player* lead, bool forced, bool near);
+
+    // Somebody sitting across from a door, for when the person comes by.
+    struct Sitter
+    {
+        ObjectGuid Bot;
+        ObjectGuid Person;
+        uint8 Story = 0;
+        std::string Town;
+        WorldLocation Goal;
+        uint32 Until = 0;
+    };
+    std::list<Sitter> g_sitters;
+
+    void Pay(Scene& scene)
+    {
+        After(scene, 200, [](Scene& s)
+        {
+            if (Player* person = PersonOf(s); person && s_cfg.SecretCopperPerLevel)
+                Give(person, PurseFor(person));
+        });
+    }
+
+    // Its last line, and off. Whatever it had to give away is given.
+    void Finish(Scene& scene, size_t who, Moment moment, bool pays = false, bool run = false)
+    {
+        Enter(scene, Phase::Play);
+        scene.Watching = true;
+        Say(scene, who, moment);
+        if (pays)
+            Pay(scene);
+        After(scene, 300, [run](Scene& s) { WalkOff(s, run); });
+    }
+
+    Step Finishing(size_t who, Moment moment, bool pays = false, bool run = false)
+    {
+        return [=](Scene& s) { Finish(s, who, moment, pays, run); };
+    }
+
+    void WriteTo(Scene& scene, uint32 copper)
+    {
+        if (Player* person = PersonOf(scene))
+            Post(scene.What, Moment::Letter, person, scene.Cast[0].Guid, scene.Cast[0].Name, scene.Testing, copper, scene.Other);
+    }
+
+    // Their hand on it: one copper.
+    bool TakeCopper(Scene const& scene)
+    {
+        Player* person = PersonOf(scene);
+        if (!person || !person->HasEnoughMoney(uint32(1)))
+            return false;
+        person->ModifyMoney(-1);
+        return true;
+    }
+
+    // --- somebody hides, and somebody asks -----------------------------------
+
+    void PlayMarked(Scene& scene)
+    {
+        scene.Story = uint8(urand(0, 2));
+        Say(scene, 0, StoryMoment(scene.Story));
+        After(scene, 200, [](Scene& s)
+        {
+            s.Watching = true;      // down, and out of sight
+            StandNear(s, 0, 3.0f);
+        });
+        After(scene, 15000, [](Scene& s)
+        {
+            Player* person = PersonOf(s);
+            if (!person || !Begin(person, Tale::Hunters, nullptr, true, s.Near))
+                return Finish(s, 0, Moment::Farewell);
+            Scene& hunters = g_scenes.back();
+            hunters.Other = s.Cast[0].Name;
+            hunters.Rival = s.Cast[0].Guid;
+            hunters.Story = s.Story;
+            hunters.Testing = s.Testing;
+            After(s, 170000, Finishing(0, Moment::Farewell));
+        });
+    }
+
+    // The one these are after, as long as it is still down there.
+    Scene* HiddenFrom(Scene const& hunters)
+    {
+        size_t who = 0;
+        Scene* scene = SceneOf(hunters.Rival, who);
+        return scene && scene->What == Tale::Marked && scene->Cast[0].Here() && scene->Now != Phase::Leave ? scene : nullptr;
+    }
+
+    void HuntersAnswered(Scene& scene, bool nodded)
+    {
+        static constexpr Moment kNod[] = { Moment::D, Moment::E, Moment::F };
+        static constexpr Moment kShake[] = { Moment::G, Moment::H, Moment::Refuse };
+        static constexpr Moment kHiddenShake[] = { Moment::G, Moment::H, Moment::Betray };
+        uint8 const story = std::min<uint8>(scene.Story, 2);
+        // The bookkeeper is run after when it is given away, the cousin when it is not one.
+        bool const chase = story == (nodded ? 1 : 2);
+        bool const theirFace = !story && !nodded;       // the drawing is of whoever is lying about it
+
+        Enter(scene, Phase::Play);
+        scene.Watching = true;
+        Say(scene, 0, (nodded ? kNod : kShake)[story]);
+        if (story == 1 && !nodded)
+            Pay(scene);
+        if (Scene* hidden = HiddenFrom(scene))
+        {
+            ClearBeats(*hidden);
+            hidden->Cursor = scene.Cursor + 500;
+            Finish(*hidden, 0, nodded ? kNod[story] : kHiddenShake[story], false, chase || theirFace);
+            if (story == 2 && nodded)
+                WriteTo(*hidden, PurseFor(PersonOf(scene)));
+        }
+        After(scene, 300, [chase, theirFace](Scene& s)
+        {
+            Player* person = PersonOf(s);
+            if (theirFace && person && person->IsAlive() && MayAttack(person, BotOf(s, 0)))
+                return StartFight(s, person, 0, Moment::Attack, 0);
+            WalkOff(s, chase);
+        });
+    }
+
+    void PlayHunters(Scene& scene)
+    {
+        Scene* hidden = HiddenFrom(scene);
+        if (!hidden)
+        {
+            Player* gone = Find(scene.Rival);
+            return Finish(scene, 0, gone && gone->IsAlive() ? Moment::Leave : Moment::Offer);
+        }
+        ClearBeats(*hidden);
+        After(*hidden, 120000, Finishing(0, Moment::Farewell));
+        Say(scene, 0, StoryMoment(scene.Story));
+        Ask(scene, 35, [](Scene& s) { HuntersAnswered(s, true); }, [](Scene& s) { HuntersAnswered(s, false); },
+            [](Scene& s)
+            {
+                Finish(s, 0, Moment::Leave);
+                if (Scene* lucky = HiddenFrom(s))
+                {
+                    ClearBeats(*lucky);
+                    lucky->Cursor = s.Cursor + 6000;
+                    Finish(*lucky, 0, Moment::Farewell);
+                }
+            });
+    }
+
+    // One of either lot died.
+    void HuntDeath(Scene& scene, size_t who, bool theirs)
+    {
+        Player* person = PersonOf(scene);
+        if (!theirs || !person)
+            return;
+        if (scene.What == Tale::Marked)
+        {
+            ObjectGuid from;
+            for (Scene& other : g_scenes)
+                if (other.What == Tale::Hunters && other.Rival == scene.Cast[who].Guid && (other.Now == Phase::Play || other.Now == Phase::Ask))
+                {
+                    from = other.Cast[Voice(other)].Guid;
+                    ClearBeats(other);
+                    other.OnYes = other.OnNo = other.OnQuiet = nullptr;
+                    Finish(other, Voice(other), Moment::Offer);
+                }
+            for (auto const& pair : ObjectAccessor::GetPlayers())
+                if (from.IsEmpty() && pair.second && IsFree(pair.second))
+                    from = pair.second->GetGUID();
+            Post(Tale::Hunters, Moment::Letter, person, from, "", scene.Testing, PriceFor(person) / 2, scene.Cast[who].Name);
+        }
+        else if (scene.What == Tale::Hunters && !Standing(scene, 0))
+            if (Scene* hidden = HiddenFrom(scene))
+            {
+                ClearBeats(*hidden);
+                hidden->Cursor = Now() + 3000;
+                Finish(*hidden, 0, Moment::Offer);
+            }
+    }
+
+    // --- somebody does not go home -------------------------------------------
+
+    void PlayHomeward(Scene& scene)
+    {
+        if (!scene.Flag)
+        {
+            Say(scene, 0, StoryMoment(scene.Story));
+            auto const parted = [](Moment moment)
+            {
+                return [moment](Scene& s)
+                {
+                    g_sitters.push_back({ s.Cast[0].Guid, s.Person, s.Story, s.Other, s.Goal, Now() + 90 * MINUTE * IN_MILLISECONDS });
+                    Finish(s, 0, moment);
+                };
+            };
+            return Ask(scene, 40, parted(Moment::Accept), parted(Moment::Refuse), parted(Moment::Leave));
+        }
+
+        Pose(scene, 0, UNIT_STAND_STATE_SIT);
+        Say(scene, 0, Moment::D);
+        Ask(scene, 60, [](Scene& s)
+        {
+            Enter(s, Phase::Play);
+            s.Watching = true;
+            Pose(s, 0, UNIT_STAND_STATE_STAND);
+            Remember(s, 0, Last::Helped);
+            Say(s, 0, Moment(uint8(Moment::F) + s.Story));
+            if (!s.Story)
+                Pay(s);
+            After(s, 500, [](Scene& t)
+            {
+                // In at the door.
+                PveManager::SceneOrder order;
+                order.X = t.Goal.GetPositionX();
+                order.Y = t.Goal.GetPositionY();
+                order.Z = t.Goal.GetPositionZ();
+                order.Walk = true;
+                PveManager::SetSceneErrand(t.Cast[0].Guid, order);
+                if (Player* person = PersonOf(t); person && t.Story == 1)
+                    WriteTo(t, PurseFor(person));
+                Enter(t, Phase::Leave);
+                t.Until = Now() + 50 * IN_MILLISECONDS;
+            });
+        }, Finishing(0, Moment::Refuse), Finishing(0, Moment::Leave));
+    }
+
+    // --- the rest of them ----------------------------------------------------
+
+    void SettleVerdict(Scene& scene, size_t loser)
+    {
+        Enter(scene, Phase::Play);
+        scene.Watching = true;
+        scene.Other = scene.Cast[1 - loser].Name;
+        Say(scene, loser, Moment::Attack);
+        After(scene, 300, [](Scene& s)
+        {
+            Enter(s, Phase::Spar);
+            s.Until = Now() + 60 * IN_MILLISECONDS;
+            SetAgainst(s, 0, 1);
+        });
+    }
+
+    // --- a crew with somewhere booked -----------------------------------------
+
+    // Everybody of their party who is not a hired fighter, themselves left out.
+    std::vector<Player*> PartyOf(Player* person)
+    {
+        std::vector<Player*> party;
+        if (Group* group = Hirelings::SharedGroup(person))
+            for (GroupReference* itr = group->GetFirstMember(); itr; itr = itr->next())
+                if (Player* member = itr->GetSource(); member && member != person && IsPerson(member))
+                    party.push_back(member);
+        return party;
+    }
+
+    // Whom a side can be filled up with, nearest their own level first. They
+    // are only copied, so it does not matter what they are doing.
+    std::vector<ObjectGuid> StandIns(Scene const& scene, Player const* person, int32 levels)
+    {
+        std::vector<std::pair<int32, ObjectGuid>> found;
+        for (auto const& pair : ObjectAccessor::GetPlayers())
+        {
+            Player* bot = pair.second;
+            if (!bot || !IsWorldBot(bot) || !bot->IsInWorld() || Hirelings::IsHireling(bot) ||
+                std::any_of(scene.Cast.begin(), scene.Cast.end(), [bot](Actor const& actor) { return actor.Guid == bot->GetGUID(); }))
+                continue;
+            int32 const gap = std::abs(int32(bot->GetLevel()) - int32(person->GetLevel()));
+            if (gap <= levels)
+                found.emplace_back(gap, bot->GetGUID());
+        }
+        Trinity::Containers::RandomShuffle(found);
+        std::stable_sort(found.begin(), found.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
+        std::vector<ObjectGuid> guids;
+        for (auto const& [gap, guid] : found)
+            guids.push_back(guid);
+        return guids;
+    }
+
+    bool BookPlace(Scene& scene, Player* person)
+    {
+        uint32 const people = 1 + uint32(PartyOf(person).size());
+        if (people > 5)
+            return false;       // a raid
+        scene.Story = uint8(urand(0, 2));
+        // Five a side takes more bots than there are at some levels.
+        bool const crowd = StandIns(scene, person, 4).size() >= 6;
+        bool const arena = !crowd || roll_chance_i(int32(s_cfg.ArenaChance));
+        scene.Place = Challenge::PickPlace(person, arena, s_cfg.Battlegrounds, arena ? std::max(3u, people) : 5);
+        if (!scene.Place)
+            scene.Place = Challenge::PickPlace(person, true, s_cfg.Battlegrounds, std::max(3u, people));
+        scene.Flag = scene.Place && std::find(s_cfg.Battlegrounds.begin(), s_cfg.Battlegrounds.end(), scene.Place) != s_cfg.Battlegrounds.end();
+        scene.Other = Challenge::NameOf(scene.Place);
+        return scene.Place && !scene.Other.empty();
+    }
+
+    void OffToTheMatch(Scene& scene)
+    {
+        Player* person = PersonOf(scene);
+        if (!person || !person->IsAlive())
+            return Finish(scene, 0, Moment::Farewell);
+
+        Challenge::Terms terms;
+        terms.Caller = person->GetGUID();
+        terms.Type = scene.Place;
+        terms.Where = scene.Other;
+        terms.Stakes = s_cfg.Stakes;
+        for (Player* member : PartyOf(person))
+        {
+            // Whoever is standing there goes along; anybody busy is asked.
+            bool const beside = InOpenWorld(member) && member->GetMapId() == person->GetMapId() && member->GetDistance(person) < 100.0f &&
+                member->IsAlive() && !member->IsInCombat() && !member->IsInFlight() && !member->isAFK() && !member->duel;
+            (beside ? terms.Beside : terms.Called).push_back(member->GetGUID());
+        }
+        for (Actor const& actor : scene.Cast)
+            if (actor.Here())
+                terms.Crew.push_back(actor.Guid);
+        // Whoever walks with them fights at their side there too.
+        for (auto const& pair : ObjectAccessor::GetPlayers())
+            if (Player* bot = pair.second; bot && Hirelings::EmployerGuid(bot->GetGUID()) == person->GetGUID() && IsWorldBot(bot))
+                terms.Allies.push_back(bot->GetGUID());
+
+        size_t const people = 1 + terms.Beside.size() + terms.Called.size();
+        size_t side = std::max<size_t>({ scene.Flag ? size_t(5) : size_t(3), people, terms.Crew.size() });
+        std::vector<ObjectGuid> const standIns = StandIns(scene, person, 80);
+        size_t next = 0;
+        // Taken in turns, so that neither side gets all the good ones.
+        while (next < standIns.size() && (terms.Crew.size() < side || people + terms.Allies.size() < side))
+        {
+            if (terms.Crew.size() < side)
+                terms.Crew.push_back(standIns[next++]);
+            if (next < standIns.size() && people + terms.Allies.size() < side)
+                terms.Allies.push_back(standIns[next++]);
+        }
+        // Somebody of the party may not come, and the places are kept even.
+        for (size_t spare = 0; spare < people && next < standIns.size(); ++spare)
+            terms.Allies.push_back(standIns[next++]);
+
+        terms.Over = [leader = scene.Cast[0].Guid, name = scene.Cast[0].Name, where = scene.Other, story = scene.Story % 3,
+            testing = scene.Testing](Player* caller, bool won)
+        {
+            static Moment const kBeaten[] = { Moment::YouWon, Moment::YouSpared, Moment::YouMocked };
+            static Moment const kBeat[] = { Moment::ItWon, Moment::YouFled, Moment::Hates };
+            Post(Tale::Challenge, won ? kBeaten[story] : kBeat[story], caller, leader, name, testing, 0, where);
+        };
+        if (!Challenge::Start(std::move(terms)))
+            return Finish(scene, 0, Moment::Farewell);
+        End(scene, true, "off to a match");
+    }
+
+    void PlayOdd(Scene& scene)
+    {
+        switch (scene.What)
+        {
+            case Tale::Marked:
+                return PlayMarked(scene);
+            case Tale::Homeward:
+                return PlayHomeward(scene);
+
+            case Tale::Census:
+                Say(scene, 0, Moment::A);
+                return Ask(scene, 40, Finishing(0, Moment::Accept), [](Scene& s)
+                {
+                    // It writes down what it is told.
+                    if (Player* person = PersonOf(s))
+                        WriteTo(s, PurseFor(person));
+                    Finish(s, 0, Moment::Refuse);
+                }, Finishing(0, Moment::Leave));
+
+            case Tale::Statue:
+            {
+                Pose(scene, 1, UNIT_STAND_STATE_SIT);
+                Say(scene, 1, Moment::A);
+                After(scene, 5000, [](Scene& s) { Say(s, 1, Moment::B); });
+                After(scene, 14000, [](Scene& s) { Say(s, 0, Moment::C); });
+                auto const alone = [](Moment moment)
+                {
+                    return [moment](Scene& s)
+                    {
+                        Enter(s, Phase::Play);
+                        s.Watching = true;
+                        Say(s, 1, moment);
+                        After(s, 500, [](Scene& t) { Release(t, t.Cast[1], true); });
+                        After(s, 12000, Finishing(0, Moment::H));
+                    };
+                };
+                After(scene, 4500, [alone](Scene& s)
+                {
+                    Pose(s, 1, UNIT_STAND_STATE_STAND);
+                    Say(s, 1, Moment::D);
+                    Ask(s, 40, [](Scene& t)
+                    {
+                        Enter(t, Phase::Play);
+                        t.Watching = true;
+                        Say(t, 1, Moment::E);
+                        Pay(t);
+                        Say(t, 0, Moment::F);
+                        After(t, 500, [](Scene& u) { WalkOff(u); });
+                    }, alone(Moment::G), alone(Moment::Leave));
+                });
+                return;
+            }
+
+            case Tale::House:
+                Say(scene, 0, Moment::A);
+                Say(scene, 0, Moment::B);
+                After(scene, 2500, [](Scene& s)
+                {
+                    Say(s, 0, Moment::C);
+                    After(s, 100, [](Scene& t) { t.Flag = true; });
+                    After(s, 45000, Finishing(0, Moment::D));
+                });
+                return;
+
+            case Tale::Double:
+                Gesture(scene, 0, EMOTE_ONESHOT_BOW);
+                Say(scene, 0, Moment::A);
+                After(scene, 3500, [](Scene& s)
+                {
+                    Say(s, 0, Moment::B);
+                    Ask(s, 40, [](Scene& t)
+                    {
+                        if (Player* person = PersonOf(t))
+                            WriteTo(t, PurseFor(person));
+                        Finish(t, 0, Moment::Accept);
+                    }, Finishing(0, Moment::Refuse), Finishing(0, Moment::Leave));
+                });
+                return;
+
+            case Tale::Funeral:
+                Pose(scene, 0, UNIT_STAND_STATE_KNEEL);
+                Say(scene, 0, Moment::A);
+                Say(scene, 1, Moment::B);
+                After(scene, 2000, [](Scene& s)
+                {
+                    Say(s, 0, Moment::C);
+                    Say(s, 1, Moment::D);
+                    Say(s, 0, Moment::E);
+                    Ask(s, 60, Finishing(0, Moment::F), Finishing(0, Moment::F), Finishing(0, Moment::F));
+                });
+                return;
+
+            case Tale::Auction:
+                Gesture(scene, 0, EMOTE_ONESHOT_POINT);
+                Say(scene, 0, Moment::A);
+                Say(scene, 0, Moment::B);
+                return Ask(scene, 40, [](Scene& s)
+                {
+                    if (!TakeCopper(s))
+                        return Finish(s, 0, Moment::Leave);
+                    Gesture(s, 0, EMOTE_ONESHOT_CHEER);
+                    if (Player* person = PersonOf(s))
+                        WriteTo(s, PurseFor(person));
+                    Finish(s, 0, Moment::Accept);
+                }, Finishing(0, Moment::Refuse), Finishing(0, Moment::Leave));
+
+            case Tale::Countdown:
+                Say(scene, 0, Moment::A);
+                for (Moment const moment : { Moment::B, Moment::C, Moment::D })
+                    After(scene, 1800, [moment](Scene& s) { Say(s, 0, moment); });
+                After(scene, 5500, [](Scene& s)
+                {
+                    Say(s, 0, Moment::E);
+                    s.Flag = true;
+                    After(s, 5000, [](Scene& t)
+                    {
+                        uint32 const roll = urand(1, 100);
+                        if (roll > 25)
+                            return Finish(t, 0, roll > 60 ? Moment::F : Moment::H);
+                        // What it was counting to.
+                        Say(t, 0, Moment::G);
+                        After(t, 100, [](Scene& u) { Lose(u, 0); });
+                        After(t, 8000, [](Scene& u) { End(u, true, "it was counting to that"); });
+                    });
+                });
+                return;
+
+            case Tale::Tomorrow:
+                Gesture(scene, 0, EMOTE_ONESHOT_WAVE);
+                Say(scene, 0, Moment::A);
+                Say(scene, 0, Moment::B);
+                return Ask(scene, 40, Finishing(0, Moment::Accept, true), Finishing(0, Moment::Refuse, false, true),
+                    Finishing(0, Moment::Leave));
+
+            case Tale::Egg:
+                Pose(scene, 0, UNIT_STAND_STATE_SIT);
+                Say(scene, 0, Moment::A);
+                Say(scene, 0, Moment::B);
+                After(scene, 2000, [](Scene& s)
+                {
+                    Say(s, 0, Moment::C);
+                    auto const stays = [](Moment moment)
+                    {
+                        return [moment](Scene& t)
+                        {
+                            Enter(t, Phase::Play);
+                            t.Watching = true;
+                            Say(t, 0, moment);
+                            After(t, 45000, [](Scene& u) { WalkOff(u); });
+                        };
+                    };
+                    Ask(s, 45, [](Scene& t)
+                    {
+                        Pose(t, 0, UNIT_STAND_STATE_STAND);
+                        if (Player* person = PersonOf(t))
+                            person->AddItem(6889, 1);       // Small Egg
+                        Finish(t, 0, Moment::Accept, false, true);
+                    }, stays(Moment::Refuse), stays(Moment::Leave));
+                });
+                return;
+
+            case Tale::Unseen:
+                Say(scene, 0, Moment::A);
+                return Ask(scene, 40, Finishing(0, Moment::Accept, true), Finishing(0, Moment::Refuse), Finishing(0, Moment::Leave));
+
+            case Tale::Apprentice:
+                Say(scene, 0, Moment::A);
+                Say(scene, 0, Moment::B);
+                After(scene, 100, [](Scene& s) { s.Story = 1; });       // it has asked
+                After(scene, 14000, CharacterDecides);
+                return;
+
+            case Tale::Blade:
+                Say(scene, 0, Moment::A);
+                After(scene, 400, CharacterDecides);
+                return;
+
+            case Tale::Toll:
+            {
+                auto const refused = [](Scene& s)
+                {
+                    Player* person = PersonOf(s);
+                    if (!person || !MayAttack(person, BotOf(s, 0)))
+                        return Finish(s, 0, Moment::Refuse);
+                    Enter(s, Phase::Play);
+                    CharacterDecides(s);
+                };
+                Say(scene, 0, Moment::A);
+                return Ask(scene, 35, [refused](Scene& s)
+                {
+                    if (!TakeCopper(s))
+                        return refused(s);
+                    Gesture(s, 0, EMOTE_ONESHOT_SALUTE);
+                    Finish(s, 0, Moment::Accept, true);
+                }, refused, refused);
+            }
+
+            case Tale::Verdict:
+                for (uint8 i = 0; i < 4; ++i)
+                {
+                    scene.Other = scene.Cast[i % 2 ? 0 : 1].Name;
+                    Say(scene, i % 2, StoryMoment(i));
+                }
+                return Ask(scene, 40, [](Scene& s) { SettleVerdict(s, 1); }, [](Scene& s) { SettleVerdict(s, 0); },
+                    Finishing(1, Moment::Leave));
+
+            case Tale::Challenge:
+            {
+                static Moment const kSpeech[3][3] = { { Moment::A, Moment::B, Moment::C }, { Moment::D, Moment::E, Moment::F },
+                    { Moment::G, Moment::H, Moment::Offer } };
+                for (size_t i = 0; i < 3; ++i)
+                    Say(scene, i % 2, kSpeech[scene.Story % 3][i]);
+                return Ask(scene, 45, [](Scene& s)
+                {
+                    Enter(s, Phase::Play);
+                    s.Watching = true;
+                    Gesture(s, 0, EMOTE_ONESHOT_CHEER);
+                    Say(s, 0, Moment::Accept);
+                    After(s, 300, OffToTheMatch);
+                }, Finishing(0, Moment::Refuse), Finishing(0, Moment::Leave));
+            }
+
+            default:
+                return WalkOff(scene);
+        }
+    }
+
+    // Every quarter of a second while one of them is being played.
+    void TickOdd(Scene& scene, Player* person)
+    {
+        Player* bot = BotOf(scene, 0);
+        if (!bot || !bot->IsAlive())
+            return;
+        if (scene.What == Tale::Marked && scene.Watching)
+            Pose(scene, 0, person->isMoving() || bot->isMoving() || !Arrived(scene, 0) ? UNIT_STAND_STATE_STAND : UNIT_STAND_STATE_KNEEL);
+        else if (scene.What == Tale::Apprentice && scene.Story == 1 && !scene.Flag)
+        {
+            // They looked at it, and then they turned their back.
+            if (person->HasInArc(float(M_PI), bot))
+                scene.SaidFacing = true, scene.FarSince = 0;
+            else if (scene.SaidFacing && !scene.FarSince)
+                scene.FarSince = Now();
+            else if (scene.SaidFacing && Now() - scene.FarSince > 2500)
+                scene.Flag = true;
+        }
+    }
+
     void PlayBloodDebt(Scene& scene)
     {
         Say(scene, 0, Moment::A);
@@ -1753,6 +3199,7 @@ namespace
     {
         Enter(scene, Phase::Play);
         scene.Cursor = Now();
+        MarkSeen(person, scene.What);
         TC_LOG_INFO("scripts.tales", "Tale {} ({}) begins for {} in {}.", scene.Id, Tales::KeyOf(scene.What),
             scene.PersonName, BountyBoard::ZoneName(person->GetZoneId()));
         switch (scene.What)
@@ -1769,17 +3216,24 @@ namespace
             case Tale::Tavern:      return PlayTavern(scene);
             case Tale::Stranger:    return PlayStranger(scene, person);
             case Tale::Traveller:   return PlayTraveller(scene, person);
-            default:                return PlayCharacter(scene, person);
+            case Tale::Grudge:      return PlayErrand(scene);
+            case Tale::Hunters:     return PlayHunters(scene);
+            default:                return IsOdd(scene.What) ? PlayOdd(scene) : PlayCharacter(scene, person);
         }
     }
 
     // ---------------------------------------------------------------- staging
 
     // How far in front of the person a scene is set, 0 for one that walks up to them.
-    float SpotYards(Tale tale)
+    float SpotYards(Scene const& scene)
     {
-        switch (tale)
+        switch (scene.What)
         {
+            case Tale::Homeward:  return scene.Flag ? 16.0f : 0.0f;
+            case Tale::Statue:
+            case Tale::Funeral:   return 22.0f;
+            case Tale::House:
+            case Tale::Egg:       return 15.0f;
             case Tale::Duel:
             case Tale::LastStand:
             case Tale::Captive:   return 32.0f;
@@ -1799,13 +3253,18 @@ namespace
         {
             case Tale::Duel:
             case Tale::Tavern:
+            case Tale::Funeral:
                 for (size_t i = 0; i < count; ++i)
                 {
                     float const side = facing + (i ? -1.0f : 1.0f) * float(M_PI) / 2.0f;
-                    float const gap = scene.What == Tale::Tavern ? 1.2f : 3.0f;
+                    float const gap = scene.What == Tale::Tavern ? 1.2f : scene.What == Tale::Funeral ? 1.8f : 3.0f;
                     StandAt(scene, i, scene.X + gap * std::cos(side), scene.Y + gap * std::sin(side),
-                        scene.Cast[i ? 0 : 1].Guid);
+                        scene.What == Tale::Funeral ? ObjectGuid::Empty : scene.Cast[i ? 0 : 1].Guid);
                 }
+                break;
+            case Tale::Statue:
+                StandAt(scene, 0, scene.X, scene.Y, scene.Person);
+                StandAt(scene, 1, scene.X + 4.0f * std::cos(facing + 1.4f), scene.Y + 4.0f * std::sin(facing + 1.4f), scene.Cast[0].Guid);
                 break;
             case Tale::LastStand:
             case Tale::Captive:
@@ -1836,7 +3295,7 @@ namespace
 
     void WalkIn(Scene& scene, Player* person)
     {
-        scene.AtSpot = SpotYards(scene.What) > 0.0f;
+        scene.AtSpot = SpotYards(scene) > 0.0f;
         if (!scene.AtSpot)
         {
             for (size_t i = 0; i < scene.Cast.size(); ++i)
@@ -1858,7 +3317,7 @@ namespace
             if (scene.Cast[i].Here() && !BotOf(scene, i))
                 return;
         scene.NextAim = Now() + 2000;
-        switch (PveManager::FindSceneSpot(person, SpotYards(scene.What), person->GetOrientation(), scene.X, scene.Y, scene.Z))
+        switch (PveManager::FindSceneSpot(person, SpotYards(scene), person->GetOrientation(), scene.X, scene.Y, scene.Z))
         {
             case PveManager::SceneLanding::Done:
                 scene.SpotFound = true;
@@ -1875,21 +3334,21 @@ namespace
     }
 
     // The test landing: in plain sight, no walk to wait for.
-    bool LandNear(Scene& scene, Player* person)
+    PveManager::SceneLanding LandNear(Scene& scene, Player* person)
     {
         for (Actor const& actor : scene.Cast)
         {
             Player* bot = Find(actor.Guid);
             if (!bot || !bot->IsAlive() || !bot->IsInGrid())
-                return false;
+                return PveManager::SceneLanding::Refused;
             float x = 0.0f, y = 0.0f, z = 0.0f;
             // Somewhere it can walk from.
-            if (PveManager::FindSceneSpot(person, 40.0f, frand(0.0f, 6.28f), x, y, z) != PveManager::SceneLanding::Done)
-                return false;
+            if (auto const spot = PveManager::FindSceneSpot(person, 40.0f, frand(0.0f, 6.28f), x, y, z); spot != PveManager::SceneLanding::Done)
+                return spot;
             if (!bot->TeleportTo(person->GetMapId(), x, y, z, 0.0f))
-                return false;
+                return PveManager::SceneLanding::Refused;
         }
-        return true;
+        return PveManager::SceneLanding::Done;
     }
 
     // ---------------------------------------------------------------- one tick of one tale
@@ -1985,6 +3444,15 @@ namespace
             size_t const voice = Voice(scene, side);
             if (side == 1)
                 return Doom(scene);
+            if (scene.Quarry)
+            {
+                // It is not going anywhere, and they may be back.
+                for (Actor& actor : scene.Cast)
+                    if (actor.Here())
+                        MakePeace(scene, actor);
+                HoldHere(scene, voice, false, ObjectGuid::Empty);
+                return Enter(scene, Phase::Play);
+            }
             Say(scene, voice, Moment::Chase);
             Remember(scene, voice, Last::YouFled);
             return WalkOff(scene);
@@ -2006,7 +3474,7 @@ namespace
                 if (!bot || bot->InBattleground())
                 {
                     // Between maps for a moment, on its way in.
-                    if (scene.Now <= Phase::Approach && ObjectAccessor::FindConnectedPlayer(actor.Guid))
+                    if ((scene.Now <= Phase::Approach || scene.Quarry) && ObjectAccessor::FindConnectedPlayer(actor.Guid))
                         continue;
                     Release(scene, actor, false);
                 }
@@ -2018,7 +3486,7 @@ namespace
         // Nobody left to see it. Closing time.
         if (!person || !InOpenWorld(person))
             return End(scene, true, "nobody is here");
-        if (scene.Now > Phase::Approach)
+        if (scene.Now > Phase::Approach && !scene.Quarry)
             if (Player* lead = BotOf(scene, Voice(scene)))
                 if (lead->GetMapId() != person->GetMapId() || lead->GetDistance(person) > 400.0f)
                     return End(scene, true, "they moved on");
@@ -2027,6 +3495,9 @@ namespace
             KeepThePeace(scene);
 
         RunBeats(scene);
+
+        // How they stand, or what they have put away, can be the answer.
+        TrySecret(scene, person, 0, "", false, false);
 
         switch (scene.Now)
         {
@@ -2041,8 +3512,10 @@ namespace
                         cast.push_back(bot);
                 PveManager::SceneLanding landing = PveManager::SceneLanding::Refused;
                 if (cast.size() == scene.Cast.size())
-                    landing = scene.Near ? (LandNear(scene, person) ? PveManager::SceneLanding::Done
-                        : PveManager::SceneLanding::Refused) : PveManager::LandSceneCast(cast, person);
+                    landing = scene.Near ? LandNear(scene, person) : PveManager::LandSceneCast(cast, person);
+                // Nobody has had time to look yet: that says nothing about the place.
+                if (landing == PveManager::SceneLanding::Retry && now - scene.PhaseSince < 60 * IN_MILLISECONDS)
+                    --scene.Tries;
                 if (landing == PveManager::SceneLanding::Done)
                 {
                     Enter(scene, Phase::Approach);
@@ -2052,7 +3525,7 @@ namespace
                     // back to their own lives.
                     for (size_t i = 0; i < scene.Cast.size(); ++i)
                         StandNear(scene, i, 30.0f);
-                    if (!SpotYards(scene.What))
+                    if (!SpotYards(scene))
                         WalkIn(scene, person);
                 }
                 else if (scene.Tries > 12)
@@ -2061,7 +3534,7 @@ namespace
             }
             case Phase::Approach:
             {
-                if (scene.AtSpot || SpotYards(scene.What) > 0.0f)
+                if (scene.AtSpot || SpotYards(scene) > 0.0f)
                 {
                     // Set further on if they have walked away from it.
                     bool const stale = scene.SpotFound && person->GetExactDist2d(scene.X, scene.Y) > 75.0f;
@@ -2094,7 +3567,7 @@ namespace
                     scene.Until = now + 15 * IN_MILLISECONDS;
                 if (ready && (all || now >= scene.Until))
                 {
-                    if (scene.What == Tale::Grave && s_cfg.GraveObject)
+                    if ((scene.What == Tale::Grave || scene.What == Tale::Funeral) && s_cfg.GraveObject)
                         lead->SummonGameObject(s_cfg.GraveObject, scene.X, scene.Y, scene.Z, FromPerson(scene, person) + float(M_PI),
                             QuaternionData::fromEulerAnglesZYX(FromPerson(scene, person) + float(M_PI), 0.0f, 0.0f), 240s, GO_SUMMON_TIMED_DESPAWN);
                     Play(scene, person);
@@ -2102,6 +3575,10 @@ namespace
                 break;
             }
             case Phase::Play:
+                if (IsOdd(scene.What))
+                    TickOdd(scene, person);
+                if (scene.Now != Phase::Play)
+                    break;
                 if (scene.What == Tale::Grave && !scene.Flag)
                     if (Player* lead = BotOf(scene, 0); lead && lead->GetDistance(person) < 13.0f)
                         GraveNoticed(scene, person);
@@ -2156,6 +3633,18 @@ namespace
                         });
                     }
                 }
+                else if (scene.Quarry)
+                {
+                    // Its side of it, once, to whoever has come this far.
+                    Player* lead = BotOf(scene, 0);
+                    if (lead && !scene.Flag && !person->IsInCombat() && lead->GetMapId() == person->GetMapId() &&
+                        lead->GetDistance(person) < 26.0f && lead->IsWithinLOSInMap(person))
+                    {
+                        scene.Flag = true;
+                        HoldHere(scene, 0, false, scene.Person);
+                        Say(scene, 0, StoryMoment(scene.Story));
+                    }
+                }
                 else if (scene.Beats.empty() && now - scene.PhaseSince > 30 * IN_MILLISECONDS && now > scene.Cursor + 5000)
                     WalkOff(scene);
                 break;
@@ -2184,7 +3673,7 @@ namespace
                 if (now >= scene.Until)
                 {
                     // Neither of them could finish it. Whoever is worse off has lost.
-                    if (scene.What == Tale::Duel)
+                    if (scene.What == Tale::Duel || scene.What == Tale::Verdict)
                     {
                         Player* two = BotOf(scene, 1);
                         DuelDecided(scene, one && two && one->GetHealthPct() > two->GetHealthPct() ? 1 : 0);
@@ -2310,6 +3799,20 @@ namespace
             }
     }
 
+    // How they killed it before this.
+    std::string LastWay(Scene const& scene, size_t who)
+    {
+        Player const* person = PersonOf(scene);
+        return person ? BondOf(person, scene.Cast[who].Guid).How : std::string();
+    }
+
+    // It has just written to them (the deathless).
+    bool KnowsThem(Scene const& scene, size_t who)
+    {
+        Player const* person = PersonOf(scene);
+        return person && scene.What == Tale::Deathless && !scene.Found && BondOf(person, scene.Cast[who].Guid).Outcome == Last::Found;
+    }
+
     // One of the cast died by somebody's hand.
     // theirs: a person did it, or somebody walking with them.
     void OnCastDied(Scene& scene, size_t who, bool theirs)
@@ -2323,6 +3826,8 @@ namespace
             return End(scene, true, Trinity::StringFormat("{} died of something else", actor.Name).c_str());
         uint8 const side = actor.Side;
         TC_LOG_INFO("scripts.tales", "Tale {} ({}): {} dies.", scene.Id, Tales::KeyOf(scene.What), actor.Name);
+        ErrandDeath(scene, who, theirs);
+        HuntDeath(scene, who, theirs);
 
         if (IsRescue(scene.What) && scene.Flag)
         {
@@ -2364,7 +3869,8 @@ namespace
         // A herald who dies announcing takes the memory with them, and the
         // champion fights on in silence.
         if (scene.What == Tale::Twins || scene.What == Tale::BloodDebt || scene.What == Tale::Duel ||
-            scene.What == Tale::Camp || scene.What == Tale::Tavern)
+            scene.What == Tale::Camp || scene.What == Tale::Tavern || scene.What == Tale::Hunters ||
+            scene.What == Tale::Statue || scene.What == Tale::Funeral || scene.What == Tale::Verdict)
         {
             ClearBeats(scene);
             Say(scene, who, Moment::Slain);
@@ -2381,9 +3887,21 @@ namespace
         else
         {
             ClearBeats(scene);
-            Say(scene, who, Moment::Slain);
             if (scene.What == Tale::Herald && Standing(scene, 0))
+            {
+                Say(scene, who, Moment::Slain);
                 return;
+            }
+            // Not when it had already told them everything.
+            std::string const before = theirs && !scene.Found && who == 0 ? LastWay(scene, who) : std::string();
+            if (theirs)
+                Remember(scene, who, Last::YouWon);
+            if (theirs && !scene.Found && who == 0)
+                DiedInCharacter(scene, who, before);
+            Say(scene, who, KnowsThem(scene, who) ? Moment::Secret : Moment::Slain);
+            Enter(scene, Phase::Leave);
+            scene.Until = Now() + 6 * IN_MILLISECONDS;
+            return;
         }
 
         if (theirs)
@@ -2445,7 +3963,7 @@ namespace
             return;
         // On the move there is time for one breath, not a speech.
         std::string whole;
-        for (std::string const& part : Parts(Fill(line, person, recruit.Bot, recruit.Name, "", "")))
+        for (std::string const& part : Parts(Fill(line, person, recruit.Bot, recruit.Name, recruit.Other, "")))
             Speak(bot, person, part, false, false);
     }
 
@@ -2488,6 +4006,11 @@ namespace
                 bond.At = GameTime::GetGameTime();
                 SaveBond(bond, recruit->Testing);
             }
+            for (Errand& errand : g_errands)
+                if (errand.Asker == note.Who)
+                {
+                    errand.AskerDead = true;
+                }
             PveManager::StopHireling(recruit->Bot);
             DropCast(recruit->Bot);
             ForgetRecruit(note.Who);
@@ -2501,11 +4024,18 @@ namespace
         // have friends.
         PersonState& state = g_people[note.By.GetRawValue()];
         uint32 const now = Now();
-        if (!s_cfg.Off.count(Tale::LastWords) && now >= state.LastWordsAt && roll_chance_i(int32(s_cfg.LastWordsChance)))
+        if (!s_cfg.Off.count(Tale::LastWords) && now >= state.LastWordsAt && !SeenLately(person, Tale::LastWords) &&
+            roll_chance_i(int32(s_cfg.LastWordsChance)))
             if (Player* bot = Find(note.Who))
-                if (char const* line = Tales::PickLine(Tale::LastWords, Moment::A))
+                if (Moment const asks = urand(0, 3) ? Moment::A : urand(0, 1) ? Moment::B : Moment::C;
+                    char const* line = Tales::PickLine(Tale::LastWords, asks))
                 {
+                    // "Would you stay a minute"; "is it getting dark".
+                    if (asks != Moment::A)
+                        LayOut(bot, note.WhoName, person, Tale::LastWords, asks == Moment::B ? Body::Want::Company : Body::Want::Fire,
+                            asks == Moment::B ? Moment::Letter : Moment::D, false);
                     state.LastWordsAt = now + 6 * MINUTE * IN_MILLISECONDS;
+                    MarkSeen(person, Tale::LastWords);
                     Speak(bot, person, Parts(Fill(line, person, note.Who, note.WhoName, "", "")).front(), false, false);
                 }
         if (state.DebtFor.empty() && !s_cfg.Off.count(Tale::BloodDebt) && roll_chance_i(int32(s_cfg.BloodDebtChance)))
@@ -2584,8 +4114,17 @@ namespace
         return Answer::None;
     }
 
-    void OnAnswer(Player* person, ObjectGuid target, Answer answer, uint32 textEmote, std::string const& said)
+    void OnAnswer(Player* person, ObjectGuid target, Answer answer, uint32 textEmote, std::string const& said, bool loud = false)
     {
+        // What is done to somebody's animal is done to them.
+        bool atPet = false;
+        if (target.IsPet())
+            if (Pet* pet = ObjectAccessor::GetPet(*person, target))
+            {
+                atPet = true;
+                target = pet->GetOwnerGUID();
+            }
+
         // Whoever they spoke to; failing that, whoever is playing to them now.
         size_t who = 0;
         Scene* scene = target.IsEmpty() ? nullptr : SceneOf(target, who);
@@ -2632,6 +4171,28 @@ namespace
         if (!bot || scene->Now == Phase::Done || bot->GetMap() != person->GetMap() || bot->GetDistance(person) > earshot)
             return;
 
+        if (TrySecret(*scene, person, textEmote, said, loud, atPet))
+            return;
+
+        // Looking at the one who hides, but it is the others who asked.
+        if (scene->What == Tale::Marked && answer != Answer::Threat)
+            for (Scene& asking : g_scenes)
+                if (asking.What == Tale::Hunters && asking.Now == Phase::Ask && asking.Rival == bot->GetGUID())
+                {
+                    scene = &asking;
+                    who = Voice(asking);
+                    break;
+                }
+
+        // "There he is"; "go on, then".
+        if (textEmote == TEXT_EMOTE_POINT && (scene->What == Tale::Hunters || scene->What == Tale::Homeward))
+            answer = Answer::Yes;
+        else if (scene->What == Tale::Homeward && (textEmote == TEXT_EMOTE_GO || textEmote == TEXT_EMOTE_ENCOURAGE))
+            answer = Answer::Yes;
+        else if (scene->What == Tale::Homeward && !said.empty())
+            if (std::vector<std::string> const words = Words(said); std::find(words.begin(), words.end(), "go") != words.end())
+                answer = Answer::Yes;
+
         // The mimic gives back whatever it is given.
         if (scene->What == Tale::Mimic && scene->Now != Phase::Fight && scene->Now != Phase::Kneel && bot->IsAlive())
         {
@@ -2671,7 +4232,8 @@ namespace
                 {
                     if (IsRescue(scene->What) && !scene->Flag)
                         return Rescue(*scene, person);
-                    if (scene->What <= Tale::Friend || scene->What == Tale::BloodDebt || scene->What == Tale::Grave)
+                    if (scene->What <= Tale::Friend || scene->What == Tale::BloodDebt || scene->What == Tale::Grave ||
+                        scene->What == Tale::Rival || scene->What == Tale::Hunters || IsErrand(scene->What) || IsOdd(scene->What))
                         return StartFight(*scene, person, 0, Moment::Attack, Voice(*scene));
                 }
                 return;
@@ -2699,7 +4261,7 @@ namespace
     }
 
     // What a person says out loud does whatever the gesture would.
-    void OnSpeech(Player* person, std::string const& said)
+    void OnSpeech(Player* person, std::string const& said, bool loud)
     {
         if (Mentions(said, { "goodbye", "bye", "farewell" }))
             for (Recruit const& recruit : g_recruits)
@@ -2716,7 +4278,7 @@ namespace
                 if (scene.Person == person->GetGUID() && IsRescue(scene.What) &&
                     (scene.Now == Phase::Play || scene.Now == Phase::Spar) && !scene.Flag)
                     answer = Answer::Threat;
-        OnAnswer(person, ObjectGuid::Empty, answer, 0, said);
+        OnAnswer(person, ObjectGuid::Empty, answer, 0, said, loud);
     }
 
     void ReadNotes()
@@ -2739,7 +4301,7 @@ namespace
                 case NoteKind::Beaten:
                     if (Scene* scene = SceneOf(note.Who, who))
                     {
-                        if (scene->Now == Phase::Spar && scene->What == Tale::Duel)
+                        if (scene->Now == Phase::Spar && (scene->What == Tale::Duel || scene->What == Tale::Verdict))
                             DuelDecided(*scene, who);
                         else if (scene->Now == Phase::Spar && who == 0)
                             Doom(*scene);
@@ -2801,7 +4363,10 @@ namespace
                     break;
                 case NoteKind::Speech:
                     if (Player* person = Find(note.Who))
-                        OnSpeech(person, note.Text);
+                        OnSpeech(person, note.Text, note.Loud);
+                    break;
+                case NoteKind::Fire:
+                    OnFire(note.Who, note.MapId, note.X, note.Y, note.Z);
                     break;
             }
         }
@@ -2826,6 +4391,16 @@ namespace
             Player* bot = Find(guid);
             bool const travelling = ObjectAccessor::FindConnectedPlayer(guid) && ObjectAccessor::FindConnectedPlayer(recruit->Person);
 
+            // Called out to a match: it waits for them. A copy of it has gone in.
+            if (Challenge::IsIn(ObjectAccessor::FindConnectedPlayer(recruit->Person)))
+                recruit->AwayUntil = now + 90 * IN_MILLISECONDS;
+            if (now < recruit->AwayUntil && travelling && (!person || !InOpenWorld(person)))
+            {
+                recruit->Until = std::max(recruit->Until, now + 2 * MINUTE * IN_MILLISECONDS);
+                recruit->FarSince = 0;
+                continue;
+            }
+
             // Somewhere it cannot follow, or gone.
             if (!travelling || (person && !InOpenWorld(person)) || (bot && bot->InBattleground()) || !On() || !s_cfg.Recruits)
             {
@@ -2836,6 +4411,17 @@ namespace
             }
             if (!person || !bot || !bot->IsAlive())
                 continue;
+
+            // Put out of the party is told to go; and it goes, whatever it had in mind.
+            if (Hirelings::IsPutOutByEmployer(guid))
+            {
+                Recruit copy = *recruit;
+                ForgetRecruit(guid);
+                if (Scene* scene = PartWays(copy, person))
+                    SayAndGo(*scene, 0, Moment::Farewell);
+                continue;
+            }
+            Hirelings::KeepInParty(bot, person);
 
             bool const fighting = person->IsInCombat() || bot->IsInCombat();
 
@@ -2962,7 +4548,8 @@ namespace
             case Tale::Whisperer:   return mask({ CLASS_ROGUE, CLASS_DRUID });
             case Tale::Beastmaster: return mask({ CLASS_HUNTER });
             case Tale::Berserker:   return mask({ CLASS_WARRIOR });
-            case Tale::Duelist:     return mask({ CLASS_WARRIOR, CLASS_PALADIN, CLASS_ROGUE });
+            case Tale::Duelist:
+            case Tale::Blade:       return mask({ CLASS_WARRIOR, CLASS_PALADIN, CLASS_ROGUE });
             case Tale::Herald:      return who == 1 ? mask({ CLASS_WARRIOR, CLASS_PALADIN }) : 0;
             default:                return 0;
         }
@@ -2975,12 +4562,17 @@ namespace
             case Tale::Herald:
             case Tale::Twins:
             case Tale::Duel:
+            case Tale::Statue:
+            case Tale::Funeral:
+            case Tale::Verdict:
             case Tale::Tavern:    return 2;
             case Tale::Captive:
+            case Tale::Challenge:
             case Tale::Deserter:  return 3;
             case Tale::LastStand: return 4;
             case Tale::Camp:      return urand(2, 3);
-            case Tale::BloodDebt: return person->GetGroup() ? 3 : 2;
+            case Tale::BloodDebt:
+            case Tale::Hunters:   return Hirelings::SharedGroup(person) ? 3 : 2;
             default:              return 1;
         }
     }
@@ -2999,6 +4591,25 @@ namespace
     {
         int32 const gap = int32(bot->GetLevel()) - int32(person->GetLevel());
         return gap >= -int32(s_cfg.LevelsBelow) && gap <= int32(s_cfg.LevelsAbove);
+    }
+
+    // Nobody in these ever starts a fight, so their level hardly matters; and
+    // there are levels with three or four bots to be had.
+    bool IsHarmless(Tale tale)
+    {
+        switch (tale)
+        {
+            case Tale::Camp:
+            case Tale::Grave:
+            case Tale::Stranger:
+            case Tale::Traveller:   return true;
+            case Tale::Marked:      // whose hunters may
+            case Tale::Apprentice:
+            case Tale::Blade:
+            case Tale::Toll:
+            case Tale::Challenge:   return false;
+            default:                return IsOdd(tale);
+        }
     }
 
     // Nobody is taken from under somebody else's nose.
@@ -3021,18 +4632,29 @@ namespace
         if (person->IsMounted() || person->pvpInfo.IsInNoPvPArea || BarracksHardcore::IsWarModePaused(person) ||
             BarracksHardcore::IsInGurubashiArena(person) || person->IsInSanctuary())
             return false;
-        if (Group const* group = person->GetGroup(); group && group->isRaidGroup())
+        if (Group const* group = Hirelings::SharedGroup(person); group && group->isRaidGroup())
             return false;
         return true;
     }
 
     bool Begin(Player* person, Tale tale, Player* lead, bool forced, bool near)
     {
+        // Nobody sets out to offer what cannot be taken.
+        if (IsForFollowing(tale) && !HasRoom(person))
+            return false;
+
         std::vector<Player*> free;
         for (auto const& pair : ObjectAccessor::GetPlayers())
-            if (Player* bot = pair.second; bot != lead && bot != person && IsFree(bot) && InBand(bot, person) && Unwatched(bot, person))
+            if (Player* bot = pair.second; bot != lead && bot != person && IsFree(bot) && Unwatched(bot, person) &&
+                (InBand(bot, person) || (IsHarmless(tale) && std::abs(int32(bot->GetLevel()) - int32(person->GetLevel())) <= 6)))
                 free.push_back(bot);
         Trinity::Containers::RandomShuffle(free);
+
+        // Whoever is walking with them on business has their attention.
+        if (!forced && IsErrand(tale))
+            for (Errand const& errand : g_errands)
+                if (errand.Person == person->GetGUID())
+                    return false;
 
         size_t const size = CastSize(tale, person);
         std::vector<Player*> cast;
@@ -3108,8 +4730,20 @@ namespace
                 }
         }
 
+        // Somebody they have met on the way already knows where it is.
+        else if (((IsErrand(tale) || (tale == Tale::Homeward && !lead)) && !PrepareErrand(scene, person, cast[0])) ||
+            (tale == Tale::Challenge && !BookPlace(scene, person)))
+        {
+            for (Actor& actor : scene.Cast)
+                Release(scene, actor, false);
+            g_scenes.pop_back();
+            return false;
+        }
+
         Enter(scene, Phase::Gather);
         PersonState& state = g_people[person->GetGUID().GetRawValue()];
+        if (tale == Tale::Hunters)
+            return true;        // part of another
         state.Recent.push_front(tale);
         if (state.Recent.size() > 6)
             state.Recent.pop_back();
@@ -3132,13 +4766,16 @@ namespace
         {
             if (!bond.Met || GameTime::GetGameTime() - bond.At < 20 * MINUTE)
                 continue;
+            // They have said what there was to say; not every day, then.
+            if (bond.Outcome == Last::Found && GameTime::GetGameTime() - bond.At < 12 * HOUR)
+                continue;
             Tale tale = bond.Persona;
             // Not a character of its own, but somebody who owes them.
             if (tale == Tale::Any && (bond.Outcome == Last::Helped || bond.Outcome == Last::Spared))
                 tale = Tale::DebtRepaid;
             else if (tale != Tale::Any && bond.Outcome == Last::Spared && !urand(0, 4))
                 tale = Tale::DebtRepaid;
-            if (tale == Tale::Any || s_cfg.Off.count(tale))
+            if (tale == Tale::Any || s_cfg.Off.count(tale) || SeenLately(person, tale))
                 continue;
             Player* bot = Find(ObjectGuid::Create<HighGuid::Player>(low));
             if (IsForFollowing(tale) && !MayFollow(bot, person))
@@ -3152,10 +4789,13 @@ namespace
         return Begin(person, tale, bot, false, false);
     }
 
-    uint32 Weight(Tale tale, Player const* person, PersonState const& state)
+    uint32 Weight(Tale tale, Player* person, PersonState const& state)
     {
-        if (s_cfg.Off.count(tale) || tale == Tale::LastWords || tale == Tale::DebtRepaid || tale == Tale::Tavern)
+        if (s_cfg.Off.count(tale) || tale == Tale::LastWords || tale == Tale::DebtRepaid || tale == Tale::Tavern ||
+            tale == Tale::Rival || tale == Tale::Hunters)
             return 0;       // off; not staged; or it comes about some other way
+        if (SeenLately(person, tale))
+            return 0;
         if (std::find(state.Recent.begin(), state.Recent.end(), tale) != state.Recent.end())
             return 0;
         if (tale == Tale::BloodDebt)
@@ -3163,6 +4803,13 @@ namespace
         // Which only a recruit can come of.
         if (tale == Tale::Friend || tale == Tale::Sellsword)
             return HasRoom(person) ? 70 : 0;
+        if (IsErrand(tale))
+            return HasRoom(person) ? 160 : 0;
+        // Nobody is called away from an errand, whose twenty minutes run on.
+        if (tale == Tale::Challenge && (person->GetLevel() < 10 || Tournament::IsTournamentCharacter(person) ||
+            playerbot::ResourceGovernor::GetPressureLevel() == playerbot::ResourcePressureLevel::Hard ||
+            std::any_of(g_errands.begin(), g_errands.end(), [person](Errand const& errand) { return errand.Person == person->GetGUID(); })))
+            return 0;
         switch (tale)
         {
             case Tale::Rhymer:      return 130;
@@ -3172,6 +4819,116 @@ namespace
             case Tale::Traveller:   return 60;
             default:                return 100;
         }
+    }
+
+    void TickErrands()
+    {
+        uint32 const now = Now();
+        for (Errand& errand : g_errands)
+        {
+            Player* person = Find(errand.Person);
+            if (errand.Over || !person || !On())
+            {
+                errand.Over = true;
+                continue;
+            }
+            Recruit* recruit = RecruitOf(errand.Asker);
+            Player* asker = recruit ? Find(errand.Asker) : nullptr;
+            bool const beside = asker && asker->IsAlive() && asker->GetMapId() == person->GetMapId() && asker->GetDistance(person) < 40.0f;
+            bool const calm = !person->IsInCombat() && person->IsAlive() && (!asker || !asker->IsInCombat());
+
+            if (errand.WonAt)
+            {
+                if (errand.AskerDead)
+                {
+                    Post(errand.What, Moment::Letter, person, errand.Asker, errand.AskerName, errand.Testing, PurseFor(person), errand.Other, true);
+                    errand.Over = true;
+                }
+                else if (!recruit)
+                    errand.Over = true;
+                else if (beside && calm)
+                    Reward(errand, person);
+                else
+                    // It does not leave before it has paid.
+                    recruit->Until = std::max(recruit->Until, now + MINUTE * IN_MILLISECONDS);
+                continue;
+            }
+            size_t who = 0;
+            if (!recruit && !errand.AskerDead)
+            {
+                // Sent away; or they are at each other's throats, and that is not over.
+                errand.Over = !SceneOf(errand.Asker, who);
+                continue;
+            }
+            if (now >= errand.Until)
+            {
+                errand.Over = true;
+                continue;
+            }
+
+            Scene* rival = SceneOf(errand.Rival, who);
+            if (!rival)
+            {
+                // Gone, and nobody can say where.
+                if (recruit)
+                    recruit->Until = now;
+                errand.Over = true;
+                continue;
+            }
+            if (rival->Flag && rival->Beats.empty() && rival->Now == Phase::Play && !errand.Warned && beside)
+            {
+                errand.Warned = true;
+                RecruitSays(*recruit, person, Tales::PickLine(errand.What, Moment::G));
+            }
+
+            if (recruit && beside && calm && now >= errand.NextHint)
+            {
+                errand.NextHint = now + 150 * IN_MILLISECONDS;
+                if (person->GetMapId() == errand.Goal.GetMapId() && person->GetExactDist2d(errand.Goal) > 60.0f)
+                    RecruitSays(*recruit, person, Placed(Tales::PickLine(errand.What, Moment::F), person, errand.Goal).c_str());
+            }
+        }
+
+        for (Errand& errand : g_errands)
+        {
+            size_t who = 0;
+            if (Scene* rival = errand.Over && !errand.Rival.IsEmpty() ? SceneOf(errand.Rival, who) : nullptr; rival && rival->Quarry)
+            {
+                rival->Quarry = false;
+                if (rival->Now == Phase::Play)
+                    End(*rival, true, "nobody came for it");
+            }
+        }
+        g_errands.remove_if([](Errand const& errand) { return errand.Over; });
+        TickLodgers();
+    }
+
+    // Somebody they told to go home, or not to, is sitting across from the door.
+    void TickSitters()
+    {
+        for (Sitter& sitter : g_sitters)
+        {
+            Player* person = Find(sitter.Person);
+            if (Now() >= sitter.Until || !On())
+                sitter.Until = 0;
+            if (!sitter.Until || !person || person->GetMapId() != sitter.Goal.GetMapId() || person->GetExactDist2d(sitter.Goal) > 80.0f ||
+                !person->IsAlive() || person->IsInCombat() || person->IsMounted() || person->IsInFlight() || !InOpenWorld(person) ||
+                !person->IsOutdoors())
+                continue;
+            bool busy = false;
+            for (Scene const& scene : g_scenes)
+                busy |= scene.Person == sitter.Person && scene.Now != Phase::Done;
+            Player* bot = Find(sitter.Bot);
+            if (busy || !IsFree(bot) || !Begin(person, Tale::Homeward, bot, true, false))
+                continue;
+            Scene& scene = g_scenes.back();
+            scene.Flag = true;
+            scene.Story = sitter.Story;
+            scene.Other = sitter.Town;
+            scene.Goal = sitter.Goal;
+            sitter.Until = 0;
+        }
+        g_sitters.remove_if([](Sitter const& sitter) { return !sitter.Until; });
     }
 
     void Direct()
@@ -3210,7 +4967,7 @@ namespace
             state.NextAt = now + urand(s_cfg.MinMinutes, s_cfg.MaxMinutes) * MINUTE * IN_MILLISECONDS;
             bool begun = false;
             if (person->HasRestFlag(REST_FLAG_IN_TAVERN))
-                begun = !s_cfg.Off.count(Tale::Tavern) && !person->isMoving() && Begin(person, Tale::Tavern, nullptr, false, false);
+                begun = !s_cfg.Off.count(Tale::Tavern) && !person->isMoving() && !SeenLately(person, Tale::Tavern) && Begin(person, Tale::Tavern, nullptr, false, false);
             else if (!person->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_RESTING))
             {
                 begun = roll_chance_i(int32(s_cfg.RivalChance)) && BringBack(person);
@@ -3255,6 +5012,7 @@ namespace
         for (Lingering& linger : g_lingering)
             linger.Until = 0, linger.Fighting = false;
         TickLingering();
+        g_sitters.clear();
     }
 
     // ---------------------------------------------------------------- the blow, on a map thread
@@ -3358,7 +5116,7 @@ namespace
     }
 
     // Only for a bot with a part to play, and only from a person.
-    void NoteHow(Unit* target, Unit* attacker, char const* spell)
+    void NoteHow(Unit* target, Unit* attacker, char const* spell, bool fire = false)
     {
         if (!g_anyCast.load(std::memory_order_relaxed) || !target || !attacker || target->GetTypeId() != TYPEID_PLAYER)
             return;
@@ -3367,6 +5125,8 @@ namespace
             return;
         std::unique_lock<std::shared_mutex> guard(g_castLock);
         auto const itr = g_cast.find(target->GetGUID().GetRawValue());
+        if (itr != g_cast.end() && fire)
+            itr->second.FireAt = Now();
         if (itr != g_cast.end())
             itr->second.How = spell && *spell ? std::string("with ") + spell
                 : attacker != person ? std::string("with that beast of yours") : "with that " + WeaponName(person);
@@ -3418,13 +5178,31 @@ public:
             "at INT UNSIGNED NOT NULL DEFAULT 0,"
             "PRIMARY KEY (person, bot)"
             ") ENGINE=InnoDB");
-        s_tablesReady = bool(CharacterDatabase.Query(
-            "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'character_tales_bond'"));
+        CharacterDatabase.DirectExecute(
+            "CREATE TABLE IF NOT EXISTS character_tales_seen ("
+            "account INT UNSIGNED NOT NULL,"
+            "tale VARCHAR(20) NOT NULL,"
+            "at INT UNSIGNED NOT NULL DEFAULT 0,"
+            "PRIMARY KEY (account, tale)"
+            ") ENGINE=InnoDB");
+        QueryResult const tables = CharacterDatabase.Query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() "
+            "AND TABLE_NAME IN ('character_tales_bond', 'character_tales_seen')");
+        s_tablesReady = tables && tables->Fetch()[0].GetUInt64() == 2;
         if (!s_tablesReady)
         {
-            TC_LOG_ERROR("scripts.tales", "Tales: character_tales_bond is missing and could not be created; the tales are OFF.");
+            TC_LOG_ERROR("scripts.tales", "Tales: character_tales_bond or character_tales_seen is missing and could not be created; the tales are OFF.");
             return;
         }
+
+        // Longer ago than the longest wait there is.
+        CharacterDatabase.DirectPExecute("DELETE FROM character_tales_seen WHERE at < {}", uint32(GameTime::GetGameTime() - 8 * DAY));
+        if (QueryResult result = CharacterDatabase.Query("SELECT account, tale, at FROM character_tales_seen"))
+            do
+            {
+                Field* fields = result->Fetch();
+                if (Tale const tale = Tales::FromKey(fields[1].GetString()); tale != Tale::Any)
+                    g_seen[fields[0].GetUInt32()][tale] = time_t(fields[2].GetUInt32());
+            } while (result->NextRow());
 
         uint32 count = 0;
         if (QueryResult result = CharacterDatabase.Query("SELECT person, bot, persona, met, youKilled, itKilled, spared, helped, "
@@ -3445,7 +5223,7 @@ public:
                 bond.Helped = fields[7].GetUInt32();
                 bond.Hate = fields[8].GetUInt32();
                 uint8 const outcome = fields[9].GetUInt8();
-                bond.Outcome = outcome <= uint8(Last::Met) ? Last(outcome) : Last::None;
+                bond.Outcome = outcome <= uint8(Last::Found) ? Last(outcome) : Last::None;
                 bond.How = fields[10].GetString();
                 bond.ZoneId = fields[11].GetUInt32();
                 bond.At = time_t(fields[12].GetUInt32());
@@ -3483,6 +5261,10 @@ public:
 
         TickRecruits();
         TickLingering();
+        TickBodies();
+        TickErrands();
+        TickSitters();
+        Challenge::Update();
         PairStance::Update();
 
         if (_sinceDirector >= 5000)
@@ -3524,9 +5306,54 @@ public:
         note.Kind = NoteKind::Speech;
         note.Who = player->GetGUID();
         note.Text = msg;
+        note.Loud = type == CHAT_MSG_YELL;
         // Links and colours are a client's business; nobody says them back.
         if (note.Text.find('|') != std::string::npos)
             return;
+        Leave(std::move(note));
+    }
+
+    bool OnCustomGameSummonResponse(Player* invitee, ObjectGuid summonerGuid, bool agree) override
+    {
+        return Challenge::OnSummonAnswer(invitee, summonerGuid, agree);
+    }
+
+    // Party chat with nobody else in the party is talking to them.
+    void OnChat(Player* player, uint32 type, uint32 lang, std::string& msg, Group* /*group*/) override
+    {
+        if ((type == CHAT_MSG_PARTY || type == CHAT_MSG_PARTY_LEADER || type == CHAT_MSG_RAID || type == CHAT_MSG_RAID_LEADER) &&
+            player->GetGroup() && !Hirelings::SharedGroup(player))
+            OnChat(player, CHAT_MSG_SAY, lang, msg);
+    }
+
+    // A body somebody asked to have burned, or a light set beside one. Map thread.
+    void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
+    {
+        if (!g_anyBody.load(std::memory_order_relaxed) || !spell || !IsPerson(player))
+            return;
+        SpellInfo const* info = spell->GetSpellInfo();
+        // Any campfire, and anything of fire that is not a ward or an armour.
+        bool const camp = info->HasEffect(SPELL_EFFECT_TRANS_DOOR) && info->SpellName[LOCALE_enUS] &&
+            std::strstr(info->SpellName[LOCALE_enUS], "ampfire");
+        if (!camp && (!(info->GetSchoolMask() & SPELL_SCHOOL_MASK_FIRE) || (info->IsPositive() && !info->HasEffect(SPELL_EFFECT_SUMMON))))
+            return;
+        WorldObject const* at = player;
+        if (Unit const* target = spell->m_targets.GetUnitTarget())
+            at = target;
+        Note note;
+        note.Kind = NoteKind::Fire;
+        note.Who = player->GetGUID();
+        note.MapId = player->GetMapId();
+        note.X = at->GetPositionX();
+        note.Y = at->GetPositionY();
+        note.Z = at->GetPositionZ();
+        if (spell->m_targets.HasDst())
+        {
+            WorldLocation const& place = *spell->m_targets.GetDstPos();
+            note.X = place.GetPositionX();
+            note.Y = place.GetPositionY();
+            note.Z = place.GetPositionZ();
+        }
         Leave(std::move(note));
     }
 
@@ -3594,12 +5421,14 @@ public:
 
     void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& /*damage*/, SpellInfo const* spellInfo) override
     {
-        NoteHow(target, attacker, spellInfo ? spellInfo->SpellName[LOCALE_enUS] : nullptr);
+        NoteHow(target, attacker, spellInfo ? spellInfo->SpellName[LOCALE_enUS] : nullptr,
+            spellInfo && (spellInfo->GetSchoolMask() & SPELL_SCHOOL_MASK_FIRE));
     }
 
     void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, uint32& /*damage*/, SpellInfo const* spellInfo) override
     {
-        NoteHow(target, attacker, spellInfo ? spellInfo->SpellName[LOCALE_enUS] : nullptr);
+        NoteHow(target, attacker, spellInfo ? spellInfo->SpellName[LOCALE_enUS] : nullptr,
+            spellInfo && (spellInfo->GetSchoolMask() & SPELL_SCHOOL_MASK_FIRE));
     }
 };
 
@@ -3615,6 +5444,8 @@ public:
         {
             { "status", HandleStatus, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "force",  HandleForce,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "body",   HandleBody,   rbac::RBAC_PERM_COMMAND_GM, Console::No },
+            { "seen",   HandleSeen,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "answer", HandleAnswer, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "person", HandlePerson, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "strong", HandleStrong, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -3650,6 +5481,15 @@ public:
             handler->PSendSysMessage("  %u %s for %s, %s: %s", scene.Id, Tales::KeyOf(scene.What), scene.PersonName.c_str(),
                 kPhases[size_t(scene.Now)], cast.c_str());
         }
+        for (Sitter const& sitter : g_sitters)
+        {
+            Player* person = Find(sitter.Person);
+            Player* bot = Find(sitter.Bot);
+            handler->PSendSysMessage("  %s waits outside the inn of %s for %s: %.0f yd from it, %s, %s", bot ? bot->GetName().c_str() : "?",
+                sitter.Town.c_str(), person ? person->GetName().c_str() : "?",
+                person && person->GetMapId() == sitter.Goal.GetMapId() ? person->GetExactDist2d(sitter.Goal) : -1.0f,
+                person && person->IsOutdoors() ? "outdoors" : "indoors", IsFree(bot) ? "free" : "busy");
+        }
         for (Recruit const& recruit : g_recruits)
         {
             Player* person = Find(recruit.Person);
@@ -3667,7 +5507,7 @@ public:
     {
         Tale const tale = Tales::FromKey(key);
         Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
-        if (tale == Tale::Any || tale == Tale::LastWords || !person || !IsPerson(person) || !InOpenWorld(person) || !person->IsAlive())
+        if (tale == Tale::Any || tale == Tale::LastWords || tale == Tale::Rival || tale == Tale::Hunters || !person || !IsPerson(person) || !InOpenWorld(person) || !person->IsAlive())
         {
             handler->SendSysMessage("No such tale, or that is not a living person in the open world (GM mode does not count as one).");
             return true;
@@ -3678,18 +5518,61 @@ public:
             return true;
         }
         handler->SendSysMessage(Begin(person, tale, nullptr, true, how && *how == "near") ? "It has set out."
-            : "Nobody free, near enough in level, to play it.");
+            : "Nobody free, near enough in level, to play it, or it is one that follows and they have no room.");
         return true;
     }
 
-    // .tales answer <person> <yes|no|mock|threat> - as an emote would.
+    // .tales seen <person> - what cannot come to them yet, and how much still can.
+    static bool HandleSeen(ChatHandler* handler, std::string who)
+    {
+        Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
+        if (!person || !IsPerson(person))
+            return false;
+        std::string seen;
+        for (auto const& [tale, at] : g_seen[person->GetSession()->GetAccountId()])
+            if (time_t const left = time_t(s_cfg.RepeatHours) * HOUR - (GameTime::GetGameTime() - at); left > 0)
+                seen += Trinity::StringFormat("{}{} ({} min)", seen.empty() ? "" : ", ", Tales::KeyOf(tale), left / MINUTE + 1);
+        handler->PSendSysMessage("Seen: %s.", seen.empty() ? "nothing lately" : seen.c_str());
+
+        PersonState const& state = g_people[person->GetGUID().GetRawValue()];
+        uint32 open = 0;
+        std::string names;
+        for (uint8 i = 1; i < uint8(Tale::Max); ++i)
+            if (Weight(Tale(i), person, state))
+            {
+                ++open;
+                names += (names.empty() ? "" : ", ") + std::string(Tales::KeyOf(Tale(i)));
+            }
+        handler->PSendSysMessage("Open: %u - %s.", open, names.c_str());
+        return true;
+    }
+
+    // .tales body <company|light> - the bot you have selected has just died with that on its lips.
+    static bool HandleBody(ChatHandler* handler, std::string wants)
+    {
+        Player* bot = handler->getSelectedPlayer();
+        Player* person = handler->GetSession()->GetPlayer();
+        if (!bot || bot == person || !IsWorldBot(bot))
+            return false;
+        bool const company = wants == "company";
+        LayOut(bot, bot->GetName(), person, Tale::LastWords, company ? Body::Want::Company : Body::Want::Fire,
+            company ? Moment::Letter : Moment::D, true);
+        return true;
+    }
+
+    // .tales answer <person> <yes|no|mock|threat|the number of a text emote|a word> - as if they had done or said that.
     static bool HandleAnswer(ChatHandler* handler, std::string who, std::string what)
     {
         Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
         if (!person)
             return false;
+        if (Challenge::OnSummonAnswer(person, ObjectGuid::Empty, what == "yes"))
+        {
+            handler->SendSysMessage("They have answered the summons.");
+            return true;
+        }
         uint32 const emote = what == "yes" ? TEXT_EMOTE_NOD : what == "no" ? TEXT_EMOTE_BYE
-            : what == "mock" ? TEXT_EMOTE_LAUGH : TEXT_EMOTE_THREATEN;
+            : what == "mock" ? TEXT_EMOTE_LAUGH : what == "threat" ? TEXT_EMOTE_THREATEN : uint32(std::atoi(what.c_str()));
         ObjectGuid target;
         for (Recruit const& recruit : g_recruits)
             if (recruit.Person == person->GetGUID())
@@ -3697,7 +5580,10 @@ public:
         for (Scene const& scene : g_scenes)
             if (scene.Person == person->GetGUID() && scene.Now != Phase::Done)
                 target = scene.Cast[Voice(scene)].Guid;
-        OnAnswer(person, target, AnswerOf(emote), emote, "");
+        if (emote)
+            OnAnswer(person, target, AnswerOf(emote), emote, "");
+        else
+            OnSpeech(person, what, false);
         handler->SendSysMessage("Done.");
         return true;
     }
