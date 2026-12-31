@@ -90,7 +90,7 @@ def main():
                 like = min(looks, key=lambda s: (abs(s["level"] - level) + 6 * abs(s["quality"] - min(quality, 4)) + 8 * used.get(s["display"], 0), s["entry"]))
                 used[like["display"]] = used.get(like["display"], 0) + 1
                 row = dict(entry=entry, subclass=sub, name=name, displayid=int(like["display"]), Quality=quality, InventoryType=inv, ItemLevel=level,
-                           RequiredLevel=min(60, max(1, level - 5)), bonding=0 if quality == 1 else 2, Material=int(like["material"]), sheath=int(like["sheath"]),
+                           RequiredLevel=min(60, max(1, level - 5)), bonding=0, Material=int(like["material"]), sheath=int(like["sheath"]),
                            SoundOverrideSubclass=int(like["sound"]), armor=0, block=0, delay=0, dmg_min1=0, dmg_max1=0, ammo_type=0, RangedModRange=0)
                 row["class"] = cls
                 if cls == 4:
