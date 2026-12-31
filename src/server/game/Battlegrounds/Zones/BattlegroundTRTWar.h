@@ -390,6 +390,7 @@ private:
         uint8 Mine = TRT_WAR_NO_MINE;   // where it works; none: it stands about
         uint8 Lane = 0;             // its own way between the two, 0 to PEONS_A_MINE - 1
         uint32 WorkMs = 0;          // at the rock
+        uint32 DigMs = 0;           // of that, standing still and turned to it
         float Load = 0.0f;          // on its way home with this
         Position LastPos;
         Position Goal;
