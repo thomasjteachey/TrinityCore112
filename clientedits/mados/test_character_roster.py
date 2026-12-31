@@ -2,9 +2,9 @@
 
 The character screens without a client: the group's script (CenturionCharacterRoster.h) against stand-ins for the glue
 API: a click on somebody else selects them, a drag that ends on them does not, the name follows the pointer, and every
-place has its light and sound; the fight's script (CenturionCharacterFight.h): the black picture and the names; and the
+place has its light and sound; the fight's script (CenturionCharacterFight.h): the loading picture and the names; and the
 options page (CenturionCharacterScreen.lua) on the mock of
-test_centurion_options.py: it fits, and reads and writes both settings.
+test_centurion_options.py: it fits, and reads and writes its settings.
 """
 from pathlib import Path
 import re
@@ -98,27 +98,39 @@ def fight(header, lua):
         function CharacterSelect_OnShow() calls[#calls + 1] = "show" end
         function CharacterSelect:CreateFontString(n) return made.CreateFontString(made, n) end
         function CharacterSelect:CreateTexture(n) return made.CreateFontString(made, n) end
-        function CharacterSelect:GetWidth() return 1000 end
-        function CharacterSelect:GetHeight() return 500 end
-        fight = {}
+        function CharacterSelect:GetRect() return 0, 0, 1000, 500 end
+        -- the loading picture's frame: only what is shown matters, any other call does nothing
+        local stock = CreateFrame
+        function CreateFrame(kind, name)
+            local frame = stock(kind, name)
+            local function Child(_, n)
+                local child = made.CreateFontString(made, n)
+                return setmetatable(child, { __index = function() return function() end end })
+            end
+            frame.CreateTexture, frame.CreateFontString = Child, Child
+            return frame
+        end
+        fight, loading = {}, {}
         function CharacterFight() return unpack(fight) end
+        function CharacterFightLoading() return unpack(loading) end
     """)
     lua.execute(script)
     lua.execute("""
         CharacterSelect_OnShow()
-        assert(calls[#calls] == "show" and not CharacterFightCover.shown and not CharacterFightLoading.shown, "nothing without a fight")
-        fight = { 1 }
+        assert(calls[#calls] == "show" and not CharacterFightCover.shown and not CharacterFightLoadingScreen.shown, "nothing without a fight")
+        fight, loading = { 1 }, { 0.5, "Arathi Basin", "picture", 4 / 3 }
         CharacterSelect_OnShow()
-        assert(CharacterFightCover.shown and CharacterFightCover.alpha == 1 and CharacterFightLoading.shown, "black while it is read")
+        assert(CharacterFightCover.shown and CharacterFightCover.alpha == 1, "black while it is read")
+        assert(CharacterFightLoadingScreen.shown and CharacterFightLoadingScreen.alpha == 1 and CharacterFightPlace.text == "Arathi Basin", "under the place's picture")
         fight = { 0.25, 3, 8, 0.5, 0.5, 1, 11, 0.1, 0.9 }
         CharacterSelectFrame_OnUpdate()
-        assert(CharacterFightCover.alpha == 0.25 and not CharacterFightLoading.shown)
+        assert(CharacterFightCover.alpha == 0.25 and CharacterFightLoadingScreen.alpha == 0.25, "both fade together")
         assert(CharacterFightName1.text == "Name3" and CharacterFightName1.alpha == 0.75 and CharacterFightName1.colour[1] == 0.41)
         assert(CharacterFightName1.point[4] == 500 and CharacterFightName1.point[5] == 250)
         assert(CharacterFightName2.text == "Name1" and CharacterFightName2.shown)
         fight = { 0, 1, 99, 0.1, 0.9 }
         CharacterSelectFrame_OnUpdate()
-        assert(not CharacterFightCover.shown and CharacterFightName1.text == "Name1" and not CharacterFightName2.shown)
+        assert(not CharacterFightCover.shown and not CharacterFightLoadingScreen.shown and CharacterFightName1.text == "Name1" and not CharacterFightName2.shown)
         fight = {}
         CharacterSelectFrame_OnUpdate()
         assert(not CharacterFightName1.shown)
@@ -128,12 +140,9 @@ def fight(header, lua):
 
 def options_page(ui, wow):
     lua = LuaRuntime()
-    lua.execute(options.MOCK)
-    lua.execute(options.stock_frame_xml(wow, "InterfaceOptionsFrame.lua"))
-    lua.execute(options.STOCK_PAGES)
-    lua.execute(options.MODULES)
+    options.start_client(lua, wow)
     lua.execute("""
-        CVARS.characterGroup, CVARS.characterPlace = "1", "0"
+        CVARS.characterGroup, CVARS.characterPlace, CVARS.characterFight = "1", "0", "0"
         function UIDropDownMenu_EnableDropDown(frame) frame.enabled = true end
         function UIDropDownMenu_DisableDropDown(frame) frame.enabled = false end
     """)
@@ -143,21 +152,26 @@ def options_page(ui, wow):
     lua.execute("CenturionOptions.Open('CenturionCharacterScreenOptionsPanel')")
     lua.execute("""
         local page = CenturionCharacterScreenOptionsPanel
-        local show, place = CenturionCharacterScreenDropDown, CenturionCharacterPlaceDropDown
+        local show, place, field = CenturionCharacterScreenDropDown, CenturionCharacterPlaceDropDown, CenturionCharacterFightDropDown
         assert(InterfaceOptionsFramePanelContainer.displayedPanel == page and page:IsShown())
         assert(show.dropText == "Battleground" and place.dropText == "Random" and place.enabled)
         for value, text in pairs({ ["0"] = "Classic", ["1"] = "Battleground", ["2"] = "Battleground fight" }) do
             assert(ChooseDropDown(show, value) and CVARS.characterGroup == value and show.dropText == text)
             assert(place.enabled == (value == "1"), "the place is only for the group")
+            assert(field.enabled == (value == "2"), "the field is only for the fight")
         end
         ChooseDropDown(show, "1")
         for value, text in ipairs({ "Warsong Gulch", "Arathi Basin", "Battle for Gilneas", "Twin Peaks" }) do
             assert(ChooseDropDown(place, tostring(value)) and CVARS.characterPlace == tostring(value) and place.dropText == text)
         end
-        CVARS.characterGroup, CVARS.characterPlace = "7", ""
+        ChooseDropDown(show, "2")
+        for value, text in ipairs({ "Arathi Basin", "Warsong Gulch", "Arenas" }) do
+            assert(ChooseDropDown(field, tostring(value)) and CVARS.characterFight == tostring(value) and field.dropText == text)
+        end
+        CVARS.characterGroup, CVARS.characterPlace, CVARS.characterFight = "7", "", ""
         page:Hide() page:Show()
-        assert(show.dropText == "Battleground" and place.dropText == "Random", "anything else reads as the usual")
-        for _, key in ipairs({ "screen", "battleground" }) do
+        assert(show.dropText == "Battleground fight" and place.dropText == "Random" and field.dropText == "Random", "anything else reads as the usual")
+        for _, key in ipairs({ "screen", "battleground", "fight" }) do
             local section = page.sections[key]
             local _, _, _, x, y = section:GetPoint(1)
             assert(y - section.used > -412 and x >= 16)

@@ -461,12 +461,12 @@ end
 
 -- ----------------------------------------------------------------
 local function Options()
-    CenturionOptions.Open(CenturionCombatOptionsPanel)
+    CenturionOptions.Open(CenturionEffectsPanel)
     wait(0.7)
     local slider = CenturionCrunchSlider
     SetCVar("crunch", "0.4")
-    CenturionCombatOptionsPanel:Hide()
-    CenturionCombatOptionsPanel:Show()
+    CenturionEffectsPanel:Hide()
+    CenturionEffectsPanel:Show()
     wait(0.2)
     Check(slider and slider:IsVisible() and slider:GetValue() == 40, "the slider shows 40")
     if Shoot() then Log(("the options page is shot %d"):format(shotCount)) end
@@ -475,7 +475,7 @@ local function Options()
     Check(tonumber(GetCVar("crunch")) == 0 and Tally().strength == 0, "the slider at Off turns it off: " .. GetCVar("crunch"))
     slider:SetValue(100)
     Check(tonumber(GetCVar("crunch")) == 1 and Tally().strength == 1, "the slider at the end is the most: " .. GetCVar("crunch"))
-    InterfaceOptionsFrame:Hide()
+    CenturionOptions.Close()
 end
 
 function CrunchStart()

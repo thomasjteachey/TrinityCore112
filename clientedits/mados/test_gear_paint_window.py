@@ -59,9 +59,10 @@ function GetCursorPosition() return MOCK.x, MOCK.y end
 function IsMouseButtonDown(button) return MOCK.down[button] end
 function StaticPopup_Show(which, text) MOCK.popup = { which, text } end
 function StaticPopup_Hide() end
-local world = {}
-function world:CVarCheck(_, cvar) MOCK.option = cvar end
-CenturionOptions = { home = { sections = { world = world } } }
+CenturionOptions = { home = "Display" }
+function CenturionOptions.Section(page, key)
+    return { CVarCheck = function(_, _, cvar) MOCK.option, MOCK.page = cvar, page end }
+end
 
 function CenturionPaint_Open() if MOCK.cannot then return nil, MOCK.cannot end MOCK.open = true return true end
 function CenturionPaint_Close() MOCK.open = false end
@@ -85,6 +86,7 @@ local function Say(text, sender) EVENTS.scripts.OnEvent(EVENTS, "CHAT_MSG_ADDON"
 local function LastError() return MOCK.errors[#MOCK.errors] end
 
 eq(MOCK.option, "gearPaintShowOthers")
+eq(MOCK.page, "Display")
 Say("PAINT:OPEN:1:1:Mark of Honor", "Somebody")
 eq(CenturionGearPaintFrame, nil, "another player's message opens nothing")
 

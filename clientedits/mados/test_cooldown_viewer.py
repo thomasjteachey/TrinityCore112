@@ -192,6 +192,33 @@ CLIENT = """
 """
 
 
+OPTIONS = """
+    CenturionCombatOptionsPanel = CreateFrame("Frame", "CenturionCombatOptionsPanel", UIParent)
+    -- the options pages (Options.lua), as far as this module needs them
+    CenturionOptions = { Open = function(page) CenturionOptions.opened = page end, Close = function() end }
+    function CenturionOptions.Section(page, slot, heading)
+        local section = CreateFrame("Frame", nil, page)
+        section.Place = function(self, region) return region end
+        section.Button = function(self, name, label, width, onClick)
+            local button = CreateFrame("Button", name, page)
+            button:SetScript("OnClick", onClick)
+            return button
+        end
+        section.CVarCheck = function(self, name, cvar, label, tooltip, onChange)
+            local check = CreateFrame("CheckButton", name, page)
+            check.cvar, check.label, check.page, check.heading = cvar, label, page, heading
+            -- as Options.lua does it: ticking writes the setting, then tells the module
+            check:SetScript("OnClick", function(self)
+                SetCVar(cvar, self:GetChecked() and "1" or "0")
+                if onChange then onChange() end
+            end)
+            return check
+        end
+        return section
+    end
+"""
+
+
 def exercise(root, wow):
     ui = root / "WoW/Source/Ui/Centurion"
     modules = ui / "Gameplay/Realm/Modules"
@@ -228,6 +255,7 @@ def exercise(root, wow):
         lua.execute("table.unpack = unpack; math.type = function() return 'number' end")
         load(tests / "mock_wow.lua")
         lua.execute(CLIENT)
+        lua.execute(OPTIONS)
         if with_edit_mode:
             for script in [*scripts, switches]:
                 lua.execute(script)

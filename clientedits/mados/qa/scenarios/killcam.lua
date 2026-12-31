@@ -185,7 +185,7 @@ end
 
 -- The option's page, for a look at it.
 function CamPage()
-    CenturionOptions.Open(CenturionCombatOptionsPanel)
+    CenturionOptions.Open(CenturionMatchOptionsPanel)
     Check(CenturionKillCamCheck and CenturionKillCamCheck:GetChecked(), "its box is on the page and ticked")
     local opened, shot = GetTime(), false
     CreateFrame("Frame"):SetScript("OnUpdate", function()
