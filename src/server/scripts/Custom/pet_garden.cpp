@@ -666,7 +666,7 @@ namespace
                     rival.owner = ObjectGuid::Create<HighGuid::Player>(fields[0].GetUInt32());
                     rival.entry = fields[1].GetUInt32();
                     for (uint8 skill = 0; skill < SKILLS; ++skill)
-                        rival.skills[skill] = fields[2 + skill].GetUInt16();
+                        rival.skills[skill] = fields[2 + skill].GetUInt32();
                     rival.ownerName = fields[7].GetString();
                     _rivals.push_back(rival);
                 } while (result->NextRow());
