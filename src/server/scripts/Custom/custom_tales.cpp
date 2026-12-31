@@ -1846,8 +1846,9 @@ namespace
             if (!bot || !bot->IsAlive() || !bot->IsInGrid())
                 return false;
             float x = 0.0f, y = 0.0f, z = 0.0f;
-            person->GetNearPoint(bot, x, y, z, 45.0f, person->GetOrientation() + frand(-0.4f, 0.4f));
-            person->UpdateAllowedPositionZ(x, y, z);
+            // Somewhere it can walk from.
+            if (PveManager::FindSceneSpot(person, 40.0f, frand(0.0f, 6.28f), x, y, z) != PveManager::SceneLanding::Done)
+                return false;
             if (!bot->TeleportTo(person->GetMapId(), x, y, z, 0.0f))
                 return false;
         }
@@ -2270,12 +2271,16 @@ namespace
     }
 
     // One of the cast died by somebody's hand.
-    void OnCastDied(Scene& scene, size_t who)
+    // theirs: a person did it, or somebody walking with them.
+    void OnCastDied(Scene& scene, size_t who, bool theirs)
     {
         Actor& actor = scene.Cast[who];
         if (actor.Dead)
             return;     // the tale did it itself
         actor.Dead = true;
+        // A fall, the sea, somebody else's quarrel: nobody's story.
+        if (!theirs && scene.Now != Phase::Fight)
+            return End(scene, true, Trinity::StringFormat("{} died of something else", actor.Name).c_str());
         uint8 const side = actor.Side;
         TC_LOG_INFO("scripts.tales", "Tale {} ({}): {} dies.", scene.Id, Tales::KeyOf(scene.What), actor.Name);
 
@@ -2297,7 +2302,8 @@ namespace
             if (side == 0)
             {
                 Say(scene, 0, Moment::F);
-                Remember(scene, 0, Last::YouWon);
+                if (theirs)
+                    Remember(scene, 0, Last::YouWon);
                 Say(scene, Voice(scene, 1), Moment::G);
             }
             After(scene, 300, [](Scene& s) { WalkOff(s); });
@@ -2307,7 +2313,8 @@ namespace
         if (scene.What == Tale::Herald && who == 1)
         {
             ClearBeats(scene);
-            Remember(scene, 0, Last::YouWon);
+            if (theirs)
+                Remember(scene, 0, Last::YouWon);
             Enter(scene, Phase::Play);
             Say(scene, 0, Moment::Slain);
             After(scene, 300, [](Scene& s) { WalkOff(s); });
@@ -2326,7 +2333,8 @@ namespace
                 if (scene.What == Tale::Twins)
                     Say(scene, Voice(scene), Moment::Fallen);
                 OfferTheKnee(scene, 0);
-                Remember(scene, who, Last::YouWon);
+                if (theirs)
+                    Remember(scene, who, Last::YouWon);
                 return;
             }
         }
@@ -2338,7 +2346,8 @@ namespace
                 return;
         }
 
-        Remember(scene, who, Last::YouWon);
+        if (theirs)
+            Remember(scene, who, Last::YouWon);
         Enter(scene, Phase::Leave);
         scene.Until = Now() + 6 * IN_MILLISECONDS;
     }
@@ -2421,7 +2430,7 @@ namespace
 
         size_t who = 0;
         if (Scene* scene = SceneOf(note.Who, who))
-            return OnCastDied(*scene, who);
+            return OnCastDied(*scene, who, byPerson || killerRecruit);
 
         if (Recruit* recruit = RecruitOf(note.Who))
         {
@@ -3200,10 +3209,23 @@ namespace
             return;
         Player* struck = victim->ToPlayer();
         Player* striker = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
-        if (!struck || !striker || struck == striker)
+        if (!struck || struck == striker)
             return;
 
         uint64 const raw = struck->GetGUID().GetRawValue();
+        if (!striker)
+        {
+            // A wolf does not get to end a story: it can hurt the cast, no more.
+            std::shared_lock<std::shared_mutex> guard(g_castLock);
+            auto const itr = g_cast.find(raw);
+            if (itr == g_cast.end() || !itr->second.Scene)
+                return;
+            uint32 const health = struck->GetHealth();
+            uint32 const floor = struck->CountPctFromMaxHealth(35);
+            damage = std::min(damage, health > floor ? health - floor : 0);
+            return;
+        }
+
         uint64 const by = striker->GetGUID().GetRawValue();
         bool const person = IsPerson(striker);
         uint32 const now = Now();
