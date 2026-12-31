@@ -511,6 +511,15 @@ void WorldSession::HandleMovementOpcodes(WorldPacket& recvData)
     if (!mover->movespline->Finalized())
         return;
 
+    constexpr uint32 offGround = MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR |
+        MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_FLYING | MOVEMENTFLAG_DISABLE_GRAVITY;
+    if (plrMover && (opcode == MSG_MOVE_JUMP || movementInfo.HasMovementFlag(offGround)) && plrMover->IsBurrowed())
+    {
+        // Correct the client's predicted jump or fall to the last accepted ground position.
+        plrMover->NearTeleportTo(plrMover->GetPosition());
+        return;
+    }
+
     if (mover->IsIceFangSprintTurnLocked())
     {
         movementInfo.pos.SetOrientation(mover->GetOrientation());
