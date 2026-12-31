@@ -188,13 +188,15 @@ character shader of the client offline and checks where the blood, mud and snow 
 All on Madosprobe; add `-Sql scenarios\battle_wear_life_setup.sql` (alive, no corpse, some health). The places are at the top
 of each scenario.
 
-- `battle_wear_look.lua`: each kind and all of them, front, back and face, the camera very close, the slider at 0. With
-  `-Sql scenarios\battle_wear_stealth_setup.sql` it looks at a stealthed character instead.
+- `battle_wear_look.lua`: each kind and all of them, front, back and face, the camera very close, the slider at 0.
 - `battle_wear_life.lua`: where it comes from and what takes it off, for real, in three places: snowfall, a fight, death and
   the way back in Winterspring; mud on Durotar's dirt in the rain, melting and fading; the sea.
 - `battle_wear_crowd.lua`: every citizen in sight worn, six directions: many races at once.
-- `battle_wear_cost.lua`: the frame time with the Orgrimmar crowd, off and full in turn. It runs on a client without battle wear
-  too, for a comparison.
+- `battle_wear_match_run.sh <exe> <profile>` (hold the Queue lock): Madoshunt logs in stealthed, and nothing may show; then Alterac
+  Valley with 39 bots beside it, clean and worn, who pick up snow by themselves once the match starts.
+- `battle_wear_cost.lua`: the frame time with a crowd that stands still, and blood on others by their own fighting.
+  `battle_wear_cost.py <run folder>` works the cost out, with a control beside it. Off and on alternate every 0.7 s: this computer is
+  busy, and two 5 s stretches of the same state were up to 3 ms a frame apart.
 
 `MadosQAWear(unit|"all", blood, mud, snow, held)` sets it, `MadosQAWearInfo(unit)` tells it, `MadosQAWearEverybody(true)` gives it to
 citizens as well (automation builds only). Original models: take `hd-creatures` and `hd-players` out of the profile's
@@ -252,14 +254,17 @@ camera (`MadosQAVictoryPodium`, test builds only), and puts them on one sheet, `
 
 ## Play of the Game (2026-12-30)
 
-`scenarios/play_of_the_game_run.sh <exe> ["watch escape leave late off"] ["75 150 50 50 15"]` plays five real matches on CenturionDev
-in one login of Madosprobe, about ten minutes, and looks at the end of each: a play far away seen to its end (filmed), Escape in the
-middle of one in an arena, Leave Battleground in the middle of one, a card whose clip never arrives, and the option off. The matches
-start and end over the realm's console (`.bgstart`, `.bgend`). The realm needs `Centurion.PlayOfTheGame.Enable = 1`, and
-`MinScore = 1` because everybody but Madosprobe is a bot there and bots count for less. The script prints the verdict and the run
-folder; `make_play_of_the_game_gif.py <run folder> <out.gif> [watch|escape]` makes the GIF. `MadosQAPlayOfTheGame()` (automation
-builds) tells how a play goes: its clock, packets and stand-ins, how long after the card the clip was whole, how long the land took,
-where the camera and the star are; `MadosQAPlayOfTheGame("late")` lets no clip arrive until `("in time")`.
+`scenarios/play_of_the_game_run.sh <exe> ["keyoff watch escape off cancel empty"] ["75 75 75 15 0 0"]` plays six real matches on
+CenturionDev in one login of Madosprobe, about ten minutes, and looks at the end of each: the realm's key off, a play far away seen to
+its end (filmed), Escape in the middle of one in an arena, the option off, an arena broken off because we leave it, and a battleground
+that everybody leaves. "leave late" are two more: Leave Battleground in the middle of a play, and a card whose clip never arrives. The
+matches start and end over the realm's console (`.bgstart`, `.bgend`). The script sets `Centurion.PlayOfTheGame.Enable`, `MinScore = 1`
+(everybody but Madosprobe is a bot there, and bots count for less) and `Measure = 1` on the realm and puts back what was there. It prints
+the verdict of the client and, from the realm's log, of `play_of_the_game_realm.py`: what recording cost, and that every recording was
+thrown away. Exit code 1 if anything was wrong. `make_play_of_the_game_gif.py <run folder> <out.gif> [watch|escape]` makes the GIF.
+`MadosQAPlayOfTheGame()` (automation builds) tells how a play goes: its clock, packets and stand-ins, how long after the card the clip
+was whole, how long the land took, where the camera and the star are; `MadosQAPlayOfTheGame("late")` lets no clip arrive until
+`("in time")`.
 
 What recording costs the realm: `Centurion.PlayOfTheGame.Measure = 1` writes two lines to the log (`server.play`) at the end of every
 match: the map's updates, the recorder's part of them in milliseconds, packets, memory, and how the clip went out. With `Enable = 0`

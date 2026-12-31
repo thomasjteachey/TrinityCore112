@@ -1,12 +1,13 @@
 -- Sprays (client: WorldClient/Sprays.cpp and CenturionSprays.lua; server: Centurion.Sprays.*). Run through
 -- sprays_run.sh, which puts the PART in and moves the character about over the realm's console (sprays_drive.sh).
 --   1  Madosprobe: a wall and the ground in the Ruins of Lordaeron, a corpse in Deathknell, refusals, two boxes, the
---      window and the options, a wall in the throne room of Lordaeron, where it leaves its spray.
+--      window and the options, the throne room of Lordaeron; then an icon out of a box on the wall outside, left there.
 --   2  Madoshunt, just after it: sees that spray, puts their own beside it, watches the first run out; dies and is
 --      refused; the realm switches sprays off.
 --   3  Madosprobe on a realm with the key at 0: nothing of it is there.
 -- "CHECK ok" and "CHECK FAIL" lines are the result; every screenshot is logged as "shot N ...".
 local PART = 1
+local RUN = "by hand"     -- the runner puts a stamp in: the saved log goes on over the runs, this one's lines begin at it
 
 local BOX, ZOMBIE = 35721, "Mindless Zombie"
 local Secure = MadosQASecure
@@ -322,7 +323,12 @@ parts[1] = function()
 
         InterfaceOptionsFrame_OpenToCategory(CenturionOptions.home)
         Wait(0.5)
+        Shot("options, the pages")
+        Check(CenturionSpraysOptionsPanel, "the options have a Sprays page")
+        CenturionOptions.Open(CenturionSpraysOptionsPanel)
+        Wait(0.5)
         Shot("options")
+        Check(CenturionSpraysOptionsPanel:IsShown() and CenturionSpraysOptionsPanel.parent == CenturionOptions.home.name, "it opens")
         Check(CenturionOptionsSpraysOthers and CenturionOptionsSpraysOthers:GetChecked(), "the box on the options page is ticked")
         if CenturionOptionsSpraysOthers then
             CenturionOptionsSpraysOthers:Click()
@@ -358,6 +364,25 @@ parts[1] = function()
         Look(50, 12, 9)
         Wait(0.5)
         Shot("indoors, from the side")
+
+        -- out again: the icon stays on the wall there for the second player
+        SetMapToCurrentZone()
+        local x, y = GetPlayerMapPosition("player")
+        if Check(Until(60, function()
+            SetMapToCurrentZone()
+            local nx, ny = GetPlayerMapPosition("player")
+            return math.abs(nx - x) + math.abs(ny - y) > 0.01
+        end), "outside again") then
+            Wait(4)
+            GoToWall(45, 5)
+            Look(0, 12, 7)
+            Wait(0.5)
+            Burst("a won icon", 2.5)
+            Wait(0.6)
+            Spray("a won icon", second or first or 3)
+            Wait(1.5)
+            Shot("a won icon on the wall")
+        end
     end
 end
 
@@ -369,7 +394,7 @@ parts[2] = function()
     if first then
         Check(first:find("mine 0"), "it is somebody else's")
         local x, y = first:match(" at (%S+) (%S+) ")
-        local dx, dy = tonumber(x) - 1642.1, tonumber(y) - 239.8
+        local dx, dy = tonumber(x) - 1774.2, tonumber(y) - 238.1
         Turn(math.atan2(dy, dx))
         UIParent:Hide()
         Look(0, 12, 7)
@@ -388,8 +413,11 @@ parts[2] = function()
         Wait(0.3)
         Look(35, 10, 6)
         Wait(0.5)
+        Burst("beside it", 2.5)
+        Wait(0.6)
         Spray("beside it", 4)
         Check(#Sprays() == 2, "two sprays, one each")
+        Wait(1.5)
         Look(0, 12, 8)
         Wait(1)
         Shot("both")
@@ -430,7 +458,7 @@ parts[3] = function()
     Check(not CenturionSpraysFrame, "the window does not open")
     InterfaceOptionsFrame_OpenToCategory(CenturionOptions.home)
     Wait(0.5)
-    Check(not CenturionOptions.home.sections.sprays, "the options page has no Sprays")
+    Check(not CenturionSpraysOptionsPanel, "the options have no Sprays page")
     Shot("options without sprays")
     InterfaceOptionsFrame:Hide()
 end
@@ -459,6 +487,7 @@ driver:SetScript("OnUpdate", function()
 end)
 
 function SprayTestStart()
+    Log("START " .. RUN)
     thread = coroutine.create(parts[PART])
 end
 -- The harness's own steps only start it and quit once it is through.

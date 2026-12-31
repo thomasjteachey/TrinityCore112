@@ -38,6 +38,24 @@ local function Begin(label)
     DevGlueReport(("LOAD %s: %.1f s, longest frame %.0f ms"):format(label, now - from, worst * 1000))
     Check(CharacterFight() == 0 and DevCharacterScreen() >= 5, ("%s: the fight is on, %d stand there"):format(label, DevCharacterScreen()))
 end
+-- A click on the entry in the list.
+local function Pick(index)
+    for row = 1, 40 do
+        local entry = _G["CharSelectCharacterButton" .. row]
+        if entry and entry:IsShown() and entry:GetID() == index then entry:Click() break end
+    end
+    Check(CharacterSelect.selectedIndex == index, ("a click on its entry selects character %d"):format(index))
+end
+-- Pictures one after another, for make_charfight_gif.py.
+local function Film(seconds)
+    local from = now
+    while now - from < seconds do
+        shots = shots + 1
+        DevGlueReport(("FRAME %d %.3f"):format(shots, now))
+        Screenshot()
+        wait(0.05)
+    end
+end
 local function Names() return (select("#", CharacterFight()) - 1) / 4 end
 
 local script = coroutine.create(function()
@@ -57,12 +75,19 @@ local script = coroutine.create(function()
     Check(tonumber(DevCharacterFight():match("(%d+) in the list")) == 10, "all ten are in the fight")
     for i = 1, 8 do Shoot("ten, " .. i) wait(1) end
     for _, index in ipairs({5, 2, 10}) do
-        CharacterSelect_SelectCharacter(index)
+        Pick(index)
         for _, moment in ipairs({0.3, 0.4, 0.5, 1.5}) do
             wait(moment)
             Shoot(("to character %d"):format(index))
         end
         Check(DevCharacterFight():find(("(%d in the list)"):format(index), 1, true), "the camera is on character " .. index)
+    end
+    Pick(1)
+    wait(3)
+    Film(4)
+    for _, index in ipairs({6, 3}) do
+        Pick(index)
+        Film(5)
     end
     SetCharacterSelectFacing(GetCharacterSelectFacing() + 150)
     wait(1)
@@ -83,6 +108,7 @@ local script = coroutine.create(function()
     wait(6)
     Check(DevCharacterScreen() == 10 and not CharacterFight(), "the group after it: " .. DevCharacterScreen())
     Shoot("the group after it")
+    Fps("group, ten")
     DevCharacterScreen("0")
     wait(3)
     Check(DevCharacterScreen() == 0 and not CharacterFightCover:IsShown(), "classic after it")
