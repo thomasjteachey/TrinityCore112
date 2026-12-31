@@ -448,14 +448,19 @@ struct npc_violet_hold_boon_brokerAI : public ScriptedAI
         _consumed = false;
 
         uint32 eligible = 0;
+        auto add = [&](Offer offer)
+        {
+            _offers.push_back(offer);
+            if (CanTake(owner, offer) == PickResult::Ok)
+                ++eligible;
+        };
         if (owner)
+        {
+            for (uint8 index = 0; index < CLASS_SPELL_COUNT; ++index)
+                add({ Offer::Kind::ClassSpell, index });
             for (uint16 index = 0; index < uint16(Boon::Max); ++index)
-            {
-                Offer offer{ Offer::Kind::Boon, uint8(index) };
-                _offers.push_back(offer);
-                if (CanTake(owner, offer) == PickResult::Ok)
-                    ++eligible;
-            }
+                add({ Offer::Kind::Boon, uint8(index) });
+        }
 
         _rolled = true;
         return eligible;
@@ -1203,8 +1208,8 @@ public:
     }
 };
 
-// `.vhr broker`: a private, persistent test draft containing every boon the
-// invoking GM can legally take at that moment. It deliberately uses CanTake,
+// `.vhr broker`: a private, persistent test draft containing every boon and
+// class spell the invoking GM can legally take at that moment. It deliberately uses CanTake,
 // Take, and the normal gossip interaction so it tests the production grant
 // path. One successful pick does not consume this special broker.
 class violet_hold_boon_commands : public CommandScript
