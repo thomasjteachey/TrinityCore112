@@ -21,6 +21,7 @@
 #include "Map.h"
 #include "Pet.h"
 #include "Player.h"
+#include "Miscellaneous/Hirelings.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "Types.h"
@@ -89,7 +90,7 @@ bool ArenaSpectator::HandleSpectatorSpectateCommand(ChatHandler* handler, std::s
     if (player->InBattlegroundQueue())
         errors.push_back("Can't be queued for arena or bg.");
 
-    if (player->GetGroup())
+    if (Hirelings::SharedGroup(player))
         errors.push_back("Can't be in a group.");
 
     if (player->HasUnitState(UNIT_STATE_ISOLATED))

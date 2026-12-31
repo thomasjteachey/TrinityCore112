@@ -1234,7 +1234,9 @@ BattlegroundMgr::MatchDurationKey BattlegroundMgr::GetMatchDurationKey(Battlegro
     // A battleground by the map actually played (Random Battleground rolls
     // one); an arena by the format queued for, since one All Arenas map plays
     // much like the next and splitting them by map would starve every median.
-    uint32 const typeId = bg->isArena() ? uint32(bg->GetTypeID()) : uint32(bg->GetTypeID(true));
+    // A private arena was never queued for: it is one of All Arenas.
+    uint32 const typeId = !bg->isArena() ? uint32(bg->GetTypeID(true))
+        : bg->IsCustomGame() ? uint32(BATTLEGROUND_AA) : uint32(bg->GetTypeID());
     return { typeId, bg->GetArenaType(), uint8(bg->GetMinLevel()) };
 }
 

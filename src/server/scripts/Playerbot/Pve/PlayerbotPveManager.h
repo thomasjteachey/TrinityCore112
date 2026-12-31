@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+class Map;
 class Player;
 class WorldObject;
 struct Position;
@@ -466,6 +467,8 @@ public:
     // of everybody's sight, on ground that connects to them on foot. A bot that
     // is near enough to walk is left where it is. All of them or none.
     static SceneLanding LandSceneCast(std::vector<Player*> const& cast, Player* person);
+    // Put one of a cast down somewhere of its own. Refused when anybody would see it arrive.
+    static SceneLanding LandAt(Player* bot, Map* map, float x, float y, float z);
     // Dry ground about this far from the person, near this direction, that they
     // can see and could walk to.
     static SceneLanding FindSceneSpot(Player* person, float yards, float angle, float& x, float& y, float& z);

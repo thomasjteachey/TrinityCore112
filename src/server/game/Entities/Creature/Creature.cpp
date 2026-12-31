@@ -1442,7 +1442,7 @@ void Creature::SetLootRecipient(Unit* unit, bool withGroup)
     m_lootRecipient = player->GetGUID();
     if (withGroup)
     {
-        if (Group* group = player->GetGroup())
+        if (Group* group = Hirelings::SharedGroup(player))
             m_lootRecipientGroup = group->GetLowGUID();
     }
     else

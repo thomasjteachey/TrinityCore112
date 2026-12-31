@@ -2,6 +2,7 @@
 #include "BattlegroundMgr.h"
 #include "BattlegroundQueue.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "GroupReference.h"
 #include "Miscellaneous/AddonRequestRoutes.h"
 #include "Miscellaneous/TournamentMode.h"
@@ -164,6 +165,8 @@ bool QueueGroup(Player* leader, Group* group, BattlegroundTypeId bgTypeId, uint3
 // a side), or the player alone; forcedTeam TEAM_NEUTRAL for either side.
 bool QueueWhitemaneBattleground(Player* player, BattlegroundTypeId bgTypeId, char const* battlegroundName, uint32 forcedTeam)
 {
+    // Hired fighters stay behind (Hirelings.h).
+    Hirelings::StepOut(player);
     Group* group = player->GetGroup();
     if (group && !group->IsLeader(player->GetGUID()))
     {

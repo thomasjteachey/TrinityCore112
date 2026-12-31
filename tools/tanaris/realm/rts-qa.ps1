@@ -61,7 +61,7 @@ try {
     $out = ($said | Select-String '^run: (.*) \(\d+ s').Matches | ForEach-Object { $_.Groups[1].Value } | Select-Object -Last 1
     if ($out) {
         if ($Drive) { Copy-Item $log $out -ErrorAction SilentlyContinue }
-        & python -c "import glob,os,sys;from PIL import Image`nfor f in glob.glob(sys.argv[1]+'/*.tga'): Image.open(f).convert('RGB').save(f[:-4]+'.png'); os.remove(f)" $out
+        & python -c "import glob,os,sys;from PIL import Image`nfor f in glob.glob(sys.argv[1]+'/*.tga'): t=os.path.getmtime(f); Image.open(f).convert('RGB').save(f[:-4]+'.png'); os.utime(f[:-4]+'.png',(t,t)); os.remove(f)" $out
     }
 } finally {
     if ($driver) { & taskkill /T /F /PID $driver.Id 2>&1 | Out-Null }
