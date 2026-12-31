@@ -3,6 +3,10 @@
 -- PART 1  the keeper by GamBot, the way in, the garden from all sides, map and minimap, petting, fruit, feeding, choosing pets, the way out
 -- PART 3  the races: every course once, two of one's own pets in one; a cup won with a pet that has been trained
 -- PART 4  the battles: a cup played with the keys, a friendly one between two of one's own pets
+-- PART 6  the five drills, each filmed; a pet that is worn out
+-- PART 7  the addon shrine: its window, one addon woken and no second one that day, a pet given a name; three expeditions (they take no time on this realm) and all ornaments
+-- PART 9  every pet of the addon shrine, eight to a picture (tools\petgarden\qa_gallery.sql puts them up)
+-- PART 8  the six games: hide and seek and the barrels in the garden, the four windows played through, each with its score and its prize
 -- PART 2  boxes opened, the pets in them learned and called; every one of Forever's companions beside the player, one picture each
 -- "CHECK ok" and "CHECK FAIL" lines are the result; every screenshot is logged as "shot N ...".
 local PART = 1
@@ -99,19 +103,19 @@ local function Pick(options, words)
 end
 
 -- Two of my pets that are out today: twelve of all that are known, whoever turns up.
-local function TwoOut()
+local function TwoOut(atLeast)
     local out, seen = {}, {}
     Pick(Talk(KEEPER), "choose which of my pets")
     for _ = 1, 6 do
         for _, text in ipairs(Options()) do
-            local name = text:match("^(.-) |c%x+%(in the garden%)")
+            local name = text:match("^(.-) |c%x+%(in the garden%)") name = name and (name:match("^(.-), |c") or name)    -- "Auction, Little Sjonnir": it answers to the first
             if name and not seen[name] then seen[name] = true out[#out + 1] = name end
         end
-        if #out >= 2 or not Pick(Options(), "Next page") then break end
+        if #out >= (atLeast or 2) or not Pick(Options(), "Next page") then break end
     end
     CloseGossip() Wait(0.4)
     Log("out today: " .. table.concat(out, ", "))
-    return out[1], out[2]
+    return out[1], out[2], out
 end
 
 local parts = {}
@@ -154,7 +158,7 @@ parts[1] = function()
     Go(-15, 10, 3, 0)
     local pet = TwoOut()
     menu = Talk(pet)
-    Check(#menu == 8, "a pet's menu has its eight lines: " .. #menu) Shot("a pet's menu")
+    Check(#menu == 11, "a pet's menu has its eleven lines: " .. #menu) Shot("a pet's menu")
     Pick(menu, "Pet it") Shot("petted") Wait(0.7) Shot("petted, later")
     menu = Talk(pet) Pick(menu, "Run:") Check(Heard("eats the orange", 3), "it ate") Shot("fed")
     Pick(Options(), "Power:")
@@ -175,7 +179,7 @@ parts[1] = function()
     Check(math.abs(x - wantX) < 0.01 and math.abs(y - wantY) < 0.01, ("I am on it at %.3f %.3f, expected %.3f %.3f"):format(x, y, wantX, wantY))
     Shot("the map") Secure('ToggleFrame(WorldMapFrame)') Wait(0.5)
     -- choosing
-    menu = Talk(KEEPER) Check(#menu == 4, "the keeper inside has four lines: " .. #menu) Shot("the keeper inside")
+    menu = Talk(KEEPER) Check(#menu == 5, "the keeper inside has five lines: " .. #menu) Shot("the keeper inside")
     Pick(menu, "choose") Shot("choosing") Pick(Options(), "Bombay") Shot("choosing, one changed")
     menu = Talk(KEEPER) Pick(menu, "Take me back")
     Check(Until(40, function() return GetRealZoneText() ~= "Pet Garden" end), "back outside: " .. tostring(GetRealZoneText()))
@@ -235,6 +239,7 @@ end
 -- In the garden with these pets out, wherever the character stood before.
 local function Arrive(...)
     GM(".gm off") GM(".cheat god on")
+    for _, name in ipairs({ "UnitNameNPC", "UnitNameNonCombatCreatureName", "UnitNameFriendlyPetName" }) do pcall(SetCVar, name, 0) end
     for _, spell in ipairs(MINE) do GM(".learn " .. spell) end
     GM(".go xyz -13219.8 226.5 33.3 0 4.0") Wait(1)
     local menu = Talk(KEEPER)
@@ -261,7 +266,7 @@ end
 parts[3] = function()
     Arrive()
     local A, B = TwoOut()
-    for i, course in ipairs({ "Meadow Dash", "Pond Round", "Cliff Climb", "Garden Tour", "Grand Tour" }) do
+    for i, course in ipairs({ "Meadow Dash", "Grand Tour" }) do    -- the shortest, and the one that goes everywhere; all five do not fit into the time a client gets
         local from = #system + 1
         Go(-28, 8, 3, 3.1) Look(0, 10)
         if Check(Send(A, "Race!", "A friendly race: " .. course), "asked for the " .. course) then
@@ -269,7 +274,7 @@ parts[3] = function()
             local go = GetTime()
             Wait(2) Shot(course .. ", off")
             Go(-6, 8, 6, 0) Look(180, 26)
-            for shot = 1, i < 4 and 2 or 3 do Wait(9) Shot(("%s, %d s"):format(course, GetTime() - go)) end
+            for shot = 1, i == 1 and 2 or 5 do Wait(9) Shot(("%s, %d s"):format(course, GetTime() - go)) end
             Check(Heard("The finish:", 160, from), ("%s is over after %d s"):format(course, GetTime() - go))
             Wait(9)
         end
@@ -300,7 +305,7 @@ parts[5] = function()
         if Heard("wins the race cup of rank E", 1, from) then Check(Heard("first cup of the day", 1, from), "won, and the prize of the day") Shot("the cup is won") break end
         Check(Heard("did not win this one", 1, from), "lost, and told so") Wait(9)
     end
-    local menu = Talk(A) Shot("its menu after the cups") Check(menu[7]:find("rank D"), "it goes for rank D: " .. tostring(menu[7]))
+    local menu = Talk(A) Shot("its menu after the cups") Check(menu[9]:find("rank D"), "it goes for rank D: " .. tostring(menu[9]))
 end
 
 parts[4] = function()
@@ -349,6 +354,231 @@ parts[4] = function()
         local box = StaticPopup1EditBox
         if Check(box and box:IsVisible(), "a box for the name") then box:SetText("Nobodyatall") StaticPopup1Button1:Click() end
         Check(Heard("nobody called Nobodyatall", 4, heard), "an unknown name is refused")
+    end
+end
+
+parts[6] = function()
+    Arrive()
+    local A, B = TwoOut()
+    -- where to stand and look from, and when: on the way, and near its end
+    local film = {
+        { A, "Laps around the meadow", { -10, 20, 5, 1.5 }, 22, 8, 9 },
+        { B, "Lengths in the pond", { 12, 10, 5, 0 }, 12, 12, 9 },
+        { A, "Jump off the ledge", { -20, -16, 4, 4.2 }, 14, 9, 6 },
+        { B, "Climbs up the cliff", { 8, -20, 4, 5.3 }, 12, 9, 8 },
+        { A, "Walk the long way round", { -10, 25, 5, 1.0 }, 20, 9, 9 } }
+    for i, drill in ipairs(film) do
+        local from, at = #system + 1, drill[3]
+        Go(-20, 8, 3, 0) Look(180, 9)
+        Pick(Talk(drill[1]), "Pet it") Wait(1)
+        local menu = Talk(drill[1])
+        if i == 1 then Shot("a pet's menu") end
+        Pick(menu, "Train!")
+        if i < 3 then Shot("the drills") end
+        if Check(Pick(Options(), drill[2]), "sent to: " .. drill[2]) then
+            Go(at[1], at[2], at[3], at[4]) Look(0, drill[4])
+            Wait(drill[5]) Shot(drill[2]) Wait(3) Shot(drill[2] .. ", 3 s later")
+            Check(Heard("It is .+ now%.", 45, from), "it is done")
+            Wait(1) Shot(drill[2] .. ", done")
+        end
+    end
+    Go(-20, 8, 3, 0) Look(180, 9)
+    local menu = Talk(A) Check(menu[7] == "Train! (worn out)", "three were enough: " .. tostring(menu[7])) Pick(menu, "Train!") Shot("worn out")
+    Check(#Options() == 2, "it does not train any more")
+end
+
+parts[7] = function()
+    Arrive()
+    GM(".gobject target")
+    local heard = #system + 1
+    Go(-31.5, -14, 3, 3.9) Look(0, 7) Shot("the shrine")
+    SetCVar("softTargetInteract", 3) SetCVar("SoftTargetInteractArc", 0) Wait(1)
+    Log("soft: " .. tostring(UnitName("softinteract"))) Secure("RunBinding('INTERACTTARGET')") Wait(1.5)
+    local window = CenturionAddonShrine
+    if not Check(window and window:IsShown(), "the shrine's window opens") then return end
+    local rows = {}
+    for i = 1, 11 do local row = _G["CenturionAddonShrineRow" .. i] rows[i] = row:IsShown() and row.name:GetText() or "-" end
+    Log("rows: " .. table.concat(rows, " | ")) Shot("the shrine's window")
+    for i, addon in ipairs({ "MadosSelfTest" }) do
+        local row for k = 1, 11 do local r = _G["CenturionAddonShrineRow" .. k] if r:IsShown() and r.entry and r.entry.addon == addon then row = r end end
+        if Check(row, "a row for " .. addon) then
+            local from = #hits + 1
+            row:Click() Check(Told("^PETG:WAKES:" .. addon, 5, from), addon .. " wakes") Wait(1.6) Shot("woken: " .. addon)
+        end
+    end
+    local from, quiet = #hits + 1, #system + 1
+    CenturionAddonShrineRow6:Click() Wait(1) Check(not Told("^PETG:WAKES", 0, from), "one a day: a click on a second one does nothing")
+    local used for _, region in ipairs({ window:GetRegions() }) do if region.GetText and (region:GetText() or ""):find("quiet for today") then used = true end end
+    Check(used, "the window says that it is used up") Shot("used up for today")
+    SendAddonMessage("CCGAMEREQ", "PETG:WAKE:Blizzard_Calendar", "WHISPER", UnitName("player")) Check(Heard("Come back tomorrow", 5, quiet), "asked all the same, the server says no") Check(not Told("^PETG:WAKES", 0, from), "and wakes nothing")
+    local names = {}
+    for i = 1, #hits do local name = hits[i]:match("^PETG:WAKES:[^^]+%^([^^]+)") if name then names[#names + 1] = name end end
+    window:Hide() Wait(0.5) Look(0, 9) Shot("the new one beside the shrine")
+    Go(-20, 8, 3, 0) DoEmote("WHISTLE") Wait(7) Look(180, 8) Shot("whistled for")
+    -- its name and its menu
+    local menu = Talk(names[1]) Check(#menu == 11, "its menu has eleven lines: " .. #menu) Check(UnitName("target") == names[1], "it has its own name: " .. tostring(UnitName("target")))
+    Shot("the menu of a shrine pet") Look(180, 4) Shot("a shrine pet, close")
+    -- a name of its own for one that has none, here and out in the world
+    -- one that can also be called by its spell
+    local known, cat, others = {} for i = 1, GetNumCompanions("CRITTER") do local _, name = GetCompanionInfo("CRITTER", i) known[name] = i end
+    others = select(3, TwoOut(5)) for _, name in ipairs(others) do if known[name] then cat = name end end
+    for _, name in ipairs(others) do if name ~= cat and name ~= names[1] then names[#names + 1] = name end end
+    Go(-20, 8, 3, 0)
+    if Check(cat and Pick(Talk(cat), "Give it a name"), "it can have a name: " .. tostring(cat)) then
+        local box = _G[StaticPopup_Visible("GOSSIP_ENTER_CODE") or ""]
+        if Check(box and _G[box:GetName() .. "Text"]:GetText():find("What shall its name be"), "the box asks for it") then
+            local edit = _G[box:GetName() .. "EditBox"] edit:SetText("Sir Purr") Shot("a name") _G[box:GetName() .. "Button1"]:Click() Wait(1)
+            Secure('TargetUnit("Sir Purr")') Wait(0.6) Check(UnitName("target") == "Sir Purr", "it goes by it: " .. tostring(UnitName("target")))
+            GameTooltip:SetOwner(UIParent, "ANCHOR_CURSOR") GameTooltip:SetUnit("target") Log("tooltip: " .. tostring(GameTooltipTextLeft1:GetText()) .. " | " .. tostring(GameTooltipTextLeft2:GetText())) GameTooltip:Hide()
+            Look(180, 5) Shot("a pet with a name")
+        end
+    end
+    -- away
+    from = #hits + 1
+    for i, place in ipairs({ "The coral shore", "The jungle hills", "The cloud isles" }) do
+        Check(Pick(Talk(names[i]), "Go on an expedition"), "it could go") if i == 1 then Shot("the places") end
+        Check(Pick(Options(), place), "off to " .. place) if i == 1 then Look(90, 14) Wait(1) Shot("off it goes") Look(180, 8) end
+    end
+    local card = CenturionPetCard
+    for i = 1, 3 do
+        Check(Until(30, function() return card:IsShown() end), "a card") Wait(2.2) Shot("card " .. i) CenturionPetCardWelcome:Click() Wait(0.1)
+    end
+    Check(Told("^PETG:CARD", 1, from), "back")
+    -- everything they can find, as if it had been found
+    for i, at in ipairs({ { 16.5, -9 }, { 12, 20 }, { 10, -1.5 }, { 38, 22 }, { -33, 43 }, { -16, 54 }, { -44, -17 }, { 0, 54 }, { -52, 8 }, { -40, 35 }, { 22, 46 }, { -14, 30 } }) do
+        local far = math.sqrt(at[1] ^ 2 + at[2] ^ 2) local from_ = i == 1 and { 8, -14 } or i == 4 and { 27, 16 } or { at[1] - 8 * at[1] / far, at[2] - 8 * at[2] / far }
+        Go(from_[1], from_[2], 6, math.atan2(at[2] - from_[2], at[1] - from_[1])) Look(20, 7) Shot("ornament " .. i)
+    end
+    Go(-20, 8, 3, 0) for yaw = 0, 270, 90 do Look(yaw, 20) Shot("the garden with everything, camera " .. yaw) end
+    menu = Talk(KEEPER) Pick(menu, "choose") Shot("the list")
+    Pick(Talk(KEEPER), "Take me back") Check(Until(40, function() return GetRealZoneText() ~= "Pet Garden" end), "outside") Wait(4)
+    CallCompanion("CRITTER", known[cat] or 1) Wait(3) Secure('TargetUnit("Sir Purr")') Wait(0.5)
+    Check(UnitName("target") == "Sir Purr", "out in the world it keeps its name: " .. tostring(UnitName("target"))) Look(180, 6) Shot("out in the world with its name")
+end
+
+parts[9] = function()
+    GM(".gm off") GM(".cheat god on") GM(".go xyz -13205 265 22.2 0 1.571") Wait(2)
+    for _, name in ipairs({ "UnitNameNPC", "UnitNameNonCombatCreatureName", "UnitNameFriendlyPetName" }) do pcall(SetCVar, name, 1) end
+    Look(0, 0) CameraZoomIn(20) Wait(1) Secure("ToggleFrame(UIParent)")
+    for page = 0, 27 do
+        if page == 14 then GM(".go xyz -13205 265 22.2 0 4.712") Wait(1.5) end
+        SendChatMessage((".modify phase %d"):format(2 ^ (page % 14 + 1)), "SAY") Wait(page == 0 and 6 or 2.2) Shot("legends " .. page)
+        if page == 2 then Wait(12) Shot("the glows after a while") end
+    end
+    GM(".modify phase 1")
+    for _, name in ipairs({ "UnitNameNPC", "UnitNameNonCombatCreatureName", "UnitNameFriendlyPetName" }) do pcall(SetCVar, name, 0) end
+end
+
+parts[8] = function()
+    Arrive()
+    local start = CenturionPetGamesStart
+    if not Check(CenturionPetGames, "the games' window is there") then return end
+    CenturionPetGames:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+    local function Open(words, tag)
+        local from = #hits + 1
+        Pick(Talk(KEEPER), "Let us play a game") if words == "Memory" then Shot("the six games") end
+        Pick(Options(), words) CloseGossip()
+        return Check(Told("^PETG:GAME:" .. tag, 5, from) and CenturionPetGames:IsShown() and start:IsVisible(), words .. ": its window opens")
+    end
+    local function Over(tag, seconds, from)
+        local ok = Check(Told("^PETG:SCORED:" .. tag, seconds, from), "game " .. tag .. " is over and counts") Wait(1) Shot("game " .. tag .. ", over") return ok
+    end
+
+    -- Memory, by somebody who remembers everything
+    if Open("Memory", 3) then
+        Wait(1.5) Shot("Memory, before") local from = #hits + 1 start:Click() Wait(0.5) Shot("Memory, begun")
+        local cards, known, turns = {}, {}, 0
+        for i = 1, 14 do cards[i] = _G["CenturionPetGamesCard" .. i] end
+        local function Turn(card) if card.open or card.done then return end card:Click() known[card] = card.what Wait(0.2) end
+        local function Ready() return Until(6, function() for _, c in ipairs(cards) do if c.open and not c.done then return false end end return true end) end
+        while turns < 30 and not Told("^PETG:SCORED:3", 0, from) do
+            turns = turns + 1
+            local a, b
+            for i, c in ipairs(cards) do for k = i + 1, 14 do local d = cards[k] if not c.done and not d.done and known[c] and known[c] == known[d] then a, b = c, d end end end
+            if not a then for _, c in ipairs(cards) do if not c.done and not known[c] then a = c break end end end
+            if not a then break end
+            Turn(a)
+            if turns == 3 then Shot("Memory, a card") end
+            if not b then
+                for _, c in ipairs(cards) do if c ~= a and not c.done and known[c] == known[a] then b = c end end
+                if not b then for _, c in ipairs(cards) do if c ~= a and not c.done and not known[c] then b = c break end end end
+            end
+            if b then Turn(b) end
+            Ready() Wait(0.1)
+            -- cards on their way cannot be turned
+            local waited = Until(3, function() local moving = false for _, c in ipairs(cards) do if c:GetFrameLevel() > cards[1]:GetParent():GetFrameLevel() + 4 then moving = true end end return not moving end)
+            if turns == 7 then Shot("Memory, seven turns") end
+        end
+        Log("memory took " .. turns .. " turns") Over(3, 4, from)
+    end
+
+    -- Rock, Paper, Scissors: always the right card, if there is one
+    if Open("Rock, Paper", 4) then
+        Wait(1) Shot("hands, before") local from = #hits + 1 start:Click() Wait(0.6) Shot("hands, begun")
+        local field, wins, last = CenturionPetGamesHand1:GetParent(), 0, 0
+        local function Front()
+            local best, depth for _, c in ipairs({ field:GetChildren() }) do if c.hand and c.gone and (not best or c:GetFrameLevel() > depth) then best, depth = c, c:GetFrameLevel() end end
+            return best
+        end
+        local shot = false
+        local limit = GetTime() + 34
+        while GetTime() < limit and not Told("^PETG:SCORED:4", 0, from) do
+            local front = Front()
+            if front and front.gone == 0 then
+                for i = 1, 3 do local mine = _G["CenturionPetGamesHand" .. i] if mine.hand == front.hand % 3 + 1 then mine:Click() wins = wins + 1 break end end
+                if wins == 6 and not shot then shot = true Shot("hands, playing") end
+            end
+            Wait(0.45)
+        end
+        Log("hands: " .. wins) Over(4, 4, from)
+    end
+
+    -- Bounce: the spring is always under it, a little to the side
+    if Open("Bounce", 5) then
+        Wait(1) Shot("bounce, before") local from = #hits + 1
+        CenturionPetGarden.cursor = function(g) return (g.x or 0) + (GetTime() % 4 < 2 and 9 or -9) end
+        start:Click() Wait(2.4) Shot("bounce 1") Wait(4) Shot("bounce 2") Wait(12)
+        CenturionPetGarden.cursor = function() return 0 end Wait(1) Shot("bounce, missed")
+        if not Told("^PETG:SCORED:5", 14, from) then Log("still bouncing") end
+        CenturionPetGarden.cursor = nil Over(5, 1, from)
+        -- and once more, from the same window
+        from = #hits + 1 start:Click() Check(Told("^PETG:GAME:5", 4, from) and Until(1, function() return not start:IsVisible() end), "again, at once") Wait(0.5) CenturionPetGames:Hide() Wait(0.3)
+    end
+
+    -- Ball: red to the left, green to the right
+    if Open("Ball", 6) then
+        Wait(1) Shot("ball, before") local from, aim = #hits + 1, 0
+        CenturionPetGarden.cursor = function(g)
+            local colour = g.held and g.held.colour or 1
+            local low for column = (colour == 1 and 1 or 6), (colour == 1 and 4 or 9) do if g.columns and g.columns[column] and (not low or #g.columns[column] < #g.columns[low]) then low = column end end
+            return g.left + ((low or 1) - 0.5) * 30
+        end
+        start:Click()
+        for i = 1, 60 do Wait(0.3) CenturionPetGamesPit:Click() if i == 14 or i == 30 then Shot("ball, " .. i) end end
+        CenturionPetGarden.cursor = function(g) return g.left + 4.5 * 30 end
+        for i = 1, 60 do if Told("^PETG:SCORED:6", 0, from) then break end Wait(0.3) CenturionPetGamesPit:Click() end
+        CenturionPetGarden.cursor = nil Over(6, 1, from) CenturionPetGames:Hide()
+    end
+
+    -- the two in the garden: pictures; the scripted players win them (visit.py)
+    Go(-20, 8, 3, 0)
+    local heard = #system + 1
+    Pick(Talk(KEEPER), "Let us play a game") Shot("the games, played") Pick(Options(), "Three barrels") CloseGossip()
+    Go(-20, 11, 3, math.pi) Look(0, 9) Shot("barrels, it hops in") Wait(1.4) Shot("barrels, they move")
+    Check(Heard("Which one is it in", 20, heard), "the barrels stand still") Shot("which one")
+    Secure('TargetUnit("Barrel")') Secure('InteractUnit("target")') Wait(0.7) Shot("an answer")
+    Check(Heard("^Right! Once more", 1, heard) or Heard("^No, it was", 1, heard), "it was looked into")
+    if Heard("^Right! Once more", 0, heard) then Wait(5) Shot("the second round") end
+    Go(0, 0, 3, 0) heard = #system + 1
+    Until(35, function() return Heard("You got it right", 0, heard) or Heard("bored", 0, heard) end)
+    Pick(Talk(KEEPER), "Let us play a game") Pick(Options(), "Hide and seek") CloseGossip() Wait(1) Shot("hide and seek")
+    local wanted
+    for i = #system, 1, -1 do wanted = wanted or system[i]:match("Find ([^!]+)!") end
+    Check(wanted, "one is wanted: " .. tostring(wanted))
+    for i, at in ipairs({ { 9, 20 }, { -40, 30 }, { -25, -20 }, { 20, 40 } }) do Go(at[1], at[2], 3, i * 1.5) Look(0, 9) Shot("somewhere " .. i) end
+    if wanted then
+        Secure(("TargetUnit(%q)"):format(wanted)) Wait(0.3)
+        if UnitName("target") == wanted then Secure('InteractUnit("target")') Wait(0.6) Shot("found, or not") end
     end
 end
 

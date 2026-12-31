@@ -1,0 +1,225 @@
+# The addon shrine's pets: small ones of the great names of the world. Nothing else gives them out, and each wakes for one addon only.
+# rarity (R rare, E epic, L legendary) | whose look (creature_template.entry) | name | gifts (R run, S swim, F fly, P power, T stamina) | how much smaller, for those whose model says less than it shows
+# The creature of line n is 925800 + n, and pet_garden_shrine keeps those numbers: add new ones at the end, take none out.
+L|10184|Little Onyxia|FP
+L|11583|Little Nefarian|FP
+L|22917|Little Illidan|PR
+L|24248|Little Lich King|PT
+L|26499|Little Arthas|PR
+L|17968|Little Archimonde|PT
+L|14834|Little Hakkar|FP
+L|33536|Little Alexstrasza|FT
+L|32871|Little Algalon|FP
+L|15989|Little Sapphiron|FT
+L|26310|Little Malygos|FP
+L|19622|Little Kael'thas|FR
+L|21212|Little Lady Vashj|SP
+L|15990|Little Kel'Thuzad|FT
+L|10181|Little Lady Sylvanas|RF
+L|19514|Little Al'ar|FR
+L|32153|Little Time-Lost Proto-Drake|FR
+L|29611|Little King Varian|PR
+L|17257|Little Magtheridon|PT
+L|28499|Little Sindragosa|FT
+E|448|Little Hogger|RP
+E|639|Little Edwin VanCleef|RP
+E|15509|Little Princess Huhuran|FP
+E|12118|Little Lucifron|SP
+E|11982|Little Magmadar|RP
+E|12057|Little Garr|TP
+E|12056|Little Baron Geddon|PR
+E|12018|Little Majordomo Executus|ST
+E|14020|Little Chromaggus|PT
+E|12435|Little Razorgore|PT
+E|13020|Little Vaelastrasz|FP
+E|11382|Little Mandokir|RP
+E|14507|Little Venoxis|RS
+E|14517|Little Jeklik|FR
+E|15114|Little Gahz'ranka|SP|0.5
+E|15340|Little Moam|FT
+E|15339|Little Ossirian|PT
+E|15370|Little Buru|TP|0.65
+E|15369|Little Ayamiss|FR
+E|15956|Little Anub'Rekhan|PR
+E|15952|Little Maexxna|RT
+E|16011|Little Loatheb|TS
+E|16028|Little Patchwerk|PT
+E|15931|Little Grobbulus|TP
+E|15932|Little Gluth|RT|0.85
+E|15928|Little Thaddius|PT
+E|6109|Little Azuregos|FS
+E|12397|Little Lord Kazzak|PT
+E|14887|Little Ysondre|FT
+E|19044|Little Gruul|PT
+E|17225|Little Nightbane|FP
+E|15691|Little Curator|TP
+E|15550|Little Attumen|RP
+E|15687|Little Moroes|RT
+E|16524|Little Shade of Aran|FS
+E|15690|Little Prince Malchezaar|PR
+E|15688|Little Terestian Illhoof|RF
+E|22898|Little Supremus|PT
+E|21867|Little Teron Gorefiend|PF
+E|22948|Little Gurtogg Bloodboil|PR
+E|22947|Little Mother Shahraz|PT
+E|17842|Little Azgalor|PT
+E|17767|Little Rage Winterchill|ST
+E|17808|Little Anetheron|FP
+E|24844|Little Kalecgos|FR
+E|24882|Little Brutallus|PR
+E|23574|Little Akil'zon|FR
+E|23576|Little Nalorakk|PT
+E|23578|Little Jan'alai|FP
+E|24144|Little Halazzi|RP
+E|23863|Little Zul'jin|RP
+E|19516|Little Void Reaver|TP
+E|21216|Little Hydross|ST|0.8
+E|21215|Little Leotheras|PR
+E|21213|Little Morogrim|SP|0.5
+E|33118|Little Ignis|PT
+E|33186|Little Razorscale|FP
+E|33293|Little XT-002|PT
+E|33515|Little Auriaya|RT
+E|32845|Little Hodir|TP
+E|29445|Little Thorim|PF
+E|32906|Little Freya|TS
+E|33244|Little Mimiron|RT
+E|33271|Little General Vezax|PT
+E|36612|Little Lord Marrowgar|PF
+E|36855|Little Lady Deathwhisper|FT
+E|37813|Little Saurfang|PT
+E|36626|Little Festergut|TP
+E|36627|Little Rotface|TS
+E|36678|Little Professor Putricide|RT
+E|37846|Little Queen Lana'thel|FP
+E|34796|Little Gormok|PR
+E|34797|Little Icehowl|PR
+E|34780|Little Lord Jaraxxus|PT
+E|29120|Little Anub'arak|PT
+E|39863|Little Halion|FP
+R|3654|Little Mutanus|SP
+R|4829|Little Aku'mai|SP|0.5
+R|4887|Little Ghamoo-ra|ST
+R|7800|Little Thermaplugg|PT
+R|7228|Little Ironaya|TP
+R|2748|Little Archaedas|TP
+R|7358|Little Amnennar|TS
+R|4421|Little Charlga Razorflank|RT
+R|12201|Little Princess Theradras|TP
+R|12236|Little Lord Vyletongue|RP
+R|7273|Little Gahz'rilla|SP|0.5
+R|8127|Little Antu'sul|RT
+R|5709|Little Shade of Eranikus|FT
+R|9019|Little Emperor Thaurissan|PT
+R|8983|Little Argelmach|TP
+R|9499|Little Plugger Spazzring|RT
+R|9568|Little Wyrmthalak|PT
+R|10430|Little Beast|RP
+R|10363|Little General Drakkisath|PT
+R|17027|Little Rend Blackhand|PR
+R|9816|Little Emberseer|PF
+R|11492|Little Alzzin|TR
+R|11496|Little Immol'thar|PT
+R|11486|Little Prince Tortheldrin|RP
+R|11501|Little King Gordok|PT
+R|10440|Little Baron Rivendare|RP
+R|10439|Little Ramstein|PT
+R|10813|Little Balnazzar|FP
+R|10437|Little Nerub'enkan|RT
+R|1853|Little Gandling|FT
+R|11622|Little Rattlegore|PT
+R|646|Little Mr. Smite|PT
+R|644|Little Rhahk'Zor|PT
+R|1763|Little Gilnid|RT
+R|645|Little Cookie|SR
+R|11520|Little Taragaman|PT
+R|3673|Little Lord Serpentis|RS
+R|5775|Little Verdan|TP|0.45
+R|4275|Little Archmage Arugal|FT
+R|4274|Little Fenrus|RP
+R|4543|Little Bloodmage Thalnos|FT
+R|3975|Little Herod|PR
+R|3977|Little Whitemane|TF
+R|3974|Little Houndmaster Loksey|RT
+R|23682|Little Headless Horseman|RF
+R|23872|Little Coren Direbrew|TP
+R|17942|Little Quagmirran|TS|0.4
+R|17882|Little Black Stalker|RT
+R|18105|Little Ghaz'an|SP
+R|17826|Little Swamplord Musel'ek|RS
+R|17977|Little Warp Splinter|TP
+R|17980|Little Laj|TS
+R|19220|Little Pathaleon|FR
+R|19219|Little Capacitus|PT
+R|17881|Little Aeonus|FP
+R|18096|Little Epoch Hunter|FR
+R|18473|Little Talon King Ikiss|FR
+R|23035|Little Anzu|FR
+R|27483|Little King Dred|RP
+R|26631|Little Novos|TS
+R|29304|Little Slad'ran|SR
+R|29305|Little Moorabi|PR
+R|29306|Little Gal'darah|RP
+R|23954|Little Ingvar|PT
+R|26693|Little Skadi|RP
+R|24321|Little King Ymiron|PT
+R|24847|Little Loken|FP
+R|28586|Little General Bjarngrim|PT
+R|28546|Little Ionar|FR
+R|27978|Little Sjonnir|TP
+R|29309|Little Elder Nadox|RT
+R|28921|Little Hadronox|RP
+R|29266|Little Xevozz|FT
+R|29313|Little Ichoron|ST
+R|29316|Little Moragg|PF
+R|29312|Little Lavanthor|RP
+R|29314|Little Zuramat|FP
+R|26630|Little Trollgore|PT
+R|26533|Little Mal'Ganis|FP
+R|26529|Little Meathook|PT
+R|26530|Little Salramm|TF
+R|26731|Little Telestra|FR
+R|26763|Little Anomalus|FT
+R|26206|Little Keristrasza|FR
+R|27654|Little Drakos|PF
+R|38113|Little Marwyn|PT
+R|36476|Little Ick|PT
+R|36494|Little Garfrost|PT
+R|36497|Little Bronjahm|PF
+R|16808|Little Kargath|PR
+R|21838|Little Terokk|FP
+R|32517|Little Loque'nahak|RP
+R|35189|Little Skoll|RP
+R|33776|Little Gondria|RP
+R|38453|Little Arcturis|TP
+R|32481|Little Aotona|FR
+R|32485|Little King Krush|RP
+R|32500|Little Dirkee|RT
+R|32495|Little Hildana|FP
+R|32501|Little High Thane Jorfus|PT
+R|32447|Little Zul'drak Sentinel|TP
+R|32471|Little Griegen|RP
+R|5828|Little Humar|RP
+R|3475|Little Echeyakee|RT
+R|10200|Little Rak'shiri|RP
+R|731|Little King Bangalash|RP
+R|1559|Little King Mukla|PR
+R|728|Little Bhag'thera|RP
+R|730|Little Tethis|RP
+R|10041|Little Gorishi Hive Queen|FR|0.7
+R|8301|Little Clack|RP
+R|5838|Little Brokespear|RP
+R|30411|Little King Magni|TP
+R|17468|Little Prophet Velen|TF
+R|24358|Little Harrison Jones|RT
+R|18180|Little Hemet Nesingwary|RP
+R|28070|Little Brann|RT
+R|2974|Little Kodo Matriarch|TP
+R|391|Little Old Murk-Eye|SP
+R|26632|Little Prophet Tharon'ja|FT
+R|29315|Little Erekem|FR
+R|18733|Little Fel Reaver|TP
+R|17711|Little Doomwalker|PT
+R|3469|Little Ancient of War|TP
+R|29259|Little Spirit Healer|FT
+R|89|Little Infernal|PT

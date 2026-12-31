@@ -1,10 +1,11 @@
 """Pet Garden and the Random Pet box: everything but the ground (garden.py) and the server code (pet_garden.cpp).
 
-  python build_pets.py --base DIR --server DIR --items stock_items.tsv --out DIR
+  python build_pets.py --base DIR --server DIR --items stock_items.tsv --creatures creatures.tsv --legends legends.tsv --out DIR
 
 --base    the client's own tables as players have them now (dumped from the published packs)
 --server  the realm's tables as the server reads them now
 --items   the realm's items that teach or cast a companion spell (tab output of the query in the README below)
+--legends entry, name, modelid1 of the creatures in legends.txt, from creature_template
 --out     client-W/ (goes into patch-W), client-A/ (patch-enUS-A), server-dbc/, world.sql
 
 What it does
@@ -14,9 +15,9 @@ What it does
   old companions         the companions from before the Burning Crusade have the effect 97 in Spell.dbc, which was "summon critter"
                          then and does nothing now: they become ordinary companions (effect 28), and their items teach them.
   the box                item 204200 "Random Pet" with one row a companion, on GamBot (920023), slot 5
-  the garden             map 1700, its area, light and difficulty; keeper, fruit trees, texts; what each kind is gifted in
+  the garden             map 1700, its area, light and difficulty; keeper, fruit trees, the addon shrine and its pets, ornaments, texts; what each kind is gifted in
 """
-import argparse, collections, json, os, re, shutil, struct, sys
+import argparse, collections, json, math, os, re, shutil, struct, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.environ.get('ETERNITY_TOOLS', r'C:\Projects\Gamedev\wow\servers\tc-lplus\centurion\eternity\tools')
@@ -29,6 +30,8 @@ U = lambda v: int(v) & 0xffffffff
 MAP, AREA, AREA_BIT, KEEPER, FRUIT, BOX, GAMBOT = 1700, 30640, 3839, 925700, 925701, 204200, 920023
 KEEPER_GUIDS, FRUIT_GUIDS = (925700, 925701), 5925701                             # fixed, clear of every spawn of ours
 CENTRE = -266.67
+BARREL, SHRINE, ORNAMENT, SHRINE_AT = 925711, 925706, 925710, (-34.0, -17.0)                       # as in pet_garden.cpp
+LEGEND, LEGEND_END = 925800, 926299                                                # the addon shrine's pets, as in pet_garden.cpp
 PET_LIKE = 11327                                                                  # Zergling: a stock ground companion
 SPELL_LIKE, ITEM_LIKE = 35239, 29364                                              # Brown Rabbit: a companion of the 3.3.5 form
 PROFILES = ('all', 'players', 'stock')                                        # original.MPQ has no tables
@@ -89,7 +92,7 @@ class Build:
         self.S = {n: Dbc(os.path.join(a.server, n + '.dbc')) for n in ('Spell', 'CreatureDisplayInfo', 'CreatureModelData', 'Map', 'AreaTable', 'MapDifficulty', 'SkillLineAbility', 'Item')}
         self.stock = {n: Dbc(os.path.join(a.base, n + '.dbc')) for n in ('Spell',)}
         self.names, self.sql, self.notes = source.names, [], []
-        self.model_rows, self.textures, self.sleeps, self.kinds, self.pool = {}, {}, {}, {}, []
+        self.model_rows, self.textures, self.sleeps, self.kinds, self.skins, self.pool = {}, {}, {}, {}, {}, []
         self.next_model, self.next_icon, self.next_look = MODEL_FIRST, ICON_FIRST, LOOK_FIRST
 
     # ---- files
@@ -140,6 +143,23 @@ class Build:
             for r in t.rows: self.by_path.setdefault(os.path.splitext(t.s(r[2]).lower())[0], r)
         return self.by_path.get(os.path.splitext(path.lower().replace('/', '\\'))[0])
 
+    def twin_skins(self, d, model, skins, looks, models):
+        """Forever's rows name the skins of the original model. Where a table has an HD one in its place, that one wants other skins, and perhaps
+        one more (a slime's trail: without it a white disc). So an original creature with this model and these skins shows what the table uses."""
+        if not hasattr(self, 'twins'):
+            c, m = (Dbc(os.path.join(self.a.base, 'stock', n + '.dbc')) for n in ('CreatureDisplayInfo', 'CreatureModelData')); self.twins = collections.defaultdict(list)
+            files = {i: os.path.splitext(m.s(x[2]).lower())[0] for i, x in m.by_id().items()}
+            for x in c.rows: self.twins[files.get(x[1]), tuple(c.s(v).lower() for v in x[6:9])].append(x[0])
+            self.files = {}
+        if id(models) not in self.files: self.files[id(models)] = {i: os.path.splitext(models.s(x[2]).lower())[0] for i, x in models.by_id().items()}, looks.by_id(), models    # held: an id is only its own while it lives
+        files, rows, _ = self.files[id(models)]
+        for i in self.twins.get((model, tuple(v.lower() for v in (list(skins) + ['', '', ''])[:3])), ()):
+            if i in rows and files.get(rows[i][1]) == model:
+                found = [looks.s(v) for v in rows[i][6:9]]
+                if [v.lower() for v in found] == [v.lower() for v in (list(skins) + ['', '', ''])[:3]]: break
+                self.notes.append('display %d: skins %s as on display %d' % (d, found, i)); return found
+        return (list(skins) + ['', '', ''])[:3]
+
     def display(self, d):
         """The display row d of Forever in the client's and the server's tables."""
         t = self.C['CreatureDisplayInfo']
@@ -165,7 +185,12 @@ class Build:
         scale /= u2f(row[4])
         like = next((x for x in t.rows if x[1] == row[0]), None)                 # sound and size class as another look of that model
         new = [d, row[0], like[2] if like else 0, 0, f2u(scale), r['CreatureModelAlpha'], 0, 0, 0, 0, like[10] if like else 0, like[11] if like else 0, 0, 0, 0, 0]
-        self.both('CreatureDisplayInfo', new, {6 + k: v for k, v in enumerate(tex)})
+        self.skins[d] = tex, os.path.splitext(self.C['CreatureModelData'].s(row[2]).lower())[0]
+        if have: tex = self.twin_skins(d, self.skins[d][1], tex, t, self.C['CreatureModelData'])
+        for k in range(3):                                                       # what every other look of this model has, ours needs as well
+            others = [x for x in t.rows if x[1] == row[0]]
+            assert not others or any(not x[6 + k] for x in others) or (tex + ['', '', ''])[k], 'display %d has no skin %d' % (d, k + 1)
+        self.both('CreatureDisplayInfo', new, {6 + k: v for k, v in enumerate(tex) if v})
         self.notes.append('display %d: %s, %s, scale %.3g' % (d, how, tex, scale))
 
     def own_model(self, m, fid, path):
@@ -340,8 +365,53 @@ class Build:
                         FRUIT + k, view, q(n), size),
                     'INSERT INTO gameobject (guid, id, map, spawnMask, phaseMask, position_x, position_y, position_z, orientation, rotation2, rotation3, spawntimesecs, animprogress, state) '
                     'VALUES (%d, %d, %d, 1, 1, %.3f, %.3f, %.3f, 0, 0, 1, 60, 100, 1);' % (FRUIT_GUIDS + k, FRUIT + k, MAP, CENTRE + x, CENTRE + y, z)]
+        # the addon shrine, and what pets bring back from expeditions: pet_garden.cpp puts those up (ORNAMENTS there has their places)
+        ORNAMENTS = [('Old Rowboat', 124, .7), ('Great Pearl', 429, .8), ("Ship's Anchor", 4873, .5), ('Coral Tree', 887, .6), ('Laughing Tiki', 653, .6), ('Troll Gong', 1827, .8),
+                     ('Stone Bear', 6821, .5), ('Giant Drum', 3613, .6), ('Moon Lantern', 6540, .8), ('Globe', 5265, 1), ('Floating Crystal', 1667, .5), ('Elven Fountain', 439, .6)]
+        x, y = SHRINE_AT
+        sql += ['DELETE FROM gameobject_template WHERE entry BETWEEN %d AND %d;' % (SHRINE, SHRINE + 15), 'DELETE FROM gameobject WHERE id = %d;' % SHRINE,
+                "INSERT INTO gameobject_template (entry, type, displayId, name, IconName, size, ScriptName) VALUES (%d, 10, 2048, 'Addon Shrine', 'Interact', %g, 'go_pet_garden_shrine');" % (SHRINE, .8),
+                'INSERT INTO gameobject (guid, id, map, spawnMask, phaseMask, position_x, position_y, position_z, orientation, rotation2, rotation3, spawntimesecs, animprogress, state) '
+                'VALUES (%d, %d, %d, 1, 1, %.3f, %.3f, %.3f, 1.1, %.5f, %.5f, 60, 100, 1);' % (FRUIT_GUIDS + 5, SHRINE, MAP, CENTRE + x, CENTRE + y, garden.height(x, y), math.sin(.55), math.cos(.55)),
+                'INSERT INTO gameobject_template (entry, type, displayId, name, size) VALUES %s;' % ', '.join('(%d, 5, %d, %s, %g)' % (ORNAMENT + k, d, q(n), z) for k, (n, d, z) in enumerate(ORNAMENTS))]
+        # the barrels of the game with three of them
+        sql += ['DELETE FROM creature_template WHERE entry = %d;' % BARREL, 'DROP TEMPORARY TABLE IF EXISTS pg_npc;', 'CREATE TEMPORARY TABLE pg_npc AS SELECT * FROM creature_template WHERE entry = %d;' % PET_LIKE,
+                "UPDATE pg_npc SET entry = %d, name = 'Barrel', subname = '', modelid1 = 29775, scale = .8, npcflag = 0, type = 10, ScriptName = 'npc_pet_garden_barrel';" % BARREL,
+                'INSERT INTO creature_template SELECT * FROM pg_npc;', 'DROP TEMPORARY TABLE pg_npc;']
         for i, text in json.load(open(os.path.join(HERE, 'texts.json'), encoding='utf-8')).items():
             sql += ['DELETE FROM npc_text WHERE ID = %s;' % i, 'INSERT INTO npc_text (ID, text0_0, text0_1, Probability0) VALUES (%s, %s, %s, 1);' % (i, q(text), q(text))]
+
+    def legends(self):
+        """The addon shrine's pets (legends.txt): creatures of the world made about a yard tall, that nothing else gives out."""
+        looks = {}
+        for l in open(self.a.legends, encoding='utf-8').read().split('\n')[1:]:
+            v = l.split('\t')
+            if len(v) >= 3: looks[int(v[0])] = int(v[2])
+        displays, models, letters = self.C['CreatureDisplayInfo'].by_id(), self.C['CreatureModelData'].by_id(), 'RSFPT'
+        rows, kinds, n = [], [], 0
+        for l in open(os.path.join(HERE, 'legends.txt'), encoding='utf-8'):
+            if l.startswith('#') or not l.strip(): continue
+            rarity, like, name, gift, less = (l.strip() + '|1').split('|')[:5]; entry = LEGEND + n; n += 1
+            d = displays[looks[int(like)]]; m = models[d[1]]
+            m2 = self.chain.read(os.path.splitext(self.C['CreatureModelData'].s(m[2]))[0] + '.m2')
+            count, at = struct.unpack_from('<2I', m2, 0x3c); box = []
+            for k in range(3):                                                   # without the few points a cape or a weapon puts far out
+                v = sorted(struct.unpack_from('<f', m2, at + 48 * i + 4 * k)[0] for i in range(count)); box.append((v[int(count * .99) - 1] - v[int(count * .01)]) * u2f(m[4]) * u2f(d[4]))
+            count, at = struct.unpack_from('<2I', m2, 28); moves = {struct.unpack_from('<H', m2, at + 64 * i)[0] for i in range(count)}
+            assert 4 in moves, (name, 'cannot walk')
+            tier = 'REL'.index(rarity); size = min(1.15 / box[2], 1.9 / max(box[0], box[1])) * (1, 1.05, 1.15)[tier] * float(less)
+            rows.append((entry, name, d[0], size, tier)); kinds.append((entry, tier, letters.index(gift[0]), letters.index(gift[1]), int(100 in moves), name))
+        assert len({r[1] for r in rows}) == n and LEGEND + n <= LEGEND_END
+        self.sql += ['-- the pets of the addon shrine', 'DELETE FROM creature_template WHERE entry BETWEEN %d AND %d;' % (LEGEND, LEGEND_END), 'DROP TEMPORARY TABLE IF EXISTS pg_pet;',
+                     'CREATE TEMPORARY TABLE pg_pet AS SELECT * FROM creature_template WHERE entry = %d;' % PET_LIKE]
+        for c, name, d, size, tier in rows:                                      # the silver dragon around their portrait: rare, rare elite
+            self.sql += ['UPDATE pg_pet SET entry = %d, name = %s, modelid1 = %d, scale = %.4g, `rank` = %d;' % (c, q(name), d, size, (4, 2, 2)[tier]), 'INSERT INTO creature_template SELECT * FROM pg_pet;']
+        self.sql += ['DROP TEMPORARY TABLE pg_pet;', 'DROP TABLE IF EXISTS pet_garden_legend;',
+                     'CREATE TABLE pet_garden_legend (entry INT UNSIGNED NOT NULL PRIMARY KEY, rarity TINYINT UNSIGNED NOT NULL COMMENT \'0 rare, 1 epic, 2 legendary\', '
+                     'first TINYINT UNSIGNED NOT NULL, second TINYINT UNSIGNED NOT NULL COMMENT \'gifts: 0 run, 1 swim, 2 fly, 3 power, 4 stamina\', '
+                     'sleeps TINYINT UNSIGNED NOT NULL DEFAULT 0, comment VARCHAR(80) NOT NULL DEFAULT \'\') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;',
+                     'INSERT INTO pet_garden_legend VALUES\n%s;' % ',\n'.join('(%d,%d,%d,%d,%d,%s)' % (c, t, a, b, z, q(name)) for c, t, a, b, z, name in kinds)]
+        self.notes.append('%d pets for the addon shrine: %s' % (n, collections.Counter('REL'[k[1]] for k in kinds)))
 
     def species(self):
         names = ['run', 'swim', 'fly', 'power', 'stamina']; rows = []
@@ -369,12 +439,16 @@ class Build:
         does not exist for their players, and patch-W's tables above theirs put the original head under an HD face. So each gets our rows added."""
         for name in PROFILES:
             d = os.path.join(self.a.out, 'client-' + name, 'DBFilesClient'); os.makedirs(d, exist_ok=True)
+            models = Dbc(os.path.join(self.a.base, name, 'CreatureModelData.dbc'))
             for n, text in (('CreatureDisplayInfo', (6, 7, 8, 9)), ('CreatureModelData', (2,))):
                 t, ours = Dbc(os.path.join(self.a.base, name, n + '.dbc')), self.C[n]
                 assert t.fields == ours.fields, (name, n)
                 have = {r[0] for r in t.rows}; new = [list(r) for r in ours.rows if r[0] not in have]
                 for r in new:
                     for k in text: r[k] = t.add_string(ours.s(r[k])) if r[k] else 0
+                    if n == 'CreatureDisplayInfo' and r[0] in self.skins:
+                        skins, model = self.skins[r[0]]
+                        for k, v in enumerate(self.twin_skins(r[0], model, skins, t, models)): r[6 + k] = t.add_string(v) if v else 0
                 t.rows += new; t.save(os.path.join(d, n + '.dbc'))
                 self.notes.append('profile %s: %d rows added to %s' % (name, len(new), n))
 
@@ -383,7 +457,7 @@ class Build:
         for d in ('client-W', 'client-A', 'server-dbc') + tuple('client-' + p for p in PROFILES):
             shutil.rmtree(os.path.join(out, d), ignore_errors=True)
         self.displays_before = set(self.C['CreatureDisplayInfo'].by_id())
-        self.old(); self.forever(); self.box(); self.garden(); self.by = self.C['Spell'].by_id(); self.species()
+        self.old(); self.forever(); self.box(); self.garden(); self.legends(); self.by = self.C['Spell'].by_id(); self.species()
         for d, names, side in (('client-W/DBFilesClient', ('Spell', 'SpellIcon', 'CreatureDisplayInfo', 'CreatureModelData', 'Map', 'AreaTable', 'MapDifficulty', 'Light'), self.C),
                                ('client-A/DBFilesClient', ('SkillLineAbility', 'Item', 'ItemDisplayInfo'), self.C), ('server-dbc', tuple(self.S), self.S)):
             os.makedirs(os.path.join(out, d), exist_ok=True)
@@ -397,7 +471,7 @@ class Build:
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
-    for n in ('base', 'server', 'items', 'creatures', 'out'): p.add_argument('--' + n, required=True)
+    for n in ('base', 'server', 'items', 'creatures', 'legends', 'out'): p.add_argument('--' + n, required=True)
     p.add_argument('--keeper-look', type=int, default=25791)
     p.add_argument('--outside', default='-13226.5, 221.6, 33.24, 0')
     a = p.parse_args()

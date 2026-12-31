@@ -3,30 +3,54 @@
 Poppy Thistlewick, beside GamBot in front of the Gurubashi Arena, takes a player to the Pet Garden: map 1700, where the companion pets they
 have learned roam. Everybody has a garden of their own, a party shares its leader's, and the host can invite anybody by name (up to ten
 players). Pets can be petted, fed with the fruit that grows under five trees (each fruit raises one of Run, Swim, Fly,
-Power, Stamina; every kind of pet is gifted in two), entered in races on five courses and sent into the ring against each other, one's own
+Power, Stamina; every kind of pet is gifted in two), trained (a drill for each skill teaches more than a fruit, costs a little of
+another skill and tires the pet; it rests with the hours), entered in races on five courses and sent into the ring against each other, one's own
 or a friend's. Both have cups of rank E to S; the first cup of a day gives a Random Pet. GamBot sells the same box for 1 gold: 198
 companions, 33 of them WoW: Forever's.
+
+The **Addon Shrine** wakes one addon a day for each character (`Centurion.PetGarden.WakesADay`). In each sleeps a pet that nothing else gives out: a small one of the great names of the world
+(`legends.txt`: 222 of them; of a hundred addons 60 are rare, 30 epic, 10 legendary). Everybody with the addon has the same pet, and no two
+addons share one: the first who wakes an addon settles for the realm which it is (`pet_garden_shrine`). When all are taken, further addons
+get one again with another glow. New ones go to the end of `legends.txt`. The client sends the names of the player's own addons and offers the parts of the game's interface to
+everybody. **Expeditions** take up to three pets away for 2, 4 or 8 real hours; they bring fruit, now and then an ornament for the garden or a
+Random Pet: nothing to wear or use, so nothing that counts in an arena or a battleground. The keeper has **six games**: hide and seek and three
+barrels are played in the garden, Memory, Rock Paper Scissors, Bounce and Ball in a window. Each brings one to three fruit a day by the day's
+best score; what a window reports has to be possible in the time it took.
+
+Every pet can be given a **name** in its menu (2 to 16 letters, checked against the realm's list of bad words, `pet_garden_pet.nick`). It goes
+by it in the garden, in races and battles, on expeditions and as a companion out in the world.
 
 | file | what |
 |---|---|
 | `garden.py` | the ground: `World/Maps/PetGarden` (terrain, water, trees, rocks) and a preview picture |
-| `build_pets.py` | Forever's companions, the repaired old ones, the box, all tables, `world.sql` |
+| `build_pets.py`, `legends.txt` | Forever's companions, the repaired old ones, the box, the shrine's pets, all tables, `world.sql` |
 | `map_art.py` | its world map and minimap |
+| `game_art.py` | the pictures of the games in windows, for patch-W |
 | `pack.sh` | all client files in one archive, for tests only |
 | `texts.json` | what the keeper and the pets' menus say |
 | `src/server/scripts/Custom/pet_garden.cpp` | the garden itself; settings `Centurion.PetGarden.*` |
 | `src/server/game/Maps/SharedInstances.*` | instances whose script says who enters which copy: no binds, saves or hourly limit |
-| `clientedits/petgarden/CENTURION_PetGarden.lua` | battle window and invitation; in the client it is `WoW/Source/Ui/Centurion/Gameplay/Realm/Modules` of centurion-mados |
-| `qa_run.ps1`, `qa_realm.sh` | the tests on the private realm: parts 1 to 5 in a client (`clientedits/mados/qa/scenarios/pet_garden.lua`), `visit` with two scripted players |
-| `visit.py`, `visit.sh` | those two: invited, arriving, a battle and a race against each other, sent home |
+| `clientedits/petgarden/CENTURION_PetGarden.lua`, `CENTURION_PetGardenGames.lua` | battle window, invitation, shrine and expedition cards; the four games. In the client they are in `WoW/Source/Ui/Centurion/Gameplay/Realm/Modules` of centurion-mados |
+| `qa_run.ps1`, `qa_realm.sh` | the tests on the private realm: parts 1 to 8 in a client (`clientedits/mados/qa/scenarios/pet_garden.lua`), `visit` with two scripted players, `quick` the same without the battle, the race and the drills |
+| `visit.py`, `visit.sh` | those two: invited, arriving, a battle and a race against each other, sent home; the shrine, the games, expeditions, all five drills, and that all of it is remembered |
+| `remake.sh` | tables, packs and test archive again on what is live now, in one go; with `unmix.py` (takes our rows out of the live tables) and `compare.py` (what would change) |
+| `release_packs.sh` | the client packs for a release, made from the live ones and compared with them |
+| `release_realm.sh` | the live realm's part: tried on copies, installed with a backup, undone; `update` for a realm that has the garden |
 
 The companions of 2004 to 2006 (cats, parrots, whelplings: 89 spells) had an effect nothing reads any more, so their items did nothing.
 `build_pets.py` makes them ordinary companions in both Spell.dbc and turns their items into ones that teach the pet.
 
 ## Putting it on a realm
 
-1. Dump the tables players and the realm have **now** (other work changes them too) and run `garden.py <out>/client`, `build_pets.py` and
-   `map_art.py <out>/client-art <base>`.
+Part one went to Centurion on 2026-12-31 with the two `release_` scripts, which do steps 3 and 5. `world.sql` creates a table and commits: it
+cannot be tried in a transaction on a live database. What came later (drills, shrine and its pets, expeditions, games,
+the slime's look) is `release_realm.sh stage`, `try-update`, `update`: one table and our own rows. Its character tables make themselves.
+
+For a realm that has the garden: `remake.sh`, then `release_realm.sh stage <out> <map data> <work folder>/now/server`, `try-update`, `release_packs.sh build <out>`.
+Both refuse when the live tables or packs are no longer those it was made from: then `remake.sh` again.
+
+1. Dump the tables players and the realm have **now** (other work changes them too) and run `garden.py <out>/client`, `build_pets.py`,
+   `map_art.py <out>/client-art <base>` and `game_art.py <out>/client-art`.
 2. `tools/mapdata/regen_map_data.ps1 -Maps 1700` against a copy of the client that holds the new files; copy `maps`, `vmaps`, `mmaps`.
 3. Client packs, **before** the realm restarts (a client without them cannot load the map):
 
@@ -39,7 +63,7 @@ The companions of 2004 to 2006 (cats, parrots, whelplings: 89 spells) had an eff
    The profiles are mounted above patch-W and carry their own CreatureDisplayInfo and CreatureModelData, so a creature look that is only in
    patch-W is a missing model for everybody who uses one, and a table of patch-W's above a profile puts the original heads under the HD faces.
    `python clientedits/mados/qa/check_looks.py <client folder>` checks both; `run_qa.ps1` runs it before every client test.
-4. The client itself, with the module.
+4. The client itself, with both modules.
 5. Realm: `server-dbc/*.dbc` into `data/dbc` (replace the files, do not write into them: some are hard links), `world.sql`, a worldserver
    with this branch, and in `worldserver.conf` `Centurion.PetGarden.Enable = 1`, `925700` in `Centurion.Tournament.AllowedCreatures`,
    `1700` in `Centurion.Tournament.OpenDungeons`. The character tables `pet_garden` and `pet_garden_pet` make themselves.
