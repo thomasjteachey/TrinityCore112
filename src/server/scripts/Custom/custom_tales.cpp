@@ -1405,6 +1405,8 @@ namespace
         Player* bot = BotOf(scene, who);
         if (!bot || !bot->IsAlive())
             return;
+        if (scene.What == Tale::Verdict)
+            scene.Other = scene.Cast[who ? 0 : 1].Name;     // it turns to the other one
         TC_LOG_INFO("scripts.tales", "Tale {} ({}): {} found out {}.", scene.Id, Tales::KeyOf(scene.What),
             scene.PersonName, scene.Cast[who].Name);
         scene.Found = true;
