@@ -102,6 +102,7 @@ end
 local function Script()
     wait(4)
     Clean()
+    if UnitIsDeadOrGhost("player") then GM(".revive", 1.5) end      -- a test before this one may have died
     GM(".gm on")
     for rarity = 0, 4 do
         local r, g, b, hex = GetWildforgedColor(302460 + rarity)

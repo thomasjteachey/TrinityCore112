@@ -154,6 +154,7 @@ local function Items()
     for i = 1, 19 do if GetInventoryItemID("player", i) and GetInventoryItemID("player", i) >= 300000 and GetInventoryItemID("player", i) < 306000 then Log("already worn: " .. i) end end
     local before = Stats()
     Say("before", before)
+    if UnitIsDeadOrGhost("player") then GM(".revive", 1.5) end      -- a test before this one may have died
     GM(".gm on")
     for _, entry in ipairs(JUST_LOOK) do Look(entry) end
     local expected = {}

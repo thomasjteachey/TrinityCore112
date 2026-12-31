@@ -92,7 +92,7 @@ local function Plates()
 end
 
 local function Monsters()
-    SetCVar("UnitNameNPC", "1") SetCVar("UnitNameEnemyPetName", "1") SetCVar("UnitNameHostleNPC", "1")
+    SetCVar("UnitNameNPC", "1") SetCVar("UnitNameOwn", "0")
     SetCVar("cameraSmoothTrackingStyle", "0")
     GM(".npc add 7432", 1.5)
     Secure('TargetUnit("Frostsaber Stalker") if not UnitExists("target") then TargetNearestEnemy() end')
@@ -104,6 +104,8 @@ local function Monsters()
         if x then GM((".go xyz %.1f %s %.1f 1 0"):format(tonumber(x) - 7, y, z:gsub("%.$", "") + 1), 1) break end
     end
     if not UnitExists("target") then Secure("TargetLastTarget()") end
+    SetView(2) SetView(2)
+    wait(1)
     local saved = GetCVar("centurionNameTags")
     for _, look in ipairs({ "floating", "stock plate", "thin", "block" }) do
         SetCVar("nameplateShowEnemies", look == "floating" and "0" or "1")
@@ -223,6 +225,7 @@ end
 local function Script()
     wait(4)
     Clean()
+    if UnitIsDeadOrGhost("player") then GM(".revive", 1.5) end      -- a test before this one may have died
     GM(".gm on")
     Monsters()
     Tooltips()
