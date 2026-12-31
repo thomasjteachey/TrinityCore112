@@ -239,22 +239,26 @@ on its own, dropped on flat ground, slopes, stairs, bumps and ledges and beside 
 
 ## Victory podium (2026-12-30)
 
-`scenarios/victory_podium_run.sh <exe> "Arathi Basin, arena" [alliance|horde] [full|short|off]` plays real matches on CenturionDev
-in one login and looks at their end: the podium in the world, the scores beside it, the Hard CC column. The scenario starts and
-ends the matches itself (`.bgstart <player>` skips the countdown, `.bgend <player> alliance|horde|draw` ends the match), so the realm
-needs those commands of `cs_bgqueue.cpp`, and `Centurion.VictoryPodium.Enable` in its worldserver.conf. `full` has the key off for the
-first 20 seconds of the first match and tries the option and the buttons in it; `off` leaves it off: the end has to look as it always did.
+`scenarios/victory_podium_run.sh <exe> "Arathi Basin, arena" [alliance|horde] [full|short]` plays real matches on CenturionDev
+in one login and looks at their end: the podium in the world, the scores beside it, Show Podium, the Hard CC column. The scenario
+starts and ends each match itself (`.bgstart`, `.bgend`, said by the GM test account), so the pictures begin before the end. It
+needs those commands of `cs_bgqueue.cpp`. `full` first ends a short match with `Centurion.VictoryPodium.Enable = 0`, which has to
+look as ever, and does the longer checks in the next. Exit code 0 = all passed. `../test_victory_podium_ui.py <Mados source root>`
+checks without a client when the podium comes and when it does not.
 `make_podium_gif.py <run folder> <out.gif> [crop] [width] [seconds]` turns the pictures around the last match's end into a GIF.
 
 The podium stands at one spot of each map, `SpotOf()` in the server's `BattlegroundPodium.cpp`. `podium_spots.py <mmaps folder> <map> <x>
 <y>` finds level and open ground around a place; look at it in a run before it stays. A map without a spot has no ceremony.
+`scenarios/podium_spots_run.sh <exe> <list of places>` photographs such places on many maps in one login, through the podium's own
+camera (`MadosQAVictoryPodium`, test builds only), and puts them on one sheet, `places.jpg` in the run folder.
 
 ## Play of the Game (2026-12-30)
 
 `scenarios/play_of_the_game_run.sh <exe> ["keyoff watch escape off cancel empty"] ["75 75 75 15 0 0"]` plays six real matches on
 CenturionDev in one login of Madosprobe, about ten minutes, and looks at the end of each: the realm's key off, a play far away seen to
 its end (filmed), Escape in the middle of one in an arena, the option off, an arena broken off because we leave it, and a battleground
-that everybody leaves. "leave late" are two more: Leave Battleground in the middle of a play, and a card whose clip never arrives. The
+that everybody leaves. The victory podium is on in the second, where it follows the play under the same black, and in the third, where
+the skip keeps it away. "leave late" are two more: Leave Battleground in the middle of a play, and a card whose clip never arrives. The
 matches start and end over the realm's console (`.bgstart`, `.bgend`). The script sets `Centurion.PlayOfTheGame.Enable`, `MinScore = 1`
 (everybody but Madosprobe is a bot there, and bots count for less) and `Measure = 1` on the realm and puts back what was there. It prints
 the verdict of the client and, from the realm's log, of `play_of_the_game_realm.py`: what recording cost, and that every recording was
@@ -281,11 +285,12 @@ travels. Pictures: `build_sprays_art.py` (the twelve emblems, the sprayed edge a
 `build_spray_icons.py` (the list of WoW icons, for both sides).
 
 - `scenarios/sprays_run.sh <exe>` runs `sprays.lua` in three parts, one login each: Madosprobe sprays a wall, uneven ground
-  and the ground by a dead zombie, opens two boxes and sprays indoors; Madoshunt finds that spray in Undercity, watches it
-  run out, dies, and sees sprays go when the realm switches them off; the last one logs in with the key off. Hold the DevServer
+  and the ground by a dead zombie, opens two boxes, sprays indoors and leaves a won icon on the wall; Madoshunt finds that
+  one, watches it run out, dies, and sees sprays go when the realm switches them off; the last one logs in with the key off. Hold the DevServer
   and Queue locks around it; the script's head says what CenturionDev needs. `sprays_cleanup.sql` puts the two characters back.
 - `MadosQASprayRay(yaw, yards)` turns the character and reports what is in front, `MadosQASprayInfo(n)` reads the nth
   spray (automation builds only).
+- `scenarios/sprays_hidden.lua` is a half-minute login of its own: an invisible player may not spray.
 - `make_sprays_gif.py <out.gif> <run folder>:<burst>[:<caption>] ...` makes the GIF from the bursts.
 
 `battle_wear_sheet.py <run folder>` puts the pictures of a run on one labelled sheet, `make_battle_wear_gif.py` makes a GIF of the

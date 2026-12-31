@@ -1,13 +1,15 @@
 -- The victory podium at the end of real matches on CenturionDev. Run it through victory_podium_run.sh, which puts a line
---   PODIUM = { matches = { "Arathi Basin", "arena" }, side = "horde", full = false, expect = 0 with the server's half off }
+--   PODIUM = { matches = { "Arathi Basin", "arena" }, side = "horde", full = false }
 -- before this file. A battleground is queued for from the PvP window, "arena" is a 3v3 skirmish from the battlemaster in
 -- Orgrimmar. The test account is a GM: the scenario starts and ends each match itself, so the pictures begin before the end.
 --
 -- Of every match: how long after the end the picture is black and when the podium is seen, that the three winners are in
 -- the picture, that Show Scoreboard and Leave Battleground are there from the first moment on and in nobody's way, that
 -- the scores open to the left of the podium, that nobody can be targeted and nobody can walk away, and that nothing of it is
--- left outside. The first match of a full run also turns the option off and on again, closes the scores and opens them.
--- The hard control column is looked at early on (the driver has the conf key off until then), during the match and after it.
+-- left outside. The hard control column is looked at during the match and after it.
+-- A full run begins with a short match on the same map while the driver has the server's conf key off: its end has to be the
+-- stock one, without the column. Its next match also turns the option off and on again, uses Show Podium, and closes and
+-- opens the scores.
 -- "CHECK ok/FAIL" lines are the verdict.
 PODIUM = PODIUM or { matches = { "Arathi Basin" }, side = "horde", full = true }
 local WHO = UnitName("player")
@@ -103,7 +105,7 @@ local function LookAtColumn(when, off)
     local columns = GetNumBattlefieldStats()
     local title = columns > 0 and GetBattlefieldStatInfo(columns) or nil
     L(("%s: %d columns of its own, the last is %s"):format(when, columns, tostring(title)))
-    if off or PODIUM.expect == 0 then
+    if off then
         return Check(title ~= "Hard CC", when .. ": no hard control column without the server's half")
     end
     Check(title == "Hard CC", when .. ": the hard control column is there")
@@ -131,11 +133,6 @@ end
 
 -- From the end on: the podium alone, then the scores beside it.
 local function LookAtPodium()
-    if PODIUM.expect == 0 then
-        Sleep(3)
-        Check(CenturionPodium_GetNumPlaces() == 0 and not begun and WorldStateScoreFrame:IsVisible(), "without the server's half: the scores, and no podium")
-        return false
-    end
     while not shown and GetTime() < (played or ended) + 8 do Sleep(0.1) end
     local free = played or ended        -- since when the screen is the podium's
     local until_
@@ -210,7 +207,35 @@ local function JoinArena()
     HideUIPanel(ArenaFrame)
 end
 
-local function Match(full)
+local function Outside()
+    WorldStateScoreFrameLeaveButton:Click()
+    local left = GetTime()
+    while select(2, IsInInstance()) ~= "none" and GetTime() < left + 20 do Sleep(0.2) end
+    Check(select(2, IsInInstance()) == "none", ("Leave Battleground left the match (%.1f s)"):format(GetTime() - left))
+    Sleep(3)
+    Check(UIParent:IsShown() and not WorldStateScoreFrame:IsShown() and not (CenturionVictoryPodium and CenturionVictoryPodium:IsVisible()) and CenturionPodium_GetNumPlaces() == 0, "nothing of it is left outside")
+end
+
+-- The realms the feature is not switched on for: everything as it always was.
+local function KeyOff()
+    Sleep(12)
+    RequestBattlefieldScoreData()
+    Sleep(1)
+    LookAtColumn("with the conf key off", true)
+    Say((".bgend %s %s"):format(WHO, PODIUM.side))
+    local over = GetTime() + 10
+    while not ended and GetTime() < over do Sleep(0.1) end
+    if not ended then return Check(false, "the match with the conf key off ended") end
+    while played and GetTime() < played + 2 do Sleep(0.1) end
+    Sleep(3)
+    Check(CenturionPodium_GetNumPlaces() == 0 and not begun and not CenturionVictoryPodium and not CenturionVictoryPodiumAgain, "with the conf key off there is no podium and no button for one")
+    Check(UIParent:IsShown() and WorldStateScoreFrame:IsVisible() and WorldStateScoreFrameLeaveButton:IsVisible() and GetNumBattlefieldScores() > 1, "with the conf key off the scores open as ever, with everybody in them")
+    LookAtColumn("the end with the conf key off", true)
+    Shot("the end with the conf key off")
+    Outside()
+end
+
+local function Match(full, off)
     playing, ended, played, begun, shown, buttonless = false, nil, nil, nil, nil, nil
     L("where " .. where .. ", podium functions " .. tostring(CenturionPodium_Show ~= nil) .. ", option " .. tostring(GetCVar("victoryPodium")))
     if where == "arena" then JoinArena() else JoinBattleground(where) end
@@ -236,13 +261,8 @@ local function Match(full)
     Check(not GetBattlefieldWinner() and not (CenturionVictoryPodium and CenturionVictoryPodium:IsVisible()), "nothing is left of the match before")
     playing = true
     Say(".bgstart " .. WHO)
-    if full then
-        Sleep(10)
-        RequestBattlefieldScoreData()
-        Sleep(1)
-        LookAtColumn("with the conf key off", true)
-    end
-    Sleep(full and 44 or 42)            -- until the bots have met and done something worth a place
+    if off then return KeyOff() end
+    Sleep(42)           -- until the bots have met and done something worth a place
     RequestBattlefieldScoreData()
     Sleep(1)
     LookAtColumn("during the match")
@@ -265,8 +285,15 @@ local function Match(full)
         Shot("option off")
         SetCVar("victoryPodium", "1")
         WorldStateScoreFrame_Update()
+        Sleep(1)
+        local again = CenturionVictoryPodiumAgain
+        Check(again and again:IsVisible() and not CenturionVictoryPodium:IsVisible(), "on again only brings its button back")
+        Shot("option on again")
+        if not again then return Outside() end
+        Check(select(3, Rect(again)) <= select(3, Rect(WorldStateScoreFrame, 13, 18, 117)) and again:GetLeft() >= WorldStateScoreFrameLeaveButton:GetRight(), "the button is on the scoreboard, beside Leave Battleground")
+        again:Click()
         Sleep(3)
-        Check(CenturionVictoryPodium:IsVisible() and CenturionPodium_GetAnchor(1), "on again brings it back")
+        Check(not UIParent:IsShown() and CenturionVictoryPodium:IsVisible() and CenturionPodium_GetAnchor(1), "Show Podium brings the podium")
         CenturionVictoryPodiumScores:Click()
         Sleep(2)
         Check(UIParent:IsShown() and WorldStateScoreFrame:IsVisible(), "Show Scoreboard shows it")
@@ -281,15 +308,15 @@ local function Match(full)
         Sleep(2)
         Check(WorldStateScoreFrame:IsVisible() and Between(Anchors("scores open again"), ScoresEdge(), 1), "and moves over when they open again")
     end
-    WorldStateScoreFrameLeaveButton:Click()
-    local left = GetTime()
-    while select(2, IsInInstance()) ~= "none" and GetTime() < left + 20 do Sleep(0.2) end
-    Check(select(2, IsInInstance()) == "none", ("Leave Battleground left the match (%.1f s)"):format(GetTime() - left))
-    Sleep(3)
-    Check(UIParent:IsShown() and not WorldStateScoreFrame:IsShown() and not (CenturionVictoryPodium and CenturionVictoryPodium:IsVisible()) and CenturionPodium_GetNumPlaces() == 0, "nothing of it is left outside")
+    Outside()
     Shot("outside")
 end
 local function Run()
+    L("run starts")
+    if PODIUM.full then
+        where = PODIUM.matches[1]
+        Match(false, true)
+    end
     for index, name in ipairs(PODIUM.matches) do
         where = name
         Match(PODIUM.full and index == 1)

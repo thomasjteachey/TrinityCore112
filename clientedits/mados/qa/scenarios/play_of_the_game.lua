@@ -9,6 +9,8 @@
 --   keyoff   Arathi Basin with the option on and the realm's key off: the same
 --   cancel   a 3v3 arena skirmish, left while it is under way: the realm breaks it off (EndNow)
 --   empty    Arathi Basin, left while it is under way: nobody but bots is in it any more, so the realm ends it
+-- The victory podium is on in watch, where it follows the play without the scores between them, and in escape, where it must not
+-- come by itself; off in the others, which are about the scores.
 -- It starts beside the arena battlemaster in Orgrimmar, where every match puts it back. The realm needs
 -- Centurion.PlayOfTheGame.Enable = 1 and, as its matches here are all bots, MinScore = 1.
 -- "CHECK ok/FAIL" lines are the verdict.
@@ -45,6 +47,9 @@ local function Describe(q)
 end
 local function Showing() return CenturionPlayOfTheGameFrame ~= nil and CenturionPlayOfTheGameFrame:IsVisible() and true or false end
 local function Inside() return select(2, IsInInstance()) ~= "none" end
+-- The podium in the world (CenturionVictoryPodium.lua): a client from before it has it beside the scoreboard and no such function.
+local function PodiumUp() return CenturionVictoryPodium ~= nil and CenturionVictoryPodium:IsVisible() and true or false end
+local function PodiumFollows() return CenturionAfterPlayOfTheGame ~= nil and GetCVar("victoryPodium") == "1" and CenturionPodium_GetNumPlaces() > 0 end
 
 -- What the play must not cause: the interface hearing of its stand-ins, whose GUIDs begin with F000.
 local heard = { log = 0, arena = 0 }
@@ -81,7 +86,7 @@ watch:SetScript("OnUpdate", function(_, elapsed)
         L("the match is over at shot " .. shotCount)
         if MODE == "watch" or MODE == "escape" then
             L(("burst from shot %d"):format(shotCount + 1))
-            burstNext, burstUntil = now, now + 25
+            burstNext, burstUntil = now, now + (MODE == "watch" and 45 or 25)
         end
     end
     if not Inside() then return end
@@ -142,7 +147,12 @@ watch:SetScript("OnUpdate", function(_, elapsed)
     end
     local x, y, z = MadosQAMovement()
     if x and seen.x then seen.moved = math.max(seen.moved, math.sqrt((x - seen.x) ^ 2 + (y - seen.y) ^ 2 + (z - seen.z) ^ 2)) end
-    if seen.over and burstUntil > seen.over + 5 then burstUntil = seen.over + 5 end      -- with the podium behind it
+    if seen.over and now > seen.over and PodiumFollows() then
+        if PodiumUp() then seen.podium = true end
+        if now < seen.over + 5 and (UIParent:IsShown() or not PodiumUp()) then seen.gap = true end
+    end
+    local after = MODE == "watch" and seen.over and PodiumFollows() and 13 or 5          -- with the podium behind it
+    if seen.over and burstUntil > seen.over + after then burstUntil = seen.over + after end
 end)
 
 local function JoinArathi()
@@ -244,18 +254,26 @@ local function Verdict()
         Check(seen.scoresAfter and seen.scoresAfter - seen.acted < 0.3, ("Escape: the final scores at once (%.2f s)"):format(seen.scoresAfter and seen.scoresAfter - seen.acted or -1))
         Check(not GameMenuFrame:IsShown(), "Escape: no game menu")
         Check(seen.over - seen.acted < 4, ("Escape: over %.2f s later"):format(seen.over - seen.acted))
+        Sleep(4)
+        Check(not (PodiumFollows() and seen.podium), "Escape: no podium over the scores")
     else
         local seconds = seen.over - seen.picture
         Check(seconds > 3 and seconds < 14, ("the picture took %.1f s"):format(seconds))
         Check(seen.handled == seen.packets, ("%s of %s packets were played"):format(tostring(seen.handled), tostring(seen.packets)))
-        WaitFor(2, function() return seen.scores end)
-        Check(seen.scores and seen.scores - seen.over < 0.5, "the final scores follow at once")
+        if PodiumFollows() then
+            WaitFor(30, function() return seen.scores end)
+            Check(seen.podium and not seen.gap, "the podium follows the play, with nothing between them")
+            Check(seen.scores, ("then the final scores, %.1f s after the play"):format(seen.scores and seen.scores - seen.over or -1))
+        else
+            WaitFor(2, function() return seen.scores end)
+            Check(seen.scores and seen.scores - seen.over < 0.5, "the final scores follow at once")
+        end
     end
     WaitFor(8, function() return burstUntil <= GetTime() end)
     L(("burst ended at shot %d"):format(shotCount))
     Clean("in the match")
     Check(WorldStateScoreFrame:IsVisible() and WorldStateScoreFrameLeaveButton:IsVisible(), "the final scores and their button are up")
-    L("the podium is " .. tostring(CenturionVictoryPodium and CenturionVictoryPodium:IsVisible() or false))
+    L("the podium is " .. tostring(PodiumUp()))
     Shot("after it")
 end
 
@@ -264,6 +282,7 @@ local function Match(mode)
     Forget()
     heard.log, heard.arena = 0, 0
     SetCVar("playOfTheGame", mode == "off" and "0" or "1")
+    pcall(SetCVar, "victoryPodium", (mode == "watch" or mode == "escape") and "1" or "0")
     MadosQAPlayOfTheGame(mode == "late" and "late" or "in time")
     Sleep(2)
     L("begins: " .. Describe(QA()))
@@ -306,6 +325,7 @@ local function All()
     for _, mode in ipairs(MATCHES) do Match(mode) end
     MODE = "end"
     SetCVar("playOfTheGame", "1")
+    pcall(SetCVar, "victoryPodium", "1")
     local page = CenturionPlayOfTheGameCheck:GetParent()
     while page and not page.name do page = page:GetParent() end     -- an options page has a name, its sections have none
     L("its box is on the page " .. tostring(page and page.name))
