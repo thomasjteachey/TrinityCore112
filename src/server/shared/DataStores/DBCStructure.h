@@ -531,8 +531,8 @@ struct CreatureModelDataEntry
     //float CollisionWidth;                                 // 14
     float CollisionHeight;                                  // 15
     float MountHeight;                                      // 16 Used in calculation of unit collision data when mounted
-    //float GeoBoxMin[3];                                   // 17-19
-    //float GeoBoxMax[3];                                   // 20-22
+    float GeoBoxMin[3];                                     // 17-19
+    float GeoBoxMax[3];                                     // 20-22
     //float WorldEffectScale;                               // 23
     //float AttachedEffectScale;                            // 24
     //float MissileCollisionRadius;                         // 25
