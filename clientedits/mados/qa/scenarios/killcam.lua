@@ -196,7 +196,7 @@ function CamSit()
 end
 
 function CamStart()
-    Check(GetCVarDefault("killCam") == "0", "off by default")
+    Check(GetCVarDefault("killCam") == "1", "on by default")
     NextCase()
 end
 

@@ -27,7 +27,7 @@ uint8_t ubyte4::operator[](uint32_t index) const { return this->b[index]; }
 static const C3Vector kNear(100.0f, 200.0f, 50.0f);
 static const C3Vector kFar(-13235.0f, 5201.5f, 31.0f);      // where a float holds a millimetre at best
 
-enum Ground { FLAT, SLOPE, STAIRS, LEDGE, RAIL, BUMPS, FLOOR };
+enum Ground { FLAT, SLOPE, STAIRS, LEDGE, RAIL, BUMPS, FLOOR, SLANT };
 static Ground ground = FLAT;
 static C3Vector start = kNear;
 static float wallAt = 0.0f;             // a wall this far from the unit on +y (0: none)
@@ -46,6 +46,8 @@ static std::vector<float> Heights(float x, float y) {
             if (dy > 0.9f && dy < 1.05f) return {start.z + 1.6f, start.z + 1.0f, start.z};
             return {start.z};
         case FLOOR: return {start.z + sunken, start.z - 0.05f + 0.1f * dy};     // a building's floor over the hillside it stands on; the unit is in it
+        case SLANT:     // a tower's wall from 5 yd on, which leans back at 76 degrees; from inside it there is nothing below
+            return {dx > 5.0f ? start.z + std::min(4.0f * (dx - 5.0f), 6.0f) : start.z};
         default: return {start.z};
     }
 }
@@ -62,6 +64,7 @@ static bool GroundRay(const C3Vector& pos, float up, float down, float* height) 
 }
 static bool WallRay(const C3Vector& from, const C3Vector& to) {
     rays++;
+    if (ground == SLANT) return (from.z < Heights(from.x, from.y)[0] - 0.001f) != (to.z < Heights(to.x, to.y)[0] - 0.001f);
     const float a = from.y - start.y - wallAt, b = to.y - start.y - wallAt;
     return wallAt > 0.0f && (a < 0.0f) != (b < 0.0f);
 }
@@ -102,6 +105,23 @@ static std::vector<Shape> Shapes() {
         }
     shield.probe = shield.mesh;
     shapes.push_back(shield);
+    Shape longsword{"longsword", {}, {}};       // flat, with a guard so wide and thick that it can stand on the end of it
+    Box(longsword, C3Vector(-0.02f, -0.05f, 0.1f), C3Vector(0.02f, 0.05f, 0.95f));
+    Box(longsword, C3Vector(-0.05f, -0.32f, 0.05f), C3Vector(0.05f, 0.32f, 0.12f));
+    Box(longsword, C3Vector(-0.04f, -0.04f, -0.2f), C3Vector(0.04f, 0.04f, 0.05f));
+    shapes.push_back(longsword);
+    Shape kite{"kite shield", {}, {}};          // straight sides, a hand thick
+    Box(kite, C3Vector(-0.06f, -0.35f, -0.55f), C3Vector(0.06f, 0.35f, 0.55f));
+    shapes.push_back(kite);
+    Shape deep{"deep shield", {}, {}};          // bent around the arm: half as deep as it is wide and more, which is no flat box
+    for (int i = 0; i <= 8; i++)
+        for (float z : { -0.5f, 0.0f, 0.45f }) {
+            const float y = 0.35f * (i - 4) / 4.0f, x = -3.2f * y * y;
+            deep.mesh.push_back(C3Vector(x, y * (z < -0.4f ? 0.3f : 1.0f), z));
+            deep.mesh.push_back(C3Vector(x - 0.04f, y * (z < -0.4f ? 0.3f : 1.0f), z));
+        }
+    deep.probe = deep.mesh;
+    shapes.push_back(deep);
     return shapes;
 }
 
@@ -133,7 +153,7 @@ static bool Finite(const C44Matrix& m) {
     return true;
 }
 
-struct Worst { float gap = 0, sunk = 0, away = 0, slept = 0, tilt = 0, wall = 0, low = 0, sleep = 0, rise = 0; int rays = 0; } worst;
+struct Worst { float gap = 0, sunk = 0, away = 0, slept = 0, tilt = 0, wall = 0, low = 0, sleep = 0, rise = 0, went = 0, spin = 0, up = 0; int rays = 0; } worst;
 
 // Where the drawn mesh really is, against the ground under each of its vertices: by the matrix alone, so a fault in the
 // simulation's own book-keeping shows.
@@ -158,10 +178,12 @@ struct Case {
     float wall = 0.0f;
     bool hitches = false;
     bool far = false;
+    float skew = 0.0f;          // how far the hand's axes are from square, as they are between two poses
     float shove = 0.0f;         // yd/s, three seconds in
     float toward = 0.0f;        // speed towards +y as it leaves the hand
     float sunken = 0.0f;        // FLOOR: how far the unit is below the floor
     bool uneven = false;        // every fourth frame takes 80 ms, and a frame is told the length of the one before it
+    bool slips = false;         // leaves the hand as in the client, not thrown about to try the physics
 };
 
 static void RunCase(const Case& c) {
@@ -171,7 +193,10 @@ static void RunCase(const Case& c) {
     int count = 0;
     double microseconds = 0.0;
     int frames = 0;
+    int standing = 0;           // deep shields left on their end
     for (size_t s = 0; s < shapes.size(); s++) {
+        const bool deep = shapes[s].name == std::string("deep shield");
+        if (deep && (c.ground == LEDGE || c.wall > 0.0f)) continue;     // open ground is what it is here for
         for (uint32_t trial = 0; trial < 12; trial++) {
             std::snprintf(run, sizeof(run), "%s, %s, trial %u", c.name, shapes[s].name, trial);
             uint32_t seed = 7919u * (trial + 1) + 104729u * static_cast<uint32_t>(s);
@@ -186,6 +211,7 @@ static void RunCase(const Case& c) {
             C44Matrix hand = C44Matrix::Rotation(Random(seed) * 3.1f, C3Vector(Random(seed), Random(seed), Random(seed) + 0.01f), false);
             const float scale = 1.0f + 0.3f * Random(seed);
             hand = C44Matrix(scale) * hand;
+            hand.a0 += c.skew * scale; hand.b1 -= c.skew * scale; hand.c2 += c.skew * scale; hand.a2 += c.skew * scale;
             hand.d0 = start.x; hand.d1 = start.y + (trial & 1 ? 0.35f : -0.35f); hand.d2 = start.z + 0.95f + 0.3f * Random(seed);
 
             M2LooseItemParams params;
@@ -193,9 +219,25 @@ static void RunCase(const Case& c) {
             params.wall = &WallRay;
             params.velocity = C3Vector(Random(seed), Random(seed) + c.toward, 1.0f + 0.8f * Random(seed));
             params.spin = C3Vector(Random(seed) * 6.0f, Random(seed) * 6.0f, Random(seed) * 6.0f);
+            if (c.slips) {          // as UnitLoose::Drop lets it go: next to no force of its own, the rest is its unit's throw
+                const float side = trial & 1 ? 1.0f : -1.0f;
+                params.velocity = C3Vector(0.5f, side * 0.3f, 0.0f);
+                params.spin = C3Vector(Random(seed), Random(seed), Random(seed) * 0.6f);
+                params.scatter = C3Vector(0.0f, side * 0.09f, 0.09f);
+                params.tumble = C3Vector(Random(seed), Random(seed), Random(seed) * 0.6f) * 0.7f;
+            }
             CM2LooseItem* item = CM2LooseItem::Create(fake.model, hand, start, params);
             CHECK(item != nullptr);
             if (!item) { FreeFake(fake); continue; }
+            const C3Vector held = item->Center();
+            C3Vector lower(1e9f, 1e9f, 1e9f), upper(-1e9f, -1e9f, -1e9f);
+            for (const C3Vector& probe : shapes[s].probe) {
+                lower = C3Vector(std::min(lower.x, probe.x), std::min(lower.y, probe.y), std::min(lower.z, probe.z));
+                upper = C3Vector(std::max(upper.x, probe.x), std::max(upper.y, probe.y), std::max(upper.z, probe.z));
+            }
+            const C3Vector astray = (lower + upper) * 0.5f * hand - held;     // it turns about its own middle, not a place yards away
+            CHECK(std::sqrt(astray.x * astray.x + astray.y * astray.y + astray.z * astray.z) < 0.05f);
+            float highestSpin = 0.0f;
             CHECK(CM2LooseItem::ActiveCount() == 1);
             CHECK(std::fabs(item->Hand().d0 - hand.d0) < 0.01f);
 
@@ -234,11 +276,13 @@ static void RunCase(const Case& c) {
                 item->Describe(age, away, gap);
                 worst.away = std::max(worst.away, away);
                 if (c.ground == LEDGE) worst.low = std::max(worst.low, start.z - at.z);
+                if (time < delay + flight) highestSpin = std::max(highestSpin, std::sqrt(item->m_spin.x * item->m_spin.x + item->m_spin.y * item->m_spin.y + item->m_spin.z * item->m_spin.z));
+                if (c.slips && c.thrown == 0.0f) worst.up = std::max(worst.up, at.z - held.z);
                 if (item->Asleep()) {
                     if (slept == 0.0f) slept = time;
                     if (c.shove > 0.0f && !shoved) {
                         shoved = true;
-                        CHECK(slept < 5.0f);
+                        CHECK(slept < 6.5f);        // its longest time awake and its flight; only what slides down a wall needs it
                         slept = 0.0f;
                         time = 3.0f;
                         CHECK(CM2LooseItem::ActiveCount() == 0);
@@ -252,6 +296,11 @@ static void RunCase(const Case& c) {
             CHECK(item->Asleep());
             CHECK(CM2LooseItem::ActiveCount() == 0);
             CHECK(drawn < 14.0f);
+            if (c.slips && c.thrown == 0.0f) {
+                // What it covers on the ground from where it was held: a step at most, the long ones as they fall over.
+                worst.went = std::max(worst.went, std::hypot(item->Center().x - held.x, item->Center().y - held.y));
+            }
+            worst.spin = std::max(worst.spin, highestSpin);
             CHECK(worst.rise < (c.shove > 0.0f ? 5.0f : 3.2f));             // beside its unit in flight as well
             float lowest, deepest, highest, age, away, gap;
             Measure(shapes[s], item, lowest, deepest, highest);
@@ -262,16 +311,28 @@ static void RunCase(const Case& c) {
             worst.sleep += slept - (shoved ? 3.0f : 0.0f);
             if (c.wall > 0.0f) worst.wall = std::max(worst.wall, item->Center().y - start.y - c.wall);
             if (c.ground == FLOOR) deepest = std::max(deepest, start.z + sunken - item->Center().z);      // under the floor altogether
-            CHECK(lowest < 0.03f);                                          // on the ground
-            CHECK(deepest < (c.ground == FLAT || c.ground == SLOPE || c.ground == FLOOR ? 0.03f : c.ground == BUMPS ? 0.15f : 0.31f));  // not in it (the edge of a step, a rail may cut into its side)
+            CHECK(lowest < (deep && c.ground == STAIRS ? 0.1f : 0.03f));    // on the ground (a deep shield's rim may just miss the edge of a step)
+            CHECK(deepest < (c.ground == FLAT || c.ground == SLOPE || c.ground == FLOOR ? (deep ? 0.06f : 0.03f) : c.ground == BUMPS ? 0.15f : c.ground == SLANT ? 9.0f : 0.31f));  // not in it (the edge of a step, a rail may cut into its side)
+            if (c.ground == SLANT) {        // down on the floor, not held up by the wall; where its unit hangs on the wall, beside it
+                float bottom = 1e9f;
+                for (const C3Vector& probe : shapes[s].probe) bottom = std::min(bottom, (probe * item->Hand()).z - start.z);
+                worst.low = std::max(worst.low, bottom);
+                CHECK(bottom < anchor.z - start.z + (anchor.z - start.z > 0.3f ? 0.5f : 0.1f));
+            }
             if (c.ground == RAIL) CHECK(item->Center().z - start.z < 1.5f);  // on the rail at most, not carried up to the beam
             CHECK(away < params.reach + 0.05f);
             if (c.ground == FLAT) {
                 // Lying down, not standing on an end: nothing of it higher than its own two smaller sides allow.
                 worst.tilt = std::max(worst.tilt, highest);
-                CHECK(highest < 0.75f * scale);
+                if (deep && highest > 0.75f * scale) standing++;
+                CHECK(highest < (shapes[s].name[0] == 's' || shapes[s].name[0] == 'a' ? 0.75f : deep ? 9.0f : 0.35f) * scale);
             }
             CHECK(std::hypot(item->Center().x - anchor.x, item->Center().y - anchor.y) < params.reach + 0.05f);
+
+            // Its unit goes out of sight and comes back: no longer one on the move, and known as it if it was.
+            CHECK(!item->Suspended());
+            item->Suspend();
+            CHECK(!item->Suspended() && CM2LooseItem::ActiveCount() == 0);
 
             // Once asleep it goes where its unit goes, and a real move wakes it to settle again.
             const C3Vector lies = item->Center();
@@ -281,6 +342,8 @@ static void RunCase(const Case& c) {
             anchor.x += 0.4f;
             item->Step(0.016f, anchor);
             CHECK(!item->Asleep() && CM2LooseItem::ActiveCount() == 1);
+            item->Suspend();
+            CHECK(item->Suspended() && item->Asleep() && CM2LooseItem::ActiveCount() == 0);
             delete item;
             CHECK(CM2LooseItem::ActiveCount() == 0);
             FreeFake(fake);
@@ -290,7 +353,8 @@ static void RunCase(const Case& c) {
     std::printf("%s %-22s %d drops: highest over the ground %.3f, deepest in it %.3f, farthest %.2f (moving), asleep by %.2f s (%.2f), %.2f over the unit, tallest %.2f, past the wall %.2f, down the ledge %.2f, %.0f us and at most %d rays a frame\n",
         failures == before ? "ok    " : "FAILED", c.name, count, worst.gap, worst.sunk, worst.away, worst.slept, worst.sleep / std::max(count, 1), worst.rise, worst.tilt, worst.wall, worst.low, microseconds / std::max(frames, 1), worst.rays);
     CHECK(worst.rays <= 16);
-    if (c.wall > 0.0f) CHECK(worst.wall < 0.05f);
+    CHECK(standing <= 1);
+    if (c.wall > 0.0f) CHECK(worst.wall < 0.08f);        // no more than the kite shield is thick
     if (c.ground == LEDGE) CHECK(worst.low < 2.5f);
 }
 
@@ -365,7 +429,10 @@ int main() {
         {"thrown 20 yd, 15 fps", FLAT, 1.0f / 15.0f}, {"shoved", FLAT, f60}, {"shoved on a ledge", LEDGE, f60}, {"shoved by a wall", FLAT, f60},
         {"thrown, uneven frames", FLAT, f60}, {"3 yd, uneven frames", FLAT, 1.0f / 144.0f}, {"6 yd on a slope", SLOPE, f60},
         {"unit 0.3 in the floor", FLOOR, f60}, {"unit 0.5 in the floor", FLOOR, f60}, {"the same, shoved", FLOOR, f60},
+        {"thrown at a slant wall", SLANT, f60}, {"thrown onto the wall", SLANT, f60}, {"the same, 20 fps", SLANT, 1.0f / 20.0f}, {"shoved at the wall", SLANT, f60},
     };
+    cases[22].thrown = 4.4f; cases[23].thrown = 5.19f; cases[24].thrown = 5.19f;
+    cases[25].thrown = 4.4f; cases[25].shove = 7.0f;
     cases[3].hitches = true;
     cases[4].far = true;
     cases[8].toward = 2.0f;
@@ -379,6 +446,25 @@ int main() {
     cases[18].thrown = 6.0f; cases[18].uneven = true;
     cases[19].sunken = 0.3f; cases[20].sunken = 0.5f; cases[21].sunken = 0.5f; cases[21].shove = 7.0f;
     for (const Case& c : cases) RunCase(c);
+    for (float skew : {0.0005f, 0.004f}) {
+        Case c{skew < 0.001f ? "far, hand off square" : "far, hand well off it", FLAT, f60};
+        c.far = true;
+        c.skew = skew;
+        RunCase(c);
+    }
+    // The weapon flies off as its owner does: a body that drops where it stood leaves it lying there as well.
+    float spun = 0.0f;
+    for (float thrown : {0.0f, 2.0f, 6.0f, 20.0f}) {
+        const std::string name = thrown > 0.0f ? "killed, thrown " + std::to_string(static_cast<int>(thrown)) + " yd" : "killed where it stood";
+        Case c{name.c_str(), FLAT, f60};
+        c.thrown = thrown;
+        c.slips = true;
+        RunCase(c);
+        std::printf("       %.2f yd from the hand, %.2f yd up from it, turning at most %.1f rad/s in the air\n", worst.went, worst.up, worst.spin);
+        CHECK(thrown > 0.0f || (worst.went < 1.0f && worst.up < 0.12f));     // up: a staff held into the ground is lifted out of it
+        CHECK(worst.spin > spun);
+        spun = thrown > 0.0f ? worst.spin : 0.0f;
+    }
     // The least the Death Physics slider ever leaves one item.
     CM2LooseItem::SetFrameRays(1);
     for (const char* name : {"60 fps", "15 fps", "slope", "stairs", "ledge", "rail and beam", "thrown 20 yd", "shoved", "unit 0.5 in the floor"}) {

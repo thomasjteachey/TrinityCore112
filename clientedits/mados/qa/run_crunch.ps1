@@ -1,18 +1,30 @@
 # The whole test of "Crunch" in one login: sets Madosprobe up on CenturionDev, runs scenarios\crunch.lua, puts the
 # hearthstone's inn back, prints the verdict and makes the GIFs (<run folder>\gif).
 #   pwsh -NoProfile -File run_crunch.ps1 -Exe <WowClient64.exe built with MADOS_DEV_CLIENT_AUTOMATION>
-# About 3 minutes. Exit code 0: every check passed. It does not take the build queue's turn: call it through mf-lock.ps1.
-param([Parameter(Mandatory)][string]$Exe)
+# About 4 minutes; -Only moving: the swings on the run alone, 1 minute. Exit code 0: every check passed. It does not take
+# the build queue's turn: call it through mf-lock.ps1.
+param([Parameter(Mandatory)][string]$Exe, [ValidateSet('', 'moving')][string]$Only = '')
 $scenarios = Join-Path $PSScriptRoot 'scenarios'
 $qaProfile = 'C:\Projects\Gamedev\wow\clients\centurion-qa'
+$scenario = "$scenarios\crunch.lua"
+if ($Only) {
+    $scenario = Join-Path ([IO.Path]::GetTempPath()) "crunch_$Only.lua"
+    "CRUNCH_ONLY = '$Only'`n" + (Get-Content "$scenarios\crunch.lua" -Raw) | Set-Content $scenario -Encoding utf8NoBOM
+}
 # A small window: the client saves about 30 pictures a second of it, against 10 of the usual one, and a freeze is short.
 & (Join-Path $PSScriptRoot 'make_qa_profile.ps1') -Profile $qaProfile | Out-Null
 $config = Join-Path $qaProfile 'WTF\Config.wtf'
 (Get-Content $config) -replace '^SET gxResolution .*', 'SET gxResolution "960x540"' | Set-Content $config -Encoding ASCII
 try {
-    $said = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'run_qa.ps1') -Exe $Exe -Scenario "$scenarios\crunch.lua" -Sql "$scenarios\crunch_setup.sql" `
-        -Place '1781.38,345.17,-62.2,5.85' -TimeoutSeconds 300 -KeepConfig | Out-String
+    $said = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'run_qa.ps1') -Exe $Exe -Scenario $scenario -Sql "$scenarios\crunch_setup.sql" `
+        -Place '1781.38,345.17,-62.2,5.85' -TimeoutSeconds 370 -KeepConfig | Out-String
 } finally {
+    # He stays in the world for a while after the client is gone, and would save over it.
+    for ($i = 0; $i -lt 20; $i++) {
+        $online = "SELECT online FROM centuriondevcharacters.characters WHERE name = 'Madosprobe';" | & 'C:\Program Files\PuTTY\plink.exe' -agent -batch brokilodeluxe@192.168.1.226 '~/wq.sh world' | Out-String
+        if ($online -match '\|\s*0\s*\|') { break }
+        Start-Sleep -Seconds 5
+    }
     Get-Content "$scenarios\crunch_cleanup.sql" -Raw | & 'C:\Program Files\PuTTY\plink.exe' -agent -batch brokilodeluxe@192.168.1.226 '~/wq.sh world' | Out-Null
     & (Join-Path $PSScriptRoot 'make_qa_profile.ps1') -Profile $qaProfile | Out-Null
 }
