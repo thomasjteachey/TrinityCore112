@@ -4,7 +4,7 @@
 usage: make_sprays_gif.py <out.gif> <run folder>:<burst name>[:<caption>] ...
 
 A burst's name is what the log calls it ("burst wall from shot 1" is "wall"); "wall@1.5" is its first 1.5 seconds,
-"wall@-2" its last 2.
+"wall@-2" its last 2. "#149@0.25,0.4" is screenshot 149 as a still: the half of the screen from there on.
 """
 import glob
 import os
@@ -14,7 +14,7 @@ import sys
 import numpy
 from PIL import Image, ImageDraw, ImageFont
 
-WIDTH, FPS, SHOT_FPS = 512, 10, 12
+WIDTH, FPS, SHOT_FPS = 448, 10, 12
 CROP = (0.15, 0.08, 0.85, 0.78)     # the middle of the screen, where the paint is
 STILL = 14                          # a pixel that changes by less than this stays as it was: a smaller file
 
@@ -49,21 +49,26 @@ def main():
     font = ImageFont.truetype('C:/Windows/Fonts/segoeuib.ttf', 17)
     done, holds = [], []
     for part in parts:
-        run, name, seconds, caption = re.match(r'(.:[^:]*):([^:@]*)(?:@([-.\d]+))?:?(.*)$', part).groups()
-        pictures, paths = [], frames(run, name)
-        if seconds:
+        run, name, seconds, caption = re.match(r'(.:[^:]*):([^:@]*)(?:@([-.,\d]+))?:?(.*)$', part).groups()
+        pictures, crop = [], CROP
+        if name[0] == '#':
+            paths, (x, y) = [os.path.join(run, name[1:].zfill(2) + '.tga')], map(float, seconds.split(','))
+            crop = (x, y, x + 0.5, y + 0.5)
+        else:
+            paths = frames(run, name)
+        if seconds and name[0] != '#':
             count = round(abs(float(seconds)) * FPS)
             paths = paths[-count:] if float(seconds) < 0 else paths[:count]
         for path in paths:
             picture = Image.open(path).convert('RGB')
-            picture = picture.crop([round(c * picture.size[i % 2]) for i, c in enumerate(CROP)])
+            picture = picture.crop([round(c * picture.size[i % 2]) for i, c in enumerate(crop)])
             picture = picture.resize((WIDTH, picture.height * WIDTH // picture.width // 2 * 2), Image.LANCZOS)
             if caption:
                 draw = ImageDraw.Draw(picture)
                 draw.text((12, picture.height - 32), caption, font=font, fill=(255, 235, 190), stroke_width=2, stroke_fill=(0, 0, 0))
             pictures.append(picture)
             holds.append(1000 // FPS)
-        holds[-1] = 700
+        holds[-1] = 1800 if name[0] == '#' else 700
         palette, before = colours(pictures), None
         for picture in pictures:
             now = numpy.array(picture)

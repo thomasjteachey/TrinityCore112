@@ -169,4 +169,5 @@ travels. Pictures: `build_sprays_art.py` (the twelve emblems, the sprayed edge a
   and Queue locks around it; the script's head says what CenturionDev needs. `sprays_cleanup.sql` puts the two characters back.
 - `MadosQASprayRay(yaw, yards)` turns the character and reports what is in front, `MadosQASprayInfo(n)` reads the nth
   spray (automation builds only).
+- `scenarios/sprays_hidden.lua` is a half-minute login of its own: an invisible player may not spray.
 - `make_sprays_gif.py <out.gif> <run folder>:<burst>[:<caption>] ...` makes the GIF from the bursts.
