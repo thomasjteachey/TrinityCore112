@@ -5330,6 +5330,7 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #    Centurion.Tales.LevelsBelow
 #    Centurion.Tales.LevelsAbove
 #        Description: How far from the person's level the bots in a tale may be.
+#                     Whoever offers to walk along is never above the person's own level.
 #        Default:     2, 2
 #
 #    Centurion.Tales.Attack

@@ -1127,13 +1127,25 @@ namespace
         return s_cfg.Recruits && Hirelings::CountOf(person->GetGUID()) < s_cfg.RecruitMax;
     }
 
+    // As off a bounty board: nobody walks behind somebody below them.
+    bool MayFollow(Player const* bot, Player const* person)
+    {
+        return bot && person && bot->GetLevel() <= person->GetLevel() && HasRoom(person);
+    }
+
+    // The tales whose first bot is there to walk along.
+    bool IsForFollowing(Tale tale)
+    {
+        return tale == Tale::Friend || tale == Tale::Sellsword || tale == Tale::DebtRepaid;
+    }
+
     // One of the cast stops being part of the tale and falls in beside them.
     void Join(Scene& scene, size_t who, uint32 minutes, bool betrays)
     {
         Player* person = PersonOf(scene);
         Player* bot = BotOf(scene, who);
         Actor& actor = scene.Cast[who];
-        if (!person || !bot || !actor.Here() || !HasRoom(person))
+        if (!person || !bot || !actor.Here() || !MayFollow(bot, person))
             return;
 
         Remember(scene, who, Last::Helped);
@@ -1245,7 +1257,7 @@ namespace
 
         // One of the characters may throw in with whoever let it live. The
         // blood debt does not: there is a stool to sit on.
-        if (!mocked && person && HasRoom(person) && scene.What <= Tale::Friend && scene.What != Tale::Friend &&
+        if (!mocked && MayFollow(BotOf(scene, who), person) && scene.What <= Tale::Friend && scene.What != Tale::Friend &&
             roll_chance_i(int32(s_cfg.OfferChance)))
         {
             AskToJoin(scene, who, Moment::Offer, s_cfg.RecruitMinutes, roll_chance_i(int32(s_cfg.BetrayChance)));
@@ -1354,7 +1366,7 @@ namespace
                 Ask(scene, 30, [decline](Scene& s)
                 {
                     Player* who = PersonOf(s);
-                    if (!who || !HasRoom(who))
+                    if (!MayFollow(BotOf(s, 0), who))
                         return SayAndGo(s, 0, Moment::Leave);
                     uint32 const price = PriceFor(who);
                     if (!who->HasEnoughMoney(price))
@@ -1371,7 +1383,7 @@ namespace
             }
             case Tale::Friend:
                 Gesture(scene, 0, EMOTE_ONESHOT_WAVE);
-                if (!HasRoom(person))
+                if (!MayFollow(BotOf(scene, 0), person))
                     return SayAndGo(scene, 0, Moment::Leave);
                 AskToJoin(scene, 0, greeting, s_cfg.RecruitMinutes, true);
                 return;
@@ -1488,7 +1500,7 @@ namespace
         Pose(scene, 0, UNIT_STAND_STATE_STAND);
         scene.Cast[0].Fights = true;
         Enter(scene, Phase::Play);
-        if (!HasRoom(person))
+        if (!MayFollow(BotOf(scene, 0), person))
         {
             Remember(scene, 0, Last::Helped);
             Say(scene, 0, Moment::Spared, Tale::Traveller);
@@ -2117,7 +2129,7 @@ namespace
                         for (Unit* attacker : person->getAttackers())
                             if (Player* owner = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr)
                                 inTrouble |= owner != person;
-                    if (inTrouble && HasRoom(person))
+                    if (inTrouble && MayFollow(BotOf(scene, 0), person))
                     {
                         scene.Watching = false;
                         if (char const* line = Tales::PickLine(Tale::DebtRepaid, Moment::A))
@@ -2137,7 +2149,7 @@ namespace
                         After(scene, 9000, [](Scene& s)
                         {
                             Player* who = PersonOf(s);
-                            if (who && HasRoom(who))
+                            if (MayFollow(BotOf(s, 0), who))
                                 AskToJoin(s, 0, Moment::C, s_cfg.RecruitMinutes, false);
                             else
                                 WalkOff(s);
@@ -3034,6 +3046,8 @@ namespace
             {
                 if (classes && !(classes & (1u << bot->GetClass())))
                     return false;
+                if (cast.empty() && IsForFollowing(tale) && bot->GetLevel() > person->GetLevel())
+                    return false;
                 if (tale == Tale::Beastmaster && !bot->GetPet())
                     return false;
                 // A character is that character to everybody.
@@ -3126,9 +3140,9 @@ namespace
                 tale = Tale::DebtRepaid;
             if (tale == Tale::Any || s_cfg.Off.count(tale))
                 continue;
-            if (tale == Tale::DebtRepaid && !HasRoom(person))
-                continue;
             Player* bot = Find(ObjectGuid::Create<HighGuid::Player>(low));
+            if (IsForFollowing(tale) && !MayFollow(bot, person))
+                continue;
             if (bot && IsFree(bot) && InBand(bot, person) && Unwatched(bot, person))
                 free.emplace_back(bot, tale);
         }
