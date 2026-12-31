@@ -111,7 +111,12 @@ public:
     // creatures in both directions, never saved, and owned here until
     // DestroyWorldClone. The PvE manager decides what it does and when it goes.
     // World thread only.
-    static Player* CreateWorldClone(Player* source, Map* map, Position const& position);
+    //
+    // A hired likeness (Custom/custom_hirelings.cpp) differs in two ways: it is
+    // there to fight creatures, so it is not immune to them, and it goes by
+    // displayName, so nobody mistakes it for the player it was copied from.
+    static Player* CreateWorldClone(Player* source, Map* map, Position const& position,
+        bool immuneToCreatures = true, std::string const& displayName = "");
     static bool DestroyWorldClone(ObjectGuid cloneGuid);
     // team 0 = every clone of the instance; otherwise only that team's
     // (the Violet Hold driver tears the enemy wave down between waves and

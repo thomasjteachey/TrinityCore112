@@ -49,6 +49,7 @@
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "GroupMgr.h"
+#include "Miscellaneous/Hirelings.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "LootMgr.h"
@@ -1427,6 +1428,11 @@ void Creature::SetLootRecipient(Unit* unit, bool withGroup)
     Player* player = unit->GetCharmerOrOwnerPlayerOrPlayerItself();
     if (!player)                                             // normal creature, no player involved
         return;
+
+    // A hired fighter tags for whoever is paying it (Hirelings.h): the loot, the
+    // experience and the quest credit all follow the tag.
+    if (Player* employer = Hirelings::EmployerOf(player))
+        player = employer;
 
     bool disableLootTagging = GetCreatureTemplate()->DisableLootTag;
 

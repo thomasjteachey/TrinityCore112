@@ -38,6 +38,7 @@ void AddSC_custom_bounty_board();
 void AddSC_custom_bounty_notices();
 void AddSC_custom_nemesis();
 void AddSC_custom_bounty_writs();
+void AddSC_custom_hirelings();
 void AddSC_custom_remote_gm();
 void AddSC_custom_notoriety();
 void AddSC_custom_graceful_shutdown();
@@ -134,6 +135,7 @@ void AddCustomScripts()
     AddSC_custom_bounty_notices();
     AddSC_custom_nemesis();
     AddSC_custom_bounty_writs();
+    AddSC_custom_hirelings();
     AddSC_custom_remote_gm();
     AddSC_custom_notoriety();
     AddSC_custom_graceful_shutdown();
