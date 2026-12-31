@@ -543,7 +543,11 @@ TempSummon* BattlegroundBLT::SpawnUnit(uint32 entry, float x, float y, float z, 
     if (ground > INVALID_HEIGHT)
         z = ground;
 
+    // The fog holds it back until it knows it for a foe (OnSpawn): a client that is shown a unit for one
+    // instant asks for its name, gets the answer when the unit is gone, and calls it Unknown ever after.
+    Foes()->SetArriving(true);
     TempSummon* creature = map->SummonCreature(entry, Position(x, y, z, o));
+    Foes()->SetArriving(false);
     if (!creature)
     {
         TC_LOG_ERROR("bg.battleground", "BattlegroundBLT: could not summon creature {} at {} {} {}.", entry, x, y, z);
@@ -563,7 +567,7 @@ TempSummon* BattlegroundBLT::SpawnUnit(uint32 entry, float x, float y, float z, 
         creature->SetFullHealth();
     }
     _creatures.push_back(creature->GetGUID());
-    Foes()->OnSpawn(creature);
+    Foes()->OnSpawn(creature, true);
     return creature;
 }
 
@@ -1794,12 +1798,11 @@ void BattlegroundBLT::FillInitialWorldStates(WorldPackets::WorldState::InitWorld
 
 void BattlegroundBLT::SendTextToAll(std::string const& text)
 {
-    for (ChatMsg type : { CHAT_MSG_RAID_BOSS_EMOTE, CHAT_MSG_BG_SYSTEM_NEUTRAL })
-    {
-        WorldPacket data;
-        ChatHandler::BuildChatPacket(data, type, LANG_UNIVERSAL, ObjectGuid::Empty, ObjectGuid::Empty, text, 0);
-        SendPacketToAll(&data);
-    }
+    // A raid boss emote shows mid-screen AND in the chat frame; a second
+    // BG-system copy only printed every line twice in chat.
+    WorldPacket data;
+    ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID_BOSS_EMOTE, LANG_UNIVERSAL, ObjectGuid::Empty, ObjectGuid::Empty, text, 0);
+    SendPacketToAll(&data);
 }
 
 void BattlegroundBLT::Yell(Unit* speaker, std::string const& text)

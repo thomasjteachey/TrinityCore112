@@ -1106,7 +1106,12 @@ public:
             if (!spellInfo)
                 return false;
 
-            if (Player* caster = handler->GetSession()->GetPlayer())
+            if (!handler->GetSession())     // the console: no caster to tell
+            {
+                handler->PSendSysMessage("%s is in combat or in flight.", player->GetName().c_str());
+                handler->SetSentErrorMessage(true);
+            }
+            else if (Player* caster = handler->GetSession()->GetPlayer())
                 Spell::SendCastResult(caster, spellInfo, 0, SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW);
 
             return false;

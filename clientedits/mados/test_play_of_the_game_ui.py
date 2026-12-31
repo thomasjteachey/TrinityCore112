@@ -16,6 +16,7 @@ import sys
 from lupa.lua51 import LuaRuntime
 
 MOCK = r"""
+gsub = string.gsub
 RAID_CLASS_COLORS = { WARRIOR = { r = 0.78, g = 0.61, b = 0.43 }, DRUID = { r = 1, g = 0.49, b = 0.04 } }
 HIGHLIGHT_FONT_COLOR = { r = 1, g = 1, b = 1 }
 LEAVE_ARENA, LEAVE_BATTLEGROUND = "Leave Arena", "Leave Battleground"
@@ -105,7 +106,7 @@ end
 -- the options page
 BOX = {}
 CenturionMatchOptionsPanel = "match page"
-CenturionOptions = { Section = function(page, key) return { CVarCheck = function(_, name, cvar) BOX = { page = page, key = key, name = name, cvar = cvar } end } end }
+CenturionOptions = { home = "home", Section = function(page, key) return { CVarCheck = function(_, name, cvar) BOX = { page = page, key = key, name = name, cvar = cvar } end } end }
 
 function Enter(kind) KIND, WINNER, ARENA = kind, nil, kind == "arena"; WorldStateScoreFrame:Hide(); Fire("PLAYER_ENTERING_WORLD"); Tick(3) end
 function Leave() Fire("PLAYER_LEAVING_WORLD"); STATE, DARK = "idle", 0; KIND, WINNER = "none", nil; WorldStateScoreFrame:Hide(); Fire("PLAYER_ENTERING_WORLD"); Tick(3) end
@@ -185,6 +186,15 @@ def main(root):
     back("over")
     check("never the nameplates without the interface", ev("MISMATCH"), 0)
     run("Leave()")
+
+    # The words for interrupts and hard crowd control.
+    for reason, count, name, words in ((9, 1, "Victim", "Interrupted Victim"), (9, 3, "Victim", "Interrupted 3 casts"), (9, 1, "", "Interrupted an enemy"),
+                                       (10, 1, "Victim", "Kept Victim out of the fight"), (10, 3, "Victim", "Kept 3 enemies out of the fight"),
+                                       (10, 1, "", "Kept an enemy out of the fight"), (11, 860, "Victim", "Dealt 860 damage"),
+                                       (11, 12345, "Victim", "Dealt 12,345 damage"), (12, 4007, "", "Healed 4,007 damage"), (13, 1, "Victim", None)):
+        run(f"Enter('pvp'); Over({{ 'Star', 1, false, {reason}, {count}, '{name}', 0 }}); Until(1.0)")
+        check(f"the card for reason {reason}, {count} of '{name}'", ev("(Line(1, 3))") or None, words)
+        run("Leave()")
 
     # Something else takes over the black screen (the ceremony), or does not want to.
     run("ASKED = 0; function CenturionAfterPlayOfTheGame() ASKED = ASKED + 1; TOOK = { UIParent.shown, VISIBLE, CenturionPlayOfTheGameFrame:IsVisible(), DARK }; return TAKES end")

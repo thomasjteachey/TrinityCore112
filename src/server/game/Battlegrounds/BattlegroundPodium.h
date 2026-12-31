@@ -52,6 +52,7 @@
 //   each:
 //     uint16  opcode
 //     uint32  size, and so many bytes
+//   uint8 for each place: PodiumTitle. A client from before there were titles does not read that far.
 namespace VictoryPodium
 {
     constexpr uint32 Magic = 0x4D444F50;            // "PODM"
@@ -72,7 +73,35 @@ namespace VictoryPodium
         Alterac         = 6,    // towers, graveyards and mines
         Siege           = 7,    // gates and demolishers destroyed
         HonorableKills  = 8,    // killing blows and assists
-        HardControl     = 9     // seconds enemies were stunned, feared, polymorphed or otherwise out of control
+        HardControl     = 9,    // seconds enemies were stunned, feared, polymorphed or otherwise out of control
+        ClutchHeals     = 10,   // heals that kept somebody alive who was nearly dead
+        Interrupts      = 11,   // enemy casts cut off
+        KillStreak      = 12,   // killing blows without dying in between
+        Avenged         = 13,   // killing blows on somebody who had just killed a teammate
+        Deaths          = 14    // none
+    };
+
+    // What is written above a winner: Heroes of the Storm's awards, and Flag Runner, for which it has no match. Sent to the
+    // client, so the values stay as they are.
+    enum class PodiumTitle : uint8
+    {
+        None            = 0,
+        Painbringer     = 1,    // most damage
+        MainHealer      = 2,    // most healing
+        Finisher        = 3,    // most killing blows
+        Dominator       = 4,    // longest kill streak
+        Stunner         = 5,    // most hard control
+        ClutchHealer    = 6,    // most clutch heals
+        Silencer        = 7,    // most interrupts
+        Avenger         = 8,    // most avenged teammates
+        SoleSurvivor    = 9,    // did not die
+        FlagRunner      = 10,   // the objectives, by what they are
+        PointGuard      = 11,
+        SiegeMaster     = 12,
+        TeamPlayer      = 13,   // most kills and assists
+        Scrapper        = 14,   // for who is the best at nothing and still stands here
+        Guardian        = 15,
+        Protector       = 16
     };
 
     // One player of the match, as the scoreboard has them.
@@ -84,9 +113,14 @@ namespace VictoryPodium
         uint32 Takedowns = 0;       // killing blows and assists
         uint32 Damage = 0;
         uint32 Healing = 0;
-        uint32 Objectives = 0;
+        uint32 Deaths = 0;
+        uint32 Objectives = 0;      // how many
+        uint32 ObjectiveWorth = 0;  // a flag captured or a gate brought down is worth two of the others
         uint32 HardControl = 0;     // seconds
-        float DeadPercent = 0.f;    // of the match
+        uint32 ClutchHeals = 0;
+        uint32 Interrupts = 0;
+        uint32 KillStreak = 0;
+        uint32 Avenged = 0;
     };
 
     struct Place
@@ -94,21 +128,33 @@ namespace VictoryPodium
         ObjectGuid Guid;
         PodiumReason Reason = PodiumReason::KillingBlows;
         uint32 Value = 0;
+        PodiumTitle Title = PodiumTitle::None;
     };
 
-    // Who stands on the podium, and only this decides it: the winners with the three highest scores, worked out as Heroes
-    // of the Storm works out its most valuable player.
+    // Who stands on the podium, and only this decides it: the winners with the three highest scores. The weights are those of
+    // Heroes of the Storm's most valuable player, where a kill and an assist are 1 each, the match's best hero damage 2, and
+    // the best siege damage and experience, what wins a match there, 2 each. What it does not count is on the same scale.
     //
-    //   + 1    for every takedown
-    //   - 0.5  for every percent of the match spent dead
-    //   + 1    for the winning side's best damage, healing, objectives and hard control, each,
+    //   + 1    for every takedown, a killing blow or an assist
+    //   + 0.5  more for every killing blow
+    //   - 1    for every death
+    //   + 1    for every clutch heal
+    //   + 0.4  for every interrupt
+    //   + 1    for every 15 seconds of hard control
+    //   + 2    for the match's most damage, and for the others as much of it as they did
+    //   + 2    for the most healing, likewise
+    //   + 4    for the most done for the objectives, likewise
+    //   + 1    for the winning side's best damage, healing, objectives, hard control, clutch heals and interrupts, each,
     //   + 1    more when that is also the best of the match
     //
     // Heroes of the Storm's numbers are for matches in which the best player has about a dozen takedowns. Where there are
-    // more, everything but the takedowns counts for more in proportion, or forty kills would drown it.
+    // more, everything measured against the best counts for more in proportion, or forty kills would drown it. To be the
+    // best at hard control, clutch heals and interrupts takes some of them, and in such a match more: one interrupt is not
+    // what won it.
     //
-    // `kills` and `objective` are what this match's kills and objectives are called. The number a winner is shown with is
-    // the one closest to the best of their side.
+    // `kills` and `objective` are what this match's kills and objectives are called. Every winner has a title of their own
+    // for what they were the best at, of the match before of their side, and the number that says so. Who was the best at
+    // nothing is shown with the number closest to it.
     std::vector<Place> Choose(std::vector<Candidate> players, PodiumReason kills, PodiumReason objective);
 }
 

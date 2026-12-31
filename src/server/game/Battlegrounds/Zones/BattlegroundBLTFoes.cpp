@@ -417,7 +417,7 @@ void BltFoes::Reset()
 
 // ------------------------------------------------------------------- units
 
-void BltFoes::OnSpawn(Creature* creature)
+void BltFoes::OnSpawn(Creature* creature, bool heldBack)
 {
     if (!creature)
         return;
@@ -444,8 +444,8 @@ void BltFoes::OnSpawn(Creature* creature)
     }
     foe.seen = _bg->GetFog()->Sees(creature->GetPosition());
     _foes[creature->GetGUID()] = foe;
-    // The client was told of it as it entered the map, before anyone knew it for a foe.
-    if (!foe.seen)
+    // Held back as it entered the map, or shown to everyone near: now it goes by the fog.
+    if (foe.seen == heldBack)
         creature->UpdateObjectVisibility();
 }
 
@@ -472,7 +472,7 @@ void BltFoes::UpdateSeen(BltFog const& fog)
 bool BltFoes::HiddenByFog(ObjectGuid guid) const
 {
     Foe const* foe = State(guid);
-    return foe && !foe->seen;
+    return foe ? !foe->seen : _arriving;
 }
 
 void BltFoes::OnTableUnit(Creature* creature, BltUnit const& unit)

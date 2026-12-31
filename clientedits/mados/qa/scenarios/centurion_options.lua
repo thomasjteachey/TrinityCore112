@@ -489,6 +489,7 @@ CVarBox("CenturionNameTagsCheck", "centurionNameTags")
 -- Display
 Page("InterfaceOptionsDisplayPanel", "Display")
 CVarBox("CenturionOutlineCheck", "centurionOutline")
+CVarBox("CenturionGearPaintOthers", "gearPaintShowOthers")
 Box("CenturionExpandedCharacterPaneCheck", "CENTURION_FOREVER_PANE_ENABLED")
 CVarBox("InterfaceOptionsFeaturesPanelPreviewTalentChanges", "previewTalents")
 CVarBox("InterfaceOptionsHelpPanelEnhancedTooltips", "UberTooltips")

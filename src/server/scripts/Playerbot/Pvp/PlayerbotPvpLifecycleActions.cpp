@@ -17,7 +17,9 @@
 
 #include "PlayerbotPvpLifecycleActions.h"
 #include "PlayerbotCtfCoordinator.h"
+#include "PlayerbotDefensiveForm.h"
 #include "PlayerbotForever.h"
+#include "PlayerbotJumpTurn.h"
 #include "PlayerbotNodeCoordinator.h"
 #include "PlayerbotObcClone.h"
 #include "PlayerbotObjectiveCoordinator.h"
@@ -2485,7 +2487,8 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
 
     void StopVirtualPlayerbotMovement(Player* player)
     {
-        if (!player)
+        // Stopped in the air it would hang there; it lands within a second.
+        if (!player || playerbot::JumpTurn::IsActive(player))
             return;
 
         if (TryMoveOutOfHazardousLiquid(player))
@@ -2522,7 +2525,7 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
     // generators are deliberately left alone.
     void StopHunterTargetMovementForPlant(Player* player)
     {
-        if (!player || player->GetClass() != CLASS_HUNTER)
+        if (!player || player->GetClass() != CLASS_HUNTER || playerbot::JumpTurn::IsActive(player))
             return;
 
         MotionMaster* motionMaster = player->GetMotionMaster();
@@ -3002,10 +3005,239 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         return moving;
     }
 
+    // The run of PvpCore::UpdateDrinkRetreat: to somewhere more than forty yards
+    // from every enemy, in one go. Running straight away from a single enemy,
+    // a few yards at a time, took a bot into walls and into the next enemy, and
+    // the fight it was leaving kept calling it back.
+    constexpr float kDrinkRetreatClearance = 40.0f;
+    // Far enough past it that an enemy's next step does not start the run again.
+    constexpr float kDrinkRetreatHoldClearance = 43.0f;
+    constexpr float kDrinkRetreatScoredClearance = 55.0f;
+    constexpr uint32 kDrinkRetreatReplanMs = 1500;
+    constexpr uint32 kDrinkRetreatCorneredMs = 6 * IN_MILLISECONDS;
+
+    struct DrinkRetreatPlan
+    {
+        bool hasDestination = false;
+        uint32 instanceId = 0;
+        uint32 plannedMs = 0;
+        Position destination;
+    };
+    std::unordered_map<uint64, DrinkRetreatPlan> g_DrinkRetreatPlanByGuid;
+
+    float GetDrinkRetreatClearance(std::vector<Unit const*> const& threats, Position const& position)
+    {
+        float clearance = std::numeric_limits<float>::max();
+        for (Unit const* threat : threats)
+            clearance = std::min(clearance, threat->GetExactDist(position));
+        return clearance;
+    }
+
+    bool ChooseDrinkRetreatDestination(Player* player, std::vector<Unit const*> const& threats, DrinkRetreatPlan const& plan, Position& destination)
+    {
+        Map* map = player->FindMap();
+        if (!map || threats.empty())
+            return false;
+
+        Unit const* nearest = *std::min_element(threats.begin(), threats.end(),
+            [player](Unit const* left, Unit const* right) { return player->GetExactDistSq(left) < player->GetExactDistSq(right); });
+        Position const origin = player->GetPosition();
+        float const currentClearance = GetDrinkRetreatClearance(threats, origin);
+
+        // How good it is to end at `end`, having come within `routeClearance`
+        // of an enemy on the way.
+        auto const score = [&](Position const& end, float routeClearance)
+        {
+            float value = std::min(GetDrinkRetreatClearance(threats, end), kDrinkRetreatScoredClearance);
+            value -= std::max(0.0f, currentClearance - routeClearance) * 1.5f;
+            if (!nearest->IsWithinLOS(end.GetPositionX(), end.GetPositionY(), end.GetPositionZ() + 2.0f))
+                value += 8.0f;
+            // Keep going the way it is going unless another way is better.
+            if (plan.hasDestination)
+                value += 6.0f * std::cos(origin.GetAbsoluteAngle(end) - origin.GetAbsoluteAngle(plan.destination));
+            return value;
+        };
+
+        std::vector<std::pair<float, Position>> candidates;
+        constexpr uint32 kDirections = 12;
+        float const awayAngle = nearest->GetAbsoluteAngle(player);
+        for (float const distance : { 55.0f, 32.0f })
+        {
+            for (uint32 i = 0; i < kDirections; ++i)
+            {
+                float const angle = awayAngle + float(i) * 2.0f * float(M_PI) / float(kDirections);
+                Position const candidate = BuildCollisionSafeDestination(player, Position(origin.GetPositionX() + std::cos(angle) * distance,
+                    origin.GetPositionY() + std::sin(angle) * distance, origin.GetPositionZ(), origin.GetOrientation()));
+                // Nobody drinks swimming.
+                if (map->IsInWater(player->GetPhaseMask(), candidate.GetPositionX(), candidate.GetPositionY(), candidate.GetPositionZ()))
+                    continue;
+
+                float routeClearance = currentClearance;
+                for (float const part : { 0.25f, 0.5f, 0.75f })
+                    routeClearance = std::min(routeClearance, GetDrinkRetreatClearance(threats, Position(
+                        origin.GetPositionX() + (candidate.GetPositionX() - origin.GetPositionX()) * part,
+                        origin.GetPositionY() + (candidate.GetPositionY() - origin.GetPositionY()) * part,
+                        origin.GetPositionZ() + (candidate.GetPositionZ() - origin.GetPositionZ()) * part)));
+                candidates.emplace_back(score(candidate, routeClearance), candidate);
+            }
+        }
+
+        std::sort(candidates.begin(), candidates.end(),
+            [](std::pair<float, Position> const& left, std::pair<float, Position> const& right) { return left.first > right.first; });
+
+        // The straight line says nothing about walls: judge the best few again
+        // by the route that really leads there, and by where it really ends.
+        constexpr size_t kRoutesChecked = 6;
+        float bestScore = std::numeric_limits<float>::lowest();
+        for (size_t i = 0; i < candidates.size() && i < kRoutesChecked; ++i)
+        {
+            Position const& candidate = candidates[i].second;
+            PathGenerator path(player);
+            path.SetPathLengthLimit(PLAYERBOT_BG_PATH_CALCULATION_LENGTH_LIMIT);
+            if (!path.CalculatePath(candidate.GetPositionX(), candidate.GetPositionY(), candidate.GetPositionZ(), false) ||
+                IsForbiddenBattlegroundPathType(path.GetPathType()))
+                continue;
+
+            G3D::Vector3 const& actualEnd = path.GetActualEndPosition();
+            Position const end(actualEnd.x, actualEnd.y, actualEnd.z, origin.GetOrientation());
+            float const straight = origin.GetExactDist(end);
+            if (straight < 8.0f)
+                continue;
+
+            float length = 0.0f;
+            float routeClearance = currentClearance;
+            Position previous = origin;
+            for (G3D::Vector3 const& point : path.GetPath())
+            {
+                Position const step(point.x, point.y, point.z);
+                length += previous.GetExactDist(step);
+                routeClearance = std::min(routeClearance, GetDrinkRetreatClearance(threats, step));
+                previous = step;
+            }
+            if (length > straight * 1.8f + 10.0f)
+                continue;
+
+            float const endClearance = GetDrinkRetreatClearance(threats, end);
+            if (endClearance < kDrinkRetreatClearance && endClearance < currentClearance + 5.0f)
+                continue;
+
+            if (float const value = score(end, routeClearance); value > bestScore)
+            {
+                bestScore = value;
+                destination = end;
+            }
+        }
+
+        return bestScore > std::numeric_limits<float>::lowest();
+    }
+
+    bool TryRetreatToDrink(Player* player)
+    {
+        // Sitting with it already; the caller holds the bot there.
+        if (IsRecoveringByEatingOrDrinking(player))
+            return false;
+
+        // It lands first, within the second.
+        if (playerbot::JumpTurn::IsActive(player))
+            return true;
+
+        DrinkRetreatPlan& plan = playerbot::LockedGetOrCreate(g_DrinkRetreatPlanByGuid, player->GetGUID().GetRawValue());
+        if (plan.instanceId != player->GetInstanceId())
+        {
+            plan = DrinkRetreatPlan();
+            plan.instanceId = player->GetInstanceId();
+        }
+
+        auto const standStill = [&]()
+        {
+            plan.hasDestination = false;
+            MotionMaster* motionMaster = player->GetMotionMaster();
+            if (motionMaster->GetCurrentSlot() == MOTION_SLOT_ACTIVE)
+                motionMaster->Clear(MOTION_SLOT_ACTIVE);
+            else if (!player->isMoving())
+                return;
+            StopVirtualPlayerbotMovement(player);
+        };
+
+        // Out of combat: the run is over, wherever it got to, and the class
+        // layer sits it down on this same tick.
+        if (!player->IsInCombat())
+        {
+            if (player->IsInWater())
+                return false;
+            standStill();
+            return true;
+        }
+
+        // An Evocation or a last heal is worth finishing.
+        if (player->HasUnitState(UNIT_STATE_CASTING) || !CanIssueBotMovement(player))
+            return true;
+
+        // Its own swings and wand shots would keep it in combat.
+        if (player->GetVictim())
+            player->AttackStop();
+        if (player->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
+            player->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
+
+        std::vector<Unit const*> const threats = playerbot::PvpCore::CollectDrinkRetreatThreats(player);
+        if (threats.empty())
+        {
+            standStill();
+            return true;
+        }
+
+        uint32 const nowMs = GameTime::GetGameTimeMS();
+        uint32 const planAgeMs = nowMs - plan.plannedMs;
+        bool const arrived = plan.hasDestination && player->GetExactDist2d(&plan.destination) < 3.0f;
+        bool const spoiled = plan.hasDestination && planAgeMs >= kDrinkRetreatReplanMs &&
+            (!player->isMoving() || GetDrinkRetreatClearance(threats, plan.destination) < kDrinkRetreatClearance);
+        if (!plan.hasDestination || arrived || spoiled)
+        {
+            float const clearance = GetDrinkRetreatClearance(threats, player->GetPosition());
+            if (clearance >= kDrinkRetreatHoldClearance)
+            {
+                standStill();
+                return true;
+            }
+
+            Position destination;
+            if (!ChooseDrinkRetreatDestination(player, threats, plan, destination))
+            {
+                plan.hasDestination = false;
+                playerbot::PvpCore::AbandonDrinkRetreat(player, kDrinkRetreatCorneredMs);
+                EmitBattlegroundGmDebug(player, "drink-retreat cornered clearance=" + std::to_string(int32(clearance)), 0);
+                return false;
+            }
+
+            plan.hasDestination = true;
+            plan.plannedMs = nowMs;
+            plan.destination = destination;
+            EmitBattlegroundGmDebug(player, "drink-retreat clearance=" + std::to_string(int32(clearance)) +
+                " there=" + std::to_string(int32(GetDrinkRetreatClearance(threats, destination))) +
+                " dist=" + std::to_string(int32(player->GetExactDist(destination))), 0);
+        }
+
+        IssueMovePointThrottled(player, plan.destination, 4.0f, 500);
+        return true;
+    }
+
     bool TryDrivePlayerbotEscapeAura(Player* player, Unit* target)
     {
         if (!player)
             return false;
+
+        // A restoration shaman running as a Ghost Wolf goes away from whoever
+        // is hitting it, which need not be its target.
+        if (player->GetClass() == CLASS_SHAMAN && playerbot::PvpCore::IsInDefensiveHealerForm(player))
+        {
+            Unit* threat = playerbot::PvpCore::GetDefensiveFormThreat(player);
+            if (!threat)
+                return false;
+
+            player->AttackStop();
+            MoveAwayFromUnit(player, threat, 28.0f);
+            return true;
+        }
 
         // Preserve the completed Elune's Grace invisibility instead of
         // immediately attacking and cancelling it on the next tactical tick.
@@ -3645,7 +3877,7 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         if (!player || player->GetClass() != CLASS_HUNTER || !target || !target->IsAlive())
             return false;
 
-        if (player->HasAura(DoubleJump::SPELL_TALENT) && player->HasUnitState(UNIT_STATE_JUMPING))
+        if ((player->HasAura(DoubleJump::SPELL_TALENT) && player->HasUnitState(UNIT_STATE_JUMPING)) || playerbot::JumpTurn::IsActive(player))
             return true;
 
         playerbot::HunterAutoShotRangeInfo rangeInfo;
@@ -5766,6 +5998,28 @@ namespace playerbot
         if (TryDrivePlayerbotEscapeAura(player, target))
             return true;
 
+        // A restoration druid is a bear because of the player hitting it. It
+        // fights that one where it stands and does not run at its old target,
+        // nor back at an attacker it has just charged away from.
+        if (player->GetClass() == CLASS_DRUID && playerbot::PvpCore::IsInDefensiveHealerForm(player))
+        {
+            if (HasPlayerbotGapCloserInFlight(player))
+                return true;
+
+            target = playerbot::PvpCore::GetDefensiveFormThreat(player);
+            if (!target || player->GetDistance(target) > playerbot::DefensiveForm::AttackerRange)
+            {
+                player->AttackStop();
+                // The chase would carry on by itself.
+                if (player->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+                {
+                    player->GetMotionMaster()->Clear(MOTION_SLOT_ACTIVE);
+                    StopVirtualPlayerbotMovement(player);
+                }
+                return true;
+            }
+        }
+
         player->SetSelection(target->GetGUID());
 
         // Cast-time hunter actions such as Aimed Shot must be protected before
@@ -6337,7 +6591,7 @@ namespace playerbot
 
     bool BattlegroundTacticalActions::Execute(Player* player, BattlegroundTacticalContext const& context)
     {
-        if (!player || !context.tacticsEnabled || !context.shouldEvaluate || !context.actionName)
+        if (!player || !context.tacticsEnabled || !context.shouldEvaluate || (!context.actionName && !context.drinkRetreat))
             return false;
 
         if (!player->IsAlive())
@@ -6454,6 +6708,12 @@ namespace playerbot
                 player->StopMoving();
             return true;
         }
+
+        // Out of mana: every order below is a fight or a walk into one.
+        if (context.drinkRetreat && !IsHeldBehindGate(player->GetBattleground(), player) && TryRetreatToDrink(player))
+            return true;
+        if (!context.actionName)
+            return false;
 
         if (Battleground* battleground = player->GetBattleground())
         {

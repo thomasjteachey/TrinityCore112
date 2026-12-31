@@ -124,6 +124,102 @@ CHECK(play && play->Value == 2 && play->Moments.size() == 2 && play->Moments.bac
         CHECK(play && play->Why == Reason::Save && play->Target == 6 && play->Value == 2 && play->Points == 280.f);
     }
 
+    {   // Interrupts: one alone is never a play, not even in an arena; it lifts a kill; a few in a row are one.
+        Moment m = Did(Deed::Interrupt, 10000, 1, 5);
+        CHECK(Points(n, { m }) == 40.f);
+        m.WasHeal = true;
+        CHECK(Points(n, { m }) == 70.f);
+        m.TargetCarried = true;
+        CHECK(Points(n, { m }) == 100.f && Points(n, { m }) < 200.f * n.ArenaMinScore);
+        m.TargetIsBot = true;
+        CHECK(Points(n, { m }) == 75.f);
+        m.TargetCarried = m.TargetIsBot = false;
+
+        Judge arena(n, 200.f * n.ArenaMinScore);
+        arena.Add(m);
+        CHECK(!arena.Take(20000));
+        arena.Add(Kill(12000, 1, 6));
+        auto const play = arena.Take(20000);
+        CHECK(play && play->Points == 170.f && play->Why == Reason::Kills && play->Value == 1 && play->Moments.size() == 2);
+
+        Judge judge(n, 200.f);
+        for (uint32_t i = 0; i < 3; ++i)
+        {
+            m.Time = 30000 + i * 2500;
+            m.Target = 5 + i;
+            judge.Add(m);
+        }
+        auto const several = judge.Take(40000);
+        CHECK(several && several->Why == Reason::Interrupts && several->Value == 3 && several->Points == 210.f && several->Target == 7);
+    }
+
+    {   // Hard crowd control: the longer the more, up to a cap, and one alone is never a play.
+        auto const held = [](uint32_t began, uint32_t ms, uint64_t star, uint64_t target)
+        {
+            Moment m = Did(Deed::HardControl, began + ms / 2, star, target);
+            m.HeldMs = ms;
+            return m;
+        };
+        CHECK(Points(n, { held(10000, 4000, 1, 5) }) == 30.f);
+        CHECK(Points(n, { held(10000, 6000, 1, 5) }) == 50.f);
+        CHECK(Points(n, { held(10000, 8000, 1, 5) }) == 70.f);
+        CHECK(Points(n, { held(10000, 30000, 1, 5) }) == 70.f);
+        Moment carrier = held(10000, 8000, 1, 5);
+        carrier.TargetCarried = true;
+        CHECK(Points(n, { carrier }) == 100.f && Points(n, { carrier }) < 200.f * n.ArenaMinScore);
+
+        // Three for as long as counts are a play in a battleground, and a whole team no better: two kills beat it. Of
+        // bots alone it is none.
+        for (uint32_t const enemies : { 2u, 3u, 5u })
+        {
+            for (bool const bots : { false, true })
+            {
+                Judge judge(n, 200.f);
+                for (uint32_t i = 0; i < enemies; ++i)
+                {
+                    Moment m = held(10000, 8000, 1, 5 + i);
+                    m.TargetIsBot = bots;
+                    judge.Add(m);
+                }
+                auto const play = judge.Take(18000);
+                CHECK(play.has_value() == (enemies > 2 && !bots));
+                CHECK(!play || (play->Why == Reason::HardControl && play->Value == enemies && play->Points == 200.f && play->Points < Points(n, { Kill(1, 1, 2), Kill(2, 1, 3) })));
+                // From before they got into it.
+                CHECK(!play || (play->From == 8000 && play->To == 15500));
+            }
+        }
+
+        // Two in an arena are one. The same enemy twice is one enemy.
+        Judge arena(n, 200.f * n.ArenaMinScore);
+        arena.Add(held(10000, 8000, 1, 5));
+        CHECK(!arena.Take(30000));
+        arena.Add(held(40000, 8000, 1, 5));
+        arena.Add(held(40500, 8000, 1, 6));
+        auto const two = arena.Take(48600);
+        CHECK(two && two->Why == Reason::HardControl && two->Value == 2 && two->Points == 140.f);
+        CHECK(Describe(n, { held(10000, 4000, 1, 5), held(14600, 5000, 1, 5) }).Value == 1);
+        CHECK(Describe(n, { held(10000, 4000, 1, 5), held(14600, 5000, 1, 6) }).Target == 6);
+
+        // It is told of when it is over and joins what was done meanwhile, first to last; what is shown is still recorded.
+        for (uint32_t const kill : { 20100u, 24000u, 27900u })
+        {
+            Judge judge(n, 200.f);
+            judge.Add(Kill(kill, 1, 9));
+            Moment save = Did(Deed::Save, kill + 100, 1, 6);
+            save.TargetHealthPct = 15.f;
+            judge.Add(save);
+            auto const first = judge.Take(kill + 1600);
+            CHECK(first && first->Points == 220.f && first->Why == Reason::Save);
+            judge.Add(held(20000, 8000, 1, 5));
+            auto const play = judge.Take(std::max(28000u, kill + 1600));
+            CHECK(play && play->Points == 290.f && play->Moments.size() == 3 && play->Why == Reason::Save);
+            CHECK(play && play->To - play->From <= n.LongestMs && play->From + 12000 >= std::max(28000u, kill + 1600));
+        }
+
+        // At the start of a match nothing goes below zero.
+        CHECK(Describe(n, { held(0, 4000, 1, 5) }).From == 0);
+    }
+
     {   // Outnumbered and nearly dead.
         Moment m = Kill(10000, 1, 9);
         m.StarHealthPct = 12.f;
@@ -529,6 +625,128 @@ static void Cost()
     }
 }
 
+static Moment Effort(Deed what, uint32_t time, uint64_t star, uint64_t target, float bars)
+{
+    Moment m = Did(what, time, star, target);
+    m.Bars = bars;
+    m.Amount = uint32_t(bars * 4000.f);
+    return m;
+}
+
+static bool Near(float a, float b) { return std::fabs(a - b) < 0.01f; }
+
+// Damage, healing and deaths, and that there is always a play.
+static void TestEffort()
+{
+    Numbers const n;
+
+    {   // Nothing but a scratch: it is the play, and says how much it was.
+        Judge judge(n, 0.f);
+        CHECK(!judge.TakeLast(5000));
+        judge.Add(Effort(Deed::Damage, 10000, 1, 9, 0.1f));
+        judge.Add(Effort(Deed::Damage, 11000, 1, 8, 0.3f));
+        CHECK(!judge.Take(12000));
+        auto const play = judge.Take(12500);
+        CHECK(play && play->Star == 1 && play->Why == Reason::Damage && play->Value == 1600 && play->Target == 8 && Near(play->Points, 10.f));
+        CHECK(play && play->From == 7000 && play->To == 12500);
+        judge.Add(Effort(Deed::Damage, 20000, 2, 9, 0.2f));
+        CHECK(!judge.Take(30000));                      // less than that
+        judge.Add(Effort(Deed::Healing, 40000, 3, 4, 0.7f));
+        auto const heal = judge.Take(41500);
+        CHECK(heal && heal->Star == 3 && heal->Why == Reason::Healing && heal->Value == 2800 && heal->Target == 4);
+        judge.Add(Kill(50000, 2, 9));
+        auto const kill = judge.Take(51500);
+        CHECK(kill && kill->Why == Reason::Kills && kill->Points == 100.f);
+        CHECK(!judge.TakeLast(60000));
+    }
+
+    {   // A bot's is one as well when nobody else did anything, and any person's as good is better.
+        Judge judge(n, 0.f);
+        Moment m = Effort(Deed::Damage, 10000, 1, 9, 1.f);
+        m.StarIsBot = m.TargetIsBot = true;
+        judge.Add(m);
+        auto const play = judge.TakeLast(10500);
+        CHECK(play && play->StarIsBot && Near(play->Points, n.Damage * n.BotVictim * n.BotStar) && play->To == 10500);
+    }
+
+    {   // It lifts a kill and does not name it, however much it is, and has its limit.
+        std::vector<Moment> row = { Effort(Deed::Damage, 10000, 1, 9, 2.f), Kill(10500, 1, 9) };
+        CHECK(Near(Points(n, row), 150.f) && Describe(n, row).Why == Reason::Kills && Describe(n, row).Target == 9);
+        row.insert(row.begin(), Effort(Deed::Damage, 9000, 1, 8, 20.f));
+        row.insert(row.begin(), Effort(Deed::Healing, 8900, 1, 1, 20.f));
+        CHECK(Near(Points(n, row), 100.f + 2.f * n.EffortMost) && Describe(n, row).Why == Reason::Kills && Describe(n, row).Value == 1);
+        Moment const base = Did(Deed::BaseTaken, 9500, 2);
+        std::vector<Moment> const taken = { Effort(Deed::Damage, 9000, 2, 8, 20.f), base };
+        CHECK(Describe(n, taken).Why == Reason::BaseTaken);
+    }
+
+    {   // Dying in it costs as much as a kill gives, and nobody sees it.
+        Judge judge(n, 0.f);
+        judge.Add(Kill(10000, 1, 9));
+        judge.Add(Kill(12000, 1, 8));
+        judge.Add(Did(Deed::Death, 13000, 1));
+        judge.Add(Kill(12000, 2, 7));
+        judge.Add(Effort(Deed::Damage, 12500, 2, 6, 3.f));
+        auto const play = judge.Take(14500);
+        CHECK(play && play->Star == 2 && Near(play->Points, 175.f));    // 250 - 100 = 150 is less
+        CHECK(!judge.TakeLast(20000));
+        auto const died = Describe(n, { Kill(10000, 1, 9), Kill(12000, 1, 8), Did(Deed::Death, 13000, 1) });
+        CHECK(Near(died.Points, 150.f) && died.To == 12000 + n.TailMs && died.Value == 2);
+    }
+
+    {   // One for one is nothing. What came before is still what it was, and dying after a play is no part of it.
+        Judge judge(n, 0.f);
+        judge.Add(Effort(Deed::Damage, 2000, 1, 9, 1.f));
+        judge.Add(Kill(10000, 1, 9));
+        judge.Add(Did(Deed::Death, 10200, 1));
+        CHECK(!judge.TakeLast(30000));
+        judge.Add(Kill(40000, 1, 9));
+        CHECK(judge.Take(41500));
+        judge.Add(Did(Deed::Death, 41600, 1));
+        CHECK(!judge.TakeLast(60000));
+        judge.Add(Did(Deed::Death, 70000, 5));          // somebody who never did a thing
+        CHECK(!judge.TakeLast(80000));
+    }
+
+    {   // A better part of the same fight counts once the death has spoilt the rest: the first kill is out of its reach.
+        Judge judge(n, 0.f);
+        judge.Add(Kill(10000, 1, 9));
+        judge.Add(Kill(15500, 1, 8));
+        judge.Add(Kill(18000, 1, 7));
+        judge.Add(Did(Deed::Death, 18500, 1));
+        auto const play = judge.Take(19500);
+        CHECK(play && Near(play->Points, 250.f) && play->Moments.front().Time == 10000 && play->Moments.size() == 2);
+        CHECK(!judge.TakeLast(40000));
+    }
+
+    {   // Forty players at it for ten minutes: always one play, and the best there was.
+        std::mt19937 random(7);
+        Judge judge(n, 0.f);
+        float most = 0.f;
+        uint32_t taken = 0;
+        for (uint32_t now = 1000; now < 600000; now += 1000)
+        {
+            for (uint64_t star = 1; star <= 40; ++star)
+            {
+                if (random() % 3)
+                    judge.Add(Effort(random() % 4 ? Deed::Damage : Deed::Healing, now, star, 100 + random() % 9, float(random() % 100) / 150.f));
+                if (!(random() % 90))
+                    judge.Add(Kill(now, star, 100 + random() % 9));
+                if (!(random() % 90))
+                    judge.Add(Did(Deed::Death, now, star));
+            }
+            if (auto const play = judge.Take(now))
+            {
+                CHECK(play->Points >= most && play->To <= now && play->To - play->From <= n.LongestMs);
+                most = play->Points;
+                ++taken;
+            }
+        }
+        CHECK(taken && taken < 40 && most > 200.f && judge.Best() == most);
+        std::printf("a crowded match: %u plays cut, the best with %.0f points\n", taken, double(most));
+    }
+}
+
 static void TestClip()
 {
     auto pages = Recording();
@@ -886,6 +1104,7 @@ int main(int count, char**)
     }
 
     TestChoice();
+    TestEffort();
     TestClip();
     std::printf("%d checks, %d failed\n", s_checks, s_failures);
     return s_failures ? 1 : 0;

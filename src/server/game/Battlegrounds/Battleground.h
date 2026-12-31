@@ -19,6 +19,7 @@
 #define __BATTLEGROUND_H
 
 #include "ArenaScore.h"
+#include "BattlegroundPlayScore.h"
 #include "ByteBuffer.h"
 #include "DBCEnums.h"
 #include "ObjectGuid.h"
@@ -942,6 +943,12 @@ class TC_GAME_API Battleground
         std::shared_ptr<BattlegroundPlay>& GetPlayHolder() { return m_Play; }
         // How long the clients are busy with it once the match is decided, in milliseconds, 0: there is none.
         uint32 GetPlayOfTheGameTime() const { return m_PlayTime; }
+        // Clutch heals and interrupts go to the score of whoever did them, with a recorder or without, and to the recorder
+        // if there is one. `victim` has just been healed by `gain`; a cast of `target`'s has just been cut off.
+        void NoteHeal(Unit const* healer, Player const* victim, uint32 gain);
+        void NoteInterrupt(Unit const* caster, Player const* target, bool wasHeal);
+        // Those who have lived on for a while were saved, and so were all who still live at the end of the match.
+        void SettleClutchHeals(bool last);
 
         static TeamId GetTeamIndexByTeamId(uint32 Team) { return Team == ALLIANCE ? TEAM_ALLIANCE : TEAM_HORDE; }
         uint32 GetPlayersCountByTeam(uint32 Team) const { return m_PlayersCount[GetTeamIndexByTeamId(Team)]; }
@@ -1285,7 +1292,16 @@ class TC_GAME_API Battleground
         ByteBuffer m_VictoryPodium;                             // what BuildVictoryPodium made, sent behind the final scoreboard
         std::shared_ptr<BattlegroundPlay> m_Play;               // Play of the Game; never shared: a match is copied from its template, which has none
         uint32 m_PlayTime = 0;
-        uint32 m_TrackedTime = 0;                               // how much of the match TrackHardControl has seen
+        // Heals that may have saved somebody. Gone some seconds later, or with the one who dies after all.
+        struct ClutchHeal
+        {
+            ObjectGuid Healer;
+            ObjectGuid Victim;
+            uint32 Time;                                        // GameTime::GetGameTimeMS()
+            bool Settled;
+            PlayScore::Moment Done;                             // the recorder's, nobody's without one
+        };
+        std::vector<ClutchHeal> m_ClutchHeals;
         std::unordered_set<ObjectGuid> m_FoughtHuman;          // NotePvPCombat
         uint32 m_ValidStartPositionTimer;
         BattlegroundBounds m_Bounds;

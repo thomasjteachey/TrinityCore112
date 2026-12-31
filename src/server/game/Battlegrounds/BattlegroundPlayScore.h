@@ -31,7 +31,8 @@
 namespace PlayScore
 {
     // Everything there is to tune. Points are compared with each other and with the least a play needs
-    // (Centurion.PlayOfTheGame.MinScore); a plain killing blow is the 100 the rest is measured by.
+    // (Centurion.PlayOfTheGame.MinScore, 0: there is always one); a plain killing blow is the 100 the rest is measured by,
+    // in about the proportions of Heroes of the Storm's most valuable player, as on the podium (BattlegroundPodium.h).
     struct Numbers
     {
         // One play is what one player did within this time.
@@ -66,9 +67,32 @@ namespace PlayScore
         uint32_t SaveSurviveMs = 3000;
         uint32_t SaveAgainMs = 5000;            // the same player is saved once in this time
 
+        // A cast of an enemy's cut off. Alone it is no play, not even in an arena.
+        float Interrupt = 40.f;
+        float InterruptHeal = 30.f;             // it was a heal
+        // An enemy kept in hard crowd control: this much for the shortest that counts, rising to ControlLong. One alone
+        // is no play either; what one player holds within a play is worth ControlMost and no more, less than two kills.
+        float Control = 30.f;
+        float ControlLong = 70.f;
+        float ControlMost = 200.f;
+        uint32_t ControlFromMs = 4000;
+        uint32_t ControlLongMs = 8000;
+        uint32_t ControlGapMs = 500;            // from one stun into the next is one hold
+        float HinderedCarrier = 30.f;           // either of them on the carrier
+
         float BaseTaken = 60.f;
         float BaseDefended = 60.f;
         float FlagReturn = 60.f;
+
+        // Damage and healing, for as much as one player's whole health of it: what goes on between the kills lifts a play,
+        // and is one itself when a match has nothing better. In one play each is worth EffortMost and no more.
+        float Damage = 25.f;
+        float Healing = 25.f;
+        float EffortMost = 90.f;
+        uint32_t EffortMs = 1000;               // what somebody does within this time is one deed
+
+        // Who dies in the middle of it loses as much as a kill gives.
+        float Death = -100.f;
 
         // Bots count, for less: killing one is worth this much of a kill, and what a bot does itself this much.
         // A match without a human play worth showing still shows the bot's.
@@ -92,7 +116,12 @@ namespace PlayScore
         Save,
         BaseTaken,
         BaseDefended,
-        FlagReturn
+        FlagReturn,
+        Interrupt,
+        HardControl,                            // its time is the middle of it, so that a kill meanwhile is always near
+        Damage,                                 // dealt to enemies within EffortMs
+        Healing,                                // done to teammates in a fight, likewise
+        Death                                   // the star's own
     };
 
     // One thing a player did.
@@ -108,6 +137,10 @@ namespace PlayScore
         float CarrierToCapture = -1.f;          // yards the carrier still had to go, below 0: unknown
         float StarHealthPct = 100.f;
         float TargetHealthPct = 100.f;          // Save: before the heal
+        bool WasHeal = false;                   // Interrupt: of a heal
+        uint32_t HeldMs = 0;                    // HardControl: how long, ControlLongMs at most
+        uint32_t Amount = 0;                    // Damage and Healing: how much ...
+        float Bars = 0.f;                       // ... and in whole healths of those it was done to
         uint32_t EnemiesNear = 0;               // within NearYards, or ContestedYards for a capture
         uint32_t FriendsNear = 0;               // the star not counted
         bool EndedMatch = false;
@@ -123,7 +156,11 @@ namespace PlayScore
         BaseTaken = 5,
         BaseDefended = 6,
         FlagReturn = 7,
-        LastBlow = 8
+        LastBlow = 8,
+        Interrupts = 9,                         // value: how many casts
+        HardControl = 10,                       // value: how many enemies
+        Damage = 11,                            // value: how much. Only when there was nothing else
+        Healing = 12
     };
 
     struct Play
@@ -162,6 +199,7 @@ namespace PlayScore
     private:
         std::optional<Play> TakeBest(uint32_t now, bool last);
         void Weigh(std::vector<Moment> const& moments, std::size_t index);
+        void Lower(std::vector<Moment> const& moments, Moment const& death);
 
         Numbers _numbers;
         float _best;

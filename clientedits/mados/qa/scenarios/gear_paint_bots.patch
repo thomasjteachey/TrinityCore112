@@ -1,0 +1,26 @@
+diff --git a/src/server/game/Miscellaneous/GearPaint.cpp b/src/server/game/Miscellaneous/GearPaint.cpp
+index 8b45525eab..58632f5ee5 100644
+--- a/src/server/game/Miscellaneous/GearPaint.cpp
++++ b/src/server/game/Miscellaneous/GearPaint.cpp
+@@ -371,9 +371,20 @@ void GearPaint::OnConfigLoad()
+ 
+ void GearPaint::OnLogin(Player* player)
+ {
+-    if (!player->GetSession() || player->GetSession()->IsVirtualSession() || !sConfigMgr->GetBoolDefault("Centurion.GearPaint.Enable", false, true))
++    if (!player->GetSession() || !sConfigMgr->GetBoolDefault("Centurion.GearPaint.Enable", false, true))
+         return;
+ 
++    // TEST ONLY: a bot wears the first painting there is
++    if (player->GetSession()->IsVirtualSession())
++    {
++        if (QueryResult any = CharacterDatabase.Query("SELECT painting FROM character_gear_paint LIMIT 1"))
++        {
++            player->SetTransmogEnabled(true);
++            Set(player->GetGUID(), (*any)[0].GetString());
++        }
++        return;
++    }
++
+     player->GetSession()->GetQueryProcessor().AddCallback(CharacterDatabase.AsyncQuery(
+         Trinity::StringFormat("SELECT painting FROM character_gear_paint WHERE guid = {}", player->GetGUID().GetCounter()).c_str())
+         .WithCallback([guid = player->GetGUID()](QueryResult result)

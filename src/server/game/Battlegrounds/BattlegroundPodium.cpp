@@ -25,7 +25,6 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
-#include "Surnames.h"
 #include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "UpdateMask.h"
@@ -39,17 +38,6 @@
 
 std::vector<VictoryPodium::Place> VictoryPodium::Choose(std::vector<Candidate> players, PodiumReason kills, PodiumReason objective)
 {
-    // A healer healed more than they hurt: the leeching and self-healing of the others is not healing done for the side.
-    for (Candidate& player : players)
-        if (player.Healing <= player.Damage)
-            player.Healing = 0;
-
-    // What a best of the side, and of the match, counts for.
-    static constexpr std::array<uint32 Candidate::*, 4> feats =
-    {
-        &Candidate::Damage, &Candidate::Healing, &Candidate::Objectives, &Candidate::HardControl
-    };
-
     auto const best = [&players](uint32 Candidate::* stat, bool winnersOnly)
     {
         uint32 most = 0;
@@ -59,51 +47,6 @@ std::vector<VictoryPodium::Place> VictoryPodium::Choose(std::vector<Candidate> p
         return most;
     };
 
-    float const unit = std::max(1.f, best(&Candidate::Takedowns, false) / 12.f);
-
-    auto const scoreOf = [&](Candidate const& player)
-    {
-        float extra = -0.5f * player.DeadPercent;
-        for (uint32 Candidate::* stat : feats)
-            if (player.*stat)
-                extra += float(player.*stat == best(stat, true)) + float(player.*stat == best(stat, false));
-        return player.Takedowns + unit * extra;
-    };
-
-    // The number that says it best, the first of equals. A side's best is only worth showing from some amount on: two seconds of stun are not
-    // what won the match, however few the others had.
-    struct Shown
-    {
-        uint32 Candidate::* Stat;
-        PodiumReason Reason;
-        uint32 Least;
-    };
-
-    std::array<Shown, 5> const shown =
-    {{
-        { &Candidate::Healing, PodiumReason::Healing, 1 },
-        { &Candidate::Damage, PodiumReason::Damage, 1 },
-        { &Candidate::Objectives, objective, 2 },
-        { &Candidate::HardControl, PodiumReason::HardControl, 20 },
-        { kills == PodiumReason::HonorableKills ? &Candidate::Takedowns : &Candidate::KillingBlows, kills, 1 }
-    }};
-
-    auto const placeOf = [&](Candidate const& player)
-    {
-        Place place;
-        float closest = 0.f;
-        for (Shown const& number : shown)
-        {
-            float const share = float(player.*number.Stat) / std::max(number.Least, best(number.Stat, true));
-            if (share > closest)
-            {
-                closest = share;
-                place = { player.Guid, number.Reason, player.*number.Stat };
-            }
-        }
-        return place;
-    };
-
     struct Ranked
     {
         Candidate const* Player;
@@ -111,20 +54,131 @@ std::vector<VictoryPodium::Place> VictoryPodium::Choose(std::vector<Candidate> p
     };
 
     std::vector<Ranked> ranking;
+    float const unit = std::max(1.f, best(&Candidate::Takedowns, false) / 12.f);
+
+    // As much of the match's best as they did. A little of something nobody did much of is not all of it: where nobody
+    // healed but for themselves, the most of that is not a healer's match, nor is a single flag.
+    float const mostDamage = float(std::max(best(&Candidate::Damage, false), 1u));
+    float const mostHealing = std::max(float(best(&Candidate::Healing, false)), mostDamage / 2.f);
+    float const mostObjectives = float(std::max(best(&Candidate::ObjectiveWorth, false), 4u));
     for (Candidate const& player : players)
-        if (player.Winner && (player.Takedowns || player.Damage || player.Healing || player.Objectives || player.HardControl))
-            ranking.push_back({ &player, scoreOf(player) });
+    {
+        if (!player.Winner || !(player.Takedowns || player.Damage || player.Healing || player.Objectives || player.HardControl || player.ClutchHeals || player.Interrupts))
+            continue;
+
+        float const deeds = float(player.Takedowns) + 0.5f * player.KillingBlows - float(player.Deaths) + float(player.ClutchHeals)
+            + 0.4f * player.Interrupts + player.HardControl / 15.f;
+        float const shares = 2.f * player.Damage / mostDamage + 2.f * player.Healing / mostHealing + 4.f * player.ObjectiveWorth / mostObjectives;
+        ranking.push_back({ &player, deeds + unit * shares });
+    }
+
+    // From here on a healer healed more than they hurt: the leeching and self-healing of the others makes nobody the best
+    // healer.
+    for (Candidate& player : players)
+        if (player.Healing <= player.Damage)
+            player.Healing = 0;
+
+    // What a best of the side, and of the match, counts for, from how much on in a match with a dozen takedowns.
+    struct Feat
+    {
+        uint32 Candidate::* Stat;
+        float Least;
+    };
+
+    static constexpr std::array<Feat, 6> feats =
+    {{
+        { &Candidate::Damage, 0.f }, { &Candidate::Healing, 0.f }, { &Candidate::ObjectiveWorth, 0.f }, { &Candidate::HardControl, 15.f },
+        { &Candidate::ClutchHeals, 2.f }, { &Candidate::Interrupts, 3.f }
+    }};
+
+    for (Ranked& ranked : ranking)
+        for (Feat const& feat : feats)
+            if (uint32 const number = ranked.Player->*feat.Stat; number && number >= feat.Least * unit)
+                ranked.Score += unit * (float(number == best(feat.Stat, true)) + float(number == best(feat.Stat, false)));
 
     std::sort(ranking.begin(), ranking.end(), [](Ranked const& a, Ranked const& b)
     {
         auto const key = [](Ranked const& r)
         {
-            return std::make_tuple(r.Score, r.Player->Objectives, uint64(r.Player->Damage) + r.Player->Healing, r.Player->Guid);
+            return std::make_tuple(r.Score, r.Player->ObjectiveWorth, uint64(r.Player->Damage) + r.Player->Healing, r.Player->Guid);
         };
         return key(a) > key(b);
     });
 
+    // What there is to be the best at, the first of equals. Below some amount it is only shown when there is nothing else:
+    // two seconds of stun are not what won the match, however few the others had.
+    struct Award
+    {
+        PodiumTitle Title;
+        uint32 Candidate::* Stat;
+        uint32 Least;
+        PodiumReason Reason;
+        uint32 Candidate::* Number;     // what is shown of it
+    };
+
+    PodiumTitle const objectiveTitle = objective == PodiumReason::Flags ? PodiumTitle::FlagRunner
+        : objective == PodiumReason::Alterac || objective == PodiumReason::Siege ? PodiumTitle::SiegeMaster : PodiumTitle::PointGuard;
+    std::array<Award, 10> const awards =
+    {{
+        { PodiumTitle::MainHealer, &Candidate::Healing, 1, PodiumReason::Healing, &Candidate::Healing },
+        { PodiumTitle::Painbringer, &Candidate::Damage, 1, PodiumReason::Damage, &Candidate::Damage },
+        { objectiveTitle, &Candidate::ObjectiveWorth, 2, objective, &Candidate::Objectives },
+        { PodiumTitle::Dominator, &Candidate::KillStreak, 3, PodiumReason::KillStreak, &Candidate::KillStreak },
+        { PodiumTitle::ClutchHealer, &Candidate::ClutchHeals, 2, PodiumReason::ClutchHeals, &Candidate::ClutchHeals },
+        { PodiumTitle::Finisher, &Candidate::KillingBlows, 2, PodiumReason::KillingBlows, &Candidate::KillingBlows },
+        { PodiumTitle::Stunner, &Candidate::HardControl, 20, PodiumReason::HardControl, &Candidate::HardControl },
+        { PodiumTitle::Silencer, &Candidate::Interrupts, 3, PodiumReason::Interrupts, &Candidate::Interrupts },
+        { PodiumTitle::Avenger, &Candidate::Avenged, 2, PodiumReason::Avenged, &Candidate::Avenged },
+        { PodiumTitle::TeamPlayer, &Candidate::Takedowns, 2, kills, kills == PodiumReason::HonorableKills ? &Candidate::Takedowns : &Candidate::KillingBlows }
+    }};
+
     std::vector<Place> places;
+    auto const isFree = [&places](PodiumTitle title)
+    {
+        return std::none_of(places.begin(), places.end(), [title](Place const& place) { return place.Title == title; });
+    };
+
+    auto const placeOf = [&](Candidate const& player) -> Place
+    {
+        // The one best of the match, the one best of the side, and only then one of several.
+        struct Among
+        {
+            bool Winners, Alone;
+        };
+        for (Among const& among : { Among{ false, true }, Among{ true, true }, Among{ true, false } })
+        {
+            for (Award const& award : awards)
+            {
+                uint32 const value = player.*award.Stat;
+                if (value < award.Least || value != best(award.Stat, among.Winners) || !isFree(award.Title))
+                    continue;
+                if (among.Alone && std::count_if(players.begin(), players.end(), [&](Candidate const& other) { return (other.Winner || !among.Winners) && other.*award.Stat == value; }) > 1)
+                    continue;
+                return { player.Guid, award.Reason, player.*award.Number, award.Title };
+            }
+        }
+
+        if (!player.Deaths && isFree(PodiumTitle::SoleSurvivor))
+            return { player.Guid, PodiumReason::Deaths, 0, PodiumTitle::SoleSurvivor };
+
+        Place place = { player.Guid, kills, player.KillingBlows };
+        float closest = 0.f;
+        for (Award const& award : awards)
+        {
+            uint32 const value = player.*award.Stat;
+            float const share = float(value) / std::max(award.Least, best(award.Stat, true)) * (value < award.Least ? 0.001f : 1.f);
+            if (share > closest)
+            {
+                closest = share;
+                place = { player.Guid, award.Reason, player.*award.Number };
+            }
+        }
+        for (PodiumTitle const title : { PodiumTitle::Scrapper, PodiumTitle::Guardian, PodiumTitle::Protector })
+            if (place.Title == PodiumTitle::None && isFree(title))
+                place.Title = title;
+        return place;
+    };
+
     for (Ranked const& ranked : ranking)
         if (places.size() < Places)
             places.push_back(placeOf(*ranked.Player));
@@ -210,13 +264,50 @@ uint32 InSeconds(uint32 milliseconds)
     return (milliseconds + IN_MILLISECONDS / 2) / IN_MILLISECONDS;
 }
 
-// Where the podium stands on a map, and the way it faces: level ground, nothing between it and the camera 13 yards in
-// front of it (clientedits/mados/qa/podium_spots.py finds such places). A map that is not here has no ceremony.
+// Where the podium stands on a map, and the way it faces: dry, level ground to all sides of the pedestals, and nothing
+// between them and the camera up to 19 yards in front, by the realm's own collision data and object spawns
+// (clientedits/mados/qa/podium_spots.py finds such places). A map that is not here has no ceremony.
 Position const* SpotOf(uint32 mapId)
 {
     static std::unordered_map<uint32, Position> const spots =
     {
-        { 529, { 984.f, 1037.f, -44.06f, 5.50f } },     // Arathi Basin: the blacksmith, its flag behind them
+        { 30, { -200.f, -301.f, 6.67f, 4.71f } },               // Alterac Valley: the Field of Strife
+        { 489, { 1237.f, 1424.f, 309.78f, 3.93f } },            // Warsong Gulch: midfield
+        { 529, { 980.f, 1037.f, -43.83f, 5.5f } },              // Arathi Basin: the blacksmith, its flag behind them
+        { 559, { 4067.f, 2898.f, 13.05f, 4.71f } },             // Nagrand Arena
+        { 562, { 6240.f, 260.f, 0.89f, 1.57f } },               // Blade's Edge Arena: under the bridge
+        { 566, { 2272.7f, 1650.f, 1165.44f, 0.79f } },          // Eye of the Storm
+        { 572, { 1302.f, 1642.f, 34.82f, 5.5f } },              // Ruins of Lordaeron
+        { 607, { 1609.4f, 46.1f, 7.58f, 2.36f } },              // Strand of the Ancients: the beach
+        { 617, { 1292.f, 779.f, 7.11f, 0.79f } },               // Dalaran Sewers: beside the waterfall
+        { 618, { 763.7f, -284.5f, 28.28f, 0.79f } },            // Ring of Valor: between the pillars
+        { 628, { 834.5f, -846.8f, 5.79f, 0.f } },               // Isle of Conquest
+        { 726, { 1787.1f, 231.4f, -14.11f, 4.71f } },           // Twin Peaks
+        { 761, { 1142.8f, 1136.9f, 29.92f, 3.93f } },           // Battle for Gilneas
+        { 980, { -10714.f, 429.5f, 24.41f, 2.36f } },           // Tol'Viron Arena
+        { 982, { 8078.3f, -2750.4f, 1133.7f, 3.93f } },         // Colosseum of Past Echoes
+        { 983, { 534.9f, -888.1f, 26.18f, 3.14f } },            // Imperial Arena of Thakraj
+        { 984, { 2852.9f, 2253.4f, 3260.36f, 3.14f } },         // Maldraxxus Colosseum
+        { 985, { -2062.6f, 6695.f, 12.63f, 4.71f } },           // Nagrand Arena (remake)
+        { 986, { 2787.1f, 6004.2f, 4.63f, 3.93f } },            // Blade's Edge Arena (remake)
+        { 998, { 1782.5f, 1335.f, 5.56f, 0.f } },               // Temple of Kotmogu: the middle
+        { 1007, { 516.5f, 796.9f, 0.f, 4.71f } },               // Guardian's Hall
+        { 1008, { 517.9f, 802.f, 0.92f, 0.f } },                // Spark of Creator
+        { 1134, { 567.9f, 621.4f, 380.7f, 1.57f } },            // Tiger's Peak
+        { 1189, { 974.5f, 1402.2f, 27.14f, 0.f } },             // Scarlet Chapel
+        { 1230, { 1380.1f, -770.7f, -92.72f, 4.71f } },         // Blackrock Throne
+        { 1401, { -1232.f, 1006.f, 119.73f, 1.57f } },          // Baradin Hold, Four Corners too
+        { 1402, { -9272.3f, -1522.1f, 68.12f, 2.36f } },        // Obelisk of the Stars
+        { 1403, { 4499.f, -1428.f, 390.18f, 1.57f } },          // The Twisting Nether
+        { 1504, { 1412.4f, 1247.2f, 34.11f, 3.14f } },          // Black Rook Hold Arena
+        { 1532, { -11080.7f, -1875.2f, 220.67f, 3.93f } },      // The Gamesman's Hall: between the chess pieces
+        { 1552, { 3574.7f, 5524.9f, 324.41f, 4.71f } },         // Ashamane's Fall
+        { 1572, { -7542.f, -1174.f, 476.8f, 5.5f } },           // Nefarian's Arena
+        { 1615, { 3250.2f, 516.f, 58.6f, 1.57f } },             // Obsidian Colosseum
+        { 1616, { 754.4f, 1300.9f, 266.17f, 0.79f } },          // The Eye of Eternity: between the pillars
+        { 1683, { 8140.4f, -876.3f, 955.66f, 4.71f } },         // The Inventor's Library
+        { 1684, { 5783.3f, -2978.5f, 273.54f, 0.79f } },        // Amphitheater of Anguish
+        { 2997, { -271.f, 1936.f, 0.5f, 4.71f } },              // Darkspear Islands: clear of the flag in the middle
     };
 
     auto const itr = spots.find(mapId);
@@ -236,7 +327,9 @@ public:
         float const x = _spot.GetPositionX() + front * std::cos(facing) - right * std::sin(facing);
         float const y = _spot.GetPositionY() + front * std::sin(facing) + right * std::cos(facing);
         float const ground = _map->GetHeight(PHASEMASK_NORMAL, x, y, _spot.GetPositionZ() + 2.f);
-        return { x, y, (ground > INVALID_HEIGHT ? ground : _spot.GetPositionZ()) + up, Position::NormalizeOrientation(facing + turn) };
+        // the spot's own height where the server has no ground there, or only what lies far below it
+        bool const level = std::fabs(ground - _spot.GetPositionZ()) < 1.5f;
+        return { x, y, (level ? ground : _spot.GetPositionZ()) + up, Position::NormalizeOrientation(facing + turn) };
     }
 
     // As they look to themselves, transmogrification and hidden helm included, but on their own two feet and in good
@@ -246,7 +339,7 @@ public:
         ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(0xE0000000 | (_serial & 0xFFFFF) << 8 | ++_objects);
 
         ByteBuffer name;
-        name << guid.WriteAsPacked() << uint8(0) << Surnames::Decorated(player->GetGUID(), player->GetName()) << uint8(0);
+        name << guid.WriteAsPacked() << uint8(0) << Battleground::GetPlayerDisplayName(player) << uint8(0);
         name << uint8(player->GetRace()) << uint8(player->GetNativeGender()) << uint8(player->GetClass()) << uint8(0);
         Add(SMSG_NAME_QUERY_RESPONSE, name);
 
@@ -270,8 +363,11 @@ public:
         for (uint8 slot = 0; slot < EQUIPMENT_SLOT_END; ++slot)
             fields[PLAYER_VISIBLE_ITEM_1_ENTRYID + slot * 2] = player->GetVisibleItemEntryFor(player, slot);
 
-        ByteBuffer movement;
+        // The client lets whoever it creates in the air fall at once, and what they are to stand on is still being loaded then.
         MovementInfo standing;
+        standing.SetMovementFlags(MOVEMENTFLAG_ROOT | MOVEMENTFLAG_DISABLE_GRAVITY);
+
+        ByteBuffer movement;
         Unit::BuildMovementPacket(place, Position(), standing, &movement);
         for (UnitMoveType type : { MOVE_WALK, MOVE_RUN, MOVE_RUN_BACK, MOVE_SWIM, MOVE_SWIM_BACK, MOVE_FLIGHT, MOVE_FLIGHT_BACK, MOVE_TURN_RATE, MOVE_PITCH_RATE })
             movement << playerBaseMoveSpeed[type];
@@ -352,28 +448,19 @@ private:
 };
 }
 
-// Every update of a running match: whose crowd control holds an enemy now, and who is dead. Two players holding the same
-// enemy both get the time, and one player holding two enemies gets it twice.
+// Every update of a running match: whose crowd control holds an enemy now. Two players holding the same enemy both get the
+// time, and one player holding two enemies gets it twice.
 void Battleground::TrackHardControl(uint32 diff)
 {
     if (!IsEnabled() || !HasPlayerScores(this))
         return;
 
-    m_TrackedTime += diff;
-
     std::vector<ObjectGuid> holders;
     for (auto const& [guid, _] : m_Players)
     {
         Player* player = ObjectAccessor::FindPlayer(guid);
-        if (!player)
+        if (!player || !player->IsAlive())
             continue;
-
-        if (!player->IsAlive())
-        {
-            if (auto const itr = PlayerScores.find(guid.GetCounter()); itr != PlayerScores.end())
-                itr->second->DeadTime += diff;
-            continue;
-        }
 
         holders.clear();
         for (AuraType type : HardControlAuras)
@@ -436,11 +523,19 @@ void Battleground::BuildVictoryPodium(uint32 winner)
         player.Takedowns = std::max(score->GetHonorableKills(), score->GetKillingBlows());
         player.Damage = score->GetDamageDone();
         player.Healing = score->GetHealingDone();
+        player.Deaths = score->GetDeaths();
         player.HardControl = InSeconds(score->HardControlTime);
+        player.ClutchHeals = score->ClutchHeals;
+        player.Interrupts = score->Interrupts;
+        player.KillStreak = score->BestKillStreak;
+        player.Avenged = score->Avenged;
         if (hasObjective)
+        {
             player.Objectives = score->GetAttr1() + score->GetAttr2() + score->GetAttr3() + score->GetAttr4() + score->GetAttr5();
-        if (m_TrackedTime)
-            player.DeadPercent = 100.f * score->DeadTime / m_TrackedTime;
+            // The first column is flags captured where there are flags; the Strand's second one is its gates.
+            player.ObjectiveWorth = player.Objectives + (objective == PodiumReason::Flags || objective == PodiumReason::FlagsAndBases ? score->GetAttr1()
+                : objective == PodiumReason::Siege ? score->GetAttr2() : 0);
+        }
     }
 
     // An arena's scoreboard has no honorable kills.
@@ -452,14 +547,14 @@ void Battleground::BuildVictoryPodium(uint32 winner)
     // The best in the middle, the second to the left of them and the third to the right, as the camera sees it. The
     // pedestals are one and the same model, sunk into the ground for the lower steps.
     static constexpr uint32 PedestalEntry = 187702, PedestalDisplay = 7695;         // Shattrath Battlemaster Pedestal
-    static constexpr float PedestalScale = 1.6f, PedestalTop = 0.80f * PedestalScale;
+    static constexpr float PedestalScale = 1.6f, PedestalTop = 0.713f * PedestalScale;  // what is stood on; the rim is higher
     struct Step
     {
         float Right, Front, Top, Turn;
     };
     static constexpr std::array<Step, VictoryPodium::Places> steps =
     {{
-        { 0.f, 0.f, 1.6f, 0.f }, { -3.2f, 0.f, 1.15f, 0.15f }, { 3.2f, 0.f, 0.75f, -0.15f }
+        { 0.f, 0.f, 1.46f, 0.f }, { -3.2f, 0.f, 1.01f, 0.15f }, { 3.2f, 0.f, 0.61f, -0.15f }
     }};
 
     PodiumScene scene(this, *spot);
@@ -479,11 +574,19 @@ void Battleground::BuildVictoryPodium(uint32 winner)
     {
         VictoryPodium::Place const& place = places[i];
         Player const* player = _GetPlayer(place.Guid, false, "BuildVictoryPodium");
+        if (!player)
+        {
+            m_VictoryPodium.clear();
+            return;
+        }
+
         m_VictoryPodium << uint64(scene.AddPlayer(player, scene.At(steps[i].Right, steps[i].Front, steps[i].Top, steps[i].Turn)).GetRawValue());
-        m_VictoryPodium << Surnames::Decorated(place.Guid, player->GetName());
+        m_VictoryPodium << GetPlayerDisplayName(player);
         m_VictoryPodium << uint8(player->GetClass());
         m_VictoryPodium << uint8(place.Reason);
         m_VictoryPodium << uint32(place.Value);
     }
     scene.AppendTo(m_VictoryPodium);
+    for (VictoryPodium::Place const& place : places)
+        m_VictoryPodium << uint8(place.Title);
 }

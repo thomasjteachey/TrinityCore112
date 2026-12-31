@@ -32,9 +32,6 @@ import os
 import struct
 import sys
 
-sys.path.insert(0, r"C:\Projects\Gamedev\wow\tools\mpqpy")
-from mpqread import MPQ
-
 DATA = r"C:\Projects\Gamedev\wow\clients\centurion\Data"
 OUT_ROOT = r"C:\Projects\Gamedev\wow\data\patch-staging\TanarisBG-models"
 
@@ -43,6 +40,9 @@ ORDER = ["common.MPQ", "common-2.MPQ", "expansion.MPQ", "lichking.MPQ",
 
 
 def load_archives():
+    sys.path.insert(0, r"C:\Projects\Gamedev\wow\tools\mpqpy")
+    from mpqread import MPQ
+
     out = []
     for n in ORDER:
         p = os.path.join(DATA, n)

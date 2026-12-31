@@ -3,10 +3,10 @@
 CenturionKillCam.lua without a client: Lua 5.1 (lupa), a small frame mock and a stand-in for the client's
 CenturionKillCam function. Checks what must hold for a dead player whatever happens on screen:
 
-  * the usual death popup is always back when the kill cam ends and the player is still dead,
-  * Release Spirit presses that popup's own button, once, and so follows the rules of the place,
-  * an offer to resurrect ends it and is not covered by the death popup,
-  * no release button where the game offers no release,
+  * the usual death popup stays up, where it is, and nothing here presses or hides it,
+  * a release does not end it (the client ends it once the released player moves), and the words say so,
+  * an offer to resurrect and Escape end it,
+  * the words keep clear of the popups in the upper part of the screen,
   * nothing at all happens with the option off.
 """
 
@@ -30,9 +30,8 @@ function methods:SetScript(name, f) self.scripts[name] = f end
 function methods:RegisterEvent(e) self.events[e] = true end
 function methods:SetText(t) self.text = t end
 function methods:GetName() return self.name end
-function methods:Disable() self.grey = true end
-function methods:Enable() self.grey = false end
 function methods:SetTextColor(...) self.colour = { ... } end
+function methods:SetPoint(...) self.point = { ... } end
 function methods:CreateFontString() return CreateFrame("FontString") end
 FRAMES = {}
 function CreateFrame(_, name)
@@ -48,29 +47,26 @@ function Tick()
     for _, f in ipairs(FRAMES) do if f.shown and f.scripts.OnUpdate then f.scripts.OnUpdate(f, 0.02) end end
 end
 
--- the popups
-PRESSED, POPUPS = {}, {}
+-- the popups: whatever this file does to one is written down
+TOUCHED, POPUPS = 0, {}
 local function Popup(which)
     if not POPUPS[which] then
         POPUPS[which] = CreateFrame("Frame", "Popup_" .. which)
-        POPUPS[which].shown, POPUPS[which].which = false, which
+        POPUPS[which].shown = false
     end
     return POPUPS[which]
 end
-FULL = false      -- four other popups are up
-function StaticPopup_Show(which) if FULL and which == "DEATH" then return end Popup(which).shown = true; return Popup(which) end
-function StaticPopup_Hide(which) Popup(which).shown = false end
+local function Touch() TOUCHED = TOUCHED + 1 end
+function StaticPopup_Show(which) Touch(); Popup(which).shown = true; return Popup(which) end
+function StaticPopup_Hide(which) Touch(); Popup(which).shown = false end
+function StaticPopup_OnClick() Touch() end
 function StaticPopup_Visible(which) return Popup(which).shown and Popup(which).name or nil end
-function StaticPopup_OnClick(popup, index) table.insert(PRESSED, popup.which .. index); popup.shown = false; GHOST = index == 1 end
+function Game(which, shown) Popup(which).shown = shown end
 
 -- the player and the client
-STATE, STOPS, DEAD, GHOST, STONE = "idle", 0, false, false, nil
-FALLING, OUTSIDE = nil, nil
-function IsFalling() return FALLING end
-function IsOutOfBounds() return OUTSIDE end
+STATE, STOPS, DEAD, GHOST = "idle", 0, false, false
 function UnitIsDead() return DEAD end
 function UnitIsGhost() return GHOST end
-function HasSoulstone() return STONE end
 function GetPlayerInfoByGUID() return "Mage", "MAGE" end
 function CenturionKillCam(command)
     if command == "stop" then
@@ -85,10 +81,9 @@ BOX = {}
 CenturionCombatOptionsPanel = {}
 CenturionOptions = { Section = function(_, key) return { CVarCheck = function(_, name, cvar) BOX = { key = key, name = name, cvar = cvar } end } end }
 
-function Die(popup)
-    DEAD, GHOST, STATE, PRESSED = true, false, "waiting", {}
-    StaticPopup_Hide("RESURRECT")
-    if popup then StaticPopup_Show("DEATH") else StaticPopup_Hide("DEATH") end
+function Die()
+    DEAD, GHOST, STATE, TOUCHED = true, false, "waiting", 0
+    Game("RESURRECT", false); Game("DEATH", true)
     Fire("PLAYER_DEAD"); Tick(); Tick()
 end
 function Play() STATE = "playing"; Tick(); Tick() end
@@ -115,74 +110,52 @@ def main(root):
     cam = "CenturionKillCamFrame.shown"
     popup = "StaticPopup_Visible('DEATH') ~= nil"
 
+    words = 'table.concat({(function() local t = {} for _, f in ipairs(FRAMES) do if f.text then t[#t + 1] = f.text end end return unpack(t) end)()}, "|")'
+
     check("its box is on the Combat page", (ev("BOX.key"), ev("BOX.cvar")), ("killCam", "killCam"))
     check("Escape closes it", ev("UISpecialFrames[1]"), "CenturionKillCamFrame")
     check("hidden at login", ev(cam), False)
+    check("no buttons of its own", (ev("CenturionKillCamRelease"), ev("CenturionKillCamRise")), (None, None))
+    check("the words hang from the bottom of the screen", ev("FRAMES[2].point[1]"), "BOTTOM")
 
-    run("Die(true)")
-    check("the usual popup stays until the picture begins", ev(popup))
+    run("Die()")
+    check("not there before the picture", ev(cam), False)
     run("Play()")
     check("shown while it plays", ev(cam))
-    check("one Release Spirit at a time", ev(popup), False)
-    check("Release Spirit is there", (ev("CenturionKillCamRelease.shown"), ev("CenturionKillCamRelease.text")), (True, "Release Spirit"))
-    check("no soulstone button without one", ev("CenturionKillCamRise.shown"), False)
-    run("StaticPopup_Show('DEATH'); Tick()")
-    check("the game's popup does not come up over it", ev(popup), False)
+    check("the usual popup is up all the while", ev(popup))
+    check("the words before a release", ev(words), "Somebody|Kill Cam|Release and move to end the kill cam")
+    check("the killer in the colour of the class", ev("FRAMES[2].colour[1]"), 0.4)
+
+    run("GHOST, DEAD = true, false; Game('DEATH', false); Fire('PLAYER_ALIVE'); Tick()")
+    check("released: it goes on", (ev(cam), ev("STATE"), ev("STOPS")), (True, "playing", 0))
+    check("released: the words say what ends it now", ev(words), "Somebody|Kill Cam|Move to end the kill cam")
     run("STATE = 'done'; Tick()")
-    check("over: gone", ev(cam), False)
-    check("over: the popup is back", ev(popup))
-    check("nothing was pressed for the player", ev("#PRESSED"), 0)
+    check("moved, or over: gone", ev(cam), False)
+    check("the popups were left alone", ev("TOUCHED"), 0)
 
-    run("Die(true); Play(); CenturionKillCamRelease.scripts.OnClick(CenturionKillCamRelease)")
-    check("release: the popup's own first button, once", (ev("#PRESSED"), ev("PRESSED[1]")), (1, "DEATH1"))
-    check("release: it ends", (ev(cam), ev("STATE")), (False, "done"))
-    check("release: no popup left", ev(popup), False)
+    run("Die(); Play(); STATE = 'done'; Tick(); Tick()")
+    check("over without a release: gone, the popup still up", (ev(cam), ev(popup), ev("TOUCHED")), (False, True, 0))
+    check("the next death says release again", ev(words), "Somebody|Kill Cam|Release and move to end the kill cam")
 
-    run("STONE = 'Use Soulstone'; Die(true); Play()")
-    check("a soulstone has its button", (ev("CenturionKillCamRise.shown"), ev("CenturionKillCamRise.text")), (True, "Use Soulstone"))
-    run("CenturionKillCamRise.scripts.OnClick(CenturionKillCamRise)")
-    check("soulstone: the popup's second button", ev("PRESSED[1]"), "DEATH2")
-    run("STONE = nil")
-
-    run("Die(true); Play(); StaticPopup_Show('RESURRECT'); Fire('RESURRECT_REQUEST')")
+    run("Die(); Play(); Game('RESURRECT', true); Fire('RESURRECT_REQUEST')")
     check("an offer to resurrect ends it", (ev(cam), ev("STATE")), (False, "done"))
-    check("the offer is not covered", (ev("StaticPopup_Visible('RESURRECT') ~= nil"), ev(popup)), (True, False))
+    check("both popups are the game's own", (ev("StaticPopup_Visible('RESURRECT') ~= nil"), ev(popup), ev("TOUCHED")), (True, True, 0))
 
-    run("Die(true); StaticPopup_Show('RESURRECT'); Fire('RESURRECT_REQUEST'); Tick()")
+    run("Die(); Fire('RESURRECT_REQUEST'); Tick()")
     check("an offer before it begins keeps it away", (ev(cam), ev("STATE")), (False, "done"))
 
-    run("Die(true); Play(); CenturionKillCamFrame:Hide()")
-    check("Escape: ended, popup back", (ev("STATE"), ev(popup)), ("done", True))
+    run("Die(); Play(); CenturionKillCamFrame:Hide()")
+    check("Escape: ended, the popup still up", (ev("STATE"), ev(popup), ev("TOUCHED")), ("done", True, 0))
 
-    run("Die(false); Play()")
-    check("no release where the game offers none", (ev(cam), ev("CenturionKillCamRelease.shown")), (True, False))
-    run("STATE = 'done'; Tick()")
-    check("and no popup made up afterwards", ev(popup), False)
+    run("Die(); Play(); Fire('PLAYER_LEAVING_WORLD')")
+    check("leaving the world ends it", (ev(cam), ev("STATE")), (False, "done"))
 
-    run("Die(true); Play(); DEAD = false; Fire('PLAYER_ALIVE')")
-    check("raised: gone, no death popup", (ev(cam), ev(popup)), (False, False))
-
-    run("CenturionHardcore = { IsOver = function() return true end }; Die(true)")
+    run("CenturionHardcore = { IsOver = function() return true end }; Die()")
     check("a Hardcore run's end has its own questions", ev("STATE"), "done")
     run("CenturionHardcore = nil")
 
-    run("Die(true); FALLING = 1; Play(); CenturionKillCamRelease.scripts.OnClick(CenturionKillCamRelease)")
-    check("in the air: grey, and a click does nothing", (ev("CenturionKillCamRelease.grey"), ev("#PRESSED"), ev(cam)), (True, 0, True))
-    run("FALLING = nil; Tick(); CenturionKillCamRelease.scripts.OnClick(CenturionKillCamRelease)")
-    check("landed: it releases", (ev("CenturionKillCamRelease.grey"), ev("PRESSED[1]")), (False, "DEATH1"))
-    run("Die(true); FALLING, OUTSIDE = 1, 1; Play(); CenturionKillCamRelease.scripts.OnClick(CenturionKillCamRelease)")
-    check("falling out of the world: it releases", ev("PRESSED[1]"), "DEATH1")
-    run("FALLING, OUTSIDE = nil, nil")
-
-    run("Die(true); Play(); FULL = true; STATE = 'done'; Tick(); Tick()")
-    check("no room for the popup yet", (ev(cam), ev(popup)), (False, False))
-    run("FULL = false; Tick()")
-    check("room again: the popup comes back", ev(popup))
-    run("StaticPopup_Hide('DEATH'); Tick(); Tick()")
-    check("and only once", ev(popup), False)
-
-    run("STATE = 'off'; DEAD = true; StaticPopup_Show('DEATH'); Fire('PLAYER_DEAD'); Tick(); Tick()")
-    check("off: nothing changes", (ev(cam), ev(popup)), (False, True))
+    run("DEAD, STATE, TOUCHED = true, 'off', 0; Game('DEATH', true); Fire('PLAYER_DEAD'); Tick(); Tick()")
+    check("off: nothing changes", (ev(cam), ev(popup), ev("TOUCHED")), (False, True, 0))
 
     print(f"{passed} of {passed + failed} checks passed")
     return failed == 0

@@ -29,6 +29,15 @@ namespace
         float Taken = 0.f;
         float Defended = 0.f;
         float Returned = 0.f;
+        float Interrupts = 0.f;
+        float Control = 0.f;
+        float Damage = 0.f;
+        float Healing = 0.f;
+        float Deaths = 0.f;
+
+        // What a play is called after, when there is any of it.
+        float Most() const { return std::max({ Kills, Capture, Save, Taken, Defended, Returned, Interrupts, Control }); }
+        float Sum() const { return Kills + Capture + Save + Taken + Defended + Returned + Interrupts + Control + Damage + Healing + Deaths; }
     };
 
     Shares Share(PlayScore::Numbers const& n, std::vector<PlayScore::Moment> const& moments)
@@ -37,6 +46,7 @@ namespace
 
         Shares shares;
         uint32_t kills = 0;
+        float control = 0.f;
         for (PlayScore::Moment const& m : moments)
         {
             switch (m.What)
@@ -75,8 +85,33 @@ namespace
                 case Deed::FlagReturn:
                     shares.Returned += n.FlagReturn;
                     break;
+                case Deed::Interrupt:
+                {
+                    float const points = n.Interrupt + (m.WasHeal ? n.InterruptHeal : 0.f) + (m.TargetCarried ? n.HinderedCarrier : 0.f);
+                    shares.Interrupts += m.TargetIsBot ? points * n.BotVictim : points;
+                    break;
+                }
+                case Deed::HardControl:
+                {
+                    float const length = float(std::clamp(m.HeldMs, n.ControlFromMs, n.ControlLongMs) - n.ControlFromMs) / float(n.ControlLongMs - n.ControlFromMs);
+                    float const points = std::min(n.Control + (n.ControlLong - n.Control) * length + (m.TargetCarried ? n.HinderedCarrier : 0.f), n.ControlMost - control);
+                    control += points;
+                    shares.Control += m.TargetIsBot ? points * n.BotVictim : points;
+                    break;
+                }
+                case Deed::Damage:
+                    shares.Damage += n.Damage * m.Bars * (m.TargetIsBot ? n.BotVictim : 1.f);
+                    break;
+                case Deed::Healing:
+                    shares.Healing += n.Healing * m.Bars;
+                    break;
+                case Deed::Death:
+                    shares.Deaths += n.Death;
+                    break;
             }
         }
+        shares.Damage = std::min(shares.Damage, n.EffortMost);
+        shares.Healing = std::min(shares.Healing, n.EffortMost);
         return shares;
     }
 }
@@ -86,8 +121,7 @@ float PlayScore::Points(Numbers const& numbers, std::vector<Moment> const& momen
     if (moments.empty())
         return 0.f;
 
-    Shares const s = Share(numbers, moments);
-    float const points = s.Kills + s.Capture + s.Save + s.Taken + s.Defended + s.Returned;
+    float const points = Share(numbers, moments).Sum();
     return moments.front().StarIsBot ? points * numbers.BotStar : points;
 }
 
@@ -102,16 +136,40 @@ PlayScore::Play PlayScore::Describe(Numbers const& numbers, std::vector<Moment> 
     play.Star = moments.front().Star;
     play.StarIsBot = moments.front().StarIsBot;
 
-    uint32_t const first = moments.front().Time;
-    uint32_t const last = moments.back().Time;
+    uint32_t first = moments.back().Time;
+    uint32_t last = moments.front().Time;
     auto const before = [](uint32_t time, uint32_t ms) { return time > ms ? time - ms : 0; };
+    for (Moment const& m : moments)
+    {
+        if (m.What == Deed::Death)
+            continue;                                                   // nobody needs to see that
+        first = std::min(first, before(m.Time, m.HeldMs / 2));          // how the enemy got into it is part of it
+        last = std::max(last, m.Time);
+    }
     play.To = last + numbers.TailMs;
     play.From = std::max(std::min(before(first, numbers.LeadMs), before(last, numbers.LeadLastMs)), before(play.To, numbers.LongestMs));
 
     // What gave the most points is what it is called.
     Shares const s = Share(numbers, moments);
-    float const most = std::max({ s.Kills, s.Capture, s.Save, s.Taken, s.Defended, s.Returned });
-    if (most == s.Capture)
+    float const most = s.Most();
+    if (most <= 0.f)
+    {
+        Deed const what = s.Healing > s.Damage ? Deed::Healing : Deed::Damage;
+        play.Why = what == Deed::Healing ? Reason::Healing : Reason::Damage;
+        float hardest = -1.f;
+        for (Moment const& m : moments)
+        {
+            if (m.What != what)
+                continue;
+            play.Value += m.Amount;
+            if (m.Bars > hardest)
+            {
+                hardest = m.Bars;
+                play.Target = m.Target;
+            }
+        }
+    }
+    else if (most == s.Capture)
     {
         play.Why = Reason::Capture;
         for (Moment const& m : moments)
@@ -155,6 +213,35 @@ PlayScore::Play PlayScore::Describe(Numbers const& numbers, std::vector<Moment> 
             }
         }
     }
+    else if (most == s.Control)
+    {
+        play.Why = Reason::HardControl;
+        uint32_t longest = 0;
+        for (std::size_t i = 0; i < moments.size(); ++i)
+        {
+            Moment const& m = moments[i];
+            if (m.What != Deed::HardControl)
+                continue;
+            if (std::none_of(moments.begin(), moments.begin() + i, [&](Moment const& other) { return other.What == m.What && other.Target == m.Target; }))
+                ++play.Value;
+            if (m.HeldMs > longest)
+            {
+                longest = m.HeldMs;
+                play.Target = m.Target;
+            }
+        }
+    }
+    else if (most == s.Interrupts)
+    {
+        play.Why = Reason::Interrupts;
+        for (Moment const& m : moments)
+        {
+            if (m.What != Deed::Interrupt)
+                continue;
+            ++play.Value;
+            play.Target = m.Target;
+        }
+    }
     else
         play.Why = most == s.Returned ? Reason::FlagReturn : most == s.Taken ? Reason::BaseTaken : Reason::BaseDefended;
 
@@ -167,13 +254,39 @@ void PlayScore::Judge::Add(Moment const& moment)
         return;
 
     std::vector<Moment>& recent = _recent[moment.Star];
-    // Only what a play could still hold: a save is told of once the saved one has lived on for a while.
-    uint32_t const keep = 2 * _numbers.WindowMs + _numbers.SaveSurviveMs;
+    // Only what a play could still hold: a save is told of once the saved one has lived on for a while, crowd control once it
+    // is over or has lasted as long as counts.
+    uint32_t const keep = 2 * _numbers.WindowMs + std::max(_numbers.SaveSurviveMs, _numbers.ControlLongMs / 2 + _numbers.ControlGapMs);
     std::erase_if(recent, [&](Moment const& m) { return m.Time + keep < moment.Time; });
 
     auto const at = recent.insert(std::upper_bound(recent.begin(), recent.end(), moment.Time,
         [](uint32_t time, Moment const& m) { return time < m.Time; }), moment);
-    Weigh(recent, std::size_t(at - recent.begin()));
+    if (moment.What == Deed::Death)
+        Lower(recent, moment);
+    else
+        Weigh(recent, std::size_t(at - recent.begin()));
+}
+
+// The star has died: a play that is not over yet has that in it, and another part of the same fight may be the better one
+// now.
+void PlayScore::Judge::Lower(std::vector<Moment> const& moments, Moment const& death)
+{
+    auto const itr = _pending.find(death.Star);
+    if (itr == _pending.end())
+        return;
+
+    uint32_t const from = itr->second.Moments.front().Time;
+    if (death.Time < from || death.Time > from + _numbers.WindowMs)
+        return;
+
+    _pending.erase(itr);
+    for (std::size_t i = 0; i < moments.size(); ++i)
+        if (moments[i].Time >= from && moments[i].What != Deed::Death)
+            Weigh(moments, i);
+
+    // One that has been handed out before does not come again.
+    if (auto const again = _pending.find(death.Star); again != _pending.end() && again->second.Points <= _best)
+        _pending.erase(again);
 }
 
 // The best row of deeds no longer than a play that holds the one at `index`.

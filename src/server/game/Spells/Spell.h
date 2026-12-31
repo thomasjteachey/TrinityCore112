@@ -450,6 +450,9 @@ class TC_GAME_API Spell
         uint64 GetDelayMoment() const { return m_delayMoment; }
         uint64 CalculateDelayMomentForDst() const;
         void RecalculateDelayMomentForDst();
+        // Centurion: the missile flies at these heights (world z, one every step
+        // yards along the ground, the last at the destination), not straight.
+        void SetMissilePath(float step, std::vector<float> heights) { m_missilePathStep = step; m_missilePathHeights = std::move(heights); }
         uint8 GetRuneState() const { return m_runesState; }
         void SetRuneState(uint8 value) { m_runesState = value; }
 
@@ -531,6 +534,8 @@ class TC_GAME_API Spell
         // Delayed spells system
         uint64 m_delayStart;                                // time of spell delay start, filled by event handler, zero = just started
         uint64 m_delayMoment;                               // moment of next delay call, used internally
+        float m_missilePathStep = 0.0f;                     // see SetMissilePath
+        std::vector<float> m_missilePathHeights;
         bool m_immediateHandled;                            // were immediate actions handled? (used by delayed spells only)
         bool m_resetStarfireSnareAfterCast;
         bool m_appliedBeefsTenacityHurricaneAura;

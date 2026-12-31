@@ -31,7 +31,8 @@
 // clip follows in small pieces behind the final scores and all the rest, no faster than a slow line can take.
 //
 // Nothing is written down, and nothing here costs more than a look at one number, unless
-// Centurion.PlayOfTheGame.Enable is on and somebody in the match has asked for plays. Then the work is done by the
+// Centurion.PlayOfTheGame.Enable is on and somebody in the match has asked for plays. (But clutch heals and interrupts are
+// counted in every match, for the podium: Battleground::NoteHeal and NoteInterrupt.) Then the work is done by the
 // thread that updates the match's map, right after each update: no other match waits for it, and no lock is taken that
 // another map might hold. What was written down 13 seconds ago is written over, so in the long run nothing is
 // allocated either. Centurion.PlayOfTheGame.Measure tells how much time and memory it comes to.
@@ -58,6 +59,7 @@
 class Battleground;
 class DynamicObject;
 class Player;
+class SpellInfo;
 class Unit;
 class WorldObject;
 class WorldPacket;
@@ -80,7 +82,12 @@ public:
     void OnPacket(WorldObject const* source, WorldPacket const& packet);
     void OnArea(DynamicObject const* area, bool added);
     void OnKill(Player const* victim, Player const* killer);
-    void OnHeal(Unit const* by, Player const* victim, uint32 gain);
+    // What a heal would be if it saves somebody, nobody's while nothing is written down; and that it did.
+    PlayScore::Moment SaveBy(Player const* healer, Player const* victim, float healthPct);
+    void OnSaved(PlayScore::Moment const& moment);
+    void OnInterrupt(Player const* player, Player const* target, bool wasHeal);
+    // Damage that did something to an enemy, or healing to somebody of the same side.
+    void OnEffort(PlayScore::Deed what, Player const* player, Player const* target, uint32 amount);
     void OnScore(Player const* player, uint32 type);
 
     // The match is decided, everybody still stands where they stood. Sends the card and returns how long the clients
@@ -100,10 +107,23 @@ private:
         Unit const* Here = nullptr;                         // only within Sample
     };
 
-    struct Save
+    // Somebody kept in hard crowd control by somebody.
+    struct Hold
+    {
+        ObjectGuid Holder;
+        ObjectGuid Held;
+        uint32 Began = 0;
+        uint32 Seen = 0;                                    // the last time it was still so
+        bool Carried = false;
+        bool Told = false;
+    };
+
+    // The damage or the healing somebody is doing, until it is told to the judge.
+    struct Effort
     {
         PlayScore::Moment Done;
-        uint32 Due = 0;
+        uint32 Began = 0;
+        uint32 Hardest = 0;                                 // the most at once: its target is the one it is about
     };
 
     // Somebody with the objective, and how far they still have to go.
@@ -170,7 +190,9 @@ private:
     void Sample();
     void NoteCarriers(bool newPage);
     PlayScore::Moment MomentOf(PlayScore::Deed deed, Player const* star, Player const* target, float yards) const;
-    void SettleSaves(bool last);
+    bool Carries(ObjectGuid guid) const;
+    void NoteHolds(bool last);
+    void NoteEfforts(bool last);
     void Keep(PlayScore::Play const& play);
     uint32 SendCard();
     void SendPieces();
@@ -192,8 +214,8 @@ private:
     std::unordered_map<ObjectGuid, PlayClip::Actor> _areas; // of spells, on the ground right now
     std::unordered_map<uint64, PlayClip::Person> _people;
     std::vector<Carrier> _carriers;                         // a moment ago
-    std::unordered_map<ObjectGuid, uint32> _lastSaved;
-    std::vector<Save> _saves;
+    std::vector<Hold> _holds;                               // right now
+    std::vector<Effort> _efforts;                           // the last second's
 
     // Used again and again.
     std::vector<PlayClip::Actor> _spareActors;
@@ -224,6 +246,8 @@ namespace PlayOfTheGame
     void Broadcast(WorldObject const* source, WorldPacket const* packet);
     void Area(DynamicObject const* area, bool added);
     void Heal(Unit const* healer, Unit const* victim, uint32 gain);
+    void Interrupt(Unit const* caster, Unit const* target, SpellInfo const* spell);
+    void Damage(Player const* attacker, Unit const* victim, uint32 damage);
 
     // Something was sent to everybody around `source`.
     inline void OnBroadcast(WorldObject const* source, WorldPacket const* packet)
@@ -239,11 +263,25 @@ namespace PlayOfTheGame
             Area(area, added);
     }
 
-    // `victim` has just been healed by `gain`.
+    // `victim` has just been healed by `gain`. Clutch heals are counted whether or not any match writes itself down.
     inline void OnHeal(Unit const* healer, Unit const* victim, int32 gain)
     {
-        if (gain > 0 && Recorders.load(std::memory_order_relaxed))
+        if (gain > 0 && healer && victim)
             Heal(healer, victim, uint32(gain));
+    }
+
+    // `attacker` is about to take `damage` of `victim`'s health.
+    inline void OnDamage(Player const* attacker, Unit const* victim, uint32 damage)
+    {
+        if (damage && Recorders.load(std::memory_order_relaxed))
+            Damage(attacker, victim, damage);
+    }
+
+    // An interrupt of `caster`'s has just cut off `spell`, which `target` was casting. Counted likewise.
+    inline void OnInterrupt(Unit const* caster, Unit const* target, SpellInfo const* spell)
+    {
+        if (caster && target && spell)
+            Interrupt(caster, target, spell);
     }
 
     // Whether any match may have a recorder: one of the settings is on.

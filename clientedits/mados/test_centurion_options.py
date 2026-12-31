@@ -43,7 +43,7 @@ function GetBindingText(command) return command end
 CVARS = {
     centurionNameTags = "1", centurionOutline = "1", centurionSolidZoom = "0", centurionHDPortraits = "1",
     centurionHDFonts = "1", centurionIconSnap = "0", clothPhysics = "0.5", bodyJiggle = "0.5", battleWear = "0.5", bloodSpray = "1", crunch = "0.4", killCam = "1",
-    victoryPodium = "1", ragdollDeaths = "1", sprayShowOthers = "1", showSwingTimer = "0", rightClickAutoShot = "1",
+    victoryPodium = "1", ragdollDeaths = "1", sprayShowOthers = "1", gearPaintShowOthers = "1", showSwingTimer = "0", rightClickAutoShot = "1",
     autoRangedCombat = "1", gamepadEnabled = "1", gamepadFaceMovement = "1", gamepadFollowCamera = "0",
     gamepadInvertY = "0", gamepadHUD = "1", gamepadCameraSpeed = "1.00", gamepadCursorSpeed = "1.20",
     gamepadLeftDeadzone = "0.20", gamepadRightDeadzone = "0.20", gamepadDualSense = "0", gamepadState = "-1",
@@ -417,12 +417,15 @@ for _, item in ipairs({ { "CenturionVictoryPodiumCheck", "victoryPodium" }, { "T
 end
 CenturionOptions.Section(CenturionOptions.home, "sprays", "Sprays"):CVarCheck("CenturionOptionsSpraysOthers",
     "sprayShowOthers", "Show other players' sprays")
+CenturionOptions.Section(CenturionOptions.home, "paint", "Painted armor"):CVarCheck("CenturionGearPaintOthers",
+    "gearPaintShowOthers", "Show other players' painted armor")
 check("the kill cam is on PvP", CenturionMatchOptionsPanel.sections.killCam ~= nil, true)
 check("and not on Timers and Meters", CenturionCombatOptionsPanel.sections.killCam, nil)
 check("what a match shows has its own page", CenturionMatchOptionsPanel.sections.match ~= nil, true)
 check("and is not on Display", InterfaceOptionsDisplayPanel.sections.match, nil)
 check("sprays are on Display, across both columns",
     InterfaceOptionsDisplayPanel.sections.sprays:GetWidth(), 381)
+check("and so is painted armor", InterfaceOptionsDisplayPanel.sections.paint:GetWidth(), 381)
 
 -- 3. every page fits the panel ----------------------------------------------------------
 local PANEL_HEIGHT, MARGIN = 428, 16
@@ -476,6 +479,7 @@ CVarBox("CenturionMatchOptionsPanel", "CenturionKillCamCheck", "killCam")
 CVarBox("CenturionMatchOptionsPanel", "CenturionVictoryPodiumCheck", "victoryPodium")
 CVarBox("CenturionEffectsPanel", "CenturionBloodSprayCheck", "bloodSpray")
 CVarBox("InterfaceOptionsDisplayPanel", "CenturionOptionsSpraysOthers", "sprayShowOthers")
+CVarBox("InterfaceOptionsDisplayPanel", "CenturionGearPaintOthers", "gearPaintShowOthers")
 CVarBox("InterfaceOptionsDisplayPanel", "CenturionOutlineCheck", "centurionOutline")
 CVarBox("InterfaceOptionsCameraPanel", "CenturionSolidZoomCheck", "centurionSolidZoom")
 CVarBox("CenturionCombatOptionsPanel", "CenturionSwingTimerCheck", "showSwingTimer")
@@ -715,7 +719,8 @@ def exercise(root, wow):
                      "Gameplay/Realm/Modules/CenturionButtonVisuals.lua", "Gameplay/Realm/Modules/CenturionDamageMeter.lua",
                      "Gameplay/Realm/Modules/CenturionCooldownViewer.lua", "Gameplay/Realm/Modules/CenturionKillCam.lua",
                      "Gameplay/Realm/Modules/CenturionVictoryPodium.lua", "Gameplay/Realm/Modules/CenturionMatchMusic.lua",
-                     "Gameplay/Realm/Modules/CenturionPlayOfTheGame.lua", "Gameplay/Realm/Modules/CenturionCharacterScreen.lua", "Gameplay/Realm/Modules/CenturionSprays.lua"):
+                     "Gameplay/Realm/Modules/CenturionPlayOfTheGame.lua", "Gameplay/Realm/Modules/CenturionCharacterScreen.lua", "Gameplay/Realm/Modules/CenturionSprays.lua",
+                     "Gameplay/Realm/Modules/CenturionGearPaint.lua"):
         source = (ui / relative).read_text(encoding="utf-8-sig").replace("\r\n", "\n")
         count += 1
         compiled = loadstring(source, "@" + relative)

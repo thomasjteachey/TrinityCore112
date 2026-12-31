@@ -6,7 +6,8 @@ test_play_of_the_game_ui.py and a stand-in for the client's CenturionPodium func
   * by itself once a match, after the play or at once when there is none, and the scores open beside it,
   * never over scores the player asked for, not when the match is about to close, and not with the option off,
   * Show Podium on the final scoreboard brings it at any time, and is there only when it can,
-  * the interface is always back afterwards, and nothing is left outside.
+  * the interface is always back afterwards, and nothing is left outside,
+  * what earned a place is in words, and a reason only a newer server knows leaves the name alone.
 """
 
 from pathlib import Path
@@ -27,21 +28,23 @@ local more = {
     GetWidth = function() return 1365 end, GetHeight = function() return 24 end,
     GetPoint = function(self) return self.point or "TOP", UIParent, "TOP", 0, -100 end,
     SetPoint = function(self, point) self.point = point end,
+    SetText = function(self, text) TEXTS[self] = text or ""; get(self, "SetText")(self, text) end,
 }
 frameMeta.__index = function(self, key) return more[key] or get(self, key) end
 WorldStateScoreFrameLeaveButton = CreateFrame("Button", nil, WorldStateScoreFrame)
 function hooksecurefunc(name, f) local old = _G[name]; _G[name] = function(...) old(...) f(...) end end
 
-CVARS, PLACES, SHOWN, EXPIRES, NOW = { victoryPodium = "1" }, 0, false, 60000, 0
+CVARS, PLACES, SHOWN, EXPIRES, NOW, REASON, TEXTS = { victoryPodium = "1" }, 0, false, 60000, 0, 1, {}
 function GetCVar(name) return CVARS[name] end
 function GetTime() return NOW end
 function GetBattlefieldInstanceExpiration() return EXPIRES end
 function CenturionPodium_GetNumPlaces() return PLACES end
-function CenturionPodium_GetPlace(index) if index <= PLACES then return "Winner" .. index, "DRUID", 1, 1234567 end end
+function CenturionPodium_GetPlace(index) if index <= PLACES then return "Winner" .. index, "DRUID", REASON, 12, TITLE and TITLE[index] end end
 function CenturionPodium_Show(show) SHOWN = show end
 function CenturionPodium_IsReady() return SHOWN end
 function CenturionPodium_SetView(left) LEFT_EDGE = left end
 function CenturionPodium_GetAnchor() if SHOWN then return 0.5, 0.5 end end
+function CenturionPodium_GetHead() if SHOWN then return 0.5, 0.7 end end
 function CenturionPodium_Emote() end
 BOXES = {}
 CenturionOptions.Section = function() return { CVarCheck = function(_, _, cvar, _, _, changed) BOXES[cvar] = changed or function() end end } end
@@ -68,6 +71,7 @@ function See()
     return UIParent:IsShown() and (WorldStateScoreFrame:IsVisible() and "scores" or "game") or "away"
 end
 function Offered() return visible("CenturionVictoryPodiumAgain") end
+function Says(words) for _, text in pairs(TEXTS) do if text:gsub("^|c.-|r  ", "") == words then return true end end return false end
 """
 
 passed = failed = 0
@@ -139,6 +143,24 @@ for kind in ("pvp", "arena"):
     check(kind + ": outside", see(lua, "Outside()"), ("game", False))
     lua.execute(f'Enter("{kind}"); Decided(false); Wait(1)')
     check(kind + ": the next match has its own", see(lua), ("alone", False))
+
+for reason, says in ((0, "12 Killing Blows"), (9, "12 seconds of Hard CC"), (10, "12 Clutch Heals"), (11, "12 Interrupts"), (12, "12 Kills in a Row"),
+                     (13, "12 Teammates Avenged"), (14, "Never Died"), (99, "")):
+    lua = client()
+    lua.execute(f"REASON = {reason}; Decided(false); Wait(12)")
+    check(f"reason {reason}: the podium stands", see(lua), ("beside", True))
+    check(f"reason {reason}: {says or 'only the name'}", lua.eval("Says")(says) and lua.eval("Says")("Winner1"))
+    check(f"reason {reason}: and no other", any(lua.eval("Says")(other) for other in ("12 Healing", "12 Objectives")), False)
+
+# what stands above their heads: the best is also the MVP; an older server knows of no titles, a newer one of more
+for titles, says, not_there in (("{ 1, 2, 9 }", ("MVP\nPainbringer", "Main Healer", "Sole Survivor"), "MVP"),
+                                ("{ 16, 12, 10 }", ("MVP\nProtector", "Siege Master", "Flag Runner"), "MVP"),
+                                ("nil", ("MVP",), "Painbringer"), ("{ 0, 0, 99 }", ("MVP",), "Painbringer")):
+    lua = client()
+    lua.execute(f"TITLE = {titles}; Decided(false); Wait(1)")
+    check(f"titles {titles}: the podium stands", see(lua), ("alone", False))
+    check(f"titles {titles}", [title for title in says if not lua.eval("Says")(title)], [])
+    check(f"titles {titles}: and no other", lua.eval("Says")(not_there), False)
 
 lua = client()
 lua.execute("Decided(false, 0); Wait(1)")

@@ -170,6 +170,12 @@ def plan_slots(clips):
             by_category["attack"] = tagged
     if "spell" not in by_category and "spell2" in by_category:
         by_category["spell"] = by_category.pop("spell2")
+    if "slam" not in by_category and "spell" in by_category:
+        # A WC3 ability plays "Spell" unless it names another clip (Balin's Tomb Legolas's Sword
+        # Slash), while the WoW visual standing in for it may play Special1H (Mortal Strike's).
+        # Without a slot of its own that cast showed nothing, so a model with no Attack Slam
+        # gives its special-strike ids to its Spell clip.
+        by_category["slam"] = by_category["spell"]
     if "run" not in by_category and "walk" in by_category:
         by_category["run"] = by_category["walk"]
     if "channel" not in by_category and "ready" in by_category:

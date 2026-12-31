@@ -169,9 +169,12 @@ knock-backs with a stun or a root in them and logs `MID|PASS` or `MID|FAIL` with
   pack that holds only `CenturionBuild.txt` with `12343`; the first log line says which rule was played.
 - Put `MIDAIR_DEATH = true` in front of the scenario for the death trial alone (a body keeps the jump it died in). It
   leaves the character dead: always run the cleanup.
-- `MIDAIR_REPEAT = 8` in the same place repeats the stun on the way up, to see how often the held key takes over again.
-  On 2026-12-30 it did not after about one stun in six, on both rules: the key is still held, but the character stands
-  until it is pressed anew. That is a fault of its own in the client; `then moves on` fails for it, not for the drop.
+- `MIDAIR_REPEAT = 24` in the same place, with `-TimeoutSeconds 360`, tests the held key instead: 24 stuns on the way up, eight
+  knockdowns, a turn key held through one and a key let go during one (the character must stay put). The Knockdown animation
+  (2 s) lets no movement key through and can outlast its stun. A client without `claude/held-key-after-stun` then stands until
+  the key is pressed anew: `then moves on` fails at every knockdown and at a few of the 24. With it nothing fails, on both rules
+  (2026-12-30); the character sets off when the animation ends.
+- `MIDAIR_REPEAT, MIDAIR_ALL = 24, true` plays the usual trials after that, all in one run of about 2.5 minutes.
 - `CastSpellByID` does nothing at all, without an error, for a spell with the attribute 0x80 (hidden), even when
   `character_spell` has it: the client gives it no place in the spellbook. Pick another spell for a test.
 - It needs an exe with `MadosQAMovement` (automation builds since `claude/eternity-midair-root`).
@@ -318,3 +321,10 @@ it stains, by twelve parts of the body and in more than one colour.
 
 Without the client: `..\test_battle_wear.py <centurion-mados checkout>` (the stains in the shader) and
 `..\test_blood_spray_scenario.py` (both scenarios against a pretend client, good and bad).
+
+## Moonkins flap (2026-12-30)
+
+`moonkin_flap.lua` on Madosprobe: `-Place '-13204,275,21.9,0'`, about 75 s. It jumps and uses Feral Charge - Moonkin in
+the druid's body and in the owlkin's (Empowered Moonkin), reads the playing animation each frame with
+`MadosQAAnimation()`, and logs `FLAP|PASS or FAIL|trial|numbers`. It also jumps out of a cast pose, presses keys and casts
+in the air, leaps along a server parabola as playerbots do, and checks that a knock-back does not flap.
