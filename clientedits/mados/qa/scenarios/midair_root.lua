@@ -10,6 +10,7 @@
 -- on the character itself: a 1 s stun, a 1.5 s root. Not a spell with the attribute 0x80 (hidden): the client gives
 -- it no place in the spellbook, and CastSpellByID then does nothing at all.
 local STUN, ROOT, SUICIDE = 47007, 62187, 7
+local SNEEZE, KNOCKED = 31428, 68848
 local FALLING, FAR, ROOTED, PENDING, DIRECTIONS = 0x1000, 0x2000, 0x800, 0x100000, 0xF
 local eternity = select(2, GetBuildInfo()) == "12343"
 local function L(text) table.insert(MadosSelfTestLog, "MID|" .. text) end
@@ -108,7 +109,7 @@ local function Main()
     Sleep(4)
     wipe(MadosSelfTestLog)                         -- a saved variable: the last run's lines are still in it
     L("BUILD|" .. tostring(select(2, GetBuildInfo())) .. (eternity and " Eternity's rule" or " stock rule"))
-    for _, spell in ipairs({ STUN, ROOT, SUICIDE }) do
+    for _, spell in ipairs({ STUN, ROOT, SUICIDE, MIDAIR_REPEAT and SNEEZE or STUN, MIDAIR_REPEAT and KNOCKED or STUN }) do
         if not IsSpellKnown(spell) then L("FAIL|setup|the character does not know spell " .. spell) end
     end
     if MIDAIR_DEATH then
@@ -116,7 +117,21 @@ local function Main()
         Sleep(1)
     elseif MIDAIR_REPEAT then
         for i = 1, MIDAIR_REPEAT do Trial("stun on the way up " .. i, { go = "MoveForward", spell = STUN, delay = 0.05 }) end
-    else
+        -- Knocked down without a swing of its own to hide it: the animation (2 s) always plays, and outlasts or ties the stun.
+        for i = 1, 4 do Trial("knockdown, 1 s stun " .. i, { go = "MoveForward", spell = SNEEZE, ground = true }) end
+        for i = 1, 4 do Trial("knockdown, 2 s stun " .. i, { go = i % 2 == 0 and "MoveForward" or "StrafeLeft", spell = KNOCKED, ground = true }) end
+        Until(function(f) return not Has(f, FALLING + ROOTED + PENDING) end, 5)
+        Secure("TurnLeftStart()") Sleep(0.3) Secure("CastSpellByID(" .. SNEEZE .. ")")
+        local held = Until(function(f) return Has(f, ROOTED) end, 1) and Until(function(f) return not Has(f, 0x10) end, 0.3)
+        local on = Until(function(f) return Has(f, 0x10) end, 4)
+        L((held and on and "PASS" or "FAIL") .. "|turn key held through a knockdown, then moves on|held=" .. tostring(held) .. " turns=" .. tostring(on))
+        Secure("TurnLeftStop()") Sleep(0.5)
+        Secure("MoveForwardStart()") Sleep(0.35) Secure("CastSpellByID(" .. SNEEZE .. ")")
+        held = Until(function(f) return Has(f, ROOTED) end, 1) Sleep(0.3) Secure("MoveForwardStop()")
+        local moved = Until(function(f) return Has(f, DIRECTIONS) end, 3)
+        L((held and not moved and "PASS" or "FAIL") .. "|key let go during a knockdown, stands|held=" .. tostring(held) .. " moved=" .. tostring(moved))
+    end
+    if not MIDAIR_DEATH and (MIDAIR_ALL or not MIDAIR_REPEAT) then
         Trial("free jump", { go = "MoveForward" })
         Trial("stun on the way up", { go = "MoveForward", spell = STUN, delay = 0.05, trace = true })
         Trial("stun on the way down", { go = "MoveForward", spell = STUN, delay = 0.45 })
@@ -146,4 +161,4 @@ frame:SetScript("OnEvent", function(self, event, ...)
         if not ok then L("LUAERR|" .. tostring(message)) ForceQuit() end
     end)
 end)
-MadosSelfTestScenario = { { "wait", 90 }, { "quit" } }
+MadosSelfTestScenario = { { "wait", MIDAIR_REPEAT and 320 or 90 }, { "quit" } }
