@@ -1,5 +1,5 @@
--- Hired help on the bounty board (CENTURION_BountyBoard.lua), without a board or a realm that has it: the character
--- whispers itself what custom_hirelings.cpp would send. Every line of the log
+-- Hired help on the bounty board (CENTURION_BountyBoard.lua), without a board or a realm that has it: the test
+-- says what custom_hirelings.cpp would send. Every line of the log
 -- with CHECK has to say ok. No place, map or SQL needed.
 local function Log(text) table.insert(MadosSelfTestLog, ("%.2f HIRE %s"):format(GetTime(), text)) end
 seterrorhandler(function(message) Log("CHECK FAIL LUA ERROR " .. tostring(message)) end)
@@ -13,9 +13,25 @@ end
 local script, wake = nil, 0
 local function wait(seconds) coroutine.yield(GetTime() + seconds) end
 local function Check(good, what) Log("CHECK " .. (good and "ok " or "FAIL ") .. what) end
+-- The realm's lines go straight to the board's own event handler: a server drops every "CCGAME" line a client sends,
+-- so that nobody can play the realm to somebody else. The handler is the one that opens the board on BBOP.
+local handler
+local function Deliver(line)
+    if handler then return handler:GetScript("OnEvent")(handler, "CHAT_MSG_ADDON", "CCGAME", line, "WHISPER", "") end
+    local f = EnumerateFrames()
+    while f do
+        local on = f:IsEventRegistered("CHAT_MSG_ADDON") and f:GetScript("OnEvent")
+        if on then
+            on(f, "CHAT_MSG_ADDON", "CCGAME", line, "WHISPER", "")
+            if CenturionBountyBoard:IsShown() then handler = f return end
+        end
+        f = EnumerateFrames(f)
+    end
+    Log("CHECK FAIL nothing answered " .. line)
+end
 local function Say(...)
-    for _, line in ipairs({ ... }) do send("CCGAME", line, "WHISPER", UnitName("player")) end
-    wait(1.5)
+    for _, line in ipairs({ ... }) do Deliver(line) end
+    wait(1)
 end
 local function Shot(label) Log("shot " .. label) Screenshot() wait(0.7) end
 -- The visible button with this label.
