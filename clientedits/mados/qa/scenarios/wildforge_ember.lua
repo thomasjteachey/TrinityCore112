@@ -144,6 +144,7 @@ local function Script()
         bag, slot = Find(entry)
         local used, report, aiming = Use(("UseContainerItem(%d, %d)"):format(bag, slot))
         Check(aiming and used == 0 and not report and errors[1] ~= nil, "refused on " .. entry .. ": " .. tostring(errors[1]))
+        wait(1.5)                                   -- the global cooldown of the try
     end
 
     -- In the bags: a blue necklace, a purple shield, orange axes

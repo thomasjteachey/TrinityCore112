@@ -17,7 +17,7 @@ for n in wildforge_ember wildforge_ember_after; do
   echo "===== $n"
   MF_HELD=Queue pwsh -NoProfile -File "$(cygpath -w "$ROOT/tools/tanaris/realm/rts-qa.ps1")" -Exe "$EXE" -Server "$SERVER" -Pack "$PACK" -Map 1 -Place '7766.5,-4100.8,697.6,2.66' \
     -TimeoutSeconds 400 -Scenario "$(cygpath -w "$HERE/$n.lua")" > "$WORK/$n.txt" 2>&1 || true
-  run=$(grep -oP '^run: \K.*(?= \(\d+ s)' "$WORK/$n.txt" | tail -1 | tr -d '\r'); [ -n "$run" ] || { echo "NO RUN"; tail -12 "$WORK/$n.txt"; exit 1; }
+  run=$(grep -oP '^run: \K.*(?= \(\d+ s)' "$WORK/$n.txt" | tail -1 | tr -d '\r' || true); [ -n "$run" ] || { echo "NO RUN"; tail -12 "$WORK/$n.txt"; exit 1; }
   echo "$run"; grep '^TIMEOUT' "$WORK/$n.txt" || true
   L=$(cygpath -u "$run")/MadosSelfTestLog.lua; from=$(grep -n 'in world' "$L" | tail -1 | cut -d: -f1)
   tail -n +"${from:-1}" "$L" | grep EMBER > "$WORK/$n.log"; cp "$WORK/$n.log" "$(cygpath -u "$run")/ember.log"
