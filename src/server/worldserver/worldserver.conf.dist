@@ -5158,6 +5158,8 @@ Centurion.BountyBoard.GossipTextId = 900310
 #        20), HuntBubbles 2 / MokgoraBubbles 3 / RecoveryBubbles 0 (twentieths of a level),
 #        MokgoraMoney 1.5 / RecoveryMoney 0.5 (money multipliers), CappedMoney 1.5 (at the level
 #        cap, instead of experience), SealsHunt 1 / SealsMokgora 2 / SealsRecovery 1,
+#        MokgoraCooldownMinutes 120 (one board Mok'gora per account this often, counted from the
+#        moment the duel begins and kept through a restart; 0 = no limit),
 #        RankAt "5,15,35,75", KeepsakeItem 4486, TabardItem 3557, HeadsmanTitle 210,
 #        RelentlessTitle 211, SealsPosse 3, PosseMoney 2.0, PosseBubbles 3, Posse.MinGroup 2,
 #        MostWanted.Multiplier 3, MostWanted.ResetHour 6 (server clock, UTC), MostWanted.MissingMinutes
@@ -5217,6 +5219,7 @@ Centurion.BountyBoard.Notices.MokgoraBubbles = 3
 Centurion.BountyBoard.Notices.RecoveryBubbles = 0
 Centurion.BountyBoard.Notices.MokgoraMoney = 1.5
 Centurion.BountyBoard.Notices.RecoveryMoney = 0.5
+Centurion.BountyBoard.Notices.MokgoraCooldownMinutes = 120
 Centurion.BountyBoard.Notices.CappedMoney = 1.5
 Centurion.BountyBoard.Notices.SealsHunt = 1
 Centurion.BountyBoard.Notices.SealsMokgora = 2
