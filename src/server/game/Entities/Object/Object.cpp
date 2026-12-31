@@ -3247,6 +3247,8 @@ ReputationRank WorldObject::GetReactionTo(WorldObject const* target) const
                         return REP_FRIENDLY;
                     case PairStance::Stance::Feud:
                         return REP_HOSTILE;
+                    case PairStance::Stance::Peace:
+                        return REP_NEUTRAL;
                     default:
                         break;
                 }
@@ -3679,6 +3681,14 @@ namespace
         if (map && map->IsBattlegroundOrArena())
             return false;
 
+        // Two bots somebody set against each other (PairStance): a duel by the
+        // road, a hired sword against whoever is after its employer. Neither
+        // the no-friendly-fire rule nor its mirror for healing holds for them.
+        // Nor between a tale's bot and one standing in for a person (custom_tales.cpp).
+        PairStance::Stance const stance = PairStance::Between(self, target);
+        if (stance == PairStance::Stance::Feud || stance == PairStance::Stance::Peace)
+            return false;
+
         WorldSession const* selfSession = selfPlayer->GetSession();
         WorldSession const* targetSession = targetPlayer->GetSession();
         return selfSession && targetSession &&
@@ -3728,7 +3738,10 @@ Hirelings::Relation Hirelings::Between(WorldObject const* a, WorldObject const* 
 
     switch (PairStance::Between(sideA, sideB))
     {
+        // Peace is for the pair themselves to break (custom_tales.cpp). Once
+        // they have it is a feud, and their hired help is in it with them.
         case PairStance::Stance::Truce:
+        case PairStance::Stance::Peace:
             return Relation::Peace;
         case PairStance::Stance::Feud:
             return Relation::Enemy;
@@ -3891,6 +3904,9 @@ bool WorldObject::IsValidAttackTarget(WorldObject const* target, SpellInfo const
                 return false;
             break;
         }
+        // A peaceful bot never opens a fight (PveManager::MayProactivelyEngage),
+        // but it can always be attacked, on the same terms as a feud.
+        case PairStance::Stance::Peace:
         case PairStance::Stance::Feud:
         {
             Unit const* targetUnitForFeud = target->ToUnit();
@@ -4059,7 +4075,12 @@ bool WorldObject::IsValidAssistTarget(WorldObject const* target, SpellInfo const
     // War Mode on. Placed this early so it covers every route a positive spell
     // takes - single target, the group and raid frames, and the friendly-target
     // sweep an area spell does.
-    if (hiredRelation != Hirelings::Relation::Ally && IsUnarmedPlayerAidingArmed(this, target))
+    //
+    // Except a bot that stands in a truce or at peace with them (PairStance):
+    // the sword they hired, or the wounded traveller asking for exactly this.
+    PairStance::Stance const aidStance = PairStance::Between(this, target);
+    if (hiredRelation != Hirelings::Relation::Ally && aidStance != PairStance::Stance::Truce &&
+        aidStance != PairStance::Stance::Peace && IsUnarmedPlayerAidingArmed(this, target))
         return false;
 
     if (IsPlayerbotTournamentAid(this, target))

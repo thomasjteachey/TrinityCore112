@@ -16784,6 +16784,21 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player const* t
                     // armed-bot branch below gives a War Mode viewer.
                     fieldBuffer << uint32(target->GetTeamId() == TEAM_ALLIANCE ? 2 : 1);
                 }
+                else if (index == UNIT_FIELD_FACTIONTEMPLATE && target != this &&
+                    pairStance == PairStance::Stance::Peace)
+                {
+                    // At peace: "Creature", the template that is neutral to
+                    // everybody. With the PvP bit below the client lets this
+                    // viewer attack it, and paints it as somebody who will not
+                    // start anything.
+                    fieldBuffer << uint32(FACTION_CREATURE);
+                }
+                else if (index == UNIT_FIELD_BYTES_2 && target != this &&
+                    pairStance == PairStance::Stance::Peace)
+                {
+                    fieldBuffer << ((m_uint32Values[UNIT_FIELD_BYTES_2] & ~(uint32(UNIT_BYTE2_FLAG_FFA_PVP) << 8)) |
+                        (uint32(UNIT_BYTE2_FLAG_PVP) << 8));
+                }
                 else if (index == UNIT_FIELD_FACTIONTEMPLATE && target != this && isArmedBotUnit &&
                     pairStance != PairStance::Stance::Feud &&
                     (!target->IsFFAPvP() || Tournament::IsTournamentCharacter(target) ||

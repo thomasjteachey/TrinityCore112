@@ -410,6 +410,7 @@ public:
         Approach = 1,   // walk up to a person and stand facing them (a Mok'gora challenger)
         Escort   = 2,   // stay beside another bot and join its fights (a hunted bot's friends)
         Pursue   = 3,   // go after a person it is in a feud with and fight them
+        Scene    = 4,   // stand where a tale puts it (SetSceneErrand, never SetNoticeErrand)
     };
     // Whether this errand's bot may be landed near its person (the 210 yard
     // dispatch) when it is far away: as the notices' switch says, or always or
@@ -435,6 +436,43 @@ public:
     // Whether a bot on an errand far from its person may be landed near them
     // (the 210 yard dispatch) or must walk. A config switch, set on every load.
     static void SetNoticeDispatchAllowed(bool allowed);
+
+    // --- the realm's tales (scripts/Custom/custom_tales.cpp) ----------------
+    //
+    // A tale borrows a few bots and gives each a place to be. It is a notice
+    // errand like the ones above: it replaces the bot's own life until it is
+    // cleared, and it ends with the bot's session. World thread, maps idle.
+    struct SceneOrder
+    {
+        ObjectGuid Follow;          // stand this near somebody, wherever they go...
+        float Near = 6.0f;
+        float X = 0.0f;             // ...or, with nobody to follow, on this spot
+        float Y = 0.0f;
+        float Z = 0.0f;
+        float O = 0.0f;
+        ObjectGuid Face;            // once there, look at them rather than along O
+        bool Walk = false;          // at a walk, not a run
+        bool Pacified = false;      // hit or not, it does not fight (a yielded duellist)
+    };
+    static void SetSceneErrand(ObjectGuid bot, SceneOrder const& order);
+
+    enum class SceneLanding : uint8
+    {
+        Done    = 0,
+        Retry   = 1,                // out of path budget this second: ask again
+        Refused = 2,
+    };
+    // Bring a tale's cast to one spot 210 yards from the person it is for: out
+    // of everybody's sight, on ground that connects to them on foot. A bot that
+    // is near enough to walk is left where it is. All of them or none.
+    static SceneLanding LandSceneCast(std::vector<Player*> const& cast, Player* person);
+    // Dry ground about this far from the person, near this direction, that they
+    // can see and could walk to.
+    static SceneLanding FindSceneSpot(Player* person, float yards, float angle, float& x, float& y, float& z);
+
+    // Somebody else's already: a companion, a notice's bot, in a fight, on its
+    // way to a summons.
+    static bool IsSpokenFor(Player const* bot);
 
     // --- hired fighters (scripts/Custom/custom_hirelings.cpp) ---------------
     //

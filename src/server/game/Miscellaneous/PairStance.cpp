@@ -370,6 +370,11 @@ namespace PairStance
         return g_enabled.load(std::memory_order_relaxed) && g_any.load(std::memory_order_relaxed);
     }
 
+    bool IsEnabled()
+    {
+        return g_enabled.load(std::memory_order_relaxed);
+    }
+
     void SetEnabled(bool enabled)
     {
         if (g_enabled.exchange(enabled) == enabled)

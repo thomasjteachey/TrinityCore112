@@ -37,6 +37,7 @@ void AddSC_custom_account_collections();
 void AddSC_custom_bounty_board();
 void AddSC_custom_bounty_notices();
 void AddSC_custom_nemesis();
+void AddSC_custom_tales();
 void AddSC_custom_bounty_writs();
 void AddSC_custom_hirelings();
 void AddSC_custom_remote_gm();
@@ -135,6 +136,7 @@ void AddCustomScripts()
     AddSC_custom_bounty_board();
     AddSC_custom_bounty_notices();
     AddSC_custom_nemesis();
+    AddSC_custom_tales();
     AddSC_custom_bounty_writs();
     AddSC_custom_hirelings();
     AddSC_custom_remote_gm();
