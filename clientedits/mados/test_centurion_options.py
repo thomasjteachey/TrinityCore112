@@ -27,6 +27,7 @@ function securecall(fn, ...) return fn(...) end
 PlaySound, CloseDropDownMenus, PanelTemplates_SetTab, PanelTemplates_TabResize = noop, noop, noop, noop
 PanelTemplates_SetNumTabs, PanelTemplates_UpdateTabs, ToggleDropDownMenu, HideUIPanel = noop, noop, noop, noop
 GameTooltip_Hide = noop
+function HideUIPanel(frame) frame:Hide() end
 function GetTime() return 0 end
 function GetNumBindings() return 0 end
 function GetBindingText(command) return command end
@@ -278,11 +279,11 @@ check("Centurion row", SelectRow("Centurion"), true)
 RunUpdates()
 local rows = ListRows()
 local tail = {}
-for i = #rows - 7, #rows do tail[#tail + 1] = rows[i] end
+for i = #rows - 8, #rows do tail[#tail + 1] = rows[i] end
 check("list under Centurion", table.concat(tail, "|"),
-    "Centurion|  Combat|  Unit Frames|  Graphics|  Gamepad|  Gamepad Bindings|  Auction House|  Presets")
+    "Centurion|  Combat|  Battlegrounds|  Unit Frames|  Graphics|  Gamepad|  Gamepad Bindings|  Auction House|  Presets")
 check("home page shown", InterfaceOptionsFramePanelContainer.displayedPanel, CenturionOptionsPanel)
-check("list scrolled to its end", InterfaceOptionsFrameCategoriesList.offset, 23 - 21)
+check("list scrolled to its end", InterfaceOptionsFrameCategoriesList.offset, 24 - 21)
 
 -- a page a later module adds to the list by itself lands under the designed ones
 local extra = CreateFrame("Frame", "ExtraPage", UIParent)
@@ -342,7 +343,7 @@ local function CVarBox(page, box, cvar)
 end
 CVarBox("CenturionOptionsPanel", "CenturionNameTagsCheck", "centurionNameTags")
 CVarBox("CenturionOptionsPanel", "CenturionOutlineCheck", "centurionOutline")
-if MATCH_MUSIC then CVarBox("CenturionOptionsPanel", "CenturionMatchMusicCheck", "matchMusic") end
+if MATCH_MUSIC then CVarBox("CenturionMatchOptionsPanel", "CenturionMatchMusicCheck", "matchMusic") end
 CVarBox("CenturionOptionsPanel", "CenturionSolidZoomCheck", "centurionSolidZoom")
 CVarBox("CenturionCombatOptionsPanel", "CenturionSwingTimerCheck", "showSwingTimer")
 check("swing timer bars told of the change", SWING_REFRESHES, 2)

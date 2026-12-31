@@ -372,7 +372,7 @@ Step("OptResult", function()
 end)
 
 -- ------------------------------------------------------------------ the run
-local LIST = "Centurion|Combat|Unit Frames|Graphics|Gamepad|Gamepad Bindings|Auction House|Presets|Cooldown Manager|Accessibility"
+local LIST = "Centurion|Combat|Battlegrounds|Unit Frames|Graphics|Gamepad|Gamepad Bindings|Auction House|Presets|Cooldown Manager|Accessibility"
 local NAMEPLATES = "CENTURION_FOREVER_NAMEPLATES"
 local AUCTION = "CenturionAutoAuction_Options.Get('%s')"
 local DIMINISH = "(DiminishStandaloneDB and DiminishStandaloneDB.%s)"
