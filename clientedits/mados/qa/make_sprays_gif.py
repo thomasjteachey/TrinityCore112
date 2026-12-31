@@ -3,16 +3,20 @@
 
 usage: make_sprays_gif.py <out.gif> <run folder>:<burst name>[:<caption>] ...
 
-A burst's name is what the log calls it ("burst wall from shot 1" is "wall").
+A burst's name is what the log calls it ("burst wall from shot 1" is "wall"); "wall@1.5" is its first 1.5 seconds,
+"wall@-2" its last 2.
 """
 import glob
 import os
 import re
 import sys
 
+import numpy
 from PIL import Image, ImageDraw, ImageFont
 
 WIDTH, FPS, SHOT_FPS = 512, 10, 12
+CROP = (0.15, 0.08, 0.85, 0.78)     # the middle of the screen, where the paint is
+STILL = 14                          # a pixel that changes by less than this stays as it was: a smaller file
 
 
 def frames(run, name):
@@ -26,15 +30,33 @@ def frames(run, name):
     return [shots[n] for n in (first + i * SHOT_FPS // FPS for i in range(count)) if n in shots]
 
 
+def colours(pictures):
+    """One palette for a scene, or the picture shimmers. Half of it is for the vivid pixels: the paint is small, and
+    a palette by count alone leaves it grey."""
+    pixels = numpy.concatenate([numpy.asarray(p)[::2, ::2].reshape(-1, 3) for p in pictures[::max(1, len(pictures) // 6)]])
+    vivid = pixels[(pixels.max(1).astype(int) - pixels.min(1) > 110) | (pixels.min(1) > 190)]
+    def pick(some, count):
+        side = int(len(some) ** 0.5)
+        return Image.fromarray(some[:side * side].reshape(side, side, 3)).quantize(count, method=Image.MEDIANCUT).getpalette()[:count * 3]
+    halves = [(pixels, 160), (vivid, 95)] if len(vivid) > 1000 else [(pixels, 255)]
+    palette = Image.new('P', (1, 1))
+    palette.putpalette((sum((pick(*h) for h in halves), []) + [0] * 768)[:765] + [0, 0, 0])
+    return palette
+
+
 def main():
     out, parts = sys.argv[1], sys.argv[2:]
     font = ImageFont.truetype('C:/Windows/Fonts/segoeuib.ttf', 17)
     done, holds = [], []
     for part in parts:
-        run, name, caption = re.match(r'(.:[^:]*):([^:]*):?(.*)$', part).groups()
-        pictures = []
-        for path in frames(run, name):
+        run, name, seconds, caption = re.match(r'(.:[^:]*):([^:@]*)(?:@([-.\d]+))?:?(.*)$', part).groups()
+        pictures, paths = [], frames(run, name)
+        if seconds:
+            count = round(abs(float(seconds)) * FPS)
+            paths = paths[-count:] if float(seconds) < 0 else paths[:count]
+        for path in paths:
             picture = Image.open(path).convert('RGB')
+            picture = picture.crop([round(c * picture.size[i % 2]) for i, c in enumerate(CROP)])
             picture = picture.resize((WIDTH, picture.height * WIDTH // picture.width // 2 * 2), Image.LANCZOS)
             if caption:
                 draw = ImageDraw.Draw(picture)
@@ -42,12 +64,14 @@ def main():
             pictures.append(picture)
             holds.append(1000 // FPS)
         holds[-1] = 700
-        count = min(6, len(pictures))       # one palette for a scene, or the picture shimmers
-        palette = Image.new('RGB', (WIDTH, pictures[0].height * count))
-        for i in range(count):
-            palette.paste(pictures[i * (len(pictures) - 1) // max(1, count - 1)], (0, i * pictures[0].height))
-        palette = palette.quantize(255, method=Image.MEDIANCUT)
-        done += [p.quantize(palette=palette, dither=Image.NONE) for p in pictures]
+        palette, before = colours(pictures), None
+        for picture in pictures:
+            now = numpy.array(picture)
+            if before is not None:
+                still = numpy.abs(now.astype(int) - before).max(2) < STILL
+                now[still] = before[still]
+            before = now
+            done.append(Image.fromarray(now).quantize(palette=palette, dither=Image.NONE))
     done[0].save(out, save_all=True, append_images=done[1:], duration=holds, loop=0, optimize=False)
     print('%s: %d frames, %.1f MB' % (out, len(done), os.path.getsize(out) / 1e6))
 
