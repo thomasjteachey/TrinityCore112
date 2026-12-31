@@ -4,6 +4,7 @@
 -- PART 3  the races: every course once, two of one's own pets in one; a cup won with a pet that has been trained
 -- PART 4  the battles: a cup played with the keys, a friendly one between two of one's own pets
 -- PART 6  the five drills, each filmed; a pet that is worn out
+-- PART 7  the addon shrine: its window, three addons woken; three expeditions (they take no time on this realm) and all ornaments
 -- PART 2  boxes opened, the pets in them learned and called; every one of Forever's companions beside the player, one picture each
 -- "CHECK ok" and "CHECK FAIL" lines are the result; every screenshot is logged as "shot N ...".
 local PART = 1
@@ -155,7 +156,7 @@ parts[1] = function()
     Go(-15, 10, 3, 0)
     local pet = TwoOut()
     menu = Talk(pet)
-    Check(#menu == 9, "a pet's menu has its nine lines: " .. #menu) Shot("a pet's menu")
+    Check(#menu == 10, "a pet's menu has its ten lines: " .. #menu) Shot("a pet's menu")
     Pick(menu, "Pet it") Shot("petted") Wait(0.7) Shot("petted, later")
     menu = Talk(pet) Pick(menu, "Run:") Check(Heard("eats the orange", 3), "it ate") Shot("fed")
     Pick(Options(), "Power:")
@@ -301,7 +302,7 @@ parts[5] = function()
         if Heard("wins the race cup of rank E", 1, from) then Check(Heard("first cup of the day", 1, from), "won, and the prize of the day") Shot("the cup is won") break end
         Check(Heard("did not win this one", 1, from), "lost, and told so") Wait(9)
     end
-    local menu = Talk(A) Shot("its menu after the cups") Check(menu[8]:find("rank D"), "it goes for rank D: " .. tostring(menu[8]))
+    local menu = Talk(A) Shot("its menu after the cups") Check(menu[9]:find("rank D"), "it goes for rank D: " .. tostring(menu[9]))
 end
 
 parts[4] = function()
@@ -381,6 +382,54 @@ parts[6] = function()
     Go(-20, 8, 3, 0) Look(180, 9)
     local menu = Talk(A) Check(menu[7] == "Train! (worn out)", "three were enough: " .. tostring(menu[7])) Pick(menu, "Train!") Shot("worn out")
     Check(#Options() == 2, "it does not train any more")
+end
+
+parts[7] = function()
+    Arrive()
+    GM(".gobject target")
+    local heard = #system + 1
+    Go(-31.5, -14, 3, 3.9) Look(0, 7) Shot("the shrine")
+    SetCVar("softTargetInteract", 3) SetCVar("SoftTargetInteractArc", 0) Wait(1)
+    Log("soft: " .. tostring(UnitName("softinteract"))) Secure("RunBinding('INTERACTTARGET')") Wait(1.5)
+    local window = CenturionAddonShrine
+    if not Check(window and window:IsShown(), "the shrine's window opens") then return end
+    local rows = {}
+    for i = 1, 11 do local row = _G["CenturionAddonShrineRow" .. i] rows[i] = row:IsShown() and row.name:GetText() or "-" end
+    Log("rows: " .. table.concat(rows, " | ")) Shot("the shrine's window")
+    for i, addon in ipairs({ "MadosSelfTest", "Blizzard_AuctionUI", "Blizzard_Calendar" }) do
+        local row for k = 1, 11 do local r = _G["CenturionAddonShrineRow" .. k] if r:IsShown() and r.entry and r.entry.addon == addon then row = r end end
+        if Check(row, "a row for " .. addon) then
+            local from = #hits + 1
+            row:Click() Check(Told("^PETG:WAKES:" .. addon, 5, from), addon .. " wakes") Wait(1.6) Shot("woken: " .. addon)
+        end
+    end
+    local from = #hits + 1
+    CenturionAddonShrineRow6:Click() Wait(1) Check(not Told("^PETG:WAKES", 0, from), "three a day, and no more")
+    local names = {}
+    for i = 1, #hits do local name = hits[i]:match("^PETG:WAKES:[^^]+%^([^^]+)") if name then names[#names + 1] = name end end
+    window:Hide() Wait(0.5) Look(0, 9) Shot("the three beside the shrine")
+    Go(-20, 8, 3, 0) DoEmote("WHISTLE") Wait(7) Look(180, 8) Shot("whistled for")
+    -- its name and its menu
+    local menu = Talk(names[1]) Check(#menu == 10, "its menu has ten lines: " .. #menu) Check(UnitName("target") == names[1], "it has its own name: " .. tostring(UnitName("target")))
+    Shot("the menu of a shrine pet") Look(180, 4) Shot("a shrine pet, close")
+    -- away
+    from = #hits + 1
+    for i, place in ipairs({ "The coral shore", "The jungle hills", "The cloud isles" }) do
+        Check(Pick(Talk(names[i]), "Go on an expedition"), "it could go") if i == 1 then Shot("the places") end
+        Check(Pick(Options(), place), "off to " .. place) if i == 1 then Look(90, 14) Wait(1) Shot("off it goes") Look(180, 8) end
+    end
+    local card = CenturionPetCard
+    for i = 1, 3 do
+        Check(Until(30, function() return card:IsShown() end), "a card") Wait(2.2) Shot("card " .. i) CenturionPetCardWelcome:Click() Wait(0.1)
+    end
+    Check(Told("^PETG:CARD", 1, from), "back")
+    -- everything they can find, as if it had been found
+    for i, at in ipairs({ { 16.5, -9 }, { 12, 20 }, { 10, -1.5 }, { 38, 22 }, { -33, 43 }, { -16, 54 }, { -44, -17 }, { 0, 54 }, { -52, 8 }, { -40, 35 }, { 22, 46 }, { -14, 30 } }) do
+        local far = math.sqrt(at[1] ^ 2 + at[2] ^ 2) local from_ = i == 1 and { 8, -14 } or i == 4 and { 27, 16 } or { at[1] - 8 * at[1] / far, at[2] - 8 * at[2] / far }
+        Go(from_[1], from_[2], 6, math.atan2(at[2] - from_[2], at[1] - from_[1])) Look(20, 7) Shot("ornament " .. i)
+    end
+    Go(-20, 8, 3, 0) for yaw = 0, 270, 90 do Look(yaw, 20) Shot("the garden with everything, camera " .. yaw) end
+    menu = Talk(KEEPER) Pick(menu, "choose") Shot("the list")
 end
 
 local thread, wakeAt = nil, 0
