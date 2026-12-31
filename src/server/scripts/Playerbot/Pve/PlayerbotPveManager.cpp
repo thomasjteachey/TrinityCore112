@@ -23,6 +23,7 @@
 #include "Miscellaneous/TournamentMode.h"
 
 #include "Playerbot/Pvp/PlayerbotForever.h"
+#include "Playerbot/Pvp/PlayerbotJumpTurn.h"
 #include "Playerbot/Pvp/PlayerbotObcClone.h"
 #include "Playerbot/Pvp/PlayerbotPvpClassActions.h"
 #include "Playerbot/Pvp/PlayerbotPvpCore.h"
@@ -2639,7 +2640,7 @@ namespace
         if (!victim || bot->GetClass() != CLASS_HUNTER || !bot->HasSpell(75))
             return false;
 
-        if (bot->HasAura(DoubleJump::SPELL_TALENT) && bot->HasUnitState(UNIT_STATE_JUMPING))
+        if ((bot->HasAura(DoubleJump::SPELL_TALENT) && bot->HasUnitState(UNIT_STATE_JUMPING)) || playerbot::JumpTurn::IsActive(bot))
             return true;
 
         // No ranged weapon, or nothing to feed it: melee genuinely is the plan.

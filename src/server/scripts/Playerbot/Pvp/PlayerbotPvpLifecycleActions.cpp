@@ -18,6 +18,7 @@
 #include "PlayerbotPvpLifecycleActions.h"
 #include "PlayerbotCtfCoordinator.h"
 #include "PlayerbotForever.h"
+#include "PlayerbotJumpTurn.h"
 #include "PlayerbotNodeCoordinator.h"
 #include "PlayerbotObcClone.h"
 #include "PlayerbotObjectiveCoordinator.h"
@@ -2485,7 +2486,8 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
 
     void StopVirtualPlayerbotMovement(Player* player)
     {
-        if (!player)
+        // Stopped in the air it would hang there; it lands within a second.
+        if (!player || playerbot::JumpTurn::IsActive(player))
             return;
 
         if (TryMoveOutOfHazardousLiquid(player))
@@ -2522,7 +2524,7 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
     // generators are deliberately left alone.
     void StopHunterTargetMovementForPlant(Player* player)
     {
-        if (!player || player->GetClass() != CLASS_HUNTER)
+        if (!player || player->GetClass() != CLASS_HUNTER || playerbot::JumpTurn::IsActive(player))
             return;
 
         MotionMaster* motionMaster = player->GetMotionMaster();
@@ -3645,7 +3647,7 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         if (!player || player->GetClass() != CLASS_HUNTER || !target || !target->IsAlive())
             return false;
 
-        if (player->HasAura(DoubleJump::SPELL_TALENT) && player->HasUnitState(UNIT_STATE_JUMPING))
+        if ((player->HasAura(DoubleJump::SPELL_TALENT) && player->HasUnitState(UNIT_STATE_JUMPING)) || playerbot::JumpTurn::IsActive(player))
             return true;
 
         playerbot::HunterAutoShotRangeInfo rangeInfo;
