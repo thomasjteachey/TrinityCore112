@@ -7,7 +7,7 @@ splices behind a model shader's own texture read. Never edit the .inc by hand.
 
 Layout: kConstants holds the float constants' bits. kCode holds the instructions one after another:
     (words << 16 | opcode), result type (0 float, 1..3 vec2..vec4), operands
-An operand with its top bit set is a value: 0 the texel, 1 the position, 2 the normal, 3 the row, then the
+An operand with its top bit set is a value: 0 the texel, 1 the position, 2 the normal, 3 the row, 4 the marks, then the
 constants, then each instruction's result in turn. One without is a plain number. The last result is the
 texel with the wear on it.
 """
@@ -22,8 +22,8 @@ EXT_INST = 12
 TABLE = 'Engine/Source/Gx/CGxDeviceVulkan/wxl/src/vulkan/BattleWearTable.inc'
 
 
-def table():
-    constants, code = order(wear())
+def table(pattern=None):
+    constants, code = order(pattern or wear())
     number = {id(n): k for k, n in enumerate(list(INPUTS) + constants + code)}
     words = []
     for n in code:
