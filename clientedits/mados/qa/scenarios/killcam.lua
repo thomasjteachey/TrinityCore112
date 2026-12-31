@@ -7,9 +7,9 @@
 -- What the dead player does in each case:
 --   off      the option is off: nothing may happen
 --   watch    nothing: it plays to its end
---   walk     steps forward 1.5 s into it, which ends it
+--   walk     holds a movement key 1.5 s into it, unreleased: that must not end it
 --   escape   presses Escape 1.5 s into it
---   release  presses Release Spirit 1.5 s into it
+--   release  presses the usual Release Spirit 1.5 s into it, which must not end it, and a step 1 s later, which does
 --   hold     dies to the mages with a movement key held down, which must not end it
 --   fall     dies of a fall: there is no killer, so nothing may happen either
 local CASES = { "off", "watch", "walk", "escape", "release", "hold", "fall" }
@@ -29,14 +29,14 @@ local shotCount, nextShot = 0, 0
 ActionStatus:UnregisterAllEvents()      -- no "Screen Captured" across the picture
 
 local QUIET, FILM
-local filming, finished, ready, died, began, ended, acted, moveOnce, blows, lastState, lastLine, frames, longest, played, started
+local filming, finished, ready, died, began, ended, acted, moveOnce, stepped, blows, lastState, lastLine, frames, longest, played, started
 
 local function NextCase()
     index = index + 1
     MODE = CASES[index]
     QUIET, FILM = MODE == "off" or MODE == "fall", MODE == "watch" or MODE == "hold"
     filming, finished, ready, died, began, ended, acted, moveOnce, blows = false, false, false, nil, nil, nil, nil, {}, false
-    lastState, lastLine, frames, longest = nil, 0, 0, 0
+    lastState, lastLine, frames, longest, stepped = nil, 0, 0, 0, nil
     played = { nearest = 1e9, farthest = 0, maxUnits = 0 }
     started = GetTime()
     SetCVar("killCam", MODE == "off" and "0" or "1")
@@ -138,6 +138,9 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
         played.maxUnits = math.max(played.maxUnits, here)
         played.off = math.max(played.off or 0, KillerOff(cx, cy, cz, kx, ky, kz, vx, vy, vz))
         played.vx, played.vy, played.vz = vx, vy, vz
+        if not UnitIsGhost("player") then
+            played.boxGone = played.boxGone or not StaticPopup_Visible("DEATH")
+        end
         if now - began > 1.5 and not acted then
             acted = now
             if MODE == "walk" then
@@ -146,12 +149,19 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
             elseif MODE == "escape" then
                 Secure("ToggleGameMenu()")
             elseif MODE == "release" then
-                Check(CenturionKillCamRelease:IsVisible(), "Release Spirit is on screen")
-                CenturionKillCamRelease:Click()
-                -- Asked at once: the trip to the graveyard can hold up the next frame for most of a second.
-                Check(CenturionKillCam("state") ~= "playing", "Release Spirit ended it")
+                local popup = StaticPopup_Visible("DEATH")
+                Check(popup and _G[popup .. "Button1"]:IsVisible(), "the usual Release Spirit is on screen")
+                if popup then _G[popup .. "Button1"]:Click() end
+                Check(CenturionKillCam("state") == "playing", "releasing alone does not end it")
+                moveOnce.start = now + 1
             end
         end
+    end
+    if moveOnce.start and now >= moveOnce.start then
+        moveOnce.start, moveOnce.stop = nil, now + 0.2
+        Check(state == "playing", "it still plays a second after the release")
+        stepped = now
+        Secure("MoveForwardStart()")
     end
     if moveOnce.stop and now >= moveOnce.stop then
         moveOnce.stop = nil
@@ -223,17 +233,20 @@ function CamResult()
     Check(played.maxUnits >= 2, "both are in the picture")
     Check(played.farthest < 14 and played.nearest > 0.5, "the camera stayed behind the killer")
     Check(played.off < 22, ("the killer stayed in the picture, at most %.0f degrees off its middle"):format(played.off))
-    Check(not CenturionKillCamFrame:IsShown(), "its button is gone")
-    if MODE == "watch" or MODE == "hold" then
+    Check(not CenturionKillCamFrame:IsShown(), "its words are gone")
+    Check(not played.boxGone, "the usual popup was up all the while")
+    if MODE == "watch" or MODE == "hold" or MODE == "walk" then
         -- half a second live, the body falling, and the five recorded ones
         Check(seconds > 5.1 and seconds < 6.3, "it played to its end")
-        Check(StaticPopup_Visible("DEATH") and UnitIsDead("player") and not UnitIsGhost("player"), "the usual popup is back, nothing was chosen")
-    elseif MODE == "walk" or MODE == "escape" then
-        Check(seconds < 1.8, MODE == "walk" and "a step ended it" or "Escape ended it")
+        Check(StaticPopup_Visible("DEATH") and UnitIsDead("player") and not UnitIsGhost("player"), "nothing was chosen for the player")
+    elseif MODE == "escape" then
+        Check(seconds < 1.8, "Escape ended it")
         Check(not GameMenuFrame:IsShown(), "no game menu opened")
-        Check(StaticPopup_Visible("DEATH"), "the usual popup is back")
+        Check(StaticPopup_Visible("DEATH"), "the usual popup is still up")
     elseif MODE == "release" then
         Check(UnitIsGhost("player"), "the spirit is released")
+        -- The picture stays until the spirit is at its graveyard.
+        Check(stepped and ended and ended - stepped < 1.5, "a step ended it")
     end
 end
 

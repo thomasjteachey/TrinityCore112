@@ -1209,6 +1209,10 @@ void ProcessBattlegroundPlayerbotTick(Player* player)
     // learn a bot's timing to fake it out.
     bool const shouldForceInterruptPress = classContext.classSpellsEnabled &&
         playerbot::PvpCore::IsInterruptPressDecision(player, classContext);
+    // Combat has dropped on a bot that ran off to drink: it sits down now, not
+    // half a second later when somebody may have caught up.
+    bool const shouldForceDrink = classContext.classSpellsEnabled && classContext.shouldExecute && classContext.spellId &&
+        !player->IsInCombat() && !player->IsInWater() && playerbot::PvpCore::IsRetreatingToDrink(player);
 
     // Persistent bots reach the full lifecycle below on its normal cadence.
     // Transient custom-game copies deliberately return before queue/lifecycle
@@ -1216,7 +1220,7 @@ void ProcessBattlegroundPlayerbotTick(Player* player)
     // here instead of limiting them to autoattacks and movement/pet actions.
     bool const runCloneClassDecision = activeClone && ConsumeCloneClassDecisionCadence(player);
 
-    if (runCloneClassDecision || shouldForceClassMovementTick || shouldForcePetSpellTick || shouldForceInterruptPress)
+    if (runCloneClassDecision || shouldForceClassMovementTick || shouldForcePetSpellTick || shouldForceInterruptPress || shouldForceDrink)
     {
         bool const executed = playerbot::PvpClassActions::Execute(player, classContext);
         LogShuffleBetweenRounds(player, "decision", Trinity::StringFormat(

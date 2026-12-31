@@ -52,6 +52,8 @@ NEVER_ADDON = ['CENTURION_Options']
 RETIRED_ONLY = ['CENTURION_HeirloomColorFix', 'CENTURION_Scoreboard']
 # GM tools: never shipped to players, left alone.
 NOT_SHIPPED = ['CENTURION_BotStats', 'CENTURION_GMOnline']
+# Installed separately by install_remastered_ui.py.
+REMASTERED_ONLY = ['CENTURION_RemasteredUI']
 
 CODE_EXT = ('.lua', '.xml', '.toc')
 SKIP_DIRS = ('tests',)
@@ -225,7 +227,7 @@ if __name__ == '__main__':
     ap.add_argument('--bindings')
     ap.add_argument('--out', default=os.path.join(HERE, 'framexml_out'))
     a = ap.parse_args()
-    listed = set(MODULES + RETIRED_ONLY + NOT_SHIPPED)
+    listed = set(MODULES + RETIRED_ONLY + NOT_SHIPPED + REMASTERED_ONLY)
     unknown = [d for d in os.listdir(SRC) if d.startswith('CENTURION_') and d not in listed]
     if unknown:
         sys.exit('not in any list in build_framexml.py: %s' % ', '.join(unknown))
