@@ -120,7 +120,7 @@ namespace RolledGear
 
     // ---- Nick's tables: values at item level 100 ----
 
-    enum Needs : uint8_t { ANY, NEEDS_MELEE, NEEDS_RANGED, NEEDS_NOT_RANGED, NEEDS_SHIELD_OR_OFF_HAND, NEEDS_SHIELD, NEEDS_WEAPON, NEEDS_NOTHING_TRIPLE };
+    enum Needs : uint8_t { ANY, NEEDS_MELEE, NEEDS_RANGED, NEEDS_NOT_RANGED, NEEDS_SHIELD_OR_OFF_HAND, NEEDS_SHIELD, NEEDS_WEAPON, NEEDS_DURABILITY };
 
     struct Prefix
     {
@@ -175,7 +175,8 @@ namespace RolledGear
             { "Wicked",        RESIST,          2.0f, true,  ANY },
             { "Evasive",       DODGE,           2.0f, true,  ANY },
             { "Hexing",        DEBUFF_DONE,     3.0f, true,  ANY },
-            { "Pristine",      NO_WEAR,         1.0f, false, NEEDS_NOTHING_TRIPLE }
+            // Nick: cannot lose durability. Nothing on this realm has any, so the line would be a wasted one: it never rolls.
+            { "Pristine",      NO_WEAR,         1.0f, false, NEEDS_DURABILITY }
         };
         return prefixes[row < PREFIX_COUNT ? row : 0];
     }
@@ -233,6 +234,7 @@ namespace RolledGear
             case NEEDS_SHIELD_OR_OFF_HAND: return hold == SHIELD || hold == OFF_HAND;
             case NEEDS_SHIELD:             return hold == SHIELD;
             case NEEDS_WEAPON:             return hold == MELEE_1H || hold == MELEE_2H || hold == RANGED;
+            case NEEDS_DURABILITY:         return false;
             default:                       return true;
         }
     }
