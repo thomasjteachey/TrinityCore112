@@ -1,0 +1,486 @@
+/*
+ * Centurion: rolled gear (Nick's random loot) and monster rarity, the part the server and the Mados client share.
+ *
+ * THIS FILE IS THE SAME, BYTE FOR BYTE, IN BOTH REPOSITORIES:
+ *   tc-lplus          src/server/game/Miscellaneous/RolledGearTable.h
+ *   centurion-mados   WoW/Source/Object/RolledGearTable.h
+ * clientedits/mados/test_rolled_gear.py compares the two copies and checks the numbers.
+ *
+ * An item is two numbers the game already carries everywhere (bags, links, loot rolls, mail, auctions):
+ *   its entry                300000 + kind * 100 + band * 5 + rarity
+ *   its random property id   1..32767, the seed
+ * Both sides work out the same modifiers from them, so nothing else is stored or sent. For the same reason a change of
+ * the ORDER or NUMBER of rows below, or of Roll(), changes the items people already own. Changing a value does too, on
+ * purpose: that is how the system is balanced.
+ */
+
+#ifndef CENTURION_ROLLED_GEAR_TABLE_H
+#define CENTURION_ROLLED_GEAR_TABLE_H
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+
+namespace RolledGear
+{
+    enum : uint32_t
+    {
+        FIRST_ENTRY = 300000,
+        KIND_COUNT  = 52,
+        BAND_COUNT  = 18,
+        BAND_STEP   = 5,
+        MAX_SEED    = 32767
+    };
+
+    // What players call it: the line under an item's name.
+    inline constexpr char GEAR_NAME[] = "Wildforged";
+
+    enum Rarity : uint8_t { WHITE, GREEN, BLUE, PURPLE, ORANGE, RARITY_COUNT };
+
+    enum Stat : uint8_t
+    {
+        STR, AGI, STA, INT_, SPI,
+        FIRE, HOLY, FROST, SHADOW, NATURE, SPELL_POWER, HEALING,
+        RUN_SPEED, MOUNT_SPEED,
+        MELEE_CRIT, RANGED_CRIT, SPELL_CRIT, ALL_CRIT,
+        MELEE_HASTE, RANGED_HASTE, CAST_HASTE, ALL_HASTE,
+        MELEE_DAMAGE, RANGED_DAMAGE, SPELL_DAMAGE, ALL_DAMAGE,
+        PHYSICAL_TAKEN, SPELL_TAKEN, ALL_TAKEN,
+        RESIST, DODGE, BLOCK, PARRY,
+        DEBUFF_TAKEN, DEBUFF_DONE,
+        DISARM, NO_WEAR, GOLD, LUCK,
+        STAT_COUNT
+    };
+
+    // How a line reads on the tooltip; %s is the number.
+    inline char const* StatText(uint8_t stat)
+    {
+        static char const* const text[STAT_COUNT] =
+        {
+            "+%s Strength", "+%s Agility", "+%s Stamina", "+%s Intellect", "+%s Spirit",
+            "+%s Fire Spell Damage", "+%s Holy Spell Damage", "+%s Frost Spell Damage", "+%s Shadow Spell Damage",
+            "+%s Nature Spell Damage", "+%s Spell Damage and Healing", "+%s Healing",
+            "+%s%% run speed", "+%s%% mounted speed",
+            "+%s%% melee critical strike chance", "+%s%% ranged critical strike chance",
+            "+%s%% spell critical strike chance", "+%s%% critical strike chance",
+            "+%s%% melee attack speed", "+%s%% ranged attack speed", "+%s%% casting speed", "+%s%% attack and casting speed",
+            "+%s%% melee damage", "+%s%% ranged damage", "+%s%% spell damage", "+%s%% damage",
+            "%s%% less physical damage taken", "%s%% less spell damage taken", "%s%% less damage taken",
+            "+%s%% chance to resist spells", "+%s%% chance to dodge", "+%s%% chance to block", "+%s%% chance to parry",
+            "Debuffs on you last %s%% less time", "Your debuffs last %s%% longer",
+            "Disarms on you last %s%% less time", "Never loses durability", "+%s%% gold from loot",
+            "Items you loot roll for rarity %s more time"
+        };
+        return stat < STAT_COUNT ? text[stat] : "";
+    }
+
+    // ---- what kinds of item there are ----
+
+    enum Hold : uint8_t { WORN, MELEE_1H, MELEE_2H, RANGED, SHIELD, OFF_HAND };
+
+    struct Kind
+    {
+        uint8_t itemClass;
+        uint8_t subClass;
+        uint8_t inventoryType;
+        uint8_t hold;
+        char const* noun;       // what an orange item's made-up name ends in
+    };
+
+    inline Kind const& KindAt(uint32_t kind)
+    {
+        static Kind const kinds[KIND_COUNT] =
+        {
+            { 4, 1,  1, WORN, "Hood" },    { 4, 1,  3, WORN, "Mantle" },   { 4, 1,  5, WORN, "Vestment" }, { 4, 1,  9, WORN, "Cuffs" },
+            { 4, 1, 10, WORN, "Gloves" },  { 4, 1,  6, WORN, "Sash" },     { 4, 1,  7, WORN, "Leggings" }, { 4, 1,  8, WORN, "Slippers" },
+            { 4, 2,  1, WORN, "Cowl" },    { 4, 2,  3, WORN, "Shoulders" },{ 4, 2,  5, WORN, "Tunic" },    { 4, 2,  9, WORN, "Bracers" },
+            { 4, 2, 10, WORN, "Grips" },   { 4, 2,  6, WORN, "Belt" },     { 4, 2,  7, WORN, "Breeches" }, { 4, 2,  8, WORN, "Boots" },
+            { 4, 3,  1, WORN, "Coif" },    { 4, 3,  3, WORN, "Spaulders" },{ 4, 3,  5, WORN, "Hauberk" },  { 4, 3,  9, WORN, "Wristguards" },
+            { 4, 3, 10, WORN, "Gauntlets" },{ 4, 3, 6, WORN, "Girdle" },   { 4, 3,  7, WORN, "Legguards" },{ 4, 3,  8, WORN, "Treads" },
+            { 4, 4,  1, WORN, "Helm" },    { 4, 4,  3, WORN, "Pauldrons" },{ 4, 4,  5, WORN, "Breastplate" },{ 4, 4, 9, WORN, "Vambraces" },
+            { 4, 4, 10, WORN, "Fists" },   { 4, 4,  6, WORN, "Waistguard" },{ 4, 4, 7, WORN, "Legplates" },{ 4, 4,  8, WORN, "Greaves" },
+            { 4, 1, 16, WORN, "Cloak" },   { 4, 0,  2, WORN, "Pendant" },  { 4, 0, 11, WORN, "Band" },     { 4, 0, 12, WORN, "Charm" },
+            { 4, 6, 14, SHIELD, "Bulwark" },{ 4, 0, 23, OFF_HAND, "Orb" },
+            { 2, 15, 13, MELEE_1H, "Fang" },{ 2, 13, 13, MELEE_1H, "Claw" },{ 2, 0, 13, MELEE_1H, "Hatchet" },{ 2, 4, 13, MELEE_1H, "Gavel" },
+            { 2, 7, 13, MELEE_1H, "Blade" },
+            { 2, 1, 17, MELEE_2H, "Cleaver" },{ 2, 5, 17, MELEE_2H, "Maul" },{ 2, 6, 17, MELEE_2H, "Glaive" },{ 2, 8, 17, MELEE_2H, "Greatsword" },
+            { 2, 10, 17, MELEE_2H, "Stave" },
+            { 2, 2, 15, RANGED, "Longbow" },{ 2, 3, 26, RANGED, "Rifle" },{ 2, 18, 26, RANGED, "Arbalest" },{ 2, 19, 26, RANGED, "Wand" }
+        };
+        return kinds[kind < KIND_COUNT ? kind : 0];
+    }
+
+    inline uint32_t EntryOf(uint32_t kind, uint32_t band, uint32_t rarity) { return FIRST_ENTRY + kind * 100 + band * BAND_STEP + rarity; }
+    inline uint32_t KindOf(uint32_t entry)      { return (entry - FIRST_ENTRY) / 100; }
+    inline uint32_t BandOf(uint32_t entry)      { return (entry - FIRST_ENTRY) % 100 / 5; }
+    inline uint8_t RarityOf(uint32_t entry)     { return uint8_t((entry - FIRST_ENTRY) % 5); }
+    inline uint32_t ItemLevelOf(uint32_t entry) { return (BandOf(entry) + 1) * BAND_STEP; }
+    inline bool IsRolled(uint32_t entry)
+    {
+        return entry >= FIRST_ENTRY && entry < FIRST_ENTRY + KIND_COUNT * 100 && BandOf(entry) < BAND_COUNT;
+    }
+
+    // ---- Nick's tables: values at item level 100 ----
+
+    enum Needs : uint8_t { ANY, NEEDS_MELEE, NEEDS_RANGED, NEEDS_NOT_RANGED, NEEDS_SHIELD_OR_OFF_HAND, NEEDS_SHIELD, NEEDS_WEAPON, NEEDS_DURABILITY };
+
+    struct Prefix
+    {
+        char const* name;
+        uint8_t stat;
+        float value;
+        bool scales;
+        uint8_t needs;
+    };
+
+    enum : uint32_t { HELD_PREFIXES = 15, TRIPLE_ROW = 10, TRIPLE_ROWS = 4, ALL_PREFIXES = 21, PREFIX_COUNT = HELD_PREFIXES + ALL_PREFIXES, SUFFIX_COUNT = 23 };
+
+    // The ones for items held in hands first, as names list them first.
+    inline Prefix const& PrefixAt(uint32_t row)
+    {
+        static Prefix const prefixes[PREFIX_COUNT] =
+        {
+            { "Crushing",      MELEE_DAMAGE,   20.0f, true,  NEEDS_MELEE },
+            { "Striking",      RANGED_DAMAGE,  20.0f, true,  NEEDS_RANGED },
+            { "Blazing",       SPELL_DAMAGE,   20.0f, true,  NEEDS_NOT_RANGED },
+            { "Eternal",       ALL_TAKEN,      10.0f, true,  NEEDS_SHIELD_OR_OFF_HAND },
+            { "Vivacious",     MELEE_HASTE,    30.0f, true,  NEEDS_MELEE },
+            { "Reloading",     RANGED_HASTE,   30.0f, true,  NEEDS_RANGED },
+            { "Gibbering",     CAST_HASTE,     30.0f, true,  NEEDS_NOT_RANGED },
+            { "Glorious",      MELEE_CRIT,     20.0f, true,  NEEDS_MELEE },
+            { "Assassinating", RANGED_CRIT,    20.0f, true,  NEEDS_RANGED },
+            { "Disturbing",    SPELL_CRIT,     20.0f, true,  NEEDS_NOT_RANGED },
+            { "Solid",         BLOCK,          10.0f, true,  NEEDS_SHIELD },
+            { "Parrying",      PARRY,          10.0f, true,  NEEDS_MELEE },
+            // Nick: cannot be disarmed. The realm's rule (2026-10-31) is that gear never makes anyone immune to disarms, it halves them.
+            { "Iron",          DISARM,         50.0f, false, NEEDS_MELEE },
+            { "Golden",        GOLD,           50.0f, false, NEEDS_WEAPON },
+            { "Lucky",         LUCK,            1.0f, false, NEEDS_WEAPON },
+
+            { "Swift",         RUN_SPEED,       2.0f, true,  ANY },
+            { "Slicing",       MELEE_CRIT,      2.0f, true,  ANY },
+            { "Detonating",    SPELL_CRIT,      2.0f, true,  ANY },
+            { "Precise",       RANGED_CRIT,     2.0f, true,  ANY },
+            { "Critical",      ALL_CRIT,        1.5f, true,  ANY },
+            { "Dueling",       MELEE_HASTE,     3.0f, true,  ANY },
+            { "Chattering",    CAST_HASTE,      3.0f, true,  ANY },
+            { "Quickdraw",     RANGED_HASTE,    3.0f, true,  ANY },
+            { "Hasted",        ALL_HASTE,       2.0f, true,  ANY },
+            { "Heavy",         MELEE_DAMAGE,    2.0f, true,  ANY },
+            { "Sorcerous",     SPELL_DAMAGE,    2.0f, true,  ANY },
+            { "Pinpoint",      RANGED_DAMAGE,   2.0f, true,  ANY },
+            { "Brutal",        ALL_DAMAGE,      1.5f, true,  ANY },
+            { "Mercurial",     DEBUFF_TAKEN,    4.0f, true,  ANY },
+            { "Galloping",     MOUNT_SPEED,     4.0f, true,  ANY },
+            { "Defensive",     PHYSICAL_TAKEN,  4.0f, true,  ANY },
+            { "Warding",       SPELL_TAKEN,     4.0f, true,  ANY },
+            { "Wicked",        RESIST,          2.0f, true,  ANY },
+            { "Evasive",       DODGE,           2.0f, true,  ANY },
+            { "Hexing",        DEBUFF_DONE,     3.0f, true,  ANY },
+            // Nick: cannot lose durability. Nothing on this realm has any, so the line would be a wasted one: it never rolls.
+            { "Pristine",      NO_WEAR,         1.0f, false, NEEDS_DURABILITY }
+        };
+        return prefixes[row < PREFIX_COUNT ? row : 0];
+    }
+
+    struct Suffix
+    {
+        char const* name;
+        float value;
+        uint8_t stats[5];
+        uint8_t count;
+    };
+
+    inline Suffix const& SuffixAt(uint32_t row)
+    {
+        static Suffix const suffixes[SUFFIX_COUNT] =
+        {
+            { "Strength",      20.0f, { STR }, 1 },      { "Agility",      20.0f, { AGI }, 1 },      { "Stamina",     20.0f, { STA }, 1 },
+            { "Intelligence",  20.0f, { INT_ }, 1 },     { "Spirit",       20.0f, { SPI }, 1 },
+            { "the Tiger",     12.0f, { STR, AGI }, 2 }, { "the Bear",     12.0f, { STR, STA }, 2 }, { "the Gorilla", 12.0f, { STR, INT_ }, 2 },
+            { "the Boar",      12.0f, { STR, SPI }, 2 }, { "the Monkey",   12.0f, { AGI, STA }, 2 }, { "the Falcon",  12.0f, { AGI, INT_ }, 2 },
+            { "the Wolf",      12.0f, { AGI, SPI }, 2 }, { "the Eagle",    12.0f, { STA, INT_ }, 2 },{ "the Whale",   12.0f, { STA, SPI }, 2 },
+            { "the Owl",       12.0f, { INT_, SPI }, 2 },{ "the Rainbow",   7.0f, { STR, AGI, STA, INT_, SPI }, 5 },
+            { "Inferno",       30.0f, { FIRE }, 1 },     { "Light",        30.0f, { HOLY }, 1 },     { "Rime",        30.0f, { FROST }, 1 },
+            { "Death",         30.0f, { SHADOW }, 1 },   { "Storm",        30.0f, { NATURE }, 1 },
+            { "the Channeler", 20.0f, { SPELL_POWER }, 1 },                                          { "the Mender",  40.0f, { HEALING }, 1 }
+        };
+        return suffixes[row < SUFFIX_COUNT ? row : 0];
+    }
+
+    // ---- the roll ----
+
+    // splitmix64: the same numbers on every compiler, which <random>'s distributions do not promise
+    struct Dice
+    {
+        uint64_t state;
+        explicit Dice(uint64_t seed) : state(seed) { }
+        uint32_t Below(uint32_t n)
+        {
+            state += 0x9E3779B97F4A7C15ull;
+            uint64_t z = state;
+            z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+            z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+            z ^= z >> 31;
+            return n ? uint32_t((z >> 32) % n) : 0;
+        }
+    };
+
+    inline bool Fits(uint8_t needs, uint8_t hold)
+    {
+        switch (needs)
+        {
+            case NEEDS_MELEE:              return hold == MELEE_1H || hold == MELEE_2H;
+            case NEEDS_RANGED:             return hold == RANGED;
+            case NEEDS_NOT_RANGED:         return hold != WORN && hold != RANGED;
+            case NEEDS_SHIELD_OR_OFF_HAND: return hold == SHIELD || hold == OFF_HAND;
+            case NEEDS_SHIELD:             return hold == SHIELD;
+            case NEEDS_WEAPON:             return hold == MELEE_1H || hold == MELEE_2H || hold == RANGED;
+            case NEEDS_DURABILITY:         return false;
+            default:                       return true;
+        }
+    }
+
+    struct Rolled
+    {
+        uint8_t prefixCount = 0;
+        uint8_t suffixCount = 0;
+        uint8_t prefixes[4] = { };      // in the order of the name
+        bool    triple[4] = { };        // one of the "300% its value" rows
+        uint8_t suffixes[4] = { };
+    };
+
+    inline Rolled Roll(uint32_t entry, int32_t seed)
+    {
+        Rolled out;
+        if (!IsRolled(entry) || seed <= 0)
+            return out;
+
+        uint32_t const tier = RarityOf(entry);
+        if (tier == WHITE)
+            return out;
+
+        Dice dice((uint64_t(entry) << 32) ^ uint64_t(uint32_t(seed)));
+
+        // 30% one more prefix, 30% one more suffix, 40% one more of both
+        uint32_t const both = dice.Below(100);
+        uint32_t const prefixes = tier - (both >= 30 && both < 60 ? 1 : 0);
+        uint32_t const suffixes = tier - (both < 30 ? 1 : 0);
+
+        uint8_t const hold = KindAt(KindOf(entry)).hold;
+        bool const weapon = Fits(NEEDS_WEAPON, hold);
+
+        bool taken[PREFIX_COUNT] = { };
+        bool triple[PREFIX_COUNT] = { };
+        for (uint32_t i = 0; i < prefixes; ++i)
+        {
+            // Every row that fits and is not on the item yet has the same chance; a weapon has Nick's four extra rows,
+            // each of them any row of the general table at 300%.
+            uint8_t rows[PREFIX_COUNT];
+            uint32_t count = 0;
+            for (uint32_t row = 0; row < PREFIX_COUNT; ++row)
+                if (!taken[row] && Fits(PrefixAt(row).needs, hold))
+                    rows[count++] = uint8_t(row);
+
+            uint32_t const pick = dice.Below(count + (weapon ? uint32_t(TRIPLE_ROWS) : 0u));
+            if (pick < count)
+                taken[rows[pick]] = true;
+            else
+            {
+                count = 0;
+                for (uint32_t row = HELD_PREFIXES; row < PREFIX_COUNT; ++row)
+                    if (!taken[row] && PrefixAt(row).needs == ANY)
+                        rows[count++] = uint8_t(row);
+                uint8_t const row = rows[dice.Below(count)];
+                taken[row] = triple[row] = true;
+            }
+        }
+
+        bool suffixTaken[SUFFIX_COUNT] = { };
+        for (uint32_t i = 0; i < suffixes; ++i)
+        {
+            uint32_t pick = dice.Below(SUFFIX_COUNT - i);
+            for (uint32_t row = 0; row < SUFFIX_COUNT; ++row)
+                if (!suffixTaken[row] && pick-- == 0)
+                {
+                    suffixTaken[row] = true;
+                    break;
+                }
+        }
+
+        // The order of the name: the rows for held items, the tripled ones (their place in Nick's table), the general ones.
+        for (uint32_t pass = 0; pass < 4; ++pass)
+        {
+            uint32_t const from = pass == 0 ? 0 : pass == 2 ? uint32_t(TRIPLE_ROW) : uint32_t(HELD_PREFIXES);
+            uint32_t const to   = pass == 0 ? uint32_t(TRIPLE_ROW) : pass == 2 ? uint32_t(HELD_PREFIXES) : uint32_t(PREFIX_COUNT);
+            for (uint32_t row = from; row < to; ++row)
+                if (taken[row] && (pass == 1 ? triple[row] : !triple[row]) && out.prefixCount < 4)
+                {
+                    out.prefixes[out.prefixCount] = uint8_t(row);
+                    out.triple[out.prefixCount++] = triple[row];
+                }
+        }
+        for (uint32_t row = 0; row < SUFFIX_COUNT; ++row)
+            if (suffixTaken[row] && out.suffixCount < 4)
+                out.suffixes[out.suffixCount++] = uint8_t(row);
+
+        return out;
+    }
+
+    // value from table * (100 - (100 - ilvl) / 1.1) / 100, to one decimal place
+    inline float Scaled(float value, uint32_t itemLevel)
+    {
+        double const scaled = double(value) * (100.0 - (100.0 - double(itemLevel)) / 1.1) / 100.0;
+        return float(std::floor(scaled * 10.0 + 0.5) / 10.0);
+    }
+
+    struct Totals
+    {
+        float value[STAT_COUNT] = { };
+        float operator[](uint32_t stat) const { return value[stat]; }
+    };
+
+    inline void AddItem(uint32_t entry, int32_t seed, Totals& totals)
+    {
+        Rolled const rolled = Roll(entry, seed);
+        if (!rolled.prefixCount && !rolled.suffixCount)
+            return;
+
+        uint32_t const itemLevel = ItemLevelOf(entry);
+        uint8_t const hold = KindAt(KindOf(entry)).hold;
+        float const twoHand = hold == MELEE_2H ? 1.8f : 1.0f;
+        for (uint32_t i = 0; i < rolled.prefixCount; ++i)
+        {
+            Prefix const& prefix = PrefixAt(rolled.prefixes[i]);
+            totals.value[prefix.stat] += prefix.scales ? Scaled(prefix.value * twoHand * (rolled.triple[i] ? 3.0f : 1.0f), itemLevel) : prefix.value;
+        }
+        for (uint32_t i = 0; i < rolled.suffixCount; ++i)
+        {
+            Suffix const& suffix = SuffixAt(rolled.suffixes[i]);
+            float const value = Scaled(suffix.value * twoHand * (hold != WORN ? 3.0f : 1.0f), itemLevel);
+            for (uint32_t stat = 0; stat < suffix.count; ++stat)
+                totals.value[suffix.stats[stat]] += value;
+        }
+    }
+
+    // One tooltip line, or "" when the item has nothing of that stat.
+    inline std::string StatLine(uint8_t stat, float value)
+    {
+        if (value < 0.05f)
+            return std::string();
+        char number[32];
+        long const tenths = std::lround(double(value) * 10.0);
+        if (tenths % 10)
+            std::snprintf(number, sizeof(number), "%ld.%ld", tenths / 10, tenths % 10);
+        else
+            std::snprintf(number, sizeof(number), "%ld", tenths / 10);
+        char line[128];
+        std::snprintf(line, sizeof(line), StatText(stat), number);
+        return line;
+    }
+
+    // ---- names ----
+
+    inline std::string OrangeName(uint32_t entry, int32_t seed)
+    {
+        static char const* const first[] = { "Ash", "Blood", "Bone", "Dawn", "Death", "Dread", "Dusk", "Ember", "Fate", "Frost", "Ghost", "Gloom",
+            "Grave", "Hate", "Hell", "Iron", "Light", "Moon", "Night", "Oath", "Rage", "Raven", "Rune", "Shadow", "Skull", "Soul", "Star", "Storm",
+            "Sun", "Thorn", "Thunder", "Void" };
+        static char const* const second[] = { "bane", "binder", "bite", "born", "breaker", "brand", "caller", "crest", "eater", "fall", "fire", "forge",
+            "fury", "guard", "heart", "hunger", "mourn", "reaver", "render", "scorn", "shard", "song", "spite", "strike", "sworn", "vow", "wake",
+            "ward", "weaver", "whisper", "woe", "wrath" };
+        static char const* const owner[] = { "the Betrayer", "the Broken Crown", "the Burning King", "the Drowned God", "the Empty Throne", "the Fallen",
+            "the First Light", "the Forgotten", "the Hollow Queen", "the Last Dawn", "the Lost Legion", "the Old Blood", "the Pale Rider", "the Red Moon",
+            "the Silent Order", "the Sleeping Giant", "the Unburied", "the Unforgiven", "the Wandering Star", "the Whispering Dark" };
+        Dice dice((uint64_t(entry) << 32) ^ uint64_t(uint32_t(seed)) ^ 0x4F52414E4745ull);
+        std::string word = std::string(first[dice.Below(32)]) + second[dice.Below(32)];
+        std::string const noun = KindAt(KindOf(entry)).noun;
+        switch (dice.Below(4))
+        {
+            case 0:  return word;
+            case 1:  return word + ", " + noun + " of " + owner[dice.Below(20)];
+            case 2:  return word + " " + noun;
+            default: return noun + " of " + owner[dice.Below(20)];
+        }
+    }
+
+    // "Swift Brutal Hexing Chain Girdle of Strength, the Gorilla, and the Boar"
+    inline std::string Name(uint32_t entry, int32_t seed, char const* base)
+    {
+        if (RarityOf(entry) == ORANGE && seed > 0)
+            return OrangeName(entry, seed);
+
+        Rolled const rolled = Roll(entry, seed);
+        std::string name;
+        for (uint32_t i = 0; i < rolled.prefixCount; ++i)
+            name += std::string(PrefixAt(rolled.prefixes[i]).name) + " ";
+        name += base ? base : "";
+        for (uint32_t i = 0; i < rolled.suffixCount; ++i)
+        {
+            if (i == 0)
+                name += " of ";
+            else if (rolled.suffixCount == 2)
+                name += " and ";
+            else
+                name += i + 1 == rolled.suffixCount ? ", and " : ", ";
+            name += SuffixAt(rolled.suffixes[i]).name;
+        }
+        return name;
+    }
+
+    // Its own shade of each rarity's color, so that it is told from ordinary gear at a glance. 0xAARRGGBB
+    inline uint32_t Color(uint8_t rarity)
+    {
+        static uint32_t const colors[RARITY_COUNT] = { 0xFFE3D5B0, 0xFF7DFFB8, 0xFF52C8FF, 0xFFFF7DE3, 0xFFFF5A36 };
+        return colors[rarity < RARITY_COUNT ? rarity : 0];
+    }
+
+    // ---- monsters ----
+    //
+    // A creature's rarity and modifiers are its UNIT_FIELD_PET_NAME_TIMESTAMP, which everybody sees and only named pets use:
+    //   0xCE000000 | rarity | first modifier << 4 | second << 8 | third << 12 | fourth << 16
+
+    enum MonsterMod : uint8_t { MOD_NONE, SWIFT, FRENZIED, SAVAGE, STONEHIDE, WARDED, ELUSIVE, VAMPIRIC, GIANT, UNSHAKABLE, HOARDING, MONSTER_MOD_COUNT };
+
+    enum : uint32_t { MONSTER_MARK = 0xCE000000u, MONSTER_MARK_MASK = 0xFF000000u };
+
+    inline char const* MonsterModName(uint8_t mod)
+    {
+        static char const* const names[MONSTER_MOD_COUNT] = { "", "Swift", "Frenzied", "Savage", "Stonehide", "Warded", "Elusive", "Vampiric", "Giant", "Unshakable", "Hoarding" };
+        return mod < MONSTER_MOD_COUNT ? names[mod] : "";
+    }
+
+    inline char const* MonsterModText(uint8_t mod)
+    {
+        static char const* const text[MONSTER_MOD_COUNT] = { "", "Runs 30% faster", "Attacks and casts 30% faster", "Deals 30% more damage",
+            "Takes 30% less physical damage", "Takes 30% less spell damage", "15% more likely to dodge", "Heals for 25% of the damage it deals",
+            "Has 50% more health", "Stuns, slows and other control last half as long", "Drops one more item" };
+        return mod < MONSTER_MOD_COUNT ? text[mod] : "";
+    }
+
+    inline bool IsMonster(uint32_t field)        { return (field & MONSTER_MARK_MASK) == MONSTER_MARK && (field & 0xF) < RARITY_COUNT; }
+    inline uint8_t MonsterRarity(uint32_t field) { return IsMonster(field) ? uint8_t(field & 0xF) : uint8_t(WHITE); }
+    inline uint8_t MonsterModAt(uint32_t field, uint32_t index)
+    {
+        return IsMonster(field) && index < 4 ? uint8_t((field >> (4 + index * 4)) & 0xF) : uint8_t(MOD_NONE);
+    }
+    inline bool HasMonsterMod(uint32_t field, uint8_t mod)
+    {
+        for (uint32_t i = 0; i < 4; ++i)
+            if (MonsterModAt(field, i) == mod)
+                return true;
+        return false;
+    }
+
+    inline std::string MonsterName(uint32_t field, char const* name)
+    {
+        std::string out;
+        for (uint32_t i = 0; i < 4; ++i)
+            if (uint8_t const mod = MonsterModAt(field, i))
+                out += std::string(MonsterModName(mod)) + " ";
+        return out + (name ? name : "");
+    }
+}
+
+#endif

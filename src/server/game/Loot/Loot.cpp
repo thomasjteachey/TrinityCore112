@@ -16,6 +16,7 @@
  */
 
 #include "Loot.h"
+#include "RolledGear.h"
 #include "Group.h"
 #include "Item.h"
 #include "ItemEnchantmentMgr.h"
@@ -81,6 +82,9 @@ bool LootItem::AllowedForPlayer(Player const* player, bool isGivenByMasterLooter
         return false;
 
     if (pProto->HasFlag(ITEM_FLAG2_FACTION_ALLIANCE) && player->GetTeam() != ALLIANCE)
+        return false;
+
+    if (RolledGear::IsRolled(itemid) && !RolledGear::MayHave(player))
         return false;
 
     // Master looter can see all items even if the character can't loot them

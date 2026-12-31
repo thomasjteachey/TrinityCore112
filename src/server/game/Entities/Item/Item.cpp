@@ -16,6 +16,7 @@
  */
 
 #include "Item.h"
+#include "RolledGear.h"
 #include "Bag.h"
 #include "Common.h"
 #include "ConditionMgr.h"
@@ -609,6 +610,17 @@ void Item::SetItemRandomProperties(int32 randomPropId)
 {
     if (!randomPropId)
         return;
+
+    // Rolled gear: the number is the item's seed, no row of a DBC (RolledGearTable.h)
+    if (RolledGear::IsRolled(GetEntry()))
+    {
+        if (GetItemRandomPropertyId() != randomPropId)
+        {
+            SetInt32Value(ITEM_FIELD_RANDOM_PROPERTIES_ID, randomPropId);
+            SetState(ITEM_CHANGED, GetOwner());
+        }
+        return;
+    }
 
     if (randomPropId > 0)
     {

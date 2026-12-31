@@ -16,6 +16,7 @@
  */
 
 #include "Player.h"
+#include "RolledGear.h"
 #include <algorithm>
 #include <iomanip>
 #include <initializer_list>
@@ -6086,6 +6087,14 @@ void Player::DurabilityPointsLoss(Item* item, int32 points)
     if (HasAuraType(SPELL_AURA_PREVENT_DURABILITY_LOSS))
         return;
 
+    if (points > 0 && RolledGear::IsRolled(item->GetEntry()))
+    {
+        RolledGear::Totals own;
+        RolledGear::AddItem(item->GetEntry(), item->GetItemRandomPropertyId(), own);
+        if (own[RolledGear::NO_WEAR] > 0.0f)                // Pristine
+            return;
+    }
+
     int32 pMaxDurability = item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
     int32 pOldDurability = item->GetUInt32Value(ITEM_FIELD_DURABILITY);
     int32 pNewDurability = pOldDurability - points;
@@ -9549,7 +9558,23 @@ void Player::_ApplyItemMods(Item* item, uint8 slot, bool apply, bool updateItemA
 
     ApplyEnchantment(item, apply);
 
+    if (RolledGear::IsRolled(proto->ItemId))
+        UpdateRolledGear(apply ? nullptr : item);
+
     TC_LOG_DEBUG("entities.player.items", "Player::_ApplyItemMods: completed");
+}
+
+void Player::UpdateRolledGear(Item const* leaving /*= nullptr*/)
+{
+    RolledGear::Totals totals;
+    if (RolledGear::IsEnabled())
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        {
+            Item const* item = m_items[slot];
+            if (item && item != leaving && RolledGear::IsRolled(item->GetEntry()) && !item->IsBroken() && CanUseAttackType(GetAttackBySlot(slot)))
+                RolledGear::AddItem(item->GetEntry(), item->GetItemRandomPropertyId(), totals);
+        }
+    RolledGear::Change(this, totals);
 }
 
 ScalingStatDistributionEntry const* Player::GetScalingStatDistributionFor(ItemTemplate const& itemTemplate) const
@@ -10559,6 +10584,8 @@ void Player::_RemoveAllItemMods()
         }
     }
 
+    RolledGear::Change(this, RolledGear::Totals());
+
     TC_LOG_DEBUG("entities.player.items", "_RemoveAllItemMods complete.");
 }
 
@@ -10608,6 +10635,8 @@ void Player::_ApplyAllItemMods()
             ApplyEnchantment(m_items[i], true);
         }
     }
+
+    UpdateRolledGear();
 
     TC_LOG_DEBUG("entities.player.items", "_ApplyAllItemMods complete.");
 }
@@ -10842,6 +10871,9 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
             if (go->GetLootMode() > 0)
                 if (GameObjectTemplateAddon const* addon = go->GetTemplateAddon())
                     loot->generateMoneyLoot(addon->Mingold, addon->Maxgold);
+
+            if (lootid)
+                RolledGear::AddChestLoot(go, this);
 
             if (loot_type == LOOT_FISHING)
             {
@@ -13822,6 +13854,10 @@ InventoryResult Player::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool
 
             if (pItem->IsBindedNotWith(this))
                 return EQUIP_ERR_DONT_OWN_THAT_ITEM;
+
+            // Rolled gear is for world characters: no tournament character
+            if (not_loading && RolledGear::IsRolled(pProto->ItemId) && !RolledGear::MayHave(this))
+                return EQUIP_ERR_YOU_CAN_NEVER_USE_THAT_ITEM;
 
             // check count of items (skip for auto move for same player from bank)
             InventoryResult res = CanTakeMoreSimilarItems(pItem);

@@ -16,6 +16,7 @@
  */
 
 #include "WorldSession.h"
+#include "RolledGear.h"
 #include "Common.h"
 #include "Corpse.h"
 #include "Creature.h"
@@ -190,22 +191,24 @@ void WorldSession::HandleLootMoneyOpcode(WorldPacket& /*recvData*/)
 
             for (std::vector<Player*>::const_iterator i = playersNear.begin(); i != playersNear.end(); ++i)
             {
-                (*i)->ModifyMoney(goldPerPlayer);
-                (*i)->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_MONEY, goldPerPlayer);
+                uint32 const share = uint32(float(goldPerPlayer) * (1.0f + (*i)->GetRolledGear()[RolledGear::GOLD] / 100.0f));
+                (*i)->ModifyMoney(share);
+                (*i)->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_MONEY, share);
 
                 WorldPacket data(SMSG_LOOT_MONEY_NOTIFY, 4 + 1);
-                data << uint32(goldPerPlayer);
+                data << uint32(share);
                 data << uint8(playersNear.size() <= 1); // Controls the text displayed in chat. 0 is "Your share is..." and 1 is "You loot..."
                 (*i)->SendDirectMessage(&data);
             }
         }
         else
         {
-            player->ModifyMoney(loot->gold);
-            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_MONEY, loot->gold);
+            uint32 const coin = uint32(float(loot->gold) * (1.0f + player->GetRolledGear()[RolledGear::GOLD] / 100.0f));
+            player->ModifyMoney(coin);
+            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_MONEY, coin);
 
             WorldPacket data(SMSG_LOOT_MONEY_NOTIFY, 4 + 1);
-            data << uint32(loot->gold);
+            data << uint32(coin);
             data << uint8(1);   // "You loot..."
             SendPacket(&data);
         }

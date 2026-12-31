@@ -19,6 +19,7 @@
 #define _PLAYER_H
 
 #include "GridObject.h"
+#include "RolledGearTable.h"
 #include "Unit.h"
 #include "ArenaTeam.h"
 #include "DatabaseEnvFwd.h"
@@ -2013,6 +2014,12 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void UpdateAllSpellCritChances();
         void UpdateSpellCritChance(uint32 school);
         void UpdateArmorPenetration(int32 amount);
+
+        // Rolled gear (Miscellaneous/RolledGear.h): what the worn pieces add up to.
+        RolledGear::Totals const& GetRolledGear() const { return m_rolledGear; }
+        void SetRolledGear(RolledGear::Totals const& totals) { m_rolledGear = totals; }
+        // Counts again. leaving: a worn piece that is just being taken off, or that broke.
+        void UpdateRolledGear(Item const* leaving = nullptr);
         void UpdateExpertise(WeaponAttackType attType);
         void ApplyManaRegenBonus(int32 amount, bool apply);
         void ApplyHealthRegenBonus(int32 amount, bool apply);
@@ -2889,6 +2896,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         float m_auraBasePctMod[BASEMOD_END];
         int16 m_baseRatingValue[MAX_COMBAT_RATING];
         uint32 m_baseSpellPower;
+        RolledGear::Totals m_rolledGear;
         uint32 m_baseFeralAP;
         // Bear Arms (druid talent 81505): the main hand's DPS, one for one as
         // attack power; set by _ApplyItemMods, added in feral forms with the talent.

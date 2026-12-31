@@ -7432,3 +7432,46 @@ Centurion.VictoryPodium.Enable = 0
 Centurion.PlayOfTheGame.Enable = 0
 Centurion.PlayOfTheGame.MinScore = 0
 Centurion.PlayOfTheGame.Measure = 0
+
+#
+#    Centurion.RolledGear.Enable
+#        Description: Creatures worth experience and chests drop, on top of their ordinary loot, items with a
+#                     rolled rarity (white 40%, green 30%, blue 20%, purple 8%, orange 2%) and random prefixes
+#                     and suffixes. For world characters only. The tournament loadout puts it away like any
+#                     other world gear. Needs the items 300000-305999 in item_template (tools/rolledgear).
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
+#    Centurion.RolledGear.Drop.Normal / Elite / Rare / Boss / Chest
+#        Description: The chance of a drop, in percent, from an ordinary creature, an elite one, a rare one, a
+#                     boss, and a chest. A creature of a better rarity never has less than 15 (green), 50 (blue)
+#                     or 100 (purple: two items, orange: four).
+#        Default:     3, 8, 35, 100, 25
+#
+#    Centurion.MonsterRarity.Enable
+#        Description: Creatures come to life green, blue, purple or orange now and then: more health and damage,
+#                     one random modifier for each step, better loot. Needs RolledGear.Enable. Battlegrounds,
+#                     critters, guards, townsfolk, pets and summoned creatures are left alone.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
+#    Centurion.MonsterRarity.MinLevel
+#        Description: No creature below this level is better than white.
+#        Default:     5
+#
+#    Centurion.MonsterRarity.Normal / Elite / Boss
+#        Description: Chances in percent for green, blue, purple and orange, for ordinary creatures, for elite
+#                     ones (and for chests), and for rares and bosses.
+#        Default:     "6 2 0.5 0.1", "10 4 1.2 0.3", "25 15 8 3"
+#
+Centurion.RolledGear.Enable = 0
+Centurion.RolledGear.Drop.Normal = 3
+Centurion.RolledGear.Drop.Elite = 8
+Centurion.RolledGear.Drop.Rare = 35
+Centurion.RolledGear.Drop.Boss = 100
+Centurion.RolledGear.Drop.Chest = 25
+Centurion.MonsterRarity.Enable = 0
+Centurion.MonsterRarity.MinLevel = 5
+Centurion.MonsterRarity.Normal = "6 2 0.5 0.1"
+Centurion.MonsterRarity.Elite = "10 4 1.2 0.3"
+Centurion.MonsterRarity.Boss = "25 15 8 3"

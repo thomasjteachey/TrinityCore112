@@ -16,6 +16,7 @@
  */
 
 #include "SpellAuraEffects.h"
+#include "RolledGear.h"
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
@@ -5485,6 +5486,7 @@ void AuraEffect::HandlePeriodicDamageAurasTick(AuraApplication* application, Uni
 
     // Script Hook For HandlePeriodicDamageAurasTick -- Allow scripts to change the Damage pre class mitigation calculations
     sScriptMgr->ModifyPeriodicDamageAurasTick(target, caster, damage, GetSpellInfo());
+    damage = uint32(float(damage) * RolledGear::DamageFactor(caster, target, GetSpellInfo(), GetSpellInfo()->GetAttackType()));
 
     if (GetAuraType() == SPELL_AURA_PERIODIC_DAMAGE)
     {
@@ -5622,6 +5624,7 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
 
     // Script Hook For HandlePeriodicDamageAurasTick -- Allow scripts to change the Damage pre class mitigation calculations
     sScriptMgr->ModifyPeriodicDamageAurasTick(target, caster, damage);
+    damage = uint32(float(damage) * RolledGear::DamageFactor(caster, target, GetSpellInfo(), GetSpellInfo()->GetAttackType()));
 
     // Forever rolls the leech base fraction independently each tick.
     if (EternityRules::ForeverClasses())

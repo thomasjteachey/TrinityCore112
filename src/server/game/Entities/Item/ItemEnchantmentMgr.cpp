@@ -16,6 +16,7 @@
  */
 
 #include "ItemEnchantmentMgr.h"
+#include "RolledGear.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
 #include "ObjectMgr.h"
@@ -125,6 +126,9 @@ int32 GenerateItemRandomPropertyId(uint32 item_id)
 
     if (!itemProto)
         return 0;
+
+    if (int32 const seed = RolledGear::NewSeed(item_id))
+        return seed;
 
     // item must have one from this field values not null if it can have random enchantments
     if ((!itemProto->RandomProperty) && (!itemProto->RandomSuffix))
