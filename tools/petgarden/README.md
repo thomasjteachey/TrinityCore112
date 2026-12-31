@@ -17,7 +17,7 @@ companions, 33 of them WoW: Forever's.
 | `src/server/scripts/Custom/pet_garden.cpp` | the garden itself; settings `Centurion.PetGarden.*` |
 | `src/server/game/Maps/SharedInstances.*` | instances whose script says who enters which copy: no binds, saves or hourly limit |
 | `clientedits/petgarden/CENTURION_PetGarden.lua` | battle window and invitation; in the client it is `WoW/Source/Ui/Centurion/Gameplay/Realm/Modules` of centurion-mados |
-| `qa_run.ps1`, `qa_realm.sh` | the tests on the private realm: parts 1 to 4 in a client (`clientedits/mados/qa/scenarios/pet_garden.lua`), `visit` with two scripted players |
+| `qa_run.ps1`, `qa_realm.sh` | the tests on the private realm: parts 1 to 5 in a client (`clientedits/mados/qa/scenarios/pet_garden.lua`), `visit` with two scripted players |
 | `visit.py`, `visit.sh` | those two: invited, arriving, a battle and a race against each other, sent home |
 
 The companions of 2004 to 2006 (cats, parrots, whelplings: 89 spells) had an effect nothing reads any more, so their items did nothing.

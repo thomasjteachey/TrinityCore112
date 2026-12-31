@@ -65,8 +65,14 @@ head:SetScript("OnUpdate", function(self, elapsed)
     if not started then return end
     headWait = headWait + elapsed
     if headWait < 2 then return end
-    self:SetUnit("player")
-    table.insert(MadosSelfTestLog, ("%.1f HEAD %s"):format(GetTime(), (tostring(self:GetModel()):gsub("\\", "/"))))
+    -- While the model still loads there is no path yet, only the widget itself.
+    if not self.asked then self.asked = true self:SetUnit("player") end
+    local model = self:GetModel()
+    if type(model) ~= "string" then
+        if headWait < 30 then return end
+        model = "not loaded"
+    end
+    table.insert(MadosSelfTestLog, ("%.1f HEAD %s"):format(GetTime(), (model:gsub("\\", "/"))))
     self:SetScript("OnUpdate", nil)
     self:Hide()
 end)

@@ -98,6 +98,22 @@ local function Pick(options, words)
     Log("no option " .. words)
 end
 
+-- Two of my pets that are out today: twelve of all that are known, whoever turns up.
+local function TwoOut()
+    local out, seen = {}, {}
+    Pick(Talk(KEEPER), "choose which of my pets")
+    for _ = 1, 6 do
+        for _, text in ipairs(Options()) do
+            local name = text:match("^(.-) |c%x+%(in the garden%)")
+            if name and not seen[name] then seen[name] = true out[#out + 1] = name end
+        end
+        if #out >= 2 or not Pick(Options(), "Next page") then break end
+    end
+    CloseGossip() Wait(0.4)
+    Log("out today: " .. table.concat(out, ", "))
+    return out[1], out[2]
+end
+
 local parts = {}
 parts[1] = function()
     GM(".gm off") GM(".cheat god on")
@@ -136,7 +152,7 @@ parts[1] = function()
     Check(Heard("Nothing is ripe", 3), "a second try finds nothing ripe")
     -- a pet's menu
     Go(-15, 10, 3, 0)
-    local pet = "Snowy Wolf Pup"
+    local pet = TwoOut()
     menu = Talk(pet)
     Check(#menu == 8, "a pet's menu has its eight lines: " .. #menu) Shot("a pet's menu")
     Pick(menu, "Pet it") Shot("petted") Wait(0.7) Shot("petted, later")
@@ -244,15 +260,11 @@ end
 
 parts[3] = function()
     Arrive()
-    local A, B = "Snowy Wolf Pup", "Bombay Cat"
+    local A, B = TwoOut()
     for i, course in ipairs({ "Meadow Dash", "Pond Round", "Cliff Climb", "Garden Tour", "Grand Tour" }) do
         local from = #system + 1
         Go(-28, 8, 3, 3.1) Look(0, 10)
         if Check(Send(A, "Race!", "A friendly race: " .. course), "asked for the " .. course) then
-            if i == 1 then
-                Check(Send(B, "Race!", "Join the Meadow Dash"), "a second pet of mine joins")
-                Go(-28, 8, 3, 3.1) Look(0, 10)
-            end
             Check(Heard("Go!", 25, from), "it starts")
             local go = GetTime()
             Wait(2) Shot(course .. ", off")
@@ -262,6 +274,15 @@ parts[3] = function()
             Wait(9)
         end
     end
+end
+
+parts[5] = function()
+    Arrive()
+    local A, B = TwoOut()
+    -- two of mine in one race
+    local from = #system + 1
+    Check(Send(A, "Race!", "A friendly race: Meadow Dash"), "asked for a race") Check(Send(B, "Race!", "Join the Meadow Dash"), "a second pet of mine joins")
+    Check(Heard("The finish:", 90, from), "it is over") Wait(10)
     -- the cup of rank E with a trained pet
     for _, fruit in ipairs({ { -22, -20 }, { -46, -25 } }) do
         local far = math.sqrt(fruit[1] ^ 2 + fruit[2] ^ 2)
@@ -284,12 +305,12 @@ end
 
 parts[4] = function()
     Arrive()
-    local A, B = "Snowy Wolf Pup", "Bombay Cat"
+    local A, B = TwoOut()
     local window = CenturionPetBattle
     if not Check(window, "the battle window is loaded") then return end
     local from = #hits + 1
     Go(-14, 6, 3, -1.57) Look(0, 11)
-    Check(Send(A, "Battle!", "The cup of rank E"), "asked for the cup")
+    Check(Send(A, "Battle!", "The cup of rank"), "asked for the cup")
     Go(-14, 5, 3, -1.57) Look(0, 11) Wait(1)
     Check(window:IsShown(), "the window is up") Shot("waiting for the other")
     Check(Told("^PETG:RING:3", 40, from), "the fight begins") Wait(1) Shot("the fight begins")
