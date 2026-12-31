@@ -2025,6 +2025,11 @@ void Aura::HandleAuraSpecificMods(AuraApplication const* aurApp, Unit* caster, b
     // mods at aura apply or remove
     switch (GetSpellInfo()->SpellFamilyName)
     {
+        case SPELLFAMILY_DRUID:
+            // Empowered Moonkin learned or lost while in the form: see Unit::GetModelForForm
+            if (GetId() == 81514 && !onReapply && target->GetShapeshiftForm() == FORM_MOONKIN)
+                target->RestoreDisplayId();
+            break;
         case SPELLFAMILY_ROGUE:
             // Stealth
             if (GetSpellInfo()->SpellFamilyFlags[0] & 0x00400000)

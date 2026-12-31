@@ -126,6 +126,20 @@ namespace WorldPackets
             uint32 Value = 0;
         };
 
+        // Centurion: the heights a missile really flies at, for a spell whose
+        // script walked its path (Sniper Shot). Evenly spaced along the ground
+        // line that ends at the destination. Last thing in SMSG_SPELL_GO, behind
+        // a marker: the Mados client reads it (ObjectClient/MissilePath.h there), the
+        // 3.3.5 client leaves the bytes unread and flies straight.
+        struct MissilePath
+        {
+            static constexpr uint16 MARKER = 0x504D;    // "MP"
+            static constexpr std::size_t MAX_POINTS = 255;
+
+            float Step = 0.0f;                          // yards between two heights
+            std::vector<float> Heights;                 // world z, first to last
+        };
+
         struct TargetLocation
         {
             ObjectGuid Transport;
@@ -158,6 +172,7 @@ namespace WorldPackets
             Optional<MissileTrajectoryResult> MissileTrajectory;
             Optional<SpellAmmo> Ammo;
             Optional<CreatureImmunities> Immunities;
+            Optional<MissilePath> Path;
         };
 
         class SpellGo final : public ServerPacket
