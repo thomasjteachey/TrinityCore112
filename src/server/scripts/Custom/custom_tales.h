@@ -87,11 +87,27 @@ namespace Tales
         Stranger,           // one question, asked at dusk
         Traveller,          // hurt, and asking
 
-        // The errands: somebody wants one thing, and walks with you until it
-        // is done or the time is up. All of them can be betrayed.
+        // The errand: it wants one thing, and walks with you until it is done
+        // or the time is up. It can be betrayed.
         Grudge,             // help it kill a rival, who tells it differently
-        Marked,             // people are coming for it, and they pay
-        Homeward,           // it has been putting off going home
+
+        // Small strange things. No two of them go the same way.
+        Marked,             // hides behind you, and then somebody asks
+        Homeward,           // cannot get past the last hill; later, sits across from the door
+        Census,             // counts everybody, and takes your word for it
+        Statue,             // there is a silver on it not moving
+        House,              // lives in one that burned down
+        Double,             // is you, it says
+        Funeral,            // for a fish
+        Auction,            // one hole, never been fallen in
+        Countdown,          // to what, it does not say
+        Tomorrow,           // has met you already, from the other end
+        Egg,                // somebody has to sit on it
+        Unseen,             // wants to know whether it is dead
+        Apprentice,         // is to stab you, and has only got the book
+        Blade,              // it is the sword that wants to
+        Toll,               // for a bridge that is not there
+        Verdict,            // is a murloc a fish?
 
         // Whoever is at the other end of one. Never set out by themselves.
         Rival,

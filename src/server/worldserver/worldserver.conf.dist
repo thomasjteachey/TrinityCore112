@@ -5309,7 +5309,9 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #                     coward, herald, preacher, collector, mimic, twins, deathless, duelist, drunk,
 #                     seer, cultist, sellsword, whisperer, beastmaster, berserker, friend, duel,
 #                     laststand, captive, deserter, blooddebt, debtrepaid, lastwords, camp, grave,
-#                     tavern, stranger, traveller.
+#                     tavern, stranger, traveller, grudge, marked, homeward, census, statue, house,
+#                     double, funeral, auction, countdown, tomorrow, egg, unseen, apprentice, blade,
+#                     toll, verdict.
 #        Default:     ""
 #
 #    Centurion.Tales.FirstMinutes
@@ -5318,6 +5320,12 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #        Description: How long after logging in a person's first tale comes, and how long between
 #                     one and the next (a random time between the two).
 #        Default:     3, 8, 18
+#
+#    Centurion.Tales.RepeatHours
+#        Description: Nobody is told the same tale again within this many hours, by the clock: being
+#                     logged out counts, and so does another character of the same account. Whoever
+#                     stands beside them counts as having been told it as well. 0 for no such rule.
+#        Default:     3
 #
 #    Centurion.Tales.MaxAtOnce
 #        Description: Tales running at the same time on the whole realm.
@@ -5368,9 +5376,8 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #
 #    Centurion.Tales.Errands.Minutes
 #    Centurion.Tales.Errands.RivalJoinsChance
-#        Description: Some bots ask for help with one thing and walk with a person until it is done:
-#                     a rival to kill, people to be kept off them, a town to be walked to (grudge,
-#                     marked, homeward). For how long at most; and the chance (%) that the rival of a
+#        Description: A bot may ask for help with killing a rival, and walks with a person until it
+#                     is done (grudge). For how long at most; and the chance (%) that the rival of a
 #                     bot the person turned on and killed walks with them instead.
 #        Default:     20, 60
 #
@@ -5391,6 +5398,7 @@ Centurion.Tales.Off = ""
 Centurion.Tales.FirstMinutes = 3
 Centurion.Tales.MinMinutes = 8
 Centurion.Tales.MaxMinutes = 18
+Centurion.Tales.RepeatHours = 3
 Centurion.Tales.MaxAtOnce = 6
 Centurion.Tales.RivalChance = 50
 Centurion.Tales.LevelsBelow = 2
