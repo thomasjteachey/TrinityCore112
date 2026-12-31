@@ -316,13 +316,13 @@ local function Script()
         GM(".npc add 7432", 1.2)
         Secure('TargetUnit("Frostsaber Stalker") if not UnitExists("target") then TargetNearestEnemy() end')
         wait(0.4)
+        GM(".gm off", 0.3)
+        GM(".damage " .. UnitHealth("target"), 0.6)     -- first: then it no longer walks
         GM(".npc info", 0.5)
         for _, text in ipairs(heard) do
             local x, y, z = text:match("Position: (%-?[%d%.]+) (%-?[%d%.]+) (%-?[%d%.]+)")
             if x then GM((".go xyz %s %s %.1f 1"):format(x, y, z:gsub("%.$", "") + 0.5), 0.8) break end
         end
-        GM(".gm off", 0.3)
-        GM(".damage " .. UnitHealth("target"), 0.7)
         for _ = 1, 5 do
             if not UnitExists("target") then Secure("TargetLastTarget()") end
             Secure('InteractUnit("target")')

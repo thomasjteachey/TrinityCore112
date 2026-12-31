@@ -286,7 +286,12 @@ int main()
         long const picks = 20000000;
         double weights = 0;
         for (uint8_t orb = 0; orb < ORB_COUNT; ++orb) weights += OrbWeight(orb);
-        for (long i = 0; i < picks; ++i) ++drops[PickOrb(dice)];
+        // as the realm does it: new dice for every drop
+        for (long i = 0; i < picks; ++i)
+        {
+            Dice fresh((uint64_t(dice.Below(0xFFFFFFFFu)) << 32) | dice.Below(0xFFFFFFFFu));
+            ++drops[PickOrb(fresh)];
+        }
         for (uint8_t orb = 0; orb < ORB_COUNT; ++orb)
         {
             double const want = double(picks) * OrbWeight(orb) / weights;

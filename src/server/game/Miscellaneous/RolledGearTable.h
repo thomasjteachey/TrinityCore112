@@ -45,8 +45,10 @@ namespace RolledGear
         ORB_COUNT
     };
 
-    // Bits of an item's flags (ITEM_FIELD_FLAGS) that the game leaves unused: nothing changes such an item any more.
-    enum Lock : uint32_t { CORRUPTED = 0x04000000, MIRROR_IMAGE = 0x08000000 };
+    // Bits of an item's flags (ITEM_FIELD_FLAGS) that the game leaves unused: nothing changes such an item any more. The
+    // database keeps 24 bits of them (item_instance.flags is a MEDIUMINT): with a higher one the character is not saved at all.
+    enum Lock : uint32_t { CORRUPTED = 0x00400000, MIRROR_IMAGE = 0x00800000 };
+    static_assert((CORRUPTED | MIRROR_IMAGE) < (1u << 24), "item_instance.flags cannot hold it");
 
     // What players call it: the line under an item's name.
     inline constexpr char GEAR_NAME[] = "Wildforged";

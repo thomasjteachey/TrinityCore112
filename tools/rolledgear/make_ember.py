@@ -49,7 +49,7 @@ THINGS = [
           "Adds a random prefix to a Wildforged item, or removes one. It cannot have more than its rarity allows. " + WHICH["prefix"]),
     Thing(305906, 94706, 961, 554, 3, 10000, 2500, "spell_wildforge_orb", "Unstable Orb of Suffixes",
           "Adds a random suffix to a Wildforged item, or removes one. It cannot have more than its rarity allows. " + WHICH["suffix"]),
-    Thing(305907, 94707, 38613, 3958, 1, 2000, 500, "spell_wildforge_orb", "Orb of Transmutation",
+    Thing(305907, 94707, 58413, 3830, 1, 2000, 500, "spell_wildforge_orb", "Orb of Transmutation",
           "Upgrades a white Wildforged item to a green one with random modifiers."),
     Thing(305908, 94708, 38620, 2383, 1, 2000, 500, "spell_wildforge_orb", "Orb of Augmentation",
           "Adds a new random modifier to a green Wildforged item that has room for one."),
