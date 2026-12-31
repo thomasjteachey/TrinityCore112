@@ -1,0 +1,155 @@
+"""python test_gear_paint_window.py <Mados source root>
+
+Loads CenturionGearPaint.lua into Lua 5.1 (lupa) on a small frame mock and a stand-in for the client's
+CenturionPaint_* functions, then paints, erases, buys and gets refused the way a player would.
+No running client or realm required.
+"""
+from pathlib import Path
+import sys
+
+from lupa.lua51 import LuaRuntime
+
+MOCK = r"""
+MOCK = { strokes = {}, errors = {}, x = 0, y = 0, down = {} }
+local methods = {}
+local meta = { __index = function(_, key) return methods[key] or (type(key) == "string" and key:match("^%u") and function() end or nil) end }
+function CreateFrame(kind, name, parent)
+    local f = setmetatable({ kind = kind, name = name, parent = parent, scripts = {}, shown = true, enabled = true }, meta)
+    if name then
+        _G[name] = f
+        for _, part in ipairs({ "Text", "Low", "High" }) do _G[name .. part] = CreateFrame("FontString") end
+    end
+    return f
+end
+function methods:SetScript(what, f) self.scripts[what] = f end
+function methods:CreateTexture() return CreateFrame("Texture") end
+methods.CreateFontString = methods.CreateTexture
+function methods:Show() self.shown = true end
+function methods:Hide() if self.shown then self.shown = false if self.scripts.OnHide then self.scripts.OnHide(self) end end end
+function methods:IsShown() return self.shown end
+function methods:Enable() self.enabled = true end
+function methods:Disable() self.enabled = false end
+function methods:SetText(text) self.text = text end
+function methods:SetValue(value) self.value = value end
+function methods:GetValue() return self.value end
+function methods:SetChecked(on) self.checked = on end
+function methods:GetChecked() return self.checked end
+function methods:GetEffectiveScale() return 0.5 end
+function methods:GetLeft() return 100 end
+function methods:GetBottom() return 200 end
+function methods:SetWidth(width) self.ownWidth = width end
+function methods:SetHeight(height) self.ownHeight = height end
+-- As in the client: a model frame without a size of its own answers with that of the 3D model.
+function methods:GetWidth() return self.ownWidth or self.kind == "PlayerModel" and 2500 or 320 end
+function methods:GetHeight() return self.ownHeight or self.kind == "PlayerModel" and 4000 or 400 end
+function methods:SetFacing(v) self.shownFacing = v end
+function methods:SetPosition(...) self.position = { ... } end
+function methods:SetUnit(unit) self.unit, self.stoodAt = unit, self.position and self.position[1] end
+function methods:SetColorRGB(r, g, b) self.rgb = { r, g, b } end
+function methods:GetColorRGB() return unpack(self.rgb) end
+UIParent = CreateFrame("Frame")
+ColorPickerFrame = CreateFrame("Frame")
+UIErrorsFrame = CreateFrame("Frame")
+function UIErrorsFrame:AddMessage(text) table.insert(MOCK.errors, text) end
+UISpecialFrames, StaticPopupDialogs = {}, {}
+tinsert, format, ACCEPT, CANCEL = table.insert, string.format, "Accept", "Cancel"
+function PlaySound() end
+function UnitName() return "Tester" end
+function GetCursorPosition() return MOCK.x, MOCK.y end
+function IsMouseButtonDown(button) return MOCK.down[button] end
+function StaticPopup_Show(which, text) MOCK.popup = { which, text } end
+function StaticPopup_Hide() end
+local world = {}
+function world:CVarCheck(_, cvar) MOCK.option = cvar end
+CenturionOptions = { home = { sections = { world = world } } }
+
+function CenturionPaint_Open() if MOCK.cannot then return nil, MOCK.cannot end MOCK.open = true return true end
+function CenturionPaint_Close() MOCK.open = false end
+function CenturionPaint_Bare(model) MOCK.bare = (MOCK.bare or 0) + 1 end
+function CenturionPaint_Begin() MOCK.steps = (MOCK.steps or 0) + 1 end
+function CenturionPaint_Undo() MOCK.steps = MOCK.steps - 1 return MOCK.steps end
+function CenturionPaint_Clear() MOCK.cleared = true end
+function CenturionPaint_Stroke(...) table.insert(MOCK.strokes, { n = select("#", ...), ... }) return true end
+function CenturionPaint_Save() if MOCK.why then return nil, MOCK.why end MOCK.saved = true return true end
+"""
+
+TESTS = r"""
+local function eq(a, b, what) if a ~= b then error((what or "") .. ": " .. tostring(a) .. " is not " .. tostring(b), 2) end end
+local function near(a, b, what) if math.abs(a - b) > 1e-6 then error((what or "") .. ": " .. a .. " is not " .. b, 2) end end
+local handler
+for _, f in ipairs(FRAMES or {}) do end
+local function Say(text, sender) EVENTS.scripts.OnEvent(EVENTS, "CHAT_MSG_ADDON", "CCGAME", text, "WHISPER", sender or "Tester") end
+local function LastError() return MOCK.errors[#MOCK.errors] end
+
+eq(MOCK.option, "gearPaintShowOthers")
+Say("PAINT:OPEN:1:1:Mark of Honor", "Somebody")
+eq(CenturionGearPaintFrame, nil, "another player's message opens nothing")
+
+-- not in one's own shape, or the old painting is still on its way
+MOCK.cannot = "loading" Say("PAINT:OPEN:1:1:Mark of Honor") assert(LastError():find("moment"))
+MOCK.cannot = "shape" Say("PAINT:OPEN:1:1:Mark of Honor") assert(LastError():find("own shape"))
+assert(not CenturionGearPaintFrame:IsShown())
+MOCK.cannot = nil
+
+Say("PAINT:OPEN:1:1:Mark of Honor: Horde")
+local window, model = CenturionGearPaintFrame, CenturionGearPaintModel
+assert(window:IsShown() and MOCK.open)
+eq(window.cost.text, "Cost: 1 x Mark of Honor: Horde")
+eq(model.unit, "player") eq(MOCK.bare, 1) eq(window.undo.enabled, false)
+
+-- a stroke: scale 0.5, frame at 100, 200, 320 x 430
+MOCK.x, MOCK.y, MOCK.down.LeftButton = (100 + 160) * 0.5, (200 + 107.5) * 0.5, true
+model.scripts.OnMouseDown(model, "LeftButton")
+local s = MOCK.strokes[1]
+near(s[2], 0.5) near(s[3], 0.25) near(s[4], 0.5) near(s[6], 20 / 2 / 430, "radius") eq(s[7], 0xC81E1E)
+eq(window.undo.enabled, true)
+model.scripts.OnUpdate(model) eq(#MOCK.strokes, 1, "a mouse at rest does not paint again")
+MOCK.x = (100 + 240) * 0.5 model.scripts.OnUpdate(model)
+s = MOCK.strokes[2] near(s[2], 0.5) near(s[4], 0.75)
+MOCK.down.LeftButton = nil model.scripts.OnUpdate(model) MOCK.x = 0 model.scripts.OnUpdate(model)
+eq(#MOCK.strokes, 2, "let go outside the window")
+
+-- eraser, a swatch, any color
+window.eraser.checked = 1 window.eraser.scripts.OnClick(window.eraser)
+model.scripts.OnMouseDown(model, "LeftButton") eq(MOCK.strokes[3][7], nil, "the eraser has no color")
+window.swatches[1].scripts.OnClick(window.swatches[1]) eq(window.eraser.checked, false)
+model.scripts.OnMouseDown(model, "LeftButton") eq(MOCK.strokes[4][7], 0xF2F2F2)
+model.painting = nil
+
+-- turn and zoom
+MOCK.x, MOCK.y, MOCK.down.RightButton = 100, 100, true
+model.scripts.OnMouseDown(model, "RightButton") MOCK.x = 150 model.scripts.OnUpdate(model)
+near(model.shownFacing, 1.2) MOCK.down.RightButton = nil model.scripts.OnUpdate(model)
+for i = 1, 50 do model.scripts.OnMouseWheel(model, 1) end near(model.position[1], 2.5)
+for i = 1, 50 do model.scripts.OnMouseWheel(model, -1) end near(model.position[1], 0)
+
+-- another armor while the window is open
+EVENTS.scripts.OnEvent(EVENTS, "UNIT_MODEL_CHANGED", "party1") eq(MOCK.bare, 1)
+model.scripts.OnMouseWheel(model, 1)
+EVENTS.scripts.OnEvent(EVENTS, "UNIT_MODEL_CHANGED", "player") eq(MOCK.bare, 2)
+eq(model.stoodAt, 0, "the camera is placed with the model at its spot") near(model.position[1], 0.25, "and the zoom stays")
+
+-- buying
+window.save.scripts.OnClick(window.save) eq(MOCK.popup[2], "1 x Mark of Honor: Horde")
+local buy = StaticPopupDialogs.CENTURION_GEAR_PAINT.OnAccept
+MOCK.why = "same" buy() assert(LastError():find("already looks")) eq(window.save.enabled, true) eq(MOCK.saved, nil)
+MOCK.why = nil buy() eq(MOCK.saved, true) eq(window.save.enabled, false)
+Say("PAINT:NO:poor") assert(LastError():find("enough")) eq(window.save.enabled, true) assert(window:IsShown())
+Say("PAINT:NO:off") assert(LastError():find("transmog on"))
+buy() Say("PAINT:SAVED") assert(not window:IsShown()) eq(MOCK.open, false)
+
+-- opened again, and carried off to another map
+Say("PAINT:OPEN:0:1:x") eq(window.cost.text, "Cost: free") eq(window.save.enabled, true) eq(window.save.text, "Paint")
+EVENTS.scripts.OnEvent(EVENTS, "PLAYER_LEAVING_WORLD") assert(not window:IsShown())
+"""
+
+module = Path(sys.argv[1]) / "WoW/Source/Ui/Centurion/Gameplay/Realm/Modules/CenturionGearPaint.lua"
+lua = LuaRuntime()
+lua.execute(MOCK)
+lua.execute('local make = CreateFrame function CreateFrame(kind, name, parent) local f = make(kind, name, parent) '
+            'if kind == "Frame" and not name and not parent then EVENTS = f end return f end')
+lua.execute(module.read_text(encoding="utf-8"), name="@CenturionGearPaint.lua")
+lua.execute("local events = EVENTS " + "EVENTS = events")
+lua.execute("local make = CreateFrame local keep = EVENTS function CreateFrame(...) local f = make(...) EVENTS = keep return f end")
+lua.execute(TESTS, name="@tests")
+print("OK")
