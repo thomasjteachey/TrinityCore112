@@ -16655,6 +16655,18 @@ void Player::RemoveEnchantmentDurationsReferences(Item* item)
     }
 }
 
+void Player::RemovePoisonOrShamanImbue(Item* item)
+{
+    if (!item || !item->HasPoisonOrShamanImbue())
+        return;
+
+    ApplyEnchantment(item, TEMP_ENCHANTMENT_SLOT, false);
+    // ApplyEnchantment skips anything not worn, and an item in a bag has a
+    // running timer too: left in, it writes its time back on the bare slot.
+    AddEnchantmentDuration(item, TEMP_ENCHANTMENT_SLOT, 0);
+    item->ClearEnchantment(TEMP_ENCHANTMENT_SLOT);
+}
+
 void Player::RemoveArenaEnchantments(EnchantmentSlot slot)
 {
     // remove enchantments from equipped items first to clean up the m_enchantDuration list

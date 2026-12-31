@@ -335,6 +335,7 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
 
         sAuctionMgr->AddAItem(item);
         auctionHouse->AddAuction(AH);
+        _player->RemovePoisonOrShamanImbue(item);
         _player->MoveItemFromInventory(item->GetBagSlot(), item->GetSlot(), true);
 
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();

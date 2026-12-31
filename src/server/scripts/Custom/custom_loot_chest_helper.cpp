@@ -102,8 +102,8 @@ namespace
 
         // Everything after the owner and container guids, which the looter's
         // store fills in: maker, gift maker, stack count, duration, spell
-        // charges, flags, all twelve enchantment slots (gems, socket bonus and
-        // temporary enchants among them), suffix factor, random property,
+        // charges, flags, all twelve enchantment slots (gems and socket bonus
+        // among them), suffix factor, random property,
         // durability and played time.
         for (uint16 index = ITEM_FIELD_CREATOR; index < ITEM_END; ++index)
             copy->SetUInt32Value(index, source->GetUInt32Value(index));
@@ -112,6 +112,11 @@ namespace
         // to the item. The looter's store binds it again by its template,
         // exactly as it binds a fresh drop.
         copy->RemoveFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_SOULBOUND | ITEM_FIELD_FLAG_REFUNDABLE | ITEM_FIELD_FLAG_BOP_TRADEABLE);
+
+        // A poison or shaman imbue was the dead player's own work and dies with
+        // them. Nobody owns the copy yet, so this queues no save.
+        if (copy->HasPoisonOrShamanImbue())
+            copy->ClearEnchantment(TEMP_ENCHANTMENT_SLOT);
 
         copy->SetText(source->GetText());
         return copy;
