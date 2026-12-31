@@ -296,7 +296,7 @@ end
 
 parts[2] = function()
     Check(Until(15, function() return Painted("player") end), "painted after a new login")
-    GM(".go xyz -7096 -3770 10 1 3.14")
+    GM(".go xyz -7106 -3770 10 1 3.14")             -- the open sand
     Wait(1)
     SetWhoToUI(1)
     SendWho("")
@@ -311,6 +311,7 @@ parts[2] = function()
             Secure(("TargetUnit(%q)"):format(name))
             Wait(0.3)
             if UnitName("target") == name and UnitIsPlayer("target") then bot = name end
+            if bot then GM(".freeze") end               -- or they walk off
         end
     end
     FriendsFrame:Hide()
@@ -318,20 +319,21 @@ parts[2] = function()
         Check(Until(6, function() return Painted("target") end), "their paint shows")
         Log("they wear " .. tostring(UnitRace("target")) .. " " .. tostring(UnitClass("target")))
         UIParent:Hide()
-        Look(0, 2)
-        for i = 1, 6 do                             -- they walk off: keep behind them
-            FollowUnit("target")
-            Wait(1.2)
-            Shot("another player, painted, " .. i)
+        Look(0, 0)                                  -- through my own eyes, from both sides
+        for i, place in ipairs({ "-7102.5 -3770 10 1 3.14", "-7109.5 -3770 10 1 0" }) do
+            GM(".go xyz " .. place)
+            Wait(1.5)
+            Shot("another player, painted, side " .. i)
         end
         UIParent:Show()
         SetCVar("gearPaintShowOthers", 0)
-        Check(Until(3, function() return not Painted("target") end), "the option hides it")
+        Check(Until(3, function() return UnitName("target") == bot and not Painted("target") end), "the option hides it")
         Check(Painted("player"), "but not my own")
         Wait(0.7)
         Shot("another player, option off")
         SetCVar("gearPaintShowOthers", 1)
         Check(Until(3, function() return Painted("target") end), "and shows it again")
+        GM(".unfreeze " .. bot)
     end
     ClearTarget()
 
