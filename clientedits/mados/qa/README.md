@@ -373,3 +373,10 @@ and the three textures of Forever's particles, 2 the lights nearby on smoke and 
 with Dash's; `ribbon_trails_report.py <run folder>` fails when one is solid white instead of blue and green. `scenarios/charfight_trails.ps1 -Exe`
 (70 s) fills the character screen's fight with rogues and warriors and takes a picture whenever one of them has a trail: Sprint blue,
 Dash green, Charge red. Until then every ribbon with a lit material was drawn in constant white (`Color_T1`'s lit shaders, 36 models).
+
+## Trying another version of a graphics pack (2026-12-31)
+
+`try_packs.ps1 -Name patch-G.MPQ -Pack old.MPQ,new.MPQ -Exe ... -Scenario ... -Character ... -Place ...` runs one scenario once per pack, in a
+profile (`packs-qa`) with a Data folder of its own. Never copy a pack into the ordinary QA profile: its Data folder is the installed client's.
+`scenarios\spell_missiles.lua` (Madoshunt, `-Place '-13211,275,21.9,0'`, 60 s) shoots Wrath and Serpent Sting from the side and from behind,
+24 pictures to look at. With HD Spells 1.00001 Wrath has a hard-edged orange block behind it in the pictures 2, 6 and 18.
