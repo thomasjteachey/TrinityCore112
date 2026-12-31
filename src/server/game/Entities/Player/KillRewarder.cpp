@@ -24,6 +24,7 @@
 #include "GuildMgr.h"
 #include "InstanceScript.h"
 #include "Miscellaneous/GoodieBags.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Pet.h"
 #include "Player.h"
 #include "ObjectMgr.h"
@@ -73,7 +74,7 @@
 
 KillRewarder::KillRewarder(Player* killer, Unit* victim, bool isBattleGround) :
     // 1. Initialize internal variables to default values.
-    _killer(killer), _victim(victim), _group(killer->GetGroup()),
+    _killer(killer), _victim(victim), _group(Hirelings::SharedGroup(killer)),
     _groupRate(1.0f), _maxNotGrayMember(nullptr), _count(0), _sumLevel(0), _xp(0),
     _isFullXP(false), _maxLevel(0), _isBattleGround(isBattleGround), _isPvP(false)
 {
@@ -94,7 +95,8 @@ inline void KillRewarder::_InitGroupData()
         // 2. In case when player is in group, initialize variables necessary for group calculations:
         for (GroupReference* itr = _group->GetFirstMember(); itr != nullptr; itr = itr->next())
             if (Player* member = itr->GetSource())
-                if (_killer == member || (member->IsAtGroupRewardDistance(_victim) && member->IsAlive()))
+                // Hired fighters neither take a share nor make the shares smaller.
+                if (_killer == member || (member->IsAtGroupRewardDistance(_victim) && member->IsAlive() && !Hirelings::IsHireling(member->GetGUID())))
                 {
                     const uint8 lvl = member->GetLevel();
                     // 2.1. _count - number of alive group members within reward distance;
@@ -240,7 +242,7 @@ void KillRewarder::_RewardGroup()
                 if (Player* member = itr->GetSource())
                 {
                     // Killer may not be at reward distance, check directly
-                    if (_killer == member || member->IsAtGroupRewardDistance(_victim))
+                    if (_killer == member || (member->IsAtGroupRewardDistance(_victim) && !Hirelings::IsHireling(member->GetGUID())))
                     {
                         _RewardPlayer(member, isDungeon);
                     }

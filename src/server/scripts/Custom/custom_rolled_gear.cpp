@@ -12,6 +12,7 @@
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "SpellInfo.h"
 #include "SpellScript.h"
 #include "Util.h"
 #include "WorldSession.h"

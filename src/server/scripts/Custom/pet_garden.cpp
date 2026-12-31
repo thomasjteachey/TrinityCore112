@@ -76,6 +76,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <set>
 #include <unordered_map>
 
 namespace
@@ -258,7 +259,8 @@ namespace
                     return instance;
             }
 
-            if (_open.count(loginInstanceId))
+            // Back to where they logged out. The number alone does not say so: that of a closed garden is given out again.
+            if (_open.count(loginInstanceId) && _been[loginInstanceId].count(player->GetGUID()))
                 return loginInstanceId;
 
             // The party leader's, then that of anybody in the party, then one's own.
@@ -280,12 +282,20 @@ namespace
         {
             std::lock_guard<std::mutex> guard(_lock);
             _open[instance] = host;
+            _been.erase(instance);
+        }
+
+        void Entered(Player const* player, uint32 instance)
+        {
+            std::lock_guard<std::mutex> guard(_lock);
+            _been[instance].insert(player->GetGUID());
         }
 
         void Closed(uint32 instance)
         {
             std::lock_guard<std::mutex> guard(_lock);
             _open.erase(instance);
+            _been.erase(instance);
         }
 
         ObjectGuid HostOf(uint32 instance)
@@ -370,6 +380,7 @@ namespace
 
         std::mutex _lock;
         std::map<uint32 /*instance*/, ObjectGuid> _open;
+        std::map<uint32 /*instance*/, std::set<ObjectGuid>> _been;      // who was in it since it opened
         std::unordered_map<ObjectGuid, std::map<uint32 /*instance*/, Invitation>> _invited;
         std::unordered_map<ObjectGuid, uint32 /*instance*/> _accepted;
         std::unordered_map<ObjectGuid, WorldLocation> _cameFrom;
@@ -703,6 +714,8 @@ namespace
         {
             if (player->GetSession()->IsVirtualSession())
                 return;
+
+            _gardens.Entered(player, instance->GetInstanceId());
 
             // It is always a bright afternoon here. Every change of map sends the real time again.
             WorldPackets::Misc::LoginSetTimeSpeed afternoon;

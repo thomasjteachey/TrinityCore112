@@ -64,6 +64,8 @@ namespace RolledGear
     TC_GAME_API void GiveQuestOrbs(Player* player, Quest const* quest);
     // item_instance.randomPropertyId was made for 16 bits, a rerolled item needs 32.
     TC_GAME_API void WidenSeeds();
+    // A piece for somebody to be given, of their level and never a white one. 0: nothing for them.
+    TC_GAME_API uint32 PickGift(Player const* player);
     // Puts the player's totals from one set of values to another.
     TC_GAME_API void Change(Player* player, Totals const& now);
 

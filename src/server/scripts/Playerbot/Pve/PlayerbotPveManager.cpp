@@ -3639,7 +3639,7 @@ namespace
         if (Group const* group = human->GetGroup())
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
             {
-                if (slot.guid == human->GetGUID())
+                if (slot.guid == human->GetGUID() || Hirelings::IsHireling(slot.guid))
                     continue;
 
                 Player const* member = ObjectAccessor::FindConnectedPlayer(slot.guid);
@@ -21107,6 +21107,22 @@ namespace playerbot
         return SceneLanding::Refused;
     }
 
+    PveManager::SceneLanding PveManager::LandAt(Player* bot, Map* map, float x, float y, float z)
+    {
+        if (!bot || !map || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight() ||
+            bot->InBattleground() || bot->IsBeingTeleported() || map->Instanceable() || !BotCanTeleportNow(bot) ||
+            WouldLandInSightOfAnybody(map, x, y) || map->IsInWater(PHASEMASK_NORMAL, x, y, z) ||
+            !bot->TeleportTo(map->GetId(), x, y, z, frand(0.0f, 6.28f)))
+            return SceneLanding::Refused;
+
+        RestorePlayerbotTeleportVitals(bot);
+        PveBotState& state = playerbot::LockedGetOrCreate(g_PveBotStateByGuid, bot->GetGUID().GetRawValue());
+        state.engaged = false;
+        state.journeyActive = false;
+        state.walkFallbackUntil = {};
+        return SceneLanding::Done;
+    }
+
     PveManager::SceneLanding PveManager::FindSceneSpot(Player* person, float yards, float angle,
         float& x, float& y, float& z)
     {
@@ -23661,7 +23677,7 @@ namespace playerbot
             return true;
         }
 
-        if (command == "come")
+        if (command == "come" && !Hirelings::IsHireling(botReceiver))
         {
             QueuePendingSummon(botReceiver->GetGUID(), sender->GetGUID(), false);
             botReceiver->Whisper("On my way.", LANG_UNIVERSAL, sender);
@@ -23743,6 +23759,12 @@ namespace playerbot
         if (!std::binary_search(botAccounts.begin(), botAccounts.end(), accountId))
         {
             statusMessage = "'" + characterName + "' is not on a configured bot account.";
+            return false;
+        }
+
+        if (Hirelings::IsHireling(characterGuid))
+        {
+            statusMessage = "'" + characterName + "' is in somebody's service and cannot be summoned.";
             return false;
         }
 

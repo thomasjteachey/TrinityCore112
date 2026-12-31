@@ -617,6 +617,14 @@ class TC_GAME_API Battleground
         bool isBattleground() const { return !m_IsArena; }
         bool isRated() const        { return m_IsRated; }
         bool IsCustomGame() const   { return m_IsCustomGame; }
+
+        // A private match pays nothing but gold. One with stakes (a crew on the
+        // road calls somebody out, Custom/custom_challenge.cpp) pays honor like
+        // a queued match, and its winners this many times over. Marks, spoils,
+        // arena points and records stay with the queued ones.
+        void SetStakes(float multiplier) { m_Stakes = multiplier; }
+        bool HasStakes() const { return m_IsCustomGame && m_Stakes > 0.0f; }
+        bool PaysHonor() const { return !m_IsCustomGame || HasStakes(); }
         // Honor paid to a participant during the match - objectives, kills,
         // anything through Player::RewardHonor - counted before it is turned
         // into experience below the cap. The end-of-match payout is not
@@ -719,6 +727,7 @@ class TC_GAME_API Battleground
         void SetCustomGameBotOnlyPreparation(bool enabled) { m_CustomGameBotOnlyPreparation = enabled; }
         bool HasCustomGameBotOnlyPreparation() const { return m_CustomGameBotOnlyPreparation; }
         void SetCustomGamePendingCloneCount(uint32 count) { m_CustomGamePendingCloneCount = count; }
+        uint32 GetCustomGamePendingCloneCount() const { return m_CustomGamePendingCloneCount; }
         void ResolveCustomGamePendingClone()
         {
             if (m_CustomGamePendingCloneCount)
@@ -1252,6 +1261,9 @@ class TC_GAME_API Battleground
         // multiplier adds to the honor already earned in play. Unchanged for
         // everyone else.
         uint32 ApplyHumanOpponentHonor(Player* player, uint32 payout) const;
+        // The payout for the whole match multiplied: the end of it, and what was
+        // earned in play once more.
+        uint32 MultiplyMatchHonor(Player* player, uint32 payout, float multiplier) const;
 
         // Player lists, those need to be accessible by inherited classes
         BattlegroundPlayerMap m_Players;
@@ -1323,6 +1335,7 @@ class TC_GAME_API Battleground
         bool   m_InBGFreeSlotQueue;                         // used to make sure that BG is only once inserted into the BattlegroundMgr.BGFreeSlotQueue[bgTypeId] deque
         bool   m_SetDeleteThis;                             // used for safe deletion of the bg after end / all players leave
         bool   m_IsCustomGame;
+        float  m_Stakes = 0.0f;        // SetStakes
         bool   m_CustomGameBotOnlyPreparation;
         uint32 m_CustomGamePendingCloneCount;
         BattlegroundCustomRules m_CustomRules;

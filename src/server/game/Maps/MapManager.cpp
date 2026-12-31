@@ -31,6 +31,7 @@
 #include "ObjectMgr.h"
 #include "WorldPacket.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Player.h"
 #include "SharedInstances.h"
 #include "WorldSession.h"
@@ -231,7 +232,7 @@ Map::EnterState MapManager::PlayerCannotEnter(uint32 mapid, Player* player, bool
 
     char const* mapName = entry->MapName[player->GetSession()->GetSessionDbcLocale()];
 
-    Group* group = player->GetGroup();
+    Group* group = Hirelings::SharedGroup(player);
     if (entry->IsRaid()) // can only enter in a raid group
         if ((!group || !group->isRaidGroup()) && !sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_RAID))
             return Map::CANNOT_ENTER_NOT_IN_RAID;

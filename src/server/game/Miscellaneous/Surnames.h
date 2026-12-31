@@ -80,6 +80,16 @@ namespace Surnames
     void AdoptTransient(ObjectGuid cloneGuid, ObjectGuid sourceGuid);
     void ForgetTransient(ObjectGuid cloneGuid);
 
+    // What a character is known as, worn after the name the way a title is:
+    // " the Baku-Breaker", ", Priestbane". Chosen titles are rows of
+    // CharTitles.dbc and cannot hold a made-up one, so this travels at the end
+    // of the name query answer, and the client draws it where a title goes -
+    // over the head, in the tooltip - and nowhere a plain name is wanted.
+    // Memory only: whoever gives it (custom_nemesis.cpp) gives it again after a
+    // restart. Empty takes it away. Tells every client in the world.
+    void SetEpithet(ObjectGuid guid, std::string const& suffix);
+    std::string Epithet(ObjectGuid guid);
+
     // A whisper is the one line the client splits for us: "/w Elgrom Fernbloom
     // hi" arrives as the target "Elgrom" and the message "Fernbloom hi". Moves
     // that first word back onto the target when the two together name a real
