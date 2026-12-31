@@ -66,7 +66,7 @@ def exercise(script, login):
         end
         saved = {
             hdCataViewDistance=0, hdCataViewQuality=4, hdCataViewFar=1234, hdObjDist=0, hdLitObjDist=1,
-            hdPointLights=1, hdPointLightStrength=1,
+            hdParticles=3, hdPointLights=1, hdPointLightStrength=1,
             hdLvQuality=3, hdLvLamps=1, hdLvLampCount=32, hdLvSpells=0, hdLvSpellGain=1,
             hdFogDensity=1, hdLvFog=0, hdLvDensity=3, hdAO=0, hdAOQuality=2, hdAOStrength=.85,
             hdSunShadows=1, hdSunQuality=1, hdSunStrength=1, hdSunContact=1, hdSunContactStrength=1,
@@ -93,7 +93,7 @@ def exercise(script, login):
     lua.execute(script)
     lua.execute("""
         local panel, button = VideoOptionsMadosPanel, VideoOptionsFrameAutoDetect
-        assert(#VideoOptionsFrame.categoryList == 2 and #sliders == 17)
+        assert(#VideoOptionsFrame.categoryList == 2 and #sliders == 18)
         local controls, occupied = {}, {}
         panel:refresh()
         for _, s in ipairs(sliders) do
@@ -127,6 +127,16 @@ def exercise(script, login):
         point:SetValue(90)
         apply()
         assert(saved.hdPointLights == 1 and saved.hdPointLightStrength == .9)
+        local particles = controls.hdParticles
+        assert(particles.label.text == "Full" and particles.lo == 0 and particles.hi == 3 and particles.step == 1)
+        for level, name in pairs({[0]="Classic", "Soft", "Lit"}) do
+            particles:SetValue(level)
+            assert(particles.label.text == name)
+            apply()
+            assert(saved.hdParticles == level)
+        end
+        particles:SetValue(3)
+        apply()
         local fog = controls.hdFogDensity
         assert(fog.label.text == "100%" and not controls.hdLvDensity)
         fog:SetValue(150)

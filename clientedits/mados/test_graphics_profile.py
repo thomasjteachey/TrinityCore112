@@ -232,7 +232,7 @@ defaults = {
     groundEffectDist=100, BaseMip=0, textureFilteringMode=2, weatherDensity=2, componentTextureLevel=9,
     specular=1, ffxGlow=1, ffxDeath=1, projectedTextures=1,
     hdCataViewDistance=1, hdCataViewQuality=3, hdCataViewFar=0, hdObjDist=0, hdLitObjDist=0, hdLvQuality=2,
-    hdPointLights=1, hdPointLightStrength=1, hdLvLamps=1, hdLvLampCount=64, hdLvSpells=1, hdLvSpellGain=1,
+    hdParticles=3, hdPointLights=1, hdPointLightStrength=1, hdLvLamps=1, hdLvLampCount=64, hdLvSpells=1, hdLvSpellGain=1,
     hdFogDensity=1, hdAO=1, hdAOQuality=2, hdAOStrength=1, hdSunShadows=1, hdSunQuality=1, hdSunStrength=1,
     hdSunContact=1, hdSunContactStrength=1, hdBloom=1, hdBloomStrength=1, hdRays=1, hdRaysStrength=1,
     hdGradeStrength=1,

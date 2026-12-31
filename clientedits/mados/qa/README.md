@@ -328,3 +328,17 @@ Without the client: `..\test_battle_wear.py <centurion-mados checkout>` (the sta
 the druid's body and in the owlkin's (Empowered Moonkin), reads the playing animation each frame with
 `MadosQAAnimation()`, and logs `FLAP|PASS or FAIL|trial|numbers`. It also jumps out of a cast pose, presses keys and casts
 in the air, leaps along a server parabola as playerbots do, and checks that a knock-back does not flap.
+## Particle quality (2026-12-30)
+
+Client `Engine/Source/Services/HdParticles.h` says what the levels of `hdParticles` do: 0 classic, 1 soft edges, blended flipbook frames
+and the three textures of Forever's particles, 2 the lights nearby on smoke and dust, 3 hot air over fires and in portals.
+
+- `run_particles.ps1 -Exe <exe> [-Pack <test pack>]` runs `scenarios/hd_particles.lua` (3 minutes) in a profile of its own: six scenes on the
+  floor of the Gurubashi arena, each at levels 0, 1, 2, 3 and 0 again, and in two of them what a frame costs at 0 and at 3.
+  `PARTICLES_ONLY = "smoke"` at the top of a copy leaves one scene.
+- `hdParticlesInfo` tells how many batches were drawn soft, layered and sunlit, with how many lights, and how many columns of hot air there
+  are. The scenario checks it and the runner looks for the `HdParticle` pipelines in `Vulkan.log`: a draw whose shader names the
+  table does not know falls back to the engine's own shaders without a word, and the pictures look almost right.
+- `make_particle_pack.py <out.MPQ>` makes the test pack: objects of the dev realm in the bodies of Forever models with
+  three-texture particles. Without it the layered scenes say NOPACK. Never for players.
+- To see whether the hot air does anything, compare the still wall behind a fire at levels 2 and 3: at 0 to 2 its pixels are the same.
