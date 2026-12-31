@@ -1,6 +1,6 @@
 -- A glue script for charfight_shots.ps1: in the battleground fight behind the character list something has to fly out of the
 -- crossbow. The hunter with the crossbow is picked and watched for half a minute; whenever something is in the air there is
--- a picture. The report counts what was loosed, what had nothing to be seen, and what the world draws of it.
+-- a picture, and eight seconds are filmed ("burst"). The report counts what was loosed, what had nothing to be seen, and what the world draws of it.
 local HUNTER = "Madoshunt"
 local now, pauseLeft = 0, 0
 local function wait(seconds) coroutine.yield(seconds) end
@@ -17,6 +17,12 @@ local script = coroutine.create(function()
     end
     wait(2)
     local began, pictures, seen, names, report, last = now, 0, 0, {}, "", 0
+    local shots, film, filmed = 0, nil, 0
+    local function Shoot(what)
+        shots = shots + 1
+        DevGlueReport(("shot %d at %.2f s: %s"):format(shots, now - began, what))
+        Screenshot()
+    end
     while now - began < 35 do
         report = DevCharacterFight()
         local flying, loaded, visible, name = report:match("flying (%d+), loaded (%d+), seen (%d+) %(([^)]*)%)")
@@ -24,16 +30,20 @@ local script = coroutine.create(function()
             seen = seen + 1
             names[name] = (names[name] or 0) + 1
         end
-        if name:find("flight", 1, true) and pictures < 14 and now - last > 1 then
+        local arrow = name:find("flight", 1, true)
+        if arrow and not film then film = now end
+        if film and now - film < 8 then
+            if now >= film + filmed / 12 then filmed = filmed + 1 Shoot("burst " .. name) end
+        elseif arrow and pictures < 10 and now - last > 1 then
             pictures, last = pictures + 1, now
-            DevGlueReport(("shot %.1f s: %s"):format(now - began, report:match("thrown.-%)")))
-            Screenshot()
+            Shoot(report:match("thrown.-%)"))
         end
         wait(0)
     end
     local arrows = 0
     for name, frames in pairs(names) do arrows = arrows + (name:find("flight", 1, true) and frames or 0) end
-    local shots, bare = tonumber(report:match("shots (%d+)")), tonumber(report:match("bare (%d+)"))
+    local bare = tonumber(report:match("bare (%d+)"))
+    shots = tonumber(report:match("shots (%d+)"))
     DevGlueReport("FIGHT " .. report)
     for name, frames in pairs(names) do DevGlueReport(("FLEW %s in %d frames"):format(name, frames)) end
     Check(shots >= 5, shots .. " shots of bows, crossbows and guns")

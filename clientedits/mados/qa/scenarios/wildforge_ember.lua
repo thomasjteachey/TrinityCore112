@@ -125,7 +125,7 @@ local function Script()
     wait(4)
     Clean()
     GM(".gm on")
-    GM(".additem 305900 100", 1)
+    GM(".additem 305900 60", 1)
     local bag, slot = Find(EMBER)
     if not Check(bag ~= nil, "got embers") then return end
     local lines = Lines(function(tip) tip:SetBagItem(bag, slot) end)
@@ -143,13 +143,15 @@ local function Script()
     for _, entry in ipairs({ 25, 300060 }) do
         bag, slot = Find(entry)
         local used, report, aiming = Use(("UseContainerItem(%d, %d)"):format(bag, slot))
-        Check(aiming and used == 0 and not report and errors[1] ~= nil, "refused on " .. entry .. ": " .. tostring(errors[1]))
+        Check(aiming and used == 0 and not report and errors[1] ~= nil, "refused on " .. entry .. ": " .. tostring(errors[1]) .. ", aimed " .. tostring(aiming) .. ", used " .. used)
+        Secure(("PickupContainerItem(%d, %d) DeleteCursorItem()"):format(bag, slot))
+        wait(3.5)                                   -- the client says the same thing about a spell only once in 3 seconds
     end
 
     -- In the bags: a blue necklace, a purple shield, orange axes
-    for _, entry in ipairs({ 303362, 303663, 304364, 304364, 304364 }) do GM(".additem " .. entry, 0.8) end
+    for _, entry in ipairs({ 303362, 303663, 304364, 304364 }) do GM(".additem " .. entry, 0.8) end
     local done = {}
-    for _, entry in ipairs({ 303362, 303663, 304364, 304364, 304364 }) do
+    for _, entry in ipairs({ 303362, 303663, 304364, 304364 }) do
         bag, slot = Find(entry, done)
         done[bag * 100 + slot] = true
         for try = 1, entry == 304364 and 24 or 4 do
@@ -176,7 +178,7 @@ local function Script()
         Reroll(worn[2], ("PickupInventoryItem(%d)"):format(worn[1]), function() return GetInventoryItemLink("player", worn[1]) end,
             function(tip) tip:SetInventoryItem("player", worn[1]) end)
         local sum = {}
-        for _, at in ipairs({ 1, 16 }) do
+        for at = 1, 18 do                             -- others test with this character too: it may wear more than these two
             for key, value in pairs(Sum(Lines(function(tip) tip:SetInventoryItem("player", at) end))) do
                 -- its armor and damage are the item's own
                 if not key:find("Armor") and not key:find("Damage$") or key:find("Spell Damage") then sum[key] = (sum[key] or 0) + value end

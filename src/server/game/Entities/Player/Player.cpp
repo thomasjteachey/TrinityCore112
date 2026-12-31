@@ -35,6 +35,7 @@
 #include "Miscellaneous/Mokgora.h"
 #include "Miscellaneous/VioletHoldBars.h"
 #include "Miscellaneous/Surnames.h"
+#include "Miscellaneous/Flop.h"
 #include "Miscellaneous/Sprays.h"
 #include "Miscellaneous/TournamentMode.h"
 #include "Miscellaneous/Legacy.h"
@@ -11267,6 +11268,7 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
     packet.Worldstates.emplace_back(DeathThrow::WORLD_STATE_DISTANCE, DeathThrow::GetDistanceWorldState());
     packet.Worldstates.emplace_back(DeathThrow::WORLD_STATE_FULL_OVERKILL, DeathThrow::GetFullOverkillWorldState());
     packet.Worldstates.emplace_back(Sprays::WORLD_STATE, Sprays::GetWorldState()); // Centurion sprays
+    packet.Worldstates.emplace_back(Flop::WORLD_STATE, Flop::GetWorldState()); // Centurion flop key
 
     if (mapId == 530) // Outland
     {

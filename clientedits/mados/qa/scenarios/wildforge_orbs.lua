@@ -190,6 +190,22 @@ local function Script()
     wait(4)
     Clean()
     GM(".gm on")
+    -- Others test with this character too, and its bags are full of their things: bags of our own, gone again at the end
+    local mine = {}
+    for bag = 1, 4 do
+        if GetContainerNumSlots(bag) == 0 then
+            GM(".additem 14156", 0.8)
+            local from, slot = Find(14156)
+            if from then
+                Secure(("PickupContainerItem(%d, %d) PutItemInBag(%d)"):format(from, slot, ContainerIDToInventoryID(bag)))
+                wait(0.8)
+                if GetContainerNumSlots(bag) > 0 then table.insert(mine, bag) end
+            end
+        end
+    end
+    local room = 0
+    for bag = 0, 4 do room = room + (GetContainerNumFreeSlots(bag)) end
+    if not Check(room >= 20, "room in the bags: " .. room) then return end
     for _, key in ipairs(ORDER) do GM(".additem " .. ORB[key] .. " 40", 0.6) end
     wait(1)
     for _, key in ipairs(ORDER) do
@@ -212,6 +228,7 @@ local function Script()
         local bag, slot = Find(entry)
         local used, report = Use(orb, ("UseContainerItem(%d, %d)"):format(bag, slot))
         Check(used == 0 and not report and errors[1] ~= nil, orb .. " refused on " .. entry .. ": " .. tostring(errors[1]))
+        wait(2.5)                                   -- the client says the same thing about a spell only once in 3 seconds
     end
     for _, key in ipairs(ORDER) do Refused(key, 25) end
     Refused("up", 303664)                       -- orange already
@@ -281,7 +298,7 @@ local function Script()
     end
     local seen, kinds = {}, 0
     for n = 1, 30 do
-        local came, ups, which = Quest(7162)
+        local came, ups, which = Quest(6042)
         if n == 1 or came ~= 1 or ups ~= 0 then Check(came == 1 and ups == 0, "a quest gives one orb: " .. came .. ", and no ascension here: " .. ups) end
         if which then
             if not seen[which] then kinds = kinds + 1 end
@@ -309,14 +326,29 @@ local function Script()
     GM(".additem 25 " .. free, 1.5)
     free = 0
     for bag = 0, 4 do free = free + (GetContainerNumFreeSlots(bag)) end
-    came = Quest(7162)
+    came = Quest(6042)
     local mail = false
     for _, text in ipairs(heard) do mail = mail or text:find("by mail", 1, true) ~= nil end
     Check(free == 0 and came == 0 and mail, "full bags (" .. free .. " free): the orb goes by mail")
     for bag = 0, 4 do
         for slot = 1, GetContainerNumSlots(bag) do
-            if GetContainerItemID(bag, slot) == 25 then Secure(("PickupContainerItem(%d, %d) DeleteCursorItem()"):format(bag, slot)) wait(0.15) end
+            if GetContainerItemID(bag, slot) == 25 then Secure(("PickupContainerItem(%d, %d) DeleteCursorItem()"):format(bag, slot)) wait(0.06) end
         end
+    end
+    wait(1)
+    for bag = 0, 4 do                               -- what the quests gave, and the bags' other contents: all of it is from this test
+        local ours = false
+        for _, one in ipairs(mine) do ours = ours or one == bag end
+        for slot = 1, GetContainerNumSlots(bag) do
+            local id = GetContainerItemID(bag, slot)
+            if id and (ours or id == 12059 or id == 9539) then Secure(("PickupContainerItem(%d, %d) DeleteCursorItem()"):format(bag, slot)) wait(0.2) end
+        end
+    end
+    wait(0.5)
+    for _, bag in ipairs(mine) do
+        Secure(("PickupInventoryItem(%d) DeleteCursorItem()"):format(ContainerIDToInventoryID(bag)))
+        wait(0.6)
+        Check(GetContainerNumSlots(bag) == 0, "our bag is gone again: " .. bag)
     end
     GM(".save", 1)
 end
