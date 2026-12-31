@@ -9,6 +9,10 @@ HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../../.." && pwd); RTS=
 P=plink; command -v plink > /dev/null || P="/c/Program Files/PuTTY/plink.exe"; H=brokilodeluxe@192.168.1.226
 EXE=$1; SERVER=$2; PACK=$3; WORK=$(mktemp -d)
 bash "$RTS" stop || true
+# The bot of the second test has to come along; put back at the end
+CONF='~/wow/servers/tc-rtstest/etc/playerbots.conf'
+trap '"$P" -agent -batch $H "[ ! -f $CONF.before-ember ] || mv -f $CONF.before-ember $CONF"' EXIT
+"$P" -agent -batch $H "[ -f $CONF.before-ember ] || cp -p $CONF $CONF.before-ember; sed 's/^\(Playerbot.Pve.DeclineGroupInvites\).*/\1 = 0/' $CONF.before-ember > $CONF; grep -n '^Playerbot.Pve.DeclineGroupInvites' $CONF"
 tar czf - -C "$ROOT/tools/rolledgear" make_ember.py | "$P" -agent -batch $H 'set -e; T=$HOME/wow/servers/tc-rtstest; W=$(mktemp -d); cd $W; tar xzf -
   python3 make_ember.py out $T/data/dbc/Item.dbc $T/data/dbc/Spell.dbc >&2; for f in Item Spell; do cp out/$f.dbc $T/data/dbc/$f.dbc.new; mv -f $T/data/dbc/$f.dbc.new $T/data/dbc/$f.dbc; done
   sed -i "/^Centurion.RolledGear.\(Ember\|Orb\)/d" $T/etc/worldserver.conf
@@ -18,7 +22,7 @@ for n in ${TESTS:-wildforge_ember wildforge_colors wildforge_orbs wildforge_embe
   echo "===== $n"
   MF_HELD=Queue pwsh -NoProfile -File "$(cygpath -w "$ROOT/tools/tanaris/realm/rts-qa.ps1")" -Exe "$EXE" -Server "$SERVER" -Pack "$PACK" -Map 1 -Place '7766.5,-4100.8,697.6,2.66' \
     -TimeoutSeconds 520 -Scenario "$(cygpath -w "$HERE/$n.lua")" > "$WORK/$n.txt" 2>&1 || true
-  run=$(grep -oP '^run: \K.*(?= \(\d+ s)' "$WORK/$n.txt" | tail -1 | tr -d '\r'); [ -n "$run" ] || { echo "NO RUN"; tail -12 "$WORK/$n.txt"; exit 1; }
+  run=$(grep -oP '^run: \K.*(?= \(\d+ s)' "$WORK/$n.txt" | tail -1 | tr -d '\r' || true); [ -n "$run" ] || { echo "NO RUN"; tail -12 "$WORK/$n.txt"; exit 1; }
   echo "$run"; grep '^TIMEOUT' "$WORK/$n.txt" || true
   L=$(cygpath -u "$run")/MadosSelfTestLog.lua; from=$(grep -n 'in world' "$L" | tail -1 | cut -d: -f1)
   tail -n +"${from:-1}" "$L" | grep "EMBER\|ORBS\|COLORS" > "$WORK/$n.log"; cp "$WORK/$n.log" "$(cygpath -u "$run")/ember.log"
