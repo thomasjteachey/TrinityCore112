@@ -9881,8 +9881,165 @@ Player* PvpCore::GetHealerWardToApproach(Player const* healer)
     if (!healer || !healer->InBattleground() || !IsHealerSpec(healer))
         return nullptr;
 
+    // Out of mana it has no heals to bring them, and the walk back would keep
+    // it from ever sitting down.
+    if (IsRetreatingToDrink(healer))
+        return nullptr;
+
     HealerWardState const& state = EvaluateHealerWard(healer);
     return state.walking && !state.ward.IsEmpty() ? ObjectAccessor::GetPlayer(*healer, state.ward) : nullptr;
+}
+
+namespace
+{
+    constexpr float kDrinkRetreatStartManaPct = 10.0f;
+    // Enough to be worth something in the fight again.
+    constexpr float kDrinkRetreatCombatEndManaPct = 20.0f;
+    // The floor the ordinary recovery keeps a drink going to.
+    constexpr float kDrinkRetreatRestEndManaPct = 50.0f;
+    // A chaser that has not let go by now is not going to.
+    constexpr uint32 kDrinkRetreatMaxCombatMs = 25 * IN_MILLISECONDS;
+    constexpr uint32 kDrinkRetreatRetryMs = 20 * IN_MILLISECONDS;
+    // Out of combat and still not drinking after this long: something refuses it.
+    constexpr uint32 kDrinkRetreatMaxWaitMs = 3 * IN_MILLISECONDS;
+
+    struct DrinkRetreatState
+    {
+        bool active = false;
+        uint32 instanceId = 0;
+        uint32 combatSinceMs = 0;
+        uint32 waitSinceMs = 0;
+        uint32 quitAtMs = 0;
+        uint32 quitForMs = 0;
+    };
+    std::unordered_map<uint64, DrinkRetreatState> g_DrinkRetreatByGuid;
+
+    bool CanRetreatToDrink(Player const* player, PvpValues const& values)
+    {
+        if (!player->IsAlive() || !player->InBattleground() || player->GetVehicle() || player->IsMounted() ||
+            player->HasAura(SPELL_PREPARATION) || player->HasAura(SPELL_ARENA_PREPARATION) || player->HasUnitFlag(UNIT_FLAG_PREPARATION))
+            return false;
+
+        // The flag, and the siege charge or vehicle, matter more than the mana.
+        if (values.playerHasFlag || values.flagPickupNearby ||
+            (values.ctfDesignatedRunner && values.flagPickupAvailable && !values.ctfPickupIsReturn) ||
+            values.objectiveDuty == uint8(playerbot::ObjectiveDuty::CarryCharge) ||
+            values.objectiveDuty == uint8(playerbot::ObjectiveDuty::DriveSiege))
+            return false;
+
+        if (player->GetClass() == CLASS_HUNTER || player->GetClass() == CLASS_WARLOCK || IsPriestInSpiritOfRedemption(player) ||
+            UsesMeleeSpacingProfile(player, DetectClassicClassProfile(player)) ||
+            playerbot::PvpClassActions::IsRefreshmentRefused(player))
+            return false;
+
+        Battleground* battleground = player->GetBattleground();
+        if (!battleground || battleground->GetStatus() != STATUS_IN_PROGRESS || battleground->OwnsPreparationState(player))
+            return false;
+
+        // Sent home by its battleground, where it gets its mana back anyway.
+        BattlegroundBotOrders orders;
+        return !battleground->GetBotOrders(const_cast<Player*>(player), orders) || (!orders.Retreat && !orders.RecallSpell);
+    }
+}
+
+bool PvpCore::UpdateDrinkRetreat(Player const* player, PvpValues const& values)
+{
+    if (!player || player->GetMaxPower(POWER_MANA) <= 0)
+        return false;
+
+    uint64 const guid = player->GetGUID().GetRawValue();
+    float const manaPct = player->GetPowerPct(POWER_MANA);
+    DrinkRetreatState* state = playerbot::LockedFind(g_DrinkRetreatByGuid, guid);
+    bool const wasActive = state && state->active && state->instanceId == player->GetInstanceId();
+    bool const inCombat = player->IsInCombat();
+    float const endManaPct = !wasActive ? kDrinkRetreatStartManaPct :
+        inCombat ? kDrinkRetreatCombatEndManaPct : kDrinkRetreatRestEndManaPct;
+    if (manaPct >= endManaPct || !CanRetreatToDrink(player, values))
+    {
+        if (state)
+            state->active = false;
+        return false;
+    }
+
+    if (!state)
+        state = &playerbot::LockedGetOrCreate(g_DrinkRetreatByGuid, guid);
+
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    if (!wasActive)
+    {
+        if (state->instanceId == player->GetInstanceId() && state->quitForMs && nowMs - state->quitAtMs < state->quitForMs)
+            return false;
+        *state = DrinkRetreatState();
+        state->active = true;
+        state->instanceId = player->GetInstanceId();
+    }
+
+    if (inCombat)
+    {
+        state->waitSinceMs = 0;
+        if (!state->combatSinceMs)
+            state->combatSinceMs = nowMs;
+        else if (nowMs - state->combatSinceMs > kDrinkRetreatMaxCombatMs)
+            AbandonDrinkRetreat(player, kDrinkRetreatRetryMs);
+    }
+    else
+    {
+        state->combatSinceMs = 0;
+        if (player->HasAura(SPELL_PLAYERBOT_OUT_OF_COMBAT_DRINK))
+            state->waitSinceMs = 0;
+        else if (!state->waitSinceMs)
+            state->waitSinceMs = nowMs;
+        else if (nowMs - state->waitSinceMs > kDrinkRetreatMaxWaitMs)
+            AbandonDrinkRetreat(player, kDrinkRetreatRetryMs);
+    }
+
+    return state->active;
+}
+
+bool PvpCore::IsRetreatingToDrink(Player const* player)
+{
+    DrinkRetreatState const* state = player ? playerbot::LockedFind(g_DrinkRetreatByGuid, player->GetGUID().GetRawValue()) : nullptr;
+    return state && state->active && state->instanceId == player->GetInstanceId();
+}
+
+void PvpCore::AbandonDrinkRetreat(Player const* player, uint32 retryMs)
+{
+    if (DrinkRetreatState* state = player ? playerbot::LockedFind(g_DrinkRetreatByGuid, player->GetGUID().GetRawValue()) : nullptr)
+    {
+        state->active = false;
+        state->quitAtMs = GameTime::GetGameTimeMS();
+        state->quitForMs = retryMs;
+    }
+}
+
+std::vector<Unit const*> PvpCore::CollectDrinkRetreatThreats(Player const* player)
+{
+    std::vector<Unit const*> threats;
+    if (!player || !player->FindMap())
+        return threats;
+
+    auto add = [&](Unit const* unit)
+    {
+        if (unit && unit->IsAlive() && unit->IsInMap(player) && player->IsValidAttackTarget(unit) &&
+            std::find(threats.begin(), threats.end(), unit) == threats.end())
+            threats.push_back(unit);
+    };
+
+    Map::PlayerList const& mapPlayers = player->FindMap()->GetPlayers();
+    for (Map::PlayerList::const_iterator itr = mapPlayers.begin(); itr != mapPlayers.end(); ++itr)
+        if (Player const* candidate = itr->GetSource(); HasHostileTarget(player, candidate))
+            add(candidate);
+
+    // Pets, guards and the like, which only matter once they are fighting it.
+    for (auto const& [guid, ref] : player->GetCombatManager().GetPvPCombatRefs())
+        if (ref && !ref->IsSuppressedFor(player))
+            add(ref->GetOther(player));
+    for (auto const& [guid, ref] : player->GetCombatManager().GetPvECombatRefs())
+        if (ref)
+            if (Unit const* other = ref->GetOther(player); other && (other->GetVictim() == player || player->IsWithinDistInMap(other, 40.0f)))
+                add(other);
+
+    return threats;
 }
 
 uint32 PvpCore::GetRogueStealthOpenerSpellId(Player const* player)
@@ -9997,6 +10154,7 @@ PvpValues PvpCore::CollectValues(Player const* player)
     context.flagCarrierDirective = SelectFlagCarrierDirectiveSkeleton(values);
     context.nearbyEnemyActive = values.nearbyEnemyActive;
     context.ctfRole = values.ctfRole;
+    context.drinkRetreat = UpdateDrinkRetreat(player, values);
     TC_LOG_DEBUG("playerbots.pvp.lifecycle",
         "Playerbot PvP human-first context: guid={} human_count={} has_humans={} player_has_flag={} flag_pickup_available={} nearby_enemy={} directive={} action={}.",
         player->GetGUID().ToString(), values.battlegroundTeamHumanCount, values.battlegroundTeamHasHumans, values.playerHasFlag,
@@ -10143,6 +10301,51 @@ PvpValues PvpCore::CollectValues(Player const* player)
                 }
             }
         }
+
+    // Out of mana. In combat the lifecycle is running the bot clear of every
+    // enemy, and anything cast here would stop it or keep the fight going. The
+    // moment combat drops it drinks, wherever it has got to, ahead of the team
+    // buffs that would spend the little mana it has.
+    if (inActiveBattleground && UpdateDrinkRetreat(player, values) && !IsHardControlled(player))
+    {
+        if (player->IsInCombat())
+        {
+            if (!PvpCore::IsMovementPreventedByRoot(player))
+            {
+                // A combat flag with nobody behind it would never drop by itself.
+                if (CollectDrinkRetreatThreats(player).empty() && !FindEngagedPvpOpponent(player))
+                {
+                    context.movementDirective = PvpClassSpellContext::MovementDirective::ResetCombatState;
+                    context.actionName = "reset";
+                    context.reason = "critical low mana force combat reset";
+                    context.shouldExecute = true;
+                }
+                return context;
+            }
+        }
+        else if (!IsInHazardousLiquidForRecovery(player) && !player->IsInWater())
+        {
+            bool const drinking = player->HasAura(SPELL_PLAYERBOT_OUT_OF_COMBAT_DRINK);
+            bool const wantsFood = drinking && player->GetHealthPct() < 100.0f && !player->HasAura(SPELL_PLAYERBOT_OUT_OF_COMBAT_EAT);
+            uint32 const recoverySpellId = !drinking ? SPELL_PLAYERBOT_OUT_OF_COMBAT_DRINK : wantsFood ? SPELL_PLAYERBOT_OUT_OF_COMBAT_EAT : 0;
+            if (recoverySpellId && IsSpellReady(player, recoverySpellId))
+            {
+                // It has left the route it was on, so the route has no say.
+                context.preserveFlagObjectiveMovement = false;
+                context.actionName = drinking ? "eat" : "drink";
+                context.reason = "critical low mana recover";
+                context.spellId = recoverySpellId;
+                context.targetMode = PvpClassSpellContext::TargetMode::Self;
+                context.targetGuid = player->GetGUID();
+                context.selfCast = true;
+                context.shouldExecute = true;
+                return context;
+            }
+
+            if (drinking)
+                return context;
+        }
+    }
 
     // A flag run does not stop to buff the team: a druid would leave Travel
     // Form for every Mark of the Wild and shift straight back.
@@ -10395,7 +10598,10 @@ PvpValues PvpCore::CollectValues(Player const* player)
     // too-close retreats. A fleeing bot never finishes a creature fight -
     // the mob just chases - so outside PvP the bot stands and fights until
     // one side dies; mana troughs fall through to wand/melee fallbacks.
-    if (criticalLowMana && !movementPreventedByRoot && !inPveEngagement)
+    // In a battleground or arena the run is the drink retreat above. Here it
+    // has given up (cornered, or a chaser that will not let go) or does not
+    // apply, and a second flight would only fight the lifecycle for the bot.
+    if (criticalLowMana && !movementPreventedByRoot && !inPveEngagement && !(inActiveBattleground && player->IsInCombat()))
     {
         if (player->IsInCombat())
         {

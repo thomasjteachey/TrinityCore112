@@ -1798,12 +1798,11 @@ void BattlegroundBLT::FillInitialWorldStates(WorldPackets::WorldState::InitWorld
 
 void BattlegroundBLT::SendTextToAll(std::string const& text)
 {
-    for (ChatMsg type : { CHAT_MSG_RAID_BOSS_EMOTE, CHAT_MSG_BG_SYSTEM_NEUTRAL })
-    {
-        WorldPacket data;
-        ChatHandler::BuildChatPacket(data, type, LANG_UNIVERSAL, ObjectGuid::Empty, ObjectGuid::Empty, text, 0);
-        SendPacketToAll(&data);
-    }
+    // A raid boss emote shows mid-screen AND in the chat frame; a second
+    // BG-system copy only printed every line twice in chat.
+    WorldPacket data;
+    ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID_BOSS_EMOTE, LANG_UNIVERSAL, ObjectGuid::Empty, ObjectGuid::Empty, text, 0);
+    SendPacketToAll(&data);
 }
 
 void BattlegroundBLT::Yell(Unit* speaker, std::string const& text)

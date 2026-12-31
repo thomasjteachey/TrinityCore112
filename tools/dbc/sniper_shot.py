@@ -19,6 +19,8 @@ SNIPER_SHOT = 81542
 SNIPER_RANGE_ID = 200
 FIRST_SKILL_LINE_ID = 25000
 AIMED_RANKS = (20901, 20902, 20903, 20904)
+CAST_TRACK_TARGET = 0x00400000
+CAN_TARGET_NOT_IN_LOS = 0x00000004
 DESCRIPTION = (
     'Aim at a location and fire a piercing shot. Each enemy in its path takes '
     'ranged weapon damage plus $s1.'
@@ -31,15 +33,14 @@ def spell_rows(dbc):
         if (dbc.u(donor, 71), dbc.u(donor, 74), dbc.u(donor, 209)) != (121, 1, 0x20000):
             raise ValueError(f'unexpected Aimed Shot effect or spell mask on {aimed_id}')
         bonus = (dbc.i32(donor, 80) + 1) // 2
+        # Inherit Aimed Shot's weapon-specific ranged animation.
         fields = {
+            4: dbc.u(donor, 4) & ~CAST_TRACK_TARGET,  # The ground reticle sets the aim.
+            6: dbc.u(donor, 6) | CAN_TARGET_NOT_IN_LOS,  # The arrow path checks terrain.
             16: 64, 19: 0,  # Ground target and no unit-facing requirement.
             28: 206, 46: SNIPER_RANGE_ID,  # 1.25 seconds (SpellCastTimes 206).
-            # The arrow zips to the end of the line at 100 yd/s (Speed is a float).
+            # The projectile travels to the end of the line at 100 yd/s (Speed is a float).
             47: struct.unpack('<I', struct.pack('<f', 100.0))[0],
-            # Stock bow shot 10197: LoadBow while casting, AttackBow on release, and
-            # Thori'dal's glowing arrow (missile 3822). Unused by any stock spell and
-            # identical in the HD spell packs (patch-G/H), so it needs no new rows.
-            131: 10197,
             # Effect 0 radius = the shot's half-width: the server's hit test and the
             # client DLL's arrow both read it. SpellRadius 16 = 1 yd; 44 = 0.5 yd.
             92: 16,
