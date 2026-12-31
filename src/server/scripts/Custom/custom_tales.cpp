@@ -42,6 +42,7 @@
 
 #include "custom_barracks_hardcore.h"
 #include "custom_bounty_board.h"
+#include "custom_hirelings.h"
 #include "custom_nemesis.h"
 #include "Playerbot/Pve/PlayerbotPveManager.h"
 
@@ -117,7 +118,6 @@ namespace
         uint32 CopperPerLevel = 1500;
         bool Recruits = true;
         uint32 RecruitMinutes = 30;
-        uint32 RecruitMax = 1;
         uint32 OfferChance = 40;
         uint32 BetrayChance = 12;
         uint32 CampfireObject = 29784;
@@ -158,7 +158,6 @@ namespace
         c.CopperPerLevel = number("Centurion.Tales.Sellsword.CopperPerLevel", 1500, 0, 1000000);
         c.Recruits = sConfigMgr->GetBoolDefault("Centurion.Tales.Recruits.Enable", true);
         c.RecruitMinutes = number("Centurion.Tales.Recruits.Minutes", 30, 1, 1440);
-        c.RecruitMax = number("Centurion.Tales.Recruits.Max", 1, 1, 4);
         c.OfferChance = number("Centurion.Tales.Recruits.OfferChance", 40, 0, 100);
         c.BetrayChance = number("Centurion.Tales.Recruits.BetrayChance", 12, 0, 100);
         c.CampfireObject = number("Centurion.Tales.CampfireObject", 29784, 0, 100000000);
@@ -1123,8 +1122,8 @@ namespace
 
     bool HasRoom(Player const* person)
     {
-        // One off a bounty board counts: two shadows are a crowd.
-        return s_cfg.Recruits && Hirelings::CountOf(person->GetGUID()) < s_cfg.RecruitMax;
+        // One limit for these and for those off a bounty board.
+        return s_cfg.Recruits && CustomHirelings::HasRoom(person->GetGUID());
     }
 
     // As off a bounty board: nobody walks behind somebody below them.
@@ -3040,6 +3039,10 @@ namespace
 
     bool Begin(Player* person, Tale tale, Player* lead, bool forced, bool near)
     {
+        // Nobody sets out to offer what cannot be taken.
+        if (IsForFollowing(tale) && !HasRoom(person))
+            return false;
+
         std::vector<Player*> free;
         for (auto const& pair : ObjectAccessor::GetPlayers())
             if (Player* bot = pair.second; bot != lead && bot != person && IsFree(bot) && InBand(bot, person) && Unwatched(bot, person))
@@ -3698,7 +3701,7 @@ public:
             return true;
         }
         handler->SendSysMessage(Begin(person, tale, nullptr, true, how && *how == "near") ? "It has set out."
-            : "Nobody free, near enough in level, to play it.");
+            : "Nobody free, near enough in level, to play it, or it is one that follows and they have no room.");
         return true;
     }
 

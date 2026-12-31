@@ -95,6 +95,7 @@ namespace
     bool s_gossip = true;
     std::vector<uint32> s_minutes = { 30, 60, 120 };
     uint32 s_levelsAbove = 0;          // how far above its employer a fighter may be
+    uint32 s_max = 2;                  // beside one person at once, recruits off the road included
     uint32 s_copperPerLevelSq = 25;    // a bot's price an hour: level x level x this
     uint32 s_returnSeconds = 60;       // from a fighter's death to its return
     uint32 s_unavailableMinutes = 10;  // nobody to send for this long: money back
@@ -110,6 +111,7 @@ namespace
     {
         s_enabled = sConfigMgr->GetBoolDefault("Centurion.BountyBoard.Hirelings.Enable", false);
         s_likenesses = sConfigMgr->GetBoolDefault("Centurion.BountyBoard.Hirelings.Likeness.Enable", true);
+        s_max = uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.Hirelings.Max", 2), 1, 4));
         s_gossip = sConfigMgr->GetBoolDefault("Centurion.BountyBoard.Hirelings.Gossip.Enable", true);
         s_levelsAbove = uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.BountyBoard.Hirelings.MaxLevelsAbove", 0), 0, 80));
         s_copperPerLevelSq = uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.BountyBoard.Hirelings.CopperPerLevelSquared", 25), 0, 10000));
@@ -407,6 +409,9 @@ namespace
         if (Contract const* contract = ContractOf(player->GetGUID()))
             return Trinity::StringFormat("{} is still in your service, with {} left. Let them go first.",
                 ShownName(*contract), TimeText(contract->Left));
+        if (!CustomHirelings::HasRoom(player->GetGUID()))
+            return Trinity::StringFormat("You have {} at your side already, and nobody leads more. Let one go first.",
+                s_max == 1 ? "a fighter" : Trinity::StringFormat("{} fighters", s_max));
         return "";
     }
 
@@ -1280,6 +1285,18 @@ namespace CustomHirelings
     bool Enabled()
     {
         return On();
+    }
+
+    bool HasRoom(ObjectGuid employer)
+    {
+        uint32 count = Hirelings::CountOf(employer);
+        // One that is paid for and not here just now is still theirs.
+        if (On())
+            for (Contract const& contract : g_contracts)
+                if (contract.Employer == employer &&
+                    (contract.Live.IsEmpty() || Hirelings::EmployerGuid(contract.Live) != employer))
+                    ++count;
+        return count < s_max;
     }
 
     void SendBoardState(Player* viewer)

@@ -52,6 +52,11 @@ namespace CustomHirelings
 {
     bool Enabled();
 
+    // Whether this person may have one more bot beside them: Centurion.Hirelings.Max
+    // counts paid ones, here or not, and those met on the road (custom_tales).
+    // World thread.
+    bool HasRoom(ObjectGuid employer);
+
     // --- the board (world thread) -------------------------------------------
 
     // BBHO when a board opens, and the reader's own contract and listing.

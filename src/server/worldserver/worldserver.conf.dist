@@ -5355,10 +5355,10 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #
 #    Centurion.Tales.Recruits.Enable
 #    Centurion.Tales.Recruits.Minutes
-#    Centurion.Tales.Recruits.Max
 #        Description: Bots may walk with a person for a while: they follow, and fight what the
-#                     person fights, creatures and bots alike. How long, and how many at once.
-#        Default:     1, 30, 1
+#                     person fights, creatures and bots alike. And for how long. How many at once
+#                     is Centurion.Hirelings.Max; nobody comes offering to somebody who has that many.
+#        Default:     1, 30
 #
 #    Centurion.Tales.Recruits.OfferChance
 #    Centurion.Tales.Recruits.BetrayChance
@@ -5388,7 +5388,6 @@ Centurion.Tales.BloodDebtChance = 25
 Centurion.Tales.Sellsword.CopperPerLevel = 1500
 Centurion.Tales.Recruits.Enable = 1
 Centurion.Tales.Recruits.Minutes = 30
-Centurion.Tales.Recruits.Max = 1
 Centurion.Tales.Recruits.OfferChance = 40
 Centurion.Tales.Recruits.BetrayChance = 12
 Centurion.Tales.CampfireObject = 29784
@@ -5403,6 +5402,12 @@ Centurion.Tales.GraveObject = 192256
 #    The clock only runs while the fighter is alive and near its employer in the open world.
 #    Hirelings never drop their gear, and killing one pays nobody. Every key is read on
 #    .reload config.
+#
+#    Centurion.Hirelings.Max
+#        Description: How many bots one person may have with them at once (1 to 4), hired off a
+#                     board or met on the road (Centurion.Tales.Recruits). The board itself sells
+#                     one at a time.
+#        Default:     2
 #
 #    Centurion.BountyBoard.Hirelings.Enable
 #        Description: The whole feature. The tables are created at startup. Switched off, contracts
@@ -5454,6 +5459,7 @@ Centurion.Tales.GraveObject = 192256
 #        Default:     1
 #
 
+Centurion.Hirelings.Max = 2
 Centurion.BountyBoard.Hirelings.Enable = 0
 Centurion.BountyBoard.Hirelings.Minutes = "30,60,120"
 Centurion.BountyBoard.Hirelings.CopperPerLevelSquared = 25
