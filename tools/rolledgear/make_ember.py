@@ -1,21 +1,53 @@
-"""The Wildforge Ember, the item that rerolls one modifier of a piece of rolled gear: item 305900 and its spell 94700.
+"""The items that change a piece of rolled gear, and their spells: the Wildforge Ember (item 305900, spell 94700), which
+creatures and chests drop, and the six orbs (305901-305906, 94701-94706), which quests give.
 
     python make_ember.py out/ [Item.dbc | Spell.dbc ...]
 
 Writes out/ember.sql for the realm's world database, and for every Item.dbc and Spell.dbc given (the server's, the client's)
-out/<same name> with the row added, or put in place of the one it has. Everything else in the file stays as it is. What the
-spell does is spell_wildforge_ember in src/server/scripts/Custom/custom_rolled_gear.cpp; how often the item drops is
-Centurion.RolledGear.Ember.
+out/<same name> with their rows added, or put in place of those it has. Everything else in the file stays as it is. What the
+spells do is spell_wildforge_ember and spell_wildforge_orb in src/server/scripts/Custom/custom_rolled_gear.cpp; how often the
+items come is Centurion.RolledGear.Ember and Centurion.RolledGear.Orb.*. The orbs are in the order of RolledGearTable.h's Orb.
 """
 import struct
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
-ITEM, SPELL, DISPLAY, ICON = 305900, 94700, 38618, 2327        # both looks are INV_Elemental_Primal_Fire
 DONOR = 2828                                                   # Sharpen Blade: used on an item, with the motions of a whetstone
-NAME = "Wildforge Ember"
-TEXT = "Burns one random modifier out of a Wildforged item and forges a new random one in its place."
+WHICH = {"prefix": "Prefixes are crit, haste, damage, speed and the other special bonuses.",
+         "suffix": "Suffixes are stats, spell power, healing and spell damage."}
 CLASS, SUBCLASS = 7, 11                                        # trade goods, other: the auction house and the bots know what to do with it
+
+
+class Thing(NamedTuple):
+    item: int
+    spell: int
+    display: int
+    icon: int            # the same picture, as SpellIcon.dbc numbers it
+    quality: int
+    buy: int
+    sell: int
+    script: str
+    name: str
+    text: str
+
+
+THINGS = [
+    Thing(305900, 94700, 38618, 2327, 3, 10000, 2500, "spell_wildforge_ember", "Wildforge Ember",
+          "Burns one random modifier out of a Wildforged item and forges a new random one in its place."),
+    Thing(305901, 94701, 23727, 2506, 3, 10000, 2500, "spell_wildforge_orb", "Orb of Reforging",
+          "Forges a Wildforged item anew: all its modifiers are replaced as if it had just been found."),
+    Thing(305902, 94702, 2935, 287, 4, 150000, 25000, "spell_wildforge_orb", "Orb of Ascension",
+          "Raises a Wildforged item to the next rarity, up to legendary, and gives it new random modifiers."),
+    Thing(305903, 94703, 26571, 2259, 3, 10000, 2500, "spell_wildforge_orb", "Orb of Prefixes",
+          "Replaces every prefix of a Wildforged item with new random ones. The suffixes stay. " + WHICH["prefix"]),
+    Thing(305904, 94704, 39424, 2242, 3, 10000, 2500, "spell_wildforge_orb", "Orb of Suffixes",
+          "Replaces every suffix of a Wildforged item with new random ones. The prefixes stay. " + WHICH["suffix"]),
+    Thing(305905, 94705, 3109, 1973, 3, 10000, 2500, "spell_wildforge_orb", "Unstable Orb of Prefixes",
+          "Adds a random prefix to a Wildforged item, or removes one. It cannot have more than its rarity allows. " + WHICH["prefix"]),
+    Thing(305906, 94706, 961, 554, 3, 10000, 2500, "spell_wildforge_orb", "Unstable Orb of Suffixes",
+          "Adds a random suffix to a Wildforged item, or removes one. It cannot have more than its rarity allows. " + WHICH["suffix"]),
+]
 
 
 def signed(value):
@@ -29,22 +61,22 @@ def write(path, out, fields, size, change):
     rows = [data[20 + i * size:20 + (i + 1) * size] for i in range(count)]
     text = bytearray(data[20 + count * size:])
     assert len(text) == strings, path
-    row = change(rows, text)
-    key = row[:4]
-    at = next((i for i, r in enumerate(rows) if r[:4] == key), None)
-    if at is None:
-        rows.append(row)
-    else:
-        rows[at] = row
+    for thing in THINGS:
+        row = change(thing, rows, text)
+        at = next((i for i, r in enumerate(rows) if r[:4] == row[:4]), None)
+        if at is None:
+            rows.append(row)
+        else:
+            rows[at] = row
     (out / path.name).write_bytes(struct.pack("<4s4I", magic, len(rows), fields, size, len(text)) + b"".join(rows) + text)
     print(f"{path}: {count} rows before, {len(rows)} now")
 
 
-def item_row(rows, text):
-    return struct.pack("<8i", ITEM, CLASS, SUBCLASS, -1, -1, DISPLAY, 0, 0)
+def item_row(thing, rows, text):
+    return struct.pack("<8i", thing.item, CLASS, SUBCLASS, -1, -1, thing.display, 0, 0)
 
 
-def spell_row(rows, text):
+def spell_row(thing, rows, text):
     row = list(struct.unpack("<234I", next(r for r in rows if struct.unpack_from("<I", r)[0] == DONOR)))
     assert (row[16], row[71]) == (0x10, 54), "not the donor this was written for"
 
@@ -56,30 +88,32 @@ def spell_row(rows, text):
         text.extend(raw)
         return len(text) - len(raw)
 
-    row[0] = SPELL
+    row[0] = thing.spell
     row[4] |= 0x10000000                    # not in combat
     row[28] = 5                             # 2 seconds
     row[39] = 0                             # no spell level
     row[68], row[69] = signed(-1), 0        # the server says which items will do
     row[71], row[74], row[80], row[86], row[110] = 3, 0, 0, 1, 0       # a dummy on the caster; what it is aimed at is the item
-    row[133] = ICON
-    row[136], row[153], row[170], row[187] = string(NAME), 0, string(TEXT), 0
+    row[133] = thing.icon
+    row[136], row[153], row[170], row[187] = string(thing.name), 0, string(thing.text), 0
     return struct.pack("<234I", *row)
 
 
 def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    item = dict(entry=ITEM, subclass=SUBCLASS, name=NAME, displayid=DISPLAY, Quality=3, BuyPrice=10000, SellPrice=2500, ItemLevel=1, stackable=20,
-                spellid_1=SPELL, spelltrigger_1=0, spellcharges_1=-1, spellcooldown_1=-1, spellcategorycooldown_1=-1, bonding=0, Material=-1)
-    item["class"] = CLASS
-    values = ", ".join("'" + v + "'" if isinstance(v, str) else str(v) for v in item.values())
-    (out / "ember.sql").write_text(
-        "-- Made by tools/rolledgear/make_ember.py\n"
-        f"DELETE FROM item_template WHERE entry = {ITEM};\n"
-        f"INSERT INTO item_template ({', '.join('`' + c + '`' for c in item)}) VALUES ({values});\n"
-        f"DELETE FROM spell_script_names WHERE spell_id = {SPELL};\n"
-        f"INSERT INTO spell_script_names (spell_id, ScriptName) VALUES ({SPELL}, 'spell_wildforge_ember');\n", encoding="utf-8", newline="\n")
+    lines = ["-- Made by tools/rolledgear/make_ember.py"]
+    for thing in THINGS:
+        item = dict(entry=thing.item, subclass=SUBCLASS, name=thing.name, displayid=thing.display, Quality=thing.quality, BuyPrice=thing.buy,
+                    SellPrice=thing.sell, ItemLevel=1, stackable=20, spellid_1=thing.spell, spelltrigger_1=0, spellcharges_1=-1,
+                    spellcooldown_1=-1, spellcategorycooldown_1=-1, bonding=0, Material=-1)
+        item["class"] = CLASS
+        values = ", ".join("'" + v + "'" if isinstance(v, str) else str(v) for v in item.values())
+        lines += [f"DELETE FROM item_template WHERE entry = {thing.item};",
+                  f"INSERT INTO item_template ({', '.join('`' + c + '`' for c in item)}) VALUES ({values});",
+                  f"DELETE FROM spell_script_names WHERE spell_id = {thing.spell};",
+                  f"INSERT INTO spell_script_names (spell_id, ScriptName) VALUES ({thing.spell}, '{thing.script}');"]
+    (out / "ember.sql").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     for path in map(Path, sys.argv[2:]):
         if path.name == "Item.dbc":
             write(path, out, 8, 32, item_row)

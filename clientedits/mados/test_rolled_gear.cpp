@@ -102,13 +102,92 @@ int main()
             // The numbers of the last sets are the last numbers
             Options const options(hold);
             uint64_t sets = 0;
-            for (uint32_t shape = 0; shape < SHAPES; ++shape)
-                sets += uint64_t(Choose(options.count, PrefixesOf(shape, rarity))) * Choose(SUFFIX_COUNT, SuffixesOf(shape, rarity));
+            for (uint32_t shape = 0; shape < ShapesOf(rarity); ++shape)
+                sets += uint64_t(Choose(options.count, ShapeAt(shape, rarity).prefixes)) * Choose(SUFFIX_COUNT, ShapeAt(shape, rarity).suffixes);
             Check(FIRST_CODE + sets < (1ull << 32), "too many sets for 32 bits");
             Check(!IsSeed(entry, int32_t(uint32_t(FIRST_CODE + sets))) && !IsSeed(entry, int32_t(MAX_SEED) + 1) && !IsSeed(entry, FIRST_CODE - 1), "a number that is nothing");
             if (sets > biggest) biggest = uint32_t(sets);
         }
-    Check(biggest == 2620725800u, "the biggest number of sets");
+    Check(biggest == 2738571927u, "the biggest number of sets");
+
+    // The shapes: Nick's three first, as they were before the orbs, then every other one once
+    for (uint32_t rarity = GREEN; rarity < RARITY_COUNT; ++rarity)
+    {
+        std::set<std::pair<uint32_t, uint32_t>> shapes;
+        for (uint32_t shape = 0; shape < ShapesOf(rarity); ++shape)
+        {
+            Shape const is = ShapeAt(shape, rarity);
+            Check(is.prefixes <= rarity && is.suffixes <= rarity && is.prefixes + is.suffixes > 0, "a shape within its rarity");
+            shapes.insert({ is.prefixes, is.suffixes });
+        }
+        Check(shapes.size() == ShapesOf(rarity), "every shape once");
+        Check(ShapeAt(0, rarity).prefixes == rarity && ShapeAt(0, rarity).suffixes == rarity && ShapeAt(1, rarity).suffixes == rarity - 1
+            && ShapeAt(1, rarity).prefixes == rarity && ShapeAt(2, rarity).prefixes == rarity - 1 && ShapeAt(2, rarity).suffixes == rarity, "Nick's three first");
+    }
+    // Numbers embers have made: an orb must never change what they say
+    for (uint32_t entry : { EntryOf(43, 11, ORANGE), EntryOf(0, 3, GREEN), EntryOf(36, 9, PURPLE), EntryOf(49, 17, BLUE) })
+        for (uint32_t n = 0; n < 2000; ++n)
+        {
+            uint32_t const tier = RarityOf(entry);
+            Options const options(KindAt(KindOf(entry)).hold);
+            uint32_t const first = Choose(options.count, tier) * Choose(SUFFIX_COUNT, tier);
+            int32_t const seed = int32_t(FIRST_CODE + dice.Below(first));
+            Rolled const r = Roll(entry, seed);
+            Check((!r.prefixCount && !r.suffixCount) || (r.prefixCount == tier && r.suffixCount == tier && Pack(entry, r) == seed), "an ember's number");
+        }
+
+    // Orbs, one after another on the same piece: only what they are for changes, and the number says the same
+    long added = 0, removed = 0, stuck = 0;
+    for (uint32_t kind = 0; kind < KIND_COUNT; ++kind)
+        for (uint32_t rarity = GREEN; rarity < RARITY_COUNT; ++rarity)
+        {
+            uint32_t const entry = EntryOf(kind, dice.Below(BAND_COUNT), rarity);
+            uint8_t const hold = KindAt(kind).hold;
+            Rolled item = Roll(entry, 1 + int32_t(dice.Below(MAX_SEED)));
+            for (int32_t n = 0; n < 3000; ++n)
+            {
+                bool const prefixes = dice.Below(2) != 0;
+                bool const whole = dice.Below(2) != 0;
+                Rolled const next = whole ? RerollSide(entry, item, prefixes, dice) : AddOrRemove(entry, item, prefixes, dice);
+                int const step = int(next.prefixCount + next.suffixCount) - int(item.prefixCount + item.suffixCount);
+                Rolled a = item, b = next;
+                if (prefixes) { a.prefixCount = b.prefixCount = 0; } else { a.suffixCount = b.suffixCount = 0; }
+                Check(SameModifiers(a, b), "the other side stays");
+                if (whole)
+                    Check(!step && (SameModifiers(item, next) == !(prefixes ? item.prefixCount : item.suffixCount)), "one side anew, as many as before");
+                else if (CanAdd(entry, item, prefixes) || CanRemove(item, prefixes))
+                {
+                    Check(step == 1 || step == -1, "one more or one less");
+                    std::set<int> had, has;
+                    for (int i = 0; i < item.prefixCount; ++i) had.insert(item.prefixes[i] + 100 * item.triple[i]);
+                    for (int i = 0; i < item.suffixCount; ++i) had.insert(1000 + item.suffixes[i]);
+                    for (int i = 0; i < next.prefixCount; ++i) has.insert(next.prefixes[i] + 100 * next.triple[i]);
+                    for (int i = 0; i < next.suffixCount; ++i) has.insert(1000 + next.suffixes[i]);
+                    std::set<int> const& big = step > 0 ? has : had;
+                    for (int mod : step > 0 ? had : has) Check(big.count(mod) == 1, "the others stay");
+                    (step > 0 ? added : removed)++;
+                }
+                else
+                {
+                    ++stuck;
+                    Check(!step, "nothing to do");
+                }
+                std::set<int> rows;
+                for (int i = 0; i < next.prefixCount; ++i)
+                    Check(rows.insert(next.prefixes[i]).second && Fits(PrefixAt(next.prefixes[i]).needs, hold), "an orb's prefix fits, once");
+                Check(next.prefixCount <= rarity && next.suffixCount <= rarity && next.prefixCount + next.suffixCount > 0, "never more than the rarity has, never nothing");
+                int32_t const seed = Pack(entry, next);
+                Rolled const back = Roll(entry, seed);
+                Check(IsCode(seed) && IsSeed(entry, seed) && !std::memcmp(&back, &next, sizeof(Rolled)), "an orb's number there and back");
+                if (next.prefixCount + next.suffixCount)
+                {
+                    Rolled const ember = Reroll(entry, next, dice.Below(next.prefixCount + next.suffixCount), dice);
+                    Check(Pack(entry, ember) != 0 && ember.prefixCount == next.prefixCount && ember.suffixCount == next.suffixCount, "an ember after an orb");
+                }
+                item = next;
+            }
+        }
+    std::printf("orbs: %ld added, %ld removed, %ld could do nothing\n", added, removed, stuck);
     Check(!IsSeed(EntryOf(0, 5, WHITE), int32_t(FIRST_CODE)), "a white one has nothing to reroll");
     std::printf("%ld rerolls, %ld of them the same modifier at another strength\n", rerolls, strengths);
 

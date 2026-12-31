@@ -14,6 +14,9 @@
  * piece, it takes one of its modifiers away at random and rolls another by the same rules: custom_rolled_gear.cpp has the
  * spell, tools/rolledgear/make_ember.py the item and the client's half.
  *
+ * Quests give orbs (FIRST_ORB and on), which change a piece in larger ways: all modifiers anew, the next rarity, all prefixes or
+ * all suffixes anew, one prefix or one suffix more or less. Their items and the client's half: tools/rolledgear/make_orbs.py.
+ *
  * Off unless Centurion.RolledGear.Enable = 1. Monster rarity also needs Centurion.MonsterRarity.Enable = 1.
  */
 
@@ -29,6 +32,7 @@ class Creature;
 class GameObject;
 class Item;
 class Player;
+class Quest;
 class SpellInfo;
 class Unit;
 enum DamageEffectType : uint8;
@@ -46,12 +50,18 @@ namespace RolledGear
     TC_GAME_API bool MayHave(Player const* player);
     // The seed of a new item, 0 for any other item.
     TC_GAME_API int32 NewSeed(uint32 entry);
-    // Rolled gear and the ember that rerolls it: only for those who may have such gear.
-    inline bool IsLoot(uint32 entry) { return IsRolled(entry) || entry == EMBER; }
+    // Rolled gear and what changes it: only for those who may have such gear.
+    inline bool IsLoot(uint32 entry) { return IsRolled(entry) || (entry >= EMBER && entry < FIRST_ORB + ORB_COUNT); }
     // A piece of the player's own, with modifiers, that is not on offer in a trade.
     TC_GAME_API bool CanReroll(Player const* player, Item const* item);
     // Another modifier for one of the item's, at random. What happened, for the player to read.
     TC_GAME_API std::string RerollOne(Player* player, Item* item);
+    // Why this orb does nothing to this item, for the player to read; nullptr when it does.
+    TC_GAME_API char const* WhyNot(Player const* player, Item const* item, Orb orb);
+    // Does it. What happened, for the player to read.
+    TC_GAME_API std::string UseOrb(Player* player, Item* item, Orb orb);
+    // For a quest that was handed in for the first time, before its experience is given.
+    TC_GAME_API void GiveQuestOrbs(Player* player, Quest const* quest);
     // item_instance.randomPropertyId was made for 16 bits, a rerolled item needs 32.
     TC_GAME_API void WidenSeeds();
     // Puts the player's totals from one set of values to another.

@@ -3,6 +3,7 @@
  */
 
 #include "RolledGear.h"
+#include "Chat.h"
 #include "Config.h"
 #include "Creature.h"
 #include "DatabaseEnv.h"
@@ -17,6 +18,7 @@
 #include "Map.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "QuestDef.h"
 #include "Random.h"
 #include "SpellInfo.h"
 #include "StringConvert.h"
@@ -43,6 +45,9 @@ namespace
         float DropBoss = 100.0f;
         float DropChest = 25.0f;
         float Ember = 25.0f;
+        float QuestOrb = 25.0f;
+        float QuestAscension = 3.0f;
+        float HardQuestAscension = 100.0f;
         bool WideSeeds = false;                             // the database can hold what a reroll makes
         Chances Normal{ { 6.0f, 2.0f, 0.5f, 0.1f } };
         Chances Elite{ { 10.0f, 4.0f, 1.2f, 0.3f } };
@@ -292,6 +297,50 @@ namespace
         return text + ")";
     }
 
+    // The modifiers of an item that another one does not have, for the player to read.
+    std::string OnlyIn(uint32 entry, Rolled const& item, Rolled const& other)
+    {
+        std::string text;
+        auto add = [&](uint32 which) { text += (text.empty() ? "" : ", ") + Describe(entry, item, which); };
+        for (uint32 i = 0; i < item.prefixCount; ++i)
+        {
+            bool has = false;
+            for (uint32 j = 0; j < other.prefixCount; ++j)
+                has = has || (item.prefixes[i] == other.prefixes[j] && item.triple[i] == other.triple[j]);
+            if (!has)
+                add(i);
+        }
+        for (uint32 i = 0; i < item.suffixCount; ++i)
+            if (std::find(other.suffixes, other.suffixes + other.suffixCount, item.suffixes[i]) == other.suffixes + other.suffixCount)
+                add(item.prefixCount + i);
+        return text;
+    }
+
+    std::string Link(Item const* item)
+    {
+        uint32 const entry = item->GetEntry();
+        int32 const seed = item->GetItemRandomPropertyId();
+        return Trinity::StringFormat("|c{:08x}|Hitem:{}:{}:0:0:0:0:{}:0:0|h[{}]|h|r", Color(RarityOf(entry)), entry, item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT),
+            seed, Name(entry, seed, item->GetTemplate()->Name1.c_str()));
+    }
+
+    // Into the bags, or by mail when they are full; a bot goes without.
+    void GiveOrb(Player* player, Orb orb)
+    {
+        uint32 const entry = FIRST_ORB + orb;
+        if (!sObjectMgr->GetItemTemplate(entry))
+            return;
+
+        ItemPosCountVec dest;
+        if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, entry, 1) == EQUIP_ERR_OK)
+            player->SendNewItem(player->StoreNewItem(dest, entry, true), 1, true, false);
+        else if (!player->GetSession()->IsVirtualSession())
+        {
+            player->SendItemRetrievalMail(entry, 1);
+            ChatHandler(player->GetSession()).SendSysMessage("Your bags are full: an orb is on its way to you by mail.");
+        }
+    }
+
     // The one modifier of an item that another one, alike but for it, does not have.
     uint32 Difference(Rolled const& item, Rolled const& other)
     {
@@ -328,6 +377,9 @@ void LoadConfig()
     Config.DropBoss = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Drop.Boss", 100.0f);
     Config.DropChest = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Drop.Chest", 25.0f);
     Config.Ember = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Ember", 25.0f);
+    Config.QuestOrb = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Quest", 25.0f);
+    Config.QuestAscension = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Ascension", 3.0f);
+    Config.HardQuestAscension = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Ascension.Hard", 100.0f);
     Config.Normal = ReadChances("Centurion.MonsterRarity.Normal", "6 2 0.5 0.1");
     Config.Elite = ReadChances("Centurion.MonsterRarity.Elite", "10 4 1.2 0.3");
     Config.Boss = ReadChances("Centurion.MonsterRarity.Boss", "25 15 8 3");
@@ -377,6 +429,123 @@ std::string RerollOne(Player* player, Item* item)
         text += " It goes by a new name: " + Name(entry, after, base) + ".";
     TC_LOG_DEBUG("entities.player.items", "RolledGear: {} rerolls {} ({}), {} -> {}. {}", player->GetName(), item->GetGUID().ToString(), entry, before, after, text);
     return text;
+}
+
+char const* WhyNot(Player const* player, Item const* item, Orb orb)
+{
+    if (!Config.Enabled || !Config.WideSeeds || !MayHave(player))
+        return "You cannot use that here.";
+    if (!item || !IsRolled(item->GetEntry()))
+        return "Use it on a Wildforged item.";
+    if (item->GetOwnerGUID() != player->GetGUID() || item->IsInTrade())
+        return "That item is not yours to change now.";
+
+    uint32 const entry = item->GetEntry();
+    if (orb == ASCENSION)
+        return RarityOf(entry) == ORANGE || !sObjectMgr->GetItemTemplate(entry + 1) ? "That item is of the highest rarity already." : nullptr;
+
+    Rolled const rolled = Roll(entry, item->GetItemRandomPropertyId());
+    if (!rolled.prefixCount && !rolled.suffixCount)
+        return "That item has no bonuses.";
+    switch (orb)
+    {
+        case ALL_PREFIXES_ANEW: return rolled.prefixCount ? nullptr : "That item has no prefix.";
+        case ALL_SUFFIXES_ANEW: return rolled.suffixCount ? nullptr : "That item has no suffix.";
+        case ONE_PREFIX: return CanAdd(entry, rolled, true) || CanRemove(rolled, true) ? nullptr : "That item can neither gain nor lose a prefix.";
+        case ONE_SUFFIX: return CanAdd(entry, rolled, false) || CanRemove(rolled, false) ? nullptr : "That item can neither gain nor lose a suffix.";
+        default: return nullptr;
+    }
+}
+
+std::string UseOrb(Player* player, Item* item, Orb orb)
+{
+    if (WhyNot(player, item, orb))
+        return std::string();
+
+    uint32 const entry = item->GetEntry();
+    int32 const before = item->GetItemRandomPropertyId();
+    Rolled const old = Roll(entry, before);
+    std::string const name = Name(entry, before, item->GetTemplate()->Name1.c_str());
+    std::string text;
+
+    if (orb == ASCENSION)
+    {
+        // The same item with the next entry, as wrapping a gift does it: its enchantment, paint and look of another item stay.
+        uint8 const slot = item->GetSlot();
+        bool const worn = item->IsEquipped();
+        if (worn)
+            player->_ApplyItemMods(item, slot, false);
+        item->SetEntry(entry + 1);
+        item->SetItemRandomProperties(NewSeed(entry + 1));
+        item->SetUInt32Value(ITEM_FIELD_MAXDURABILITY, item->GetTemplate()->MaxDurability);
+        item->SetUInt32Value(ITEM_FIELD_DURABILITY, item->GetTemplate()->MaxDurability);
+        item->SetState(ITEM_CHANGED, player);
+        if (worn)
+        {
+            player->_ApplyItemMods(item, slot, true);
+            player->SetVisibleItemSlot(slot, item);
+        }
+        text = name + " has become " + Link(item) + ".";
+    }
+    else
+    {
+        Dice dice((uint64(rand32()) << 32) | rand32());
+        int32 after = 0;
+        if (orb == REFORGING)
+            do
+                after = NewSeed(entry);
+            while (SameModifiers(Roll(entry, after), old));
+        else if (orb == ALL_PREFIXES_ANEW || orb == ALL_SUFFIXES_ANEW)
+            after = Pack(entry, RerollSide(entry, old, orb == ALL_PREFIXES_ANEW, dice));
+        else
+            after = Pack(entry, AddOrRemove(entry, old, orb == ONE_PREFIX, dice));
+        if (!after)
+            return std::string();
+
+        item->SetItemRandomProperties(after);
+        if (item->IsEquipped())
+            player->UpdateRolledGear();
+
+        text = name + " is now " + Link(item) + ".";
+        if (orb != REFORGING)
+        {
+            Rolled const now = Roll(entry, after);
+            if (std::string const lost = OnlyIn(entry, old, now); !lost.empty())
+                text += " Lost: " + lost + ".";
+            if (std::string const gained = OnlyIn(entry, now, old); !gained.empty())
+                text += " Gained: " + gained + ".";
+        }
+    }
+    TC_LOG_DEBUG("entities.player.items", "RolledGear: {} uses orb {} on {} ({} seed {}), now {} seed {}. {}", player->GetName(), uint32(orb), item->GetGUID().ToString(),
+        entry, before, item->GetEntry(), item->GetItemRandomPropertyId(), text);
+    return text;
+}
+
+void GiveQuestOrbs(Player* player, Quest const* quest)
+{
+    if (!Config.Enabled || !Config.WideSeeds || !MayHave(player) || quest->IsRepeatable() || quest->IsDailyOrWeekly() || quest->IsMonthly() || quest->IsSeasonal())
+        return;
+    // Worth experience, or the same at the highest level: nothing grey.
+    int32 const level = quest->GetQuestLevel() == -1 ? player->GetLevel() : quest->GetQuestLevel();
+    if (!quest->GetXPReward(player) || level <= int32(Trinity::XP::GetGrayLevel(player->GetLevel())))
+        return;
+
+    if (roll_chance_f(Config.QuestOrb))
+    {
+        static constexpr std::array<float, 5> shares = { 30.0f, 20.0f, 20.0f, 15.0f, 15.0f };     // of 100
+        static constexpr std::array<Orb, 5> orbs = { REFORGING, ALL_PREFIXES_ANEW, ALL_SUFFIXES_ANEW, ONE_PREFIX, ONE_SUFFIX };
+        float dice = frand(0.0f, 100.0f);
+        std::size_t which = 0;
+        while (which + 1 < orbs.size() && dice >= shares[which])
+            dice -= shares[which++];
+        GiveOrb(player, orbs[which]);
+    }
+
+    // QuestInfo.dbc: group, raid, dungeon, heroic, raid (10), raid (25)
+    uint32 const type = quest->GetType();
+    bool const hard = type == 1 || type == 62 || type == 81 || type == 85 || type == 88 || type == 89;
+    if (roll_chance_f(hard ? Config.HardQuestAscension : Config.QuestAscension))
+        GiveOrb(player, ASCENSION);
 }
 
 void WidenSeeds()

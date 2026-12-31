@@ -32,8 +32,11 @@ namespace RolledGear
         BAND_STEP   = 5,
         MAX_SEED    = 32767,
         FIRST_CODE  = 65536,        // from here on the number is no seed but a list of modifiers, see Pack()
-        EMBER       = 305900        // the item that rerolls one modifier
+        EMBER       = 305900,       // the item that rerolls one modifier
+        FIRST_ORB   = 305901        // the orbs quests give, in the order of the enum Orb
     };
+
+    enum Orb : uint8_t { REFORGING, ASCENSION, ALL_PREFIXES_ANEW, ALL_SUFFIXES_ANEW, ONE_PREFIX, ONE_SUFFIX, ORB_COUNT };
 
     // What players call it: the line under an item's name.
     inline constexpr char GEAR_NAME[] = "Wildforged";
@@ -377,10 +380,25 @@ namespace RolledGear
         }
     };
 
-    // Nick's three ways to have the modifiers of a rarity: one more prefix and suffix than the rarity below, or only one of them
-    enum : uint32_t { SHAPES = 3 };
-    inline uint32_t PrefixesOf(uint32_t shape, uint32_t tier) { return tier - (shape == 2 ? 1 : 0); }
-    inline uint32_t SuffixesOf(uint32_t shape, uint32_t tier) { return tier - (shape == 1 ? 1 : 0); }
+    // Nick's three ways to have the modifiers of a rarity come first: one more prefix and suffix than the rarity below, or only
+    // one of them. The others only orbs make, by adding and removing: any number of each up to the rarity's, but not none at all.
+    // They stand behind the three, so the numbers of the three are what they were before there were orbs.
+    struct Shape { uint32_t prefixes, suffixes; };
+    inline uint32_t ShapesOf(uint32_t tier) { return (tier + 1) * (tier + 1) - 1; }
+    inline Shape ShapeAt(uint32_t shape, uint32_t tier)
+    {
+        if (shape < 3)
+            return Shape{ tier - (shape == 2 ? 1 : 0), tier - (shape == 1 ? 1 : 0) };
+        uint32_t at = 3;
+        for (uint32_t prefixes = 0; prefixes <= tier; ++prefixes)
+            for (uint32_t suffixes = 0; suffixes <= tier; ++suffixes)
+            {
+                uint32_t const all = prefixes + suffixes;
+                if (all && all + 1 < 2 * tier && at++ == shape)     // two less than the most, or fewer: not one of the three
+                    return Shape{ prefixes, suffixes };
+            }
+        return Shape{ 0, 0 };
+    }
 
     inline bool IsCode(int32_t seed) { return uint32_t(seed) >= FIRST_CODE; }
 
@@ -396,9 +414,9 @@ namespace RolledGear
                     chosen[found++] = uint8_t(i);
 
         uint32_t code = FIRST_CODE;
-        for (uint32_t shape = 0; shape < SHAPES; ++shape)
+        for (uint32_t shape = 0; shape < ShapesOf(tier); ++shape)
         {
-            uint32_t const prefixes = PrefixesOf(shape, tier), suffixes = SuffixesOf(shape, tier);
+            uint32_t const prefixes = ShapeAt(shape, tier).prefixes, suffixes = ShapeAt(shape, tier).suffixes;
             if (prefixes == rolled.prefixCount && suffixes == rolled.suffixCount && found == prefixes)
                 return int32_t(code + RankOf(chosen, prefixes) * Choose(SUFFIX_COUNT, suffixes) + RankOf(rolled.suffixes, suffixes));
             code += Choose(options.count, prefixes) * Choose(SUFFIX_COUNT, suffixes);
@@ -415,9 +433,9 @@ namespace RolledGear
 
         Options const options(KindAt(KindOf(entry)).hold);
         uint32_t code = uint32_t(seed) - FIRST_CODE;
-        for (uint32_t shape = 0; shape < SHAPES; ++shape)
+        for (uint32_t shape = 0; shape < ShapesOf(tier); ++shape)
         {
-            uint32_t const prefixes = PrefixesOf(shape, tier), suffixes = SuffixesOf(shape, tier);
+            uint32_t const prefixes = ShapeAt(shape, tier).prefixes, suffixes = ShapeAt(shape, tier).suffixes;
             uint32_t const suffixSets = Choose(SUFFIX_COUNT, suffixes), sets = Choose(options.count, prefixes) * suffixSets;
             if (code >= sets)
             {
@@ -462,9 +480,9 @@ namespace RolledGear
         uint32_t const shape = both < 30 ? 1 : both < 60 ? 2 : 0;
 
         Taken taken;
-        for (uint32_t i = 0; i < PrefixesOf(shape, tier); ++i)
+        for (uint32_t i = 0; i < ShapeAt(shape, tier).prefixes; ++i)
             DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken);
-        for (uint32_t i = 0; i < SuffixesOf(shape, tier); ++i)
+        for (uint32_t i = 0; i < ShapeAt(shape, tier).suffixes; ++i)
             DrawSuffix(dice, taken);
         return InOrder(taken);
     }
@@ -506,6 +524,75 @@ namespace RolledGear
             if (prefix ? !taken.prefix[old] || taken.triple[old] != from.triple[which] : !taken.suffix[old])
                 return InOrder(taken);
         }
+    }
+
+    inline Taken TakenOf(Rolled const& rolled, bool prefixes, bool suffixes)
+    {
+        Taken taken;
+        for (uint32_t i = 0; prefixes && i < rolled.prefixCount; ++i)
+        {
+            taken.prefix[rolled.prefixes[i]] = true;
+            taken.triple[rolled.prefixes[i]] = rolled.triple[i];
+        }
+        for (uint32_t i = 0; suffixes && i < rolled.suffixCount; ++i)
+            taken.suffix[rolled.suffixes[i]] = true;
+        return taken;
+    }
+
+    inline bool SameModifiers(Rolled const& a, Rolled const& b)
+    {
+        bool same = a.prefixCount == b.prefixCount && a.suffixCount == b.suffixCount;
+        for (uint32_t i = 0; same && i < a.prefixCount; ++i)
+            same = a.prefixes[i] == b.prefixes[i] && a.triple[i] == b.triple[i];
+        for (uint32_t i = 0; same && i < a.suffixCount; ++i)
+            same = a.suffixes[i] == b.suffixes[i];
+        return same;
+    }
+
+    // As many prefixes, or suffixes, as before, all drawn anew; the other side stays. Never just what it was.
+    inline Rolled RerollSide(uint32_t entry, Rolled const& from, bool prefixes, Dice& dice)
+    {
+        uint32_t const count = prefixes ? from.prefixCount : from.suffixCount;
+        for (;;)
+        {
+            Taken taken = TakenOf(from, !prefixes, prefixes);
+            for (uint32_t i = 0; i < count; ++i)
+                if (prefixes)
+                    DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken);
+                else
+                    DrawSuffix(dice, taken);
+            Rolled const out = InOrder(taken);
+            if (!count || !SameModifiers(out, from))
+                return out;
+        }
+    }
+
+    // A side can grow up to the most its rarity allows, and the last modifier of all is never taken away.
+    inline bool CanAdd(uint32_t entry, Rolled const& from, bool prefixes) { return (prefixes ? from.prefixCount : from.suffixCount) < RarityOf(entry); }
+    inline bool CanRemove(Rolled const& from, bool prefixes) { return (prefixes ? from.prefixCount : from.suffixCount) && from.prefixCount + from.suffixCount > 1; }
+
+    // One more prefix, or suffix, or one less: heads or tails where both can be.
+    inline Rolled AddOrRemove(uint32_t entry, Rolled const& from, bool prefixes, Dice& dice)
+    {
+        bool const add = CanAdd(entry, from, prefixes), remove = CanRemove(from, prefixes);
+        if (!add && !remove)
+            return from;
+        Taken taken = TakenOf(from, true, true);
+        if (add && (!remove || dice.Below(2)))
+        {
+            if (prefixes)
+                DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken);
+            else
+                DrawSuffix(dice, taken);
+        }
+        else if (prefixes)
+        {
+            uint8_t const row = from.prefixes[dice.Below(from.prefixCount)];
+            taken.prefix[row] = taken.triple[row] = false;
+        }
+        else
+            taken.suffix[from.suffixes[dice.Below(from.suffixCount)]] = false;
+        return InOrder(taken);
     }
 
     // value from table * (100 - (100 - ilvl) / 1.1) / 100, to one decimal place

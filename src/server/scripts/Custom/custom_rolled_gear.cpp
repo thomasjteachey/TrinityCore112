@@ -14,6 +14,7 @@
 #include "ScriptMgr.h"
 #include "SpellScript.h"
 #include "Util.h"
+#include "WorldSession.h"
 
 using namespace Trinity::ChatCommands;
 
@@ -120,8 +121,52 @@ class spell_wildforge_ember : public SpellScript
     }
 };
 
+// 94701 to 94706 - the orbs, in the order of RolledGear::Orb
+class spell_wildforge_orb : public SpellScript
+{
+    PrepareSpellScript(spell_wildforge_orb);
+
+    static constexpr uint32 FIRST_SPELL = 94701;
+
+    RolledGear::Orb GetOrb() const { return RolledGear::Orb(GetSpellInfo()->Id - FIRST_SPELL); }
+
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return spellInfo->Id >= FIRST_SPELL && spellInfo->Id < FIRST_SPELL + RolledGear::ORB_COUNT;
+    }
+
+    bool Load() override
+    {
+        return GetCaster()->GetTypeId() == TYPEID_PLAYER;
+    }
+
+    SpellCastResult CheckItem()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        char const* why = RolledGear::WhyNot(player, GetExplTargetItem(), GetOrb());
+        if (!why)
+            return SPELL_CAST_OK;
+        player->GetSession()->SendNotification("%s", why);
+        return SPELL_FAILED_DONT_REPORT;
+    }
+
+    void HandleUse(SpellEffIndex /*effIndex*/)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        if (std::string const text = RolledGear::UseOrb(player, GetExplTargetItem(), GetOrb()); !text.empty())
+            ChatHandler(player->GetSession()).SendSysMessage(text);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_wildforge_orb::CheckItem);
+        OnEffectHitTarget += SpellEffectFn(spell_wildforge_orb::HandleUse, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 void AddSC_custom_rolled_gear()
 {
+    RegisterSpellScript(spell_wildforge_orb);
     RegisterSpellScript(spell_wildforge_ember);
     new custom_rolled_gear_world();
     new custom_rolled_gear_commands();
