@@ -127,9 +127,9 @@ void SendMainMenu(Player* player, Creature* creature)
             AddGossipItemFor(player, GOSSIP_ICON_VENDOR, "Paint my gear", GOSSIP_SENDER_MAIN, ACTION_PAINT);
 
         if (paint == GearPaint::Offer::PaintOrWash)
-            AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, "Wash the paint off my gear",
+            AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, "Wash the paint off what I wear",
                 GOSSIP_SENDER_MAIN, ACTION_WASH,
-                "Wash off your painting? It cannot be brought back.", 0, false);
+                "Wash the paint off everything you wear? It cannot be brought back.", 0, false);
 
         AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, "Remove all transmogrifications",
             GOSSIP_SENDER_MAIN, ACTION_REMOVE_ALL,
@@ -307,7 +307,7 @@ public:
                 case ACTION_WASH:
                     CloseGossipMenuFor(player);
                     GearPaint::Wash(player->GetGUID());
-                    Notify(player, "Your armor is clean again.");
+                    Notify(player, "Your gear is clean again.");
                     return true;
                 case ACTION_REMOVE_ALL:
                 {

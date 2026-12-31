@@ -20,11 +20,11 @@
 // --- threads ----------------------------------------------------------------
 //
 // One registry behind one shared_mutex. Map threads READ it on every hit
-// between a bot and a person (power and traits), and WRITE it on a death with
-// the dying and the killing players in hand. The world thread (the tick, the
-// board, login and logout) owns everything that reaches across maps: returns,
-// struggles, Warchiefs and their guards, scale and immunities, and any message
-// for somebody who is not standing where it happened - those are queued.
+// between a bot and a person (power), and WRITE it on a death with the dying
+// and the killing players in hand. The world thread (the tick, the board,
+// login and logout) owns everything that reaches across maps: returns,
+// struggles, Warchiefs and their guards, scale, and any message for somebody
+// who is not standing where it happened - those are queued.
 //
 // A hit between two units that are not one bot and one person never takes the
 // lock: the test is two pointer walks and an atomic.
@@ -37,18 +37,18 @@
 //
 //   server -> client  BBNO:<1|0>                                nemeses on this realm
 //                     BBNX:<zoneId>|<guid>,<rank>,<warchief>,<scars>,<epithet>;...
-//                     BBNP:<guid>|<rank>,<warchief>,<scars>,<kills>,<knownS>,<knownW>,
-//                          <countS>,<countW>|<epithet>|<victim/victim xN/...>
+//                     BBNP:<guid>|<rank>,<warchief>,<scars>,<kills>,0,0,
+//                          0,0|<epithet>|<victim/victim xN/...>
 //                     BBHR:<zone>|<guid>,<rank>,<warchief>,<scars>,<kills>,<zoneId>,
-//                          <fallen>,<knownS>,<knownW>,<countS>,<countW>,<level>,<class>,
+//                          <fallen>,0,0,0,0,<level>,<class>,
 //                          <online>,<epithet>,<name>;...
 //                     BBHE:<zone>|<count>
 //                     BBRU:<secondsAgo>,<zoneId>,<text>;...      rumours, newest first
 //                     BBRZ:<count>
 //   client -> server  CCGAMEREQ\tBOUNTY:NEMESES:<zoneId, 0 every zone>
 //
-// Trait masks are bit N for trait N in the order of the tables below; the
-// addon carries the same tables.
+// The four zeros held the strengths and weaknesses nemeses used to have. They
+// stay on the wire because clients match these lines field by field.
 
 #include "custom_nemesis.h"
 
@@ -97,71 +97,6 @@
 
 namespace
 {
-    // ---------------------------------------------------------------- traits
-
-    enum StrengthBit : uint8
-    {
-        S_IRON_HIDE = 0,
-        S_SPELLWARD,
-        S_FEARLESS,
-        S_UNSTOPPABLE,
-        S_UNBOUND,
-        S_UNBOWED,
-        S_EXECUTIONER,
-        S_BERSERKER,
-        S_BODYGUARD,
-        S_COUNT
-    };
-
-    enum WeaknessBit : uint8
-    {
-        W_THIN_SKINNED = 0,
-        W_SPELL_SICK,
-        W_FIRE,
-        W_FROST,
-        W_SHADOW,
-        W_HOLY,
-        W_NATURE,
-        W_ARCANE,
-        W_FALTERS,
-        W_CLUMSY,
-        W_COUNT
-    };
-
-    struct TraitText
-    {
-        char const* Name;
-        char const* Effect;
-        char const* Epithet;      // a strength can name its owner
-    };
-
-    TraitText const Strengths[S_COUNT] =
-    {
-        { "Iron Hide",   "takes 20% less physical damage",                     "Iron-Hide" },
-        { "Spellward",   "takes 20% less magic damage",                        "the Spellbreaker" },
-        { "Fearless",    "cannot be feared",                                   "the Fearless" },
-        { "Unstoppable", "cannot be stunned",                                  "the Unstoppable" },
-        { "Unbound",     "cannot be rooted or slowed",                         "the Unchained" },
-        { "Unbowed",     "cannot be silenced or polymorphed",                  "the Unbowed" },
-        { "Executioner", "deals 25% more damage to anyone below 35% health",   "the Executioner" },
-        { "Berserker",   "deals 20% more damage while below half health",      "the Berserker" },
-        { "Bodyguard",   "never walks alone",                                  "the Pack-Leader" },
-    };
-
-    TraitText const Weaknesses[W_COUNT] =
-    {
-        { "Thin-skinned",  "takes 20% more physical damage",            nullptr },
-        { "Spell-sick",    "takes 20% more magic damage",               nullptr },
-        { "Fire-scarred",  "takes 30% more fire damage",                nullptr },
-        { "Frostbitten",   "takes 30% more frost damage",               nullptr },
-        { "Shadow-shy",    "takes 30% more shadow damage",              nullptr },
-        { "Light-blind",   "takes 30% more holy damage",                nullptr },
-        { "Venom-weak",    "takes 30% more nature damage",              nullptr },
-        { "Arcane-addled", "takes 30% more arcane damage",              nullptr },
-        { "Falters",       "takes 30% more damage below 30% health",    nullptr },
-        { "Clumsy",        "deals 10% less damage",                     nullptr },
-    };
-
     // ---------------------------------------------------------------- switches
 
     struct Config
@@ -173,17 +108,12 @@ namespace
         uint32 SameVictimMinutes = 60;    // and never off the same person again this soon
         bool GroupCredit = true;          // a party close by shares a nemesis's purse and vengeance
         float CreditYards = 100.0f;
-        bool GroupIntel = true;           // ...and what one of them learns of its traits
         bool Power = true;
         uint32 DamagePerRank = 5;         // % more damage dealt to people per rank
         uint32 ResistPerRank = 5;         // % less damage taken from people per rank
         bool Scale = true;
         float ScalePerRank = 0.04f;
         float ScaleWarchief = 0.06f;
-        bool Traits = true;
-        bool Intel = true;
-        uint32 IntelZoneKillChance = 100; // % chance a bot killed in a nemesis's zone talks
-        bool IntelOnDeath = true;         // dying to one teaches a strength
         bool Taunts = true;
         uint32 TauntCooldownMinutes = 10;
         // The Revenant. Every bot gets up again; what a slain nemesis loses is
@@ -249,17 +179,12 @@ namespace
         s_cfg.SameVictimMinutes = num("Promote.SameVictimMinutes", 60, 0, 24 * 60);
         s_cfg.GroupCredit = flag("Group.Credit", true);
         s_cfg.CreditYards = real("Group.CreditYards", 100.0f, 10.0f, 500.0f);
-        s_cfg.GroupIntel = flag("Group.Intel", true);
         s_cfg.Power = flag("Power.Enable", true);
         s_cfg.DamagePerRank = num("Power.DamagePerRank", 5, 0, 50);
         s_cfg.ResistPerRank = num("Power.ResistPerRank", 5, 0, 15);
         s_cfg.Scale = flag("Scale.Enable", true);
         s_cfg.ScalePerRank = real("Scale.PerRank", 0.04f, 0.0f, 0.2f);
         s_cfg.ScaleWarchief = real("Scale.Warchief", 0.06f, 0.0f, 0.5f);
-        s_cfg.Traits = flag("Traits.Enable", true);
-        s_cfg.Intel = flag("Intel.Enable", true);
-        s_cfg.IntelZoneKillChance = num("Intel.ZoneKillChance", 100, 0, 100);
-        s_cfg.IntelOnDeath = flag("Intel.OnDeath", true);
         s_cfg.Taunts = flag("Taunts.Enable", true);
         s_cfg.TauntCooldownMinutes = num("Taunts.CooldownMinutes", 10, 1, 1440);
         s_cfg.Returns = flag("Return.Enable", true);
@@ -315,8 +240,6 @@ namespace
         uint8 Rank = 1;
         std::string Epithet;
         uint32 Kills = 0;
-        uint32 Strengths = 0;      // bit masks over the trait tables
-        uint32 Weaknesses = 0;
         uint8 Scars = 0;
         uint32 ZoneId = 0;         // last seen in
         time_t RisenAt = 0;
@@ -328,7 +251,6 @@ namespace
 
         // Runtime only.
         bool Warchief = false;
-        uint32 AppliedImmunities = 0;   // mechanic bits put on the bot
         bool ScaleApplied = false;
         std::vector<ObjectGuid> Guards;
         time_t ClimbedAt = 0;           // the last rank it took off a kill
@@ -366,16 +288,9 @@ namespace
         time_t ResolveAt = 0;
     };
 
-    struct KnownTraits
-    {
-        uint32 Strengths = 0;
-        uint32 Weaknesses = 0;
-    };
-
     std::shared_mutex g_lock;
     std::unordered_map<uint64, Record> g_records;                                   // bot -> record
     std::unordered_map<uint64, std::vector<Victim>> g_victims;                      // bot -> who it killed
-    std::unordered_map<uint64, std::unordered_map<uint64, KnownTraits>> g_intel;    // person -> bot -> known
     std::deque<Rumour> g_rumours;                                                   // newest first
     std::vector<Struggle> g_struggles;
     std::atomic<bool> g_anyActive{ false };
@@ -471,11 +386,6 @@ namespace
         return (entry && entry->Name[LOCALE_enUS]) ? std::string(entry->Name[LOCALE_enUS]) : std::string();
     }
 
-    std::string TraitLine(char const* kind, TraitText const& trait)
-    {
-        return Trinity::StringFormat("{} {} - {}", kind, trait.Name, trait.Effect);
-    }
-
     // ---------------------------------------------------------------- epithets
 
     std::string RiseEpithet(Player const* victim, Record const& record)
@@ -515,10 +425,6 @@ namespace
         if (roll < 85 && record.ZoneId)
             return "the Terror of " + BountyBoard::ZoneName(record.ZoneId);
 
-        for (uint8 bit = 0; bit < S_COUNT; ++bit)
-            if (record.Strengths & (1u << bit))
-                return Strengths[bit].Epithet;
-
         return "the " + who + "-Slayer";
     }
 
@@ -529,44 +435,6 @@ namespace
         if (scars >= 3)
             return "the Unkillable";
         return pool[urand(0, uint32(std::size(pool) - 1))];
-    }
-
-    // ---------------------------------------------------------------- traits
-
-    template <size_t N>
-    bool RollTrait(uint32& mask, TraitText const (&/*table*/)[N])
-    {
-        std::vector<uint8> free;
-        for (uint8 bit = 0; bit < N; ++bit)
-            if (!(mask & (1u << bit)))
-                free.push_back(bit);
-        if (free.empty())
-            return false;
-        mask |= 1u << free[urand(0, uint32(free.size() - 1))];
-        return true;
-    }
-
-    uint32 CountBits(uint32 mask)
-    {
-        uint32 n = 0;
-        for (; mask; mask &= mask - 1)
-            ++n;
-        return n;
-    }
-
-    // Which crowd control a nemesis shrugs off, as mechanic bits.
-    uint32 ImmunityMechanics(uint32 strengths)
-    {
-        uint32 mechanics = 0;
-        if (strengths & (1u << S_FEARLESS))
-            mechanics |= (1u << MECHANIC_FEAR) | (1u << MECHANIC_HORROR);
-        if (strengths & (1u << S_UNSTOPPABLE))
-            mechanics |= 1u << MECHANIC_STUN;
-        if (strengths & (1u << S_UNBOUND))
-            mechanics |= (1u << MECHANIC_ROOT) | (1u << MECHANIC_SNARE);
-        if (strengths & (1u << S_UNBOWED))
-            mechanics |= (1u << MECHANIC_SILENCE) | (1u << MECHANIC_POLYMORPH);
-        return mechanics;
     }
 
     // ---------------------------------------------------------------- who is who
@@ -609,11 +477,11 @@ namespace
         CharacterDatabase.EscapeString(name);
         CharacterDatabase.EscapeString(slainBy);
         CharacterDatabase.PExecute(
-            "REPLACE INTO character_bot_nemesis (guid, name, level, class, `rank`, epithet, kills, strengths, weaknesses, "
+            "REPLACE INTO character_bot_nemesis (guid, name, level, class, `rank`, epithet, kills, "
             "scars, zoneId, risenAt, fallen, fallenAt, returnAt, slainBy, slainByName) "
-            "VALUES ({}, '{}', {}, {}, {}, '{}', {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, '{}')",
+            "VALUES ({}, '{}', {}, {}, {}, '{}', {}, {}, {}, {}, {}, {}, {}, {}, '{}')",
             record.Bot.GetCounter(), name, uint32(record.Level), uint32(record.Class), uint32(record.Rank), epithet,
-            record.Kills, record.Strengths, record.Weaknesses, uint32(record.Scars), record.ZoneId,
+            record.Kills, uint32(record.Scars), record.ZoneId,
             uint32(record.RisenAt), record.Fallen ? 1 : 0, uint32(record.FallenAt), uint32(record.ReturnAt),
             record.SlainBy.GetCounter(), slainBy);
     }
@@ -637,15 +505,6 @@ namespace
             bot.GetCounter(), victim.Player.GetCounter(), name, victim.Times, uint32(victim.LastAt));
     }
 
-    void SaveIntel(ObjectGuid player, ObjectGuid bot, KnownTraits const& known)
-    {
-        if (!s_tablesReady)
-            return;
-        CharacterDatabase.PExecute(
-            "REPLACE INTO character_nemesis_intel (guid, bot, strengths, weaknesses) VALUES ({}, {}, {}, {})",
-            player.GetCounter(), bot.GetCounter(), known.Strengths, known.Weaknesses);
-    }
-
     // With g_lock held exclusively.
     void AddRumourLocked(uint32 zoneId, std::string const& text)
     {
@@ -665,83 +524,13 @@ namespace
             uint32(rumour.At), zoneId, escaped);
     }
 
-    // ---------------------------------------------------------------- intel
-
-    // Teach a person one trait they do not know yet. Strength only, or either.
-    // With g_lock held exclusively. Returns the line to tell them, or empty;
-    // `outStrength` and `outBit` say which it was, to teach others the same.
-    std::string RevealLocked(ObjectGuid person, Record const& record, bool strengthOnly,
-        bool* outStrength = nullptr, uint8* outBit = nullptr)
-    {
-        KnownTraits& known = g_intel[person.GetRawValue()][record.Bot.GetRawValue()];
-
-        std::vector<std::pair<bool, uint8>> unknown;   // (is strength, bit)
-        for (uint8 bit = 0; bit < S_COUNT; ++bit)
-            if ((record.Strengths & (1u << bit)) && !(known.Strengths & (1u << bit)))
-                unknown.emplace_back(true, bit);
-        if (!strengthOnly)
-            for (uint8 bit = 0; bit < W_COUNT; ++bit)
-                if ((record.Weaknesses & (1u << bit)) && !(known.Weaknesses & (1u << bit)))
-                    unknown.emplace_back(false, bit);
-
-        if (unknown.empty())
-            return std::string();
-
-        auto const [strength, bit] = unknown[urand(0, uint32(unknown.size() - 1))];
-        if (strength)
-            known.Strengths |= 1u << bit;
-        else
-            known.Weaknesses |= 1u << bit;
-        SaveIntel(person, record.Bot, known);
-
-        if (outStrength)
-            *outStrength = strength;
-        if (outBit)
-            *outBit = bit;
-        return strength ? TraitLine("strength:", Strengths[bit]) : TraitLine("weakness:", Weaknesses[bit]);
-    }
-
-    // The same trait, taught to somebody who saw it happen. True when it was
-    // news to them. With g_lock held exclusively.
-    bool TeachLocked(ObjectGuid person, Record const& record, bool strength, uint8 bit)
-    {
-        KnownTraits& known = g_intel[person.GetRawValue()][record.Bot.GetRawValue()];
-        uint32& mask = strength ? known.Strengths : known.Weaknesses;
-        if (mask & (1u << bit))
-            return false;
-        mask |= 1u << bit;
-        SaveIntel(person, record.Bot, known);
-        return true;
-    }
-
-    KnownTraits KnownLocked(ObjectGuid person, ObjectGuid bot)
-    {
-        auto const itr = g_intel.find(person.GetRawValue());
-        if (itr == g_intel.end())
-            return KnownTraits();
-        auto const known = itr->second.find(bot.GetRawValue());
-        return known != itr->second.end() ? known->second : KnownTraits();
-    }
-
     // ---------------------------------------------------------------- the bot's body
 
-    // Scale and immunities follow the record and the switches. With the bot in
-    // hand on its own thread (or the world thread, maps idle), g_lock exclusive.
+    // Scale follows the record and the switches. With the bot in hand on its
+    // own thread (or the world thread, maps idle), g_lock exclusive.
     void ApplyBodyLocked(Player* bot, Record& record)
     {
         bool const active = On() && Active(record);
-
-        uint32 const want = (active && s_cfg.Traits) ? ImmunityMechanics(record.Strengths) : 0;
-        if (want != record.AppliedImmunities)
-        {
-            for (uint32 mechanic = 0; mechanic < 32; ++mechanic)
-            {
-                uint32 const bit = 1u << mechanic;
-                if ((want & bit) != (record.AppliedImmunities & bit))
-                    bot->ApplySpellImmune(0, IMMUNITY_MECHANIC, mechanic, (want & bit) != 0);
-            }
-            record.AppliedImmunities = want;
-        }
 
         float factor = 1.0f;
         if (active && s_cfg.Scale)
@@ -779,8 +568,6 @@ namespace
         uint32 n = 0;
         if (record.Warchief && s_cfg.Warchiefs)
             n += s_cfg.WarchiefGuards;
-        if (s_cfg.Traits && (record.Strengths & (1u << S_BODYGUARD)))
-            n += 1;
         return n;
     }
 
@@ -860,15 +647,11 @@ namespace
         return out;
     }
 
-    // Up to `by` ranks, with a new strength on reaching the third and the fifth.
+    // Up to `by` ranks.
     void RaiseLocked(Record& record, uint32 by)
     {
         for (uint32 i = 0; i < by && record.Rank < s_cfg.MaxRank; ++i)
-        {
             ++record.Rank;
-            if (record.Rank == 3 || record.Rank == 5)
-                RollTrait(record.Strengths, Strengths);
-        }
     }
 
     // ---------------------------------------------------------------- the revenant
@@ -942,14 +725,9 @@ namespace
         time_t const now = GameTime::GetGameTime();
         uint32 const zone = bot->GetZoneId();
 
-        // Who watched it happen, to learn from it.
-        std::vector<Player*> const party = (s_cfg.Intel && s_cfg.IntelOnDeath && s_cfg.Traits && s_cfg.GroupIntel)
-            ? PartyNear(victim, victim, s_cfg.CreditYards) : std::vector<Player*>();
-
         enum class Outcome : uint8 { Rose, Climbed, Held, Revenge, Ambush };
         Outcome outcome = Outcome::Held;
-        std::string yell, toVictim, rumour, learned, bossLine;
-        std::vector<Player*> learnedToo;
+        std::string yell, toVictim, rumour, bossLine;
         uint8 rank = 0;
 
         {
@@ -978,8 +756,6 @@ namespace
                 record.ZoneId = zone;
                 record.RisenAt = now;
                 record.ClimbedAt = now;
-                RollTrait(record.Strengths, Strengths);
-                RollTrait(record.Weaknesses, Weaknesses);
                 victims.clear();
                 vitr = victims.end();
                 outcome = Outcome::Rose;
@@ -1109,19 +885,6 @@ namespace
                     break;
             }
 
-            // Dying to it is one way of finding out what it can do - and the
-            // party watching finds out with you.
-            if (s_cfg.Intel && s_cfg.IntelOnDeath && s_cfg.Traits)
-            {
-                bool strength = false;
-                uint8 bit = 0;
-                learned = RevealLocked(victim->GetGUID(), record, true, &strength, &bit);
-                if (!learned.empty())
-                    for (Player* member : party)
-                        if (TeachLocked(member->GetGUID(), record, strength, bit))
-                            learnedToo.push_back(member);
-            }
-
             ApplyBodyLocked(bot, record);
             if (!rumour.empty())
                 AddRumourLocked(zone, rumour);
@@ -1134,19 +897,12 @@ namespace
         Tell(victim, toVictim);
         if (!bossLine.empty() && s_cfg.Whisper)
             bot->Unit::Whisper(bossLine, LANG_UNIVERSAL, victim, true);
-        if (!learned.empty())
-            Tell(victim, Trinity::StringFormat("You learned the hard way - {}", learned));
-        for (Player* member : learnedToo)
-            Tell(member, Trinity::StringFormat("{} learned it the hard way, and you were watching - {}", victim->GetName(), learned));
-
-        TC_LOG_INFO("scripts", "Nemesis: {} killed {} in zone {} - outcome {} (rank {}).",
-            bot->GetName(), victim->GetName(), zone, uint32(outcome), uint32(rank));
     }
 
     // ---------------------------------------------------------------- falling
 
     // Map thread: a world bot has died. If a person had a hand in it and it was
-    // a nemesis, it falls; either way, a bot dying near a nemesis may talk.
+    // a nemesis, it falls.
     // `people` are everybody who shares the kill - the fighters and, by the
     // switch, their parties close by.
     void OnBotDied(Player* bot, std::vector<Player*> const& people, Player* killer)
@@ -1287,52 +1043,13 @@ namespace
             TC_LOG_INFO("scripts", "Nemesis: {} (rank {}) was slain in zone {}{}.", display, uint32(rank), zone,
                 rested ? " - laid to rest" : "");
         }
-
-        // --- a bot killed in a nemesis's zone talks before it dies
-        if (!s_cfg.Intel || !s_cfg.Traits || !killer || !IsPerson(killer) || !roll_chance_i(int32(s_cfg.IntelZoneKillChance)))
-            return;
-
-        std::vector<Player*> const party = s_cfg.GroupIntel ? PartyNear(killer, bot, s_cfg.CreditYards) : std::vector<Player*>();
-        std::string told, about;
-        std::vector<Player*> toldToo;
-        {
-            std::unique_lock<std::shared_mutex> guard(g_lock);
-            std::vector<Record*> local;
-            for (auto& [raw, record] : g_records)
-                if (Active(record) && record.ZoneId == zone && record.Bot != bot->GetGUID())
-                    local.push_back(&record);
-            std::shuffle(local.begin(), local.end(), RandomEngine::Instance());
-            for (Record* record : local)
-            {
-                bool strength = false;
-                uint8 bit = 0;
-                told = RevealLocked(killer->GetGUID(), *record, false, &strength, &bit);
-                if (!told.empty())
-                {
-                    about = Display(*record);
-                    for (Player* member : party)
-                        if (TeachLocked(member->GetGUID(), *record, strength, bit))
-                            toldToo.push_back(member);
-                    break;
-                }
-            }
-        }
-
-        if (!told.empty())
-        {
-            Tell(killer, Trinity::StringFormat("Before {} died, they gasped out a secret about {} - {}",
-                bot->GetName(), about, told));
-            for (Player* member : toldToo)
-                Tell(member, Trinity::StringFormat("You heard it too: before {} died, they gasped out a secret about {} - {}",
-                    bot->GetName(), about, told));
-        }
     }
 
     // ---------------------------------------------------------------- power
 
     // The percentage this hit lands at, and a taunt if one is due. One side a
     // nemesis bot and the other a person, or 100.
-    uint32 HitPct(Unit* target, Unit* attacker, SpellSchoolMask school, Player** tauntBot, Player** tauntPerson)
+    uint32 HitPct(Unit* target, Unit* attacker, Player** tauntBot, Player** tauntPerson)
     {
         if (!g_anyActive.load(std::memory_order_relaxed) || !s_cfg.Enabled)
             return 100;
@@ -1360,8 +1077,6 @@ namespace
             Record const& record = itr->second;
 
             int32 const warchief = (record.Warchief && s_cfg.Warchiefs) ? int32(s_cfg.WarchiefPowerBonus) : 0;
-            uint32 const s = s_cfg.Traits ? record.Strengths : 0;
-            uint32 const w = s_cfg.Traits ? record.Weaknesses : 0;
 
             // A revenant on the hunt: harder on its slayer, and harder on all
             // of them for every friend standing at the slayer's side.
@@ -1374,43 +1089,14 @@ namespace
             {
                 if (s_cfg.Power)
                     pct += int32(s_cfg.DamagePerRank) * record.Rank + warchief;
-                if ((s & (1u << S_EXECUTIONER)) && target->GetHealthPct() < 35.0f)
-                    pct += 25;
-                if ((s & (1u << S_BERSERKER)) && bot->GetHealthPct() < 50.0f)
-                    pct += 20;
-                if (w & (1u << W_CLUMSY))
-                    pct -= 10;
                 if (prey)
                     pct += int32(s_cfg.VendettaDamage);
                 pct += allies;
             }
             else
             {
-                bool const physical = (school & SPELL_SCHOOL_MASK_NORMAL) != 0;
                 if (s_cfg.Power)
                     pct -= int32(s_cfg.ResistPerRank) * record.Rank + warchief;
-                if ((s & (1u << S_IRON_HIDE)) && physical)
-                    pct -= 20;
-                if ((s & (1u << S_SPELLWARD)) && !physical)
-                    pct -= 20;
-                if ((w & (1u << W_THIN_SKINNED)) && physical)
-                    pct += 20;
-                if ((w & (1u << W_SPELL_SICK)) && !physical)
-                    pct += 20;
-                if ((w & (1u << W_FIRE)) && (school & SPELL_SCHOOL_MASK_FIRE))
-                    pct += 30;
-                if ((w & (1u << W_FROST)) && (school & SPELL_SCHOOL_MASK_FROST))
-                    pct += 30;
-                if ((w & (1u << W_SHADOW)) && (school & SPELL_SCHOOL_MASK_SHADOW))
-                    pct += 30;
-                if ((w & (1u << W_HOLY)) && (school & SPELL_SCHOOL_MASK_HOLY))
-                    pct += 30;
-                if ((w & (1u << W_NATURE)) && (school & SPELL_SCHOOL_MASK_NATURE))
-                    pct += 30;
-                if ((w & (1u << W_ARCANE)) && (school & SPELL_SCHOOL_MASK_ARCANE))
-                    pct += 30;
-                if ((w & (1u << W_FALTERS)) && bot->GetHealthPct() < 30.0f)
-                    pct += 30;
                 pct -= allies;
             }
         }
@@ -2123,14 +1809,10 @@ namespace
             {
                 if (count >= 30)
                     break;
-                KnownTraits const known = KnownLocked(viewer->GetGUID(), record->Bot);
                 Player const* bot = ObjectAccessor::FindConnectedPlayer(record->Bot);
-                out.Add(Trinity::StringFormat("{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                out.Add(Trinity::StringFormat("{},{},{},{},{},{},{},0,0,0,0,{},{},{},{},{}",
                     record->Bot.GetCounter(), uint32(record->Rank), record->Warchief ? 1 : 0, uint32(record->Scars),
                     record->Kills, record->ZoneId, record->Fallen ? 1 : 0,
-                    s_cfg.Traits ? (known.Strengths & record->Strengths) : 0u,
-                    s_cfg.Traits ? (known.Weaknesses & record->Weaknesses) : 0u,
-                    s_cfg.Traits ? CountBits(record->Strengths) : 0u, s_cfg.Traits ? CountBits(record->Weaknesses) : 0u,
                     uint32(record->Level), uint32(record->Class), bot && bot->IsInWorld() ? 1 : 0,
                     Scrubbed(record->Fallen ? record->Epithet + " - slain by " + record->SlainByName
                         : HuntingLocked(*record) ? record->Epithet + " - hunting " + record->HuntingName
@@ -2225,12 +1907,9 @@ namespace Nemesis
         if (itr == g_records.end() || !Active(itr->second))
             return;
         Record const& record = itr->second;
-        KnownTraits const known = KnownLocked(viewer->GetGUID(), record.Bot);
 
-        BountyBoard::SendTagged(viewer, "BBNP", Trinity::StringFormat("{}|{},{},{},{},{},{},{},{}|{}|{}",
+        BountyBoard::SendTagged(viewer, "BBNP", Trinity::StringFormat("{}|{},{},{},{},0,0,0,0|{}|{}",
             bot->GetGUID().GetCounter(), uint32(record.Rank), record.Warchief ? 1 : 0, uint32(record.Scars), record.Kills,
-            s_cfg.Traits ? (known.Strengths & record.Strengths) : 0u, s_cfg.Traits ? (known.Weaknesses & record.Weaknesses) : 0u,
-            s_cfg.Traits ? CountBits(record.Strengths) : 0u, s_cfg.Traits ? CountBits(record.Weaknesses) : 0u,
             Scrubbed(record.Epithet), VictimList(record.Bot)));
     }
 
@@ -2273,19 +1952,8 @@ namespace Nemesis
                     lines.push_back(Trinity::StringFormat("{} - slain by {}.", Display(record), record.SlainByName));
                     continue;
                 }
-                KnownTraits const known = KnownLocked(player->GetGUID(), record.Bot);
-                std::string traits;
-                for (uint8 bit = 0; bit < S_COUNT && s_cfg.Traits; ++bit)
-                    if (record.Strengths & (1u << bit))
-                        traits += std::string(traits.empty() ? "" : ", ") +
-                            ((known.Strengths & (1u << bit)) ? Strengths[bit].Name : "?");
-                for (uint8 bit = 0; bit < W_COUNT && s_cfg.Traits; ++bit)
-                    if (record.Weaknesses & (1u << bit))
-                        traits += std::string(traits.empty() ? "" : ", ") + "weak: " +
-                            ((known.Weaknesses & (1u << bit)) ? Weaknesses[bit].Name : "?");
-                lines.push_back(Trinity::StringFormat("{}{} - rank {}, {} kill{}{}{}", record.Warchief ? "Warchief " : "",
-                    Display(record), Roman(record.Rank), record.Kills, record.Kills == 1 ? "" : "s",
-                    traits.empty() ? "" : ". ", traits));
+                lines.push_back(Trinity::StringFormat("{}{} - rank {}, {} kill{}", record.Warchief ? "Warchief " : "",
+                    Display(record), Roman(record.Rank), record.Kills, record.Kills == 1 ? "" : "s"));
             }
         }
 
@@ -2325,8 +1993,6 @@ public:
             "`rank` TINYINT UNSIGNED NOT NULL DEFAULT 1,"
             "epithet VARCHAR(64) NOT NULL DEFAULT '',"
             "kills INT UNSIGNED NOT NULL DEFAULT 0,"
-            "strengths INT UNSIGNED NOT NULL DEFAULT 0,"
-            "weaknesses INT UNSIGNED NOT NULL DEFAULT 0,"
             "scars TINYINT UNSIGNED NOT NULL DEFAULT 0,"
             "zoneId INT UNSIGNED NOT NULL DEFAULT 0,"
             "risenAt INT UNSIGNED NOT NULL DEFAULT 0,"
@@ -2346,14 +2012,6 @@ public:
             "PRIMARY KEY (bot, victim)"
             ") ENGINE=InnoDB");
         CharacterDatabase.DirectExecute(
-            "CREATE TABLE IF NOT EXISTS character_nemesis_intel ("
-            "guid INT UNSIGNED NOT NULL,"
-            "bot INT UNSIGNED NOT NULL,"
-            "strengths INT UNSIGNED NOT NULL DEFAULT 0,"
-            "weaknesses INT UNSIGNED NOT NULL DEFAULT 0,"
-            "PRIMARY KEY (guid, bot)"
-            ") ENGINE=InnoDB");
-        CharacterDatabase.DirectExecute(
             "CREATE TABLE IF NOT EXISTS character_bot_nemesis_rumour ("
             "id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,"
             "at INT UNSIGNED NOT NULL DEFAULT 0,"
@@ -2363,8 +2021,8 @@ public:
 
         s_tablesReady = bool(CharacterDatabase.Query(
             "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN "
-            "('character_bot_nemesis', 'character_bot_nemesis_victim', 'character_nemesis_intel', "
-            "'character_bot_nemesis_rumour') HAVING COUNT(*) = 4"));
+            "('character_bot_nemesis', 'character_bot_nemesis_victim', "
+            "'character_bot_nemesis_rumour') HAVING COUNT(*) = 3"));
         if (!s_tablesReady)
         {
             TC_LOG_ERROR("server.loading", "Nemesis: the nemesis tables are missing - the system is off.");
@@ -2374,7 +2032,7 @@ public:
         std::unique_lock<std::shared_mutex> guard(g_lock);
 
         if (QueryResult result = CharacterDatabase.Query(
-                "SELECT guid, name, level, class, `rank`, epithet, kills, strengths, weaknesses, scars, zoneId, risenAt, "
+                "SELECT guid, name, level, class, `rank`, epithet, kills, scars, zoneId, risenAt, "
                 "fallen, fallenAt, returnAt, slainBy, slainByName FROM character_bot_nemesis"))
         {
             do
@@ -2388,18 +2046,16 @@ public:
                 record.Rank = f[4].GetUInt8();
                 record.Epithet = f[5].GetString();
                 record.Kills = f[6].GetUInt32();
-                record.Strengths = f[7].GetUInt32();
-                record.Weaknesses = f[8].GetUInt32();
-                record.Scars = f[9].GetUInt8();
-                record.ZoneId = f[10].GetUInt32();
-                record.RisenAt = time_t(f[11].GetUInt32());
-                record.Fallen = f[12].GetUInt8() != 0;
-                record.FallenAt = time_t(f[13].GetUInt32());
-                record.ReturnAt = time_t(f[14].GetUInt32());
-                record.SlainBy = ObjectGuid::Create<HighGuid::Player>(f[15].GetUInt32());
-                if (!f[15].GetUInt32())
+                record.Scars = f[7].GetUInt8();
+                record.ZoneId = f[8].GetUInt32();
+                record.RisenAt = time_t(f[9].GetUInt32());
+                record.Fallen = f[10].GetUInt8() != 0;
+                record.FallenAt = time_t(f[11].GetUInt32());
+                record.ReturnAt = time_t(f[12].GetUInt32());
+                record.SlainBy = ObjectGuid::Create<HighGuid::Player>(f[13].GetUInt32());
+                if (!f[13].GetUInt32())
                     record.SlainBy = ObjectGuid::Empty;
-                record.SlainByName = f[16].GetString();
+                record.SlainByName = f[14].GetString();
                 g_records[record.Bot.GetRawValue()] = record;
             } while (result->NextRow());
         }
@@ -2496,26 +2152,6 @@ public:
         // in hunting.
         if (s_cfg.RevenantVisual && IsWorldBot(player) && player->HasAura(s_cfg.RevenantVisual))
             player->RemoveAurasDueToSpell(s_cfg.RevenantVisual);
-
-        if (!s_tablesReady || !IsPerson(player))
-            return;
-
-        std::unordered_map<uint64, KnownTraits> known;
-        if (QueryResult result = CharacterDatabase.PQuery(
-                "SELECT bot, strengths, weaknesses FROM character_nemesis_intel WHERE guid = {}", player->GetGUID().GetCounter()))
-        {
-            do
-            {
-                Field* f = result->Fetch();
-                KnownTraits traits;
-                traits.Strengths = f[1].GetUInt32();
-                traits.Weaknesses = f[2].GetUInt32();
-                known[ObjectGuid::Create<HighGuid::Player>(f[0].GetUInt32()).GetRawValue()] = traits;
-            } while (result->NextRow());
-        }
-
-        std::unique_lock<std::shared_mutex> guard(g_lock);
-        g_intel[player->GetGUID().GetRawValue()] = std::move(known);
     }
 
     void OnLogout(Player* player) override
@@ -2524,14 +2160,12 @@ public:
             return;
 
         std::unique_lock<std::shared_mutex> guard(g_lock);
-        g_intel.erase(player->GetGUID().GetRawValue());
 
         // A bot's body goes with its session: nothing is applied any more, its
         // guards are free to go, and a hunt ends here.
         if (auto const itr = g_records.find(player->GetGUID().GetRawValue()); itr != g_records.end())
         {
             EndHuntLocked(itr->second, player);
-            itr->second.AppliedImmunities = 0;
             itr->second.ScaleApplied = false;
             itr->second.Warchief = false;
             ReleaseGuardsLocked(itr->second);
@@ -2595,32 +2229,32 @@ public:
 
     void ModifyMeleeDamage(Unit* target, Unit* attacker, uint32& damage) override
     {
-        Apply(target, attacker, damage, SPELL_SCHOOL_MASK_NORMAL);
+        Apply(target, attacker, damage);
     }
 
-    void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage, SpellInfo const* spellInfo) override
+    void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage, SpellInfo const* /*spellInfo*/) override
     {
         if (damage <= 0)
             return;
         uint32 value = uint32(damage);
-        Apply(target, attacker, value, spellInfo ? spellInfo->GetSchoolMask() : SPELL_SCHOOL_MASK_NORMAL);
+        Apply(target, attacker, value);
         damage = int32(value);
     }
 
-    void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, uint32& damage, SpellInfo const* spellInfo) override
+    void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, uint32& damage, SpellInfo const* /*spellInfo*/) override
     {
-        Apply(target, attacker, damage, spellInfo ? spellInfo->GetSchoolMask() : SPELL_SCHOOL_MASK_NORMAL);
+        Apply(target, attacker, damage);
     }
 
 private:
-    static void Apply(Unit* target, Unit* attacker, uint32& damage, SpellSchoolMask school)
+    static void Apply(Unit* target, Unit* attacker, uint32& damage)
     {
         if (!damage)
             return;
 
         Player* tauntBot = nullptr;
         Player* tauntPerson = nullptr;
-        uint32 const pct = HitPct(target, attacker, school, &tauntBot, &tauntPerson);
+        uint32 const pct = HitPct(target, attacker, &tauntBot, &tauntPerson);
         if (pct != 100)
             damage = CalculatePct(damage, pct);
 

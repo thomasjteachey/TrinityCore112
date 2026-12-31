@@ -5290,6 +5290,80 @@ Centurion.BountyBoard.Writs.TellTarget = 1
 Centurion.BountyBoard.Writs.Gossip.Enable = 1
 
 ###################################################################################################
+# CENTURION HIRELINGS (custom_hirelings.cpp, addon CENTURION_BountyBoard)
+#
+#    Hired help off the bounty boards. BLADES: a posted world bot fights at your side for a price
+#    by its level. BODYGUARDS: any player hangs their own likeness on the boards at a price per hour
+#    they choose, and whoever pays it gets a copy of that character; the owner is paid by mail.
+#    The clock only runs while the fighter is alive and near its employer in the open world.
+#    Hirelings never drop their gear, and killing one pays nobody. Every key is read on
+#    .reload config.
+#
+#    Centurion.BountyBoard.Hirelings.Enable
+#        Description: The whole feature. The tables are created at startup. Switched off, contracts
+#                     already sold wait and lose nothing.
+#        Default:     0 - (off)
+#
+#    Centurion.BountyBoard.Hirelings.Minutes
+#        Description: The lengths on offer, in minutes (up to four, 480 at most).
+#        Default:     "30,60,120"
+#
+#    Centurion.BountyBoard.Hirelings.CopperPerLevelSquared
+#        Description: What a bot asks an hour: level x level x this, up to double for one with a
+#                     hundred player kills. 25 is 9 gold at 60, 1 gold at 20.
+#        Default:     25
+#
+#    Centurion.BountyBoard.Hirelings.MaxLevelsAbove
+#        Description: How many levels above its employer a hireling may be.
+#        Default:     3
+#
+#    Centurion.BountyBoard.Hirelings.ReturnSeconds
+#        Description: How long after its death a hireling is back.
+#        Default:     60
+#
+#    Centurion.BountyBoard.Hirelings.UnavailableMinutes
+#        Description: With nobody to send for this long (while the employer waits in the open world),
+#                     the unserved time is paid back by mail.
+#        Default:     10
+#
+#    Centurion.BountyBoard.Hirelings.LapseHours
+#        Description: A contract whose employer has been offline this long is over.
+#        Default:     72
+#
+#    Centurion.BountyBoard.Hirelings.Likeness.Enable
+#    Centurion.BountyBoard.Hirelings.Likeness.MinLevel
+#    Centurion.BountyBoard.Hirelings.Likeness.MaxHired
+#    Centurion.BountyBoard.Hirelings.Likeness.CutPct
+#        Description: Players offering their likeness; the level they need; how many copies of one
+#                     may be out at once; what the board keeps of the owner's pay.
+#        Default:     1, 10, 3, 5
+#
+#    Centurion.BountyBoard.Hirelings.Likeness.MinPrice
+#    Centurion.BountyBoard.Hirelings.Likeness.MaxPrice
+#        Description: The prices an owner may ask, in copper an hour.
+#        Default:     100, 100000000
+#
+#    Centurion.BountyBoard.Hirelings.Gossip.Enable
+#        Description: The board's plain menu offers all of it to a player without the addon.
+#        Default:     1
+#
+
+Centurion.BountyBoard.Hirelings.Enable = 0
+Centurion.BountyBoard.Hirelings.Minutes = "30,60,120"
+Centurion.BountyBoard.Hirelings.CopperPerLevelSquared = 25
+Centurion.BountyBoard.Hirelings.MaxLevelsAbove = 3
+Centurion.BountyBoard.Hirelings.ReturnSeconds = 60
+Centurion.BountyBoard.Hirelings.UnavailableMinutes = 10
+Centurion.BountyBoard.Hirelings.LapseHours = 72
+Centurion.BountyBoard.Hirelings.Likeness.Enable = 1
+Centurion.BountyBoard.Hirelings.Likeness.MinLevel = 10
+Centurion.BountyBoard.Hirelings.Likeness.MaxHired = 3
+Centurion.BountyBoard.Hirelings.Likeness.CutPct = 5
+Centurion.BountyBoard.Hirelings.Likeness.MinPrice = 100
+Centurion.BountyBoard.Hirelings.Likeness.MaxPrice = 100000000
+Centurion.BountyBoard.Hirelings.Gossip.Enable = 1
+
+###################################################################################################
 # CENTURION NEMESIS (custom_nemesis.cpp, addon CENTURION_BountyBoard)
 #
 #    Shadow of Mordor's nemesis system on the world bots. Every key below is read on .reload
@@ -5297,7 +5371,7 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #
 #    Centurion.Nemesis.Enable
 #        Description: The whole feature. A world bot that kills a player becomes a nemesis: a
-#                     rank, an epithet, strengths and weaknesses, and a memory of who it killed.
+#                     rank, an epithet, and a memory of who it killed.
 #                     The character tables are created at startup.
 #        Default:     0 - (off)
 #
@@ -5332,28 +5406,11 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #        Description: How much bigger a nemesis looks: per rank, and on top for a Warchief.
 #        Default:     1, 0.04, 0.06
 #
-#    Centurion.Nemesis.Traits.Enable
-#        Description: Strengths (crowd-control immunities, damage cuts, a bodyguard) and
-#                     weaknesses (a school it takes extra from, falters when hurt).
-#        Default:     1
-#
-#    Centurion.Nemesis.Intel.Enable
-#    Centurion.Nemesis.Intel.ZoneKillChance
-#    Centurion.Nemesis.Intel.OnDeath
-#        Description: Traits are hidden until learned: a bot killed in a nemesis's zone gives up
-#                     a secret (% chance), and dying to a nemesis teaches one of its strengths.
-#        Default:     1, 100, 1
-#
 #    Centurion.Nemesis.Group.Credit
 #    Centurion.Nemesis.Group.CreditYards
 #        Description: A player's party or raid standing within this many yards shares a nemesis
 #                     kill like a quest kill: each gets the full purse and seals, and the vengeance.
 #        Default:     1, 100
-#
-#    Centurion.Nemesis.Group.Intel
-#        Description: What one player learns of a nemesis's traits, their party standing within
-#                     Group.CreditYards learns too.
-#        Default:     1
 #
 #    Centurion.Nemesis.Taunts.Enable
 #    Centurion.Nemesis.Taunts.CooldownMinutes
@@ -5453,7 +5510,7 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #        Default:     1, 3, 2, 5
 #
 #    Centurion.Nemesis.Guards.Enable
-#        Description: Bodyguards at all - a Warchief's, and the Bodyguard strength's.
+#        Description: Bodyguards at all - a Warchief's.
 #        Default:     1
 #
 #    Centurion.Nemesis.Announce.Yell
@@ -5496,13 +5553,8 @@ Centurion.Nemesis.Power.ResistPerRank = 5
 Centurion.Nemesis.Scale.Enable = 1
 Centurion.Nemesis.Scale.PerRank = 0.04
 Centurion.Nemesis.Scale.Warchief = 0.06
-Centurion.Nemesis.Traits.Enable = 1
-Centurion.Nemesis.Intel.Enable = 1
-Centurion.Nemesis.Intel.ZoneKillChance = 100
-Centurion.Nemesis.Intel.OnDeath = 1
 Centurion.Nemesis.Group.Credit = 1
 Centurion.Nemesis.Group.CreditYards = 100
-Centurion.Nemesis.Group.Intel = 1
 Centurion.Nemesis.Taunts.Enable = 1
 Centurion.Nemesis.Taunts.CooldownMinutes = 10
 Centurion.Nemesis.Return.Enable = 1
@@ -7287,11 +7339,12 @@ Centurion.DeathThrow.MaxHeightChange = 2.5
 #
 #    Centurion.GearPaint.Enable
 #        Players on the Mados client can paint their gear at the transmogrifier: armor, helm,
-#        shoulders, cape and weapons. A painting
-#        costs what one transmogrified piece costs (Centurion.Transmog.TokenEntry and
-#        TokenCost), and is seen only between players who have transmog on. One painting per
-#        character, kept in character_gear_paint in the characters database (made when it is
-#        missing). Needs Centurion.Transmog.Enable. ".gearpaint wipe <player>" removes one.
+#        shoulders, cape and weapons. All that is painted in one go costs what one
+#        transmogrified piece costs (Centurion.Transmog.TokenEntry and TokenCost), and is
+#        seen only between players who have transmog on. The paint belongs to the item and
+#        goes along with it into a mail, an auction or a trade: item_gear_paint in the
+#        characters database (made when it is missing). Needs Centurion.Transmog.Enable.
+#        ".gearpaint wipe <player>" washes all that a character wears and carries.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
 #

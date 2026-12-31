@@ -31,15 +31,11 @@ class Player;
 //
 // A world bot that kills a person RISES: it becomes a nemesis, takes an
 // epithet ("the Baku-Slayer", "Priestbane", "the Terror of Duskwood") and a
-// rank, rolls strengths and weaknesses, and remembers who it killed. Every
-// person it kills after that is another rank, up to five: a little more damage
+// rank, and remembers who it killed. Every person it kills after that is
+// another rank, up to five: a little more damage
 // dealt, a little less taken, a little bigger. It taunts the people it meets -
 // by name if it has killed them before - and the top nemesis in each zone is
 // its Warchief, guarded by bodyguards.
-//
-// Its traits are hidden until somebody learns them: killing other bots in its
-// zone wrings out a secret, and dying to it teaches one of its strengths the
-// hard way.
 //
 // Kill one and it pays coin and seals, everybody it ever killed hears they were
 // avenged, and it is gone - usually. Every bot gets up again; what a slain
@@ -58,8 +54,7 @@ class Player;
 // GROUPS. A nemesis climbs once a fight, however many of a party it kills in
 // it, and the same person cannot feed it a rank again within the hour. Kill
 // one as a party and everybody in it close by shares the purse and the
-// vengeance, and what one of you learns about its traits, the others standing
-// there learn too. A revenant comes for the one who struck the killing blow,
+// vengeance. A revenant comes for the one who struck the killing blow,
 // but the slayer's party may fight it whatever their War Mode (and it them),
 // it hits harder for every friend at the slayer's side, and it will not walk
 // into a raid.
@@ -82,7 +77,7 @@ namespace Nemesis
     // BBNX after a zone's notices: which of them are nemeses.
     void SendBoardRows(Player* viewer, uint32 zoneId, std::vector<Player*> const& bots);
 
-    // BBNP after a poster: the nemesis line, and what the viewer knows of it.
+    // BBNP after a poster: the nemesis line.
     void SendPosterLine(Player* viewer, Player* bot);
 
     // BBNO when a board opens: whether the realm has nemeses at all.

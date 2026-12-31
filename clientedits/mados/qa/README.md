@@ -88,6 +88,14 @@ Madosprobe is offline. The first run checks the right-click menu, the star, the 
 Random Favorite Mount button in the stock and the Forever Pets & Mounts window, and the button dragged to an action bar.
 The second checks that the favorite was saved and that `/randommount` uses it.
 
+## Acrobatics on a mount (2026-12-31)
+
+`mount_flip.lua` on Madosprobe, `-Place '-13204,275,21.9,0'`, about 80 s, no setup script (the test account is a GM on the
+dev realm). It jumps on a wolf without the aura (no flips), then with it on a wolf, a kodo and a gryphon, always
+running (a standing mount rears up instead of jumping), and checks that one jump in 256 (`MadosQAMountFlipOdds(n)` makes it one in n) turns the mount over, that each flip is finished on landing, and that
+dismounting in the middle of one leaves the character upright. `MadosQAAnimation("player")` gives the turn (0 to 1) as
+its fourth value. Pictures: the first flip on each mount.
+
 ## Gamepad on a possessed unit (2026-12-27)
 
 `pad_possessed.lua` on the hunter: `-Character Madoshunt -Map 1 -Place '-5588.8,-3752.2,-58.0,4.2' -Sql scenarios\pad_possessed_setup.sql`,
@@ -130,6 +138,14 @@ them. The harness has no mouse: clicks are the frames' own click handlers run as
 (`MadosQASecure`), with `MakeModifiers` standing in for Shift, Ctrl and Alt. No second character is
 online, so the party frame is pointed at the player. The art must be in the profile's
 `Interface\Centurion\ClickCast\` until a published patch carries it.
+
+## Kill announcer (2026-12-31)
+
+`scenarios/kill_announcer_run.sh <exe> <voice folder>` while holding the queue, about three minutes. It joins Warsong Gulch,
+kills bots of our own side with `.die` (the server reports it as any killing blow of ours) and checks which lines are played:
+none while the setting is off, then the multi-kills, the streaks, a pause and our own death. The client's sound is recorded and
+`kill_announcer_report.py` looks for each line in it. The voice comes from `..\build_kill_announcer_voice.py <out> --check`; the
+headless half is `..\test_kill_announcer.py <centurion-mados checkout> <voice folder>`.
 
 ## Cloth and hair (2026-12-24)
 
@@ -220,7 +236,7 @@ in it for a moment, a big hit the player deals or takes kicks the camera, and me
 little late (`Engine/Source/Model2/M2PoseHold.h`); animation events, swings, movement and everything sent run on.
 
 `run_crunch.ps1 -Exe <exe>` (through `mf-lock.ps1 -Locks Queue`) does it all in one login of Madosprobe, about 4 minutes:
-it sets the character up, runs `crunch.lua`, puts the hearthstone's inn back, prints the verdict and makes the GIFs with
+it sets the character up, runs `crunch.lua`, puts him back as he was, prints the verdict and makes the GIFs with
 `make_crunch_gifs.py`. The scenario swings at a training dummy at 0, 40 and 100% (the time between swings, the moment they
 land, the swing timer, an ability and a step pressed in the middle of a freeze have to match 0%), swings on while he strafes,
 as himself and as a cat (`-Only moving` plays that alone, 1 minute), tries the options slider,

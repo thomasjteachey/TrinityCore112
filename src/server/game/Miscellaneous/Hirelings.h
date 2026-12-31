@@ -1,0 +1,81 @@
+/*
+ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#ifndef TRINITYCORE_HIRELINGS_H
+#define TRINITYCORE_HIRELINGS_H
+
+#include "Define.h"
+#include "ObjectGuid.h"
+
+class Player;
+class WorldObject;
+
+// Fighters hired off a bounty board: a world bot paid for its time, or a copy
+// of another player's character whose likeness is on offer. While hired, a
+// fighter has no side of its own - it stands where its employer stands:
+//
+//   ALLY   Its employer, everybody in the employer's party or raid, and the
+//          hirelings of any of them.
+//   ENEMY  Whoever could fight the employer, by the ordinary rules between the
+//          two employers' sides: War Mode, the fleet, a notice's feud.
+//   PEACE  Everybody else. No blows and no help, in either direction.
+//
+// The scripts library decides who is hired and for how long
+// (scripts/Custom/custom_hirelings.cpp). This library owns the rule because
+// IsValidAttackTarget, GetReactionTo, the loot tag and the per-viewer faction
+// render live here and cannot see scripts/.
+//
+// An employer is looked up on the hireling's own map, so every answer is safe
+// to ask for on that map's thread. With the employer elsewhere the hireling is
+// at peace with everybody.
+namespace Hirelings
+{
+    enum class Relation : uint8
+    {
+        None  = 0,  // no hireling involved: the ordinary rules decide
+        Ally  = 1,
+        Enemy = 2,
+        Peace = 3,
+    };
+
+    // World thread, maps idle.
+    TC_GAME_API void Bind(ObjectGuid hireling, ObjectGuid employer);
+    TC_GAME_API void Release(ObjectGuid hireling);
+
+    // One relaxed atomic load; every hot path asks this first.
+    TC_GAME_API bool Any();
+
+    TC_GAME_API bool IsHireling(ObjectGuid who);
+    TC_GAME_API bool IsHireling(Player const* player);
+    // Empty for anybody who is not hired.
+    TC_GAME_API ObjectGuid EmployerGuid(ObjectGuid hireling);
+    // The employer, if standing on the hireling's map. Null otherwise, and for
+    // anybody who is not hired.
+    TC_GAME_API Player* EmployerOf(Player const* hireling);
+
+    // Between the players behind two world objects - a pet, a totem or a trap
+    // answers for its owner. Defined in Object.cpp, beside the open-world rules
+    // it applies to the two employers.
+    TC_GAME_API Relation Between(WorldObject const* a, WorldObject const* b);
+
+    // Send a hireling's colours again to everybody near it. Unit::BuildValuesUpdate
+    // computes them per viewer, and nothing dirties the fields when a viewer
+    // joins or leaves the employer's party.
+    TC_GAME_API void Recolour(Player* hireling);
+}
+
+#endif // TRINITYCORE_HIRELINGS_H

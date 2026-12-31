@@ -1,29 +1,33 @@
 diff --git a/src/server/game/Miscellaneous/GearPaint.cpp b/src/server/game/Miscellaneous/GearPaint.cpp
-index 8b45525eab..58632f5ee5 100644
+index 52533165aa..15cf2770c8 100644
 --- a/src/server/game/Miscellaneous/GearPaint.cpp
 +++ b/src/server/game/Miscellaneous/GearPaint.cpp
-@@ -371,9 +371,23 @@ void GearPaint::OnConfigLoad()
- 
- void GearPaint::OnLogin(Player* player)
- {
--    if (!player->GetSession() || player->GetSession()->IsVirtualSession() || !sConfigMgr->GetBoolDefault("Centurion.GearPaint.Enable", false, true))
-+    if (!player->GetSession() || !sConfigMgr->GetBoolDefault("Centurion.GearPaint.Enable", false, true))
-         return;
- 
-+    // TEST ONLY: a bot wears the first painting there is
-+    if (player->GetSession()->IsVirtualSession())
-+    {
-+        if (QueryResult any = CharacterDatabase.Query("SELECT painting FROM character_gear_paint LIMIT 1"))
-+        {
-+            player->SetTransmogEnabled(true);
-+            Set(player->GetGUID(), (*any)[0].GetString());
-+            // and looks as if they wore what part 2 of the test painted
-+            for (auto const& [slot, entry] : std::initializer_list<std::pair<uint32, uint32>>{ { 0, 16866 }, { 2, 16868 }, { 14, 13340 }, { 15, 18348 }, { 16, 12602 }, { 17, 17069 } })
-+                player->SetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + slot * 2, entry);
-+        }
-+        return;
-+    }
-+
-     player->GetSession()->GetQueryProcessor().AddCallback(CharacterDatabase.AsyncQuery(
-         Trinity::StringFormat("SELECT painting FROM character_gear_paint WHERE guid = {}", player->GetGUID().GetCounter()).c_str())
-         .WithCallback([guid = player->GetGUID()](QueryResult result)
+@@ -227,13 +227,26 @@ namespace
+     {
+         auto itr = _wearers.find(player->GetGUID());
+         bool painted = false;
++        // TEST ONLY: bots look as if they wore what the last player with paint wears
++        static std::array<Worn, EQUIPMENT_SLOT_END> seen;
++        static std::array<uint32, EQUIPMENT_SLOT_END> entries;
++        bool const bot = player->GetSession()->IsVirtualSession();
++        if (bot)
++            const_cast<Player*>(player)->SetTransmogEnabled(true);
+         for (uint8 slot = 0; slot < EQUIPMENT_SLOT_END; ++slot)
+         {
+             Worn now;
+-            now.Paint = PaintOn(ItemIn(player, slot));
++            now.Paint = bot ? seen[slot].Paint : PaintOn(ItemIn(player, slot));
++            if (bot && entries[slot] && player->GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + slot * 2) != entries[slot])
++                const_cast<Player*>(player)->SetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + slot * 2, entries[slot]);
+             if (now.Paint)
+             {
+-                now.Item = ItemIn(player, slot);
++                now.Item = bot ? seen[slot].Item : ItemIn(player, slot);
++                if (!bot)
++                {
++                    seen[slot] = now;
++                    entries[slot] = player->GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + slot * 2);
++                }
+                 painted = true;
+                 if (itr == _wearers.end())
+                     itr = _wearers.emplace(player->GetGUID(), Wearer()).first;

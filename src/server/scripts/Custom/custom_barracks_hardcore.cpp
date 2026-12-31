@@ -73,6 +73,7 @@
 #include "World.h"
 #include "WorldSession.h"
 #include "custom_loot_chest_helper.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Miscellaneous/TournamentMode.h"
 #include <algorithm>
 #include <cctype>
@@ -649,6 +650,14 @@ namespace BarracksHardcore
         // answer cannot depend on which branch got there first.
         if (IsWarModePaused(player))
             return false;
+
+        // A fighter hired off a bounty board has its employer's War Mode, bot or
+        // copy. EmployerOf looks on this map only, so this stays on its thread.
+        if (Hirelings::IsHireling(player))
+        {
+            Player const* employer = Hirelings::EmployerOf(player);
+            return employer && employer->IsFFAPvP();
+        }
 
         WorldSession const* session = player->GetSession();
         if (session && IsBotAccount(session->GetAccountId()))
@@ -2489,6 +2498,12 @@ namespace BarracksHardcore
         if (!s_enabled || !s_chestEntry || !victim || victim->IsGameMaster())
             return;
 
+        // A hired fighter never drops its gear. A copy's was never real, and a
+        // bot walked into a fight by whoever is paying it would be a way to buy
+        // its equipment for the price of an hour.
+        if (Hirelings::IsHireling(victim))
+            return;
+
         // Tournament characters are exempt from the hardcore death rules: their
         // gear never drops and nothing is burned.
         if (Tournament::IsTournamentCharacter(victim))
@@ -3090,6 +3105,10 @@ public:
             return;
 
         if (!killer || !victim || killer == victim)
+            return;
+
+        // Nobody scores a hired fighter: it is back within a minute.
+        if (Hirelings::IsHireling(victim))
             return;
 
         if (killer->InBattleground() || victim->InBattleground())

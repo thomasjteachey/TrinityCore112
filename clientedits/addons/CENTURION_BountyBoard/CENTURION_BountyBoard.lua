@@ -228,30 +228,7 @@ local KIND_WORD = { H = "Hunt", M = "Mok'gora", R = "Recovery", P = "Posse" }
 -- The nemesis helpers, in one table for the same reason as `pending`.
 local NEM = {}
 
--- A nemesis's traits, bit N = entry N+1, in the server's order (custom_nemesis.cpp).
-NEM.STRENGTHS = {
-	"Iron Hide", "Spellward", "Fearless", "Unstoppable", "Unbound", "Unbowed", "Executioner", "Berserker", "Bodyguard",
-}
-NEM.WEAKNESSES = {
-	"Thin-skinned", "Spell-sick", "Fire-scarred", "Frostbitten", "Shadow-shy", "Light-blind", "Venom-weak",
-	"Arcane-addled", "Falters", "Clumsy",
-}
 NEM.ROMAN = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X" }
-
--- "Iron Hide, ?" - the known ones by name, a ? for each still hidden.
-function NEM.TraitList(names, known, count)
-	local out, shown = {}, 0
-	for i = 1, #names do
-		if math.floor((known or 0) / (2 ^ (i - 1))) % 2 == 1 then
-			table.insert(out, names[i])
-			shown = shown + 1
-		end
-	end
-	for _ = shown + 1, (count or 0) do
-		table.insert(out, "?")
-	end
-	return #out > 0 and table.concat(out, ", ") or "none"
-end
 
 function NEM.AgoWord(seconds)
 	seconds = seconds or 0
@@ -1826,8 +1803,8 @@ end)
 -- the nemeses
 ------------------------------------------------------------------
 -- The hierarchy: every nemesis on record in the zone being read (or every
--- zone), Warchiefs first, what the reader has learned of each, and the
--- rumours - who rose, who fell, who is about to fight whom.
+-- zone), Warchiefs first, and the rumours - who rose, who fell, who is about to
+-- fight whom.
 local nemSheet = CreateFrame("Frame", nil, area)
 nemSheet:SetWidth(390)
 nemSheet:SetHeight(411)
@@ -1866,7 +1843,7 @@ do
 	local nRows = {}
 	for i = 1, NEM_ROWS do
 		local y = 72 + (i - 1) * 33
-		nRows[i] = { head = NemText(fontInkLarge, y, 20), traits = NemText(fontInkSmall, y + 14, 30) }
+		nRows[i] = { head = NemText(fontInkLarge, y, 20), where = NemText(fontInkSmall, y + 14, 30) }
 	end
 	local nMore = NemText(fontInkSmall, 72 + NEM_ROWS * 33)
 
@@ -1933,17 +1910,10 @@ do
 					h.scars > 0 and (", " .. h.scars .. " scar" .. (h.scars == 1 and "" or "s")) or ""),
 					350, fontInkLarge, fontInkMed, fontInk, fontInkSmall)
 				SetInk(row.head, h.fallen and INK or BLOOD)
-				if h.fallen then
-					row.traits:SetText("")
-				else
-					FitOrCut(row.traits, string.format("Strong: %s   -   Weak: %s%s",
-						NEM.TraitList(NEM.STRENGTHS, h.knownS, h.countS), NEM.TraitList(NEM.WEAKNESSES, h.knownW, h.countW),
-						(shownZone == ALL_ZONES and zones[h.zone]) and ("   -   " .. zones[h.zone].name) or ""),
-						340, fontInkSmall)
-				end
+				row.where:SetText((not h.fallen and shownZone == ALL_ZONES and zones[h.zone]) and zones[h.zone].name or "")
 			else
 				row.head:SetText(i == 1 and (hierarchy.loaded and "No nemesis walks here. Yet." or "Reading the hierarchy...") or "")
-				row.traits:SetText("")
+				row.where:SetText("")
 			end
 		end
 		nMore:SetText(#hierarchy > NEM_ROWS and ("and " .. (#hierarchy - NEM_ROWS) .. " more") or "")
@@ -2009,20 +1979,17 @@ DrawPoster = function()
 	if tc then
 		pPortrait:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
 	end
-	-- A nemesis's poster names it by its epithet and says what the reader has
-	-- learned of it, in place of the item hint along the foot.
+	-- A nemesis's poster names it by its epithet.
 	local nem = p.nemesis
 	if nem then
 		FitText(pName, n.first .. ((nem.epithet:sub(1, 4) == "the " or nem.epithet:sub(1, 3) == "of ") and " " or ", ")
 			.. nem.epithet, 350, fontNameXL, fontName, fontNameSmall)
 		pWanted:SetText(nem.warchief and "Warchief" or "Nemesis")
-		pHint:SetText(string.format("Strong: %s   -   Weak: %s", NEM.TraitList(NEM.STRENGTHS, nem.knownS, nem.countS),
-			NEM.TraitList(NEM.WEAKNESSES, nem.knownW, nem.countW)))
 	else
 		FitText(pName, n.name, 350, fontNameXL, fontName, fontNameSmall)
 		pWanted:SetText("Wanted")
-		pHint:SetText("Hover for the item, shift-click to link, ctrl-click to try on.")
 	end
+	pHint:SetText("Hover for the item, shift-click to link, ctrl-click to try on.")
 	if p.mostWanted then
 		pWanted:SetText("Most Wanted")
 	end
@@ -2857,16 +2824,16 @@ handlers.BBNX = function(payload)
 	end
 end
 
--- One poster's nemesis line - what the reader knows of it - before BBPE.
+-- One poster's nemesis line, before BBPE. The four numbers skipped after the
+-- kills are what is left of strengths and weaknesses: always 0.
 handlers.BBNP = function(payload)
-	local guid, rank, warchief, scars, kills, knownS, knownW, countS, countW, epithet, victims = string.match(payload,
-		"^(%d+)|(%d+),(%d),(%d+),(%d+),(%d+),(%d+),(%d+),(%d+)|([^|]*)|(.*)$")
+	local guid, rank, warchief, scars, kills, epithet, victims = string.match(payload,
+		"^(%d+)|(%d+),(%d),(%d+),(%d+),%d+,%d+,%d+,%d+|([^|]*)|(.*)$")
 	local p = guid and posters[tonumber(guid)]
 	if not p then
 		return
 	end
 	p.nemesis = { rank = tonumber(rank), warchief = warchief == "1", scars = tonumber(scars), kills = tonumber(kills),
-		knownS = tonumber(knownS), knownW = tonumber(knownW), countS = tonumber(countS), countW = tonumber(countW),
 		epithet = epithet or "", victims = victims or "" }
 end
 
@@ -2877,14 +2844,12 @@ handlers.BBHR = function(payload)
 		return
 	end
 	for row in string.gmatch(rows, "([^;]+)") do
-		local guid, rank, warchief, scars, kills, zone, fallen, knownS, knownW, countS, countW, level, class, online,
-			epithet, name = string.match(row,
-			"^(%d+),(%d+),(%d),(%d+),(%d+),(%d+),(%d),(%d+),(%d+),(%d+),(%d+),(%d+),(%d+),(%d),([^,]*),(.+)$")
+		local guid, rank, warchief, scars, kills, zone, fallen, level, class, online, epithet, name = string.match(row,
+			"^(%d+),(%d+),(%d),(%d+),(%d+),(%d+),(%d),%d+,%d+,%d+,%d+,(%d+),(%d+),(%d),([^,]*),(.+)$")
 		if guid then
 			table.insert(pending.hierarchy, { guid = tonumber(guid), rank = tonumber(rank), warchief = warchief == "1",
 				scars = tonumber(scars), kills = tonumber(kills), zone = tonumber(zone), fallen = fallen == "1",
-				knownS = tonumber(knownS), knownW = tonumber(knownW), countS = tonumber(countS),
-				countW = tonumber(countW), level = tonumber(level), class = tonumber(class), online = online == "1",
+				level = tonumber(level), class = tonumber(class), online = online == "1",
 				epithet = epithet, name = name })
 		end
 	end

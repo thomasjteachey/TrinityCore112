@@ -6,6 +6,7 @@ CenturionPlayOfTheGame function. Checks what must hold at the end of a match wha
   * the interface goes away for the play and is always back afterwards, with the final scores,
   * the scores and Leave Battleground are there from the first moment, and Escape and Alt-Z do what they say,
   * when the clip is slow to arrive the card gives way to the scores by itself,
+  * the mouse and its wheel reach the camera while the play is seen, and at no other time,
   * nothing of it is left after leaving, a disconnect or a second play,
   * nothing at all happens when no play comes or the option is off.
 """
@@ -35,6 +36,11 @@ function methods:SetText(t) self.text = t end
 function methods:SetAlpha(a) assert(a >= 0 and a <= 1, "alpha " .. a); self.alpha = a end
 function methods:SetTextColor(...) self.colour = { ... } end
 function methods:SetFrameStrata(s) self.strata = s end
+function methods:EnableMouse(on) self.mouse = on end
+function CameraZoomIn(n) ZOOMED = ZOOMED - n end
+function CameraZoomOut(n) ZOOMED = ZOOMED + n end
+function Wheel(delta) CenturionPlayOfTheGameFrame.scripts.OnMouseWheel(CenturionPlayOfTheGameFrame, delta) end
+function Hint() for _, f in ipairs(FRAMES) do if type(f.text) == "string" and f.text:find("^Drag") then return f:IsVisible() and f.parent.alpha > 0 end end end
 function methods:GetFrameLevel() return 1 end
 function methods:GetScale() return 0.8 end
 function methods:GetFont() return "Fonts/FRIZQT__.TTF", 20 end
@@ -73,7 +79,7 @@ function ToggleGameMenu() if not UIParent:IsShown() then UIParent:Show(); SetUIV
 function ToggleUI() if UIParent:IsShown() then UIParent:Hide(); SetUIVisibility(false) else UIParent:Show(); SetUIVisibility(true) end end
 
 -- the client: 0.3 s to black, 1.5 s of card, 5 s of play, 0.3 s to black, half a second to load the player's own place
-STATE, STOPS, DARK, CLOCK, CLOSING = "idle", 0, 0, 0, nil
+STATE, STOPS, DARK, CLOCK, CLOSING, MOVED, ZOOMED = "idle", 0, 0, 0, nil, false, 0
 PLAY = { "Star", 1, false, 1, 3, "Victim", 0 }
 function CenturionPlayOfTheGame(command)
     if command == "stop" then
@@ -85,7 +91,7 @@ function CenturionPlayOfTheGame(command)
         if STATE ~= "playing" then return end
         return unpack(PLAY)
     end
-    return STATE, DARK
+    return STATE, DARK, MOVED
 end
 function SCRIPT()
     CLOCK = CLOCK + 0.02
@@ -185,6 +191,24 @@ def main(root):
     run("Tick(20)")
     back("over")
     check("never the nameplates without the interface", ev("MISMATCH"), 0)
+    run("Leave()")
+
+    # The camera is the player's while the play is seen.
+    mouse = "CenturionPlayOfTheGameFrame.mouse"
+    run("ZOOMED = 0; Enter('pvp'); Over({ 'Star', 1, false, 1, 3, 'Victim', 0 }); Until(1.0); Wheel(1)")
+    check("camera: the card keeps mouse and wheel to itself", (ev(mouse), ev("ZOOMED"), ev("Hint()")), (True, 0, False))
+    run("Until(4.0); Wheel(1); Wheel(-1); Wheel(-1)")
+    check("camera: in the play the clicks go to the world and the wheel zooms", (ev(mouse), ev("ZOOMED"), ev("Hint()")), (False, 1, True))
+    run("MOVED = true; Tick()")
+    check("camera: the hint goes once it is moved, the caption stays", (ev("Hint()"), ev("(select(2, Line(2, 2)))")), (False, 1))
+    run("Press('CenturionPlayOfTheGameSkip'); Wheel(1)")
+    check("camera: over with Show Scoreboard", (ev(mouse), ev("ZOOMED")), (True, 1))
+    run("Tick(80)")
+    back("camera")
+    run("Leave(); MOVED = false; Enter('pvp'); Over({ 'Star', 1, false, 1, 3, 'Victim', 0 }); Until(1.0)")
+    check("camera: the next card has the mouse again", ev(mouse), True)
+    run("Until(4.0)")
+    check("camera: and the next play its hint", (ev(mouse), ev("Hint()")), (False, True))
     run("Leave()")
 
     # The words for interrupts and hard crowd control.

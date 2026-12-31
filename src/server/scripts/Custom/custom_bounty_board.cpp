@@ -70,6 +70,7 @@
 #include "custom_bounty_board.h"
 #include "custom_bounty_notices.h"
 #include "custom_bounty_writs.h"
+#include "custom_hirelings.h"
 #include "custom_nemesis.h"
 
 #include "Bag.h"
@@ -84,6 +85,7 @@
 #include "Log.h"
 #include "MapManager.h"
 #include "Miscellaneous/AddonRequestRoutes.h"
+#include "Miscellaneous/Hirelings.h"
 #include "ObjectMgr.h"
 #include "Miscellaneous/Surnames.h"
 #include "ObjectAccessor.h"
@@ -257,6 +259,11 @@ namespace
 
         WorldSession const* session = player->GetSession();
         if (!session || session->IsTransientPlayerSession())
+            return false;
+
+        // In somebody's pay: its employer can see where it is, and it drops
+        // nothing for as long as it lasts.
+        if (Hirelings::IsHireling(player))
             return false;
 
         if (player->InBattleground() || player->InArena())
@@ -474,6 +481,7 @@ namespace
         BountyNotices::SendPosterExtras(viewer, bot);
         Nemesis::SendPosterLine(viewer, bot);
         BountyWrits::SendPosterWrit(viewer, bot);
+        CustomHirelings::SendPosterPrice(viewer, bot);
 
         SendTagged(viewer, "BBPE", head + "1");
     }
@@ -537,6 +545,8 @@ namespace
             return;
         if (BountyWrits::HandleRequest(player, verb, argument.substr(colon + 1)))
             return;
+        if (CustomHirelings::HandleRequest(player, verb, argument.substr(colon + 1)))
+            return;
         if (BountyNotices::HandleRequest(player, verb, argument.substr(colon + 1)))
             return;
 
@@ -551,6 +561,7 @@ namespace
             BountyNotices::SendLedgerAndNotices(player);
             Nemesis::SendBoardState(player);
             BountyWrits::SendBoardState(player);
+            CustomHirelings::SendBoardState(player);
         }
         else if (verb == "ZONE")
             SendNotices(player, *id);
@@ -661,6 +672,22 @@ namespace BountyBoard
     std::string ZoneName(uint32 zoneId)
     {
         return ::ZoneName(zoneId);
+    }
+
+    std::vector<Player*> BotsOnBoard(uint32 zoneId)
+    {
+        return ::BotsIn(zoneId);
+    }
+
+    std::array<uint32, 3> TalentPoints(Player const* player)
+    {
+        TalentSplit const split = ReadTalents(player);
+        return { uint32(split.Points[0]), uint32(split.Points[1]), uint32(split.Points[2]) };
+    }
+
+    uint32 GossipTextId()
+    {
+        return s_gossipTextId;
     }
 
     std::vector<uint32> BoardZones()
@@ -789,6 +816,7 @@ public:
                 BountyNotices::AddGossipOptions(player);
                 Nemesis::AddGossipOptions(player);
                 BountyWrits::AddGossipOptions(player);
+                CustomHirelings::AddGossipOptions(player);
             }
             SendGossipMenuFor(player, s_gossipTextId, me->GetGUID());
             return true;
@@ -808,10 +836,22 @@ public:
                 return true;
             if (s_enabled && BountyWrits::OnGossipSelect(player, me, sender, action))
                 return true;
+            if (s_enabled && CustomHirelings::OnGossipSelect(player, me, sender, action))
+                return true;
 
             CloseGossipMenuFor(player);
             if (s_enabled && action == GOSSIP_ACTION_INFO_DEF + 1)
                 WriteNoticesToChat(player, me->GetZoneId());
+            return true;
+        }
+
+        // An option with a box to type in: what a player asks for their likeness.
+        bool OnGossipSelectCode(Player* player, uint32 /*menuId*/, uint32 gossipListId, char const* code) override
+        {
+            uint32 const sender = GetGossipSenderFor(player, gossipListId);
+            uint32 const action = GetGossipActionFor(player, gossipListId);
+            if (!s_enabled || !CustomHirelings::OnGossipSelectCode(player, sender, action, code))
+                CloseGossipMenuFor(player);
             return true;
         }
     };
