@@ -155,6 +155,17 @@ TEST_CASE("Playerbot defensive form: Bash lets the bear out to heal", "[Playerbo
     REQUIRE(KeepsBear(memory, view, 2000 + BearClearMs));
 }
 
+TEST_CASE("Playerbot defensive form: only a charge that gets away counts", "[Playerbot]")
+{
+    // A lone caster across the field from the warrior on the bot.
+    REQUIRE(ChargeGetsAway({ 2.0f, 18.0f, 0 }));
+    // Beside the caster stands somebody else.
+    REQUIRE_FALSE(ChargeGetsAway({ 2.0f, 18.0f, 1 }));
+    // The melee is as near over there, or no farther than it already is.
+    REQUIRE_FALSE(ChargeGetsAway({ 2.0f, ChargeClearDistance - 1.0f, 0 }));
+    REQUIRE_FALSE(ChargeGetsAway({ 10.0f, 10.0f + ChargeGainDistance - 1.0f, 0 }));
+}
+
 TEST_CASE("Playerbot defensive form: a form lost any other way still waits", "[Playerbot]")
 {
     Memory memory;
