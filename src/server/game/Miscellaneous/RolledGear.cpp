@@ -265,11 +265,6 @@ int32 NewSeed(uint32 entry)
     return IsRolled(entry) ? int32(urand(1, MAX_SEED)) : 0;
 }
 
-bool WorksOn(Map const* map)
-{
-    return Config.Enabled && map && !map->IsBattlegroundOrArena();
-}
-
 void Change(Player* player, Totals const& now)
 {
     Totals const before = player->GetRolledGear();
@@ -416,7 +411,7 @@ float DebuffFactor(Unit const* caster, Unit const* target, SpellInfo const* /*sp
 
 void AddCreatureLoot(Creature* creature, Player* looter)
 {
-    if (!Config.Enabled || !creature->GetLootMode() || creature->IsSummon() || !WorksOn(creature->GetMap()))
+    if (!Config.Enabled || !creature->GetLootMode() || creature->IsSummon() || creature->GetMap()->IsBattlegroundOrArena())
         return;
 
     uint8 const rarity = MonsterRarity(MonsterField(creature));
@@ -444,7 +439,7 @@ void AddCreatureLoot(Creature* creature, Player* looter)
 
 void AddChestLoot(GameObject* chest, Player* looter)
 {
-    if (!Config.Enabled || chest->GetGoType() != GAMEOBJECT_TYPE_CHEST || Legacy::IsGatheringNode(chest) || !WorksOn(chest->GetMap()))
+    if (!Config.Enabled || chest->GetGoType() != GAMEOBJECT_TYPE_CHEST || Legacy::IsGatheringNode(chest) || chest->GetMap()->IsBattlegroundOrArena())
         return;
     // A quest object, or a chest that only holds something for a quest, is no treasure.
     if (chest->GetGOInfo()->chest.questId || chest->loot.empty() || !MayHave(looter) || !roll_chance_f(Config.DropChest))

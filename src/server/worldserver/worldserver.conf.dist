@@ -7423,8 +7423,8 @@ Centurion.PlayOfTheGame.Measure = 0
 #    Centurion.RolledGear.Enable
 #        Description: Creatures worth experience and chests drop, on top of their ordinary loot, items with a
 #                     rolled rarity (white 40%, green 30%, blue 20%, purple 8%, orange 2%) and random prefixes
-#                     and suffixes. For world characters only; its bonuses are off on every battleground and
-#                     arena map. Needs the items 300000-305999 in item_template (tools/rolledgear).
+#                     and suffixes. For world characters only. The tournament loadout puts it away like any
+#                     other world gear. Needs the items 300000-305999 in item_template (tools/rolledgear).
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
 #

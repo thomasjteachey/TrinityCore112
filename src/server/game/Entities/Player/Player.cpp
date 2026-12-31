@@ -9567,7 +9567,7 @@ void Player::_ApplyItemMods(Item* item, uint8 slot, bool apply, bool updateItemA
 void Player::UpdateRolledGear(Item const* leaving /*= nullptr*/)
 {
     RolledGear::Totals totals;
-    if (RolledGear::WorksOn(FindMap()))
+    if (RolledGear::IsEnabled())
         for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
         {
             Item const* item = m_items[slot];

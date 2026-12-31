@@ -26,18 +26,6 @@ public:
     }
 };
 
-class custom_rolled_gear_player : public PlayerScript
-{
-public:
-    custom_rolled_gear_player() : PlayerScript("custom_rolled_gear_player") { }
-
-    // Into a battleground the bonuses go, out of it they come back.
-    void OnMapChanged(Player* player) override
-    {
-        player->UpdateRolledGear();
-    }
-};
-
 class custom_rolled_gear_commands : public CommandScript
 {
 public:
@@ -75,7 +63,7 @@ public:
         Player* player = handler->getSelectedPlayerOrSelf();
         if (!player)
             return false;
-        handler->PSendSysMessage("Rolled gear of %s%s:", player->GetName().c_str(), RolledGear::WorksOn(player->FindMap()) ? "" : " (off here)");
+        handler->PSendSysMessage("Rolled gear of %s:", player->GetName().c_str());
         for (uint8 stat = 0; stat < RolledGear::STAT_COUNT; ++stat)
             if (std::string const line = RolledGear::StatLine(stat, player->GetRolledGear()[stat]); !line.empty())
                 handler->SendSysMessage(line);
@@ -86,6 +74,5 @@ public:
 void AddSC_custom_rolled_gear()
 {
     new custom_rolled_gear_world();
-    new custom_rolled_gear_player();
     new custom_rolled_gear_commands();
 }
