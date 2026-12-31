@@ -32,6 +32,7 @@
 #include "WorldPacket.h"
 #include "Group.h"
 #include "Player.h"
+#include "SharedInstances.h"
 #include "WorldSession.h"
 #include "Opcodes.h"
 #include "AutoBalance.h"
@@ -270,7 +271,7 @@ Map::EnterState MapManager::PlayerCannotEnter(uint32 mapid, Player* player, bool
     }
 
     // players are only allowed to enter 5 instances per hour
-    if (entry->IsDungeon() && (!player->GetGroup() || (player->GetGroup() && !player->GetGroup()->isLFGGroup())))
+    if (entry->IsDungeon() && !SharedInstances::For(mapid) && (!player->GetGroup() || (player->GetGroup() && !player->GetGroup()->isLFGGroup())))
     {
         uint32 instanceIdToCheck = 0;
         if (InstanceSave* save = player->GetInstanceSave(mapid, entry->IsRaid()))

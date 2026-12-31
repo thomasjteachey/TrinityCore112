@@ -7502,6 +7502,40 @@ Centurion.Sprays.AreaCap = 12
 Centurion.Sprays.BoxItem = 35721
 
 #
+#    Centurion.PetGarden.Enable
+#        The Pet Garden (map 1700): a walled meadow where the companion pets a player has
+#        collected run free, are fed fruit and race the pets of other players. Creature 925700
+#        leads in. Needs the map's data files, its world rows and the client's pet-garden files;
+#        the two tables in the characters database are made at the start when they are missing.
+#        Tournament characters also need 1700 in Centurion.Tournament.OpenDungeons and 925700 in
+#        Centurion.Tournament.AllowedCreatures.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
+#    Centurion.PetGarden.MaxPets
+#        How many pets of one player are out at a time (1-30).
+#        Default:     12
+#
+#    Centurion.PetGarden.FruitMinutes
+#        Minutes one fruit takes to ripen on a tree. Each player has their own.
+#        Default:     120
+#
+#    Centurion.PetGarden.FruitPerTree
+#        The most a tree holds for a player who stays away (1-20).
+#        Default:     3
+#
+#    Centurion.PetGarden.PrizeItem
+#        The item for a character's first race won each day. 0: none.
+#        Default:     204200 - (Random Pet)
+#
+
+Centurion.PetGarden.Enable = 0
+Centurion.PetGarden.MaxPets = 12
+Centurion.PetGarden.FruitMinutes = 120
+Centurion.PetGarden.FruitPerTree = 3
+Centurion.PetGarden.PrizeItem = 204200
+
+#
 #    Centurion.VoidPull.KnockbackDistance
 #        Maximum inward knockback per pulse in yards (0-6).
 #        0 disables the knockback. Changes apply to the next pulse after .reload config.

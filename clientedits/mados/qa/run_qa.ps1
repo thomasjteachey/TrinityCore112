@@ -47,6 +47,9 @@ if ($RealmList) {
 }
 Copy-Item $Scenario (Join-Path $Profile 'Interface\AddOns\MadosSelfTest\Scenario.lua') -Force
 Copy-Item $Exe (Join-Path $Profile 'WowClient64.exe') -Force
+# Packs that do not fit each other show a crooked face: say so before anybody looks at pictures of it.
+& python (Join-Path $root 'check_looks.py') $Profile
+if ($LASTEXITCODE) { throw 'the packs of this profile do not fit together (LOOKS lines above): nothing was run' }
 
 $plink = 'C:\Program Files\PuTTY\plink.exe'
 function Invoke-DevSql([string]$Sql) { $Sql | & $plink -agent -batch $GameHost '~/wq.sh world' }
@@ -87,7 +90,15 @@ foreach ($log in 'DevClientAutomation.log','Vulkan.log','FrameXML.log') {
     if (Test-Path $p) { Copy-Item $p $out }
 }
 $saved = Get-ChildItem (Join-Path $Profile 'WTF\Account') -Recurse -Filter MadosSelfTest.lua -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($saved) { Copy-Item $saved.FullName (Join-Path $out 'MadosSelfTestLog.lua') }
+if ($saved) {
+    Copy-Item $saved.FullName (Join-Path $out 'MadosSelfTestLog.lua')
+    # And the head the client really loaded: its cache once gave the original for the HD one (runtime 1.00078).
+    $head = Select-String -LiteralPath $saved.FullName -Pattern '[0-9] HEAD ([^"]+)"' -CaseSensitive | Select-Object -Last 1
+    $hd = (Get-Content (Join-Path $Profile 'CenturionOptions\ActiveTestPacks.txt') -Raw -ErrorAction SilentlyContinue) -match 'hd-players'
+    if (-not $head -or $head.Matches[0].Groups[1].Value -eq 'not loaded') { Write-Output 'HEAD not looked at' }
+    elseif (($head.Matches[0].Groups[1].Value -match '[\\/]hd[\\/]') -eq [bool]$hd) { Write-Output "HEAD ok: $($head.Matches[0].Groups[1].Value)" }
+    else { Write-Output "HEAD FAIL: HD players are $(if ($hd) { 'on' } else { 'off' }), the client loaded $($head.Matches[0].Groups[1].Value). Its face is wrong." }
+}
 Write-Output "run: $out ($elapsed s, $((Get-ChildItem $out -Filter *.tga).Count) screenshot(s))"
 } finally {
     $qaLock.ReleaseMutex()

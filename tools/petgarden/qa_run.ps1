@@ -1,0 +1,34 @@
+# The Pet Garden in a client on the private test realm (tools/tanaris/realm): lends the realm our tables, map data, rows and settings, plays
+# clientedits/mados/qa/scenarios/pet_garden.lua and gives everything back.
+#   pwsh -NoProfile -File tools\petgarden\qa_run.ps1 -Exe D:\mados-forever\exe\<sha>\WowClient64.exe -Out <build_pets.py's --out> -MapData <regen_map_data's -Work> -Server <commit> [-Parts '1 2 3 4 5 visit']
+param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$MapData, [Parameter(Mandatory)][string]$Server, [string]$Parts = '1 2 3 4 5 visit')
+$ErrorActionPreference = 'Stop'
+$repo = Resolve-Path "$PSScriptRoot\..\.."; $bash = 'C:\Program Files\Git\bin\bash.exe'; $qa = "$repo\tools\tanaris\realm\rts-qa.ps1"; $rts = "$repo\tools\tanaris\realm\rts.sh" -replace '\\', '/'
+$lend = "$PSScriptRoot\qa_realm.sh" -replace '\\', '/'
+$queue = New-Object System.Threading.Mutex($false, 'Global\MadosForeverBuild'); $held = $env:MF_HELD -split ',' -contains 'Queue'
+Write-Output "$(Get-Date -Format T) waiting for the client queue"
+if (-not $held) { try { [void]$queue.WaitOne() } catch [System.Threading.AbandonedMutexException] { } ; $env:MF_HELD = 'Queue' }
+try {
+    Write-Output "$(Get-Date -Format T) our turn"
+    & $bash $rts stop
+    & $bash $lend lend ($Out -replace '\\', '/') ($MapData -replace '\\', '/'); if ($LASTEXITCODE) { throw 'the realm did not take our files' }
+    $first = $true
+    # The client module, for a client that does not have it built in: twice would be two windows.
+    $module = "$PSScriptRoot\..\..\clientedits\petgarden\CENTURION_PetGarden.lua"
+    & python -c "import sys; sys.exit(b'CenturionPetBattle' in open(sys.argv[1],'rb').read())" $Exe; $lua_ = if ($LASTEXITCODE) { @{} } else { @{ Lua = $module } }
+    foreach ($part in $Parts -split ' ') {
+        if ($part -eq 'visit') {    # two scripted players, no client
+            if ($first) { $first = $false; & $bash $rts install $Server; if ($LASTEXITCODE) { throw 'that server build is not there' }; & $bash -c "'$rts' sql world < '$("$Out\world.sql" -replace '\\','/')'" }
+            & $bash $rts start; & $bash $lend visit; & $bash $rts stop; continue
+        }
+        $lua = "$env:TEMP\pet_garden_part$part.lua"
+        [IO.File]::WriteAllText($lua, ([IO.File]::ReadAllText("$repo\clientedits\mados\qa\scenarios\pet_garden.lua") -replace '(?m)^local PART = \d', "local PART = $part"))
+        $more = @{}; if ($first) { $first = $false; $more = @{ Server = $Server; Sql = "$Out\world.sql" } }
+        & pwsh -NoProfile -File $qa -Exe $Exe -Scenario $lua -Pack "$Out\petgarden.MPQ" @lua_ -Map 0 -Place '-13223.2,225.4,33.3,4.2' -TimeoutSeconds 560 @more
+    }
+} finally {
+    & $bash $rts stop
+    & $bash $lend back
+    if (-not $held) { $env:MF_HELD = ''; $queue.ReleaseMutex() }
+    Write-Output "$(Get-Date -Format T) done"
+}

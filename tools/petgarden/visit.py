@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Two scripted players in the Pet Garden of the private test realm, without a game client: one invites, the other comes, they send their
+pets against each other, and both go home. Speaks the 3.3.5 world protocol; runs on the game box beside the realm (qa_run.ps1, part "visit").
+
+  visit.py <world port> <guid of the host> <guid of the guest>    reads two lines "account session-key-in-hex" from stdin
+
+The accounts exist for this run only and have no password; visit.sh makes them with a random session key and removes them again."""
+import hashlib, hmac, os, re, socket, struct, sys, time, zlib
+
+T0 = time.time(); FAILED = []
+def log(who, text): print('%6.1f %-6s %s' % (time.time() - T0, who, text), flush=True)
+def check(ok, text):
+    log('CHECK', ('ok   ' if ok else 'FAIL ') + text)
+    if not ok: FAILED.append(text)
+    return ok
+
+
+class Rc4:
+    def __init__(self, key):
+        s, j = list(range(256)), 0
+        for i in range(256): j = (j + s[i] + key[i % len(key)]) & 255; s[i], s[j] = s[j], s[i]
+        self.s, self.i, self.j = s, 0, 0; self.run(bytes(1024))
+
+    def run(self, data):
+        s, i, j, out = self.s, self.i, self.j, bytearray()
+        for b in data:
+            i = (i + 1) & 255; j = (j + s[i]) & 255; s[i], s[j] = s[j], s[i]; out.append(b ^ s[(s[i] + s[j]) & 255])
+        self.i, self.j = i, j; return bytes(out)
+
+
+def packed(data, at):
+    mask, guid = data[at], 0; at += 1
+    for k in range(8):
+        if mask >> k & 1: guid |= data[at] << 8 * k; at += 1
+    return guid, at
+
+
+def pack(guid):
+    b = struct.pack('<Q', guid); return bytes([sum(1 << k for k in range(8) if b[k])]) + bytes(x for x in b if x)
+
+
+class Player:
+    def __init__(self, label, port, account, key, guid):
+        self.label, self.guid, self.account = label, guid, account
+        self.sock = socket.create_connection(('127.0.0.1', port)); self.buffer, self.crypt = b'', None
+        self.map, self.pos, self.lines, self.said, self.units, self.going, self.menu, self.inworld = None, None, [], [], {}, {}, None, False
+        self.head = None; key = bytes.fromhex(key)
+        op, data = self.packet(10); assert op == 0x1EC, hex(op)
+        seed, mine = data[4:8], os.urandom(4)
+        digest = hashlib.sha1(account.encode() + bytes(4) + mine + seed + key).digest()
+        self.send(0x1ED, struct.pack('<II', 12340, 0) + account.encode() + b'\0' + struct.pack('<I', 0) + mine + struct.pack('<IIIQ', 0, 0, REALM, 0) + digest + struct.pack('<I', 0))
+        mac = lambda k: hmac.new(bytes.fromhex(k), key, hashlib.sha1).digest()
+        self.crypt = Rc4(mac('CC98AE04E897EACA12DDC09342915357')), Rc4(mac('C2B3723CC6AED9B5343C53EE2F4367CE'))
+        self.wait(lambda: 0x1EE in self.seen, 15, 'login accepted'); self.send(0x37); self.wait(lambda: 0x3B in self.seen, 10, 'character list')
+        self.send(0x3D, struct.pack('<Q', guid)); self.wait(lambda: self.inworld, 30, 'in the world')
+
+    seen = property(lambda self: self.__dict__.setdefault('_seen', set()))
+
+    def send(self, op, body=b''):
+        head = struct.pack('>H', len(body) + 4) + struct.pack('<I', op)
+        self.sock.sendall((self.crypt[1].run(head) if self.crypt else head) + body)
+
+    def packet(self, seconds):
+        """the next packet, or None"""
+        end = time.time() + seconds
+        while True:
+            if self.head is None and len(self.buffer) >= 4:
+                h = self.crypt[0].run(self.buffer[:4]) if self.crypt else self.buffer[:4]; self.buffer = self.buffer[4:]
+                self.head = h
+            if self.head is not None:
+                if self.head[0] & 0x80 and len(self.head) == 4:
+                    if len(self.buffer) >= 1: self.head += self.crypt[0].run(self.buffer[:1]); self.buffer = self.buffer[1:]
+                h = self.head; big = bool(h[0] & 0x80)
+                if not big or len(h) == 5:
+                    size = (h[0] & 0x7F) << 16 | h[1] << 8 | h[2] if big else h[0] << 8 | h[1]
+                    op = struct.unpack('<H', h[-2:])[0]
+                    if len(self.buffer) >= size - 2:
+                        data = self.buffer[:size - 2]; self.buffer = self.buffer[size - 2:]; self.head = None; return op, data
+            left = end - time.time()
+            if left <= 0: return None
+            self.sock.settimeout(left)
+            try: more = self.sock.recv(65536)
+            except (socket.timeout, TimeoutError): return None
+            if not more: raise SystemExit('%s: the server closed the connection' % self.label)
+            self.buffer += more
+
+    def pump(self, seconds=0.0):
+        end = time.time() + seconds
+        while True:
+            p = self.packet(max(0.001, end - time.time()))
+            if p: self.handle(*p)
+            elif time.time() >= end: return
+
+    def handle(self, op, d):
+        self.seen.add(op)
+        if op == 0x236: self.map, *self.pos = struct.unpack_from('<I4f', d); self.inworld = True
+        elif op == 0x390: self.send(0x391, d[:4] + struct.pack('<I', int(time.time() * 1000) & 0xffffffff))
+        elif op == 0x3E:
+            self.map, *self.pos = struct.unpack_from('<I4f', d); self.units, self.going = {}, {}; self.menu = None; self.send(0xDC); log(self.label, 'now on map %d at %.1f %.1f' % (self.map, *self.pos[:2]))
+        elif op == 0xC7:
+            guid, at = packed(d, 0)
+            if guid == self.guid: self.send(0xC7, pack(guid) + struct.pack('<II', struct.unpack_from('<I', d, at)[0], 0))
+        elif op == 0x96:
+            i = d.find(b'CCGAME\tPETG:')
+            if i >= 0:
+                line = d[i + 12:d.index(0, i)].decode(); self.lines.append(line)
+                if not line.startswith('STAT'): log(self.label, line)
+            else:
+                texts = [t.decode('utf8', 'replace') for t in re.findall(rb'[\x20-\x7e]{12,}', d[5:])]
+                self.said += texts
+                if self.map == 1700 or 'garden' in ' '.join(texts).lower():
+                    for t in texts: log(self.label, '"%s"' % t[:180])
+        elif op == 0x17D:
+            guid, _, text, n = struct.unpack_from('<QIII', d); at = 20; self.menu = (guid, [])
+            for _ in range(n):
+                k, _, coded, _ = struct.unpack_from('<IBBI', d, at); at += 10
+                e = d.index(0, at); t = d[at:e].decode(); at = d.index(0, e + 1) + 1; self.menu[1].append((k, t))
+        elif op == 0xDD:    # it starts to walk: from here
+            guid, at = packed(d, 0)
+            if guid in self.units:
+                start = struct.unpack_from('<3f', d, at + 1); kind = d[at + 17]; at += 18 + {2: 12, 3: 8, 4: 4}.get(kind, 0)
+                self.units[guid] = start
+                if kind != 1:
+                    flags, ms = struct.unpack_from('<II', d, at)
+                    if not flags & 0x200800: self.going[guid] = start, struct.unpack_from('<3f', d, at + 12), time.time(), max(ms, 1) / 1000
+                else: self.going.pop(guid, None)
+        elif op in (0xA9, 0x1F6):
+            self.objects(zlib.decompress(d[4:]) if op == 0x1F6 else d)
+
+    def objects(self, d):
+        # creatures as they come into sight: create block, packed guid, type 3, flags, movement with the position
+        for m in re.finditer(rb'[\x02\x03]', d):
+            try:
+                guid, at = packed(d, m.start() + 1)
+                if guid >> 48 != 0xF130 or d[at] != 3: continue
+                flags = struct.unpack_from('<H', d, at + 1)[0]
+                if not flags & 0x20: continue
+                x, y, z = struct.unpack_from('<3f', d, at + 3 + 10); self.units[guid] = (x, y, z)
+            except (IndexError, struct.error): pass
+
+    def wait(self, test, seconds, what):
+        end = time.time() + seconds
+        while not test():
+            if time.time() > end: return check(False, '%s: %s' % (self.label, what))
+            self.pump(0.05)
+            for other in PLAYERS:
+                if other is not self: other.pump(0.0)
+        return check(True, '%s: %s' % (self.label, what))
+
+    def walk(self, x, y, z):
+        self.send(0x26A, struct.pack('<Q', self.guid))    # it is the character this client moves
+        self.send(0xEE, pack(self.guid) + struct.pack('<IHI4fI', 0, 0, int(time.time() * 1000) & 0xffffffff, x, y, z, 0, 0))
+
+    def where(self, guid):
+        """where it is now, a straight line between the two ends of its walk"""
+        if guid not in self.going: return self.units[guid]
+        a, b, since, long = self.going[guid]; t = min(1, (time.time() - since) / long); return tuple(p + (q - p) * t for p, q in zip(a, b))
+
+    def talk(self, entry, mine=None):
+        """opens the menu of the creature, standing beside it"""
+        end = time.time() + 15
+        while time.time() < end:
+            for guid in [g for g in self.units if g >> 24 & 0xFFFFFF == entry]:
+                self.menu = None; self.walk(*self.where(guid)); self.send(0x17B, struct.pack('<Q', guid)); self.pump(0.4)
+                if self.menu and (mine is None or mine == any(t.startswith('Run:') for _, t in self.menu[1])): return [t for _, t in self.menu[1]]
+            self.pump(0.1)
+        log(self.label, 'nothing of %d answers; known: %s' % (entry, [(hex(g), [round(v) for v in self.where(g)]) for g in self.units if g >> 24 & 0xFFFFFF == entry])); return None
+
+    def pick(self, words, code=None):
+        guid, options = self.menu or (0, []); k = next((k for k, t in options if words in t), None)
+        if not check(k is not None, '%s: "%s" is in the menu %s' % (self.label, words, '' if k is not None else [t for _, t in options])): return False
+        self.menu = None; self.send(0x17C, struct.pack('<QII', guid, 0, k) + ((code.encode() + b'\0') if code is not None else b'')); self.pump(0.6); return True
+
+    def ask(self, request): self.send(0x95, struct.pack('<II', 7, 0xffffffff) + b'x\0' + ('CCGAMEREQ\tPETG:' + request).encode() + b'\0')
+
+    def heard(self, pattern, since=0): return any(re.search(pattern, t) for t in self.said[since:])
+    def told(self, pattern, since=0): return any(re.search(pattern, t) for t in self.lines[since:])
+
+
+REALM = int(os.environ.get('REALM', '8')); PLAYERS = []
+KEEPER, MURLOC, CAT = 925700, 15186, 7385
+
+
+def main():
+    port, one, two = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); keys = [l.split() for l in sys.stdin.read().strip().split('\n')]
+    host = Player('host', port, *keys[0], one); PLAYERS.append(host); guest = Player('guest', port, *keys[1], two); PLAYERS.append(guest)
+    home = (guest.map, *guest.pos[:2]); host.pump(2); guest.pump(1)
+    check(host.talk(KEEPER) is not None, 'the keeper outside talks'); host.pick('Take me to the Pet Garden')
+    host.wait(lambda: host.map == 1700, 15, 'in the garden'); host.pump(3)
+    # a refusal, then the invitation
+    menu = host.talk(KEEPER); check(menu and any('invite' in t for t in menu), 'the host can invite'); host.pick('invite', 'Nobodyatall')
+    host.wait(lambda: host.heard('nobody called Nobodyatall'), 5, 'an unknown name is refused')
+    host.talk(KEEPER); host.pick('invite', os.environ['GUEST_NAME'].lower())
+    if not guest.wait(lambda: guest.told('^INVITE:'), 5, 'got the invitation'): return
+    garden = re.match(r'INVITE:(\d+)\^(.+)', next(l for l in guest.lines if l.startswith('INVITE'))); check(garden[2] == os.environ['HOST_NAME'], 'it says from whom')
+    guest.ask('ACCEPT:%d' % (int(garden[1]) + 1)); guest.pump(1.5); check(guest.map != 1700, 'a garden nobody asked it to stays closed')
+    guest.ask('ACCEPT:' + garden[1]); guest.wait(lambda: guest.map == 1700, 15, 'in the garden')
+    host.wait(lambda: host.heard('comes to visit'), 10, 'hears that somebody came'); guest.pump(4); host.pump(2)
+    pets = [sum(1 for g in p.units if g >> 24 & 0xFFFFFF in (MURLOC, CAT)) for p in (host, guest)]
+    check(pets == [4, 4], 'both see the four pets of both: %s' % pets)
+    menu = guest.talk(KEEPER); check(menu is not None and not any('invite' in t or 'go home' in t for t in menu), 'a guest cannot invite or send away: %s' % menu)
+    menu = guest.talk(MURLOC, mine=False); check(menu == ['Pet it.'], 'somebody else\'s pet can only be petted: %s' % menu)
+    # an option the menu does not offer
+    if guest.menu: guest.send(0x17C, struct.pack('<QII', guest.menu[0], 0, 5)); guest.pump(0.5)
+    # the ring: host's murloc against guest's cat
+    since = len(host.lines), len(guest.lines)
+    host.talk(MURLOC, mine=True); host.pick('Battle!'); host.pick('A friendly battle'); guest.pump(1)
+    guest.talk(CAT, mine=True); guest.pick('Battle!'); guest.pick('Step into the ring')
+    host.wait(lambda: host.told(r'^RING:3\^1', since[0]), 40, 'commands the first'); guest.wait(lambda: guest.told(r'^RING:3\^2', since[1]), 5, 'commands the second')
+    end = time.time() + 95; n = 0
+    while time.time() < end and not host.told('^END', since[0]):
+        host.ask('MOVE:%d' % (3 if n == 2 else 1)); guest.ask('MOVE:%d' % (2 if n % 3 == 0 else 1)); n += 1; host.pump(0.6); guest.pump(0.6)
+    check(host.told('^END', since[0]) and guest.told('^END', since[1]), 'the battle ended for both')
+    stats = [l for l in host.lines[since[0]:] if l.startswith('STAT')]; check(len(stats) > 20, '%d reports, last %s' % (len(stats), stats[-1:]))
+    host.wait(lambda: host.told('^RING:0', since[0]), 12, 'the ring is free'); guest.pump(1)
+    # the race: both in one
+    heard = len(host.said)
+    host.talk(CAT, mine=True); host.pick('Race!'); host.pick('A friendly race: Meadow Dash')
+    guest.talk(MURLOC, mine=True); guest.pick('Race!'); guest.pick('Join the Meadow Dash')
+    host.wait(lambda: host.heard('The finish:', heard), 80, 'the race is over'); board = next((t for t in host.said[heard:] if 'The finish:' in t), '')
+    check(os.environ['HOST_NAME'] in board and os.environ['GUEST_NAME'] in board, 'both are on the board'); host.pump(9); guest.pump(1)
+    # home again
+    host.talk(KEEPER); host.pick('A visitor should go home'); host.pick(os.environ['GUEST_NAME'])
+    guest.wait(lambda: guest.map != 1700, 15, 'sent home'); check((guest.map, round(guest.pos[0]), round(guest.pos[1])) == (home[0], round(home[1]), round(home[2])), 'back where it came from: %s' % (guest.pos[:2],))
+    host.wait(lambda: host.heard('went home'), 5, 'hears that it left')
+    guest.ask('ACCEPT:' + garden[1]); guest.pump(2); check(guest.map != 1700, 'an invitation is good for one visit')
+    host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again')
+
+
+main(); print('VISIT %s' % ('FAIL: %d' % len(FAILED) if FAILED else 'ok'))
