@@ -1,7 +1,8 @@
--- The flop key (client: UnitFlop.cpp; server: Flop.cpp) and the silly graphics (SillyGraphics.cpp). About 110 s:
+-- The flop key (client: UnitFlop.cpp; server: Flop.cpp) and the silly graphics (SillyGraphics.cpp). About 140 s:
 --   run_qa.ps1 -Exe <automation build> -Scenario scenarios\flop.lua -Place '1781.4,352.0,-62.2,1.6'
--- flat: running with the key held down he goes limp, slides a little way and lies still; the key does nothing until he
+-- flat: running with the key held down he goes limp, slides a little way and lies still; the held key does nothing until he
 --   jumps, then he runs on. A second flop from a stand stays where it is.
+-- keys: each movement key, pressed anew, gets him up and moves him, lying still or still rolling; no words about it.
 -- refused: in a fight; and a fight that starts while he lies there gets him up.
 -- hill, stairs: from a stand at the top of a slope in Dun Morogh, and of the temple steps in Zul'Farrak, he rolls down;
 --   filmed for flop_gif.py.
@@ -98,6 +99,55 @@ function acts.flat()
     Check(not IsDown(), "the key itself gets him up too")
 end
 
+function acts.keys()
+    Command(".gm on")
+    Command(".go xyz " .. FLAT)
+    wait(7)
+    local said
+    hooksecurefunc(UIErrorsFrame, "AddMessage", function(_, text) said = said or tostring(text) end)
+    local function Flop(what)
+        CenturionFlop_Key()
+        local down = Until(IsDown, 2)
+        Check(down, "limp before " .. what)
+        return down
+    end
+    -- Rolling: he runs forward, goes limp with the key held, and a second key ends it before he lies still.
+    Secure("MoveForwardStart()")
+    wait(0.7)
+    if Flop("a key while rolling") then
+        wait(0.3)
+        Check(IsDown(), "the held key alone leaves him down")
+        Secure("StrafeLeftStart()")
+        wait(0.1)
+        Check(not IsDown(), "strafing gets him up while he still rolls")
+    end
+    Secure("StrafeLeftStop() MoveForwardStop()")
+    wait(0.8)
+    for _, key in ipairs({ "MoveForward", "MoveBackward", "StrafeLeft", "StrafeRight", "TurnLeft", "TurnRight" }) do
+        if Flop(key) then
+            wait(1.2)
+            Check(IsDown(), "he stays down before " .. key)
+            local x, y, z = MadosQAMovement()
+            local facing = GetPlayerFacing()
+            Secure(key .. "Start()")
+            wait(0.1)
+            Check(not IsDown(), key .. " gets him up")
+            wait(0.6)
+            local x2, y2, z2 = MadosQAMovement()
+            local turned = math.abs(GetPlayerFacing() - facing)
+            Secure(key .. "Stop()")
+            if key:find("Turn") then
+                Check(turned > 0.2, ("%s turns him at once (%.2f)"):format(key, turned))
+            else
+                Check(Far(x, y, z, x2, y2, z2) > 0.8, ("%s moves him at once (%.1f yd)"):format(key, (Far(x, y, z, x2, y2, z2))))
+            end
+            Check(not Body(), "the body is gone after " .. key)
+            wait(0.5)
+        end
+    end
+    Check(not said, "no words on the screen: " .. tostring(said))
+end
+
 function acts.refused()
     Command(".go xyz 1781.4 352.0 -62.2 0 1.6")
     wait(8)
@@ -186,7 +236,12 @@ local script = coroutine.create(function()
     wait(4)
     Command(".gm on")
     wait(1)
-    for _, name in ipairs({ "refused", "flat", "hill", "looks", "stairs" }) do
+    if UnitIsDeadOrGhost("player") then     -- another test left him so
+        Command(".revive")
+        wait(3)
+        Check(not UnitIsDeadOrGhost("player"), "he was dead and lives again")
+    end
+    for _, name in ipairs({ "refused", "flat", "keys", "hill", "looks", "stairs" }) do
         if not FLOP_ONLY or (","..FLOP_ONLY..","):find(","..name..",", 1, true) then
             Log("act " .. name)
             acts[name]()
@@ -213,4 +268,4 @@ CreateFrame("Frame"):SetScript("OnUpdate", function(_, elapsed)
     pause = seconds or 0
 end)
 
-MadosSelfTestScenario = { {"wait", 170}, {"quit"} }
+MadosSelfTestScenario = { {"wait", 200}, {"quit"} }
