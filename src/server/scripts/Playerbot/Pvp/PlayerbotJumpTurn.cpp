@@ -511,8 +511,24 @@ JumpTurnMovementGenerator const* CurrentJump(Player const* player)
     return dynamic_cast<JumpTurnMovementGenerator const*>(motionMaster->GetCurrentMovementGenerator());
 }
 
+// Hunter's Mark, curses and most dots go out whichever way the caster looks, so
+// nobody turns round for them.
+bool NeedsTargetInFront(SpellInfo const* spellInfo)
+{
+    if (spellInfo->FacingCasterFlags & SPELL_FACING_FLAG_INFRONT)
+        return true;
+
+    // Holy Shock heals too, so its data asks for no facing and its script does
+    // when the target is an enemy (spell_pal_holy_shock).
+    return spellInfo->SpellFamilyName == SPELLFAMILY_PALADIN &&
+        ((spellInfo->SpellFamilyFlags[0] & 0x00200000) || (spellInfo->SpellFamilyFlags[1] & 0x00010000));
+}
+
 bool IsJumpTurnSpell(Player const* player, playerbot::PvpClassSpellContext const& context, SpellInfo const* spellInfo, float maxRange)
 {
+    if (!NeedsTargetInFront(spellInfo))
+        return false;
+
     // Melee range is gone before the bot has turned round.
     if (maxRange <= 10.0f || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell() || spellInfo->IsNextMeleeSwingSpell())
         return false;

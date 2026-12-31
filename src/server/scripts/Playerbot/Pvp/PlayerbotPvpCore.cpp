@@ -6694,14 +6694,19 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
             kind == DefensiveFormKind::Bear && (form == FORM_BEAR || form == FORM_DIREBEAR);
     }
 
+    bool FightsByHand(Player const* enemy)
+    {
+        ShapeshiftForm const form = enemy->GetShapeshiftForm();
+        return IsMeleeClass(enemy) || form == FORM_CAT || form == FORM_BEAR || form == FORM_DIREBEAR;
+    }
+
     // A player hitting this bot by hand, whatever their class.
     bool IsMeleeAttackerOf(Player const* player, Player const* enemy)
     {
         if (!enemy || enemy->GetVictim() != player || !HasHostileTarget(player, enemy))
             return false;
 
-        ShapeshiftForm const form = enemy->GetShapeshiftForm();
-        return IsMeleeClass(enemy) || form == FORM_CAT || form == FORM_BEAR || form == FORM_DIREBEAR ||
+        return FightsByHand(enemy) ||
             (enemy->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && enemy->IsWithinMeleeRange(player));
     }
 
@@ -6736,6 +6741,69 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
         }
 
         return nearest;
+    }
+
+    // Somebody to charge to get away from the melee on the bot: a lone enemy
+    // that does not fight by hand, clear of everyone who does. The one that
+    // leaves the most room wins.
+    Unit const* SelectChargeAwayTarget(Player const* player, uint32 spellId)
+    {
+        using namespace playerbot::DefensiveForm;
+        if (!player || !player->FindMap() || player->HasUnitState(UNIT_STATE_ROOT) || !IsSpellReady(player, spellId))
+            return nullptr;
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(ResolveKnownPlayerSpellInChain(player, spellId));
+        if (!spellInfo)
+            return nullptr;
+
+        std::vector<Player const*> enemies;
+        Map::PlayerList const& players = player->FindMap()->GetPlayers();
+        for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
+            if (Player const* enemy = itr->GetSource(); enemy && player->IsWithinDistInMap(enemy, 60.0f) && HasHostileTarget(player, enemy))
+                enemies.push_back(enemy);
+
+        // Whoever swings at the bot counts too, whatever their class.
+        auto isMelee = [player](Player const* enemy) { return FightsByHand(enemy) || IsMeleeAttackerOf(player, enemy); };
+        auto clearanceOf = [&](Unit const* unit)
+        {
+            float nearest = 60.0f;
+            for (Player const* enemy : enemies)
+                if (enemy != unit && isMelee(enemy))
+                    nearest = std::min(nearest, unit->GetDistance(enemy));
+            return nearest;
+        };
+
+        ChargeSpot spot;
+        spot.clearanceNow = clearanceOf(player);
+        // A yard inside either end of the range: both of them move.
+        float const minRange = spellInfo->GetMinRange(false) + 1.0f;
+        float const maxRange = spellInfo->GetMaxRange(false) - 1.0f;
+        Unit const* best = nullptr;
+        float bestClearance = 0.0f;
+        for (Player const* enemy : enemies)
+        {
+            float const distance = player->GetDistance(enemy);
+            if (distance < minRange || distance > maxRange || isMelee(enemy) || IsTargetInvalidByImmunity(player, enemy) ||
+                HasBreakableCrowdControl(player, enemy) || !player->IsWithinLOSInMap(enemy))
+                continue;
+
+            spot.clearanceThere = clearanceOf(enemy);
+            spot.company = uint32(std::count_if(enemies.begin(), enemies.end(), [enemy](Player const* other)
+            {
+                return other != enemy && enemy->IsWithinDistInMap(other, ChargeCompanyRange);
+            }));
+            if (ChargeGetsAway(spot) && spot.clearanceThere > bestClearance)
+            {
+                best = enemy;
+                bestClearance = spot.clearanceThere;
+            }
+        }
+
+        return best;
+    }
+
+    uint32 GetFeralChargeSpellId()
+    {
+        return playerbot::Forever::Active() ? 1238122 : 16979;
     }
 
     bool IsDefensiveFormReady(Player const* player, DefensiveFormKind kind)
@@ -6847,23 +6915,59 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
         return view.inForm;
     }
 
-    // What a restoration druid does as a bear: Bash buys the time to come out
-    // and heal, the rest keeps it alive until then.
+    // Ghost Wolf's one ability: Rehgar's Fury, at somebody away from the
+    // attackers. It takes the form off as it lands, so only a wolf that is
+    // being caught uses it; one that is outrunning them just runs.
+    SpellDecision SelectDefensiveWolfSpell(Player const* player)
+    {
+        Unit const* threat = SelectDefensiveFormThreat(player);
+        if (!threat || player->GetDistance(threat) > playerbot::DefensiveForm::AttackerRange)
+            return {};
+        Unit const* chargeTarget = SelectChargeAwayTarget(player, 82419);
+        if (!chargeTarget)
+            return {};
+
+        SpellDecision const decision = { "shaman rehgar's fury", "charge away from the attackers", 82419,
+            playerbot::PvpClassSpellContext::TargetMode::Enemy, chargeTarget->GetGUID() };
+        // Anything refused here would cost the form for nothing.
+        return IsDecisionImmediatelyCastable(player, decision, chargeTarget, nullptr) ? decision : SpellDecision();
+    }
+
+    // What a restoration druid does as a bear: Feral Charge or Bash buys the
+    // time to come out and heal, Enrage feeds Frenzied Regeneration, and the
+    // rest keeps it alive until then. Nothing here may cost the form, which is
+    // why Barkskin is only for Forever: elsewhere it cannot be cast in one.
     SpellDecision SelectDefensiveBearSpell(Player const* player)
     {
         using TargetMode = playerbot::PvpClassSpellContext::TargetMode;
         Unit const* threat = SelectDefensiveFormThreat(player);
+        uint32 const rage = player->GetPower(POWER_RAGE);
+        // Every point of rage spent now is health it does not turn into.
+        bool const regenerating = HasAuraFromSpellChain(player, 22842);
+        uint32 const faerieFire = playerbot::Forever::Active() ? 770 : 16857;
         std::vector<PrioritizedSpellDecision> candidates;
+        if (threat && player->GetDistance(threat) <= playerbot::DefensiveForm::AttackerRange && rage >= 50)
+            if (Unit const* chargeTarget = SelectChargeAwayTarget(player, GetFeralChargeSpellId()))
+                AddDecisionCandidate(candidates, true, 70.0f,
+                    { "druid feral charge", "charge away from the attackers", GetFeralChargeSpellId(), TargetMode::Enemy, chargeTarget->GetGUID() });
+        AddDecisionCandidate(candidates, threat && playerbot::Forever::Active() && IsSpellReady(player, 22812), 57.0f,
+            { "druid barkskin", "take less damage", 22812, TargetMode::Self });
+        AddDecisionCandidate(candidates, threat && rage < 300 && IsSpellReady(player, 5229), 55.0f,
+            { "druid enrage", "rage for frenzied regeneration", 5229, TargetMode::Self });
         if (threat && player->IsWithinMeleeRange(threat))
         {
-            AddDecisionCandidate(candidates, IsSpellReady(player, 5211), 60.0f,
+            AddDecisionCandidate(candidates, rage >= 100 && IsSpellReady(player, 5211), 60.0f,
                 { "druid bash", "stun the attacker to get a heal off", 5211, TargetMode::Enemy, threat->GetGUID() });
-            AddDecisionCandidate(candidates, !HasAuraFromSpellChain(threat, 99) && IsSpellReady(player, 99), 40.0f,
+            AddDecisionCandidate(candidates, !regenerating && rage >= 100 && !HasAuraFromSpellChain(threat, 99) && IsSpellReady(player, 99), 40.0f,
                 { "druid demoralizing roar", "soften the attackers", 99, TargetMode::Self });
-            AddDecisionCandidate(candidates, player->GetPower(POWER_RAGE) >= 300 && IsSpellReady(player, 6807), 30.0f,
+            AddDecisionCandidate(candidates, !regenerating && rage >= 300 && CountNearbyEnemies(player, 5.0f) >= 2 && IsSpellReady(player, 779), 35.0f,
+                { "druid swipe", "spend spare rage on several attackers", 779, TargetMode::Enemy, threat->GetGUID() });
+            AddDecisionCandidate(candidates, !regenerating && rage >= 300 && IsSpellReady(player, 6807), 30.0f,
                 { "druid maul", "spend spare rage", 6807, TargetMode::Enemy, threat->GetGUID() });
+            AddDecisionCandidate(candidates, !HasAuraFromSpellChain(threat, faerieFire) && IsSpellReady(player, faerieFire), 25.0f,
+                { "druid faerie fire", "keep the attacker out of stealth", faerieFire, TargetMode::Enemy, threat->GetGUID() });
         }
-        AddDecisionCandidate(candidates, player->HealthBelowPct(60) && player->GetPower(POWER_RAGE) >= 100 && IsSpellReady(player, 22842), 50.0f,
+        AddDecisionCandidate(candidates, player->HealthBelowPct(70) && rage >= 100 && IsSpellReady(player, 22842), 50.0f,
             { "druid frenzied regeneration", "turn rage into health", 22842, TargetMode::Self });
 
         SpellDecision const decision = SelectHighestPriorityCastableDecision(candidates, player, threat, nullptr);
@@ -6970,13 +7074,31 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
                 { "druid thinnervate", "bear combo point thinnervate", 89758, playerbot::PvpClassSpellContext::TargetMode::Enemy });
             AddDecisionCandidate(feralCandidates, inBear && feralChargeBearTarget, 70.7f,
                 { "druid feral charge bear", "bear gap close / interrupt from charge range", 16979, playerbot::PvpClassSpellContext::TargetMode::Enemy, feralChargeBearTarget ? feralChargeBearTarget->GetGUID() : ObjectGuid::Empty });
-            AddDecisionCandidate(feralCandidates, inBear && IsSpellReady(player, 22842), 65.0f,
-                { "druid frenzied regeneration", "bear survival recovery", 22842, playerbot::PvpClassSpellContext::TargetMode::Self });
-            AddDecisionCandidate(feralCandidates, inBear && IsSpellReady(player, 5229), 64.0f,
+            // A bear that is losing charges whoever stands clear of the melee
+            // on it, before it would charge its own target.
+            Unit const* chargeAwayTarget = inBear && heavyMeleePressure && player->HealthBelowPct(40) ?
+                SelectChargeAwayTarget(player, 16979) : nullptr;
+            AddDecisionCandidate(feralCandidates, chargeAwayTarget && player->GetPower(POWER_RAGE) >= 50, 71.2f,
+                { "druid feral charge bear", "charge away from the attackers", 16979, playerbot::PvpClassSpellContext::TargetMode::Enemy, chargeAwayTarget ? chargeAwayTarget->GetGUID() : ObjectGuid::Empty });
+            // Frenzied Regeneration burns rage into health: without rage it
+            // heals nothing for its three minutes, so Enrage goes first and
+            // the rage is not spent on anything else meanwhile.
+            bool const regenerating = HasAuraFromSpellChain(player, 22842);
+            Unit const* bashTarget = inBear && player->GetPower(POWER_RAGE) >= 100 && IsSpellReady(player, 5211) ?
+                SelectEnemyCastingTarget(player, 5.0f, target) : nullptr;
+            if (!bashTarget && inBear && player->GetPower(POWER_RAGE) >= 100 && player->HealthBelowPct(50) && IsSpellReady(player, 5211))
+                bashTarget = SelectNearbyMeleeTarget(player, target, 5.0f);
+            AddDecisionCandidate(feralCandidates, bashTarget, 66.0f,
+                { "druid bash", "stun a caster or a melee attacker", 5211, playerbot::PvpClassSpellContext::TargetMode::Enemy, bashTarget ? bashTarget->GetGUID() : ObjectGuid::Empty });
+            AddDecisionCandidate(feralCandidates, inBear && player->GetPower(POWER_RAGE) < 300 && IsSpellReady(player, 5229), 65.5f,
                 { "druid enrage", "generate bear rage", 5229, playerbot::PvpClassSpellContext::TargetMode::Self });
-            AddDecisionCandidate(feralCandidates, inBear && IsSpellReady(player, 9898) && !playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, 9898), 63.0f,
+            AddDecisionCandidate(feralCandidates, inBear && player->HealthBelowPct(60) && player->GetPower(POWER_RAGE) >= 100 && IsSpellReady(player, 22842), 65.0f,
+                { "druid frenzied regeneration", "turn rage into health", 22842, playerbot::PvpClassSpellContext::TargetMode::Self });
+            AddDecisionCandidate(feralCandidates, inBear && !regenerating && player->GetPower(POWER_RAGE) >= 100 && IsSpellReady(player, 9898) && !playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, 9898), 63.0f,
                 { "druid demoralizing roar", "debuff melee attackers", 9898, playerbot::PvpClassSpellContext::TargetMode::Self });
-            AddDecisionCandidate(feralCandidates, inBear && player->GetPower(POWER_RAGE) >= 150 && IsSpellReady(player, 9881), 62.0f,
+            AddDecisionCandidate(feralCandidates, inBear && !regenerating && player->GetPower(POWER_RAGE) >= 350 && CountNearbyEnemies(player, 5.0f) >= 2 && IsSpellReady(player, 9908), 62.5f,
+                { "druid swipe", "hit several enemies", 9908, playerbot::PvpClassSpellContext::TargetMode::Enemy });
+            AddDecisionCandidate(feralCandidates, inBear && !regenerating && player->GetPower(POWER_RAGE) >= 150 && IsSpellReady(player, 9881), 62.0f,
                 { "druid maul", "dump extra bear rage", 9881, playerbot::PvpClassSpellContext::TargetMode::Enemy });
             AddDecisionCandidate(feralCandidates, inBear && safeAgain && IsSpellReady(player, 768), 61.0f,
                 { "druid cat form", "return to cat form once safe", 768, playerbot::PvpClassSpellContext::TargetMode::Self });
@@ -7109,7 +7231,12 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
         { "druid bear form", "swap to bear only under heavy melee pressure below 60 percent health", 5487, playerbot::PvpClassSpellContext::TargetMode::Self, meleeThreat ? meleeThreat->GetGUID() : ObjectGuid::Empty });
     AddDecisionCandidate(candidates, !isFeralDruid && !isBalanceDruid && meleeThreat && player->IsOutdoors() && !HasAuraFromSpellChain(player, 17329) && IsSpellReady(player, 17329), 44.7f,
         { "druid natures grasp", "root the next melee attacker and keep healing", 17329, playerbot::PvpClassSpellContext::TargetMode::Self });
-    AddDecisionCandidate(candidates, WantsDefensiveForm(player, DefensiveFormKind::Bear), 44.6f,
+    bool const wantsDefensiveBear = WantsDefensiveForm(player, DefensiveFormKind::Bear);
+    // Barkskin cannot be cast as a bear and lasts into the form, so it goes on
+    // first, while there is mana for it, the shift and the heals after it.
+    AddDecisionCandidate(candidates, wantsDefensiveBear && player->GetPowerPct(POWER_MANA) >= 40.0f && IsSpellReady(player, 22812), 44.65f,
+        { "druid barkskin", "take less damage, then shift to bear", 22812, playerbot::PvpClassSpellContext::TargetMode::Self });
+    AddDecisionCandidate(candidates, wantsDefensiveBear, 44.6f,
         { "druid bear form", "take a beating as a bear while the heals over time run", 5487, playerbot::PvpClassSpellContext::TargetMode::Self });
     // Dire Bear Form (9634) is rank 2 of Bear Form, so any druid past level 40
     // holds 9634 and never 5487 - this gate was permanently false and Feral
@@ -10581,20 +10708,22 @@ PvpValues PvpCore::CollectValues(Player const* player)
     // A healer in its defensive form stays in it until the reason is gone. The
     // rotation, buffs included, would take the form off for its first pick.
     // The lifecycle moves it meanwhile: a wolf runs from the attacker
-    // (TryDrivePlayerbotEscapeAura), a bear stands and fights it.
+    // (TryDrivePlayerbotEscapeAura), a bear stands and fights it. Either one
+    // charges away when somebody stands in the right place for it.
     if (DefensiveFormKind const formKind = GetDefensiveFormKind(player); formKind != DefensiveFormKind::None && HoldDefensiveForm(player, formKind))
     {
-        if (formKind == DefensiveFormKind::Bear)
-            if (SpellDecision const bearDecision = SelectDefensiveBearSpell(player); bearDecision.spellId)
-            {
-                context.actionName = bearDecision.actionName;
-                context.reason = bearDecision.reason;
-                context.spellId = ResolveKnownPlayerSpellInChain(player, bearDecision.spellId);
-                context.targetMode = bearDecision.targetMode;
-                context.selfCast = context.targetMode == PvpClassSpellContext::TargetMode::Self;
-                context.targetGuid = context.selfCast ? player->GetGUID() : bearDecision.targetGuid;
-                context.shouldExecute = true;
-            }
+        SpellDecision const formDecision = formKind == DefensiveFormKind::Bear ?
+            SelectDefensiveBearSpell(player) : SelectDefensiveWolfSpell(player);
+        if (formDecision.spellId)
+        {
+            context.actionName = formDecision.actionName;
+            context.reason = formDecision.reason;
+            context.spellId = ResolveKnownPlayerSpellInChain(player, formDecision.spellId);
+            context.targetMode = formDecision.targetMode;
+            context.selfCast = context.targetMode == PvpClassSpellContext::TargetMode::Self;
+            context.targetGuid = context.selfCast ? player->GetGUID() : formDecision.targetGuid;
+            context.shouldExecute = true;
+        }
         return context;
     }
 

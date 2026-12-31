@@ -17,6 +17,7 @@
 
 #include "PlayerbotPvpLifecycleActions.h"
 #include "PlayerbotCtfCoordinator.h"
+#include "PlayerbotDefensiveForm.h"
 #include "PlayerbotForever.h"
 #include "PlayerbotJumpTurn.h"
 #include "PlayerbotNodeCoordinator.h"
@@ -5998,13 +5999,23 @@ namespace playerbot
             return true;
 
         // A restoration druid is a bear because of the player hitting it. It
-        // fights that one where it stands and does not run at its old target.
+        // fights that one where it stands and does not run at its old target,
+        // nor back at an attacker it has just charged away from.
         if (player->GetClass() == CLASS_DRUID && playerbot::PvpCore::IsInDefensiveHealerForm(player))
         {
+            if (HasPlayerbotGapCloserInFlight(player))
+                return true;
+
             target = playerbot::PvpCore::GetDefensiveFormThreat(player);
-            if (!target)
+            if (!target || player->GetDistance(target) > playerbot::DefensiveForm::AttackerRange)
             {
                 player->AttackStop();
+                // The chase would carry on by itself.
+                if (player->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+                {
+                    player->GetMotionMaster()->Clear(MOTION_SLOT_ACTIVE);
+                    StopVirtualPlayerbotMovement(player);
+                }
                 return true;
             }
         }
