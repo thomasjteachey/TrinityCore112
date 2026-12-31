@@ -418,14 +418,14 @@ end
 CenturionOptions.Section(CenturionOptions.home, "sprays", "Sprays"):CVarCheck("CenturionOptionsSpraysOthers",
     "sprayShowOthers", "Show other players' sprays")
 CenturionOptions.Section(CenturionOptions.home, "paint", "Painted armor"):CVarCheck("CenturionGearPaintOthers",
-    "gearPaintShowOthers", "Show other players' painted armor")
+    "gearPaintShowOthers", "Show other players' painted gear")
 check("the kill cam is on PvP", CenturionMatchOptionsPanel.sections.killCam ~= nil, true)
 check("and not on Timers and Meters", CenturionCombatOptionsPanel.sections.killCam, nil)
 check("what a match shows has its own page", CenturionMatchOptionsPanel.sections.match ~= nil, true)
 check("and is not on Display", InterfaceOptionsDisplayPanel.sections.match, nil)
 check("sprays are on Display, across both columns",
     InterfaceOptionsDisplayPanel.sections.sprays:GetWidth(), 381)
-check("and so is painted armor", InterfaceOptionsDisplayPanel.sections.paint:GetWidth(), 381)
+check("and so is painted gear", InterfaceOptionsDisplayPanel.sections.paint:GetWidth(), 381)
 
 -- 3. every page fits the panel ----------------------------------------------------------
 local PANEL_HEIGHT, MARGIN = 428, 16
