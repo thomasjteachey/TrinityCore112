@@ -351,6 +351,11 @@ public:
     // its talents: a priest outside Shadow, a holy paladin, a restoration
     // shaman, a restoration druid out of cat and bear form.
     static bool IsHealerSpec(Player const* player);
+    // A restoration shaman running as a Ghost Wolf or a restoration druid
+    // taking a beating as a bear, and the melee attacker it is about (nullptr
+    // when nobody free to hit it is left). See PlayerbotDefensiveForm.h.
+    static bool IsInDefensiveHealerForm(Player const* player);
+    static Unit* GetDefensiveFormThreat(Player const* player);
     // The teammate a healing bot in a battleground or arena keeps inside its
     // heals' reach - the most hurt one, else the nearest one in a fight - or
     // nullptr when it has nobody to look after, or a battleground job (a flag,

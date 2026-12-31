@@ -1019,6 +1019,9 @@
                 pick.Self(!playerbot::Forever::EffectiveSpell(player, wolf)->HasAttribute(SPELL_ATTR0_OUTDOORS_ONLY) ||
                     IsEffectivelyOutdoors(player), 59.6f, "shaman ghost wolf", "run to a distant target", 2645, 0);
 
+        // A restoration shaman outruns melee attackers.
+        pick.Self(WantsDefensiveForm(player, DefensiveFormKind::Wolf), 59.3f, "shaman ghost wolf", "outrun melee attackers", 2645, 0);
+
         // Healing.
         float const healRange = GetConfiguredHealRange();
         bool const quickKnown = pick.Knows(8004); // Lesser Healing Wave 20
@@ -1563,6 +1566,7 @@
             Unit const* critical = SelectFriendlyHealthTarget(player, range, 50.0f);
             Unit const* wounded = SelectFriendlyHealthTarget(player, range, 72.0f);
             Unit const* hurt = SelectFriendlyHealthTarget(player, range, 90.0f);
+            pick.Self(WantsDefensiveForm(player, DefensiveFormKind::Bear), 49.6f, "druid bear form", "take a beating as a bear while the heals over time run", bearForm);
             pick.Ally(critical && hasHot(critical) ? critical : nullptr, 50.0f, "druid swiftmend", "instant heal from a heal over time", 18562);
             pick.Self(combat && dying && !player->HasAura(17116), 49.8f, "druid nature's swiftness", "prepare an instant heal", 17116);
             pick.Ally(dying && player->HasAura(17116) ? dying : nullptr, 50.6f, "druid healing touch", "instant heal", 5185, 0);
