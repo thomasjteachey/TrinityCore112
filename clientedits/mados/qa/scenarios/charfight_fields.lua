@@ -9,7 +9,9 @@ local script = coroutine.create(function()
     for field = FIRST, LAST do
         local began = now
         DevCharacterScreen("2", "0", tostring(10 + field))
-        wait(0)
+        wait(1)
+        Check(CharacterFight() == 1 and CharacterFightPicture:IsShown() and CharacterFightLoading() > 0, ("field %d: %s loads behind %s"):format(field, tostring(select(2, CharacterFightLoading())), tostring(select(3, CharacterFightLoading()))))
+        Screenshot()
         while (CharacterFight() or 0) > 0 and now - began < 25 do wait(0) end
         local on, loaded = CharacterFight() == 0, now - began
         frames = 0
