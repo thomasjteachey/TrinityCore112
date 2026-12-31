@@ -188,13 +188,15 @@ character shader of the client offline and checks where the blood, mud and snow 
 All on Madosprobe; add `-Sql scenarios\battle_wear_life_setup.sql` (alive, no corpse, some health). The places are at the top
 of each scenario.
 
-- `battle_wear_look.lua`: each kind and all of them, front, back and face, the camera very close, the slider at 0. With
-  `-Sql scenarios\battle_wear_stealth_setup.sql` it looks at a stealthed character instead.
+- `battle_wear_look.lua`: each kind and all of them, front, back and face, the camera very close, the slider at 0.
 - `battle_wear_life.lua`: where it comes from and what takes it off, for real, in three places: snowfall, a fight, death and
   the way back in Winterspring; mud on Durotar's dirt in the rain, melting and fading; the sea.
 - `battle_wear_crowd.lua`: every citizen in sight worn, six directions: many races at once.
-- `battle_wear_cost.lua`: the frame time with the Orgrimmar crowd, off and full in turn. It runs on a client without battle wear
-  too, for a comparison.
+- `battle_wear_match_run.sh <exe> <profile>` (hold the Queue lock): Madoshunt logs in stealthed, and nothing may show; then Alterac
+  Valley with 39 bots beside it, clean and worn, who pick up snow by themselves once the match starts.
+- `battle_wear_cost.lua`: the frame time with a crowd that stands still, and blood on others by their own fighting.
+  `battle_wear_cost.py <run folder>` works the cost out, with a control beside it. Off and on alternate every 0.7 s: this computer is
+  busy, and two 5 s stretches of the same state were up to 3 ms a frame apart.
 
 `MadosQAWear(unit|"all", blood, mud, snow, held)` sets it, `MadosQAWearInfo(unit)` tells it, `MadosQAWearEverybody(true)` gives it to
 citizens as well (automation builds only). Original models: take `hd-creatures` and `hd-players` out of the profile's

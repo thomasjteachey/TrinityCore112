@@ -1,6 +1,7 @@
 -- Battle wear (client: battleWear) on many races at once: every citizen in sight takes it (MadosQAWearEverybody). Madosprobe:
 --   Orgrimmar's Valley of Strength    -Map 1 -Place '1629.4,-4373.4,31.5,3.5'
 --   Light's Hope Chapel               -Map 0 -Place '2283.0,-5322.0,89.5,3.0'
+--   the Argent Tournament (10 races)  -Map 571 -Place '8609.2,664.9,550.7,4.97'
 -- -TimeoutSeconds 150. Six directions, each clean and then worn, for battle_wear_sheet.py. Look for black, white or
 -- flickering characters: the second worn picture of a direction is taken half a second after the first.
 local function Log(text)
@@ -31,7 +32,7 @@ function WearCrowd()
         SetView(1)
         CameraZoomIn(50)
         wait(2)
-        CameraZoomOut(5)
+        CameraZoomOut(8)
         wait(2)
         for side = 1, 6 do
             MadosQAWear("all", 0, 0, 0, true)

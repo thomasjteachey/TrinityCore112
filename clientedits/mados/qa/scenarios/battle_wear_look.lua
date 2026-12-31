@@ -2,8 +2,7 @@
 --   -Place '-1777.2,-198.8,-9.0,0.8' -Map 1 -TimeoutSeconds 240
 -- The amounts are set by hand (MadosQAWear) and held. From the front and from behind: clean, blood, mud, snow, all
 -- three, each at half and at full; the face close up, the camera so close that the character fades, the setting at 0.
--- With -Sql scenarios\battle_wear_stealth_setup.sql it logs in stealthed and looks at that first: nothing may show, and it
--- does once the stealth is off. battle_wear_sheet.py lays the pictures out in one; the races are in battle_wear_crowd.lua.
+-- battle_wear_sheet.py lays the pictures out in one; the races are in battle_wear_crowd.lua, stealth in battle_wear_match.lua.
 local function Log(text)
     table.insert(MadosSelfTestLog, ("%.2f WEAR %s"):format(GetTime(), text))
 end
@@ -21,7 +20,6 @@ local function Shot(label)
     Screenshot()
     wait(0.35)
 end
-local Secure = MadosQARagdollSecure or MadosQASecure
 local function Info() return MadosQAWearInfo("player") end
 local function Set(blood, mud, snow) MadosQAWear("player", blood, mud, snow, true) end
 
@@ -50,16 +48,6 @@ function WearLook()
         CameraZoomOut(3.6)
         FlipCameraYaw(160)
         wait(1.5)
-        if UnitBuff("player", GetSpellInfo(58984)) then
-            Set(1, 1, 1)
-            wait(1.5)
-            Check(select(4, Info()) == 0, "nothing shows in stealth")
-            Shot("stealth")
-            Secure("CancelUnitBuff('player', GetSpellInfo(58984))")
-            wait(3)
-            Check(select(4, Info()) == 1, "it shows out of stealth")
-            Shot("out of stealth")
-        end
         for side = 1, 2 do
             for _, s in ipairs(STATES) do
                 Set(s[2], s[3], s[4])
