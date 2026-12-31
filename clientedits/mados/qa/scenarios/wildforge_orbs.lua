@@ -74,9 +74,9 @@ local shown = {}
 hooksecurefunc(ChatFrame1, "AddMessage", function(_, text) table.insert(shown, tostring(text)) end)
 local function Color(link) return link and link:match("^|cff(%x%x%x%x%x%x)") or "none" end
 local function ShownColor(link)
-    local item = link:match("|H(.-)|h")
+    local item = link:match("|H(item:.-:.-:.-:.-:.-:.-:.-:)")          -- what comes after the number is the reader's level: the server writes 0
     for at = #shown, 1, -1 do
-        local from = shown[at]:find("|H" .. item .. "|h", 1, true)
+        local from = shown[at]:find("|H" .. item, 1, true)
         if from then return shown[at]:sub(from - 6, from - 1):lower() end
     end
     return "not shown"
@@ -122,6 +122,10 @@ local function Apply(orb, label, click, link, set)
     local new = link()
     label = label .. ", " .. orb
     Check(aiming, label .. ": the orb asks for an item")
+    if errors[1] and errors[1]:find("neither gain nor lose", 1, true) then       -- a green item with this one modifier: full, and its last
+        Check(used == 0 and old == new and Entry(old) % 5 == 1, label .. ": nothing to add and nothing to spare, no orb used: " .. Name(old))
+        return
+    end
     if not Check(used == 1 and report ~= nil, label .. ": one orb used, and the server says what it did: " .. tostring(errors[1])) then return end
     Check(old ~= new, label .. ": " .. Name(old) .. " -> " .. Name(new))
     Check(Entry(new) == Entry(old) + (orb == "up" and 1 or 0), label .. ": entry " .. Entry(old) .. " -> " .. Entry(new))
