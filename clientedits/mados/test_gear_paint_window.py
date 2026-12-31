@@ -37,11 +37,11 @@ function methods:GetChecked() return self.checked end
 function methods:GetEffectiveScale() return 0.5 end
 function methods:GetLeft() return 100 end
 function methods:GetBottom() return 200 end
-function methods:SetWidth(width) self.width = width end
-function methods:SetHeight(height) self.height = height end
+function methods:SetWidth(width) self.ownWidth = width end
+function methods:SetHeight(height) self.ownHeight = height end
 -- As in the client: a model frame without a size of its own answers with that of the 3D model.
-function methods:GetWidth() return self.width or self.kind == "PlayerModel" and 2500 or 320 end
-function methods:GetHeight() return self.height or self.kind == "PlayerModel" and 4000 or 400 end
+function methods:GetWidth() return self.ownWidth or self.kind == "PlayerModel" and 2500 or 320 end
+function methods:GetHeight() return self.ownHeight or self.kind == "PlayerModel" and 4000 or 400 end
 function methods:SetFacing(v) self.shownFacing = v end
 function methods:SetPosition(...) self.position = { ... } end
 function methods:SetUnit(unit) self.unit = unit end
