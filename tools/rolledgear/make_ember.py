@@ -1,5 +1,6 @@
 """The items that change a piece of rolled gear, and their spells: the Wildforge Ember (item 305900, spell 94700), which
-creatures and chests drop, and the six orbs (305901-305906, 94701-94706), which quests give.
+creatures and chests drop, the six orbs quests give (305901-305906, 94701-94706), and the twelve of Path of Exile's that suit
+this gear (305907-305918, 94707-94718), which creatures and chests drop as rarely as they do there.
 
     python make_ember.py out/ [Item.dbc | Spell.dbc ...]
 
@@ -30,6 +31,7 @@ class Thing(NamedTuple):
     script: str
     name: str
     text: str
+    stack: int = 20
 
 
 THINGS = [
@@ -47,6 +49,30 @@ THINGS = [
           "Adds a random prefix to a Wildforged item, or removes one. It cannot have more than its rarity allows. " + WHICH["prefix"]),
     Thing(305906, 94706, 961, 554, 3, 10000, 2500, "spell_wildforge_orb", "Unstable Orb of Suffixes",
           "Adds a random suffix to a Wildforged item, or removes one. It cannot have more than its rarity allows. " + WHICH["suffix"]),
+    Thing(305907, 94707, 38613, 3958, 1, 2000, 500, "spell_wildforge_orb", "Orb of Transmutation",
+          "Upgrades a white Wildforged item to a green one with random modifiers."),
+    Thing(305908, 94708, 38620, 2383, 1, 2000, 500, "spell_wildforge_orb", "Orb of Augmentation",
+          "Adds a new random modifier to a green Wildforged item that has room for one."),
+    Thing(305909, 94709, 38622, 2379, 1, 4000, 1000, "spell_wildforge_orb", "Orb of Alteration",
+          "Forges a green Wildforged item anew: all its modifiers are replaced by new random ones."),
+    Thing(305910, 94710, 24730, 1757, 2, 8000, 2000, "spell_wildforge_orb", "Orb of Alchemy",
+          "Upgrades a white Wildforged item to a blue one with random modifiers."),
+    Thing(305911, 94711, 12309, 3714, 1, 4000, 1000, "spell_wildforge_orb", "Orb of Chance",
+          "Upgrades a white Wildforged item to a random rarity: mostly green, sometimes blue, seldom purple, hardly ever legendary."),
+    Thing(305912, 94712, 40687, 2371, 3, 40000, 10000, "spell_wildforge_orb", "Regal Orb",
+          "Upgrades a green Wildforged item to a blue one. It keeps its modifiers and gains a new random one."),
+    Thing(305913, 94713, 3231, 1595, 2, 16000, 4000, "spell_wildforge_orb", "Chaos Orb",
+          "Forges a Wildforged item of blue or better rarity anew: all its modifiers are replaced by new random ones."),
+    Thing(305914, 94714, 41697, 3976, 4, 200000, 50000, "spell_wildforge_orb", "Exalted Orb",
+          "Adds a new random modifier to a Wildforged item of blue or better rarity that has room for one."),
+    Thing(305915, 94715, 16209, 2582, 4, 200000, 50000, "spell_wildforge_orb", "Orb of Annulment",
+          "Removes a random modifier from a Wildforged item. The last one cannot be removed."),
+    Thing(305916, 94716, 38616, 2381, 2, 10000, 2500, "spell_wildforge_orb", "Orb of Scouring",
+          "Removes all modifiers from a Wildforged item and makes it white."),
+    Thing(305917, 94717, 16300, 1521, 3, 40000, 10000, "spell_wildforge_orb", "Vaal Orb",
+          "Corrupts a Wildforged item with an unpredictable result: it may stay as it is, change one or all of its modifiers, or rise in rarity. Nothing can change it afterwards."),
+    Thing(305918, 94718, 46253, 2688, 5, 4000000, 1000000, "spell_wildforge_orb", "Mirror of Kalandra",
+          "Creates a mirrored copy of a Wildforged item. Nothing can change the copy.", 10),
 ]
 
 
@@ -105,7 +131,7 @@ def main():
     lines = ["-- Made by tools/rolledgear/make_ember.py"]
     for thing in THINGS:
         item = dict(entry=thing.item, subclass=SUBCLASS, name=thing.name, displayid=thing.display, Quality=thing.quality, BuyPrice=thing.buy,
-                    SellPrice=thing.sell, ItemLevel=1, stackable=20, spellid_1=thing.spell, spelltrigger_1=0, spellcharges_1=-1,
+                    SellPrice=thing.sell, ItemLevel=1, stackable=thing.stack, spellid_1=thing.spell, spelltrigger_1=0, spellcharges_1=-1,
                     spellcooldown_1=-1, spellcategorycooldown_1=-1, bonding=0, Material=-1)
         item["class"] = CLASS
         values = ", ".join("'" + v + "'" if isinstance(v, str) else str(v) for v in item.values())

@@ -33,10 +33,20 @@ namespace RolledGear
         MAX_SEED    = 32767,
         FIRST_CODE  = 65536,        // from here on the number is no seed but a list of modifiers, see Pack()
         EMBER       = 305900,       // the item that rerolls one modifier
-        FIRST_ORB   = 305901        // the orbs quests give, in the order of the enum Orb
+        FIRST_ORB   = 305901        // the orbs, in the order of the enum Orb
     };
 
-    enum Orb : uint8_t { REFORGING, ASCENSION, ALL_PREFIXES_ANEW, ALL_SUFFIXES_ANEW, ONE_PREFIX, ONE_SUFFIX, ORB_COUNT };
+    enum Orb : uint8_t
+    {
+        // from quests
+        REFORGING, ASCENSION, ALL_PREFIXES_ANEW, ALL_SUFFIXES_ANEW, ONE_PREFIX, ONE_SUFFIX,
+        // Path of Exile's, from creatures and chests
+        TRANSMUTATION, AUGMENTATION, ALTERATION, ALCHEMY, CHANCE, REGAL, CHAOS, EXALTED, ANNULMENT, SCOURING, VAAL, MIRROR,
+        ORB_COUNT
+    };
+
+    // Bits of an item's flags (ITEM_FIELD_FLAGS) that the game leaves unused: nothing changes such an item any more.
+    enum Lock : uint32_t { CORRUPTED = 0x04000000, MIRROR_IMAGE = 0x08000000 };
 
     // What players call it: the line under an item's name.
     inline constexpr char GEAR_NAME[] = "Wildforged";
@@ -595,6 +605,176 @@ namespace RolledGear
         return InOrder(taken);
     }
 
+    // One more modifier, on either side that has room.
+    inline Rolled AddOne(uint32_t entry, Rolled const& from, Dice& dice)
+    {
+        bool const prefix = CanAdd(entry, from, true), suffix = CanAdd(entry, from, false);
+        if (!prefix && !suffix)
+            return from;
+        Taken taken = TakenOf(from, true, true);
+        if (prefix && (!suffix || dice.Below(2)))
+            DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken);
+        else
+            DrawSuffix(dice, taken);
+        return InOrder(taken);
+    }
+
+    // One less, any of them with the same chance; the last one stays.
+    inline Rolled RemoveOne(Rolled const& from, Dice& dice)
+    {
+        uint32_t const count = from.prefixCount + from.suffixCount;
+        if (count < 2)
+            return from;
+        uint32_t const which = dice.Below(count);
+        Taken taken = TakenOf(from, true, true);
+        if (which < from.prefixCount)
+            taken.prefix[from.prefixes[which]] = taken.triple[from.prefixes[which]] = false;
+        else
+            taken.suffix[from.suffixes[which - from.prefixCount]] = false;
+        return InOrder(taken);
+    }
+
+    // ---- the orbs ----
+
+    // How often each one drops, against the others. They are Path of Exile's: the shares, in thousandths of a percent of all its
+    // currency, of the table players made of their drops in 2014. Annulment came later and has the Exalted Orb's. The six that
+    // quests give do not drop.
+    inline uint32_t OrbWeight(uint8_t orb)
+    {
+        switch (orb)
+        {
+            case TRANSMUTATION: return 20831;
+            case AUGMENTATION:  return 10328;
+            case ALTERATION:    return 5508;
+            case CHANCE:        return 5508;
+            case ALCHEMY:       return 2754;
+            case CHAOS:         return 1652;
+            case SCOURING:      return 1377;
+            case VAAL:          return 689;
+            case REGAL:         return 207;
+            case EXALTED:       return 55;
+            case ANNULMENT:     return 55;
+            case MIRROR:        return 1;
+            default:            return 0;
+        }
+    }
+
+    inline Orb PickOrb(Dice& dice)
+    {
+        uint32_t all = 0;
+        for (uint8_t orb = 0; orb < ORB_COUNT; ++orb)
+            all += OrbWeight(orb);
+        uint32_t pick = dice.Below(all);
+        for (uint8_t orb = 0; orb < ORB_COUNT; ++orb)
+        {
+            if (pick < OrbWeight(orb))
+                return Orb(orb);
+            pick -= OrbWeight(orb);
+        }
+        return TRANSMUTATION;
+    }
+
+    // Why the ember or an orb, by its item, does nothing to such a piece, for the player to read; nullptr when it does.
+    inline char const* Refusal(uint32_t orbItem, uint32_t entry, int32_t seed, uint32_t flags)
+    {
+        if (!IsRolled(entry))
+            return "Use it on a Wildforged item.";
+        if (flags & CORRUPTED)
+            return "That item is corrupted. Nothing can change it any more.";
+        if (flags & MIRROR_IMAGE)
+            return "That item is a mirror image. Nothing can change it.";
+
+        uint8_t const rarity = RarityOf(entry);
+        Rolled const rolled = Roll(entry, seed);
+        uint32_t const count = rolled.prefixCount + rolled.suffixCount;
+        bool const room = CanAdd(entry, rolled, true) || CanAdd(entry, rolled, false);
+        static char const none[] = "That item has no bonuses.";
+        static char const full[] = "That item has as many modifiers as its rarity allows.";
+        if (orbItem == EMBER)
+            return count ? nullptr : none;
+
+        switch (orbItem - FIRST_ORB)
+        {
+            case ASCENSION:         return rarity == ORANGE ? "That item is of the highest rarity already." : nullptr;
+            case ALL_PREFIXES_ANEW: return !count ? none : rolled.prefixCount ? nullptr : "That item has no prefix.";
+            case ALL_SUFFIXES_ANEW: return !count ? none : rolled.suffixCount ? nullptr : "That item has no suffix.";
+            case ONE_PREFIX:
+                return !count ? none : CanAdd(entry, rolled, true) || CanRemove(rolled, true) ? nullptr : "That item can neither gain nor lose a prefix.";
+            case ONE_SUFFIX:
+                return !count ? none : CanAdd(entry, rolled, false) || CanRemove(rolled, false) ? nullptr : "That item can neither gain nor lose a suffix.";
+            case TRANSMUTATION:
+            case ALCHEMY:
+            case CHANCE:            return rarity == WHITE ? nullptr : "That orb only works on white items.";
+            case AUGMENTATION:      return rarity != GREEN ? "That orb only works on green items." : room ? nullptr : full;
+            case ALTERATION:
+            case REGAL:             return rarity == GREEN ? nullptr : "That orb only works on green items.";
+            case CHAOS:             return rarity >= BLUE ? nullptr : "That orb only works on blue items and better.";
+            case EXALTED:           return rarity < BLUE ? "That orb only works on blue items and better." : room ? nullptr : full;
+            case ANNULMENT:         return !count ? none : count > 1 ? nullptr : "The last modifier cannot be removed.";
+            case SCOURING:          return rarity != WHITE ? nullptr : "That item is plain already.";
+            case REFORGING:
+            case VAAL:
+            case MIRROR:            return count ? nullptr : none;
+            default:                return "That does nothing to it.";
+        }
+    }
+
+    // What an orb makes of a piece it works on (see Refusal). The Mirror changes nothing: it makes a second one.
+    inline void Change(Orb orb, uint32_t& entry, int32_t& seed, Dice& dice)
+    {
+        Rolled const old = Roll(entry, seed);
+        auto anew = [&] { seed = int32_t(1 + dice.Below(MAX_SEED)); };      // as a piece that was just found
+        auto other = [&] { do anew(); while (SameModifiers(Roll(entry, seed), old)); };
+        auto one = [&] { seed = Pack(entry, Reroll(entry, old, dice.Below(old.prefixCount + old.suffixCount), dice)); };
+
+        switch (orb)
+        {
+            case REFORGING:
+            case ALTERATION:
+            case CHAOS:             other(); break;
+            case ASCENSION:         ++entry; anew(); break;
+            case ALL_PREFIXES_ANEW: seed = Pack(entry, RerollSide(entry, old, true, dice)); break;
+            case ALL_SUFFIXES_ANEW: seed = Pack(entry, RerollSide(entry, old, false, dice)); break;
+            case ONE_PREFIX:        seed = Pack(entry, AddOrRemove(entry, old, true, dice)); break;
+            case ONE_SUFFIX:        seed = Pack(entry, AddOrRemove(entry, old, false, dice)); break;
+            case TRANSMUTATION:     entry += GREEN; anew(); break;
+            case ALCHEMY:           entry += BLUE; anew(); break;
+            case CHANCE:
+            {
+                // Nick's shares of green, blue, purple and orange
+                uint32_t const pick = dice.Below(60);
+                entry += pick < 30 ? GREEN : pick < 50 ? BLUE : pick < 58 ? PURPLE : ORANGE;
+                anew();
+                break;
+            }
+            case REGAL:             ++entry; seed = Pack(entry, AddOne(entry, old, dice)); break;
+            case AUGMENTATION:
+            case EXALTED:           seed = Pack(entry, AddOne(entry, old, dice)); break;
+            case ANNULMENT:         seed = Pack(entry, RemoveOne(old, dice)); break;
+            case SCOURING:          entry -= RarityOf(entry); anew(); break;
+            case VAAL:
+                // one of four: nothing, everything anew, one modifier anew, a rarity up with one modifier more
+                switch (dice.Below(4))
+                {
+                    case 0:  break;
+                    case 1:  other(); break;
+                    case 2:  one(); break;
+                    default:
+                        if (RarityOf(entry) != ORANGE)
+                            ++entry;
+                        else if (!CanAdd(entry, old, true) && !CanAdd(entry, old, false))
+                        {
+                            one();
+                            break;
+                        }
+                        seed = Pack(entry, AddOne(entry, old, dice));
+                        break;
+                }
+                break;
+            default: break;
+        }
+    }
+
     // value from table * (100 - (100 - ilvl) / 1.1) / 100, to one decimal place
     inline float Scaled(float value, uint32_t itemLevel)
     {
@@ -646,6 +826,38 @@ namespace RolledGear
             std::snprintf(number, sizeof(number), "%ld", tenths / 10);
         char line[128];
         std::snprintf(line, sizeof(line), StatText(stat), number);
+        return line;
+    }
+
+    // One modifier in words: "Swift" and "+1.1% run speed", "the Boar" and "+6.5 Strength, +6.5 Spirit". The prefixes are counted first.
+    struct ModLine
+    {
+        bool prefix;
+        char const* name;
+        std::string text;
+    };
+
+    inline ModLine LineOf(uint32_t entry, Rolled const& rolled, uint32_t which)
+    {
+        Totals totals;
+        ModLine line;
+        line.prefix = which < rolled.prefixCount;
+        if (line.prefix)
+        {
+            line.name = PrefixAt(rolled.prefixes[which]).name;
+            AddPrefix(entry, rolled.prefixes[which], rolled.triple[which], totals);
+        }
+        else
+        {
+            line.name = SuffixAt(rolled.suffixes[which - rolled.prefixCount]).name;
+            AddSuffix(entry, rolled.suffixes[which - rolled.prefixCount], totals);
+        }
+        for (uint8_t stat = 0; stat < STAT_COUNT; ++stat)
+        {
+            std::string const text = StatLine(stat, totals[stat]);
+            if (!text.empty())
+                line.text += (line.text.empty() ? "" : ", ") + text;
+        }
         return line;
     }
 
