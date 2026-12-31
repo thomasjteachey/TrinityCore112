@@ -16,6 +16,7 @@
  */
 
 #include "Unit.h"
+#include "RolledGear.h"
 #include "Creature.h"
 #include "EternityClassStats.h"
 #include "EternityStatRules.h"
@@ -678,6 +679,7 @@ void Player::UpdateBlockPercentage()
         value += GetTotalAuraModifier(SPELL_AURA_MOD_BLOCK_PERCENT);
         // Increase from rating
         value += GetRatingBonusValue(CR_BLOCK);
+        value += m_rolledGear[RolledGear::BLOCK];
 
         if (sWorld->getBoolConfig(CONFIG_STATS_LIMITS_ENABLE))
              value = value > sWorld->getFloatConfig(CONFIG_STATS_LIMITS_BLOCK) ? sWorld->getFloatConfig(CONFIG_STATS_LIMITS_BLOCK) : value;
@@ -715,6 +717,7 @@ void Player::UpdateCritPercentage(WeaponAttackType attType)
 
     // flat = bonus from crit auras, pct = bonus from agility, combat rating = mods from items
     float value = GetBaseModValue(modGroup, FLAT_MOD) + GetBaseModValue(modGroup, PCT_MOD) + GetRatingBonusValue(cr);
+    value += m_rolledGear[attType == RANGED_ATTACK ? RolledGear::RANGED_CRIT : RolledGear::MELEE_CRIT] + m_rolledGear[RolledGear::ALL_CRIT];
 
     // Forever applies the skill difference once, against the actual target in
     // Unit::GetUnitCriticalChanceTaken. Keep the sheet independent of the weapon skill.
@@ -837,6 +840,7 @@ void Player::UpdateParryPercentage()
         diminishing += (GetRatingBonusValue(CR_DEFENSE_SKILL) * 0.04f);
         // Parry from SPELL_AURA_MOD_PARRY_PERCENT aura
         nondiminishing += GetTotalAuraModifier(SPELL_AURA_MOD_PARRY_PERCENT);
+        nondiminishing += m_rolledGear[RolledGear::PARRY];
 
         // apply diminishing formula to diminishing parry chance
         value = CalculateDiminishingReturns(parry_cap, GetClass(), nondiminishing, diminishing);
@@ -877,6 +881,7 @@ void Player::UpdateDodgePercentage()
     nondiminishing += GetTotalAuraModifier(SPELL_AURA_MOD_DODGE_PERCENT);
     // Dodge from rating
     diminishing += GetRatingBonusValue(CR_DODGE);
+    nondiminishing += m_rolledGear[RolledGear::DODGE];
 
     // apply diminishing formula to diminishing dodge chance
     float value = CalculateDiminishingReturns(dodge_cap, GetClass(), nondiminishing, diminishing);
@@ -908,6 +913,7 @@ void Player::UpdateSpellCritChance(uint32 school)
     crit += GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL, 1<<school);
     // Increase crit from spell crit ratings
     crit += GetRatingBonusValue(CR_CRIT_SPELL);
+    crit += m_rolledGear[RolledGear::SPELL_CRIT] + m_rolledGear[RolledGear::ALL_CRIT];
 
     // Store crit value
     SetFloatValue(PLAYER_SPELL_CRIT_PERCENTAGE1 + school, crit);

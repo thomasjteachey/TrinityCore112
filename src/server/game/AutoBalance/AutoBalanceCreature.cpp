@@ -1,4 +1,5 @@
 #include "AutoBalance/AutoBalanceCreature.h"
+#include "RolledGear.h"
 #include "AutoBalance/AutoBalanceConfig.h"
 #include "AutoBalance/AutoBalanceMapData.h"
 #include "Creature.h"
@@ -593,7 +594,7 @@ void ScaleCreature(Creature* creature)
 
     uint32 const oldMaxHealth = creature->GetMaxHealth();
     float const healthPct = oldMaxHealth ? std::clamp(static_cast<float>(creature->GetHealth()) / static_cast<float>(oldMaxHealth), 0.0f, 1.0f) : 1.0f;
-    uint32 const newHealth = std::max<uint32>(1u, static_cast<uint32>(std::round(info.BaseValues.Health * info.Multipliers.Health)));
+    uint32 const newHealth = std::max<uint32>(1u, static_cast<uint32>(std::round(info.BaseValues.Health * info.Multipliers.Health * RolledGear::HealthFactor(creature))));
     creature->SetCreateHealth(newHealth);
     creature->SetMaxHealth(newHealth);
     creature->SetStatFlatModifier(UNIT_MOD_HEALTH, BASE_VALUE, static_cast<float>(newHealth));

@@ -16,6 +16,7 @@
  */
 
 #include "Object.h"
+#include "RolledGear.h"
 #include "EternityClassRules.h"
 #include "EternityItemRules.h"
 #include "Configuration/Config.h"   // IsPvpLevelPenaltyWaived reads a config key
@@ -2655,6 +2656,8 @@ int32 WorldObject::ModSpellDuration(SpellInfo const* spellInfo, WorldObject cons
         durationMod = std::min(durationMod_always, durationMod_not_stack);
         if (durationMod != 0)
             AddPct(duration, durationMod);
+
+        duration = int32(float(duration) * RolledGear::DebuffFactor(ToUnit(), unitTarget, spellInfo, uint32(mechanicMask)));
     }
     else
     {
@@ -2889,6 +2892,8 @@ SpellMissInfo WorldObject::MagicSpellHitResult(Unit* victim, SpellInfo const* sp
         modHitChance -= int32(victim->ToPlayer()->GetRatingBonusValue(CR_HIT_TAKEN_SPELL));
 
     int32 HitChance = modHitChance * 100;
+    if (Player const* rolledVictim = victim->ToPlayer())
+        HitChance -= int32(rolledVictim->GetRolledGear()[RolledGear::RESIST] * 100.0f);
     // Increase hit chance from attacker SPELL_AURA_MOD_SPELL_HIT_CHANCE and attacker ratings
     if (Unit const* unit = ToUnit())
         HitChance += int32(unit->m_modSpellHitChance * 100.0f);

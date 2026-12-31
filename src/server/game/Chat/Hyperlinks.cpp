@@ -16,6 +16,7 @@
  */
 
 #include "Hyperlinks.h"
+#include "RolledGear.h"
 #include "advstd.h"
 #include "Common.h"
 #include "DBCStores.h"
@@ -130,6 +131,9 @@ struct LinkValidator<LinkTags::item>
 {
     static bool IsTextValid(ItemLinkData const& data, std::string_view text)
     {
+        if (data.RolledSeed)
+            return text == RolledGear::Name(data.Item->ItemId, data.RolledSeed, data.Item->Name1.c_str());
+
         ItemLocale const* locale = sObjectMgr->GetItemLocale(data.Item->ItemId);
 
         std::array<char const*, 16> const* randomSuffixes = nullptr;
@@ -168,6 +172,8 @@ struct LinkValidator<LinkTags::item>
 
     static bool IsColorValid(ItemLinkData const& data, HyperlinkColor c)
     {
+        if (RolledGear::IsRolled(data.Item->ItemId) && c == RolledGear::Color(RolledGear::RarityOf(data.Item->ItemId)))
+            return true;
         return c == ItemQualityColors[data.Item->Quality];
     }
 };

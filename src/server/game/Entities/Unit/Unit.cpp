@@ -16,6 +16,7 @@
  */
 
 #include "Unit.h"
+#include "RolledGear.h"
 #include "DeathThrow.h"
 #include "EternityClassRules.h"
 #include "EternityCombat.h"
@@ -1395,6 +1396,7 @@ static bool IsDuelOpponentsBlow(Unit const* attacker, Player const* opponent)
 
     // Hook for OnDamage Event
     sScriptMgr->OnDamage(attacker, victim, damage, damagetype, cleanDamage);
+    RolledGear::OnDamage(attacker, victim, damage);
 
     // Signal to pets that their owner was attacked - except when DOT.
     if (attacker != victim && damagetype != DOT)
@@ -1918,6 +1920,7 @@ void Unit::CalculateSpellDamageTaken(SpellNonMeleeDamage* damageInfo, int32 dama
     // Calculate absorb resist
     if (damage < 0)
         damage = 0;
+    damage = int32(float(damage) * RolledGear::DamageFactor(damageInfo->attacker, victim, spellInfo, attackType));
 
     damageInfo->damage = damage;
     // absorb and split scripts see the crit (Sacrificial Aura: Reckoning on the paladin)
@@ -2081,6 +2084,7 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
 
         // Script Hook For CalculateMeleeDamage -- Allow scripts to change the Damage pre class mitigation calculations
         sScriptMgr->ModifyMeleeDamage(damageInfo->Target, damageInfo->Attacker, damage);
+        damage = uint32(float(damage) * RolledGear::DamageFactor(damageInfo->Attacker, damageInfo->Target, nullptr, damageInfo->AttackType));
 
         // Calculate armor reduction
         if (!damageInfo->IgnoreArmor && Unit::IsDamageReducedByArmor(SpellSchoolMask(damageInfo->Damages[i].DamageSchoolMask)))
@@ -3804,6 +3808,8 @@ float Unit::GetUnitDodgeChance(WeaponAttackType attType, Unit const* victim) con
         {
             chance = 5.0f;
             chance += victim->GetTotalAuraModifier(SPELL_AURA_MOD_DODGE_PERCENT);
+            if (RolledGear::HasMonsterMod(RolledGear::MonsterField(victim), RolledGear::ELUSIVE))
+                chance += 15.0f;
 
             if (skillDiff <= 10)
                 skillBonus = skillDiff * 0.1f;
@@ -9069,6 +9075,20 @@ int32 Unit::SpellBaseDamageBonusDone(SpellSchoolMask schoolMask) const
         // Base value
         DoneAdvertisedBenefit += ToPlayer()->GetBaseSpellPowerBonus();
 
+        RolledGear::Totals const& rolled = ToPlayer()->GetRolledGear();
+        float rolledPower = rolled[RolledGear::SPELL_POWER];
+        if (schoolMask & SPELL_SCHOOL_MASK_FIRE)
+            rolledPower += rolled[RolledGear::FIRE];
+        if (schoolMask & SPELL_SCHOOL_MASK_HOLY)
+            rolledPower += rolled[RolledGear::HOLY];
+        if (schoolMask & SPELL_SCHOOL_MASK_FROST)
+            rolledPower += rolled[RolledGear::FROST];
+        if (schoolMask & SPELL_SCHOOL_MASK_SHADOW)
+            rolledPower += rolled[RolledGear::SHADOW];
+        if (schoolMask & SPELL_SCHOOL_MASK_NATURE)
+            rolledPower += rolled[RolledGear::NATURE];
+        DoneAdvertisedBenefit += int32(std::lround(rolledPower));
+
         // Damage bonus from stats
         AuraEffectList const& mDamageDoneOfStatPercent = GetAuraEffectsByType(SPELL_AURA_MOD_SPELL_DAMAGE_OF_STAT_PERCENT);
         for (AuraEffect const* aurEff : mDamageDoneOfStatPercent)
@@ -9771,6 +9791,7 @@ int32 Unit::SpellBaseHealingBonusDone(SpellSchoolMask schoolMask) const
     {
         // Base value
         advertisedBenefit += ToPlayer()->GetBaseSpellPowerBonus();
+        advertisedBenefit += int32(std::lround(ToPlayer()->GetRolledGear()[RolledGear::SPELL_POWER] + ToPlayer()->GetRolledGear()[RolledGear::HEALING]));
 
         // Healing bonus from stats
         AuraEffectList const& mHealingDoneOfStatPercent = GetAuraEffectsByType(SPELL_AURA_MOD_SPELL_HEALING_OF_STAT_PERCENT);
@@ -10889,6 +10910,14 @@ void Unit::UpdateSpeed(UnitMoveType mtype)
     float speed = std::max(non_stack_bonus, stack_bonus);
     if (main_speed_mod)
         AddPct(speed, main_speed_mod);
+
+    if (mtype == MOVE_RUN)
+    {
+        if (Player const* player = ToPlayer())
+            speed *= 1.0f + player->GetRolledGear()[IsMounted() ? RolledGear::MOUNT_SPEED : RolledGear::RUN_SPEED] / 100.0f;
+        else if (RolledGear::HasMonsterMod(RolledGear::MonsterField(this), RolledGear::SWIFT))
+            speed *= 1.3f;
+    }
 
     // A battleground with long roads can put a floor under every mount's speed.
     if (mtype == MOVE_RUN && GetTypeId() == TYPEID_PLAYER && IsMounted())
@@ -13631,6 +13660,8 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
 
             if (creature->GetLootMode() > 0)
                 loot->generateMoneyLoot(creature->GetCreatureTemplate()->mingold, creature->GetCreatureTemplate()->maxgold);
+
+            RolledGear::AddCreatureLoot(creature, looter);
 
             if (group)
             {

@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <vector>
 #include "AuctionHouseMgr.h"
+#include "RolledGear.h"
 #include "Config.h"
 #include "AccountMgr.h"
 #include "Bag.h"
@@ -1042,7 +1043,9 @@ void AuctionHouseObject::BuildListAuctionItems(WorldPacket& data, Player* player
             //  used in BuildAuctionInfo() which then causes wrong items to be listed
             int32 propRefID = item->GetItemRandomPropertyId();
 
-            if (propRefID)
+            if (RolledGear::IsRolled(proto->ItemId))
+                name = RolledGear::Name(proto->ItemId, propRefID, name.c_str());
+            else if (propRefID)
             {
                 // Append the suffix to the name (ie: of the Monkey) if one exists
                 // These are found in ItemRandomSuffix.dbc and ItemRandomProperties.dbc

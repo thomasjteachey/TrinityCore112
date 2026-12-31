@@ -66,6 +66,7 @@ namespace Trinity::Hyperlinks
         uint32 RandomSuffixBaseAmount; /* ITEM_FIELD_PROPERTY_SEED - only nonzero for RandomSuffix items, AllocationPct from DBC are multiplied with this, then floored, to get stat value */
         uint8 RenderLevel;
         bool IsBuggedInspectLink;
+        int32 RolledSeed; // rolled gear (RolledGearTable.h): the random property id is a seed, 0 for every other item
     };
 
     struct QuestLinkData

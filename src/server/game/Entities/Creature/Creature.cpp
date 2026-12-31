@@ -16,6 +16,7 @@
  */
 
 #include "Creature.h"
+#include "RolledGear.h"
 #include "AutoBalance/AutoBalanceCreature.h"
 #include "BattlegroundMgr.h"
 #include "CellImpl.h"
@@ -669,6 +670,7 @@ bool Creature::UpdateEntry(uint32 entry, CreatureData const* data /*= nullptr*/,
 
     if (updateLevel)
         SelectLevel();
+    RolledGear::RollMonster(this, false);
 
     // Do not update guardian stats here - they are handled in Guardian::InitStatsForLevel()
     if (!IsGuardian())
@@ -1664,7 +1666,7 @@ void Creature::UpdateLevelDependantStats()
     float healthmod = _GetHealthMod(rank);
 
     uint32 basehp = stats->GenerateHealth(cInfo);
-    uint32 health = uint32(basehp * healthmod);
+    uint32 health = uint32(basehp * healthmod * RolledGear::HealthFactor(this));
 
     SetCreateHealth(health);
     SetMaxHealth(health);
@@ -2883,6 +2885,7 @@ void Creature::Respawn(bool force)
                 UpdateEntry(m_originalEntry);
 
             SelectLevel();
+            RolledGear::RollMonster(this, true);
 
             setDeathState(JUST_RESPAWNED);
 

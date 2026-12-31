@@ -19,6 +19,7 @@
 #define TRINITY_FORMULAS_H
 
 #include "DBCStores.h"
+#include "RolledGear.h"
 #include "Creature.h"
 #include "Log.h"
 #include "Map.h"
@@ -191,6 +192,7 @@ namespace Trinity
                     }
 
                     xpMod *= creature->GetCreatureTemplate()->ModExperience;
+                    xpMod *= RolledGear::HealthFactor(creature); // a rarer monster takes that much longer
                 }
 
                 xpMod *= isBattleGround ? sWorld->getRate(RATE_XP_BG_KILL) : sWorld->getRate(RATE_XP_KILL);

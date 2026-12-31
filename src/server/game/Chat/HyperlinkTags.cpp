@@ -16,6 +16,7 @@
  */
 
 #include "Hyperlinks.h"
+#include "RolledGear.h"
 #include "AchievementMgr.h"
 #include "ObjectMgr.h"
 #include "SpellInfo.h"
@@ -131,6 +132,15 @@ bool Trinity::Hyperlinks::LinkTags::item::StoreTo(ItemLinkData& val, std::string
     { // this is the bug case, the id we received is actually static_cast<uint16>(i16RandomPropertyId)
         randomPropertyId = static_cast<int16>(randomPropertyId);
         val.IsBuggedInspectLink = true;
+    }
+
+    val.RolledSeed = 0;
+    if (RolledGear::IsRolled(itemId))
+    {
+        val.RandomSuffix = nullptr;
+        val.RandomProperty = nullptr;
+        val.RolledSeed = randomPropertyId;
+        return randomPropertyId >= 0 && randomPropertyId <= int32(RolledGear::MAX_SEED) && !val.RandomSuffixBaseAmount;
     }
 
     if (randomPropertyId < 0)
