@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
         big /= VideoPlayer::WIDTH * VideoPlayer::HEIGHT;
         small /= w * h;
         printf("green on average %.1f, at an eighth (%u x %u) %.1f, %zu pixels in all\n", big, w, h, small, pixels.size());
-        Check(w == 160 && h == 90 && fabs(big - small) < 2, "the smaller sizes show the same");
+        Check(w == VideoPlayer::WIDTH / 8 && h == VideoPlayer::HEIGHT / 8 && fabs(big - small) < 2, "the smaller sizes show the same");
         Check(VideoPlayer::Level(~0u, w, h) == pixels.size() && w == 1 && h == 1, "down to one pixel");
     }
     const VideoPlayer::Status status = VideoPlayer::GetStatus();
