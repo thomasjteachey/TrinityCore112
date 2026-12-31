@@ -64,6 +64,15 @@ int main()
             uint32_t const one = WithMonsterMod(MONSTER_MARK | ORANGE, i, mod);
             Check(IsMonster(one) && MonsterRarity(one) == ORANGE && MonsterModAt(one, i) == mod && HasMonsterMod(one, mod) && MonsterModText(mod)[0] && MonsterModAbout(mod).name[0], "a modifier's place");
         }
+    // What a client up to 1.00092 makes of it: the first ten as they are, the others as nothing it has a name for
+    for (uint8_t mod = MOD_NONE + 1; mod < MONSTER_MOD_COUNT; ++mod)
+        for (uint32_t i = 0; i < MONSTER_MODS; ++i)
+        {
+            uint32_t const one = WithMonsterMod(MONSTER_MARK | PURPLE, i, mod);
+            uint32_t const old = (one >> (4 + i * 4)) & 15;
+            Check((one & 0xFF00000Fu) == (0xCE000000u | PURPLE) && (mod <= HOARDING ? old == mod : old == 0 || old > HOARDING), "an old client");
+        }
+    Check(MonsterModAt(0xCE000000u | ORANGE | SWIFT << 4 | HOARDING << 8 | GIANT << 12 | WARDED << 16, 3) == WARDED, "an old server");
     Check(!IsMonster(0) && !IsMonster(1767100000u) && !HasMonsterMod(0, SWIFT), "no monster field");
 
     for (uint32_t entry : { EntryOf(21, 11, PURPLE), EntryOf(47, 11, PURPLE), EntryOf(42, 17, ORANGE), EntryOf(36, 5, BLUE) })

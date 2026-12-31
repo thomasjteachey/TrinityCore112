@@ -439,7 +439,9 @@ namespace RolledGear
     // ---- monsters ----
     //
     // A creature's rarity and modifiers are its UNIT_FIELD_PET_NAME_TIMESTAMP, which everybody sees and only named pets use:
-    //   0xCE000000 | rarity | first modifier << 3 | second << 8 | third << 13 | fourth << 18
+    //   0xCE000000 | rarity | four modifiers, each a code of five bits: the low four at bit 4, 8, 12 and 16, the fifth at 20 to 23
+    // The clients up to 1.00092 know the first ten modifiers and only read the low four bits. The codes of the others are
+    // chosen so that such a client finds nothing it knows there (0 or 11 to 15) and shows no name rather than a wrong one.
 
     enum MonsterMod : uint8_t
     {
@@ -447,9 +449,12 @@ namespace RolledGear
         POUNDING, PURIFYING, EXPLOSIVE, SPLITTING, POPULAR, JITTERY, COPYCAT, MIRRORED, FEAST, COWARDICE, BORROWING, MONSTER_MOD_COUNT
     };
 
-    enum : uint32_t { MONSTER_MARK = 0xCE000000u, MONSTER_MARK_MASK = 0xFF800000u, MONSTER_MODS = 4, MONSTER_MOD_BITS = 5 };
+    enum : uint32_t { MONSTER_MARK = 0xCE000000u, MONSTER_MARK_MASK = 0xFF000000u, MONSTER_MODS = 4 };
 
-    static_assert(MONSTER_MOD_COUNT <= 1u << MONSTER_MOD_BITS, "a modifier has five bits");
+    // 1 to 16 are their own code, 17 to 21 are 27 to 31. There are no more of these: the next one is one old clients misread.
+    static_assert(MONSTER_MOD_COUNT <= 22, "no code left that old clients do not misread");
+    inline uint32_t MonsterModCode(uint8_t mod)     { return mod <= 16 ? mod : mod + 10u; }
+    inline uint8_t MonsterModOfCode(uint32_t code)  { return code <= 16 ? uint8_t(code) : code >= 27 ? uint8_t(code - 10) : uint8_t(MOD_NONE); }
 
     struct MonsterModInfo { char const* name; bool suffix; char const* text; };
 
@@ -494,13 +499,19 @@ namespace RolledGear
         return title;
     }
 
-    inline uint32_t WithMonsterMod(uint32_t field, uint32_t index, uint8_t mod) { return field | uint32_t(mod) << (3 + index * MONSTER_MOD_BITS); }
+    inline uint32_t WithMonsterMod(uint32_t field, uint32_t index, uint8_t mod)
+    {
+        uint32_t const code = MonsterModCode(mod);
+        return field | (code & 15) << (4 + index * 4) | (code >> 4) << (20 + index);
+    }
 
-    inline bool IsMonster(uint32_t field)        { return (field & MONSTER_MARK_MASK) == MONSTER_MARK && (field & 7) < RARITY_COUNT; }
-    inline uint8_t MonsterRarity(uint32_t field) { return IsMonster(field) ? uint8_t(field & 7) : uint8_t(WHITE); }
+    inline bool IsMonster(uint32_t field)        { return (field & MONSTER_MARK_MASK) == MONSTER_MARK && (field & 15) < RARITY_COUNT; }
+    inline uint8_t MonsterRarity(uint32_t field) { return IsMonster(field) ? uint8_t(field & 15) : uint8_t(WHITE); }
     inline uint8_t MonsterModAt(uint32_t field, uint32_t index)
     {
-        return IsMonster(field) && index < MONSTER_MODS ? uint8_t((field >> (3 + index * MONSTER_MOD_BITS)) & 31) : uint8_t(MOD_NONE);
+        if (!IsMonster(field) || index >= MONSTER_MODS)
+            return MOD_NONE;
+        return MonsterModOfCode(((field >> (4 + index * 4)) & 15) | ((field >> (20 + index)) & 1) << 4);
     }
     inline bool HasMonsterMod(uint32_t field, uint8_t mod)
     {
