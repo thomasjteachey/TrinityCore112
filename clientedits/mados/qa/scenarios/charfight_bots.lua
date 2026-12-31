@@ -5,6 +5,20 @@ local now, pauseLeft = 0, 0
 local function wait(seconds) coroutine.yield(seconds) end
 local function Check(ok, text) DevGlueReport(("CHECK %s %s"):format(ok and "ok" or "FAIL", text)) end
 local frames, slowest = 0, 0
+-- What the character screen itself has of a name over a head, and one of the same kind put in the middle by hand.
+local function Names()
+    local name = CharacterFightName1
+    if not name then DevGlueReport("CHECK FAIL no name was ever made"); return end
+    local left, bottom, width, height = name:GetRect()
+    local a, b, w, h = CharacterSelect:GetRect()
+    DevGlueReport(("NAME %s shown %s visible %s alpha %.2f at %s %s size %s %s, screen %s %s %s %s"):format(tostring(name:GetText()), tostring(name:IsShown()), tostring(name:IsVisible()),
+        name:GetAlpha(), tostring(left), tostring(bottom), tostring(width), tostring(height), tostring(a), tostring(b), tostring(w), tostring(h)))
+    for i, parent in ipairs({CharacterSelect, CharacterSelectUI}) do
+        local probe = parent:CreateFontString(nil, "OVERLAY", "GlueFontNormalSmall")
+        probe:SetPoint("CENTER", CharacterSelect, "CENTER", -100, 60 + 20 * i)
+        probe:SetText("probe on " .. (parent:GetName() or "?"))
+    end
+end
 local script = coroutine.create(function()
     wait(1)
     local ever = {falls = 0, spells = 0, blows = 0, heals = 0, leaps = 0, captures = 0}
@@ -19,6 +33,7 @@ local script = coroutine.create(function()
         frames, slowest = 0, 0
         for shot = 1, 12 do
             wait(5)
+            if shot == 1 then Names() end
             report = DevCharacterFight()
             DevGlueReport(("shot field %d at %.0f s: %s"):format(field, now - fought, report))
             Screenshot()

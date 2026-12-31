@@ -13,6 +13,20 @@ local function Pick(index)
     Check(CharacterSelect.selectedIndex == index, "selected character " .. index)
 end
 local function Report() return DevCharacterFight() end
+-- What the character screen itself has of a name over a head, and one of the same kind put in the middle by hand.
+local function Names()
+    local name = CharacterFightName1
+    if not name then DevGlueReport("CHECK FAIL no name was ever made"); return end
+    local left, bottom, width, height = name:GetRect()
+    local a, b, w, h = CharacterSelect:GetRect()
+    DevGlueReport(("NAME %s shown %s visible %s alpha %.2f at %s %s size %s %s, screen %s %s %s %s"):format(tostring(name:GetText()), tostring(name:IsShown()), tostring(name:IsVisible()),
+        name:GetAlpha(), tostring(left), tostring(bottom), tostring(width), tostring(height), tostring(a), tostring(b), tostring(w), tostring(h)))
+    for i, parent in ipairs({CharacterSelect, CharacterSelectUI}) do
+        local probe = parent:CreateFontString(nil, "OVERLAY", "GlueFontNormalSmall")
+        probe:SetPoint("CENTER", CharacterSelect, "CENTER", -100, 60 + 20 * i)
+        probe:SetText("probe on " .. (parent:GetName() or "?"))
+    end
+end
 local script = coroutine.create(function()
     local early = 0
     while (CharacterFight() or 1) > 0 and now < 40 do
@@ -23,6 +37,7 @@ local script = coroutine.create(function()
     local report = Report()
     DevGlueReport("FIGHT " .. report)
     Check(report:find("left over 0", 1, true), "nothing left over of the world before")
+    Names()
     local named = 0
     for index = 1, GetNumCharacters() do
         Pick(index)
