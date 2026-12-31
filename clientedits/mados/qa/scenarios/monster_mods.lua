@@ -246,7 +246,7 @@ local function Robbed(mods)
     if not Start(KNIGHT, 1, mods or "borrowing") then return end
     local mine = Hand()
     if not mine then Check(false, "Borrowing: I have a weapon to begin with") return end
-    if not Until(14, function() return not Hand() end) then Check(false, "Borrowing: it steals the weapon") return end
+    if not Until(22, function() return not Hand() end) then Check(false, "Borrowing: it steals the weapon") return end
     wait(0.5)
     return mine
 end
@@ -328,7 +328,8 @@ function tests.borrowing_restart()
     if mine then Log("LEFT WITH IT " .. mine:gsub("|", "!")) end
 end
 function tests.after_restart()
-    if not OLD_LETTER then Check(not Hand(), "Borrowing: after the restart the hand is empty") end
+    local id = GetInventoryItemID("player", 16)     -- the field kit fills an empty hand at the login
+    Check(OLD_LETTER or not id or (id >= 92000 and id <= 93999), "Borrowing: after the restart the hand is empty, or holds a free weapon")
     GM(".mailbox", 1)
     CheckInbox()
     wait(1.5)

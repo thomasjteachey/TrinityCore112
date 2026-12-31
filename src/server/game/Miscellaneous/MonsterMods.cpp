@@ -95,7 +95,7 @@ namespace
     constexpr uint32 SpellDispel = 527, SpellDisarm = 676, SpellBubble = 642, SpellHearth = 8690, SpellExplode = 47496;
     constexpr uint32 KitExplosion = 1424, KitDispelled = 226, KitGrow = 270, KitBlink = 267, KitArrive = 3394, KitHome = 365;
 
-    constexpr uint32 SlamEvery = 8000, PurifyEvery = 4000, CopyEvery = 8000, BorrowEvery = 25000;
+    constexpr uint32 SlamEvery = 8000, PurifyEvery = 4000, CopyEvery = 8000, BorrowEvery = 25000, BorrowAgain = 5000;
     constexpr uint32 FuseTime = 2000, HearthTime = 10000, BubbleTime = 8000, MinionIdle = 10000;
     constexpr uint32 MostLevels = 5;
     constexpr float ExplosionRange = 8.0f, ExplosionPart = 0.30f, SmallScale = 0.6f, WeaponDamage = 1.25f;
@@ -330,11 +330,12 @@ namespace
         uint32 const picture = player->GetUInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID);
         if (!weapon || !picture)
             return;
-        state.BorrowWait = BorrowEvery;
+        state.BorrowWait = BorrowAgain;
         creature->CastSpell(player, SpellDisarm, true);
         if (!player->HasAura(SpellDisarm, creature->GetGUID()))
             return;                                         // it missed, or the player cannot be disarmed
 
+        state.BorrowWait = BorrowEvery;
         static char const* const lines[] = { "Yoink!", "Ooh, is this for me?", "Mine now!", "Finders keepers!" };
         state.Lender = player->GetGUID();
         state.OwnWeapon = creature->GetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID);
