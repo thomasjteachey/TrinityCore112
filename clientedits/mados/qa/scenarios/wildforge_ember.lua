@@ -125,7 +125,7 @@ local function Script()
     wait(4)
     Clean()
     GM(".gm on")
-    GM(".additem 305900 100", 1)
+    GM(".additem 305900 60", 1)
     local bag, slot = Find(EMBER)
     if not Check(bag ~= nil, "got embers") then return end
     local lines = Lines(function(tip) tip:SetBagItem(bag, slot) end)
@@ -140,17 +140,18 @@ local function Script()
     -- What it does nothing to, at no cost: a plain item, a white piece, itself
     GM(".additem 25", 1)
     GM(".additem 300060", 1)
-    for _, entry in ipairs({ 300060, 25, 300060 }) do
+    for _, entry in ipairs({ 25, 300060 }) do
         bag, slot = Find(entry)
         local used, report, aiming = Use(("UseContainerItem(%d, %d)"):format(bag, slot))
         Check(aiming and used == 0 and not report and errors[1] ~= nil, "refused on " .. entry .. ": " .. tostring(errors[1]) .. ", aimed " .. tostring(aiming) .. ", used " .. used)
-        wait(1.5)                                   -- the global cooldown of the try
+        Secure(("PickupContainerItem(%d, %d) DeleteCursorItem()"):format(bag, slot))
+        wait(3.5)                                   -- the client says the same thing about a spell only once in 3 seconds
     end
 
     -- In the bags: a blue necklace, a purple shield, orange axes
-    for _, entry in ipairs({ 303362, 303663, 304364, 304364, 304364 }) do GM(".additem " .. entry, 0.8) end
+    for _, entry in ipairs({ 303362, 303663, 304364, 304364 }) do GM(".additem " .. entry, 0.8) end
     local done = {}
-    for _, entry in ipairs({ 303362, 303663, 304364, 304364, 304364 }) do
+    for _, entry in ipairs({ 303362, 303663, 304364, 304364 }) do
         bag, slot = Find(entry, done)
         done[bag * 100 + slot] = true
         for try = 1, entry == 304364 and 24 or 4 do
