@@ -22,6 +22,7 @@ local script = coroutine.create(function()
         Check(report:match("missing (%d+)") == "0", ("field %d: %s objects, %.0f frames a second"):format(field, report:match("objects (%d+)") or "?", rate))
         Check(on and tonumber(at) == field and (ground or 0) > 600 and not report:find("blows 0, spells 0", 1, true),
             ("field %d after %.1f s: %s"):format(field, loaded, report))
+        Check(report:find("crossed 0,", 1, true), ("field %d: nobody through a wall (%s)"):format(field, report:match("crossed %d+") or "?"))
         DevGlueReport("shot field " .. field)
         Screenshot()
         wait(0.3)

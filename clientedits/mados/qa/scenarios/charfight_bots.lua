@@ -1,5 +1,5 @@
 -- A glue script for charfight_bots.ps1: the character screen's fight goes on for a minute at each of some places. The realm's
--- bots play it: they have to cast, heal, charge or blink, fall and come back.
+-- bots play it: they have to cast, heal, charge or blink; nobody falls, and nobody goes through a wall.
 local FIELDS = {0, 1, 3}
 local now, pauseLeft = 0, 0
 local function wait(seconds) coroutine.yield(seconds) end
@@ -22,7 +22,7 @@ end
 local script = coroutine.create(function()
     wait(1)
     local ever = {falls = 0, spells = 0, blows = 0, heals = 0, leaps = 0, captures = 0}
-    local turned, hidden, thoughts = 0, 0, {}
+    local turned, hidden, thoughts, report0 = 0, 0, {}, ""
     for _, field in ipairs(FIELDS) do
         local began = now
         DevCharacterScreen("2", "0", tostring(10 + field))
@@ -37,6 +37,7 @@ local script = coroutine.create(function()
             report = DevCharacterFight()
             DevGlueReport(("shot field %d at %.0f s: %s"):format(field, now - fought, report))
             Screenshot()
+            report0 = report
             local _, a = report:gsub(" turned", "")
             local _, b = report:gsub(" hidden", "")
             turned, hidden = turned + a, hidden + b
@@ -44,9 +45,11 @@ local script = coroutine.create(function()
         end
         Check(true, ("field %d: %.0f frames a second, slowest %.0f ms"):format(field, frames / (now - fought), slowest * 1000))
         for what, sum in pairs(ever) do ever[what] = sum + tonumber(report:match(what .. " (%d+)") or 0) end
-        Check(tonumber(report:match("spells (%d+)")) > 100 and tonumber(report:match("falls (%d+)")) > 0, ("field %d: it is a real fight"):format(field))
-        Check((tonumber(report:match("(%d+) stand")) or 0) >= 4, ("field %d: they come back"):format(field))
+        Check(tonumber(report:match("spells (%d+)")) > 100 and report:find("falls 0,", 1, true), ("field %d: it is a real fight, and nobody falls"):format(field))
+        Check(report:find("crossed 0,", 1, true), ("field %d: nobody through a wall (%s)"):format(field, report:match("crossed %d+") or "?"))
+        Check((tonumber(report:match("(%d+) stand")) or 0) >= 4, ("field %d: they all stand"):format(field))
     end
+    Check(tonumber(report0:match("held (%d+)")) > 20, "states are held once they have begun: " .. report0:match("held %d+"))
     local kinds = 0
     for _ in pairs(thoughts) do kinds = kinds + 1 end
     Check(kinds >= 5, ("the watched one had %d different thoughts"):format(kinds))
