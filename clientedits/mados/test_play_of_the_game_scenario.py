@@ -1,6 +1,6 @@
 """python test_play_of_the_game_scenario.py: qa/scenarios/play_of_the_game.lua against a pretend client, in a few seconds.
 
-A good client has to pass every check of all five matches, each kind of bad one has to fail one of them, and the
+A good client has to pass every check of all eight kinds of match, each kind of bad one has to fail one of them, and the
 scenario has to quit by itself whatever happens: a run on the shared client is too dear to find that out there.
 """
 
@@ -12,6 +12,7 @@ from lupa.lua51 import LuaRuntime
 
 MOCK = r'''
 T, CV, SHOTS, UPD, EV, QUITS = 0, { playOfTheGame = "1" }, 0, {}, {}, 0
+MATCHES, MATCH = { "keyoff", "watch", "escape", "leave", "late", "off", "cancel", "empty" }, 0
 MadosSelfTestLog = {}
 MAX_BATTLEFIELD_QUEUES = 2
 function GetTime() return T end
@@ -44,7 +45,8 @@ function GetBattlefieldStatus(n) return n == 1 and QUEUED and T > QUEUED + 3 and
 function MadosQASecure(t)
     if t:find("INTERACTTARGET") then ARENA = true
     elseif t:find("^TargetNearestEnemy") or t:find('^TargetUnit%("Star') then if BAD == "tab" then TARGET = "Star" end
-    elseif t:find("JoinBattlefield") then QUEUED, NEXT = T, t:find("2") and "arena" or "pvp"; ARENA = false
+    elseif t:find("JoinBattlefield") then QUEUED, NEXT, MATCH = T, t:find("2") and "arena" or "pvp", MATCH + 1; ARENA = false
+    elseif t:find("LeaveBattlefield") then Out()
     elseif t:find("AcceptBattlefieldPort") then KIND, SINCE = NEXT, T
     elseif t:find("ToggleGameMenu") then if BAD == "menu" then MENU = true else UI, SCORES, OVERAT = true, true, T + 0.8 end end
 end
@@ -72,9 +74,10 @@ function ForceQuit() QUITS = QUITS + 1 end
 PLAY = r'''
 for i = 1, 60000 do
     T = T + 0.05
-    if KIND ~= "none" and not WINNER and T > SINCE + 20 and BAD ~= "endless" then
+    local left = MATCHES[MATCH] == "cancel" or MATCHES[MATCH] == "empty"
+    if KIND ~= "none" and not WINNER and T > SINCE + 20 and BAD ~= "endless" and (not left or BAD == "tooearly") then
         WINNER, SCORES, OVERAT = 0, BAD ~= "noscores", nil
-        if (CV.playOfTheGame == "1" or BAD == "notoff") and BAD ~= "noplay" then PLAYING, UI = T, false end
+        if (CV.playOfTheGame == "1" or BAD == "notoff") and BAD ~= "noplay" and (MATCHES[MATCH] ~= "keyoff" or BAD == "keyignored") then PLAYING, UI = T, false end
         if PLAYING and BAD == "log" then for _, f in ipairs(EV) do f(nil, "COMBAT_LOG_EVENT_UNFILTERED", T, "UNIT_DIED", "0xF000000000000101", "Star", 0, "0x0", "", 0) end end
     end
     if PLAYING and (OVERAT and T > OVERAT or T > PLAYING + 7.8 or LATE and BAD ~= "waits" and T > PLAYING + 1.5) and BAD ~= "endlessplay" then PLAYING, UI, OVERAT = nil, true, nil end
@@ -87,6 +90,7 @@ BAD = {     # what is wrong with the client, and what the scenario has to say ab
     "tab": "can be targeted", "slow": "the clip was whole", "waits": "only the card",
     "missing": "stand-ins were there", "camera": "the camera stayed", "packets": "packets were played", "falls": "the player stood still",
     "log": "combat log", "leftover": "nothing of it is left", "uilost": "the interface is there", "endlessplay": "it ended",
+    "keyignored": "FAIL keyoff: nothing plays", "tooearly": "still under way when we left",
     "nopage": "on the page that opened", "noqueue": "quit: never invited", "endless": "quit: the match never ended", "stuck": "quit: never got out",
 }
 

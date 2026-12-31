@@ -939,7 +939,7 @@ class TC_GAME_API Battleground
 
         // Centurion: Play of the Game (BattlegroundPlay.h). The match's recorder, nullptr: it has none.
         BattlegroundPlay* GetPlay() const { return m_Play.get(); }
-        std::unique_ptr<BattlegroundPlay>& GetPlayHolder() { return m_Play; }
+        std::shared_ptr<BattlegroundPlay>& GetPlayHolder() { return m_Play; }
         // How long the clients are busy with it once the match is decided, in milliseconds, 0: there is none.
         uint32 GetPlayOfTheGameTime() const { return m_PlayTime; }
 
@@ -1283,7 +1283,7 @@ class TC_GAME_API Battleground
         uint32 m_ResetStatTimer;
         std::unordered_map<ObjectGuid, uint32> m_MatchHonor;   // NoteMatchHonor
         ByteBuffer m_VictoryPodium;                             // what BuildVictoryPodium made, sent behind the final scoreboard
-        std::unique_ptr<BattlegroundPlay> m_Play;               // Play of the Game
+        std::shared_ptr<BattlegroundPlay> m_Play;               // Play of the Game; never shared: a match is copied from its template, which has none
         uint32 m_PlayTime = 0;
         uint32 m_TrackedTime = 0;                               // how much of the match TrackHardControl has seen
         std::unordered_set<ObjectGuid> m_FoughtHuman;          // NotePvPCombat

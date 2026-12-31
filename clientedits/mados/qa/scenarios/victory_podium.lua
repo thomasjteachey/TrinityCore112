@@ -1,15 +1,16 @@
--- The victory podium at the end of a real match on CenturionDev. Run it through victory_podium_run.sh, which puts a line
---   PODIUM = { matches = { "arena", "ab" }, expect = 0 with the server's half off, else nil }
--- before this file and plays the server's part over the realm's console (start and end of the match).
---   ab      queues for Arathi Basin from the PvP window and stays at its own base, so the winners are far away
---   arena   asks the arena battlemaster in Orgrimmar for a 3v3 skirmish, which the bots play to its end nearby
--- It logs how long after the end the podium stood there, who stands on it and whether this client can see them, checks
--- that it covers neither the scores nor the leave button, that the option, the scoreboard's toggle and a second opening
--- work, and leaves with the scoreboard's own button. The hard control column is looked at during the match and after it,
--- and in Arathi Basin also early on, while the driver still has the conf key off.
+-- The victory podium at the end of real matches on CenturionDev. Run it through victory_podium_run.sh, which puts a line
+--   PODIUM = { matches = { "Arathi Basin", "arena" }, side = "horde", full = false, expect = 0 with the server's half off }
+-- before this file. A battleground is queued for from the PvP window, "arena" is a 3v3 skirmish from the battlemaster in
+-- Orgrimmar. The test account is a GM: the scenario starts and ends each match itself, so the pictures begin before the end.
+--
+-- Of every match: how long after the end the picture is black and when the podium is seen, that the three winners are in
+-- the picture, that Show Scoreboard and Leave Battleground are there from the first moment on and in nobody's way, that
+-- the scores open to the left of the podium, that nobody can be targeted and nobody can walk away, and that nothing of it is
+-- left outside. The first match of a full run also turns the option off and on again, closes the scores and opens them.
+-- The hard control column is looked at early on (the driver has the conf key off until then), during the match and after it.
 -- "CHECK ok/FAIL" lines are the verdict.
-PODIUM = PODIUM or { matches = { "ab" } }
-local BURST = { ab = 12, arena = 5 }            -- seconds of screenshots, 12 of them a second
+PODIUM = PODIUM or { matches = { "Arathi Basin" }, side = "horde", full = true }
+local WHO = UnitName("player")
 local where
 local shotCount = 0
 local function L(text) table.insert(MadosSelfTestLog, ("%.2f POD %s"):format(GetTime(), text)) end
@@ -29,6 +30,7 @@ events:RegisterEvent("UI_ERROR_MESSAGE")
 events:RegisterEvent("CHAT_MSG_SYSTEM")
 events:SetScript("OnEvent", function(_, event, message) L(event .. " " .. tostring(message)) end)
 
+local function Say(text) SendChatMessage(text, "SAY") end
 local function Quit(why)
     L("quit: " .. why)
     Sleep(1)
@@ -43,8 +45,9 @@ local function Burst(seconds)
     burstNext, burstUntil = GetTime(), GetTime() + seconds
 end
 
--- When the match ended and when the podium and each winner came up, frame by frame.
-local playing, ended, shown
+-- When the match ended, when the picture went black and when the podium was there, frame by frame.
+-- The Play of the Game, where the realm has that on, comes first: everything counts from its end then.
+local playing, ended, played, begun, shown, buttonless
 local watch = CreateFrame("Frame")
 watch:SetScript("OnUpdate", function()
     local now = GetTime()
@@ -56,34 +59,44 @@ watch:SetScript("OnUpdate", function()
     if playing and not ended and GetBattlefieldWinner() then
         ended = now
         L("the match is over")
-        Burst(BURST[where])
     end
-    if ended and not shown and CenturionVictoryPodium and CenturionVictoryPodium:IsVisible() then
-        shown = now
-        L(("the podium shows %.2f s after the end, %.2f s after the scoreboard"):format(now - ended, now - (watch.scores or now)))
+    if ended and not begun and CenturionPlayOfTheGame and CenturionPlayOfTheGame("state") == "playing" then
+        if not played then L("the Play of the Game first") end
+        played, burstUntil = now, math.max(burstUntil, now + 4)
     end
-    if ended and not watch.scores and WorldStateScoreFrame:IsShown() then watch.scores = now end
+    local frame = CenturionVictoryPodium
+    if not ended or shown or not frame or not frame:IsVisible() then return end
+    if not begun then begun = now end
+    if not (frame.scores:IsVisible() and frame.leave:IsVisible()) then buttonless = true end
+    if CenturionPodium_IsReady() then
+        shown, burstUntil = now, math.max(burstUntil, now + 13.5)
+        L(("the podium shows %.2f s after the end, black %.2f s after it"):format(now - (played or ended), begun - (played or ended)))
+    end
 end)
 
 local function Rect(frame, left, top, right)
     local scale = frame:GetEffectiveScale()
     return (frame:GetLeft() + (left or 0)) * scale, (frame:GetBottom()) * scale, (frame:GetRight() - (right or 0)) * scale, (frame:GetTop() - (top or 0)) * scale
 end
-local function Apart(a, b)
-    return a[3] <= b[1] + 0.5 or b[3] <= a[1] + 0.5 or a[4] <= b[2] + 0.5 or b[4] <= a[2] + 0.5
-end
 
-local function Seen(name)
-    if UnitName("player") == name then return "is the player" end
-    for index = 1, 40 do
-        local unit = "raid" .. index
-        if UnitName(unit) == name then
-            local x, y = GetPlayerMapPosition(unit)
-            return ("%s to this client, map %.2f %.2f"):format(UnitIsVisible(unit) and "visible" or "NOT visible", x or 0, y or 0)
-        end
+-- Where the edge of each winner's step is on the screen, in parts of it.
+local function Anchors(when)
+    local anchors = {}
+    for index = 1, CenturionPodium_GetNumPlaces() do
+        local x, y = CenturionPodium_GetAnchor(index)
+        L(("%s: step %d at %s"):format(when, index, x and ("%.3f %.3f"):format(x, y) or "nowhere"))
+        if x then table.insert(anchors, { x, y }) end
     end
-    return "not in the raid"
+    return anchors
 end
+local function Between(anchors, left, right)
+    for _, anchor in ipairs(anchors) do
+        if anchor[1] < left or anchor[1] > right or anchor[2] < 0.12 or anchor[2] > 0.8 then return false end
+    end
+    return #anchors > 0
+end
+-- The right edge of the scoreboard's art, in parts of the screen.
+local function ScoresEdge() return select(3, Rect(WorldStateScoreFrame, 13, 18, 117)) / (UIParent:GetWidth() * UIParent:GetEffectiveScale()) end
 
 -- The column behind the battleground's own ones: there, filled, sorted by a click on it, and beside the others.
 local function LookAtColumn(when, off)
@@ -116,44 +129,52 @@ local function LookAtColumn(when, off)
     return total
 end
 
+-- From the end on: the podium alone, then the scores beside it.
 local function LookAtPodium()
-    local count = CenturionPodium_GetNumPlaces and CenturionPodium_GetNumPlaces() or -1
-    local taken = 0
-    for index = 1, 3 do
-        local name, class, reason, value = CenturionPodium_GetPlace(index)
-        if reason then
-            taken = taken + 1
-            L(("place %d: %s, %s, reason %d, value %s, %s"):format(index, tostring(name), tostring(class), reason, tostring(value), Seen(name)))
-        else
-            L("place " .. index .. ": empty")
-        end
-    end
-    L(("%d places sent, %d taken, own spot %.2f %.2f"):format(count, taken, GetPlayerMapPosition("player")))
     if PODIUM.expect == 0 then
-        Check(count <= 0 and not shown, "no podium without the server's half")
+        Sleep(3)
+        Check(CenturionPodium_GetNumPlaces() == 0 and not begun and WorldStateScoreFrame:IsVisible(), "without the server's half: the scores, and no podium")
         return false
     end
-    Check(taken > 0, taken .. " winners are named")
-    Check(shown and shown - ended <= 1, ("the podium is there within a second (%.2f s)"):format(shown and shown - ended or -1))
+    while not shown and GetTime() < (played or ended) + 8 do Sleep(0.1) end
+    local free = played or ended        -- since when the screen is the podium's
+    local until_
+    local count = CenturionPodium_GetNumPlaces()
+    for index = 1, count do L(("place %d: %s, %s, reason %d, value %d"):format(index, CenturionPodium_GetPlace(index))) end
+    Check(count == 3, count .. " winners are named")
+    Check(begun and begun - free < 0.5, ("it begins at once (%.2f s)"):format(begun and begun - free or -1))
+    Check(shown and shown - free < 4, ("it is seen after %.2f s"):format(shown and shown - free or -1))
     if not shown then return false end
-    local panel = { Rect(CenturionVictoryPodium) }
-    local scores = { Rect(WorldStateScoreFrame, 13, 18, 117) }
-    local leave = { Rect(WorldStateScoreFrameLeaveButton) }
-    L(("panel %d %d %d %d, scores %d %d %d %d, screen %d x %d"):format(panel[1], panel[2], panel[3], panel[4], scores[1], scores[2], scores[3], scores[4], GetScreenWidth() * UIParent:GetEffectiveScale(), GetScreenHeight() * UIParent:GetEffectiveScale()))
-    Check(Apart(panel, scores), "it does not cover the scores")
-    Check(Apart(panel, leave) and WorldStateScoreFrameLeaveButton:IsVisible() and WorldStateScoreFrameLeaveButton:IsEnabled() == 1, "the leave button is free")
-    Check(panel[1] >= 0 and scores[1] >= 0 and panel[3] <= GetScreenWidth() * UIParent:GetEffectiveScale() + 1, "both are on the screen")
+    Sleep(2)
+    Check(not UIParent:IsShown() and not buttonless and CenturionVictoryPodiumLeave:IsEnabled() == 1, "alone on the screen, with both buttons from the start")
+    local anchors = Anchors("alone")
+    Check(#anchors == count and Between(anchors, 0.1, 0.9), "all of them are in the picture")
+    Check(#anchors == 3 and anchors[2][1] < anchors[1][1] and anchors[1][1] < anchors[3][1] and anchors[1][2] > anchors[2][2] and anchors[2][2] > anchors[3][2], "2nd, 1st and 3rd from the left, the 1st highest")
+    local x, y = GetPlayerMapPosition("player")
+    MadosQASecure("TargetNearestFriend()")
+    MadosQASecure("MoveForwardStart()")
+    Sleep(1)
+    MadosQASecure("MoveForwardStop()")
+    local toX, toY = GetPlayerMapPosition("player")
+    Check(not UnitExists("target"), "nobody is targeted")
+    Check(math.abs(toX - x) + math.abs(toY - y) < 0.0005, "nobody walks away")
+    until_ = shown + 12
+    while not UIParent:IsShown() and GetTime() < until_ do Sleep(0.1) end
+    Sleep(2.5)
+    Check(WorldStateScoreFrame:IsVisible() and WorldStateScoreFrameLeaveButton:IsVisible() and WorldStateScoreFrameLeaveButton:IsEnabled() == 1, "the scores open by themselves, with their leave button")
+    L(("the scores end at %.3f of the screen"):format(ScoresEdge()))
+    Check(select(1, Rect(WorldStateScoreFrame, 13)) >= 0 and Between(Anchors("beside the scores"), ScoresEdge(), 1), "the podium is right of them")
     return true
 end
 
-local function JoinArathi()
+local function JoinBattleground(wanted)
     local index
     for n = 1, 40 do
         local name = GetBattlegroundInfo(n)
         if not name then break end
-        if name:find("Arathi") then index = n end
+        if name:find(wanted, 1, true) then index = n end
     end
-    if not index then return Quit("Arathi Basin is not in the list") end
+    if not index then return L(wanted .. " is not in the list") end
     ShowUIPanel(PVPParentFrame)
     PVPParentFrameTab2:Click()
     Sleep(1)
@@ -189,10 +210,10 @@ local function JoinArena()
     HideUIPanel(ArenaFrame)
 end
 
-local function Match()
-    playing, ended, shown, watch.scores = false, nil, nil, nil
-    L("where " .. where .. ", podium functions " .. tostring(CenturionPodium_GetNumPlaces ~= nil) .. ", option " .. tostring(GetCVar("victoryPodium")))
-    if where == "arena" then JoinArena() else JoinArathi() end
+local function Match(full)
+    playing, ended, played, begun, shown, buttonless = false, nil, nil, nil, nil, nil
+    L("where " .. where .. ", podium functions " .. tostring(CenturionPodium_Show ~= nil) .. ", option " .. tostring(GetCVar("victoryPodium")))
+    if where == "arena" then JoinArena() else JoinBattleground(where) end
     local invited
     for _ = 1, 45 do
         for queue = 1, MAX_BATTLEFIELD_QUEUES do
@@ -211,77 +232,67 @@ local function Match()
         Sleep(1)
     end
     Sleep(4)
-    CameraZoomOut(6)
     L(("in %s, %s"):format(tostring((GetInstanceInfo())), tostring(select(2, IsInInstance()))))
     Check(not GetBattlefieldWinner() and not (CenturionVictoryPodium and CenturionVictoryPodium:IsVisible()), "nothing is left of the match before")
     playing = true
-    local deadline = GetTime() + 160
-    local look = GetTime() + (where == "ab" and 55 or 30)
-    local early = where == "ab" and GetTime() + 10
-    while not ended and GetTime() < deadline do
-        Sleep(0.2)
-        if early and GetTime() > early then
-            early = nil
-            RequestBattlefieldScoreData()
-            Sleep(1)
-            LookAtColumn("with the conf key off", true)
-        end
-        if look and GetTime() > look and not ended then
-            look = nil
-            RequestBattlefieldScoreData()
-            Sleep(1)
-            LookAtColumn("during the match")
-        end
+    Say(".bgstart " .. WHO)
+    if full then
+        Sleep(10)
+        RequestBattlefieldScoreData()
+        Sleep(1)
+        LookAtColumn("with the conf key off", true)
     end
+    Sleep(full and 44 or 42)            -- until the bots have met and done something worth a place
+    RequestBattlefieldScoreData()
+    Sleep(1)
+    LookAtColumn("during the match")
+    Burst(17)
+    Sleep(1.5)
+    if not ended then Say((".bgend %s %s"):format(WHO, PODIUM.side)) end
+    local over = GetTime() + 10
+    while not ended and GetTime() < over do Sleep(0.1) end
     if not ended then return Check(false, "the match in " .. where .. " ended") end
-    L(("winner %s, own side %s, %d players in the scores"):format(tostring(GetBattlefieldWinner()), tostring(UnitFactionGroup("player")), GetNumBattlefieldScores()))
-    Sleep(BURST[where] + 1)
-    L(("burst ended at shot %d, %.0f frames a second"):format(shotCount, GetFramerate()))
+    L(("winner %s, own side %s"):format(tostring(GetBattlefieldWinner()), tostring(UnitFactionGroup("player"))))
     local podium = LookAtPodium()
-    Shot("end of the match")
+    while GetTime() < burstUntil do Sleep(0.1) end
+    L(("burst ended at shot %d, %.0f frames a second"):format(shotCount, GetFramerate()))
+    Shot("the end of " .. where)
     LookAtColumn("after the match")
-    Shot("sorted by hard control")
-    if podium and where == "ab" then
-        L("winners shown: " .. tostring(CenturionVictoryPodium:IsShown()))
+    if podium and full then
         SetCVar("victoryPodium", "0")
-        WorldStateScoreFrame_Update()
-        Sleep(0.3)
-        Check(not CenturionVictoryPodium:IsShown(), "off in the options takes it away")
+        Sleep(0.6)
+        Check(not CenturionVictoryPodium:IsShown() and not CenturionPodium_GetAnchor(1) and WorldStateScoreFrame:IsVisible(), "off in the options takes it away and leaves the scores")
         Shot("option off")
         SetCVar("victoryPodium", "1")
         WorldStateScoreFrame_Update()
-        Sleep(0.3)
-        Check(CenturionVictoryPodium:IsVisible(), "on again brings it back")
+        Sleep(3)
+        Check(CenturionVictoryPodium:IsVisible() and CenturionPodium_GetAnchor(1), "on again brings it back")
+        CenturionVictoryPodiumScores:Click()
+        Sleep(2)
+        Check(UIParent:IsShown() and WorldStateScoreFrame:IsVisible(), "Show Scoreboard shows it")
         HideUIPanel(WorldStateScoreFrame)
         WorldStateScoreFrame:Hide()
-        Sleep(0.5)
-        Check(not CenturionVictoryPodium:IsVisible(), "it closes with the scoreboard")
+        Sleep(2)
+        local first = CenturionPodium_GetAnchor(1)
+        Check(first and math.abs(first - 0.5) < 0.05, "without the scores it is in the middle again")
+        Shot("scores closed")
         ShowUIPanel(WorldStateScoreFrame)
-        WorldStateScoreFrame:Show()
         WorldStateScoreFrame_Update()
-        Sleep(1.5)
-        Check(CenturionVictoryPodium:IsVisible(), "and opens with it")
-        Shot("opened again")
-    end
-    for tab = 1, 3 do
-        if _G["WorldStateScoreFrameTab" .. tab] and _G["WorldStateScoreFrameTab" .. tab]:IsVisible() then
-            _G["WorldStateScoreFrameTab" .. tab]:Click()
-            Sleep(0.5)
-            L(("tab %d: %d rows"):format(tab, GetNumBattlefieldScores()))
-        end
+        Sleep(2)
+        Check(WorldStateScoreFrame:IsVisible() and Between(Anchors("scores open again"), ScoresEdge(), 1), "and moves over when they open again")
     end
     WorldStateScoreFrameLeaveButton:Click()
     local left = GetTime()
     while select(2, IsInInstance()) ~= "none" and GetTime() < left + 20 do Sleep(0.2) end
     Check(select(2, IsInInstance()) == "none", ("Leave Battleground left the match (%.1f s)"):format(GetTime() - left))
     Sleep(3)
-    Check(not WorldStateScoreFrame:IsShown() and not (CenturionVictoryPodium and CenturionVictoryPodium:IsVisible()), "nothing of it stays on the screen outside")
+    Check(UIParent:IsShown() and not WorldStateScoreFrame:IsShown() and not (CenturionVictoryPodium and CenturionVictoryPodium:IsVisible()) and CenturionPodium_GetNumPlaces() == 0, "nothing of it is left outside")
     Shot("outside")
 end
 local function Run()
-    for _, name in ipairs(PODIUM.matches) do
+    for index, name in ipairs(PODIUM.matches) do
         where = name
-        Match()
+        Match(PODIUM.full and index == 1)
     end
     Quit("done")
 end

@@ -7374,9 +7374,11 @@ Centurion.TanarisWar.MountSpeed = 32
 #    Centurion.VictoryPodium.Enable
 #        Description: Two additions to the scoreboard of battlegrounds and arenas, for clients that
 #                     know them; the others are not disturbed. How long everybody kept enemies in
-#                     hard crowd control, as a column. And at the end the look of the three best
-#                     players of the winning side for the victory podium, ranked by takedowns, time
-#                     dead, and who led in damage, healing, objectives and hard control.
+#                     hard crowd control, as a column. And at the end the victory podium: the three
+#                     best players of the winning side stand on it somewhere on the map, for every
+#                     player to see, ranked by takedowns, time dead, and who led in damage, healing,
+#                     objectives and hard control. Maps with a spot for it: SpotOf() in
+#                     BattlegroundPodium.cpp.
 #                     "reload config" changes running matches too, but only counts from then on.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)

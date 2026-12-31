@@ -985,13 +985,13 @@ void PlayOfTheGame::Heal(Unit const* healer, Unit const* victim, uint32 gain)
 
 void PlayOfTheGame::AfterMapUpdate(Battleground* bg, std::chrono::steady_clock::time_point began)
 {
-    std::unique_ptr<BattlegroundPlay>& play = bg->GetPlayHolder();
+    std::shared_ptr<BattlegroundPlay>& play = bg->GetPlayHolder();
     bool const wanted = Wanted.load(std::memory_order_relaxed);
     if (!play)
     {
         if (!wanted || bg->GetStatus() != STATUS_IN_PROGRESS || !HasPlay(bg))
             return;
-        play = std::make_unique<BattlegroundPlay>(bg);
+        play = std::make_shared<BattlegroundPlay>(bg);
     }
     if (wanted || play->IsOver())
         play->Tick(began);

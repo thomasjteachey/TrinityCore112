@@ -11,7 +11,8 @@ param(
     [string]$Script = 'roster.lua',
     [string]$Client = 'C:\Projects\Gamedev\wow\clients\centurion',
     [string]$Profile = 'C:\Projects\Gamedev\wow\clients\roster-qa',
-    [int]$TimeoutSeconds = 420
+    [int]$TimeoutSeconds = 420,
+    [switch]$DataOnly       # just the profile's archives, for another test in it
 )
 $ErrorActionPreference = 'Stop'
 $sets = @{
@@ -26,22 +27,23 @@ $sql = {
     $Text | & 'C:\Program Files\PuTTY\plink.exe' -agent -batch 'brokilodeluxe@192.168.1.226' '~/wq.sh world'
 }
 $watch = $null
-try {
-    foreach ($sub in 'Data', 'Data\enUS') {
-        $dir = Join-Path $Profile $sub
-        New-Item -ItemType Directory -Force $dir | Out-Null
-        foreach ($file in Get-ChildItem (Join-Path $Client $sub) -File -Filter *.MPQ | Where-Object Extension -eq '.MPQ') {
-            $link = Join-Path $dir $file.Name
-            $have = Get-Item -LiteralPath $link -ErrorAction SilentlyContinue
-            # the launcher replaces an archive it updates, which leaves the old one behind this link
-            if ($have -and $have.Length -eq $file.Length -and $have.LastWriteTimeUtc -eq $file.LastWriteTimeUtc) { continue }
-            if ($have) { Remove-Item -LiteralPath $link -Force }
-            New-Item -ItemType HardLink -Path $link -Target $file.FullName | Out-Null
-        }
+foreach ($sub in 'Data', 'Data\enUS') {
+    $dir = Join-Path $Profile $sub
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    foreach ($file in Get-ChildItem (Join-Path $Client $sub) -File -Filter *.MPQ | Where-Object Extension -eq '.MPQ') {
+        $link = Join-Path $dir $file.Name
+        $have = Get-Item -LiteralPath $link -ErrorAction SilentlyContinue
+        # the launcher replaces an archive it updates, which leaves the old one behind this link
+        if ($have -and $have.Length -eq $file.Length -and $have.LastWriteTimeUtc -eq $file.LastWriteTimeUtc) { continue }
+        if ($have) { Remove-Item -LiteralPath $link -Force }
+        New-Item -ItemType HardLink -Path $link -Target $file.FullName | Out-Null
     }
-    $slot = Join-Path $Profile 'Data\patch-S.MPQ'
-    Remove-Item -LiteralPath $slot -Force -ErrorAction SilentlyContinue
-    Copy-Item -LiteralPath $Archive -Destination $slot
+}
+$slot = Join-Path $Profile 'Data\patch-S.MPQ'
+Remove-Item -LiteralPath $slot -Force -ErrorAction SilentlyContinue
+Copy-Item -LiteralPath $Archive -Destination $slot
+if ($DataOnly) { return }
+try {
     & $sql (Get-Content "$PSScriptRoot\roster_setup.sql" -Raw)
     # the test before this one may still be logging out
     for ($i = 0; $i -lt 20 -and (& $sql 'SELECT guid FROM centuriondevcharacters.characters WHERE account = 440 AND online = 1;') -match '\d'; $i++) { Start-Sleep 3 }

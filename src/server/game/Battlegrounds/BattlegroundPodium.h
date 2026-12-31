@@ -23,8 +23,8 @@
 #include <array>
 #include <vector>
 
-// The scoreboard's additions: how long everybody kept enemies in hard crowd control, and the victory podium, the three
-// best players of the winning side beside the final scores.
+// What a match adds to its scoreboard: how long everybody kept enemies in hard crowd control, and the victory podium, on
+// which the three best players of the winning side stand when it is over.
 //
 // MSG_PVP_LOG_DATA carries both behind the score rows. A client that does not know them never reads that far, so the
 // packet stays good for every client. Behind Centurion.VictoryPodium.Enable, off by default; with it off the packet is the
@@ -36,24 +36,28 @@
 //   uint32  how many score rows
 //   uint32  seconds, for each row in the order of the rows
 //
-// The podium, once the match is over:
+// The podium, once the match is over, on a map that has a spot for it. It stands on the match's own map, and nobody is
+// really there: every client puts up the scene for itself, turns its camera to it and hides everybody else. So it does
+// not matter where a winner is, or whether they have left. The three are stand-ins, players with guids of their own:
 //   uint32  Magic
-//   uint8   Version
+//   uint8   PodiumVersion
+//   float   x, y, z of the middle of the podium on the ground, and the way it faces, to the camera
 //   uint8   how many places follow (1 to 3), the best player first
 //   each:
-//     uint64  player
-//     uint8   PodiumReason
+//     uint64  the stand-in
+//     string  name
+//     uint8   class, PodiumReason
 //     uint32  the number that earned the place (seconds for hard control)
-//     the look, field for field what SMSG_MIRRORIMAGE_DATA sends behind its guid:
-//       uint32 display id; uint8 race, gender, class, skin, face, hair style, hair color, facial style; uint32 guild;
-//       uint32 item display x 11: head, shoulders, shirt, chest, waist, legs, feet, wrists, hands, back, tabard
-//     uint8   body shape and eye color (the second byte of PLAYER_BYTES_2)
-//     uint32 item display, uint8 inventory type, uint32 enchantments: x 3, main hand, off hand, ranged
+//   uint8   how many packets follow, to be handled in that order when the scene is put up: names, players, pedestals
+//   each:
+//     uint16  opcode
+//     uint32  size, and so many bytes
 namespace VictoryPodium
 {
     constexpr uint32 Magic = 0x4D444F50;            // "PODM"
     constexpr uint32 HardControlMagic = 0x54434348; // "HCCT"
     constexpr uint8 Version = 1;
+    constexpr uint8 PodiumVersion = 2;              // 1 was a panel beside the scoreboard
     constexpr std::size_t Places = 3;
 
     // What the number of a place counts. Sent to the client, so the values stay as they are.
