@@ -246,6 +246,28 @@ always did, which the first 20 seconds of Arathi Basin check by themselves. The 
 by it. The art must be in the profile's `Interface\Centurion\Podium\` until a published patch carries it
 (`..\build_podium_art.py`). `make_podium_gif.py <run folder> <out.gif> [crop] [width] [seconds]` turns the burst into a GIF.
 
+## Play of the Game (2026-12-30)
+
+`scenarios/play_of_the_game_run.sh <exe> ["watch escape leave late off"] ["75 150 50 50 15"]` plays five real matches on CenturionDev
+in one login of Madosprobe, about ten minutes, and looks at the end of each: a play far away seen to its end (filmed), Escape in the
+middle of one in an arena, Leave Battleground in the middle of one, a card whose clip never arrives, and the option off. The matches
+start and end over the realm's console (`.bgstart`, `.bgend`). The realm needs `Centurion.PlayOfTheGame.Enable = 1`, and
+`MinScore = 1` because everybody but Madosprobe is a bot there and bots count for less. The script prints the verdict and the run
+folder; `make_play_of_the_game_gif.py <run folder> <out.gif> [watch|escape]` makes the GIF. `MadosQAPlayOfTheGame()` (automation
+builds) tells how a play goes: its clock, packets and stand-ins, how long after the card the clip was whole, how long the land took,
+where the camera and the star are; `MadosQAPlayOfTheGame("late")` lets no clip arrive until `("in time")`.
+
+What recording costs the realm: `Centurion.PlayOfTheGame.Measure = 1` writes two lines to the log (`server.play`) at the end of every
+match: the map's updates, the recorder's part of them in milliseconds, packets, memory, and how the clip went out. With `Enable = 0`
+it still measures the map, to compare with. A third line, "all that was recorded is thrown away", comes when the recorder of a match
+is gone from memory, and says how many are left; `play_of_the_game_run.sh` checks that there is one for every match and none is
+left. Neither setting needs a restart; they hold for matches that begin after `.reload config`.
+
+Without the client: `..\test_play_of_the_game.py <centurion-mados checkout>` (the server's choice and recording against the
+client's reader, and how long cutting and packing a clip takes), `..\test_play_of_the_game_ui.py <centurion-mados checkout>` (card,
+buttons, putting the interface back) and `..\test_play_of_the_game_scenario.py` (the scenario itself against a pretend client, good
+and bad).
+
 ## Sprays (2026-12-30)
 
 Client `WorldClient/Sprays.h` says how a spray is cut from the ground and drawn, server `Miscellaneous/Sprays.h` how one
