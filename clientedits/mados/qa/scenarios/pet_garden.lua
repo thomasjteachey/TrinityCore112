@@ -94,6 +94,7 @@ end
 local parts = {}
 parts[1] = function()
     GM(".gm off") GM(".cheat god on")
+    GM(".go xyz -13219.8 226.5 33.3 0 4.0") Wait(1)
     for _, spell in ipairs(MINE) do GM(".learn " .. spell) end
     Look(0, 8) Shot("outside, at the arena")
     local menu = Talk(KEEPER)
@@ -137,10 +138,14 @@ parts[1] = function()
     menu = Talk(pet)
     Pick(menu, "Race!")
     Go(-44, 4, 3, 0) Look(0, 9) Shot("race, line-up") Wait(3) Shot("race, countdown")
-    Until(20, function() return Heard("Go!", 0.1) end) Wait(1) Shot("race, off") Wait(3) Shot("race, running")
-    Go(8, 40, 3, -1.2) Look(0, 10) Wait(2) Shot("race, the pond") Wait(4) Shot("race, the pond, later")
-    Go(12, -20, 14, 0) Look(0, 12) Wait(3) Shot("race, the rocks") Wait(5) Shot("race, the rocks, later") Wait(5) Shot("race, the cliff")
-    Go(-30, -10, 3, 3.1) Look(0, 12) Shot("race, the finish") Wait(8) Shot("race, over")
+    Until(20, function() return Heard("Go!", 0.1) end)
+    local go = GetTime()
+    local function At(second, label) while GetTime() < go + second do Wait(0) end Shot("race, " .. second .. " s: " .. label) end
+    At(1, "off") At(4, "running")
+    Go(14, 27, 3, -0.6) Look(0, 9) for _, t in ipairs({ 14, 17, 20, 23, 26 }) do At(t, "the pond") end
+    Go(12, -32, 14, 0.6) Look(0, 9) for _, t in ipairs({ 32, 35, 38, 41 }) do At(t, "the rocks") end
+    Go(-20, -24, 3, -1.3) Look(0, 9) for _, t in ipairs({ 47, 50, 53, 56, 59 }) do At(t, "the cliff") end
+    Go(-33, 0, 3, 3.0) Look(0, 9) for _, t in ipairs({ 64, 67, 70 }) do At(t, "the finish") end
     Check(Heard("The finish:", 45), "a result came") Wait(3) Shot("race, after")
     -- choosing
     menu = Talk(KEEPER) Check(#menu == 3, "the keeper inside has three lines: " .. #menu)
@@ -167,10 +172,11 @@ parts[2] = function()
         LootSlot(1) Wait(1)
         local id = link and tonumber(link:match("item:(%d+)"))
         for b = 0, 4 do for s = 1, GetContainerNumSlots(b) do if id and GetContainerItemID(b, s) == id then bag, slot = b, s end end end
-        local before = GetNumCompanions("CRITTER")
+        local before, said = GetNumCompanions("CRITTER"), #system + 1
         if box == 1 then GameTooltip:SetOwner(UIParent, "ANCHOR_CENTER") GameTooltip:SetBagItem(bag, slot) Wait(1) Shot("the pet item") GameTooltip:Hide() end
         Secure(("UseContainerItem(%d, %d)"):format(bag, slot)) Wait(2.5)
-        Check(GetNumCompanions("CRITTER") == before + 1, ("%s learned, %d companions now"):format(tostring(link), GetNumCompanions("CRITTER")))
+        local known = Heard("already know", 0, said)
+        Check(known or GetNumCompanions("CRITTER") == before + 1, (known and "known: " or "") .. ("%s learned, %d companions now"):format(tostring(link), GetNumCompanions("CRITTER")))
     end
     for _, spell in ipairs(FOREVER) do GM(".learn " .. spell) end
     GM(".learn 10673") GM(".learn 10706")

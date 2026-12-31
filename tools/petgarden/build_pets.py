@@ -49,7 +49,7 @@ FOREVER = [
 OWN_NAME = {8221035: 'wisp', 7867342: 'azurky'}     # models Forever's list has no name for
 SPELL_ICON = {1309545, 1309546}                                                   # the spell's picture says more than the item's
 # Forever's server makes these smaller, its files do not say by how much: a companion is about as big as the cats and the whelplings
-SCALE = {249698: .35, 249699: .35, 249700: .35, 249702: .35, 263559: .7, 271368: .2, 271867: .45, 273956: .3, 275487: .65, 276331: .25}
+SCALE = {249698: .35, 249699: .35, 249700: .35, 249702: .35, 263559: .7, 271368: .2, 271867: .45, 273956: .3, 275487: .75, 276331: .25}
 # the realm's items that are not for the box: doubles, things worn, a two-minute doll
 NOT_IN_BOX = {12185, 15778, 21325, 21579, 40110, 46831, 44972, 44723, 46892, 46821, 54857}
 
