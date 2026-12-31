@@ -161,7 +161,7 @@ CreateFrame("Frame"):SetScript("OnUpdate", function(_, elapsed)
     pause = pause - elapsed
     if pause > 0 or coroutine.status(script) == "dead" then return end
     local fine, seconds = coroutine.resume(script)
-    if not fine then Log("CHECK FAIL LUA ERROR " .. tostring(seconds)) ForceQuit() end
+    if not fine then Log("CHECK FAIL LUA ERROR " .. tostring(seconds)) seconds = 0 ForceQuit() end
     pause = seconds or 0
 end)
 

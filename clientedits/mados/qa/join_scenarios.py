@@ -4,6 +4,7 @@ A part is a scenario file, or Lua:  lua:<code>  runs before the next file (a set
 function of the file before it 12 seconds later, for one that its own steps would {"run"};  at:<x y z map o>  goes there first.
 Each part ends itself as ever, with ForceQuit(): here that starts the next one, and only the last ends the client. A part that has
 not ended after PART_SECONDS is given up, with a CHECK FAIL. Its {"cvar", ...} steps are not played: set them by lua:.
+A match (victory_podium) comes first: after five minutes without a key the client says it is away, and a battleground throws it out.
 """
 
 from pathlib import Path
