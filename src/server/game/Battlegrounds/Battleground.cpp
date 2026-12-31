@@ -18,6 +18,7 @@
 #include "Battleground.h"
 #include "ArenaScore.h"
 #include "BattlegroundMgr.h"
+#include "BattlegroundPlay.h"
 #include "BattlegroundScore.h"
 #include "CharacterCache.h"
 #include "Chat.h"
@@ -1697,6 +1698,9 @@ void Battleground::EndBattleground(uint32 winner)
     m_EndTime = TIME_TO_AUTOREMOVE;
 
     BuildVictoryPodium(winner);
+    m_PlayTime = m_Play ? m_Play->End() : 0;                // Centurion: Play of the Game, before anybody is raised
+    if (m_Play && m_Play->IsDone())
+        m_Play.reset();                                     // no clip to send: nothing is kept
 
     WorldPacket pvpLogData;
     BuildPvPLogDataPacket(pvpLogData);
@@ -2239,6 +2243,8 @@ void Battleground::Reset()
     m_Events = 0;
     m_MatchHonor.clear();
     m_VictoryPodium.clear();
+    m_Play.reset();
+    m_PlayTime = 0;
     m_TrackedTime = 0;
 
     if (m_InvitedAlliance > 0 || m_InvitedHorde > 0)
@@ -3190,6 +3196,9 @@ bool Battleground::UpdatePlayerScore(Player* player, uint32 type, uint32 value, 
             itr->second->UpdateScore(type, value);
     }
 
+    if (m_Play)                                             // Centurion: Play of the Game
+        m_Play->OnScore(player, type);
+
     return true;
 }
 
@@ -3604,6 +3613,7 @@ void Battleground::EndNow()
     RemoveFromBGFreeSlotQueue();
     SetStatus(STATUS_WAIT_LEAVE);
     SetEndTime(0);
+    m_Play.reset();                                         // Centurion: Play of the Game, broken off: nothing to show
 }
 
 // IMPORTANT NOTICE:
@@ -3654,6 +3664,9 @@ void Battleground::HandleTriggerBuff(ObjectGuid go_guid)
 void Battleground::HandleKillPlayer(Player* victim, Player* killer)
 {
     // Keep in mind that for arena this will have to be changed a bit
+
+    if (m_Play)                                             // Centurion: Play of the Game
+        m_Play->OnKill(victim, killer);
 
     // Add +1 deaths
     UpdatePlayerScore(victim, SCORE_DEATHS, 1);

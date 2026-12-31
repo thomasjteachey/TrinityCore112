@@ -46,6 +46,7 @@
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
+#include "BattlegroundPlay.h"
 #include "BattlegroundQueue.h"
 #include "BattlegroundScore.h"
 #include "BattlegroundBLTHero.h"
@@ -8030,6 +8031,7 @@ bool Player::UpdatePosition(float x, float y, float z, float orientation, bool t
 
 void Player::SendMessageToSetInRange(WorldPacket const* data, float dist, bool self) const
 {
+    PlayOfTheGame::OnBroadcast(this, data);                 // Centurion: Play of the Game
     if (self)
         SendDirectMessage(data);
 
@@ -8039,6 +8041,7 @@ void Player::SendMessageToSetInRange(WorldPacket const* data, float dist, bool s
 
 void Player::SendMessageToSetInRange(WorldPacket const* data, float dist, bool self, bool own_team_only, bool required3dDist /*= false*/) const
 {
+    PlayOfTheGame::OnBroadcast(this, data);                 // Centurion: Play of the Game
     if (self)
         SendDirectMessage(data);
 
@@ -8048,6 +8051,7 @@ void Player::SendMessageToSetInRange(WorldPacket const* data, float dist, bool s
 
 void Player::SendMessageToSet(WorldPacket const* data, Player const* skipped_rcvr) const
 {
+    PlayOfTheGame::OnBroadcast(this, data);                 // Centurion: Play of the Game
     if (skipped_rcvr != this)
         SendDirectMessage(data);
 
