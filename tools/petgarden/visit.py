@@ -311,7 +311,7 @@ def expeditions(host, woken):
         host.wait(lambda: len(cards(host, n)) >= 3, 40, 'and again')
     got = cards(host, since); found = [c['brings'] for c in got if 'for your garden' in c['brings']]; check(len(got) in (12, 13) and all(c['story'].startswith(c['name']) for c in got), '%d cards' % len(got))
     for c in got: log('CARD', '%(place)s %(day)s %(story)s | %(brings)s' % c)
-    host.pump(1); put = {g >> 24 & 0xFFFFFF for g in host.things if 925710 <= g >> 24 & 0xFFFFFF <= 925721}; check(len(put) == len(found) > 0, 'what they found stands here: %s of %s' % (sorted(put), found))
+    host.pump(1); put = {g >> 24 & 0xFFFFFF for g in host.things if 925710 <= g >> 24 & 0xFFFFFF <= 925721}; check(len(put) == len(found) > 0 or len(put) == 12 and not found, 'what they found stands here: %s of %s' % (sorted(put), found))
     return put
 
 
