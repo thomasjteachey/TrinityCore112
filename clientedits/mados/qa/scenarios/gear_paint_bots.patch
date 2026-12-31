@@ -2,7 +2,7 @@ diff --git a/src/server/game/Miscellaneous/GearPaint.cpp b/src/server/game/Misce
 index 8b45525eab..58632f5ee5 100644
 --- a/src/server/game/Miscellaneous/GearPaint.cpp
 +++ b/src/server/game/Miscellaneous/GearPaint.cpp
-@@ -371,9 +371,20 @@ void GearPaint::OnConfigLoad()
+@@ -371,9 +371,23 @@ void GearPaint::OnConfigLoad()
  
  void GearPaint::OnLogin(Player* player)
  {
@@ -17,6 +17,9 @@ index 8b45525eab..58632f5ee5 100644
 +        {
 +            player->SetTransmogEnabled(true);
 +            Set(player->GetGUID(), (*any)[0].GetString());
++            // and looks as if they wore what part 2 of the test painted
++            for (auto const& [slot, entry] : std::initializer_list<std::pair<uint32, uint32>>{ { 0, 16866 }, { 2, 16868 }, { 14, 13340 }, { 15, 18348 }, { 16, 12602 }, { 17, 17069 } })
++                player->SetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + slot * 2, entry);
 +        }
 +        return;
 +    }

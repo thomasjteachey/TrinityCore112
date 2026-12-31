@@ -1,12 +1,13 @@
 // Offline test of WoW/Common/ComponentCore/GearPaint.cpp; built and run by test_gear_paint.py.
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include "WoW/Common/ComponentCore/GearPaint.h"
 
 static int s_failed = 0;
 #define CHECK(what) do { if (!(what)) { printf("FAILED line %d: %s\n", __LINE__, #what); s_failed++; } } while (0)
 
-static MipBits* Picture(int32_t size, uint32_t levels) {
+static MipBits* Texture(int32_t size, uint32_t levels) {
     auto* bits = static_cast<MipBits*>(calloc(levels, sizeof(C4Pixel*)));
     for (uint32_t i = 0; i < levels; i++) {
         bits->m_mip[i] = static_cast<C4Pixel*>(calloc((size >> i) * (size >> i), sizeof(C4Pixel)));
@@ -61,9 +62,9 @@ int main() {
     for (int32_t size = 256; size <= 512; size *= 2) {
         const uint32_t levels = size == 256 ? 8 : 9;
         const C2iVector pos(0, 0), extent(size / 2, size / 4);
-        MipBits* body = Picture(size, levels);
-        MipBits* black = Picture(size, levels);
-        MipBits* white = Picture(size, levels);
+        MipBits* body = Texture(size, levels);
+        MipBits* black = Texture(size, levels);
+        MipBits* white = Texture(size, levels);
         Cover(body, size, levels, 0, 128);
         Fill(black, pos, extent, size, levels, 0);
         Fill(white, pos, extent, size, levels, 255);
@@ -87,6 +88,99 @@ int main() {
     const uint8_t blue = face.ColorCell(0x0000FF);
     face.cells.fill(blue);
     CHECK(!Canvas(face).Covers(C2iVector(0, 320), C2iVector(256, 192), 512));
+
+    // ---- helm, shoulders, cape and weapons
+    CHECK(PieceKey("Item\\ObjectComponents\\Weapon\\Axe_1H_A.blp") == PieceKey("ITEM\\OBJECTCOMPONENTS\\WEAPON\\AXE_1H_A"));
+    CHECK(PieceKey("Item\\ObjectComponents\\Weapon\\Axe.blp") != PieceKey("Item\\ObjectComponents\\Shield\\Axe.blp"));
+    CHECK(PieceKey("Item\\ObjectComponents\\Cape\\Cape_A.blp") == kCape && PieceKey("Item/ObjectComponents/Cape/Cape_B.blp") == kCape);
+    CHECK(PieceKey(nullptr) > kCape && PieceKey("x") > kCape);
+
+    CHECK(packed.size() && Pack(one) == packed);
+    Painting full = one;
+    for (uint32_t i = 0; i < kPieces; i++) {
+        full.pieces.emplace_back().key = 100 + i;
+        full.pieces.back().cells[i] = 2;
+    }
+    const std::vector<uint8_t> withPieces = Pack(full);
+    printf("with %zu pieces: %zu bytes\n", kPieces, withPieces.size());
+    CHECK(Unpack(withPieces.data(), withPieces.size(), two) && two.pieces == full.pieces && two.cells == full.cells);
+    CHECK(two.Find(105) && !two.Find(5) && !two.Empty());
+    CHECK(Unpack(packed.data(), packed.size(), two) && two.pieces.empty());     // nothing left of the one before
+    for (size_t i = 0; i < withPieces.size(); i++) {
+        std::vector<uint8_t> bad = withPieces;
+        bad[i] ^= 0x55;
+        Unpack(bad.data(), bad.size(), two);
+    }
+    const auto refused = [&](const Painting& painting) {
+        const std::vector<uint8_t> data = Pack(painting);
+        return !Unpack(data.data(), data.size(), two);
+    };
+    Painting evil = full;
+    evil.pieces[3].cells[77] = 200;
+    CHECK(refused(evil));
+    evil = full;
+    evil.pieces[1].key = evil.pieces[2].key;
+    CHECK(refused(evil));
+    evil = full;
+    evil.pieces[0].key = 0;
+    CHECK(refused(evil));
+    evil = full;
+    evil.pieces.emplace_back().key = 999;
+    CHECK(refused(evil));
+    full.pieces[4].cells.fill(0);
+    full.DropEmptyPieces();
+    CHECK(full.pieces.size() == kPieces - 1 && !full.Find(104));
+
+    // a color used on a piece alone is in use, and follows when the palette is packed together
+    Painting shared;
+    shared.ColorCell(0x111111);
+    shared.pieces.emplace_back().key = 7;
+    shared.pieces[0].cells[0] = shared.ColorCell(0xABCDEF);
+    for (uint32_t i = 0; i < kColors - 2; i++) shared.ColorCell(i + 1);
+    shared.ColorCell(0x777777);
+    CHECK(shared.colors[shared.pieces[0].cells[0] - 1] == 0xABCDEF);
+
+    // on textures of any shape; what was transparent stays so
+    Piece blade;
+    blade.key = 9;
+    for (int32_t y = 0; y < kPieceSize / 2; y++) for (int32_t x = 0; x < kPieceSize; x++) blade.cells[y * kPieceSize + x] = 1;
+    const PieceCanvas paint(blade, { 0xFF0000 });
+    const int32_t shapes[][2] = { { 128, 128 }, { 64, 256 }, { 256, 64 }, { 512, 512 }, { 32, 32 }, { 8, 256 } };
+    for (const auto& shape : shapes) {
+        const int32_t w = shape[0], h = shape[1];
+        uint32_t levels = 1;
+        while ((w >> levels) || (h >> levels)) levels++;
+        std::vector<std::vector<C4Pixel>> from(levels), to(levels);
+        std::vector<C4Pixel*> fromBits, toBits;
+        for (uint32_t i = 0; i < levels; i++) {
+            const size_t count = static_cast<size_t>(std::max(w >> i, 1)) * std::max(h >> i, 1);
+            from[i].assign(count, C4Pixel{ 128, 128, 128, 40 });
+            to[i].assign(count, C4Pixel{ 1, 2, 3, 4 });
+            fromBits.push_back(from[i].data());
+            toBits.push_back(to[i].data());
+        }
+        auto* plain = reinterpret_cast<MipBits*>(fromBits.data());
+        auto* target = reinterpret_cast<MipBits*>(toBits.data());
+        paint.Blend(target, plain, w, h, levels, Cells::All());
+        for (uint32_t i = 0; i < 3; i++) {
+            const int32_t lw = std::max(w >> i, 1), lh = std::max(h >> i, 1);
+            const C4Pixel on = to[i][(lh / 4) * lw + lw / 2], off = to[i][(lh * 3 / 4) * lw + lw / 2];
+            CHECK(on.m_r > 200 && on.m_g < 8 && on.m_b < 8 && on.m_a == 40);
+            CHECK(off.m_r == 128 && off.m_g == 128 && off.m_a == 40);
+        }
+        for (uint32_t i = 0; i < levels; i++) for (const C4Pixel& texel : to[i]) CHECK(texel.m_a == 40);   // every texel written
+
+        // a dab alone: only its corner is mixed again, and all of it
+        for (auto& level : to) for (C4Pixel& texel : level) texel = { 1, 2, 3, 4 };
+        Cells dab;
+        CHECK(dab.Empty());
+        dab.Add(3, 3);
+        dab.Add(6, 5);
+        CHECK(!dab.Empty() && dab.left == 3 && dab.right == 7 && dab.top == 3 && dab.bottom == 6);
+        paint.Blend(target, plain, w, h, levels, dab);
+        CHECK(to[0][(4 * h / kPieceSize) * w + 4 * w / kPieceSize].m_a == 40);
+        CHECK(w < 128 || h < 128 || to[0][static_cast<size_t>(w) * h - 1].m_a == 4);
+    }
 
     printf(s_failed ? "%d FAILED\n" : "OK\n", s_failed);
     return s_failed != 0;
