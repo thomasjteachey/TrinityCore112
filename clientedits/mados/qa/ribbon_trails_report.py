@@ -29,7 +29,9 @@ for i, p in enumerate(pictures):
     was, beside = sides(pictures[0], dash)[::-1] if right else sides(pictures[0], dash)
     solid = (trail.min(axis=2) > 235).mean(); r, g, b = mean(trail) - mean(bare) - mean(was) + mean(beside)
     # Blue light on yellow grass: the blue rises most. Green light: the green does. White light does neither: red and green are bright already.
-    ok = i == 0 or solid < .02 and (g - r > 4 and b > 6 if dash else b > 25)
+    # Sprint's burns out a little on noon grass even in its own colour. Measured with and without HD models, in its own colour and in white:
+    # Sprint 0 to 8% and 33 to 45%, Dash 0% and 2.4 to 34%.
+    ok = i == 0 or (solid < .02 and g - r > 4 and b > 6 if dash else solid < .15 and b > 25)
     bad += not ok
     print(f"CHECK {'ok' if ok else 'FAIL'} {i + 1} {'none' if i == 0 else 'Dash' if dash else 'Sprint'}: solid {solid:.1%}, lift {r:+.0f} {g:+.0f} {b:+.0f}")
 sys.exit(bad > 0)
