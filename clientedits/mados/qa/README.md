@@ -139,6 +139,14 @@ them. The harness has no mouse: clicks are the frames' own click handlers run as
 online, so the party frame is pointed at the player. The art must be in the profile's
 `Interface\Centurion\ClickCast\` until a published patch carries it.
 
+## Kill announcer (2026-12-31)
+
+`scenarios/kill_announcer_run.sh <exe> <voice folder>` while holding the queue, about three minutes. It joins Warsong Gulch,
+kills bots of our own side with `.die` (the server reports it as any killing blow of ours) and checks which lines are played:
+none while the setting is off, then the multi-kills, the streaks, a pause and our own death. The client's sound is recorded and
+`kill_announcer_report.py` looks for each line in it. The voice comes from `..\build_kill_announcer_voice.py <out> --check`; the
+headless half is `..\test_kill_announcer.py <centurion-mados checkout> <voice folder>`.
+
 ## Cloth and hair (2026-12-24)
 
 `cloth.lua` on Madosprobe, `-Place '-1777.2,-198.8,-9.0,0.8' -Map 1 -Sql scenarios\cloth_setup.sql`, then
