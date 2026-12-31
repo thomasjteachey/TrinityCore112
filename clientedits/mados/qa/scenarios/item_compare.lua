@@ -142,8 +142,8 @@ end
 
 -- Random and Wildforged items need not be there to be looked at: the link says it all.
 -- One random property for each kind of bonus there is, and sixty rolls of some Wildforged pieces.
--- Not 2138: the game's own data says health there and gives healing, and the changes show what is given.
-local PROPERTIES = { 5, 6, 14, 15, 16, 29, 32, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 150, 1307, 1353, 1399, 1445, 1491, 1547, 1647, 1742, 1799, 1837, 1875, 1913, 1951, 1989, 2027, 2067, 2105, 2139, 2143 }
+-- Not the higher ones "of Regeneration" (2137 on): their text says 9 health and the game gives 14, or healing, and the changes show what is given.
+local PROPERTIES = { 5, 6, 14, 15, 16, 29, 32, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 150, 1307, 1353, 1399, 1445, 1491, 1547, 1647, 1742, 1799, 1837, 1875, 1913, 1951, 1989, 2027, 2067, 2105, 2143 }
 local ROLLS = { [5] = { 300257, 300258 }, [18] = { 305063 }, [11] = { 303463 } }
 local function Links(slot)
     if slot == 5 then

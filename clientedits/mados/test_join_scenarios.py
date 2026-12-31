@@ -31,9 +31,11 @@ end
 STEPS = """
 function FirstRun() table.insert(MadosSelfTestLog, "first runs, UI " .. tostring(shown) .. ", cvar " .. tostring(cvars.a)) end
 MadosSelfTestScenario = { {"cvar", "a", "7"}, {"hideui"}, {"wait", 4}, {"run", "FirstRun()"}, {"wait", 2}, {"shot", "one"}, {"quit"} }
+local late = GetTime() + 345        -- says it once more while another part plays
+CreateFrame("Frame"):SetScript("OnUpdate", function() if late and GetTime() > late then late = nil ForceQuit() end end)
 """
 OWN = """
-local at = GetTime() + 3
+local at = GetTime() + 9
 CreateFrame("Frame"):SetScript("OnUpdate", function() if at and GetTime() > at then at = nil table.insert(MadosSelfTestLog, "second ends, UI " .. tostring(shown)) Screenshot() Screenshot() ForceQuit() end end)
 MadosSelfTestScenario = { {"wait", 100}, {"quit"} }
 """
@@ -75,13 +77,14 @@ def main():
         check(has("CHECK FAIL", "oh no"), "a part that breaks is named")
         check(has("not over in time: never"), "one that never ends is given up")
         check(has("second ends, UI true"), "the next part starts with the UI there, and ends itself")
+        check(has("second ends") and not has("late"), "a part that ends itself again later does not end another one")
         check(has("JOIN done") and lua.eval("ended"), "the last one ends the client")
         run = folder / "run"
         run.mkdir()
         for number in (1, 2):      # the client dropped the third, asked for in the same moment
             picture = run / f"{number:02d}.jpg"
             picture.write_text(str(number))
-            os.utime(picture, (1000 + [10.8, 348.8][number - 1],) * 2)
+            os.utime(picture, (1000 + [10.8, 354.8][number - 1],) * 2)
         (run / "MadosSelfTestLog.lua").write_text("\n".join(["1.0 JOIN part 1 old", *log]), encoding="utf-8")
         said = subprocess.run([sys.executable, str(JOIN.with_name("split_run.py")), str(run)], capture_output=True, text=True)
         pictures = {p.parent.name + "/" + p.name: p.read_text() for p in run.glob("part_*/*.jpg")}

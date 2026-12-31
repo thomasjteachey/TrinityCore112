@@ -24,7 +24,10 @@ HEAD = """-- made by join_scenarios.py
 local quit, parts, now, over, since = ForceQuit, {}, 0, true, 0
 local steps, index, delay = {}, 1, 0
 local function Say(text) table.insert(MadosSelfTestLog, ("%%.2f JOIN %%s"):format(GetTime(), text)) end
-function ForceQuit() over = true since = GetTime() end
+-- Every part has a ForceQuit of its own: one that says it again a minute later must not end the part that plays then.
+local function World(part)
+    return setmetatable({ ForceQuit = function() if now == part and not over then over, since = true, GetTime() end end }, { __index = _G, __newindex = _G })
+end
 local take, taken = Screenshot, 0
 function Screenshot() taken = taken + 1 Say("picture " .. taken) take() end
 """
@@ -35,9 +38,9 @@ local plays = {
     console = function(step) ConsoleExec(step[2]) end,
     shot = function(step) Screenshot() Say("shot " .. tostring(step[2])) delay = 2 end,
     zoom = function(step) if step[2] < 0 then CameraZoomIn(-step[2]) else CameraZoomOut(step[2]) end end,
-    run = function(step) RunScript(step[2]) end,
+    run = function(step) setfenv(assert(loadstring(step[2])), World(now))() end,
     hideui = function() UIParent:Hide() end,
-    quit = function() ForceQuit() end,
+    quit = function() over, since = true, GetTime() end,
 }
 since = GetTime() + 3
 CreateFrame("Frame"):SetScript("OnUpdate", function(_, elapsed)
@@ -58,7 +61,7 @@ CreateFrame("Frame"):SetScript("OnUpdate", function(_, elapsed)
     over, since, MadosSelfTestScenario = false, GetTime(), nil
     UIParent:Show()
     for _, tip in ipairs({ "GameTooltip", "ShoppingTooltip1", "ShoppingTooltip2", "ItemRefTooltip" }) do if _G[tip] then _G[tip]:Hide() end end    -- of the part before
-    local fine, message = pcall(parts[now][2])
+    local fine, message = pcall(setfenv(parts[now][2], World(now)))
     if not fine then Say("CHECK FAIL LUA ERROR " .. tostring(message)) over = true end
     steps, index, delay = MadosSelfTestScenario or {}, 1, 0
 end)
