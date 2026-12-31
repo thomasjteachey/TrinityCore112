@@ -854,6 +854,14 @@ namespace
             return;
         TC_LOG_INFO("scripts.tales", "Tale {} ({}) for {} is over: {}.", scene.Id, Tales::KeyOf(scene.What),
             scene.PersonName, why);
+        // Nobody saw it: that was not their tale for the next quarter of an hour.
+        if (scene.Now <= Phase::Approach && !scene.Forced)
+            if (auto const state = g_people.find(scene.Person.GetRawValue()); state != g_people.end())
+            {
+                state->second.NextAt = Now() + 45 * IN_MILLISECONDS;
+                if (!state->second.Recent.empty())
+                    state->second.Recent.pop_front();
+            }
         for (Actor& actor : scene.Cast)
             Release(scene, actor, linger);
         scene.Beats.clear();
