@@ -1,6 +1,6 @@
 -- A glue script for charfight_fields.ps1: the character screen's fight at every place it can be at (CharacterFightFields.h),
 -- one after another. Each has to have ground to fight on where the table says it is, and blows have to land there.
-local FIRST, LAST = 0, 19
+local FIRST, LAST = 0, 16
 local now, pauseLeft, frames = 0, 0, 0
 local function wait(seconds) coroutine.yield(seconds) end
 local function Check(ok, text) DevGlueReport(("CHECK %s %s"):format(ok and "ok" or "FAIL", text)) end

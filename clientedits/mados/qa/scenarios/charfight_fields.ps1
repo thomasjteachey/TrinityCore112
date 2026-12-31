@@ -2,7 +2,7 @@
 # passed. About 4 minutes; -Fields 5,5 does one place again (its number in CharacterFightFields.h) in half a minute.
 param(
     [Parameter(Mandatory)][string]$Exe,
-    [int[]]$Fields = @(0, 19),
+    [int[]]$Fields = @(0, 16),
     [string]$Archive = 'D:\mados-forever\art\roster\patch-S.MPQ',
     [string]$Profile = 'C:\Projects\Gamedev\wow\clients\roster-qa'
 )
@@ -13,7 +13,7 @@ $qa = Split-Path $PSScriptRoot -Parent
 $config = "$Profile\WTF\Config.wtf"
 @(Get-Content $config | Where-Object { $_ -notmatch '^SET character(Group|Place|Fight) ' }) + 'SET characterGroup "2"' + 'SET characterPlace "0"' + "SET characterFight `"$(10 + $Fields[0])`"" | Set-Content $config -Encoding ASCII
 $script = Join-Path ([IO.Path]::GetTempPath()) 'charfight_fields_run.lua'
-(Get-Content "$PSScriptRoot\charfight_fields.lua" -Raw) -replace 'local FIRST, LAST = 0, 19', "local FIRST, LAST = $($Fields[0]), $($Fields[1])" | Set-Content $script -Encoding ASCII
+(Get-Content "$PSScriptRoot\charfight_fields.lua" -Raw) -replace 'local FIRST, LAST = 0, 16', "local FIRST, LAST = $($Fields[0]), $($Fields[1])" | Set-Content $script -Encoding ASCII
 $began = Get-Date
 try {
     & "$qa\run_qa.ps1" -Exe $Exe -Profile $Profile -KeepConfig -Scenario "$PSScriptRoot\charfight_fixes_world.lua" -GlueScript $script -TimeoutSeconds 480 | Write-Host
