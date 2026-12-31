@@ -51,9 +51,19 @@ int main()
     for (uint8_t stat = 0; stat < STAT_COUNT; ++stat)
         Check(StatText(stat) && std::strstr(StatText(stat), "%s") || stat == NO_WEAR, "a line without its number");
 
-    uint32_t const field = MONSTER_MARK | PURPLE | SWIFT << 4 | VAMPIRIC << 8 | HOARDING << 12;
+    uint32_t const field = WithMonsterMod(WithMonsterMod(WithMonsterMod(MONSTER_MARK | PURPLE, 0, SWIFT), 1, VAMPIRIC), 2, HOARDING);
     Check(IsMonster(field) && MonsterRarity(field) == PURPLE && HasMonsterMod(field, HOARDING) && !HasMonsterMod(field, GIANT), "monster field");
     Check(MonsterName(field, "Murloc") == "Swift Vampiric Hoarding Murloc", "monster name");
+    uint32_t const funny = WithMonsterMod(WithMonsterMod(WithMonsterMod(WithMonsterMod(MONSTER_MARK | ORANGE, 0, FEAST), 1, BORROWING), 2, POUNDING), 3, COWARDICE);
+    Check(MonsterName(funny, "Murloc") == "Pounding Murloc of the Feast, Borrowing and Cowardice", "three suffixes");
+    Check(MonsterName(WithMonsterMod(WithMonsterMod(MONSTER_MARK | BLUE, 0, FEAST), 1, COWARDICE), "Murloc") == "Murloc of the Feast and Cowardice", "two suffixes");
+    Check(MonsterModTitle(FEAST) == "The Feast" && MonsterModTitle(JITTERY) == "Jittery", "titles");
+    for (uint8_t mod = MOD_NONE + 1; mod < MONSTER_MOD_COUNT; ++mod)
+        for (uint32_t i = 0; i < MONSTER_MODS; ++i)
+        {
+            uint32_t const one = WithMonsterMod(MONSTER_MARK | ORANGE, i, mod);
+            Check(IsMonster(one) && MonsterRarity(one) == ORANGE && MonsterModAt(one, i) == mod && HasMonsterMod(one, mod) && MonsterModText(mod)[0] && MonsterModAbout(mod).name[0], "a modifier's place");
+        }
     Check(!IsMonster(0) && !IsMonster(1767100000u) && !HasMonsterMod(0, SWIFT), "no monster field");
 
     for (uint32_t entry : { EntryOf(21, 11, PURPLE), EntryOf(47, 11, PURPLE), EntryOf(42, 17, ORANGE), EntryOf(36, 5, BLUE) })

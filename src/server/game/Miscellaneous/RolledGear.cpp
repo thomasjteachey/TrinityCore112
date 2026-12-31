@@ -114,16 +114,35 @@ namespace
         return faction && !(faction->FriendGroup & (FACTION_MASK_PLAYER | FACTION_MASK_ALLIANCE | FACTION_MASK_HORDE));
     }
 
-    uint32 MakeField(uint8 rarity)
+    // What a creature may get by chance: nothing that breaks up a boss fight, and only what it has the hands for.
+    bool MayRoll(Creature const* creature, uint8 mod)
+    {
+        switch (mod)
+        {
+            case POUNDING:
+            case SPLITTING:
+            case POPULAR:
+            case JITTERY:
+            case COWARDICE:
+                return !IsBoss(creature);
+            case BORROWING:
+                return !IsBoss(creature) && (creature->GetCreatureType() == CREATURE_TYPE_HUMANOID || creature->GetCreatureType() == CREATURE_TYPE_UNDEAD);
+            default:
+                return true;
+        }
+    }
+
+    uint32 MakeField(Creature const* creature, uint8 rarity)
     {
         uint32 field = MONSTER_MARK | rarity;
-        std::array<uint8, MONSTER_MOD_COUNT - 1> mods;
-        for (uint8 i = 0; i < mods.size(); ++i)
-            mods[i] = i + 1;
-        for (uint32 i = 0; i < rarity && i < 4; ++i)        // one modifier for each step above white
+        std::vector<uint8> mods;
+        for (uint8 mod = MOD_NONE + 1; mod < MONSTER_MOD_COUNT; ++mod)
+            if (MayRoll(creature, mod))
+                mods.push_back(mod);
+        for (uint32 i = 0; i < rarity && i < MONSTER_MODS; ++i)    // one modifier for each step above white
         {
             std::swap(mods[i], mods[urand(i, uint32(mods.size()) - 1)]);
-            field |= uint32(mods[i]) << (4 + i * 4);
+            field = WithMonsterMod(field, i, mods[i]);
         }
         return field;
     }
@@ -143,6 +162,7 @@ namespace
 
     void SetField(Creature* creature, uint32 field, bool scaleHealth)
     {
+        StartMonster(creature, field);
         uint32 const before = MonsterField(creature);
         if (before == field)
             return;
@@ -325,6 +345,8 @@ uint32 MonsterField(Unit const* unit)
 
 float HealthFactor(Creature const* creature)
 {
+    if (IsMinion(creature))
+        return MinionHealth(creature);
     uint32 const field = MonsterField(creature);
     if (!field)
         return 1.0f;
@@ -342,14 +364,21 @@ void RollMonster(Creature* creature, bool again)
     Map const* map = creature->FindMap();
     uint8 const rarity = Config.Monsters && map && !map->IsBattlegroundOrArena() && creature->GetLevel() >= Config.MonsterMinLevel && CanBeRare(creature)
         ? PickRarity(ChancesOf(creature)) : uint8(WHITE);
-    SetField(creature, rarity ? MakeField(rarity) : 0, again);
+    SetField(creature, rarity ? MakeField(creature, rarity) : 0, again);
 }
 
-void MakeMonster(Creature* creature, uint8 rarity)
+void MakeMonster(Creature* creature, uint8 rarity, std::vector<uint8> const& mods)
 {
     if (creature->IsPet() || rarity >= RARITY_COUNT)
         return;
-    SetField(creature, rarity ? MakeField(rarity) : 0, true);
+    uint32 field = rarity ? MakeField(creature, rarity) : 0;
+    if (field && !mods.empty())
+    {
+        field = MONSTER_MARK | rarity;
+        for (uint32 i = 0; i < mods.size() && i < MONSTER_MODS; ++i)
+            field = WithMonsterMod(field, i, mods[i]);
+    }
+    SetField(creature, field, true);
 }
 
 float DamageFactor(Unit const* attacker, Unit const* victim, SpellInfo const* spell, WeaponAttackType attack)
@@ -368,6 +397,9 @@ float DamageFactor(Unit const* attacker, Unit const* victim, SpellInfo const* sp
         factor *= (IsBoss(attacker->ToCreature()) ? tier.BossDamage : tier.Damage) * (HasMonsterMod(field, SAVAGE) ? 1.3f : 1.0f);
     }
 
+    if (Creature const* creature = attacker ? attacker->ToCreature() : nullptr)
+        factor *= StateDamage(creature);
+
     bool const physical = !spell || (spell->GetSchoolMask() & SPELL_SCHOOL_MASK_NORMAL);
     if (Player const* player = victim ? victim->ToPlayer() : nullptr)
     {
@@ -383,12 +415,13 @@ float DamageFactor(Unit const* attacker, Unit const* victim, SpellInfo const* sp
     return factor;
 }
 
-void OnDamage(Unit* attacker, Unit const* victim, uint32 damage)
+void OnDamage(Unit* attacker, Unit* victim, uint32 damage, DamageEffectType type, SpellInfo const* spell)
 {
     if (!damage || attacker == victim || !attacker || !attacker->IsAlive())
         return;
     if (uint32 const field = MonsterField(attacker); field && HasMonsterMod(field, VAMPIRIC))
         attacker->ModifyHealth(int32(std::min(damage, victim->GetHealth()) / 4));
+    OnHit(attacker, victim, type, spell);
 }
 
 float DebuffFactor(Unit const* caster, Unit const* target, SpellInfo const* /*spell*/, uint32 mechanicMask)

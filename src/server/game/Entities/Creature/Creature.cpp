@@ -783,6 +783,9 @@ void Creature::Update(uint32 diff)
 
     UpdateMovementFlags();
 
+    if (m_monsterState)
+        RolledGear::UpdateMonster(this, diff);
+
     sScriptMgr->OnAllCreatureUpdate(this, diff);
 
     switch (m_deathState)
@@ -4132,9 +4135,16 @@ void Creature::ClearTextRepeatGroup(uint8 textGroup)
         groupItr->second.clear();
 }
 
+RolledGear::MonsterState& Creature::MakeMonsterState()
+{
+    m_monsterState = RolledGear::NewMonsterState();
+    return *m_monsterState;
+}
+
 bool Creature::CanGiveExperience() const
 {
     return !IsCritter()
+        && !RolledGear::IsMinion(this)
         && !IsPet()
         && !IsTotem()
         && !(GetCreatureTemplate()->flags_extra & CREATURE_FLAG_EXTRA_NO_XP);
