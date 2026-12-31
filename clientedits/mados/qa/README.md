@@ -285,11 +285,12 @@ travels. Pictures: `build_sprays_art.py` (the twelve emblems, the sprayed edge a
 `build_spray_icons.py` (the list of WoW icons, for both sides).
 
 - `scenarios/sprays_run.sh <exe>` runs `sprays.lua` in three parts, one login each: Madosprobe sprays a wall, uneven ground
-  and the ground by a dead zombie, opens two boxes and sprays indoors; Madoshunt finds that spray in Undercity, watches it
-  run out, dies, and sees sprays go when the realm switches them off; the last one logs in with the key off. Hold the DevServer
+  and the ground by a dead zombie, opens two boxes, sprays indoors and leaves a won icon on the wall; Madoshunt finds that
+  one, watches it run out, dies, and sees sprays go when the realm switches them off; the last one logs in with the key off. Hold the DevServer
   and Queue locks around it; the script's head says what CenturionDev needs. `sprays_cleanup.sql` puts the two characters back.
 - `MadosQASprayRay(yaw, yards)` turns the character and reports what is in front, `MadosQASprayInfo(n)` reads the nth
   spray (automation builds only).
+- `scenarios/sprays_hidden.lua` is a half-minute login of its own: an invisible player may not spray.
 - `make_sprays_gif.py <out.gif> <run folder>:<burst>[:<caption>] ...` makes the GIF from the bursts.
 
 `battle_wear_sheet.py <run folder>` puts the pictures of a run on one labelled sheet, `make_battle_wear_gif.py` makes a GIF of the

@@ -1908,6 +1908,8 @@ void BattlegroundBLT::EndBattleground(uint32 winner)
     UpdateScoreWorldStates();
     DespawnAllCreatures();
     Fog()->OnEnd();
+    // The board of the last moment: without it the fallen boss keeps his bar at the last tenth it was sent.
+    SendBoard();
     Battleground::EndBattleground(winner);
 }
 
