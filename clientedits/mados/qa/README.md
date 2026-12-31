@@ -321,3 +321,10 @@ it stains, by twelve parts of the body and in more than one colour.
 
 Without the client: `..\test_battle_wear.py <centurion-mados checkout>` (the stains in the shader) and
 `..\test_blood_spray_scenario.py` (both scenarios against a pretend client, good and bad).
+
+## Moonkins flap (2026-12-30)
+
+`moonkin_flap.lua` on Madosprobe: `-Place '-13204,275,21.9,0'`, about 75 s. It jumps and uses Feral Charge - Moonkin in
+the druid's body and in the owlkin's (Empowered Moonkin), reads the playing animation each frame with
+`MadosQAAnimation()`, and logs `FLAP|PASS or FAIL|trial|numbers`. It also jumps out of a cast pose, presses keys and casts
+in the air, leaps along a server parabola as playerbots do, and checks that a knock-back does not flap.
