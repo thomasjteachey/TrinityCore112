@@ -18,6 +18,7 @@
 #include "Battleground.h"
 #include "ArenaScore.h"
 #include "BattlegroundMgr.h"
+#include "BattlegroundPlay.h"
 #include "BattlegroundScore.h"
 #include "CharacterCache.h"
 #include "Chat.h"
@@ -354,6 +355,8 @@ void Battleground::Update(uint32 diff)
             // everyone is back behind the gates, where neither applies yet.
             if (!IsBetweenRounds())
             {
+                TrackHardControl(diff);
+                SettleClutchHeals(false);
                 _CheckStartExits(diff);
                 _CheckBounds(diff);
             }
@@ -1695,6 +1698,12 @@ void Battleground::EndBattleground(uint32 winner)
     //we must set it this way, because end time is sent in packet!
     m_EndTime = TIME_TO_AUTOREMOVE;
 
+    SettleClutchHeals(true);                                // before the podium looks at the scores
+    BuildVictoryPodium(winner);
+    m_PlayTime = m_Play ? m_Play->End() : 0;                // Centurion: Play of the Game, before anybody is raised
+    if (m_Play && m_Play->IsDone())
+        m_Play.reset();                                     // no clip to send: nothing is kept
+
     WorldPacket pvpLogData;
     BuildPvPLogDataPacket(pvpLogData);
 
@@ -2235,6 +2244,10 @@ void Battleground::Reset()
     SetLastResurrectTime(0);
     m_Events = 0;
     m_MatchHonor.clear();
+    m_VictoryPodium.clear();
+    m_Play.reset();
+    m_PlayTime = 0;
+    m_ClutchHeals.clear();
 
     if (m_InvitedAlliance > 0 || m_InvitedHorde > 0)
         TC_LOG_ERROR("bg.battleground", "Battleground::Reset: one of the counters is not 0 (alliance: {}, horde: {}) for BG (map: {}, instance id: {})!",
@@ -3164,6 +3177,10 @@ void Battleground::BuildPvPLogDataPacket(WorldPacket& data, Player const* viewer
             score->BonusHonor = m_Players.find(score->PlayerGuid)->second.Team == HORDE ? 1 : 0;
         score->AppendToPacket(data);
     }
+
+    AppendHardControl(data, participantScores);
+    if (GetStatus() == STATUS_WAIT_LEAVE && !m_VictoryPodium.empty())
+        data.append(m_VictoryPodium);
 }
 
 bool Battleground::UpdatePlayerScore(Player* player, uint32 type, uint32 value, bool doAddHonor)
@@ -3180,6 +3197,9 @@ bool Battleground::UpdatePlayerScore(Player* player, uint32 type, uint32 value, 
         if (type != SCORE_BONUS_HONOR)
             itr->second->UpdateScore(type, value);
     }
+
+    if (m_Play)                                             // Centurion: Play of the Game
+        m_Play->OnScore(player, type);
 
     return true;
 }
@@ -3595,6 +3615,7 @@ void Battleground::EndNow()
     RemoveFromBGFreeSlotQueue();
     SetStatus(STATUS_WAIT_LEAVE);
     SetEndTime(0);
+    m_Play.reset();                                         // Centurion: Play of the Game, broken off: nothing to show
 }
 
 // IMPORTANT NOTICE:
@@ -3646,6 +3667,11 @@ void Battleground::HandleKillPlayer(Player* victim, Player* killer)
 {
     // Keep in mind that for arena this will have to be changed a bit
 
+    // Centurion: whoever is dead was not saved.
+    std::erase_if(m_ClutchHeals, [&](ClutchHeal const& heal) { return heal.Victim == victim->GetGUID(); });
+    if (m_Play)                                             // Centurion: Play of the Game
+        m_Play->OnKill(victim, killer);
+
     // Add +1 deaths
     UpdatePlayerScore(victim, SCORE_DEATHS, 1);
     // Add +1 kills to group and +1 killing_blows to killer
@@ -3654,6 +3680,16 @@ void Battleground::HandleKillPlayer(Player* victim, Player* killer)
         // Don't reward credit for killing ourselves, like fall damage of hellfire (warlock)
         if (killer == victim)
             return;
+
+        // Centurion: whoever falls within ten seconds of a kill of their own has a teammate of the killer's avenged on them.
+        if (auto const mine = PlayerScores.find(killer->GetGUID().GetCounter()); mine != PlayerScores.end())
+        {
+            uint32 const now = GameTime::GetGameTimeMS();
+            if (auto const theirs = PlayerScores.find(victim->GetGUID().GetCounter()); theirs != PlayerScores.end())
+                if (theirs->second->LastKill && now - theirs->second->LastKill <= 10 * IN_MILLISECONDS)
+                    ++mine->second->Avenged;
+            mine->second->LastKill = now;
+        }
 
         UpdatePlayerScore(killer, SCORE_HONORABLE_KILLS, 1);
         UpdatePlayerScore(killer, SCORE_KILLING_BLOWS, 1);

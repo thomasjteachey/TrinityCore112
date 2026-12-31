@@ -1875,6 +1875,10 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         // and a stale "you are safe" is the one state worth never restoring.
         bool IsWarModePaused() const { return m_warModePaused; }
         void SetWarModePaused(bool paused) { m_warModePaused = paused; }
+
+        // Centurion: Play of the Game. Their client has asked for it.
+        bool ShowsPlays() const { return m_showsPlays; }
+        void SetShowsPlays(bool shows) { m_showsPlays = shows; }
         // The zone-ceiling experience stop, kept beside the pause and for the
         // same reason: the gate script has to know what it said last tick, and
         // the badge aura cannot answer that - a corpse refuses auras, so an
@@ -2116,6 +2120,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         uint32 m_honorCapNoticeMs = 0;          // last "your purse is full" line
         uint32 m_honorCapSeen = 0;              // cap last reported; 0 = not looked yet
         bool m_warModePaused = false;
+        bool m_showsPlays = false;
         bool m_warModeXpCapped = false;
         bool m_inGurubashiBattleRing = false;   // last ring state UpdateArea saw
         void SetWorldChannelOptOut(bool optOut);

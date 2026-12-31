@@ -19,6 +19,7 @@
 #include "PlayerbotPvpCore.h"
 #include "PlayerbotCtfCoordinator.h"
 #include "PlayerbotForever.h"
+#include "PlayerbotJumpTurn.h"
 #include "PlayerbotNodeCoordinator.h"
 #include "PlayerbotObjectiveCoordinator.h"
 #include "PlayerbotPvpClassActions.h"
@@ -1784,7 +1785,8 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
                         return false;
         }
 
-    if (knownByPlayer && player->HasUnitState(UNIT_STATE_JUMPING) && player->HasAura(DoubleJump::SPELL_TALENT) &&
+    if (knownByPlayer && player->HasUnitState(UNIT_STATE_JUMPING) &&
+        (player->HasAura(DoubleJump::SPELL_TALENT) || playerbot::JumpTurn::IsActive(player)) &&
         (playerbot::Forever::CastTimeMs(player, spellInfo) > 0 || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell()))
         return false;
 
@@ -9458,6 +9460,8 @@ void PvpCore::LoadConfig()
         sConfigMgr->GetIntDefault("Playerbot.PvpClassSpells.Interrupt.OffTargetExtraMs", 500), 0, 5000));
     g_PvpCoreConfig.interruptOffTargetNoticePct = uint32(std::clamp(
         sConfigMgr->GetIntDefault("Playerbot.PvpClassSpells.Interrupt.OffTargetNoticePct", 50), 0, 100));
+    g_PvpCoreConfig.jumpTurnPct = uint32(std::clamp(
+        sConfigMgr->GetIntDefault("Playerbot.PvpClassSpells.JumpTurnPct", 100), 0, 100));
 }
 
 bool PvpCore::IsInterruptPressDecision(Player const* player, PvpClassSpellContext const& context)

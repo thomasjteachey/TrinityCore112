@@ -23,6 +23,7 @@
 #include "Creature.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
+#include "Miscellaneous/Sprays.h"
 #include "Miscellaneous/TournamentMode.h"
 #include "DBCStores.h"
 #include "DoubleJump.h"
@@ -296,6 +297,9 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
             return;
         }
     }
+
+    if (!item->IsWrapped() && Sprays::OpenBox(player, item)) // Centurion sprays: the Random Spray box
+        return;
 
     if (item->IsWrapped())
     {

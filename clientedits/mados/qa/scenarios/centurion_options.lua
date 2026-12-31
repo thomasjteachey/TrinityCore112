@@ -372,7 +372,7 @@ Step("OptResult", function()
 end)
 
 -- ------------------------------------------------------------------ the run
-local LIST = "Centurion|Combat|Unit Frames|Graphics|Gamepad|Gamepad Bindings|Auction House|Presets|Cooldown Manager|Accessibility"
+local LIST = "Centurion|Combat|Battlegrounds|Unit Frames|Graphics|Gamepad|Gamepad Bindings|Auction House|Presets|Cooldown Manager|Accessibility"
 local NAMEPLATES = "CENTURION_FOREVER_NAMEPLATES"
 local AUCTION = "CenturionAutoAuction_Options.Get('%s')"
 local DIMINISH = "(DiminishStandaloneDB and DiminishStandaloneDB.%s)"
@@ -425,6 +425,7 @@ Run("CloseDropDownMenus()")
 Page("CenturionCombatOptionsPanel", "Combat")
 CVarBox("CenturionSwingTimerCheck", "showSwingTimer")
 CVarBox("CenturionRightClickAutoShotCheck", "rightClickAutoShot")
+Slider("CenturionCrunchSlider", "GetCVar('crunch') * 100")
 
 -- Unit Frames
 Page("CenturionUnitFrameOptionsPanel", "Unit Frames")
@@ -438,6 +439,7 @@ Slider("CenturionPvPDiminishSpacing", DIMINISH:format("spacing") .. " or 2")
 Page("CenturionGraphicsPacksPanel", "Graphics")
 Run("OptPacks()")
 Slider("CenturionBodyJiggleSlider", "GetCVar('bodyJiggle') * 100")
+Slider("CenturionBattleWearSlider", "GetCVar('battleWear') * 100")
 CVarBox("CenturionHDFontsCheck", "centurionHDFonts")
 CVarBox("CenturionIconSnapCheck", "centurionIconSnap")
 CVarBox("CenturionHDPortraitsCheck", "centurionHDPortraits")

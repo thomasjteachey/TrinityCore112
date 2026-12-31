@@ -65,7 +65,8 @@ public:
     void OnEnd() { _ended = true; }
     void Update(uint32 diff);
 
-    void OnSpawn(Creature* creature);                           // every unit the run spawns
+    void OnSpawn(Creature* creature, bool heldBack = false);    // every unit the run spawns
+    void SetArriving(bool on) { _arriving = on; }               // a unit is entering the map: unseen until OnSpawn
     void OnTableUnit(Creature* creature, BltUnit const& unit);  // one the map placed: rooms, burrowed beasts
     void OnDeath(Creature* creature);
 
@@ -231,6 +232,7 @@ private:
     std::vector<ObjectGuid> _hunts;                             // keep coming for the party
     uint32 _tick = 0, _slowTick = 0;
     bool _ended = false;
+    bool _arriving = false;
 
     std::vector<ObjectGuid> _angmarBeasts, _maliceBeasts;       // WC3 J[1], J[2]: burrowed until their master is hurt
     std::array<uint32, 2> _roomDead{};                          // of the Hall of Azir and of the ledge

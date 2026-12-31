@@ -29,6 +29,7 @@
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
+#include "BattlegroundPlay.h"
 #include "BattlegroundScore.h"
 #include "BattlegroundBLTHero.h"
 #include "CellImpl.h"
@@ -1656,6 +1657,7 @@ static bool IsDuelOpponentsBlow(Unit const* attacker, Player const* opponent)
             if (victim->GetTypeId() == TYPEID_PLAYER)
                 if (Battleground* bg = killer->GetBattleground())
                     bg->UpdatePlayerScore(killer, SCORE_DAMAGE_DONE, damage);
+            PlayOfTheGame::OnDamage(killer, victim, damage); // Centurion: Play of the Game
 
             killer->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_DAMAGE_DONE, health > damage ? damage : health, 0, victim);
             killer->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_HIT_DEALT, damage);
@@ -8130,6 +8132,8 @@ void Unit::SetCharm(Unit* charm, bool apply)
 
     if (addhealth)
         gain = victim->ModifyHealth(int32(addhealth));
+
+    PlayOfTheGame::OnHeal(healer, victim, gain);            // Centurion: Play of the Game
 
     // Hook for OnHeal Event
     sScriptMgr->OnHeal(healer, victim, (uint32&)gain);

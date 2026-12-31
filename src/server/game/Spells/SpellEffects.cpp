@@ -19,6 +19,7 @@
 #include "AccountMgr.h"
 #include "Legacy.h"
 #include "Battleground.h"
+#include "BattlegroundPlay.h"
 #include "BattlegroundWS.h"
 #include "CellImpl.h"
 #include "Common.h"
@@ -4003,6 +4004,8 @@ void Spell::EffectInterruptCast()
                 }
                 ExecuteLogEffectInterruptCast(effectInfo->EffectIndex, unitTarget, curSpellInfo->Id);
                 unitTarget->InterruptSpell(CurrentSpellTypes(i), false);
+                if (unitTarget->GetCurrentSpell(CurrentSpellTypes(i)) != spell)
+                    PlayOfTheGame::OnInterrupt(GetUnitCasterForEffectHandlers(), unitTarget, curSpellInfo); // Centurion: Play of the Game
             }
         }
     }

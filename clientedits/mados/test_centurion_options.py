@@ -27,17 +27,18 @@ function securecall(fn, ...) return fn(...) end
 PlaySound, CloseDropDownMenus, PanelTemplates_SetTab, PanelTemplates_TabResize = noop, noop, noop, noop
 PanelTemplates_SetNumTabs, PanelTemplates_UpdateTabs, ToggleDropDownMenu, HideUIPanel = noop, noop, noop, noop
 GameTooltip_Hide = noop
+function HideUIPanel(frame) frame:Hide() end
 function GetTime() return 0 end
 function GetNumBindings() return 0 end
 function GetBindingText(command) return command end
 
 CVARS = {
     centurionNameTags = "1", centurionOutline = "1", centurionSolidZoom = "0", centurionHDPortraits = "1",
-    centurionHDFonts = "1", centurionIconSnap = "0", clothPhysics = "0.5", bodyJiggle = "0.5", showSwingTimer = "0", rightClickAutoShot = "1",
+    centurionHDFonts = "1", centurionIconSnap = "0", clothPhysics = "0.5", bodyJiggle = "0.5", battleWear = "0.5", bloodSpray = "1", crunch = "0.4", killCam = "0", showSwingTimer = "0", rightClickAutoShot = "1",
     autoRangedCombat = "1", gamepadEnabled = "1", gamepadFaceMovement = "1", gamepadFollowCamera = "0",
     gamepadInvertY = "0", gamepadHUD = "1", gamepadCameraSpeed = "1.00", gamepadCursorSpeed = "1.20",
     gamepadLeftDeadzone = "0.20", gamepadRightDeadzone = "0.20", gamepadDualSense = "0", gamepadState = "-1",
-    gamepadBindings = "A=JUMP;",
+    gamepadBindings = "A=JUMP;", ragdollDeaths = "1", matchMusic = "1",
 }
 function GetCVar(name)
     if CVARS[name] == nil then error("unknown cvar " .. name) end
@@ -278,11 +279,11 @@ check("Centurion row", SelectRow("Centurion"), true)
 RunUpdates()
 local rows = ListRows()
 local tail = {}
-for i = #rows - 7, #rows do tail[#tail + 1] = rows[i] end
+for i = #rows - 8, #rows do tail[#tail + 1] = rows[i] end
 check("list under Centurion", table.concat(tail, "|"),
-    "Centurion|  Combat|  Unit Frames|  Graphics|  Gamepad|  Gamepad Bindings|  Auction House|  Presets")
+    "Centurion|  Combat|  Battlegrounds|  Unit Frames|  Graphics|  Gamepad|  Gamepad Bindings|  Auction House|  Presets")
 check("home page shown", InterfaceOptionsFramePanelContainer.displayedPanel, CenturionOptionsPanel)
-check("list scrolled to its end", InterfaceOptionsFrameCategoriesList.offset, 23 - 21)
+check("list scrolled to its end", InterfaceOptionsFrameCategoriesList.offset, 24 - 21)
 
 -- a page a later module adds to the list by itself lands under the designed ones
 local extra = CreateFrame("Frame", "ExtraPage", UIParent)
@@ -342,6 +343,7 @@ local function CVarBox(page, box, cvar)
 end
 CVarBox("CenturionOptionsPanel", "CenturionNameTagsCheck", "centurionNameTags")
 CVarBox("CenturionOptionsPanel", "CenturionOutlineCheck", "centurionOutline")
+if MATCH_MUSIC then CVarBox("CenturionMatchOptionsPanel", "CenturionMatchMusicCheck", "matchMusic") end
 CVarBox("CenturionOptionsPanel", "CenturionSolidZoomCheck", "centurionSolidZoom")
 CVarBox("CenturionCombatOptionsPanel", "CenturionSwingTimerCheck", "showSwingTimer")
 check("swing timer bars told of the change", SWING_REFRESHES, 2)
@@ -365,6 +367,29 @@ CVARS.showSwingTimer = "0"
 CenturionCombatOptionsPanel:Hide() CenturionCombatOptionsPanel:Show()
 check("and enabled again with it", CenturionSwingTimerCheck:IsEnabled(), 1)
 
+-- death physics: how many limp bodies and dropped weapons may move at once, 0 is off
+Open("CenturionCombatOptionsPanel")
+check("death slider shows the setting", CenturionDeathPhysicsSlider:GetValue(), 100)
+check("death slider caption", CenturionDeathPhysicsSliderText:GetText(), "Death Physics: |cffffffff100%|r")
+check("death slider low end", CenturionDeathPhysicsSliderLow:GetText(), "Off")
+check("showing the death slider does not write", CVARS.ragdollDeaths, "1")
+CenturionDeathPhysicsSlider:SetValue(35)
+check("death slider writes a share", CVARS.ragdollDeaths, "0.35")
+CenturionDeathPhysicsSlider:SetValue(0)
+check("death slider turns it off", CVARS.ragdollDeaths, "0.00")
+check("death slider says off", CenturionDeathPhysicsSliderText:GetText(), "Death Physics: |cffffffffOff|r")
+if CenturionCrunchSlider then
+    local _, _, _, x, y = CenturionDeathPhysicsSlider:GetPoint(1)
+    local _, _, _, crunchX, crunchRow = CenturionCrunchSlider:GetPoint(1)
+    check("it sits beside Crunch", x > crunchX + 165, true)
+    check("in the same row", y, crunchRow)
+end
+do
+    local hits = CenturionCombatOptionsPanel.sections.crunch
+    local _, _, _, _, top = hits:GetPoint(1)
+    check("and ends inside the panel", top - hits.used >= -412, true)
+end
+
 -- Edit Mode button
 Open("CenturionOptionsPanel")
 InterfaceOptionsFrame.shown = true
@@ -387,6 +412,31 @@ check("jiggle slider shows the setting", CenturionBodyJiggleSlider:GetValue(), 5
 CenturionBodyJiggleSlider:SetValue(0)
 check("jiggle slider turns it off", CVARS.bodyJiggle, "0.00")
 check("jiggle slider says off", CenturionBodyJiggleSliderText:GetText(), "Body jiggle: |cffffffffOff|r")
+-- battle wear
+check("wear slider shows the setting", CenturionBattleWearSlider:GetValue(), 50)
+CenturionBattleWearSlider:SetValue(0)
+check("wear slider turns it off", CVARS.battleWear, "0.00")
+check("wear slider says off", CenturionBattleWearSliderText:GetText(), "Battle Wear: |cffffffffOff|r")
+CenturionBattleWearSlider:SetValue(100)
+check("wear slider goes to full", CVARS.battleWear, "1.00")
+check("blood spray box shows the setting", CenturionBloodSprayCheck:GetChecked() and true or false, true)
+CenturionBloodSprayCheck:SetChecked(false) CenturionBloodSprayCheck:GetScript("OnClick")(CenturionBloodSprayCheck)
+check("blood spray box turns it off", CVARS.bloodSpray, "0")
+check("and leaves the wear alone", CVARS.battleWear, "1.00")
+CenturionBloodSprayCheck:SetChecked(true) CenturionBloodSprayCheck:GetScript("OnClick")(CenturionBloodSprayCheck)
+check("blood spray box turns it on", CVARS.bloodSpray, "1")
+
+-- crunch: how heavy a big hit feels, 0 is off
+Open("CenturionCombatOptionsPanel")
+check("crunch slider shows the setting", CenturionCrunchSlider:GetValue(), 40)
+check("crunch slider caption", CenturionCrunchSliderText:GetText(), "Crunch: |cffffffff40%|r")
+check("crunch slider low end", CenturionCrunchSliderLow:GetText(), "Off")
+check("showing the crunch slider does not write", CVARS.crunch, "0.4")
+CenturionCrunchSlider:SetValue(0)
+check("crunch slider turns it off", CVARS.crunch, "0.00")
+check("crunch slider says off", CenturionCrunchSliderText:GetText(), "Crunch: |cffffffffOff|r")
+CenturionCrunchSlider:SetValue(100)
+check("crunch slider goes to full", CVARS.crunch, "1.00")
 
 -- graphics packs
 Open("CenturionGraphicsPacksPanel")
@@ -450,6 +500,9 @@ local _, _, _, _, meterY = section:GetPoint(1)
 local _, _, _, _, shotY = CenturionCombatOptionsPanel.sections.autoShot:GetPoint(1)
 check("its section sits in its slot, between swing timer and Auto Shot", swingY > meterY and meterY > shotY, true)
 check("Auto Shot still ends inside the panel", shotY - CenturionCombatOptionsPanel.sections.autoShot.used >= -412, true)
+local _, _, _, _, crunchY = CenturionCombatOptionsPanel.sections.crunch:GetPoint(1)
+check("Hits comes after Auto Shot", shotY > crunchY, true)
+check("Hits still ends inside the panel", crunchY - CenturionCombatOptionsPanel.sections.crunch.used >= -412, true)
 
 return failures, count
 """
@@ -484,6 +537,10 @@ def exercise(root, wow):
     load(ui / "Options.lua")
     load(ui / "GamePadOptions.lua")
     load(modules / "CENTURION_Options.lua")
+    # match music brings its own section; how it follows a match is test_match_music.py's business
+    if (modules / "CenturionMatchMusic.lua").exists():
+        lua.execute("MATCH_MUSIC, tremove, CenturionMatchMusic_Play = true, table.remove, function() end")
+        load(modules / "CenturionMatchMusic.lua")
     lua.execute("FireEvent('PLAYER_LOGIN')")
     failures, count = lua.execute(CHECKS)
     failures = list(failures.values())

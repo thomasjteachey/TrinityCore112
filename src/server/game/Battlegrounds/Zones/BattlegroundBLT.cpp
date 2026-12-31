@@ -543,7 +543,11 @@ TempSummon* BattlegroundBLT::SpawnUnit(uint32 entry, float x, float y, float z, 
     if (ground > INVALID_HEIGHT)
         z = ground;
 
+    // The fog holds it back until it knows it for a foe (OnSpawn): a client that is shown a unit for one
+    // instant asks for its name, gets the answer when the unit is gone, and calls it Unknown ever after.
+    Foes()->SetArriving(true);
     TempSummon* creature = map->SummonCreature(entry, Position(x, y, z, o));
+    Foes()->SetArriving(false);
     if (!creature)
     {
         TC_LOG_ERROR("bg.battleground", "BattlegroundBLT: could not summon creature {} at {} {} {}.", entry, x, y, z);
@@ -563,7 +567,7 @@ TempSummon* BattlegroundBLT::SpawnUnit(uint32 entry, float x, float y, float z, 
         creature->SetFullHealth();
     }
     _creatures.push_back(creature->GetGUID());
-    Foes()->OnSpawn(creature);
+    Foes()->OnSpawn(creature, true);
     return creature;
 }
 
@@ -1908,6 +1912,8 @@ void BattlegroundBLT::EndBattleground(uint32 winner)
     UpdateScoreWorldStates();
     DespawnAllCreatures();
     Fog()->OnEnd();
+    // The board of the last moment: without it the fallen boss keeps his bar at the last tenth it was sent.
+    SendBoard();
     Battleground::EndBattleground(winner);
 }
 
