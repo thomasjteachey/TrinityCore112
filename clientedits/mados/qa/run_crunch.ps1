@@ -1,14 +1,18 @@
-# The whole test of "Crunch" in one login: sets Madosprobe up on CenturionDev, runs scenarios\crunch.lua, puts the
-# hearthstone's inn back, prints the verdict and makes the GIFs (<run folder>\gif).
+# The whole test of "Crunch" in one login: sets Madosprobe up on CenturionDev, runs scenarios\crunch.lua, puts him
+# back as he was, prints the verdict and makes the GIFs (<run folder>\gif).
 #   pwsh -NoProfile -File run_crunch.ps1 -Exe <WowClient64.exe built with MADOS_DEV_CLIENT_AUTOMATION>
-# About 4 minutes; -Only moving: the swings on the run alone, 1 minute. Exit code 0: every check passed. It does not take
-# the build queue's turn: call it through mf-lock.ps1.
-param([Parameter(Mandatory)][string]$Exe, [ValidateSet('', 'moving')][string]$Only = '')
+# About 4 minutes; -Only shape,show: those acts alone (timing, moving, shape, options, show, taken). Exit code 0: every
+# check passed. It does not take the build queue's turn: call it through mf-lock.ps1.
+param([Parameter(Mandatory)][string]$Exe, [string]$Only = '')
+$acts = @($Only -split '[ ,]+' | Where-Object { $_ })
+$unknown = @($acts | Where-Object { $_ -notin 'timing', 'moving', 'shape', 'options', 'show', 'taken' })
+if ($unknown) { "no such act: $unknown"; exit 2 }
+$Only = $acts -join ','
 $scenarios = Join-Path $PSScriptRoot 'scenarios'
 $qaProfile = 'C:\Projects\Gamedev\wow\clients\centurion-qa'
 $scenario = "$scenarios\crunch.lua"
 if ($Only) {
-    $scenario = Join-Path ([IO.Path]::GetTempPath()) "crunch_$Only.lua"
+    $scenario = Join-Path ([IO.Path]::GetTempPath()) "crunch_$($acts -join '_').lua"
     "CRUNCH_ONLY = '$Only'`n" + (Get-Content "$scenarios\crunch.lua" -Raw) | Set-Content $scenario -Encoding utf8NoBOM
 }
 # A small window: the client saves about 30 pictures a second of it, against 10 of the usual one, and a freeze is short.
