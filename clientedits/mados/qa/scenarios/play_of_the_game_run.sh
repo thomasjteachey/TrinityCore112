@@ -7,6 +7,8 @@ EXE=$1; read -ra MATCHES <<< "${2:-watch escape leave late off}"; read -ra PLAY 
 WHO=Madosprobe; HERE=$(cd "$(dirname "$0")" && pwd); TMP=$(mktemp -d); LOG=$TMP/drive.log
 PROFILE=/c/Projects/Gamedev/wow/clients/centurion-qa
 gm() { plink -batch claudeops@192.168.1.226 "sudo -n -u brokilodeluxe bash -c '~/wow/bin/soapcmd.sh centuriondev \"$1\"'" 2>&1 | sed 's/&#xD;//; /^<?xml/d; /^$/d'; }
+# What the realm said of plays: every line there is, oldest first.
+realm() { plink -batch claudeops@192.168.1.226 "sudo -n -u brokilodeluxe grep -a 'Play of the Game' /home/brokilodeluxe/wow/servers/tc-centuriondev/logs/Server.log" 2>/dev/null; }
 drive() {
   local out n
   # the client waits its turn in the queue first: no command before its scenario is in place
@@ -25,6 +27,7 @@ drive() {
   done
 }
 { printf 'MATCHES = {'; printf ' "%s",' "${MATCHES[@]}"; echo ' }'; cat "$HERE/play_of_the_game.lua"; } > "$TMP/play_of_the_game.lua"
+SAID=$(realm | wc -l)
 drive & D=$!
 trap 'kill $D 2>/dev/null' EXIT
 pwsh -NoProfile -File "${QA_RUNNER:-D:\mados-forever\mf-qa.ps1}" -Exe "$(cygpath -w "$EXE")" -Scenario "$(cygpath -w "$TMP/play_of_the_game.lua")" -Map 1 -Place '1987.25,-4810.1,57.1,4.76' -TimeoutSeconds 960
@@ -33,4 +36,12 @@ echo "[$(date +%T)] kick: $(gm "kick $WHO" | tr '\n' ' ' | cut -c1-120)" >> "$LO
 RUN=$(ls -td "$PROFILE"/qa-runs/*play_of_the_game 2>/dev/null | head -1)
 cp "$LOG" "$RUN/drive.log"; cat "$LOG"; rm -rf "$TMP"
 tac "$RUN/MadosSelfTestLog.lua" | awk '{ print } /PLAY .*run starts/ { exit }' | tac | grep -a "CHECK\|ERROR\|quit\|frames, longest" | sed 's/^[^"]*"//; s/",* *-*.*$//'
+# With Centurion.PlayOfTheGame.Measure = 1 the realm says of every match what it cost, and that its recording is gone.
+realm | tail -n "+$((SAID + 1))" > "$RUN/realm.log"; cat "$RUN/realm.log"
+GONE=$(grep -c "thrown away" "$RUN/realm.log")
+if [ "$GONE" -ge "${#MATCHES[@]}" ] && [[ $(grep "thrown away" "$RUN/realm.log" | tail -1) == *"Recorders left: 0."* ]]; then
+  echo "CHECK ok: the realm threw away the recording of every match ($GONE)"
+else
+  echo "CHECK NOT: recordings thrown away: $GONE of ${#MATCHES[@]} matches (needs Measure = 1, and no other match on the realm)"
+fi
 echo "run: $RUN"

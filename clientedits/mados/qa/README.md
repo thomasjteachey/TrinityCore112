@@ -259,7 +259,9 @@ where the camera and the star are; `MadosQAPlayOfTheGame("late")` lets no clip a
 
 What recording costs the realm: `Centurion.PlayOfTheGame.Measure = 1` writes two lines to the log (`server.play`) at the end of every
 match: the map's updates, the recorder's part of them in milliseconds, packets, memory, and how the clip went out. With `Enable = 0`
-it still measures the map, to compare with. Neither setting needs a restart; they hold for matches that begin after `.reload config`.
+it still measures the map, to compare with. A third line, "all that was recorded is thrown away", comes when the recorder of a match
+is gone from memory, and says how many are left; `play_of_the_game_run.sh` checks that there is one for every match and none is
+left. Neither setting needs a restart; they hold for matches that begin after `.reload config`.
 
 Without the client: `..\test_play_of_the_game.py <centurion-mados checkout>` (the server's choice and recording against the
 client's reader, and how long cutting and packing a clip takes), `..\test_play_of_the_game_ui.py <centurion-mados checkout>` (card,

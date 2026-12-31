@@ -41,6 +41,7 @@
 #include <iterator>
 
 std::atomic<int32> PlayOfTheGame::Recorders{ 0 };
+std::atomic<int32> PlayOfTheGame::Existing{ 0 };
 std::atomic<bool> PlayOfTheGame::Wanted{ false };
 
 namespace
@@ -195,14 +196,20 @@ namespace
     }
 }
 
-BattlegroundPlay::BattlegroundPlay(Battleground* bg) : _bg(bg), _started(GameTime::GetGameTimeMS()),
+BattlegroundPlay::BattlegroundPlay(Battleground* bg) : _bg(bg), _mapId(bg->GetMapId()), _instanceId(bg->GetInstanceID()), _started(GameTime::GetGameTimeMS()),
     _judge(_numbers, float(_minScore) * (bg->isArena() ? _numbers.ArenaMinScore : 1.f)), _measure(_measuring)
 {
+    ++PlayOfTheGame::Existing;
 }
 
+// The match itself may be half gone by now: nothing here asks it anything.
 BattlegroundPlay::~BattlegroundPlay()
 {
     SetWriting(false);
+    int32 const others = --PlayOfTheGame::Existing;
+    if (_measure)
+        TC_LOG_INFO("server.play", "Play of the Game, map {} instance {}: all that was recorded is thrown away, {}. Recorders left: {}.", _mapId, _instanceId,
+            !_over ? "the match was not decided" : _packer ? "in the middle of sending" : "the match is over", others);
 }
 
 uint32 BattlegroundPlay::Now() const
@@ -979,13 +986,17 @@ void PlayOfTheGame::Heal(Unit const* healer, Unit const* victim, uint32 gain)
 void PlayOfTheGame::AfterMapUpdate(Battleground* bg, std::chrono::steady_clock::time_point began)
 {
     std::unique_ptr<BattlegroundPlay>& play = bg->GetPlayHolder();
+    bool const wanted = Wanted.load(std::memory_order_relaxed);
     if (!play)
     {
-        if (bg->GetStatus() != STATUS_IN_PROGRESS || !HasPlay(bg))
+        if (!wanted || bg->GetStatus() != STATUS_IN_PROGRESS || !HasPlay(bg))
             return;
         play = std::make_unique<BattlegroundPlay>(bg);
     }
-    play->Tick(began);
+    if (wanted || play->IsOver())
+        play->Tick(began);
+    if (play->IsDone() || (!wanted && !play->IsOver()))
+        play.reset();                                       // sent, or switched off meanwhile
 }
 
 void PlayOfTheGame::OnConfigLoad()

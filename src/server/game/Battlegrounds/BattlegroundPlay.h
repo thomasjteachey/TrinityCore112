@@ -35,6 +35,11 @@
 // thread that updates the match's map, right after each update: no other match waits for it, and no lock is taken that
 // another map might hold. What was written down 13 seconds ago is written over, so in the long run nothing is
 // allocated either. Centurion.PlayOfTheGame.Measure tells how much time and memory it comes to.
+//
+// Nothing of it outlives the match. Decided: what was written down goes at once, the clip and the recorder with the last
+// piece sent, under a second later (Battleground::EndBattleground, AfterMapUpdate). Broken off: all at once
+// (Battleground::EndNow). Everybody gone, or the realm shut down: with the match itself (~Battleground). Switched off:
+// after the next update of the map. It is kept in memory only, never on disk.
 
 #include "BattlegroundPlayClip.h"
 #include "BattlegroundPlayScore.h"
@@ -81,6 +86,9 @@ public:
     // The match is decided, everybody still stands where they stood. Sends the card and returns how long the clients
     // are busy with the play, in milliseconds; 0: there is none.
     uint32 End();
+    bool IsOver() const { return _over; }
+    // Over, and nothing left to send: whoever holds it lets it go.
+    bool IsDone() const { return _over && !_packer; }
 
 private:
     struct Track
@@ -171,6 +179,8 @@ private:
     void Report() const;
 
     Battleground* _bg;
+    uint32 const _mapId;
+    uint32 const _instanceId;
     PlayScore::Numbers _numbers;
     uint32 _started;                                        // GameTime::GetGameTimeMS()
     uint32 _sampled = 0;
@@ -208,6 +218,8 @@ namespace PlayOfTheGame
 {
     // How many matches are writing themselves down.
     extern std::atomic<int32> Recorders;
+    // How many matches have a recorder at all, also one that waits, or sends its clip.
+    extern std::atomic<int32> Existing;
 
     void Broadcast(WorldObject const* source, WorldPacket const* packet);
     void Area(DynamicObject const* area, bool added);
@@ -243,7 +255,7 @@ namespace PlayOfTheGame
     class MapTick
     {
     public:
-        explicit MapTick(Battleground* bg) : _bg(Wanted.load(std::memory_order_relaxed) ? bg : nullptr)
+        explicit MapTick(Battleground* bg) : _bg(Wanted.load(std::memory_order_relaxed) || Existing.load(std::memory_order_relaxed) ? bg : nullptr)
         {
             if (_bg)
                 _began = std::chrono::steady_clock::now();

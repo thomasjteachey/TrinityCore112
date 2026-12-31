@@ -1699,6 +1699,8 @@ void Battleground::EndBattleground(uint32 winner)
 
     BuildVictoryPodium(winner);
     m_PlayTime = m_Play ? m_Play->End() : 0;                // Centurion: Play of the Game, before anybody is raised
+    if (m_Play && m_Play->IsDone())
+        m_Play.reset();                                     // no clip to send: nothing is kept
 
     WorldPacket pvpLogData;
     BuildPvPLogDataPacket(pvpLogData);
@@ -3611,6 +3613,7 @@ void Battleground::EndNow()
     RemoveFromBGFreeSlotQueue();
     SetStatus(STATUS_WAIT_LEAVE);
     SetEndTime(0);
+    m_Play.reset();                                         // Centurion: Play of the Game, broken off: nothing to show
 }
 
 // IMPORTANT NOTICE:
