@@ -74,7 +74,7 @@ local function Run()
     Talk("Red Team Captain")
     Pick("Add random PvP playerbot")
     for _, map in ipairs(SPOTS) do
-        local started = Talk("Chromie") and Pick("Select Battleground") and Pick("^" .. map[1] .. "$") and Pick(map[2])
+        local started = Talk("Chromie") and Pick("Select Battleground") and Pick("^" .. map[1] .. "$") and Pick("^" .. map[2]:gsub("%p", "%%%0") .. "$")
         started = started and Talk("Chromie") and Pick("START PRIVATE GAME", true) and Until(30, Inside)
         if started then
             Sleep(2)
