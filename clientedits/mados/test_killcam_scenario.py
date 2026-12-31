@@ -39,7 +39,7 @@ for i = 1, 60000 do
     if not DEAD and not GHOST then
         HP = math.max(HP - 4, n == STUCK and 1 or 0)
         if HP == 0 then DEAD, DIED = true, T; KC = CV.killCam == "1" and n ~= 7 and "playing" or "done"; KT = T; EV() end
-    elseif KC == "playing" and T > KT + 6.08 then      -- the body falling live, then the recorded seconds KC = "done" end
+    elseif KC == "playing" and T > KT + 6.08 then KC = "done" end      -- the body falling live, then the recorded seconds
     if CALLED and T > CALLED + 3 then CALLED, DEAD, GHOST, HP, KC = nil, false, false, 1400, "idle"; n = n + 1 end
     for _, f in ipairs(UPD) do f(nil, 0.02) end
     if QUITS > 0 then break end
