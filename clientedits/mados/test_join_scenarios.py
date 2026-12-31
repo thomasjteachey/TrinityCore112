@@ -15,7 +15,7 @@ function GetTime() return clock end
 function SendChatMessage(text) table.insert(said, text) end
 function SetCVar(name, value) cvars[name] = value end
 function RunScript(text) assert(loadstring(text))() end
-function Screenshot() end
+function Screenshot() pictures = (pictures or 0) + 1 end
 function ForceQuit() ended = true end
 UIParent = { Hide = function() shown = false end, Show = function() shown = true end }
 function CreateFrame() local f = {} table.insert(frames, f) function f:SetScript(_, code) self.code = code end return f end
@@ -29,11 +29,11 @@ end
 """
 STEPS = """
 function FirstRun() table.insert(MadosSelfTestLog, "first runs, UI " .. tostring(shown) .. ", cvar " .. tostring(cvars.a)) end
-MadosSelfTestScenario = { {"cvar", "a", "7"}, {"hideui"}, {"wait", 4}, {"run", "FirstRun()"}, {"wait", 2}, {"quit"} }
+MadosSelfTestScenario = { {"cvar", "a", "7"}, {"hideui"}, {"wait", 4}, {"run", "FirstRun()"}, {"wait", 2}, {"shot", "one"}, {"quit"} }
 """
 OWN = """
 local at = GetTime() + 3
-CreateFrame("Frame"):SetScript("OnUpdate", function() if at and GetTime() > at then at = nil table.insert(MadosSelfTestLog, "second ends, UI " .. tostring(shown)) ForceQuit() end end)
+CreateFrame("Frame"):SetScript("OnUpdate", function() if at and GetTime() > at then at = nil table.insert(MadosSelfTestLog, "second ends, UI " .. tostring(shown)) Screenshot() Screenshot() ForceQuit() end end)
 MadosSelfTestScenario = { {"wait", 100}, {"quit"} }
 """
 BROKEN = 'error("oh no")\nMadosSelfTestScenario = { {"quit"} }'
@@ -75,6 +75,14 @@ def main():
         check(has("not over in time: never"), "one that never ends is given up")
         check(has("second ends, UI true"), "the next part starts with the UI there, and ends itself")
         check(has("JOIN done") and lua.eval("ended"), "the last one ends the client")
+        run = folder / "run"
+        run.mkdir()
+        for number in range(1, lua.eval("pictures") + 1):
+            (run / f"{number:02d}.jpg").write_text(str(number))
+        (run / "MadosSelfTestLog.lua").write_text("\n".join(["1.0 JOIN part 1 old", *log]), encoding="utf-8")
+        said = subprocess.run([sys.executable, str(JOIN.with_name("split_run.py")), str(run)], capture_output=True, text=True)
+        pictures = {p.parent.name + "/" + p.name: p.read_text() for p in run.glob("part_*/*.jpg")}
+        check(pictures == {"part_first/01.jpg": "1", "part_second/01.jpg": "2", "part_second/02.jpg": "3"}, f"split: every part has its own pictures {pictures} {said.stderr[-300:]}")
         for what, parts in {
             "does not compile": {"a": "local = 3 " + NEVER},
             "calls MadosQAGone, which this client does not have": {"a": "MadosQAGone(1) " + NEVER},

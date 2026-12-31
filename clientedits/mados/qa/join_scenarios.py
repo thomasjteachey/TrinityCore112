@@ -5,6 +5,8 @@ Every part's own steps (MadosSelfTestScenario: cvar, wait, run, hideui ...) are 
 ever, with {"quit"} or ForceQuit(): here that starts the next one, and only the last ends the client. A part that has not ended after
 PART_SECONDS is given up, with a CHECK FAIL.
 
+Afterwards  split_run.py <run folder>  gives every part a folder with its own pictures and log, as from a run of its own.
+
 Before a client is started for it, this looks for what would only show there after ten minutes, and writes nothing if it finds some:
 a part that does not compile, one that calls a function of ours that this client does not have, one without steps, and a match that
 is not the first part (after five minutes without a key the client says it is away, and a battleground throws it out).
@@ -23,6 +25,8 @@ local quit, parts, now, over, since = ForceQuit, {}, 0, true, 0
 local steps, index, delay = {}, 1, 0
 local function Say(text) table.insert(MadosSelfTestLog, ("%%.2f JOIN %%s"):format(GetTime(), text)) end
 function ForceQuit() over = true since = GetTime() end
+local take, taken = Screenshot, 0
+function Screenshot() taken = taken + 1 Say("picture " .. taken) take() end
 """
 TAIL = """
 local plays = {
