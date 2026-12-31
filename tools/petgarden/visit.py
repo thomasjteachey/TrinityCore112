@@ -43,7 +43,7 @@ class Player:
     def __init__(self, label, port, account, key, guid):
         self.label, self.guid, self.account = label, guid, account
         self.sock = socket.create_connection(('127.0.0.1', port)); self.buffer, self.crypt = b'', None
-        self.map, self.pos, self.lines, self.said, self.units, self.going, self.menu, self.inworld = None, None, [], [], {}, {}, None, False; self.things, self.names = {}, {}
+        self.map, self.pos, self.lines, self.said, self.units, self.going, self.menu, self.inworld = None, None, [], [], {}, {}, None, False; self.things, self.names, self.kinds = {}, {}, {}
         self.head = None; key = bytes.fromhex(key)
         op, data = self.packet(10); assert op == 0x1EC, hex(op)
         seed, mine = data[4:8], os.urandom(4)
@@ -111,6 +111,7 @@ class Player:
                 if self.map == 1700 or 'garden' in ' '.join(texts).lower():
                     for t in texts: log(self.label, '"%s"' % t[:180])
         elif op == 0x53: self.names[struct.unpack_from('<I', d)[0]] = d[4:d.index(0, 4)].decode()
+        elif op == 0x61 and len(d) > 5: self.kinds[struct.unpack_from('<I', d)[0]] = d[4:d.index(0, 4)].decode()
         elif op == 0xAA and len(d) >= 8: self.things.pop(struct.unpack_from('<Q', d)[0], None); self.units.pop(struct.unpack_from('<Q', d)[0], None)
         elif op == 0x17D:
             guid, _, text, n = struct.unpack_from('<QIII', d); at = 20; self.menu = (guid, [])
@@ -198,6 +199,12 @@ class Player:
 
     def name(self, guid, number):
         self.send(0x52, struct.pack('<IQ', number, guid)); self.pump(0.5); return self.names.get(number)
+
+    def kind(self, entry):
+        if entry not in self.kinds: self.send(0x60, struct.pack('<IQ', entry, 0)); self.pump(0.15)
+        return self.kinds.get(entry)
+
+    def touch(self, guid): self.walk(*self.where(guid)); self.send(0x17B, struct.pack('<Q', guid)); self.pump(0.25)
 
     def heard(self, pattern, since=0): return any(re.search(pattern, t) for t in self.said[since:])
     def told(self, pattern, since=0): return any(re.search(pattern, t) for t in self.lines[since:])
@@ -292,6 +299,49 @@ def expeditions(host, woken):
     return put
 
 
+def play(host, words):
+    host.talk(KEEPER); host.pick('Let us play a game!'); menu = [t for _, t in (host.menu or (0, []))[1]]; host.pick(words); return menu
+
+
+def score(host, game, points, seconds, wanted):
+    """a window game that lasts so long: what the realm says to the score"""
+    n = len(host.lines); host.ask('PLAY:%d' % game); host.pump(seconds); host.ask('SCORE:%d^%d' % (game, points)); host.pump(0.6)
+    got = next((l[7:] for l in host.lines[n:] if l.startswith('SCORED:')), None); check(host.told('^GAME:%d' % game, n) and re.fullmatch(wanted or 'None', str(got)) is not None, 'game %d, %d points after %d s: %s' % (game, points, seconds, got))
+
+
+def games(host, guest):
+    """hide and seek for both, the barrels, and what the realm believes of the games in the client's window"""
+    menu = play(host, 'Hide and seek'); check(len(menu) == 7 and sum('3 fruit to win' in t for t in menu) == 6, 'six games: %s' % menu)
+    host.pump(1.5); guest.pump(1); said = len(host.said), len(guest.said); start = time.time(); find = lambda: next((m[1] for m in (re.search(r'Find ([^!]+)!', t) for t in reversed(host.said)) if m), None)
+    old = None; found = 0; wrong = False
+    while time.time() - start < 100 and not host.heard('You found them all!', said[0]):
+        name = find(); guid = next((g for g in host.units if g >> 24 & 0xFFFFFF not in (KEEPER, 925711) and host.kind(g >> 24 & 0xFFFFFF) == name and g not in (old,)), None)
+        if not guid: host.pump(0.3); guest.pump(0.1); continue
+        if not wrong:
+            other = next(g for g in host.units if g != guid and g >> 24 & 0xFFFFFF not in (KEEPER, MURLOC, CAT) and math.dist(host.units[g], host.units[guid]) > 3); host.touch(other); wrong = True; check(find() == name, 'another one does not count')
+        who = (host, guest)[found % 3 == 2]; who.touch(guid); old = guid; found += 1; host.pump(0.2); guest.pump(0.1)
+    check(host.heard('You found them all!', said[0]), 'found %d in %d s' % (found, time.time() - start)); host.pump(1); guest.pump(1)
+    mine, theirs = (next((int(m[1]) for m in (re.search(r'You found (\d+) of them', t) for t in p.said[k:]) if m), 0) for p, k in zip((host, guest), said)); check(mine + theirs == found and theirs > 3, 'each has their own: %d and %d' % (mine, theirs))
+    check(host.heard('You win ', said[0]) and guest.heard('You win ', said[1]), 'and their own fruit')
+    # the barrels: right, right, wrong
+    said = len(host.said); play(host, 'Three barrels'); host.pump(1.2); barrels = [g for g in host.units if g >> 24 & 0xFFFFFF == 925711]; check(len(barrels) == 3, '%d barrels' % len(barrels))
+    for round_ in (1, 2, 3):
+        after = len(host.said); holds = None; end = time.time() + 20
+        while time.time() < end and not host.heard('Which one is it in', after):
+            host.pump(0.1); guest.pump(0.0)
+            pet = [g for g in host.units if g >> 24 & 0xFFFFFF not in (KEEPER, 925711) and any(math.dist(host.where(g)[:2], host.where(b)[:2]) < 1.0 for b in barrels)]
+            if holds is None and pet: holds = min(barrels, key=lambda b: math.dist(host.where(pet[0])[:2], host.where(b)[:2]))
+        if not check(holds is not None and host.heard('Which one is it in', after), 'round %d: it is in one of them' % round_): break
+        after = len(host.said); guest.touch(holds); host.pump(0.3); check(not host.heard('Right|No, it was', after), 'nobody else can answer') if round_ == 1 else None
+        host.touch(holds if round_ < 3 else next(b for b in barrels if b != holds)); check(host.heard('Right! Once more' if round_ < 3 else 'No, it was in another', after), 'round %d answered' % round_)
+    host.wait(lambda: host.heard('You got it right 2 times', said), 8, 'two right'); check(host.heard('You win 1 ', said), 'one fruit'); host.pump(0.5); check(not any(g >> 24 & 0xFFFFFF == 925711 for g in host.units), 'the barrels are put away')
+    # the windows: a score that cannot be, one of a game that is not played, one that comes twice, and the prize of the day
+    n = len(host.lines); host.ask('SCORE:5^6'); host.pump(0.5); check(not host.told('^SCORED', n), 'nothing for a game that was never begun')
+    score(host, 5, 6, 1, None); score(host, 5, 60, 5, None); score(host, 5, 151, 4, None); score(host, 5, 6, 4, r'5\^6\^6\^1 .+'); n = len(host.lines); host.ask('SCORE:5^7'); host.pump(0.5); check(not host.told('^SCORED', n), 'a game is over once')
+    score(host, 5, 5, 4, r'5\^5\^6\^'); score(host, 5, 15, 6, r'5\^15\^15\^1 .+'); score(host, 3, 24, 9, None); score(host, 3, 16, 9, r'3\^16\^16\^(3|2 .+, 1|1 .+, 2|1 .+, 1 .+, 1) .+'); score(host, 6, 0, 2, r'6\^0\^0\^')
+    menu = play(host, 'Memory'); check(any('Your best: 16.' in t and 'to win' not in t for t in menu) and any('Your best: 15.' in t and '(1 fruit to win)' in t for t in menu), 'the menu knows: %s' % menu)
+
+
 def contests(host, guest):
     # the ring: host's murloc against guest's cat
     since = len(host.lines), len(guest.lines)
@@ -334,7 +384,7 @@ def main():
     # an option the menu does not offer
     if guest.menu: guest.send(0x17C, struct.pack('<QII', guest.menu[0], 0, 5)); guest.pump(0.5)
     if WHAT != 'quick': contests(host, guest)
-    woken = shrine(host, guest)
+    woken = shrine(host, guest); games(host, guest)
     # home again
     host.talk(KEEPER); host.pick('A visitor should go home'); host.pick(os.environ['GUEST_NAME'])
     guest.wait(lambda: guest.map != 1700, 15, 'sent home'); check((guest.map, round(guest.pos[0]), round(guest.pos[1])) == (home[0], round(home[1]), round(home[2])), 'back where it came from: %s' % (guest.pos[:2],))
@@ -350,6 +400,7 @@ def main():
     host.talk(KEEPER); host.pick('Take me to the Pet Garden'); host.wait(lambda: host.map == 1700, 15, 'in the garden again'); host.pump(3)
     host.wait(lambda: len(cards(host, far)) == 1, 6, 'it comes home'); host.pump(1)
     put = {g >> 24 & 0xFFFFFF for g in host.things if 925710 <= g >> 24 & 0xFFFFFF <= 925721}; check(put >= ornaments, 'the ornaments are still there: %s' % sorted(put))
+    menu = play(host, 'Bounce'); check(any('Your best: 2.' in t for t in menu) and any('Your best: 15.' in t for t in menu), 'the games are remembered')
     host.use(SHRINE); check(host.told('^SHRINE:0$', far) and sum(l.startswith('WOKE') for l in host.lines[far:]) == 3, 'the shrine remembers')
     for pet, mood in ((MURLOC, 'worn out'), (CAT, 'tired')) if was else ():
         menu = host.talk(pet, mine=True); check(menu and 'Train! (%s)' % mood in menu and skills(menu) == was[pet], 'still %s: %s' % (mood, menu))

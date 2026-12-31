@@ -324,7 +324,7 @@ end)
 ------------------------------------------------------------------
 local garden = CreateFrame("Frame")	-- what the garden's other module (the games) shares with this one
 CenturionPetGarden = garden
-garden.Send = Send
+garden.Send, garden.handlers = Send, handlers
 
 function garden.Window(name, width, height, caption)
 	local w = CreateFrame("Frame", name, UIParent)
@@ -337,6 +337,11 @@ function garden.Window(name, width, height, caption)
 		insets = { left = 4, right = 4, top = 4, bottom = 4 } })
 	w:SetBackdropColor(0.05, 0.07, 0.05, 0.94)
 	w:SetBackdropBorderColor(0.6, 0.5, 0.3, 1)
+	-- The tooltip's ground lets half of the world through.
+	local solid = w:CreateTexture(nil, "BACKGROUND")
+	solid:SetPoint("TOPLEFT", w, "TOPLEFT", 4, -4)
+	solid:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -4, 4)
+	solid:SetTexture(0.03, 0.05, 0.03, 0.7)
 	w:SetClampedToScreen(true)
 	w:SetMovable(true)
 	w:EnableMouse(true)
@@ -345,7 +350,13 @@ function garden.Window(name, width, height, caption)
 	w:SetScript("OnDragStop", w.StopMovingOrSizing)
 	w.caption = w:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	w.caption:SetPoint("TOP", w, "TOP", 0, -12)
-	w.caption:SetText(caption)
+	-- Never into the button beside it.
+	function w:SetCaption(text)
+		self.caption:SetFontObject(GameFontNormalLarge)
+		self.caption:SetText(text)
+		if self.caption:GetStringWidth() > width - 70 then self.caption:SetFontObject(GameFontNormal) end
+	end
+	w:SetCaption(caption)
 	w.close = CreateFrame("Button", nil, w, "UIPanelCloseButton")
 	w.close:SetPoint("TOPRIGHT", w, "TOPRIGHT", 2, 2)
 	w:Hide()
@@ -431,6 +442,7 @@ local function DrawShrine()
 		if not entry then
 			row:Hide()
 		elseif not entry.addon then
+			row.name:SetWidth(350)
 			row.name:SetText(entry.title)
 			row.name:SetTextColor(1, 0.82, 0)
 			row.state:SetText("")
@@ -438,10 +450,11 @@ local function DrawShrine()
 			row:Show()
 		else
 			local pet = shrine.woke[entry.addon:lower()]
+			row.name:SetWidth(200)
 			row.name:SetText("   " .. entry.title)
 			if pet then
 				row.name:SetTextColor(0.6, 1, 0.6)
-				row.state:SetText(pet.name == pet.kind and pet.kind or pet.name .. ", " .. pet.kind)
+				row.state:SetText(pet.kind)
 				row.state:SetTextColor(0.6, 1, 0.6)
 			else
 				row.name:SetTextColor(1, 1, 1)
@@ -468,7 +481,7 @@ for i = 1, ROWS do
 	row.name:SetJustifyH("LEFT")
 	row.state = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	row.state:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-	row.state:SetWidth(176)
+	row.state:SetWidth(156)
 	row.state:SetHeight(ROW_HEIGHT)
 	row.state:SetJustifyH("RIGHT")
 	row:SetScript("OnClick", function(self)
@@ -539,7 +552,7 @@ function handlers.WAKES(payload)
 	shrine.woke[addon:lower()] = { name = name, kind = kind, creature = creature }
 	shrine.left, shrine.asked = tonumber(more), nil
 	picture:ShowPet(creature)
-	news:SetText(("%s wakes! It is %s.\n%s"):format("|cffffffff" .. name .. "|r", Article((glow ~= "" and glow .. " " or "") .. kind),
+	news:SetText(("%s wakes! It is %s%s.\n%s"):format("|cffffffff" .. name .. "|r", Article(kind), glow ~= "" and " with " .. Article(glow) .. " glow" or "",
 		finder == "" and "|cff40ff40You are the first one ever to wake it.|r" or finder .. " was the first one to wake it."))
 	PlaySound("LEVELUPSOUND")
 	DrawShrine()
@@ -591,7 +604,7 @@ local function NextCard()
 		return
 	end
 	local place = PLACES[c.place] or PLACES[1]
-	card.caption:SetText(("%s is back from %s"):format(c.name, place[1]))
+	card:SetCaption(("%s is back from %s"):format(c.name, place[1]))
 	ground:SetTexture(place[2])
 	tale:SetText(c.story .. " " .. (DAYS[c.day] or ""))
 	brings:SetText("It brings you " .. c.brings .. ".")

@@ -5,6 +5,7 @@
 -- PART 4  the battles: a cup played with the keys, a friendly one between two of one's own pets
 -- PART 6  the five drills, each filmed; a pet that is worn out
 -- PART 7  the addon shrine: its window, three addons woken; three expeditions (they take no time on this realm) and all ornaments
+-- PART 8  the six games: hide and seek and the barrels in the garden, the four windows played through, each with its score and its prize
 -- PART 2  boxes opened, the pets in them learned and called; every one of Forever's companions beside the player, one picture each
 -- "CHECK ok" and "CHECK FAIL" lines are the result; every screenshot is logged as "shot N ...".
 local PART = 1
@@ -430,6 +431,119 @@ parts[7] = function()
     end
     Go(-20, 8, 3, 0) for yaw = 0, 270, 90 do Look(yaw, 20) Shot("the garden with everything, camera " .. yaw) end
     menu = Talk(KEEPER) Pick(menu, "choose") Shot("the list")
+end
+
+parts[8] = function()
+    Arrive()
+    local start = CenturionPetGamesStart
+    if not Check(CenturionPetGames, "the games' window is there") then return end
+    CenturionPetGames:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+    local function Open(words, tag)
+        local from = #hits + 1
+        Pick(Talk(KEEPER), "Let us play a game") if words == "Memory" then Shot("the six games") end
+        Pick(Options(), words) CloseGossip()
+        return Check(Told("^PETG:GAME:" .. tag, 5, from) and CenturionPetGames:IsShown() and start:IsVisible(), words .. ": its window opens")
+    end
+    local function Over(tag, seconds, from)
+        local ok = Check(Told("^PETG:SCORED:" .. tag, seconds, from), "game " .. tag .. " is over and counts") Wait(1) Shot("game " .. tag .. ", over") return ok
+    end
+
+    -- Memory, by somebody who remembers everything
+    if Open("Memory", 3) then
+        Wait(1.5) Shot("Memory, before") local from = #hits + 1 start:Click() Wait(0.5) Shot("Memory, begun")
+        local cards, known, turns = {}, {}, 0
+        for i = 1, 14 do cards[i] = _G["CenturionPetGamesCard" .. i] end
+        local function Turn(card) if card.open or card.done then return end card:Click() known[card] = card.what Wait(0.2) end
+        local function Ready() return Until(6, function() for _, c in ipairs(cards) do if c.open and not c.done then return false end end return true end) end
+        while turns < 30 and not Told("^PETG:SCORED:3", 0, from) do
+            turns = turns + 1
+            local a, b
+            for i, c in ipairs(cards) do for k = i + 1, 14 do local d = cards[k] if not c.done and not d.done and known[c] and known[c] == known[d] then a, b = c, d end end end
+            if not a then for _, c in ipairs(cards) do if not c.done and not known[c] then a = c break end end end
+            if not a then break end
+            Turn(a)
+            if turns == 3 then Shot("Memory, a card") end
+            if not b then
+                for _, c in ipairs(cards) do if c ~= a and not c.done and known[c] == known[a] then b = c end end
+                if not b then for _, c in ipairs(cards) do if c ~= a and not c.done and not known[c] then b = c break end end end
+            end
+            if b then Turn(b) end
+            Ready() Wait(0.1)
+            -- cards on their way cannot be turned
+            local waited = Until(3, function() local moving = false for _, c in ipairs(cards) do if c:GetFrameLevel() > cards[1]:GetParent():GetFrameLevel() + 4 then moving = true end end return not moving end)
+            if turns == 7 then Shot("Memory, seven turns") end
+        end
+        Log("memory took " .. turns .. " turns") Over(3, 4, from)
+    end
+
+    -- Rock, Paper, Scissors: always the right card, if there is one
+    if Open("Rock, Paper", 4) then
+        Wait(1) Shot("hands, before") local from = #hits + 1 start:Click() Wait(0.6) Shot("hands, begun")
+        local field, wins, last = CenturionPetGamesHand1:GetParent(), 0, 0
+        local function Front()
+            local best, depth for _, c in ipairs({ field:GetChildren() }) do if c.hand and c.gone and (not best or c:GetFrameLevel() > depth) then best, depth = c, c:GetFrameLevel() end end
+            return best
+        end
+        local shot = false
+        local limit = GetTime() + 34
+        while GetTime() < limit and not Told("^PETG:SCORED:4", 0, from) do
+            local front = Front()
+            if front and front.gone == 0 then
+                for i = 1, 3 do local mine = _G["CenturionPetGamesHand" .. i] if mine.hand == front.hand % 3 + 1 then mine:Click() wins = wins + 1 break end end
+                if wins == 6 and not shot then shot = true Shot("hands, playing") end
+            end
+            Wait(0.45)
+        end
+        Log("hands: " .. wins) Over(4, 4, from)
+    end
+
+    -- Bounce: the spring is always under it, a little to the side
+    if Open("Bounce", 5) then
+        Wait(1) Shot("bounce, before") local from = #hits + 1
+        CenturionPetGarden.cursor = function(g) return (g.x or 0) + (GetTime() % 4 < 2 and 9 or -9) end
+        start:Click() Wait(2.4) Shot("bounce 1") Wait(4) Shot("bounce 2") Wait(12)
+        CenturionPetGarden.cursor = function() return 0 end Wait(1) Shot("bounce, missed")
+        if not Told("^PETG:SCORED:5", 14, from) then Log("still bouncing") end
+        CenturionPetGarden.cursor = nil Over(5, 1, from)
+        -- and once more, from the same window
+        from = #hits + 1 start:Click() Check(Told("^PETG:GAME:5", 4, from) and Until(1, function() return not start:IsVisible() end), "again, at once") Wait(0.5) CenturionPetGames:Hide() Wait(0.3)
+    end
+
+    -- Ball: red to the left, green to the right
+    if Open("Ball", 6) then
+        Wait(1) Shot("ball, before") local from, aim = #hits + 1, 0
+        CenturionPetGarden.cursor = function(g)
+            local colour = g.held and g.held.colour or 1
+            local low for column = (colour == 1 and 1 or 6), (colour == 1 and 4 or 9) do if g.columns and g.columns[column] and (not low or #g.columns[column] < #g.columns[low]) then low = column end end
+            return g.left + ((low or 1) - 0.5) * 30
+        end
+        start:Click()
+        for i = 1, 60 do Wait(0.3) CenturionPetGamesPit:Click() if i == 14 or i == 30 then Shot("ball, " .. i) end end
+        CenturionPetGarden.cursor = function(g) return g.left + 4.5 * 30 end
+        for i = 1, 60 do if Told("^PETG:SCORED:6", 0, from) then break end Wait(0.3) CenturionPetGamesPit:Click() end
+        CenturionPetGarden.cursor = nil Over(6, 1, from) CenturionPetGames:Hide()
+    end
+
+    -- the two in the garden: pictures; the scripted players win them (visit.py)
+    Go(-20, 8, 3, 0)
+    local heard = #system + 1
+    Pick(Talk(KEEPER), "Let us play a game") Shot("the games, played") Pick(Options(), "Three barrels") CloseGossip()
+    Go(-20, 11, 3, math.pi) Look(0, 9) Shot("barrels, it hops in") Wait(1.4) Shot("barrels, they move")
+    Check(Heard("Which one is it in", 20, heard), "the barrels stand still") Shot("which one")
+    Secure('TargetUnit("Barrel")') Secure('InteractUnit("target")') Wait(0.7) Shot("an answer")
+    Check(Heard("^Right! Once more", 1, heard) or Heard("^No, it was", 1, heard), "it was looked into")
+    if Heard("^Right! Once more", 0, heard) then Wait(5) Shot("the second round") end
+    Go(0, 0, 3, 0) heard = #system + 1
+    Until(35, function() return Heard("You got it right", 0, heard) or Heard("bored", 0, heard) end)
+    Pick(Talk(KEEPER), "Let us play a game") Pick(Options(), "Hide and seek") CloseGossip() Wait(1) Shot("hide and seek")
+    local wanted
+    for i = #system, 1, -1 do wanted = wanted or system[i]:match("Find ([^!]+)!") end
+    Check(wanted, "one is wanted: " .. tostring(wanted))
+    for i, at in ipairs({ { 9, 20 }, { -40, 30 }, { -25, -20 }, { 20, 40 } }) do Go(at[1], at[2], 3, i * 1.5) Look(0, 9) Shot("somewhere " .. i) end
+    if wanted then
+        Secure(("TargetUnit(%q)"):format(wanted)) Wait(0.3)
+        if UnitName("target") == wanted then Secure('InteractUnit("target")') Wait(0.6) Shot("found, or not") end
+    end
 end
 
 local thread, wakeAt = nil, 0
