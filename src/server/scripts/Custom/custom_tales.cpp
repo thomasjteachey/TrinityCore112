@@ -2610,7 +2610,9 @@ namespace
         }
 
         Player* bot = BotOf(*scene, who);
-        if (!bot || scene->Now == Phase::Done || bot->GetMap() != person->GetMap() || bot->GetDistance(person) > 45.0f)
+        // A rescue is set further off than the rest, and shouted across.
+        float const earshot = IsRescue(scene->What) ? 80.0f : 45.0f;
+        if (!bot || scene->Now == Phase::Done || bot->GetMap() != person->GetMap() || bot->GetDistance(person) > earshot)
             return;
 
         // The mimic gives back whatever it is given.
