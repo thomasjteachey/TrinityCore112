@@ -66,19 +66,23 @@ local function Lines(tip)
     end
     return out
 end
+local unread = {}      -- bonuses this test does not know how to read: a failed check may be its own fault then
 local function Read(lines, last)
     local sum = {}
     for i = 1, last do
         local skill, points = lines[i]:match("^(.+) Skill %+(%d+)$")
         if skill then Put(sum, skill .. "s", tonumber(points)) end
+        local known = skill
         for _, rule in ipairs(SAID) do
             local number, rest = lines[i]:match(rule[1])
             if number then
                 local key = rule[2] or (rest .. (rule[1]:find("%%%%") and "%" or ""))
                 Put(sum, key, tonumber(number) * (rule[3] or 1))
+                known = true
                 break
             end
         end
+        if not known and lines[i]:find("%d") and (lines[i]:find("^Equip:") or lines[i]:find("^%+")) then unread[lines[i]] = true end
     end
     return sum
 end
@@ -121,6 +125,8 @@ local function Look(entry, how, set)
         local want, have = (a[key] or 0) - (b[key] or 0), shown[key] or 0
         if math.abs(want - have) > 0.11 then fine = false Log(("    %s: tooltips say %.1f, shown %.1f"):format(key, want, have)) end
     end
+    if not fine then for text in pairs(unread) do Log("    this test cannot read: " .. text) end end
+    unread = {}
     Check(fine, name)
     if how == "bag" then
         for i = at + 1, #worn do Log("    " .. worn[i]) end
