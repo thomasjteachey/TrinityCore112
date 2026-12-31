@@ -27,6 +27,10 @@ namespace
     constexpr uint32 STUCK_MS = 1200;
     constexpr uint32 ALARM_AGAIN_MS = 25000;
     constexpr uint32 EARNED_MS = 5000;
+    constexpr uint32 SWING_MS = 1250;           // from one blow of the pick to the next
+    constexpr uint32 SWING_AT = 100;
+    constexpr uint32 STRIKE_AT = 700;           // the pick meets the rock
+    constexpr uint32 SOUND_MINING = 3782;
 
     // What a peon looks like with empty hands and with gold: a display of its own,
     // or the same with something else in hand.
@@ -44,6 +48,40 @@ namespace
             creature->SetDisplayId(looks.Display);
         creature->SetVirtualItem(0, looks.MainHand);
         creature->SetVirtualItem(1, looks.OffHand);
+    }
+
+    // Standing still and turned to the rock first: turning ends the walk short of
+    // the rock, and the end of a movement can cut the first blow off.
+    void Dig(Creature* creature, TeamId team, Position const& rock, uint32& digMs, uint32 diff)
+    {
+        if (!digMs)
+        {
+            if (creature->isMoving())
+                return;
+            creature->SetFacingTo(creature->GetAbsoluteAngle(rock), true);
+            digMs = 1;
+            return;
+        }
+
+        uint32 const before = digMs;
+        digMs += diff;
+        if (team == TEAM_HORDE)
+        {
+            if (before == 1)
+                creature->SetEmoteState(EMOTE_STATE_WORK_MINING);
+            return;
+        }
+
+        // The peasant's model has no work animation and would only stand there. What
+        // it has is the blow it fights with, so it is told of each one.
+        auto passed = [before, digMs](uint32 at)
+        {
+            return (before + SWING_MS - at) / SWING_MS != (digMs + SWING_MS - at) / SWING_MS;
+        };
+        if (passed(SWING_AT))
+            creature->HandleEmoteCommand(EMOTE_ONESHOT_ATTACK1H);
+        if (passed(STRIKE_AT))
+            creature->PlayDistanceSound(SOUND_MINING);
     }
 
     Position Around(Position const& centre, float angle, float yards)
@@ -430,13 +468,13 @@ void TanarisWar::Work(BattlegroundMap* map, Peon& peon, Creature* creature, uint
     if (!peon.WorkMs && !Walk(peon, creature, OnGround(map, Around(mine.Pos, mine.Pos.GetAbsoluteAngle(core->Pos) + lane * LANE_AT_MINE, MINE_RADIUS)), diff))
         return;
     if (!peon.WorkMs)
-    {
-        creature->SetFacingTo(creature->GetAbsoluteAngle(mine.Pos));
-        creature->SetEmoteState(EMOTE_STATE_WORK_MINING);
-    }
+        peon.DigMs = 0;
     peon.WorkMs += diff;
     if (peon.WorkMs < PEON_DIG_MS)
+    {
+        Dig(creature, peon.Team, mine.Pos, peon.DigMs, diff);
         return;
+    }
     peon.WorkMs = 0;
     peon.Load = std::min(PEON_LOAD, mine.Gold);
     mine.Gold -= peon.Load;
