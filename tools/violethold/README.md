@@ -14,3 +14,5 @@ The world database needs `sql/custom/world/2026_12_16_00_world_violet_hold_firew
 - `clientedits/mados/qa/scenarios/vh_firewall.lua` films tooltip and wall in a client.
 
 `.vhr run <player>` (console too) starts a run for one player; `.vhr broker` in it offers every boon and class spell that player can take.
+
+**Release.** `release.sh stage`, then `realm`, `packs`, and only then a server build with this code: `release_server.sh` says why.
