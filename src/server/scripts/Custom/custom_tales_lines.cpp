@@ -116,6 +116,7 @@ namespace
         { Tale::Marked, Moment::Fallen, "Don't let them... have the drawing..." },
         { Tale::Marked, Moment::Letter, "From your cousin\nI left this at the inn with instructions, in case I did not come in for my supper.\n\nIf you are the one who shook your head, it is yours. I would have liked to have seen their faces. I would have liked to have seen anybody's face, doing that.\n\nI know you were not paid. I kept books for a living, and I can tell you it has been entered." },
         { Tale::Hunters, Moment::Accept, "Very sensible. Mind the road, {name}. Come along, {other}. Don't run. You know it only makes us run." },
+        { Tale::Hunters, Moment::G, "Oh. Well. That's that done, then.\nNo, no, it was very neat. You'll be wanting your half, {name}. We'll have it sent on." },
         { Tale::Hunters, Moment::Attack, "Oh, now, that's a shame. I LIKED you." },
         { Tale::Hunters, Moment::Leave, "We'll wait, then. We're good at it. You'll have to sleep sometime, {other}." },
         { Tale::Hunters, Moment::Mid, "This was NOT on the paper!" },

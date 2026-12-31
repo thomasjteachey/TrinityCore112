@@ -2002,7 +2002,7 @@ namespace
                     from = scene.Cast[0].Guid;
                     ClearBeats(scene);
                     scene.OnYes = scene.OnNo = scene.OnQuiet = nullptr;
-                    SayAndGo(scene, 0, Moment::Accept);
+                    SayAndGo(scene, 0, Moment::G);
                 }
             for (auto const& pair : ObjectAccessor::GetPlayers())
                 if (from.IsEmpty() && pair.second && IsFree(pair.second))
@@ -2080,7 +2080,7 @@ namespace
                 Recruit* recruit = errand.Hunters == s.Id && !errand.Over ? RecruitOf(errand.Asker) : nullptr;
                 if (!recruit || !person)
                     continue;
-                errand.Over = true;
+                errand.Over = s.Flag = true;
                 Recruit copy = *recruit;
                 ForgetRecruit(errand.Asker);
                 if (Scene* gone = PartWays(copy, person))
@@ -2089,6 +2089,9 @@ namespace
                     After(*gone, 300, [](Scene& t) { WalkOff(t, true); });
                 }
             }
+            // There is nobody there to hand over any more.
+            if (!s.Flag)
+                return SayAndGo(s, 0, Moment::Leave);
             Enter(s, Phase::Play);
             Say(s, 0, Moment::Accept);
             After(s, 200, [](Scene& t)
@@ -4191,7 +4194,9 @@ namespace
 
             if (errand.What == Tale::Marked)
             {
-                if (!errand.Hunters && now >= errand.HuntersAt && calm && InOpenWorld(person) && !person->IsInFlight())
+                // It fell to something else first, and nobody need come.
+                errand.Over = errand.AskerDead && !errand.Hunters;
+                if (!errand.Over && !errand.Hunters && now >= errand.HuntersAt && calm && InOpenWorld(person) && !person->IsInFlight())
                 {
                     errand.HuntersAt = now + 30 * IN_MILLISECONDS;
                     if (Begin(person, Tale::Hunters, nullptr, true, false))
