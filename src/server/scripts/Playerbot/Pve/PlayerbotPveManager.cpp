@@ -662,6 +662,14 @@ namespace
         operator ItemTemplate const*() const { return proto; }
     };
 
+    // An item's name for the log, with what rolled gear rolled.
+    std::string LoggedItemName(Item const* item)
+    {
+        ItemTemplate const* proto = item->GetTemplate();
+        return RolledGear::IsRolled(proto->ItemId)
+            ? RolledGear::Name(proto->ItemId, item->GetItemRandomPropertyId(), proto->Name1.c_str()) : proto->Name1;
+    }
+
     bool IsEquipUpgrade(Player const* bot, GearPiece const& candidate, GearPiece const& incumbent, uint8 slot);
     float ScoreItemForSpec(Player const* bot, GearPiece const& piece);
     GameObject* FindRegisteredDeathChest(Player* bot, uint32 entry, float maxDistance);
@@ -8551,7 +8559,7 @@ namespace
             }
 
             TC_LOG_INFO("playerbots.pve", "Bot {} equipped {} (item level {}).",
-                bot->GetName(), proto->Name1, proto->ItemLevel);
+                bot->GetName(), LoggedItemName(nowWorn), proto->ItemLevel);
         }
     }
 
@@ -13272,7 +13280,7 @@ namespace
             CharacterDatabase.CommitTransaction(trans);
 
             TC_LOG_INFO("playerbots.pve", "Bot {} listed {} x{} for {} copper (deposit {}).",
-                bot->GetName(), proto->Name1, count, buyout, deposit);
+                bot->GetName(), LoggedItemName(item), count, buyout, deposit);
             ++listed;
 
             // One copy of a scroll is the whole point: the re-check at the top of
