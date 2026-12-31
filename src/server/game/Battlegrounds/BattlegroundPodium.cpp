@@ -44,11 +44,18 @@ std::vector<VictoryPodium::Place> VictoryPodium::Choose(std::vector<Candidate> p
         if (player.Healing <= player.Damage)
             player.Healing = 0;
 
-    // What a best of the side, and of the match, counts for.
-    static constexpr std::array<uint32 Candidate::*, 4> feats =
+    // What a best of the side, and of the match, counts for, from how much on in a match with a dozen takedowns.
+    struct Feat
     {
-        &Candidate::Damage, &Candidate::Healing, &Candidate::Objectives, &Candidate::HardControl
+        uint32 Candidate::* Stat;
+        float Least;
     };
+
+    static constexpr std::array<Feat, 6> feats =
+    {{
+        { &Candidate::Damage, 0.f }, { &Candidate::Healing, 0.f }, { &Candidate::Objectives, 0.f }, { &Candidate::HardControl, 15.f },
+        { &Candidate::ClutchHeals, 2.f }, { &Candidate::Interrupts, 3.f }
+    }};
 
     auto const best = [&players](uint32 Candidate::* stat, bool winnersOnly)
     {
@@ -63,15 +70,16 @@ std::vector<VictoryPodium::Place> VictoryPodium::Choose(std::vector<Candidate> p
 
     auto const scoreOf = [&](Candidate const& player)
     {
+        float const deeds = player.Takedowns + 0.5f * player.KillingBlows + player.ClutchHeals + 0.4f * player.Interrupts + player.HardControl / 15.f;
         float extra = -0.5f * player.DeadPercent;
-        for (uint32 Candidate::* stat : feats)
-            if (player.*stat)
-                extra += float(player.*stat == best(stat, true)) + float(player.*stat == best(stat, false));
-        return player.Takedowns + unit * extra;
+        for (Feat const& feat : feats)
+            if (uint32 const number = player.*feat.Stat; number && number >= feat.Least * unit)
+                extra += float(number == best(feat.Stat, true)) + float(number == best(feat.Stat, false));
+        return deeds + unit * extra;
     };
 
-    // The number that says it best, the first of equals. A side's best is only worth showing from some amount on: two seconds of stun are not
-    // what won the match, however few the others had.
+    // The number that says it best, the first of equals. Below some amount it is only shown when there is nothing else: two
+    // seconds of stun are not what won the match, however few the others had.
     struct Shown
     {
         uint32 Candidate::* Stat;
@@ -79,26 +87,29 @@ std::vector<VictoryPodium::Place> VictoryPodium::Choose(std::vector<Candidate> p
         uint32 Least;
     };
 
-    std::array<Shown, 5> const shown =
+    std::array<Shown, 7> const shown =
     {{
         { &Candidate::Healing, PodiumReason::Healing, 1 },
         { &Candidate::Damage, PodiumReason::Damage, 1 },
         { &Candidate::Objectives, objective, 2 },
         { &Candidate::HardControl, PodiumReason::HardControl, 20 },
-        { kills == PodiumReason::HonorableKills ? &Candidate::Takedowns : &Candidate::KillingBlows, kills, 1 }
+        { &Candidate::ClutchHeals, PodiumReason::ClutchHeals, 3 },
+        { kills == PodiumReason::HonorableKills ? &Candidate::Takedowns : &Candidate::KillingBlows, kills, 1 },
+        { &Candidate::Interrupts, PodiumReason::Interrupts, 4 }
     }};
 
     auto const placeOf = [&](Candidate const& player)
     {
-        Place place;
+        Place place = { player.Guid, kills, player.KillingBlows };
         float closest = 0.f;
         for (Shown const& number : shown)
         {
-            float const share = float(player.*number.Stat) / std::max(number.Least, best(number.Stat, true));
+            uint32 const value = player.*number.Stat;
+            float const share = float(value) / std::max(number.Least, best(number.Stat, true)) * (value < number.Least ? 0.001f : 1.f);
             if (share > closest)
             {
                 closest = share;
-                place = { player.Guid, number.Reason, player.*number.Stat };
+                place = { player.Guid, number.Reason, value };
             }
         }
         return place;
@@ -112,7 +123,7 @@ std::vector<VictoryPodium::Place> VictoryPodium::Choose(std::vector<Candidate> p
 
     std::vector<Ranked> ranking;
     for (Candidate const& player : players)
-        if (player.Winner && (player.Takedowns || player.Damage || player.Healing || player.Objectives || player.HardControl))
+        if (player.Winner && (player.Takedowns || player.Damage || player.Healing || player.Objectives || player.HardControl || player.ClutchHeals || player.Interrupts))
             ranking.push_back({ &player, scoreOf(player) });
 
     std::sort(ranking.begin(), ranking.end(), [](Ranked const& a, Ranked const& b)
@@ -210,13 +221,50 @@ uint32 InSeconds(uint32 milliseconds)
     return (milliseconds + IN_MILLISECONDS / 2) / IN_MILLISECONDS;
 }
 
-// Where the podium stands on a map, and the way it faces: level ground, nothing between it and the camera 13 yards in
-// front of it (clientedits/mados/qa/podium_spots.py finds such places). A map that is not here has no ceremony.
+// Where the podium stands on a map, and the way it faces: dry, level ground to all sides of the pedestals, and nothing
+// between them and the camera up to 19 yards in front, by the realm's own collision data and object spawns
+// (clientedits/mados/qa/podium_spots.py finds such places). A map that is not here has no ceremony.
 Position const* SpotOf(uint32 mapId)
 {
     static std::unordered_map<uint32, Position> const spots =
     {
-        { 529, { 984.f, 1037.f, -44.06f, 5.50f } },     // Arathi Basin: the blacksmith, its flag behind them
+        { 30, { -200.f, -301.f, 6.67f, 4.71f } },               // Alterac Valley: the Field of Strife
+        { 489, { 1237.f, 1424.f, 309.78f, 3.93f } },            // Warsong Gulch: midfield
+        { 529, { 980.f, 1037.f, -43.83f, 5.5f } },              // Arathi Basin: the blacksmith, its flag behind them
+        { 559, { 4067.f, 2898.f, 13.05f, 4.71f } },             // Nagrand Arena
+        { 562, { 6240.f, 260.f, 0.89f, 1.57f } },               // Blade's Edge Arena: under the bridge
+        { 566, { 2272.7f, 1650.f, 1165.44f, 0.79f } },          // Eye of the Storm
+        { 572, { 1302.f, 1642.f, 34.82f, 5.5f } },              // Ruins of Lordaeron
+        { 607, { 1609.4f, 46.1f, 7.58f, 2.36f } },              // Strand of the Ancients: the beach
+        { 617, { 1292.f, 779.f, 7.11f, 0.79f } },               // Dalaran Sewers: beside the waterfall
+        { 618, { 763.7f, -284.5f, 28.28f, 0.79f } },            // Ring of Valor: between the pillars
+        { 628, { 834.5f, -846.8f, 5.79f, 0.f } },               // Isle of Conquest
+        { 726, { 1787.1f, 231.4f, -14.11f, 4.71f } },           // Twin Peaks
+        { 761, { 1142.8f, 1136.9f, 29.92f, 3.93f } },           // Battle for Gilneas
+        { 980, { -10714.f, 429.5f, 24.41f, 2.36f } },           // Tol'Viron Arena
+        { 982, { 8078.3f, -2750.4f, 1133.7f, 3.93f } },         // Colosseum of Past Echoes
+        { 983, { 534.9f, -888.1f, 26.18f, 3.14f } },            // Imperial Arena of Thakraj
+        { 984, { 2852.9f, 2253.4f, 3260.36f, 3.14f } },         // Maldraxxus Colosseum
+        { 985, { -2062.6f, 6695.f, 12.63f, 4.71f } },           // Nagrand Arena (remake)
+        { 986, { 2787.1f, 6004.2f, 4.63f, 3.93f } },            // Blade's Edge Arena (remake)
+        { 998, { 1782.5f, 1335.f, 5.56f, 0.f } },               // Temple of Kotmogu: the middle
+        { 1007, { 516.5f, 796.9f, 0.f, 4.71f } },               // Guardian's Hall
+        { 1008, { 517.9f, 802.f, 0.92f, 0.f } },                // Spark of Creator
+        { 1134, { 567.9f, 621.4f, 380.7f, 1.57f } },            // Tiger's Peak
+        { 1189, { 974.5f, 1402.2f, 27.14f, 0.f } },             // Scarlet Chapel
+        { 1230, { 1380.1f, -770.7f, -92.72f, 4.71f } },         // Blackrock Throne
+        { 1401, { -1232.f, 1006.f, 119.73f, 1.57f } },          // Baradin Hold, Four Corners too
+        { 1402, { -9272.3f, -1522.1f, 68.12f, 2.36f } },        // Obelisk of the Stars
+        { 1403, { 4499.f, -1428.f, 390.18f, 1.57f } },          // The Twisting Nether
+        { 1504, { 1412.4f, 1247.2f, 34.11f, 3.14f } },          // Black Rook Hold Arena
+        { 1532, { -11080.7f, -1875.2f, 220.67f, 3.93f } },      // The Gamesman's Hall: between the chess pieces
+        { 1552, { 3574.7f, 5524.9f, 324.41f, 4.71f } },         // Ashamane's Fall
+        { 1572, { -7542.f, -1174.f, 476.8f, 5.5f } },           // Nefarian's Arena
+        { 1615, { 3250.2f, 516.f, 58.6f, 1.57f } },             // Obsidian Colosseum
+        { 1616, { 754.4f, 1300.9f, 266.17f, 0.79f } },          // The Eye of Eternity: between the pillars
+        { 1683, { 8140.4f, -876.3f, 955.66f, 4.71f } },         // The Inventor's Library
+        { 1684, { 5783.3f, -2978.5f, 273.54f, 0.79f } },        // Amphitheater of Anguish
+        { 2997, { -271.f, 1936.f, 0.5f, 4.71f } },              // Darkspear Islands: clear of the flag in the middle
     };
 
     auto const itr = spots.find(mapId);
@@ -236,7 +284,9 @@ public:
         float const x = _spot.GetPositionX() + front * std::cos(facing) - right * std::sin(facing);
         float const y = _spot.GetPositionY() + front * std::sin(facing) + right * std::cos(facing);
         float const ground = _map->GetHeight(PHASEMASK_NORMAL, x, y, _spot.GetPositionZ() + 2.f);
-        return { x, y, (ground > INVALID_HEIGHT ? ground : _spot.GetPositionZ()) + up, Position::NormalizeOrientation(facing + turn) };
+        // the spot's own height where the server has no ground there, or only what lies far below it
+        bool const level = std::fabs(ground - _spot.GetPositionZ()) < 1.5f;
+        return { x, y, (level ? ground : _spot.GetPositionZ()) + up, Position::NormalizeOrientation(facing + turn) };
     }
 
     // As they look to themselves, transmogrification and hidden helm included, but on their own two feet and in good
@@ -437,6 +487,8 @@ void Battleground::BuildVictoryPodium(uint32 winner)
         player.Damage = score->GetDamageDone();
         player.Healing = score->GetHealingDone();
         player.HardControl = InSeconds(score->HardControlTime);
+        player.ClutchHeals = score->ClutchHeals;
+        player.Interrupts = score->Interrupts;
         if (hasObjective)
             player.Objectives = score->GetAttr1() + score->GetAttr2() + score->GetAttr3() + score->GetAttr4() + score->GetAttr5();
         if (m_TrackedTime)
@@ -479,6 +531,12 @@ void Battleground::BuildVictoryPodium(uint32 winner)
     {
         VictoryPodium::Place const& place = places[i];
         Player const* player = _GetPlayer(place.Guid, false, "BuildVictoryPodium");
+        if (!player)
+        {
+            m_VictoryPodium.clear();
+            return;
+        }
+
         m_VictoryPodium << uint64(scene.AddPlayer(player, scene.At(steps[i].Right, steps[i].Front, steps[i].Top, steps[i].Turn)).GetRawValue());
         m_VictoryPodium << Surnames::Decorated(place.Guid, player->GetName());
         m_VictoryPodium << uint8(player->GetClass());
