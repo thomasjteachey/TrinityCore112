@@ -8,7 +8,7 @@
 --   3  after a new login: the paint is still there; another player's paint (a bot: needs the throwaway server build of
 --      gear_paint_run.sh), the option that hides it, washing it off
 --      at the vendor, .gearpaint wipe.
---   4  a painted cloak through the auction house and the mail and back on.
+--   4  a painted cloak through the auction house and the mail and back on; paint on a Wildforged helm.
 -- "CHECK ok" and "CHECK FAIL" lines are the result; every screenshot is logged as "shot N ...".
 local PART = 1
 
@@ -323,6 +323,11 @@ local function Wear(item)
     end
     Wait(0.4)
 end
+local function Cloak()                                          -- the test character had it hidden
+    Log("shows its cloak: " .. tostring(ShowingCloak()))
+    if not ShowingCloak() then ShowCloak(1) Wait(1.5) end
+    Check(ShowingCloak(), "the cloak shows")
+end
 local function OpenWindow()
     Check(Pick("Paint my gear"), "asked the vendor to paint")
     local open = Until(5, function() return CenturionGearPaintFrame and CenturionGearPaintFrame:IsShown() end)
@@ -352,6 +357,7 @@ parts[2] = function()
     if GetContainerNumSlots(1) == 0 then Wear(4500) end         -- a bag: the backpack is full of what others test with
     for _, item in ipairs(OVER) do Wear(item) end
     for _, item in ipairs({ SWORD, SHIELD, BOW }) do Wear(item) end
+    Cloak()
     for _, slot in ipairs({ 1, 3, 15, 16, 17, 18 }) do Log("slot " .. slot .. ": " .. tostring((GetInventoryItemLink("player", slot)))) end
     for _, slot in ipairs({ 1, 3, 15, 16, 17, 18 }) do
         local want = ({ [1] = OVER[1], [3] = OVER[2], [15] = OVER[3], [16] = SWORD, [17] = SHIELD, [18] = BOW })[slot]
@@ -502,6 +508,9 @@ parts[2] = function()
             Swap()
             Check(Carries(Slots("player"), slot) and (not link or Carries(Items("player"), link)), "the first " .. name .. " has its paint")
             Shot("world, the painted " .. name .. " again")
+            PickupContainerItem(bag, at)                -- or Wear() below may take the clean one
+            DeleteCursorItem()
+            Wait(0.7)
         end
     end
 
@@ -535,7 +544,7 @@ parts[2] = function()
     end
     -- two axes of one look: paint the right one alone
     GM(".learn 674")
-    GM(".additem " .. OTHER_SWORD)
+    GM(".additem " .. OTHER_SWORD .. " 2")
     for _, hand in ipairs({ 16, 17 }) do
         EquipItemByName(OTHER_SWORD, hand)
         Wait(0.5)
@@ -661,14 +670,15 @@ parts[3] = function()
 end
 
 parts[4] = function()
-    local CLOAK, AUCTIONEER = 2570, 8661
+    local CLOAK, AUCTIONEER, WILDFORGED = 2570, 8661, 302464
     if GetContainerNumSlots(1) == 0 then Wear(4500) end
-    GM(".additem " .. TOKEN .. " 1")
+    GM(".additem " .. TOKEN .. " 2")
     GM(".modify money 100000")
     GM(".npc add temp 110228")
     GM(".go xyz -7096 -3770 10 1 3.14")
     Wait(3)
     Wear(CLOAK)
+    Cloak()
     if not Has(Menu(), "Paint my gear") then Pick("Transmog display") end
     if not OpenWindow() then return end
     CenturionGearPaintFrame.ChooseOnly(15)
@@ -722,6 +732,39 @@ parts[4] = function()
         Look(0, 3.2) Shot("world, the cloak after auction and mail")
         UIParent:Show()
     end
+
+    -- a Wildforged helm from the backpack: its name and its bonuses are rolled, the paint goes on it all the same
+    local bag, at
+    for s = 1, GetContainerNumSlots(0) do if GetContainerItemID(0, s) == WILDFORGED then bag, at = 0, s end end
+    if not Check(bag, "a Wildforged helm: " .. tostring(bag and GetContainerItemLink(bag, at))) then return end
+    local link = GetContainerItemLink(bag, at)
+    PickupContainerItem(bag, at)
+    EquipCursorItem(1)
+    Wait(1.5)
+    Check(GetInventoryItemLink("player", 1) == link, "put on")
+    if not OpenWindow() then return end
+    CenturionGearPaintFrame.ChooseOnly(1)
+    Swatch(0xE8641B)
+    CenturionGearPaintSize:SetValue(60)
+    for _, y in ipairs({ 0.9, 0.84, 0.78 }) do Drag("LeftButton", 0.35, y, 0.65, y, 0.5) end
+    Wait(0.4)
+    Log("on the Wildforged helm: " .. (select(8, MadosQAGearPaint())))
+    Shot("window, a Wildforged helm painted")
+    told = {}
+    CenturionGearPaintFrame.save:Click()
+    Wait(0.4)
+    Accept()
+    Check(Told("has been painted", 20), "bought")
+    CloseGossip()
+    Wait(1)
+    Check(Carries(Slots("player"), 1) and Carries(Items("player"), 11), "the Wildforged helm is painted: " .. Slots("player"))
+    Check(GetInventoryItemLink("player", 1) == link, "and is the same item as before")
+    PickupInventoryItem(1) PutItemInBackpack()
+    Wait(1)
+    Check(not Carries(Slots("player"), 1), "taken off")
+    for s = 1, GetContainerNumSlots(0) do if GetContainerItemLink(0, s) == link then PickupContainerItem(0, s) EquipCursorItem(1) break end end
+    Wait(1.5)
+    Check(Carries(Slots("player"), 1) and Carries(Items("player"), 11), "and on again, painted")
 end
 
 local thread, wakeAt = nil, 0
