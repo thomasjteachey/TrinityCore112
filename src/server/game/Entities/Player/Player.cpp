@@ -34,6 +34,7 @@
 #include "Miscellaneous/Mokgora.h"
 #include "Miscellaneous/VioletHoldBars.h"
 #include "Miscellaneous/Surnames.h"
+#include "Miscellaneous/Sprays.h"
 #include "Miscellaneous/TournamentMode.h"
 #include "Miscellaneous/Legacy.h"
 #include "VanillaRaids/VanillaRaids.h"
@@ -11228,6 +11229,7 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
     // Centurion death throw: how far this server throws, for the Mados client's bodies
     packet.Worldstates.emplace_back(DeathThrow::WORLD_STATE_DISTANCE, DeathThrow::GetDistanceWorldState());
     packet.Worldstates.emplace_back(DeathThrow::WORLD_STATE_FULL_OVERKILL, DeathThrow::GetFullOverkillWorldState());
+    packet.Worldstates.emplace_back(Sprays::WORLD_STATE, Sprays::GetWorldState()); // Centurion sprays
 
     if (mapId == 530) // Outland
     {

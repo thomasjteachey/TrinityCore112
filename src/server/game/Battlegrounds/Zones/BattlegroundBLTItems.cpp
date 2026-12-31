@@ -59,6 +59,7 @@ static_assert(std::size(kBltUnitDrops) == std::size(kBltUnits), "kBltUnitDrops m
 
 namespace
 {
+    float constexpr TREASURE_X = -53.95f, TREASURE_Y = 226.01f;     // WC3 (-6992.5, -3693.8)
     float constexpr Y = kBltWc3ToYards;
     float constexpr SHOP_RANGE = 12.0f;                     // yards
     float constexpr BOSS_GOLD_RANGE = 1000.0f * Y;          // outdoors only the heroes near share
@@ -416,6 +417,7 @@ bool BltHeroLayer::UseEffects(Player* player, Hero& hero, int16 item, bool& stat
                     golem->SetReactState(REACT_AGGRESSIVE);
                     ApplyCreatureStats(golem);
                     golem->SetFullHealth();
+                    _bg->GetFoes()->OnSpawn(golem);
                     golem->GetMotionMaster()->MoveFollow(player, 2.5f, ChaseAngle(float(M_PI)));
                     hero.summons.push_back(golem->GetGUID());
                 }
@@ -762,6 +764,10 @@ void BltHeroLayer::SpawnItemsAndShops()
         SpawnShop(spot, kBltShopSpots[spot].type, ObjectGuid::Empty);
     for (BltPlacedItem const& placed : kBltPlacedItems)
         SpawnGroundItem(placed.item, kBltItems[placed.item].uses, placed.x, placed.y, placed.z);
+    // The King's treasure lies apart from the others: whoever takes it wakes the hall's ghosts.
+    int16 const emerald = ItemIndex("I005");
+    if (GameObject* treasure = SpawnGroundItem(emerald, emerald >= 0 ? kBltItems[emerald].uses : 0, TREASURE_X, TREASURE_Y, 8.4f))
+        _treasure = treasure->GetGUID();
     SpawnWells();
     TC_LOG_DEBUG("bg.battleground", "BattlegroundBLT: {} shops, {} items on the ground.", _shops.size(), _groundItems.size());
 }
@@ -788,6 +794,11 @@ bool BltHeroLayer::HandleObjectClick(Player* player, GameObject* go)
         if (_waygateOpen && std::string_view(info.var) == "Jb" && player->IsAlive())
         {
             BltRect const& r = kBltRects[BLT_RECT_eD];
+            player->NearTeleportTo((r.minX + r.maxX) * 0.5f, (r.minY + r.maxY) * 0.5f, r.z + 1.0f, player->GetOrientation());
+        }
+        else if (_farWaygates >= 0 && (std::string_view(info.var) == "jq" || std::string_view(info.var) == "JC") && player->IsAlive())
+        {
+            BltRect const& r = kBltRects[_farWaygates];
             player->NearTeleportTo((r.minX + r.maxX) * 0.5f, (r.minY + r.maxY) * 0.5f, r.z + 1.0f, player->GetOrientation());
         }
         else
@@ -830,6 +841,11 @@ bool BltHeroLayer::HandleObjectClick(Player* player, GameObject* go)
         GiveItem(player, lying.item, lying.charges);
     }
     _groundItems.erase(go->GetGUID());
+    if (go->GetGUID() == _treasure)
+    {
+        _treasure.Clear();
+        _bg->GetFoes()->OnTreasureTaken();
+    }
     go->SetRespawnTime(0);
     go->Delete();
     return true;
@@ -938,6 +954,13 @@ void BltHeroLayer::DropTable(int16 table, float x, float y, float z)
     }
 }
 
+void BltHeroLayer::DropAt(char const* code, Position const& where)
+{
+    int16 const item = ItemIndex(code);
+    if (item >= 0)
+        SpawnGroundItem(item, kBltItems[item].uses, where.GetPositionX() + frand(-2.0f, 2.0f), where.GetPositionY() + frand(-2.0f, 2.0f), where.GetPositionZ());
+}
+
 void BltHeroLayer::BossGold(uint32 amount, Position const& where, bool outdoors)
 {
     // Every player gets amount / party; outdoors twice that, and only the heroes near.
@@ -972,6 +995,12 @@ void BltHeroLayer::OnCheckpoint(uint32 wc3Checkpoint)
             SetShopType(nullptr, type("n01R"), type("nC15"));
             SetShopType(nullptr, type("n01Q"), type("nC43"));
             SetShopType(nullptr, type("nC46"), type("nC43"));
+            break;
+        case 5: // the wells jq and JC become waygates to the far side of the bridge (YX), later to the camp (YY)
+            _farWaygates = BLT_RECT_Cg;
+            break;
+        case 6:
+            _farWaygates = BLT_RECT_ef;
             break;
         default:
             break;
@@ -1212,8 +1241,10 @@ void BltHeroLayer::UpdateItems(uint32 diff)
 
 uint32 BltHeroLayer::RevealAround(Player* player, float yards, float seconds)
 {
-    // WC3 reveals the area and the hidden units in it; there is no fog here, so
-    // the foes are marked (Hunter's Mark's arrow) and their stealth comes off.
+    // WC3 reveals the area and the hidden units in it: the fog lifts, stealth comes
+    // off, and the foes are marked (Hunter's Mark's arrow) to be found behind walls.
+    // The light moves with the player: this comes again every REVEAL_TICK.
+    _bg->GetFog()->RevealCircle(player->GetPosition(), yards, std::min(uint32(seconds * IN_MILLISECONDS), REVEAL_TICK + 500));
     uint32 seen = 0;
     bool const mark = sSpellMgr->GetSpellInfo(SPELL_REVEAL_MARK) != nullptr;
     for (Unit* enemy : EnemiesNear(player, player->GetPosition(), std::max(yards, 10.0f)))

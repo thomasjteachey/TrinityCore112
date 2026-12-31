@@ -120,6 +120,10 @@ struct BattlegroundScore
         uint32 BonusHonor;
         uint32 DamageDone;
         uint32 HealingDone;
+
+        // Battleground::TrackHardControl's, in milliseconds
+        uint32 HardControlTime = 0;     // enemies kept in hard crowd control
+        uint32 DeadTime = 0;
 };
 
 #endif // TRINITY_BATTLEGROUND_SCORE_H

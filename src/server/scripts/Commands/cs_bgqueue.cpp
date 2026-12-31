@@ -16,6 +16,7 @@
  */
 
 #include "ScriptMgr.h"
+#include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "CharacterCache.h"
 #include "Chat.h"
@@ -39,6 +40,8 @@ public:
         {
             { "bgqueue", HandleBgQueueCommand, rbac::RBAC_PERM_COMMAND_LFG_QUEUE, Console::Yes },
             { "bghonor", HandleBgHonorCommand, rbac::RBAC_PERM_COMMAND_LFG_QUEUE, Console::Yes },
+            { "bgstart", HandleBgStartCommand, rbac::RBAC_PERM_COMMAND_DEBUG,     Console::Yes },
+            { "bgend",   HandleBgEndCommand,   rbac::RBAC_PERM_COMMAND_DEBUG,     Console::Yes },
         };
 
         return commandTable;
@@ -191,6 +194,52 @@ public:
         }
 
         handler->SendSysMessage("Pairs are win/loss.");
+        return true;
+    }
+
+    // The match a player is in, for the two commands below. They save a test the wait for a start or an end.
+    static Battleground* MatchOf(ChatHandler* handler, PlayerIdentifier const& target)
+    {
+        Player* player = target.GetConnectedPlayer();
+        Battleground* battleground = player ? player->GetBattleground() : nullptr;
+        if (!battleground)
+        {
+            handler->PSendSysMessage("%s is not in a battleground or arena.", target.GetName().c_str());
+            handler->SetSentErrorMessage(true);
+        }
+        return battleground;
+    }
+
+    // .bgstart <player>: opens the gates now, as .gm bgstart does for oneself.
+    static bool HandleBgStartCommand(ChatHandler* handler, PlayerIdentifier target)
+    {
+        Battleground* battleground = MatchOf(handler, target);
+        if (!battleground)
+            return false;
+
+        bool const started = battleground->GetStatus() == STATUS_WAIT_JOIN && battleground->SkipStartDelay();
+        handler->SendSysMessage(started ? "Skipped the start countdown." : "The match has started already.");
+        return true;
+    }
+
+    // .bgend <player> <alliance|horde|draw>: ends the match for that side. In an arena alliance is gold, horde green.
+    static bool HandleBgEndCommand(ChatHandler* handler, PlayerIdentifier target,
+        Variant<EXACT_SEQUENCE("alliance"), EXACT_SEQUENCE("horde"), EXACT_SEQUENCE("draw")> winner)
+    {
+        Battleground* battleground = MatchOf(handler, target);
+        if (!battleground)
+            return false;
+
+        if (battleground->GetStatus() != STATUS_IN_PROGRESS)
+        {
+            handler->SendSysMessage("The match is not in progress.");
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+
+        static constexpr uint32 teams[] = { ALLIANCE, HORDE, 0 };
+        battleground->EndBattleground(teams[winner.index()]);
+        handler->SendSysMessage("Ended the match.");
         return true;
     }
 };
