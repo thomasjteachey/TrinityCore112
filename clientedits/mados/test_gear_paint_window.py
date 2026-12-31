@@ -65,7 +65,10 @@ CenturionOptions = { home = { sections = { world = world } } }
 
 function CenturionPaint_Open() if MOCK.cannot then return nil, MOCK.cannot end MOCK.open = true return true end
 function CenturionPaint_Close() MOCK.open = false end
-function CenturionPaint_Bare(model) MOCK.bare = (MOCK.bare or 0) + 1 end
+function CenturionPaint_Bare(model, ...) MOCK.bare, MOCK.over = (MOCK.bare or 0) + 1, table.concat({ tostring((...)), tostring((select(2, ...))), tostring((select(3, ...))) }, " ") end
+MOCK.hands = { true, false, true }
+function CenturionPaint_Hands() return unpack(MOCK.hands) end
+function CenturionPaint_Item(model, hand) if MOCK.hands[hand] then MOCK.item, model.unit = hand, nil return true end end
 function CenturionPaint_Begin() MOCK.steps = (MOCK.steps or 0) + 1 end
 function CenturionPaint_Undo() MOCK.steps = MOCK.steps - 1 return MOCK.steps end
 function CenturionPaint_Clear() MOCK.cleared = true end
@@ -123,6 +126,23 @@ near(model.shownFacing, 1.2) MOCK.down.RightButton = nil model.scripts.OnUpdate(
 for i = 1, 50 do model.scripts.OnMouseWheel(model, 1) end near(model.position[1], 2.5)
 for i = 1, 50 do model.scripts.OnMouseWheel(model, -1) end near(model.position[1], 0)
 
+-- what hides the armor can be put away
+eq(MOCK.over, "true true true", "all of it at first")
+local shoulders = CenturionGearPaintShoulders
+shoulders.checked = nil shoulders.scripts.OnClick(shoulders) eq(MOCK.over, "true false true") eq(MOCK.bare, 2)
+shoulders.checked = 1 shoulders.scripts.OnClick(shoulders) eq(MOCK.over, "true true true")
+
+-- a weapon alone; the hand without one cannot be chosen
+eq(window.views[2].enabled, false) eq(window.views[1].enabled, true) eq(window.views[3].enabled, true)
+model.scripts.OnMouseWheel(model, 1)
+window.views[3].scripts.OnClick(window.views[3])
+eq(MOCK.item, 3) eq(model.unit, nil) near(model.position[1], 0, "a new view begins at rest") near(model.shownFacing, 0)
+eq(shoulders.shown, false, "nothing to put away there")
+MOCK.item = nil EVENTS.scripts.OnEvent(EVENTS, "UNIT_MODEL_CHANGED", "player") eq(MOCK.item, 3, "still that weapon")
+MOCK.hands[3] = false EVENTS.scripts.OnEvent(EVENTS, "UNIT_MODEL_CHANGED", "player")
+eq(model.unit, "player", "put away: back to the armor") eq(window.views[3].enabled, false) eq(shoulders.shown, true)
+MOCK.bare = 1
+
 -- another armor while the window is open
 EVENTS.scripts.OnEvent(EVENTS, "UNIT_MODEL_CHANGED", "party1") eq(MOCK.bare, 1)
 model.scripts.OnMouseWheel(model, 1)
@@ -139,7 +159,8 @@ Say("PAINT:NO:off") assert(LastError():find("transmog on"))
 buy() Say("PAINT:SAVED") assert(not window:IsShown()) eq(MOCK.open, false)
 
 -- opened again, and carried off to another map
-Say("PAINT:OPEN:0:1:x") eq(window.cost.text, "Cost: free") eq(window.save.enabled, true) eq(window.save.text, "Paint")
+window.views[1].scripts.OnClick(window.views[1]) window:Hide()
+Say("PAINT:OPEN:0:1:x") eq(model.unit, "player", "it opens with the armor") eq(window.cost.text, "Cost: free") eq(window.save.enabled, true) eq(window.save.text, "Paint")
 EVENTS.scripts.OnEvent(EVENTS, "PLAYER_LEAVING_WORLD") assert(not window:IsShown())
 """
 

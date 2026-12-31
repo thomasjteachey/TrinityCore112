@@ -1,7 +1,7 @@
 /*
  * Centurion: gear paint.
  *
- * A player paints their own armor at the transmogrifier. The Mados client has the brush and draws the
+ * A player paints their own gear at the transmogrifier. The Mados client has the brush and draws the
  * result; the realm keeps one painting for each character, takes the price and tells the clients near by.
  * To the realm a painting is a piece of text it does not look into.
  *
