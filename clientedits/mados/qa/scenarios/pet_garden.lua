@@ -119,6 +119,8 @@ parts[1] = function()
     Go(20, -34, 20, 1.5) Look(0, 10) Shot("on the rocks")
     -- the pets
     Go(-15, 10, 3, 0) Wait(8) Look(0, 9) Shot("pets around") Wait(6) Shot("pets around, later")
+    DoEmote("WHISTLE") Wait(8) Look(180, 18) Shot("whistled for, from the front") Look(0, 30) Shot("whistled for, from above")
+    Check(GetMinimapZoneText() == "Pet Garden", "the minimap knows the place")
     -- fruit
     SetCVar("softTargetInteract", 3) SetCVar("SoftTargetInteractArc", 0)
     for i, at in ipairs({ { -22, -20 }, { 8, 27 }, { 6, -19 }, { -26, 49 }, { -46, -25 } }) do

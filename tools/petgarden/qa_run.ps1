@@ -13,7 +13,9 @@ try {
     & $bash $rts stop
     & $bash $lend lend ($Out -replace '\\', '/') ($MapData -replace '\\', '/'); if ($LASTEXITCODE) { throw 'the realm did not take our files' }
     $first = $true
-    $module = "$PSScriptRoot\..\..\clientedits\petgarden\CENTURION_PetGarden.lua"    # the client module, for a client that does not have it built in
+    # The client module, for a client that does not have it built in: twice would be two windows.
+    $module = "$PSScriptRoot\..\..\clientedits\petgarden\CENTURION_PetGarden.lua"
+    & python -c "import sys; sys.exit(b'CenturionPetBattle' in open(sys.argv[1],'rb').read())" $Exe; $lua_ = if ($LASTEXITCODE) { @{} } else { @{ Lua = $module } }
     foreach ($part in $Parts -split ' ') {
         if ($part -eq 'visit') {    # two scripted players, no client: the realm must have our build and rows from a part before it
             & $bash $rts start; & $bash $lend visit; & $bash $rts stop; continue
@@ -21,7 +23,7 @@ try {
         $lua = "$env:TEMP\pet_garden_part$part.lua"
         [IO.File]::WriteAllText($lua, ([IO.File]::ReadAllText("$repo\clientedits\mados\qa\scenarios\pet_garden.lua") -replace '(?m)^local PART = \d', "local PART = $part"))
         $more = @{}; if ($first) { $first = $false; $more = @{ Server = $Server; Sql = "$Out\world.sql" } }
-        & pwsh -NoProfile -File $qa -Exe $Exe -Scenario $lua -Pack "$Out\petgarden.MPQ" -Lua $module -Map 0 -Place '-13223.2,225.4,33.3,4.2' -TimeoutSeconds 560 @more
+        & pwsh -NoProfile -File $qa -Exe $Exe -Scenario $lua -Pack "$Out\petgarden.MPQ" @lua_ -Map 0 -Place '-13223.2,225.4,33.3,4.2' -TimeoutSeconds 560 @more
     }
 } finally {
     & $bash $rts stop
