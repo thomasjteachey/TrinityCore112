@@ -25,7 +25,6 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
-#include "Surnames.h"
 #include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "UpdateMask.h"
@@ -340,7 +339,7 @@ public:
         ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(0xE0000000 | (_serial & 0xFFFFF) << 8 | ++_objects);
 
         ByteBuffer name;
-        name << guid.WriteAsPacked() << uint8(0) << Surnames::Decorated(player->GetGUID(), player->GetName()) << uint8(0);
+        name << guid.WriteAsPacked() << uint8(0) << Battleground::GetPlayerDisplayName(player) << uint8(0);
         name << uint8(player->GetRace()) << uint8(player->GetNativeGender()) << uint8(player->GetClass()) << uint8(0);
         Add(SMSG_NAME_QUERY_RESPONSE, name);
 
@@ -548,14 +547,14 @@ void Battleground::BuildVictoryPodium(uint32 winner)
     // The best in the middle, the second to the left of them and the third to the right, as the camera sees it. The
     // pedestals are one and the same model, sunk into the ground for the lower steps.
     static constexpr uint32 PedestalEntry = 187702, PedestalDisplay = 7695;         // Shattrath Battlemaster Pedestal
-    static constexpr float PedestalScale = 1.6f, PedestalTop = 0.80f * PedestalScale;
+    static constexpr float PedestalScale = 1.6f, PedestalTop = 0.713f * PedestalScale;  // what is stood on; the rim is higher
     struct Step
     {
         float Right, Front, Top, Turn;
     };
     static constexpr std::array<Step, VictoryPodium::Places> steps =
     {{
-        { 0.f, 0.f, 1.6f, 0.f }, { -3.2f, 0.f, 1.15f, 0.15f }, { 3.2f, 0.f, 0.75f, -0.15f }
+        { 0.f, 0.f, 1.46f, 0.f }, { -3.2f, 0.f, 1.01f, 0.15f }, { 3.2f, 0.f, 0.61f, -0.15f }
     }};
 
     PodiumScene scene(this, *spot);
@@ -582,7 +581,7 @@ void Battleground::BuildVictoryPodium(uint32 winner)
         }
 
         m_VictoryPodium << uint64(scene.AddPlayer(player, scene.At(steps[i].Right, steps[i].Front, steps[i].Top, steps[i].Turn)).GetRawValue());
-        m_VictoryPodium << Surnames::Decorated(place.Guid, player->GetName());
+        m_VictoryPodium << GetPlayerDisplayName(player);
         m_VictoryPodium << uint8(player->GetClass());
         m_VictoryPodium << uint8(place.Reason);
         m_VictoryPodium << uint32(place.Value);
