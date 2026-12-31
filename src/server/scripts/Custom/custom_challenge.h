@@ -63,7 +63,7 @@ namespace Challenge
 
     // In one now, or on the way in.
     bool IsIn(Player const* player);
-    // Any thread: a summons of ours answered.
+    // A summons of ours answered. Nobody named: whichever they have.
     bool OnSummonAnswer(Player* invited, ObjectGuid summoner, bool agree);
 }
 

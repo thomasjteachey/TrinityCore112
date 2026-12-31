@@ -350,7 +350,7 @@ namespace Challenge
         if (!invited)
             return false;
         for (Match& match : g_matches)
-            if (match.What.Caller == summoner)
+            if (summoner.IsEmpty() || match.What.Caller == summoner)
                 for (Seat& seat : match.Seats)
                     if (seat.Person == invited->GetGUID())
                     {

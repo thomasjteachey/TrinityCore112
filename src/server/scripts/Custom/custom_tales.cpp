@@ -5547,6 +5547,11 @@ public:
         Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
         if (!person)
             return false;
+        if (Challenge::OnSummonAnswer(person, ObjectGuid::Empty, what == "yes"))
+        {
+            handler->SendSysMessage("They have answered the summons.");
+            return true;
+        }
         uint32 const emote = what == "yes" ? TEXT_EMOTE_NOD : what == "no" ? TEXT_EMOTE_BYE
             : what == "mock" ? TEXT_EMOTE_LAUGH : what == "threat" ? TEXT_EMOTE_THREATEN : uint32(std::atoi(what.c_str()));
         ObjectGuid target;
