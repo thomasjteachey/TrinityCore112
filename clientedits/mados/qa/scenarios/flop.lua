@@ -7,6 +7,7 @@
 --   filmed for flop_gif.py.
 -- looks: a picture of the same view with each of the silly graphics, and the frame rate with each.
 -- "CHECK ok/FAIL" lines are the verdict. FLOP_ONLY = "hill,looks" (before the rest of the script) plays those acts alone.
+local FLAT = "-13207 275 22.2 0 0.6"             -- the Gurubashi Arena; beside the training dummies he ends in the slime
 local HILL = "-5766.3 -538.9 417.4 0 0.38"
 local STAIRS = "1884.5 1262.0 41.9 209 4.71"
 local VIEW = "-5601.0 -482.0 397.2 0 2.6"       -- Kharanos
@@ -48,7 +49,11 @@ local function Far(x1, y1, z1, x2, y2, z2) return math.sqrt((x1 - x2) ^ 2 + (y1 
 local acts = {}
 
 function acts.flat()
-    CameraZoomOut(4)
+    Command(".gm on")
+    Command(".go xyz " .. FLAT)
+    wait(7)
+    CameraZoomOut(5)
+    wait(1)
     Secure("MoveForwardStart()")
     wait(0.7)
     CenturionFlop_Key()
@@ -61,6 +66,8 @@ function acts.flat()
     if not x then return end
     local rests, seconds = Until(Rests, 5)
     local x2, y2, z2, _, away = Body()
+    Check(x2, "and is there after " .. ("%.1f s"):format(seconds))
+    if not x2 then Secure("MoveForwardStop()") return end
     local slid = Far(x, y, z, x2, y2, z2)
     Check(rests and slid > 0.8 and slid < 7, ("slid %.1f yd and lay still after %.1f s; the hips lie %.2f yd from the unit"):format(slid, seconds, away))
     wait(1.5)
@@ -175,7 +182,7 @@ local script = coroutine.create(function()
     wait(4)
     Command(".gm on")
     wait(1)
-    for _, name in ipairs({ "flat", "refused", "hill", "looks", "stairs" }) do
+    for _, name in ipairs({ "refused", "flat", "hill", "looks", "stairs" }) do
         if not FLOP_ONLY or (","..FLOP_ONLY..","):find(","..name..",", 1, true) then
             Log("act " .. name)
             acts[name]()
