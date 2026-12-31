@@ -5158,6 +5158,8 @@ Centurion.BountyBoard.GossipTextId = 900310
 #        20), HuntBubbles 2 / MokgoraBubbles 3 / RecoveryBubbles 0 (twentieths of a level),
 #        MokgoraMoney 1.5 / RecoveryMoney 0.5 (money multipliers), CappedMoney 1.5 (at the level
 #        cap, instead of experience), SealsHunt 1 / SealsMokgora 2 / SealsRecovery 1,
+#        MokgoraCooldownMinutes 120 (one board Mok'gora per account this often, counted from the
+#        moment the duel begins and kept through a restart; 0 = no limit),
 #        RankAt "5,15,35,75", KeepsakeItem 4486, TabardItem 3557, HeadsmanTitle 210,
 #        RelentlessTitle 211, SealsPosse 3, PosseMoney 2.0, PosseBubbles 3, Posse.MinGroup 2,
 #        MostWanted.Multiplier 3, MostWanted.ResetHour 6 (server clock, UTC), MostWanted.MissingMinutes
@@ -5217,6 +5219,7 @@ Centurion.BountyBoard.Notices.MokgoraBubbles = 3
 Centurion.BountyBoard.Notices.RecoveryBubbles = 0
 Centurion.BountyBoard.Notices.MokgoraMoney = 1.5
 Centurion.BountyBoard.Notices.RecoveryMoney = 0.5
+Centurion.BountyBoard.Notices.MokgoraCooldownMinutes = 120
 Centurion.BountyBoard.Notices.CappedMoney = 1.5
 Centurion.BountyBoard.Notices.SealsHunt = 1
 Centurion.BountyBoard.Notices.SealsMokgora = 2
@@ -7712,6 +7715,14 @@ Centurion.PlayOfTheGame.Measure = 0
 #                     Needs item 305900 and spell 94700 (tools/rolledgear/make_ember.py).
 #        Default:     25 (an ordinary creature: 0.75%, a boss: 25%) - 0 for none
 #
+#    Centurion.RolledGear.Orb.Drop
+#        Description: Chance of one of Path of Exile's orbs, in percent of the chance of a drop above. Which one it is follows
+#                     the shares they have in that game (OrbWeight in RolledGearTable.h): of 1000, about 425 Transmutation,
+#                     211 Augmentation, 112 Alteration, 112 Chance, 56 Alchemy, 34 Chaos, 28 Scouring, 14 Vaal, 4 Regal, 1
+#                     Exalted, 1 Annulment; one of 49000 is a Mirror of Kalandra.
+#                     Needs the items 305907-305918 and spells 94707-94718 (tools/rolledgear/make_ember.py).
+#        Default:     50 - 0 for none
+#
 #    Centurion.RolledGear.Orb.Quest
 #        Description: Chance in percent that a quest gives an orb which changes such an item, on top of its own reward:
 #                     Reforging (30 of 100), Prefixes or Suffixes (20 each), Unstable Prefixes or Suffixes (15 each).
@@ -7748,6 +7759,7 @@ Centurion.RolledGear.Drop.Rare = 35
 Centurion.RolledGear.Drop.Boss = 100
 Centurion.RolledGear.Drop.Chest = 25
 Centurion.RolledGear.Ember = 25
+Centurion.RolledGear.Orb.Drop = 50
 Centurion.RolledGear.Orb.Quest = 25
 Centurion.RolledGear.Orb.Ascension = 0.3
 Centurion.RolledGear.Orb.Ascension.Hard = 10

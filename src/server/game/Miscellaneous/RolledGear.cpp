@@ -46,6 +46,7 @@ namespace
         float DropBoss = 100.0f;
         float DropChest = 25.0f;
         float Ember = 25.0f;
+        float DropOrb = 50.0f;
         float QuestOrb = 25.0f;
         float QuestAscension = 0.3f;
         float HardQuestAscension = 10.0f;
@@ -263,36 +264,23 @@ namespace
         }
     }
 
-    // Where a piece of gear has this chance to drop, an ember has a part of it.
-    void MaybeAddEmber(Loot& loot, Player* looter, Group* group, float chance)
+    // Where a piece of gear has this chance to drop, an ember has a part of it, and so has one of Path of Exile's orbs.
+    void MaybeAddOrbs(Loot& loot, Player* looter, Group* group, float chance)
     {
         if (Config.WideSeeds && roll_chance_f(chance * Config.Ember / 100.0f))
             AddLoot(loot, looter, group, EMBER);
+        if (Config.WideSeeds && roll_chance_f(chance * Config.DropOrb / 100.0f))
+        {
+            Dice dice((uint64(rand32()) << 32) | rand32());
+            AddLoot(loot, looter, group, FIRST_ORB + PickOrb(dice));
+        }
     }
 
-    // "Swift (+1.1% run speed)", "the Boar (+6.5 Strength, +6.5 Spirit)": the prefixes are counted first.
+    // "Swift (+1.1% run speed)", "the Boar (+6.5 Strength, +6.5 Spirit)"
     std::string Describe(uint32 entry, Rolled const& rolled, uint32 which)
     {
-        Totals totals;
-        std::string text;
-        if (which < rolled.prefixCount)
-        {
-            text = PrefixAt(rolled.prefixes[which]).name;
-            AddPrefix(entry, rolled.prefixes[which], rolled.triple[which], totals);
-        }
-        else
-        {
-            text = SuffixAt(rolled.suffixes[which - rolled.prefixCount]).name;
-            AddSuffix(entry, rolled.suffixes[which - rolled.prefixCount], totals);
-        }
-        char const* before = " (";
-        for (uint8 stat = 0; stat < STAT_COUNT; ++stat)
-            if (std::string const line = StatLine(stat, totals[stat]); !line.empty())
-            {
-                text += before + line;
-                before = ", ";
-            }
-        return text + ")";
+        ModLine const line = LineOf(entry, rolled, which);
+        return std::string(line.name) + " (" + line.text + ")";
     }
 
     // The modifiers of an item that another one does not have, for the player to read.
@@ -375,6 +363,7 @@ void LoadConfig()
     Config.DropBoss = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Drop.Boss", 100.0f);
     Config.DropChest = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Drop.Chest", 25.0f);
     Config.Ember = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Ember", 25.0f);
+    Config.DropOrb = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Drop", 50.0f);
     Config.QuestOrb = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Quest", 25.0f);
     Config.QuestAscension = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Ascension", 0.3f);
     Config.HardQuestAscension = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Ascension.Hard", 10.0f);
@@ -408,8 +397,7 @@ bool CanReroll(Player const* player, Item const* item)
 {
     if (!Config.Enabled || !Config.WideSeeds || !item || !MayHave(player) || item->GetOwnerGUID() != player->GetGUID() || item->IsInTrade())
         return false;
-    Rolled const rolled = Roll(item->GetEntry(), item->GetItemRandomPropertyId());
-    return rolled.prefixCount || rolled.suffixCount;
+    return !Refusal(EMBER, item->GetEntry(), item->GetItemRandomPropertyId(), item->GetUInt32Value(ITEM_FIELD_FLAGS));
 }
 
 std::string RerollOne(Player* player, Item* item)
@@ -443,26 +431,18 @@ char const* WhyNot(Player const* player, Item const* item, Orb orb)
 {
     if (!Config.Enabled || !Config.WideSeeds || !MayHave(player))
         return "You cannot use that here.";
-    if (!item || !IsRolled(item->GetEntry()))
+    if (!item)
         return "Use it on a Wildforged item.";
+    uint32 const entry = item->GetEntry();
+    if (char const* why = Refusal(FIRST_ORB + orb, entry, item->GetItemRandomPropertyId(), item->GetUInt32Value(ITEM_FIELD_FLAGS)))
+        return why;
     if (item->GetOwnerGUID() != player->GetGUID() || item->IsInTrade())
         return "That item is not yours to change now.";
-
-    uint32 const entry = item->GetEntry();
-    if (orb == ASCENSION)
-        return RarityOf(entry) == ORANGE || !sObjectMgr->GetItemTemplate(entry + 1) ? "That item is of the highest rarity already." : nullptr;
-
-    Rolled const rolled = Roll(entry, item->GetItemRandomPropertyId());
-    if (!rolled.prefixCount && !rolled.suffixCount)
-        return "That item has no bonuses.";
-    switch (orb)
-    {
-        case ALL_PREFIXES_ANEW: return rolled.prefixCount ? nullptr : "That item has no prefix.";
-        case ALL_SUFFIXES_ANEW: return rolled.suffixCount ? nullptr : "That item has no suffix.";
-        case ONE_PREFIX: return CanAdd(entry, rolled, true) || CanRemove(rolled, true) ? nullptr : "That item can neither gain nor lose a prefix.";
-        case ONE_SUFFIX: return CanAdd(entry, rolled, false) || CanRemove(rolled, false) ? nullptr : "That item can neither gain nor lose a suffix.";
-        default: return nullptr;
-    }
+    if (orb == ASCENSION && !sObjectMgr->GetItemTemplate(entry + 1))
+        return "That item is of the highest rarity already.";
+    if (ItemPosCountVec dest; orb == MIRROR && player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, entry, 1) != EQUIP_ERR_OK)
+        return "You have no room for a second one.";
+    return nullptr;
 }
 
 std::string UseOrb(Player* player, Item* item, Orb orb)
@@ -476,51 +456,68 @@ std::string UseOrb(Player* player, Item* item, Orb orb)
     std::string const name = Name(entry, before, item->GetTemplate()->Name1.c_str());
     std::string text;
 
-    if (orb == ASCENSION)
+    if (orb == MIRROR)
     {
-        // The same item with the next entry, as wrapping a gift does it: its enchantment, paint and look of another item stay.
-        uint8 const slot = item->GetSlot();
-        bool const worn = item->IsEquipped();
-        if (worn)
-            player->_ApplyItemMods(item, slot, false);
-        item->SetEntry(entry + 1);
-        item->SetItemRandomProperties(NewSeed(entry + 1));
-        item->SetUInt32Value(ITEM_FIELD_MAXDURABILITY, item->GetTemplate()->MaxDurability);
-        item->SetUInt32Value(ITEM_FIELD_DURABILITY, item->GetTemplate()->MaxDurability);
-        item->SetState(ITEM_CHANGED, player);
-        if (worn)
-        {
-            player->_ApplyItemMods(item, slot, true);
-            player->SetVisibleItemSlot(slot, item);
-        }
-        text = name + " has become " + Link(item) + ".";
+        ItemPosCountVec dest;
+        if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, entry, 1) != EQUIP_ERR_OK)
+            return std::string();
+        Item* copy = player->StoreNewItem(dest, entry, true, before);
+        copy->SetFlag(ITEM_FIELD_FLAGS, MIRROR_IMAGE);
+        copy->SetState(ITEM_CHANGED, player);
+        player->SendNewItem(copy, 1, true, false);
+        text = "The mirror has made a second " + Link(copy) + ". Nothing can change the copy.";
     }
     else
     {
         Dice dice((uint64(rand32()) << 32) | rand32());
-        int32 after = 0;
-        if (orb == REFORGING)
-            do
-                after = NewSeed(entry);
-            while (SameModifiers(Roll(entry, after), old));
-        else if (orb == ALL_PREFIXES_ANEW || orb == ALL_SUFFIXES_ANEW)
-            after = Pack(entry, RerollSide(entry, old, orb == ALL_PREFIXES_ANEW, dice));
-        else
-            after = Pack(entry, AddOrRemove(entry, old, orb == ONE_PREFIX, dice));
-        if (!after)
+        uint32 next = entry;
+        int32 after = before;
+        Change(orb, next, after, dice);
+        if (!after || !sObjectMgr->GetItemTemplate(next))
             return std::string();
 
-        item->SetItemRandomProperties(after);
-        if (item->IsEquipped())
-            player->UpdateRolledGear();
-
-        text = name + " is now " + Link(item) + ".";
-        if (orb != REFORGING)
+        if (next != entry)
         {
-            Rolled const now = Roll(entry, after);
+            // The same item with another entry, as wrapping a gift does it: its enchantment, paint and look of another item stay.
+            uint8 const slot = item->GetSlot();
+            bool const worn = item->IsEquipped();
+            if (worn)
+                player->_ApplyItemMods(item, slot, false);
+            item->SetEntry(next);
+            item->SetItemRandomProperties(after);
+            item->SetUInt32Value(ITEM_FIELD_MAXDURABILITY, item->GetTemplate()->MaxDurability);
+            item->SetUInt32Value(ITEM_FIELD_DURABILITY, item->GetTemplate()->MaxDurability);
+            if (worn)
+            {
+                player->_ApplyItemMods(item, slot, true);
+                player->SetVisibleItemSlot(slot, item);
+            }
+            text = name + " has become " + Link(item) + ".";
+        }
+        else if (after != before)
+        {
+            item->SetItemRandomProperties(after);
+            if (item->IsEquipped())
+                player->UpdateRolledGear();
+            text = name + " is now " + Link(item) + ".";
+        }
+        else
+            text = name + " is as it was.";
+        if (orb == VAAL)
+        {
+            item->SetFlag(ITEM_FIELD_FLAGS, CORRUPTED);
+            text += " It is corrupted: nothing can change it any more.";
+        }
+        item->SetState(ITEM_CHANGED, player);
+
+        // Where some of the modifiers stayed: which did not.
+        if (orb == ALL_PREFIXES_ANEW || orb == ALL_SUFFIXES_ANEW || orb == ONE_PREFIX || orb == ONE_SUFFIX || orb == REGAL
+            || orb == AUGMENTATION || orb == EXALTED || orb == ANNULMENT || orb == VAAL)
+        {
+            Rolled const now = Roll(next, after);
             if (std::string const lost = OnlyIn(entry, old, now); !lost.empty())
                 text += " Lost: " + lost + ".";
-            if (std::string const gained = OnlyIn(entry, now, old); !gained.empty())
+            if (std::string const gained = OnlyIn(next, now, old); !gained.empty())
                 text += " Gained: " + gained + ".";
         }
     }
@@ -755,7 +752,7 @@ void AddCreatureLoot(Creature* creature, Player* looter)
     uint32 const level = creature->GetLevel() + rarity * 2 + (boss ? (creature->GetMap()->IsRaid() ? 14 : 6) : creature->isElite() ? 2 : 0);
     Group* group = Hirelings::SharedGroup(looter);
     AddItems(creature->loot, who, group, items, 1 + rarity + LuckOf(who), level);
-    MaybeAddEmber(creature->loot, who, group, chance);
+    MaybeAddOrbs(creature->loot, who, group, chance);
 }
 
 void AddChestLoot(GameObject* chest, Player* looter)
@@ -767,7 +764,7 @@ void AddChestLoot(GameObject* chest, Player* looter)
         return;
 
     Group* group = chest->GetGOInfo()->chest.groupLootRules ? Hirelings::SharedGroup(looter) : nullptr;
-    MaybeAddEmber(chest->loot, looter, group, Config.DropChest);
+    MaybeAddOrbs(chest->loot, looter, group, Config.DropChest);
     if (!roll_chance_f(Config.DropChest))
         return;
 

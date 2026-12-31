@@ -75,15 +75,16 @@ end
 
 local function Script()
     wait(4)
-    local kept = {}
+    local kept, locks = {}, {}
     for _, line in ipairs(MadosSelfTestLog) do
-        local at, item = line:match("EMBER KEEP (%d+) (%S+)")
-        if at then kept[tonumber(at)] = item end
+        local at, item, lock = line:match("EMBER KEEP (%d+) (%S+) ?(%a*)")
+        if at then kept[tonumber(at)], locks[tonumber(at)] = item, lock end
     end
     Check(kept[1] and kept[16], "the run before left its notes")
     for at, item in pairs(kept) do
         local link = GetInventoryItemLink("player", at)
         Check(link and link:match("item:[%d:%-]+") == item, "slot " .. at .. " is what it was before the login: " .. item)
+        Check((select(3, CenturionWildforge_Read(nil, at)) or "") == locks[at], "    and as locked as it was: " .. locks[at])
     end
     Secure("ClearTarget()")
     Counts("player", "I")
@@ -94,7 +95,7 @@ local function Script()
     for _ = 1, 120 do                               -- it finishes what it does first
         Secure(('TargetUnit("%s")'):format(BOT))
         wait(1)
-        if UnitName("target") == BOT and CheckInteractDistance("target", 1) then bot = BOT break end
+        if (UnitName("target") or ""):find("^" .. BOT) and CheckInteractDistance("target", 1) then bot = BOT break end   -- a surname may follow
     end
     if not Check(bot ~= nil, "a bot came: " .. tostring(bot)) then return end
     for _, entry in ipairs({ 303464, 303363, 303264 }) do GM(".additem " .. entry, 0.8) end       -- ring, necklace, cloak: anybody wears them

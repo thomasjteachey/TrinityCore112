@@ -12,6 +12,7 @@
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "SpellInfo.h"
 #include "SpellScript.h"
 #include "Util.h"
 #include "WorldSession.h"
@@ -121,7 +122,7 @@ class spell_wildforge_ember : public SpellScript
     }
 };
 
-// 94701 to 94706 - the orbs, in the order of RolledGear::Orb
+// 94701 to 94718 - the orbs, in the order of RolledGear::Orb
 class spell_wildforge_orb : public SpellScript
 {
     PrepareSpellScript(spell_wildforge_orb);
