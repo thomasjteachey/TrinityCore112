@@ -459,6 +459,7 @@ parts[9] = function()
     for page = 0, 27 do
         if page == 14 then GM(".go xyz -13205 265 22.2 0 4.712") Wait(1.5) end
         SendChatMessage((".modify phase %d"):format(2 ^ (page % 14 + 1)), "SAY") Wait(page == 0 and 6 or 2.2) Shot("legends " .. page)
+        if page == 2 then Wait(12) Shot("the glows after a while") end
     end
     GM(".modify phase 1")
     for _, name in ipairs({ "UnitNameNPC", "UnitNameNonCombatCreatureName", "UnitNameFriendlyPetName" }) do pcall(SetCVar, name, 0) end

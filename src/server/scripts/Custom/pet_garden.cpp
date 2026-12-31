@@ -375,12 +375,13 @@ namespace
     {
         char const* name;
         uint32 aura;
+        uint32 more = 0;
     };
 
-    // Light tints with particles of their own: the game's "Glowy" auras paint the whole pet over.
+    // Light tints with particles: the game's "Glowy" auras of a strong colour paint the whole pet over.
     constexpr std::array<Glow, 8> GLOWS =
     {{
-        { "", 0 }, { "fiery", 45457 }, { "frosty", 7742 }, { "fel", 40071 }, { "golden", 46821 }, { "shadowy", 45455 }, { "arcane", 45832 }, { "sparkling", 26388 }
+        { "", 0 }, { "fiery", 45457 }, { "frosty", 23116, 26388 }, { "fel", 40071 }, { "golden", 22580 }, { "shadowy", 45455 }, { "arcane", 45832 }, { "sparkling", 26388 }
     }};
 
     class Shrine
@@ -1720,8 +1721,9 @@ namespace
             if (ShrinePet const* shrine = companion.key & SHRINE_PET ? _shrine.Find(companion.key) : nullptr)
             {
                 pet->SetObjectScale(pet->GetObjectScale() * shrine->scale);
-                if (uint32 const glow = GLOWS[shrine->glow].aura)
-                    pet->AddAura(glow, pet);
+                for (uint32 const glow : { GLOWS[shrine->glow].aura, GLOWS[shrine->glow].more })
+                    if (glow)
+                        pet->AddAura(glow, pet);
             }
             return pet;
         }
