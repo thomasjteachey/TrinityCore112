@@ -25,7 +25,7 @@
 
 class Player;
 
-// The realm's tales: thirty small things that happen to people on the road.
+// The realm's tales: some thirty small things that happen to people on the road.
 //
 // Most are CHARACTERS - a world bot given a voice, a reason and a memory. The
 // one that hunts you in limericks is the same bot every time, and it remembers
@@ -33,6 +33,10 @@ class Player;
 // rest are SCENES - two bots settling something with steel, a last stand, a
 // captive on the road, a camp, a grave. Some of either end with a bot walking
 // beside you for half an hour: it fights what you fight, and then it goes.
+//
+// About half of them hide something. What a bot says in passing is meant: lie
+// down where the seer saw you, sit with the drunk, burn the one who begs for it,
+// and there is a story in it and a purse. Nothing ever announces one.
 //
 // Nobody in a tale is protected. A bot with a part to play is neutral to
 // everybody near it whatever their War Mode says (PairStance::Peace), so it
@@ -83,6 +87,33 @@ namespace Tales
         Stranger,           // one question, asked at dusk
         Traveller,          // hurt, and asking
 
+        // The errand: it wants one thing, and walks with you until it is done
+        // or the time is up. It can be betrayed.
+        Grudge,             // help it kill a rival, who tells it differently
+
+        // Small strange things. No two of them go the same way.
+        Marked,             // hides behind you, and then somebody asks
+        Homeward,           // cannot get past the last hill; later, sits across from the door
+        Census,             // counts everybody, and takes your word for it
+        Statue,             // there is a silver on it not moving
+        House,              // lives in one that burned down
+        Double,             // is you, it says
+        Funeral,            // for a fish
+        Auction,            // one hole, never been fallen in
+        Countdown,          // to what, it does not say
+        Tomorrow,           // has met you already, from the other end
+        Egg,                // somebody has to sit on it
+        Unseen,             // wants to know whether it is dead
+        Apprentice,         // is to stab you, and has only got the book
+        Blade,              // it is the sword that wants to
+        Toll,               // for a bridge that is not there
+        Verdict,            // is a murloc a fish?
+        Challenge,          // three of them, a booked arena, and nobody to fight in it
+
+        // Whoever is at the other end of one. Never set out by themselves.
+        Rival,
+        Hunters,
+
         Max
     };
 
@@ -123,6 +154,10 @@ namespace Tales
         Fallen,             // it died beside you
 
         A, B, C, D, E, F, G, H,   // a scene's own beats, in the scene's order
+
+        Secret,             // somebody took it at its word: who it is, and why it said that
+        Letter,             // the same from one who died of it, by post
+        YouFound,           // meeting whoever did
         Max
     };
 

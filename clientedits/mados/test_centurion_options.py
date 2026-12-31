@@ -42,7 +42,7 @@ function GetBindingText(command) return command end
 
 CVARS = {
     centurionNameTags = "1", centurionOutline = "1", centurionSolidZoom = "0", centurionHDPortraits = "1",
-    centurionHDFonts = "1", centurionIconSnap = "0", clothPhysics = "0.5", bodyJiggle = "0.5", battleWear = "0.5", bloodSpray = "1", crunch = "0.4", killCam = "1", killAnnouncer = "0",
+    centurionHDFonts = "1", centurionIconSnap = "0", sillyMovement = "0", clothPhysics = "0.5", bodyJiggle = "0.5", battleWear = "0.5", bloodSpray = "1", crunch = "0.4", killCam = "0", killAnnouncer = "0",
     victoryPodium = "1", ragdollDeaths = "1", sprayShowOthers = "1", gearPaintShowOthers = "1", showSwingTimer = "0", rightClickAutoShot = "1",
     autoRangedCombat = "1", gamepadEnabled = "1", gamepadFaceMovement = "1", gamepadFollowCamera = "0",
     gamepadInvertY = "0", gamepadHUD = "1", gamepadCameraSpeed = "1.00", gamepadCursorSpeed = "1.20",
@@ -529,6 +529,9 @@ check("jiggle slider shows the setting", CenturionBodyJiggleSlider:GetValue(), 5
 CenturionBodyJiggleSlider:SetValue(0)
 check("jiggle slider turns it off", CVARS.bodyJiggle, "0.00")
 check("jiggle slider says off", CenturionBodyJiggleSliderText:GetText(), "Body jiggle: |cffffffffOff|r")
+-- silly movement: off until somebody asks for it
+check("silly movement is on this page", CenturionSillyMovementDropDown ~= nil, true)
+check("and off", CVARS.sillyMovement, "0")
 -- fights: each is a share of the most, and 0 is off
 for _, item in ipairs({ { "CenturionBattleWearSlider", "Battle Wear", "battleWear", 50 },
     { "CenturionCrunchSlider", "Crunch", "crunch", 40 }, { "CenturionDeathPhysicsSlider", "Death Physics", "ragdollDeaths", 100 } }) do

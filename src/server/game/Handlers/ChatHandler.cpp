@@ -58,10 +58,6 @@ namespace
 {
 std::array<std::string_view, 2> const CHROMI_WHISPER_NAMES = { "Chromi", "Chromie" };
 ObjectGuid::LowType constexpr CHROMIE_FAKE_GUID = 1;
-
-// The /fart emote: a small green puff without a sound, at the bottom of the squat.
-uint32 constexpr FART_CLOUD_VISUAL_KIT = 12612;
-Milliseconds constexpr FART_CLOUD_DELAY = 250ms;
 bool IsChromiWhisperTarget(std::string const& targetName)
 {
     std::string normalizedTarget = targetName;
@@ -1009,16 +1005,8 @@ void WorldSession::HandleTextEmoteOpcode(WorldPacket& recvData)
 
     Emote emote = static_cast<Emote>(em->EmoteID);
 
-    // EmotesText.dbc gives /fart only its text: squat (the landing pose of a jump) and let out a little gas cloud.
-    if (text_emote == TEXT_EMOTE_FART)
-    {
-        emote = EMOTE_ONESHOT_JUMPEND;
-        if (!GetPlayer()->HasUnitState(UNIT_STATE_DIED))
-        {
-            Player* player = GetPlayer();
-            player->m_Events.AddEventAtOffset([player]() { player->SendPlaySpellVisual(FART_CLOUD_VISUAL_KIT); }, FART_CLOUD_DELAY);
-        }
-    }
+    // EmotesText.dbc gives /fart only its text. Its animation and the gas cloud that stays behind are the client's own, which
+    // plays them when it hears of the emote (Mados: UnitFart.cpp).
 
     bool sendTextEmote = true;
 

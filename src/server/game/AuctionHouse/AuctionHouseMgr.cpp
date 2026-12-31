@@ -334,6 +334,10 @@ bool RelistUnsoldPlayerbotLot(AuctionHouseObject* house, AuctionEntry* auction,
     if (!proto || proto->Quality < ITEM_QUALITY_RARE || proto->Quality > ITEM_QUALITY_LEGENDARY)
         return false;
 
+    // Wildforged gear is random: no two pieces are the same, and there is always more of it. Unsold, it goes.
+    if (RolledGear::IsRolled(auction->itemEntry))
+        return false;
+
     // Nothing to put back up if the item itself has gone.
     if (!sAuctionMgr->GetAItem(auction->itemGUIDLow))
         return false;

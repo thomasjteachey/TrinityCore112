@@ -23,6 +23,7 @@
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Player.h"
 #include "Timer.h"
 #include "Util.h"
 #include "World.h"
@@ -59,6 +60,7 @@ bool ColumnExists = false;
 // reading a handful of times a second at most.
 std::shared_mutex StoreLock;
 std::unordered_map<ObjectGuid, std::string> Store;
+std::unordered_map<ObjectGuid, std::string> Epithets;
 
 // Create screen choices, world thread only (glue requests and the creation
 // callback both run in WorldSession::Update).
@@ -216,6 +218,34 @@ void ForgetTransient(ObjectGuid cloneGuid)
 {
     std::unique_lock lock(StoreLock);
     Store.erase(cloneGuid);
+}
+
+void SetEpithet(ObjectGuid guid, std::string const& suffix)
+{
+    {
+        std::unique_lock lock(StoreLock);
+        auto itr = Epithets.find(guid);
+        if (itr == Epithets.end() ? suffix.empty() : itr->second == suffix)
+            return;
+
+        if (suffix.empty())
+            Epithets.erase(itr);
+        else
+            Epithets[guid] = suffix;
+    }
+
+    // The whole answer again rather than SMSG_INVALIDATE_PLAYER: that would
+    // leave everybody looking at an "Unknown" until they had asked.
+    for (auto const& [id, session] : sWorld->GetAllSessions())
+        if (session && !session->IsVirtualSession() && session->GetPlayer() && session->GetPlayer()->IsInWorld())
+            session->SendNameQueryOpcode(guid);
+}
+
+std::string Epithet(ObjectGuid guid)
+{
+    std::shared_lock lock(StoreLock);
+    auto itr = Epithets.find(guid);
+    return itr != Epithets.end() ? itr->second : std::string();
 }
 
 bool JoinWhisperTarget(std::string& to, std::string& msg)

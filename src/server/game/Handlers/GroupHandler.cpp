@@ -20,6 +20,7 @@
 #include "Common.h"
 #include "DatabaseEnv.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "GroupMgr.h"
 #include "Log.h"
 #include "Map.h"
@@ -166,6 +167,21 @@ void WorldSession::HandleGroupInviteOpcode(WorldPacket& recvData)
         return;
     }
 
+    // A hired fighter (Hirelings.h) is in one party only, its employer's: this
+    // is how it comes back after having been put out of it.
+    if (Hirelings::IsHireling(invitedPlayer->GetGUID()))
+    {
+        if (Hirelings::EmployerGuid(invitedPlayer->GetGUID()) != invitingPlayer->GetGUID() || invitedPlayer->GetGroup())
+        {
+            SendPartyResult(PARTY_OP_INVITE, membername, ERR_ALREADY_IN_GROUP_S);
+            return;
+        }
+
+        Hirelings::InviteBack(invitedPlayer->GetGUID());
+        SendPartyResult(PARTY_OP_INVITE, membername, ERR_PARTY_RESULT_OK);
+        return;
+    }
+
     // can't group with
     if (!invitingPlayer->IsGameMaster() && !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP) && invitingPlayer->GetTeam() != invitedPlayer->GetTeam())
     {
@@ -205,6 +221,10 @@ void WorldSession::HandleGroupInviteOpcode(WorldPacket& recvData)
     Group* group2 = invitedPlayer->GetGroup();
     if (group2 && group2->isBGGroup())
         group2 = invitedPlayer->GetOriginalGroup();
+    // Somebody whose only company is hired can come along; the hired fighters
+    // step aside when they do.
+    if (group2 && Hirelings::PeopleIn(group2) <= 1)
+        group2 = nullptr;
     // player already in another group or invited
     if (group2 || invitedPlayer->GetGroupInvite())
     {
@@ -234,8 +254,8 @@ void WorldSession::HandleGroupInviteOpcode(WorldPacket& recvData)
                 SendPartyResult(PARTY_OP_INVITE, "", ERR_NOT_LEADER);
             return;
         }
-        // not have place
-        if (group->IsFull())
+        // not have place; a fighter's can be had
+        if (group->IsFull() && !Hirelings::HasFighters(group))
         {
             SendPartyResult(PARTY_OP_INVITE, "", ERR_GROUP_FULL);
             return;
@@ -318,6 +338,11 @@ void WorldSession::HandleGroupAcceptOpcode(WorldPacket& recvData)
         TC_LOG_ERROR("network", "HandleGroupAcceptOpcode: player {} {} tried to accept an invite to his own group", GetPlayer()->GetName(), GetPlayer()->GetGUID().ToString());
         return;
     }
+
+    // Hired fighters make way: the new member's own leave them alone to join,
+    // and one of the group's gives up its place in a full one.
+    Hirelings::StepOut(GetPlayer());
+    Hirelings::MakeRoom(group);
 
     // Group is full
     if (group->IsFull())
@@ -411,6 +436,7 @@ void WorldSession::HandleGroupUninviteGuidOpcode(WorldPacket& recvData)
 
     if (grp->IsMember(guid))
     {
+        Hirelings::PutOut(guid, GetPlayer()->GetGUID());
         Player::RemoveFromGroup(grp, guid, GROUP_REMOVEMETHOD_KICK, GetPlayer()->GetGUID(), reason.c_str());
         return;
     }
@@ -462,6 +488,7 @@ void WorldSession::HandleGroupUninviteOpcode(WorldPacket& recvData)
 
     if (ObjectGuid guid = grp->GetMemberGUID(membername))
     {
+        Hirelings::PutOut(guid, GetPlayer()->GetGUID());
         Player::RemoveFromGroup(grp, guid, GROUP_REMOVEMETHOD_KICK, GetPlayer()->GetGUID());
         return;
     }
@@ -493,6 +520,13 @@ void WorldSession::HandleGroupSetLeaderOpcode(WorldPacket& recvData)
 
     if (!group->IsLeader(GetPlayer()->GetGUID()) || player->GetGroup() != group)
         return;
+
+    // Hired fighters (Hirelings.h) neither lead nor assist.
+    if (Hirelings::IsHireling(guid))
+    {
+        SendNotification("Hired fighters cannot be promoted.");
+        return;
+    }
 
     // Everything's fine, accepted.
     group->ChangeLeader(guid);
@@ -532,6 +566,12 @@ void WorldSession::HandleGroupDisbandOpcode(WorldPacket & /*recvData*/)
     // everything's fine, do it
     if (grp)
     {
+        // Leaving a party that is nobody but hired fighters puts them out of it.
+        if (Hirelings::HasFighters(grp) && Hirelings::PeopleIn(grp) <= 1)
+            for (Group::MemberSlot const& slot : grp->GetMemberSlots())
+                if (Hirelings::IsHireling(slot.guid))
+                    Hirelings::PutOut(slot.guid, GetPlayer()->GetGUID());
+
         SendPartyResult(PARTY_OP_LEAVE, GetPlayer()->GetName(), ERR_PARTY_RESULT_OK);
         GetPlayer()->RemoveFromGroup(GROUP_REMOVEMETHOD_LEAVE);
     }
@@ -568,7 +608,7 @@ void WorldSession::HandleLootMethodOpcode(WorldPacket& recvData)
     if (lootThreshold < ITEM_QUALITY_UNCOMMON || lootThreshold > ITEM_QUALITY_ARTIFACT)
         return;
 
-    if (lootMethod == MASTER_LOOT && !group->IsMember(lootMaster))
+    if (lootMethod == MASTER_LOOT && (!group->IsMember(lootMaster) || Hirelings::IsHireling(lootMaster)))
         return;
     /********************/
 
@@ -810,6 +850,12 @@ void WorldSession::HandleGroupAssistantLeaderOpcode(WorldPacket& recvData)
     recvData >> guid;
     recvData >> apply;
 
+    if (apply && Hirelings::IsHireling(guid))
+    {
+        SendNotification("Hired fighters cannot be promoted.");
+        return;
+    }
+
     group->SetGroupMemberFlag(guid, apply, MEMBER_FLAG_ASSISTANT);
 }
 
@@ -869,6 +915,16 @@ void WorldSession::HandleRaidReadyCheckOpcode(WorldPacket& recvData)
         group->BroadcastPacket(&data, false, -1);
 
         group->OfflineReadyCheck();
+
+        // Hired fighters are always ready.
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Hirelings::IsHireling(slot.guid))
+            {
+                WorldPacket ready(MSG_RAID_READY_CHECK_CONFIRM, 9);
+                ready << uint64(slot.guid);
+                ready << uint8(1);
+                group->BroadcastReadyCheck(&ready);
+            }
     }
     else                                                    // answer
     {

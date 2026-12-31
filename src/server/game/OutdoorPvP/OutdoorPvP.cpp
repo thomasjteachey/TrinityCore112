@@ -21,6 +21,7 @@
 #include "DBCStores.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Log.h"
 #include "Map.h"
 #include "MapManager.h"
@@ -446,7 +447,7 @@ void OutdoorPvP::HandleKill(Player* killer, Unit* killed)
         {
             Player* groupGuy = itr->GetSource();
 
-            if (!groupGuy)
+            if (!groupGuy || (groupGuy != killer && Hirelings::IsHireling(groupGuy->GetGUID())))
                 continue;
 
             // skip if too far away

@@ -19,6 +19,7 @@
 #include "Battleground.h"
 #include "DBCStores.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "InstanceSaveMgr.h"
 #include "Log.h"
 #include "MapManager.h"
@@ -197,7 +198,7 @@ Map* MapInstanced::CreateInstanceForPlayer(uint32 mapId, Player* player, uint32 
             }
 
             InstanceGroupBind* groupBind = nullptr;
-            Group* group = player->GetGroup();
+            Group* group = Hirelings::SharedGroup(player);
             // use the player's difficulty setting (it may not be the same as the group's)
             if (group)
             {
@@ -225,7 +226,8 @@ Map* MapInstanced::CreateInstanceForPlayer(uint32 mapId, Player* player, uint32 
             // the instance will be created for the first time
             newInstanceId = sMapMgr->GenerateInstanceId();
 
-            Difficulty diff = player->GetGroup() ? player->GetGroup()->GetDifficulty(IsRaid()) : player->GetDifficulty(IsRaid());
+            Group const* shared = Hirelings::SharedGroup(player);
+            Difficulty diff = shared ? shared->GetDifficulty(IsRaid()) : player->GetDifficulty(IsRaid());
             //Seems it is now possible, but I do not know if it should be allowed
             //ASSERT(!FindInstanceMap(NewInstanceId));
             map = FindInstanceMap(newInstanceId);

@@ -1,4 +1,4 @@
--- What the kill cam's recording costs with a crowd on screen (client: killCam, on by default): Orgrimmar's Valley of
+-- What the kill cam's recording costs with a crowd on screen (client: killCam, off by default): Orgrimmar's Valley of
 -- Strength, off and on in turn, four rounds; the frame time of each.
 --   -Place '1629.4,-4373.4,31.5,3.5' -Map 1 -TimeoutSeconds 150
 local function Log(text)
@@ -24,7 +24,7 @@ function CostSet(value)
     SetCVar("killCam", value)
 end
 function CostTotal()
-    Log(("CHECK %s the kill cam is on unless switched off (default %s)"):format(GetCVarDefault("killCam") == "1" and "ok" or "FAIL", tostring(GetCVarDefault("killCam"))))
+    Log(("CHECK %s the kill cam is off unless switched on (default %s)"):format(GetCVarDefault("killCam") == "0" and "ok" or "FAIL", tostring(GetCVarDefault("killCam"))))
     local off, on = 1000 * total["0"][1] / total["0"][2], 1000 * total["1"][1] / total["1"][2]
     Log(("CHECK %s all rounds: off %.3f ms, on %.3f ms, %+.3f ms"):format(on - off < 0.5 and "ok" or "FAIL", off, on, on - off))
 end

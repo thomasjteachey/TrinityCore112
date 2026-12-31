@@ -8,7 +8,7 @@
  *
  * An item is two numbers the game already carries everywhere (bags, links, loot rolls, mail, auctions):
  *   its entry                300000 + kind * 100 + band * 5 + rarity
- *   its random property id   1..32767, the seed
+ *   its random property id   1..32767, the seed; or, once a modifier was rerolled, all 32 bits: the modifiers themselves
  * Both sides work out the same modifiers from them, so nothing else is stored or sent. For the same reason a change of
  * the ORDER or NUMBER of rows below, or of Roll(), changes the items people already own. Changing a value does too, on
  * purpose: that is how the system is balanced.
@@ -30,8 +30,13 @@ namespace RolledGear
         KIND_COUNT  = 52,
         BAND_COUNT  = 18,
         BAND_STEP   = 5,
-        MAX_SEED    = 32767
+        MAX_SEED    = 32767,
+        FIRST_CODE  = 65536,        // from here on the number is no seed but a list of modifiers, see Pack()
+        EMBER       = 305900,       // the item that rerolls one modifier
+        FIRST_ORB   = 305901        // the orbs quests give, in the order of the enum Orb
     };
+
+    enum Orb : uint8_t { REFORGING, ASCENSION, ALL_PREFIXES_ANEW, ALL_SUFFIXES_ANEW, ONE_PREFIX, ONE_SUFFIX, ORB_COUNT };
 
     // What players call it: the line under an item's name.
     inline constexpr char GEAR_NAME[] = "Wildforged";
@@ -251,81 +256,343 @@ namespace RolledGear
         uint8_t suffixes[4] = { };
     };
 
-    inline Rolled Roll(uint32_t entry, int32_t seed)
+    // What an item has, by row.
+    struct Taken
+    {
+        bool prefix[PREFIX_COUNT] = { };
+        bool triple[PREFIX_COUNT] = { };
+        bool suffix[SUFFIX_COUNT] = { };
+    };
+
+    // One more prefix. Every row that fits and is not on the item yet has the same chance; a weapon has Nick's four extra
+    // rows, each of them any row of the general table at 300%.
+    inline void DrawPrefix(Dice& dice, uint8_t hold, Taken& taken)
+    {
+        uint8_t rows[PREFIX_COUNT];
+        uint32_t count = 0;
+        for (uint32_t row = 0; row < PREFIX_COUNT; ++row)
+            if (!taken.prefix[row] && Fits(PrefixAt(row).needs, hold))
+                rows[count++] = uint8_t(row);
+
+        uint32_t const pick = dice.Below(count + (Fits(NEEDS_WEAPON, hold) ? uint32_t(TRIPLE_ROWS) : 0u));
+        if (pick < count)
+        {
+            taken.prefix[rows[pick]] = true;
+            return;
+        }
+        count = 0;
+        for (uint32_t row = HELD_PREFIXES; row < PREFIX_COUNT; ++row)
+            if (!taken.prefix[row] && PrefixAt(row).needs == ANY)
+                rows[count++] = uint8_t(row);
+        uint8_t const row = rows[dice.Below(count)];
+        taken.prefix[row] = taken.triple[row] = true;
+    }
+
+    // One more suffix, every one that is not on the item yet with the same chance.
+    inline void DrawSuffix(Dice& dice, Taken& taken)
+    {
+        uint32_t left = 0;
+        for (bool has : taken.suffix)
+            left += !has;
+        uint32_t pick = dice.Below(left);
+        for (uint32_t row = 0; row < SUFFIX_COUNT; ++row)
+            if (!taken.suffix[row] && pick-- == 0)
+            {
+                taken.suffix[row] = true;
+                return;
+            }
+    }
+
+    // The order of the name: the rows for held items, the tripled ones (their place in Nick's table), the general ones.
+    inline Rolled InOrder(Taken const& taken)
     {
         Rolled out;
-        if (!IsRolled(entry) || seed <= 0)
-            return out;
-
-        uint32_t const tier = RarityOf(entry);
-        if (tier == WHITE)
-            return out;
-
-        Dice dice((uint64_t(entry) << 32) ^ uint64_t(uint32_t(seed)));
-
-        // 30% one more prefix, 30% one more suffix, 40% one more of both
-        uint32_t const both = dice.Below(100);
-        uint32_t const prefixes = tier - (both >= 30 && both < 60 ? 1 : 0);
-        uint32_t const suffixes = tier - (both < 30 ? 1 : 0);
-
-        uint8_t const hold = KindAt(KindOf(entry)).hold;
-        bool const weapon = Fits(NEEDS_WEAPON, hold);
-
-        bool taken[PREFIX_COUNT] = { };
-        bool triple[PREFIX_COUNT] = { };
-        for (uint32_t i = 0; i < prefixes; ++i)
-        {
-            // Every row that fits and is not on the item yet has the same chance; a weapon has Nick's four extra rows,
-            // each of them any row of the general table at 300%.
-            uint8_t rows[PREFIX_COUNT];
-            uint32_t count = 0;
-            for (uint32_t row = 0; row < PREFIX_COUNT; ++row)
-                if (!taken[row] && Fits(PrefixAt(row).needs, hold))
-                    rows[count++] = uint8_t(row);
-
-            uint32_t const pick = dice.Below(count + (weapon ? uint32_t(TRIPLE_ROWS) : 0u));
-            if (pick < count)
-                taken[rows[pick]] = true;
-            else
-            {
-                count = 0;
-                for (uint32_t row = HELD_PREFIXES; row < PREFIX_COUNT; ++row)
-                    if (!taken[row] && PrefixAt(row).needs == ANY)
-                        rows[count++] = uint8_t(row);
-                uint8_t const row = rows[dice.Below(count)];
-                taken[row] = triple[row] = true;
-            }
-        }
-
-        bool suffixTaken[SUFFIX_COUNT] = { };
-        for (uint32_t i = 0; i < suffixes; ++i)
-        {
-            uint32_t pick = dice.Below(SUFFIX_COUNT - i);
-            for (uint32_t row = 0; row < SUFFIX_COUNT; ++row)
-                if (!suffixTaken[row] && pick-- == 0)
-                {
-                    suffixTaken[row] = true;
-                    break;
-                }
-        }
-
-        // The order of the name: the rows for held items, the tripled ones (their place in Nick's table), the general ones.
         for (uint32_t pass = 0; pass < 4; ++pass)
         {
             uint32_t const from = pass == 0 ? 0 : pass == 2 ? uint32_t(TRIPLE_ROW) : uint32_t(HELD_PREFIXES);
             uint32_t const to   = pass == 0 ? uint32_t(TRIPLE_ROW) : pass == 2 ? uint32_t(HELD_PREFIXES) : uint32_t(PREFIX_COUNT);
             for (uint32_t row = from; row < to; ++row)
-                if (taken[row] && (pass == 1 ? triple[row] : !triple[row]) && out.prefixCount < 4)
+                if (taken.prefix[row] && (pass == 1 ? taken.triple[row] : !taken.triple[row]) && out.prefixCount < 4)
                 {
                     out.prefixes[out.prefixCount] = uint8_t(row);
-                    out.triple[out.prefixCount++] = triple[row];
+                    out.triple[out.prefixCount++] = taken.triple[row];
                 }
         }
         for (uint32_t row = 0; row < SUFFIX_COUNT; ++row)
-            if (suffixTaken[row] && out.suffixCount < 4)
+            if (taken.suffix[row] && out.suffixCount < 4)
                 out.suffixes[out.suffixCount++] = uint8_t(row);
-
         return out;
+    }
+
+    // ---- a rerolled item: its modifiers as one number ----
+    //
+    // The modifiers of an item with a seed follow from the seed. Once one of them was rerolled no seed gives the others and
+    // the new one, so the number lists them: FIRST_CODE + the place of this set among all the sets an item of this kind and
+    // rarity can have. The biggest, an orange weapon for melee, has 2,620,725,800 of them, which is why the number needs all
+    // 32 bits and reads as a negative one half of the time.
+
+    // n over k, for the few items of a set
+    inline uint32_t Choose(uint32_t n, uint32_t k)
+    {
+        uint64_t out = 1;
+        for (uint32_t i = 0; i < k; ++i)
+            out = out * (n >= i ? n - i : 0) / (i + 1);
+        return uint32_t(out);
+    }
+
+    // The place of a set of k different numbers, lowest first, among all such sets; and back.
+    inline uint32_t RankOf(uint8_t const* sorted, uint32_t k)
+    {
+        uint32_t rank = 0;
+        for (uint32_t i = 0; i < k; ++i)
+            rank += Choose(sorted[i], i + 1);
+        return rank;
+    }
+    inline void SetAt(uint32_t rank, uint32_t k, uint32_t n, uint8_t* sorted)
+    {
+        for (uint32_t i = k; i-- > 0;)
+        {
+            while (n > 0 && Choose(n - 1, i + 1) > rank)
+                --n;
+            sorted[i] = uint8_t(n ? --n : 0);
+            rank -= Choose(sorted[i], i + 1);
+        }
+    }
+
+    // The prefixes this kind of item can have: the rows that fit, then, on weapons, the general rows at 300%.
+    struct Options
+    {
+        uint32_t count = 0;
+        uint8_t row[PREFIX_COUNT + ALL_PREFIXES] = { };
+        bool triple[PREFIX_COUNT + ALL_PREFIXES] = { };
+        explicit Options(uint8_t hold)
+        {
+            for (uint32_t i = 0; i < PREFIX_COUNT; ++i)
+                if (Fits(PrefixAt(i).needs, hold))
+                    row[count++] = uint8_t(i);
+            if (Fits(NEEDS_WEAPON, hold))
+                for (uint32_t i = HELD_PREFIXES; i < PREFIX_COUNT; ++i)
+                    if (PrefixAt(i).needs == ANY)
+                    {
+                        triple[count] = true;
+                        row[count++] = uint8_t(i);
+                    }
+        }
+    };
+
+    // Nick's three ways to have the modifiers of a rarity come first: one more prefix and suffix than the rarity below, or only
+    // one of them. The others only orbs make, by adding and removing: any number of each up to the rarity's, but not none at all.
+    // They stand behind the three, so the numbers of the three are what they were before there were orbs.
+    struct Shape { uint32_t prefixes, suffixes; };
+    inline uint32_t ShapesOf(uint32_t tier) { return (tier + 1) * (tier + 1) - 1; }
+    inline Shape ShapeAt(uint32_t shape, uint32_t tier)
+    {
+        if (shape < 3)
+            return Shape{ tier - (shape == 2 ? 1 : 0), tier - (shape == 1 ? 1 : 0) };
+        uint32_t at = 3;
+        for (uint32_t prefixes = 0; prefixes <= tier; ++prefixes)
+            for (uint32_t suffixes = 0; suffixes <= tier; ++suffixes)
+            {
+                uint32_t const all = prefixes + suffixes;
+                if (all && all + 1 < 2 * tier && at++ == shape)     // two less than the most, or fewer: not one of the three
+                    return Shape{ prefixes, suffixes };
+            }
+        return Shape{ 0, 0 };
+    }
+
+    inline bool IsCode(int32_t seed) { return uint32_t(seed) >= FIRST_CODE; }
+
+    inline int32_t Pack(uint32_t entry, Rolled const& rolled)
+    {
+        uint32_t const tier = RarityOf(entry);
+        Options const options(KindAt(KindOf(entry)).hold);
+        uint8_t chosen[4] = { };
+        uint32_t found = 0;
+        for (uint32_t i = 0; i < options.count; ++i)
+            for (uint32_t j = 0; j < rolled.prefixCount; ++j)
+                if (options.row[i] == rolled.prefixes[j] && options.triple[i] == rolled.triple[j] && found < 4)
+                    chosen[found++] = uint8_t(i);
+
+        uint32_t code = FIRST_CODE;
+        for (uint32_t shape = 0; shape < ShapesOf(tier); ++shape)
+        {
+            uint32_t const prefixes = ShapeAt(shape, tier).prefixes, suffixes = ShapeAt(shape, tier).suffixes;
+            if (prefixes == rolled.prefixCount && suffixes == rolled.suffixCount && found == prefixes)
+                return int32_t(code + RankOf(chosen, prefixes) * Choose(SUFFIX_COUNT, suffixes) + RankOf(rolled.suffixes, suffixes));
+            code += Choose(options.count, prefixes) * Choose(SUFFIX_COUNT, suffixes);
+        }
+        return 0;
+    }
+
+    // Nothing for a number that is no set of modifiers this item can have.
+    inline Rolled Unpack(uint32_t entry, int32_t seed)
+    {
+        uint32_t const tier = RarityOf(entry);
+        if (tier == WHITE || !IsCode(seed))
+            return Rolled();
+
+        Options const options(KindAt(KindOf(entry)).hold);
+        uint32_t code = uint32_t(seed) - FIRST_CODE;
+        for (uint32_t shape = 0; shape < ShapesOf(tier); ++shape)
+        {
+            uint32_t const prefixes = ShapeAt(shape, tier).prefixes, suffixes = ShapeAt(shape, tier).suffixes;
+            uint32_t const suffixSets = Choose(SUFFIX_COUNT, suffixes), sets = Choose(options.count, prefixes) * suffixSets;
+            if (code >= sets)
+            {
+                code -= sets;
+                continue;
+            }
+
+            Taken taken;
+            uint8_t chosen[4] = { };
+            SetAt(code / suffixSets, prefixes, options.count, chosen);
+            for (uint32_t i = 0; i < prefixes; ++i)
+            {
+                uint8_t const row = options.row[chosen[i]];
+                if (taken.prefix[row])
+                    return Rolled();                        // the same one twice, plain and at 300%
+                taken.prefix[row] = true;
+                taken.triple[row] = options.triple[chosen[i]];
+            }
+            SetAt(code % suffixSets, suffixes, SUFFIX_COUNT, chosen);
+            for (uint32_t i = 0; i < suffixes; ++i)
+                taken.suffix[chosen[i]] = true;
+            return InOrder(taken);
+        }
+        return Rolled();
+    }
+
+    inline Rolled Roll(uint32_t entry, int32_t seed)
+    {
+        if (!IsRolled(entry) || !seed)
+            return Rolled();
+        if (IsCode(seed))
+            return Unpack(entry, seed);
+
+        uint32_t const tier = RarityOf(entry);
+        if (tier == WHITE)
+            return Rolled();
+
+        Dice dice((uint64_t(entry) << 32) ^ uint64_t(uint32_t(seed)));
+
+        // 30% one more prefix, 30% one more suffix, 40% one more of both
+        uint32_t const both = dice.Below(100);
+        uint32_t const shape = both < 30 ? 1 : both < 60 ? 2 : 0;
+
+        Taken taken;
+        for (uint32_t i = 0; i < ShapeAt(shape, tier).prefixes; ++i)
+            DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken);
+        for (uint32_t i = 0; i < ShapeAt(shape, tier).suffixes; ++i)
+            DrawSuffix(dice, taken);
+        return InOrder(taken);
+    }
+
+    // Is this a number such an item can have? What a link says is up to whoever wrote it.
+    inline bool IsSeed(uint32_t entry, int32_t seed)
+    {
+        if (!IsCode(seed))
+            return seed >= 0 && seed <= int32_t(MAX_SEED);
+        Rolled const rolled = Unpack(entry, seed);
+        return rolled.prefixCount || rolled.suffixCount;
+    }
+
+    // Takes one modifier away, the prefixes counted first, and draws another in its place by the rules of a new item: a prefix
+    // for a prefix and a suffix for a suffix, so their numbers stay what Nick's table allows; one that fits the item and is not
+    // on it. It is never the one that was taken away, but on a weapon it may be the same one at another strength.
+    inline Rolled Reroll(uint32_t entry, Rolled const& from, uint32_t which, Dice& dice)
+    {
+        Taken rest;
+        for (uint32_t i = 0; i < from.prefixCount; ++i)
+            if (i != which)
+            {
+                rest.prefix[from.prefixes[i]] = true;
+                rest.triple[from.prefixes[i]] = from.triple[i];
+            }
+        for (uint32_t i = 0; i < from.suffixCount; ++i)
+            if (from.prefixCount + i != which)
+                rest.suffix[from.suffixes[i]] = true;
+
+        bool const prefix = which < from.prefixCount;
+        uint8_t const old = prefix ? from.prefixes[which] : from.suffixes[which - from.prefixCount];
+        for (;;)
+        {
+            Taken taken = rest;
+            if (prefix)
+                DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken);
+            else
+                DrawSuffix(dice, taken);
+            if (prefix ? !taken.prefix[old] || taken.triple[old] != from.triple[which] : !taken.suffix[old])
+                return InOrder(taken);
+        }
+    }
+
+    inline Taken TakenOf(Rolled const& rolled, bool prefixes, bool suffixes)
+    {
+        Taken taken;
+        for (uint32_t i = 0; prefixes && i < rolled.prefixCount; ++i)
+        {
+            taken.prefix[rolled.prefixes[i]] = true;
+            taken.triple[rolled.prefixes[i]] = rolled.triple[i];
+        }
+        for (uint32_t i = 0; suffixes && i < rolled.suffixCount; ++i)
+            taken.suffix[rolled.suffixes[i]] = true;
+        return taken;
+    }
+
+    inline bool SameModifiers(Rolled const& a, Rolled const& b)
+    {
+        bool same = a.prefixCount == b.prefixCount && a.suffixCount == b.suffixCount;
+        for (uint32_t i = 0; same && i < a.prefixCount; ++i)
+            same = a.prefixes[i] == b.prefixes[i] && a.triple[i] == b.triple[i];
+        for (uint32_t i = 0; same && i < a.suffixCount; ++i)
+            same = a.suffixes[i] == b.suffixes[i];
+        return same;
+    }
+
+    // As many prefixes, or suffixes, as before, all drawn anew; the other side stays. Never just what it was.
+    inline Rolled RerollSide(uint32_t entry, Rolled const& from, bool prefixes, Dice& dice)
+    {
+        uint32_t const count = prefixes ? from.prefixCount : from.suffixCount;
+        for (;;)
+        {
+            Taken taken = TakenOf(from, !prefixes, prefixes);
+            for (uint32_t i = 0; i < count; ++i)
+                if (prefixes)
+                    DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken);
+                else
+                    DrawSuffix(dice, taken);
+            Rolled const out = InOrder(taken);
+            if (!count || !SameModifiers(out, from))
+                return out;
+        }
+    }
+
+    // A side can grow up to the most its rarity allows, and the last modifier of all is never taken away.
+    inline bool CanAdd(uint32_t entry, Rolled const& from, bool prefixes) { return (prefixes ? from.prefixCount : from.suffixCount) < RarityOf(entry); }
+    inline bool CanRemove(Rolled const& from, bool prefixes) { return (prefixes ? from.prefixCount : from.suffixCount) && from.prefixCount + from.suffixCount > 1; }
+
+    // One more prefix, or suffix, or one less: heads or tails where both can be.
+    inline Rolled AddOrRemove(uint32_t entry, Rolled const& from, bool prefixes, Dice& dice)
+    {
+        bool const add = CanAdd(entry, from, prefixes), remove = CanRemove(from, prefixes);
+        if (!add && !remove)
+            return from;
+        Taken taken = TakenOf(from, true, true);
+        if (add && (!remove || dice.Below(2)))
+        {
+            if (prefixes)
+                DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken);
+            else
+                DrawSuffix(dice, taken);
+        }
+        else if (prefixes)
+        {
+            uint8_t const row = from.prefixes[dice.Below(from.prefixCount)];
+            taken.prefix[row] = taken.triple[row] = false;
+        }
+        else
+            taken.suffix[from.suffixes[dice.Below(from.suffixCount)]] = false;
+        return InOrder(taken);
     }
 
     // value from table * (100 - (100 - ilvl) / 1.1) / 100, to one decimal place
@@ -341,27 +608,29 @@ namespace RolledGear
         float operator[](uint32_t stat) const { return value[stat]; }
     };
 
+    inline void AddPrefix(uint32_t entry, uint8_t row, bool triple, Totals& totals)
+    {
+        Prefix const& prefix = PrefixAt(row);
+        float const twoHand = KindAt(KindOf(entry)).hold == MELEE_2H ? 1.8f : 1.0f;
+        totals.value[prefix.stat] += prefix.scales ? Scaled(prefix.value * twoHand * (triple ? 3.0f : 1.0f), ItemLevelOf(entry)) : prefix.value;
+    }
+
+    inline void AddSuffix(uint32_t entry, uint8_t row, Totals& totals)
+    {
+        Suffix const& suffix = SuffixAt(row);
+        uint8_t const hold = KindAt(KindOf(entry)).hold;
+        float const value = Scaled(suffix.value * (hold == MELEE_2H ? 1.8f : 1.0f) * (hold != WORN ? 3.0f : 1.0f), ItemLevelOf(entry));
+        for (uint32_t stat = 0; stat < suffix.count; ++stat)
+            totals.value[suffix.stats[stat]] += value;
+    }
+
     inline void AddItem(uint32_t entry, int32_t seed, Totals& totals)
     {
         Rolled const rolled = Roll(entry, seed);
-        if (!rolled.prefixCount && !rolled.suffixCount)
-            return;
-
-        uint32_t const itemLevel = ItemLevelOf(entry);
-        uint8_t const hold = KindAt(KindOf(entry)).hold;
-        float const twoHand = hold == MELEE_2H ? 1.8f : 1.0f;
         for (uint32_t i = 0; i < rolled.prefixCount; ++i)
-        {
-            Prefix const& prefix = PrefixAt(rolled.prefixes[i]);
-            totals.value[prefix.stat] += prefix.scales ? Scaled(prefix.value * twoHand * (rolled.triple[i] ? 3.0f : 1.0f), itemLevel) : prefix.value;
-        }
+            AddPrefix(entry, rolled.prefixes[i], rolled.triple[i], totals);
         for (uint32_t i = 0; i < rolled.suffixCount; ++i)
-        {
-            Suffix const& suffix = SuffixAt(rolled.suffixes[i]);
-            float const value = Scaled(suffix.value * twoHand * (hold != WORN ? 3.0f : 1.0f), itemLevel);
-            for (uint32_t stat = 0; stat < suffix.count; ++stat)
-                totals.value[suffix.stats[stat]] += value;
-        }
+            AddSuffix(entry, rolled.suffixes[i], totals);
     }
 
     // One tooltip line, or "" when the item has nothing of that stat.
@@ -394,7 +663,10 @@ namespace RolledGear
             "the First Light", "the Forgotten", "the Hollow Queen", "the Last Dawn", "the Lost Legion", "the Old Blood", "the Pale Rider", "the Red Moon",
             "the Silent Order", "the Sleeping Giant", "the Unburied", "the Unforgiven", "the Wandering Star", "the Whispering Dark" };
         Dice dice((uint64_t(entry) << 32) ^ uint64_t(uint32_t(seed)) ^ 0x4F52414E4745ull);
-        std::string word = std::string(first[dice.Below(32)]) + second[dice.Below(32)];
+        // One draw a line: in one expression each compiler takes them in its own order, and server and client named a piece differently.
+        // The second word is drawn first because the client's compiler did so when the first of these pieces dropped.
+        char const* const end = second[dice.Below(32)];
+        std::string const word = std::string(first[dice.Below(32)]) + end;
         std::string const noun = KindAt(KindOf(entry)).noun;
         switch (dice.Below(4))
         {
@@ -408,7 +680,7 @@ namespace RolledGear
     // "Swift Brutal Hexing Chain Girdle of Strength, the Gorilla, and the Boar"
     inline std::string Name(uint32_t entry, int32_t seed, char const* base)
     {
-        if (RarityOf(entry) == ORANGE && seed > 0)
+        if (RarityOf(entry) == ORANGE && seed)
             return OrangeName(entry, seed);
 
         Rolled const rolled = Roll(entry, seed);
