@@ -1,0 +1,17 @@
+#!/bin/bash
+# qa_realm.sh lend <build_pets.py's --out> <map data>   our tables, map data and settings on the private test realm; what they replace is kept beside
+# qa_realm.sh back                                      everything as it was, and our spawns out of its database
+set -e
+P=plink; command -v plink > /dev/null || P="/c/Program Files/PuTTY/plink.exe"; H=brokilodeluxe@192.168.1.226
+T='$HOME/wow/servers/tc-rtstest'; K='$HOME/wow/servers/tc-rtstest/before-petgarden'
+case $1 in
+lend)
+  tar czf - -C "$2/server-dbc" . -C "$3" maps vmaps mmaps | "$P" -agent -batch $H "set -e; [ ! -e $K ] || { echo 'an earlier loan was never given back: qa_realm.sh back'; exit 1; }
+    mkdir -p $K/dbc $K/new; cd $K/new; tar xzf -; cp -p $T/etc/worldserver.conf $K/; for f in *.dbc; do cp -p $T/data/dbc/\$f $K/dbc/; cp \$f $T/data/dbc/; done
+    for d in maps vmaps mmaps; do for f in \$d/*; do [ -e $T/data/\$f ] || { cp \$f $T/data/\$f; echo \$f >> $K/added; }; done; done
+    sed -i -E 's/^(Centurion.Tournament.AllowedCreatures = \".*)\"/\1,925700\"/; s/^(Centurion.Tournament.OpenDungeons = \".*)\"/\1,1700\"/; /^Centurion.PetGarden/d' $T/etc/worldserver.conf
+    echo 'Centurion.PetGarden.Enable = 1' >> $T/etc/worldserver.conf; grep -c . $K/added";;
+back)
+  "$P" -agent -batch $H "[ -e $K ] || exit 0; cp -p $K/dbc/*.dbc $T/data/dbc/; cp -p $K/worldserver.conf $T/etc/; [ ! -e $K/added ] || (cd $T/data; xargs -d '\n' rm -f < $K/added); rm -r $K; echo given back"
+  echo "DELETE FROM creature WHERE id = 925700; DELETE FROM gameobject WHERE id BETWEEN 925701 AND 925705; DELETE FROM instance_template WHERE map = 1700; DELETE FROM npc_vendor WHERE item = 204200;" | "$(dirname "$0")/../tanaris/realm/rts.sh" sql world;;
+esac

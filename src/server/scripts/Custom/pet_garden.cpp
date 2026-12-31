@@ -33,7 +33,9 @@
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "InstanceScript.h"
+#include "Item.h"
 #include "Log.h"
+#include "Mail.h"
 #include "Map.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
@@ -903,7 +905,24 @@ namespace
             visitor.prizeDay = Today();
             SaveVisitor(player, visitor);
             ChatHandler(player->GetSession()).SendSysMessage("Your first win of the day: here is a new friend!");
-            player->AddItem(item, 1);                   // by mail when the bags are full
+
+            ItemPosCountVec dest;
+            if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item, 1) == EQUIP_ERR_OK)
+            {
+                player->AddItem(item, 1);
+                return;
+            }
+
+            // The bags are full: by mail.
+            if (Item* prize = Item::CreateItem(item, 1, player))
+            {
+                CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+                prize->SaveToDB(trans);
+                MailDraft("Your prize", "Your bags were full, so I am sending your new friend this way. See you in the garden!")
+                    .AddItem(prize).SendMailTo(trans, player, MailSender(MAIL_CREATURE, NPC_KEEPER));
+                CharacterDatabase.CommitTransaction(trans);
+                ChatHandler(player->GetSession()).SendSysMessage("Your bags are full: the prize is in your mailbox.");
+            }
         }
 
         void EndRace()
@@ -1061,7 +1080,7 @@ namespace
 
         // A swim, for those who like the water.
         bool const swimmer = species.first == SWIM || species.second == SWIM;
-        if (roll > (swimmer ? 70 : 97))
+        if (roll > (swimmer ? 70u : 97u))
         {
             float const angle = frand(0.0f, 2.0f * float(M_PI)), part = frand(0.0f, 0.7f);
             GoTo(30.0f + 17.0f * part * std::cos(angle), 10.0f + 27.0f * part * std::sin(angle), 3.0f);
