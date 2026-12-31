@@ -18,6 +18,10 @@ TEXTURES = [('Tileset\\Elwynn\\ElwynnGrassBase.blp', 762), ('Tileset\\Elwynn\\El
 POND, POND_R = (30.0, 10.0), (17.0, 27.0)
 COURSE = [(-38, 6), (-30, 30), (-10, 42), (12, 42), (24, 36), (28, 30), (28, -14), (23, -22), (15, -31), (13, -40), (0, -44), (-12, -44), (-38, -6)]
 
+RING, RING_R = (-14.0, -6.0), 8.0                                                  # where pets fight
+TRAILS = [[(-10, 42), (2, 36), (3, 20), (-6, 13), (-24, 15), (-38, 6)],             # the other courses' ways over the lawn
+          [(23, -22), (10, -9), (0, 3), (-14, 7), (-38, 6)]]
+
 
 def step(a, b, v):
     t = np.clip((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
@@ -47,18 +51,24 @@ def plateau(x, y):
     return west * south * north
 
 
-def path_distance(x, y):
+def path_distance(x, y, segments=None):
     best = np.full(np.shape(x), 1e9)
-    for i in list(range(0, 5)) + [7, 9, 10]:
-        (ax, ay), (bx, by) = COURSE[i], COURSE[i + 1]
+    for (ax, ay), (bx, by) in segments or [(COURSE[i], COURSE[i + 1]) for i in list(range(0, 5)) + [7, 9, 10]]:
         t = np.clip(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 1)
         best = np.minimum(best, np.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)))
     return best
 
 
+def trail_distance(x, y): return path_distance(x, y, [(t[i], t[i + 1]) for t in TRAILS for i in range(len(t) - 1)])
+
+
+def ring_distance(x, y): return np.hypot(np.asarray(x, float) - RING[0], np.asarray(y, float) - RING[1])
+
+
 def height(x, y):
     x, y = np.asarray(x, float), np.asarray(y, float)
-    h = .8 + .55 * noise(x, y, 1)
+    level = step(RING_R + 4, RING_R, ring_distance(x, y))
+    h = .8 + .55 * noise(x, y, 1) * (1 - level) + .25 * level
     p = pond(x, y)
     h = np.where(p < 1.25, h * step(1.0, 1.25, p) + (WATER - .05) * (1 - step(1.0, 1.25, p)), h)
     h -= 4.2 * (1 - step(.55, 1.02, p))
@@ -83,7 +93,9 @@ def alphas(x, y):
     rock = step(.75, 1.25, s)
     beach = step(1.42, 1.18, p) if False else 1 - step(1.12, 1.4, p + .06 * noise(x, y, 3))
     path = .85 * (1 - step(1.1, 3.0, path_distance(x, y) + .7 * noise(x, y, 4)))
-    dirt = np.maximum(beach, path) * (1 - rock)
+    trail = .5 * (1 - step(.8, 2.4, trail_distance(x, y) + .7 * noise(x, y, 4)))
+    ring = .95 * (1 - step(RING_R - .6, RING_R + .5, ring_distance(x, y) + .3 * noise(x, y, 6)))
+    dirt = np.maximum.reduce([beach, path, trail, ring]) * (1 - rock)
     flowers = step(.25, .7, noise(x + 40, y - 15, 1.9)) * (1 - step(.3, .6, s)) * (1 - dirt)
     return flowers * (1 - rock), dirt, rock
 
@@ -110,12 +122,17 @@ def props():
     add('World\\Kalimdor\\ThousandNeedles\\PassiveDoodads\\RacingFlags\\RacingFlag01.m2', -38, 0, 90, 1.0)
     add(G + 'Tauren\\Passive Doodads\\BallAndHoop\\TaurenBallHoopStand.m2', -2, -7, 40, .8)
     add(G + 'Tauren\\Passive Doodads\\BallAndHoop\\TaurenLeatherBall.m2', -4, -4, 0, 1.6)
-    add(G + 'Tauren\\Passive Doodads\\BallAndHoop\\TaurenLeatherBall.m2', -12, 9, 70, 2.2)
-    add(G + 'Human\\Passive Doodads\\Toys\\ToyTrain_01.m2', -21, 6, 0, 1.0)
+    add(G + 'Tauren\\Passive Doodads\\BallAndHoop\\TaurenLeatherBall.m2', -24, 22, 70, 2.2)
+    add(G + 'Human\\Passive Doodads\\Toys\\ToyTrain_01.m2', 4, 10, 0, 1.0)
     add('World\\Goober\\G_BlanketUmbrella.m2', 7, 4, 200, 1.0)
     for i, (x, y) in enumerate(((-17, 22), (-4, 29), (-30, -8))): add(G + 'Tauren\\Passive Doodads\\Kites\\TaurenKite0%d.m2' % (i + 1), x, y, i * 90, 1.2)
     for i, (x, y) in enumerate(((10.5, 6), (9.5, -6), (17, 31), (15, -12), (11.5, 14))):
         add(('World\\Expansion02\\Doodads\\BoreanTundra\\Beach\\Borean_Starfish_01.m2', 'World\\Kalimdor\\Azshara\\PassiveDoodads\\SeaShells\\AzsharaShell0%d.m2' % (i + 1))[i % 2], x, y, i * 77, .6)
+    for i in range(8):                                                             # the ring's edge
+        a = math.radians(22.5 + 45 * i)
+        add(E_ + 'Detail\\ElwynnFlower0%d.m2' % (i % 2 + 1), RING[0] + (RING_R + .6) * math.cos(a), RING[1] + (RING_R + .6) * math.sin(a), 40 * i, 1.3)
+    for a in (90, 270):
+        add('World\\Kalimdor\\ThousandNeedles\\PassiveDoodads\\RacingFlags\\RacingFlag01.m2', RING[0] + (RING_R + .8) * math.cos(math.radians(a)), RING[1] + (RING_R + .8) * math.sin(math.radians(a)), a, .6)
     # rocks at the foot of the wall, flowers and ferns about the lawn, a wood on top
     for i in range(30):
         a = 2 * math.pi * (i + .5 * rng.random()) / 30; r = rng.uniform(1.0, 1.05)
@@ -126,7 +143,7 @@ def props():
     n = 0
     while n < 85:
         x, y = rng.uniform(-54, 40), rng.uniform(-58, 60)
-        if rim(x, y) > .95 or pond(x, y) < 1.3 or path_distance(x, y) < 3.5 or slope(x, y) > .5: continue
+        if rim(x, y) > .95 or pond(x, y) < 1.3 or path_distance(x, y) < 3.5 or trail_distance(x, y) < 3 or ring_distance(x, y) < RING_R + 1.5 or slope(x, y) > .5: continue
         n += 1
         m = (E_ + 'Detail\\ElwynnFlower01.m2', E_ + 'Detail\\ElwynnFlower02.m2', E_ + 'Detail\\ElwynnMushroom01\\ElwynnMushroom01.m2',
              'World\\Azeroth\\Stranglethorn\\PassiveDoodads\\Detail\\StranglethornFern0%d.m2' % (2 if n % 2 else 4),

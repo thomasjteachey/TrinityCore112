@@ -120,6 +120,7 @@
 #include "ReputationMgr.h"
 #include "SkillDiscovery.h"
 #include "SmartEnum.h"
+#include "SharedInstances.h"
 #include "SocialMgr.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
@@ -22470,7 +22471,7 @@ bool Player::CheckInstanceValidity(bool /*isLogin*/)
 
     // non-instances are always valid
     Map* map = FindMap();
-    if (!map || !map->IsDungeon())
+    if (!map || !map->IsDungeon() || SharedInstances::For(map->GetId()))
         return true;
 
     // raid instances require the player to be in a raid group to be valid

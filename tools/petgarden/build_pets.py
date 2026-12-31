@@ -31,6 +31,7 @@ KEEPER_GUIDS, FRUIT_GUIDS = (925700, 925701), 5925701                           
 CENTRE = -266.67
 PET_LIKE = 11327                                                                  # Zergling: a stock ground companion
 SPELL_LIKE, ITEM_LIKE = 35239, 29364                                              # Brown Rabbit: a companion of the 3.3.5 form
+PROFILES = ('all', 'players', 'stock')                                        # original.MPQ has no tables
 MODEL_FIRST, ICON_FIRST, LOOK_FIRST, ABILITY_FIRST = 110001, 24401, 992001, 25101
 RUN, SWIM, FLY, POWER, STAMINA = range(5)
 
@@ -168,7 +169,8 @@ class Build:
         self.notes.append('display %d: %s, %s, scale %.3g' % (d, how, tex, scale))
 
     def own_model(self, m, fid, path):
-        name = OWN_NAME.get(fid) or os.path.splitext(path.split('/')[-1])[0].lower()
+        # The client keeps loaded models by file name alone, so a name the game already has would show the wrong animal.
+        name = 'pg_' + (OWN_NAME.get(fid) or os.path.splitext(path.split('/')[-1])[0].lower())
         folder = 'Creature\\PetGarden\\' + name
         if fid in self.model_rows: return self.model_rows[fid], folder
 
@@ -309,10 +311,10 @@ class Build:
         r[0], r[2], r[3], r[4], r[22], r[57], r[58], r[59], r[60], r[61], r[62], r[63], r[65] = MAP, 1, 0, 0, AREA, 25, f2u(1), 0, f2u(-13225.6), f2u(222.3), 0xffffffff, 0, 5
         self.both('Map', r, {1: 'PetGarden', 5: 'Pet Garden'})
         r = list(next(r for r in self.C['AreaTable'].rows if r[0] == 12))
-        r[0], r[1], r[2], r[3], r[4], r[10], r[28] = AREA, MAP, 0, AREA_BIT, 0, 0, 0
+        r[0], r[1], r[2], r[3], r[4], r[10], r[28] = AREA, MAP, 0, AREA_BIT, 0x800, 0, 0                                      # a sanctuary: visitors of both sides
         for side in (self.C, self.S): assert not any(x[3] == AREA_BIT or x[0] == AREA for x in side['AreaTable'].rows)
         self.both('AreaTable', r, {11: 'Pet Garden'})
-        r = list(next(r for r in self.C['MapDifficulty'].rows if r[1] == 1685)); r[0], r[1], r[21] = 6012, MAP, 5; self.both('MapDifficulty', r)
+        r = list(next(r for r in self.C['MapDifficulty'].rows if r[1] == 1685)); r[0], r[1], r[21] = 6012, MAP, 10; self.both('MapDifficulty', r)
         L = self.C['Light']                                                       # Goldshire's daylight for the whole map
         near = min((x for x in L.rows if x[1] == 0 and u2f(x[5])), key=lambda x: (u2f(x[2]) / 36 - 17066.67 + 64) ** 2 + (u2f(x[4]) / 36 - 17066.67 - 9449) ** 2)
         L.rows.append([16870, MAP, 0, 0, 0, 0, 0] + near[7:]); self.notes.append('light of row %d' % near[0])
@@ -362,9 +364,23 @@ class Build:
         plain = [r[4] for r in rows if not any(re.search(g[0], r[4], re.I) for g in GIFTS)]
         self.notes.append('no gift line fits: ' + ', '.join(plain))
 
+    def profiles(self):
+        """The model profiles (CenturionOptions\\ModelProfiles) have creature tables of their own and stand above patch-W: what is only in patch-W
+        does not exist for their players, and patch-W's tables above theirs put the original head under an HD face. So each gets our rows added."""
+        for name in PROFILES:
+            d = os.path.join(self.a.out, 'client-' + name, 'DBFilesClient'); os.makedirs(d, exist_ok=True)
+            for n, text in (('CreatureDisplayInfo', (6, 7, 8, 9)), ('CreatureModelData', (2,))):
+                t, ours = Dbc(os.path.join(self.a.base, name, n + '.dbc')), self.C[n]
+                assert t.fields == ours.fields, (name, n)
+                have = {r[0] for r in t.rows}; new = [list(r) for r in ours.rows if r[0] not in have]
+                for r in new:
+                    for k in text: r[k] = t.add_string(ours.s(r[k])) if r[k] else 0
+                t.rows += new; t.save(os.path.join(d, n + '.dbc'))
+                self.notes.append('profile %s: %d rows added to %s' % (name, len(new), n))
+
     def run(self):
         out = self.a.out
-        for d in ('client-W', 'client-A', 'server-dbc'):
+        for d in ('client-W', 'client-A', 'server-dbc') + tuple('client-' + p for p in PROFILES):
             shutil.rmtree(os.path.join(out, d), ignore_errors=True)
         self.displays_before = set(self.C['CreatureDisplayInfo'].by_id())
         self.old(); self.forever(); self.box(); self.garden(); self.by = self.C['Spell'].by_id(); self.species()
@@ -372,6 +388,7 @@ class Build:
                                ('client-A/DBFilesClient', ('SkillLineAbility', 'Item', 'ItemDisplayInfo'), self.C), ('server-dbc', tuple(self.S), self.S)):
             os.makedirs(os.path.join(out, d), exist_ok=True)
             for n in names: side[n].save(os.path.join(out, d, n + '.dbc'))
+        self.profiles()
         with open(os.path.join(out, 'world.sql'), 'w', encoding='utf-8', newline='\n') as f:
             f.write('-- Pet Garden and the Random Pet box. Written by tools/petgarden/build_pets.py; safe to run again.\nSTART TRANSACTION;\n' + '\n'.join(self.sql) + '\nCOMMIT;\n')
         with open(os.path.join(out, 'notes.txt'), 'w', encoding='utf-8') as f: f.write('\n'.join(self.notes) + '\n')

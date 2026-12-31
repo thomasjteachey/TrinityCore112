@@ -26,6 +26,7 @@
 #include "ObjectMgr.h"
 #include "PoolMgr.h"
 #include "Player.h"
+#include "SharedInstances.h"
 #include "VMapFactory.h"
 #include "VMapManager2.h"
 #include "World.h"
@@ -162,6 +163,17 @@ Map* MapInstanced::CreateInstanceForPlayer(uint32 mapId, Player* player, uint32 
                 player->TeleportToBGEntryPoint();
                 return nullptr;
             }
+        }
+    }
+    else if (SharedInstances::Rules const* shared = SharedInstances::For(GetId()))
+    {
+        newInstanceId = shared->Choose(player, loginInstanceId);
+        map = newInstanceId ? FindInstanceMap(newInstanceId) : nullptr;
+        if (!map)
+        {
+            newInstanceId = sMapMgr->GenerateInstanceId();
+            map = CreateInstance(newInstanceId, nullptr, DUNGEON_DIFFICULTY_NORMAL, player->GetTeamId());
+            shared->Opened(player, newInstanceId);
         }
     }
     else
@@ -317,7 +329,7 @@ bool MapInstanced::DestroyInstance(InstancedMaps::iterator &itr)
         sPoolMgr->ClearPoolDataForMap(itr->second);
 
     // Free up the instance id and allow it to be reused for bgs and arenas (other instances are handled in the InstanceSaveMgr)
-    if (itr->second->IsBattlegroundOrArena())
+    if (itr->second->IsBattlegroundOrArena() || SharedInstances::For(itr->second->GetId()))
         sMapMgr->FreeInstanceId(itr->second->GetInstanceId());
 
     // erase map
