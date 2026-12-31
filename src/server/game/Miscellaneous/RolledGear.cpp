@@ -47,8 +47,8 @@ namespace
         float Ember = 25.0f;
         float DropOrb = 50.0f;
         float QuestOrb = 25.0f;
-        float QuestAscension = 3.0f;
-        float HardQuestAscension = 100.0f;
+        float QuestAscension = 0.3f;
+        float HardQuestAscension = 10.0f;
         bool WideSeeds = false;                             // the database can hold what a reroll makes
         Chances Gear{ { 32.0f, 21.3f, 4.0f, 0.2f } };       // what is left is white
         Chances Normal{ { 6.0f, 2.0f, 0.5f, 0.1f } };
@@ -364,8 +364,8 @@ void LoadConfig()
     Config.Ember = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Ember", 25.0f);
     Config.DropOrb = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Drop", 50.0f);
     Config.QuestOrb = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Quest", 25.0f);
-    Config.QuestAscension = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Ascension", 3.0f);
-    Config.HardQuestAscension = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Ascension.Hard", 100.0f);
+    Config.QuestAscension = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Ascension", 0.3f);
+    Config.HardQuestAscension = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Orb.Ascension.Hard", 10.0f);
     // Nick's table was 30 20 8 2; since 12-31 purple is half and orange a tenth of that, and the others share what they gave up
     Config.Gear = ReadChances("Centurion.RolledGear.Rarity", "32 21.3 4 0.2");
     Config.Normal = ReadChances("Centurion.MonsterRarity.Normal", "6 2 0.5 0.1");

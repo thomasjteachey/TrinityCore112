@@ -7681,7 +7681,7 @@ Centurion.PlayOfTheGame.Measure = 0
 #    Centurion.RolledGear.Orb.Ascension / Ascension.Hard
 #        Description: Chance in percent that the same quests also give an Orb of Ascension, which raises the rarity:
 #                     ordinary quests, and group, dungeon and raid quests.
-#        Default:     3, 100 - 0 for none
+#        Default:     0.3, 10 - 0 for none
 #
 #    Centurion.MonsterRarity.Enable
 #        Description: Creatures come to life green, blue, purple or orange now and then: more health and damage,
@@ -7709,8 +7709,8 @@ Centurion.RolledGear.Drop.Chest = 25
 Centurion.RolledGear.Ember = 25
 Centurion.RolledGear.Orb.Drop = 50
 Centurion.RolledGear.Orb.Quest = 25
-Centurion.RolledGear.Orb.Ascension = 3
-Centurion.RolledGear.Orb.Ascension.Hard = 100
+Centurion.RolledGear.Orb.Ascension = 0.3
+Centurion.RolledGear.Orb.Ascension.Hard = 10
 Centurion.MonsterRarity.Enable = 0
 Centurion.MonsterRarity.MinLevel = 5
 Centurion.MonsterRarity.Normal = "6 2 0.5 0.1"
