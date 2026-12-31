@@ -99,6 +99,8 @@ function acts.flat()
 end
 
 function acts.refused()
+    Command(".go xyz 1781.4 352.0 -62.2 0 1.6")
+    wait(8)
     Command(".gm off")
     wait(0.5)
     CenturionFlop_Key()
