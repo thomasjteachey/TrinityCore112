@@ -5193,7 +5193,14 @@ namespace
 
         // Only when the main hand is actually occupied - an empty main hand is
         // the right answer for a lone weapon.
-        if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND))
+        Item const* mainHand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+        if (!mainHand)
+            return false;
+
+        // And not beside a two-hander: that off hand is not free, and the equip
+        // is refused every pass for as long as the bot holds the piece, which it
+        // then never sells either. A one-hander has to win the main hand there.
+        if (mainHand->GetTemplate()->InventoryType == INVTYPE_2HWEAPON && !bot->CanTitanGrip())
             return false;
 
         Item const* offHand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
@@ -12929,7 +12936,10 @@ namespace
         // Sell side only: both callers of this are the asking price and its
         // ceiling. What a bot is willing to PAY is decided elsewhere, by weighing
         // an item against its budget, so this cannot make the fleet overpay.
-        if (proto->RequiredLevel >= 60)
+        //
+        // Rolled gear is not that: any creature can drop a purple one, so it
+        // stays on the ordinary curve.
+        if (proto->RequiredLevel >= 60 && !RolledGear::IsRolled(proto->ItemId))
         {
             if (proto->Quality == ITEM_QUALITY_LEGENDARY)
                 value *= kEndgameLegendaryPriceFactor;
