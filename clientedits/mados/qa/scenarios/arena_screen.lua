@@ -110,7 +110,7 @@ local script = coroutine.create(function()
     Check(Until(4, function() return GetMoney() ~= gold end) and gold - GetMoney() == math.floor(price * 1.5), "the second costs half as much again: " .. gold - GetMoney())
     Check(Until(4, function() return select(2, Look()) == 2 end), "two in the queue")
     local _, title, who, mine = CenturionArenaScreen_GetItem(2)
-    Check(title == "Again /cffff0000red/r" and who == UnitName("player") and mine, ("no colours in a title: %s, from %s / %s, %s"):format(tostring(title), tostring(who), tostring(UnitName("player")), tostring(mine)))
+    Check(title == "Again /cffff0000red/r" and who == UnitName("player"):match("^%S+") and mine, ("no colours in a title: %s, from %s / %s, %s"):format(tostring(title), tostring(who), tostring(UnitName("player")), tostring(mine)))
 
     Check(Until(15, function() return select(4, Look()) == "playing" end), "it plays")
     wait(1.5)
