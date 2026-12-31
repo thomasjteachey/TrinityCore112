@@ -1,5 +1,5 @@
 /*
- * Centurion: rolled gear and monster rarity, the script half: settings, map changes and two commands for testing.
+ * Centurion: rolled gear and monster rarity, the script half: settings, the ember's spell and two commands for testing.
  * The rules are in game/Miscellaneous/RolledGear.cpp.
  */
 
@@ -12,6 +12,7 @@
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "SpellScript.h"
 #include "Util.h"
 
 using namespace Trinity::ChatCommands;
@@ -29,6 +30,7 @@ public:
     void OnStartup() override
     {
         RolledGear::MailLeftWeapons();
+        RolledGear::WidenSeeds();
     }
 
     void OnUpdate(uint32 /*diff*/) override
@@ -94,8 +96,33 @@ public:
     }
 };
 
+// 94700 - Wildforge Ember: used on a piece of rolled gear, one of its modifiers becomes another one
+class spell_wildforge_ember : public SpellScript
+{
+    PrepareSpellScript(spell_wildforge_ember);
+
+    SpellCastResult CheckItem()
+    {
+        return RolledGear::CanReroll(GetCaster()->ToPlayer(), GetExplTargetItem()) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void HandleReroll(SpellEffIndex /*effIndex*/)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        if (std::string const text = RolledGear::RerollOne(player, GetExplTargetItem()); !text.empty())
+            ChatHandler(player->GetSession()).SendSysMessage(text);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_wildforge_ember::CheckItem);
+        OnEffectHitTarget += SpellEffectFn(spell_wildforge_ember::HandleReroll, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 void AddSC_custom_rolled_gear()
 {
+    RegisterSpellScript(spell_wildforge_ember);
     new custom_rolled_gear_world();
     new custom_rolled_gear_commands();
 }

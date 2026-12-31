@@ -5,10 +5,12 @@
 #include "RolledGear.h"
 #include "Config.h"
 #include "Creature.h"
+#include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "Formulas.h"
 #include "GameObject.h"
 #include "Group.h"
+#include "Item.h"
 #include "Legacy.h"
 #include "Log.h"
 #include "Loot.h"
@@ -40,6 +42,8 @@ namespace
         float DropRare = 35.0f;
         float DropBoss = 100.0f;
         float DropChest = 25.0f;
+        float Ember = 25.0f;
+        bool WideSeeds = false;                             // the database can hold what a reroll makes
         Chances Normal{ { 6.0f, 2.0f, 0.5f, 0.1f } };
         Chances Elite{ { 10.0f, 4.0f, 1.2f, 0.3f } };
         Chances Boss{ { 25.0f, 15.0f, 8.0f, 3.0f } };
@@ -219,9 +223,31 @@ namespace
         return nullptr;
     }
 
+    void AddLoot(Loot& loot, Player* looter, Group* group, uint32 entry)
+    {
+        ItemTemplate const* proto = entry ? sObjectMgr->GetItemTemplate(entry) : nullptr;
+        if (!proto || loot.items.size() >= 16)
+            return;
+
+        LootItem item;
+        item.itemid = entry;
+        item.itemIndex = uint32(loot.items.size());
+        item.randomPropertyId = NewSeed(entry);
+        item.count = 1;
+        if (group)
+        {
+            LootMethod const method = group->GetLootMethod();
+            item.is_underthreshold = (method == GROUP_LOOT || method == NEED_BEFORE_GREED || method == MASTER_LOOT) && proto->Quality < uint32(group->GetLootThreshold());
+        }
+        loot.items.push_back(item);
+        ++loot.unlootedCount;
+        TC_LOG_DEBUG("loot", "RolledGear: {} ({}) seed {} for {}", IsRolled(entry) ? Name(entry, item.randomPropertyId, proto->Name1.c_str()) : proto->Name1,
+            entry, item.randomPropertyId, looter->GetName());
+    }
+
     void AddItems(Loot& loot, Player* looter, Group* group, uint32 items, uint32 rolls, uint32 level)
     {
-        for (uint32 i = 0; i < items && loot.items.size() < 16; ++i)
+        for (uint32 i = 0; i < items; ++i)
         {
             uint8 rarity = WHITE;
             for (uint32 roll = 0; roll < rolls; ++roll)
@@ -230,25 +256,57 @@ namespace
                 uint32 const dice = urand(0, 99);
                 rarity = std::max<uint8>(rarity, dice < 40 ? WHITE : dice < 70 ? GREEN : dice < 90 ? BLUE : dice < 98 ? PURPLE : ORANGE);
             }
-            uint32 const entry = PickEntry(level, rarity);
-            ItemTemplate const* proto = entry ? sObjectMgr->GetItemTemplate(entry) : nullptr;
-            if (!proto)
-                continue;
-
-            LootItem item;
-            item.itemid = entry;
-            item.itemIndex = uint32(loot.items.size());
-            item.randomPropertyId = NewSeed(entry);
-            item.count = 1;
-            if (group)
-            {
-                LootMethod const method = group->GetLootMethod();
-                item.is_underthreshold = (method == GROUP_LOOT || method == NEED_BEFORE_GREED || method == MASTER_LOOT) && proto->Quality < uint32(group->GetLootThreshold());
-            }
-            loot.items.push_back(item);
-            ++loot.unlootedCount;
-            TC_LOG_DEBUG("loot", "RolledGear: {} ({}) seed {} for {}", Name(entry, item.randomPropertyId, proto->Name1.c_str()), entry, item.randomPropertyId, looter->GetName());
+            AddLoot(loot, looter, group, PickEntry(level, rarity));
         }
+    }
+
+    // Where a piece of gear has this chance to drop, an ember has a part of it.
+    void MaybeAddEmber(Loot& loot, Player* looter, Group* group, float chance)
+    {
+        if (Config.WideSeeds && roll_chance_f(chance * Config.Ember / 100.0f))
+            AddLoot(loot, looter, group, EMBER);
+    }
+
+    // "Swift (+1.1% run speed)", "the Boar (+6.5 Strength, +6.5 Spirit)": the prefixes are counted first.
+    std::string Describe(uint32 entry, Rolled const& rolled, uint32 which)
+    {
+        Totals totals;
+        std::string text;
+        if (which < rolled.prefixCount)
+        {
+            text = PrefixAt(rolled.prefixes[which]).name;
+            AddPrefix(entry, rolled.prefixes[which], rolled.triple[which], totals);
+        }
+        else
+        {
+            text = SuffixAt(rolled.suffixes[which - rolled.prefixCount]).name;
+            AddSuffix(entry, rolled.suffixes[which - rolled.prefixCount], totals);
+        }
+        char const* before = " (";
+        for (uint8 stat = 0; stat < STAT_COUNT; ++stat)
+            if (std::string const line = StatLine(stat, totals[stat]); !line.empty())
+            {
+                text += before + line;
+                before = ", ";
+            }
+        return text + ")";
+    }
+
+    // The one modifier of an item that another one, alike but for it, does not have.
+    uint32 Difference(Rolled const& item, Rolled const& other)
+    {
+        for (uint32 i = 0; i < item.prefixCount; ++i)
+        {
+            bool has = false;
+            for (uint32 j = 0; j < other.prefixCount; ++j)
+                has = has || (item.prefixes[i] == other.prefixes[j] && item.triple[i] == other.triple[j]);
+            if (!has)
+                return i;
+        }
+        for (uint32 i = 0; i < item.suffixCount; ++i)
+            if (std::find(other.suffixes, other.suffixes + other.suffixCount, item.suffixes[i]) == other.suffixes + other.suffixCount)
+                return item.prefixCount + i;
+        return 0;
     }
 
     uint32 LuckOf(Player const* player) { return uint32(player->GetRolledGear()[LUCK] + 0.5f); }
@@ -269,6 +327,7 @@ void LoadConfig()
     Config.DropRare = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Drop.Rare", 35.0f);
     Config.DropBoss = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Drop.Boss", 100.0f);
     Config.DropChest = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Drop.Chest", 25.0f);
+    Config.Ember = sConfigMgr->GetFloatDefault("Centurion.RolledGear.Ember", 25.0f);
     Config.Normal = ReadChances("Centurion.MonsterRarity.Normal", "6 2 0.5 0.1");
     Config.Elite = ReadChances("Centurion.MonsterRarity.Elite", "10 4 1.2 0.3");
     Config.Boss = ReadChances("Centurion.MonsterRarity.Boss", "25 15 8 3");
@@ -283,6 +342,58 @@ bool MayHave(Player const* player)
 int32 NewSeed(uint32 entry)
 {
     return IsRolled(entry) ? int32(urand(1, MAX_SEED)) : 0;
+}
+
+bool CanReroll(Player const* player, Item const* item)
+{
+    if (!Config.Enabled || !Config.WideSeeds || !item || !MayHave(player) || item->GetOwnerGUID() != player->GetGUID() || item->IsInTrade())
+        return false;
+    Rolled const rolled = Roll(item->GetEntry(), item->GetItemRandomPropertyId());
+    return rolled.prefixCount || rolled.suffixCount;
+}
+
+std::string RerollOne(Player* player, Item* item)
+{
+    if (!CanReroll(player, item))
+        return std::string();
+
+    uint32 const entry = item->GetEntry();
+    char const* const base = item->GetTemplate()->Name1.c_str();
+    int32 const before = item->GetItemRandomPropertyId();
+    Rolled const old = Roll(entry, before);
+    Dice dice((uint64(rand32()) << 32) | rand32());
+    uint32 const which = dice.Below(old.prefixCount + old.suffixCount);
+    Rolled const now = Reroll(entry, old, which, dice);
+    int32 const after = Pack(entry, now);
+    if (!after)
+        return std::string();
+
+    item->SetItemRandomProperties(after);
+    if (item->IsEquipped())
+        player->UpdateRolledGear();
+
+    std::string text = Name(entry, before, base) + ": " + Describe(entry, old, which) + " is now " + Describe(entry, now, Difference(now, old)) + ".";
+    if (RarityOf(entry) == ORANGE)
+        text += " It goes by a new name: " + Name(entry, after, base) + ".";
+    TC_LOG_DEBUG("entities.player.items", "RolledGear: {} rerolls {} ({}), {} -> {}. {}", player->GetName(), item->GetGUID().ToString(), entry, before, after, text);
+    return text;
+}
+
+void WidenSeeds()
+{
+    auto isWide = []
+    {
+        QueryResult type = CharacterDatabase.Query("SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+            "AND TABLE_NAME = 'item_instance' AND COLUMN_NAME = 'randomPropertyId'");
+        return type && (*type)[0].GetString() == "int";
+    };
+    if (!Config.Enabled)
+        return;
+    if (!isWide())
+        CharacterDatabase.DirectExecute("ALTER TABLE item_instance MODIFY randomPropertyId INT NOT NULL DEFAULT 0");
+    Config.WideSeeds = isWide();
+    if (!Config.WideSeeds)
+        TC_LOG_ERROR("server.loading", "RolledGear: item_instance.randomPropertyId is no INT, so no embers drop and none can be used.");
 }
 
 void Change(Player* player, Totals const& now)
@@ -463,11 +574,10 @@ void AddCreatureLoot(Creature* creature, Player* looter)
     uint32 items = roll_chance_f(chance) ? tier.Items : 0;
     if (HasMonsterMod(MonsterField(creature), HOARDING))
         ++items;
-    if (!items)
-        return;
 
     uint32 const level = creature->GetLevel() + rarity * 2 + (boss ? (creature->GetMap()->IsRaid() ? 14 : 6) : creature->isElite() ? 2 : 0);
     AddItems(creature->loot, who, looter->GetGroup(), items, 1 + rarity + LuckOf(who), level);
+    MaybeAddEmber(creature->loot, who, looter->GetGroup(), chance);
 }
 
 void AddChestLoot(GameObject* chest, Player* looter)
@@ -475,11 +585,15 @@ void AddChestLoot(GameObject* chest, Player* looter)
     if (!Config.Enabled || chest->GetGoType() != GAMEOBJECT_TYPE_CHEST || Legacy::IsGatheringNode(chest) || chest->GetMap()->IsBattlegroundOrArena())
         return;
     // A quest object, or a chest that only holds something for a quest, is no treasure.
-    if (chest->GetGOInfo()->chest.questId || chest->loot.empty() || !MayHave(looter) || !roll_chance_f(Config.DropChest))
+    if (chest->GetGOInfo()->chest.questId || chest->loot.empty() || !MayHave(looter))
+        return;
+
+    Group* group = chest->GetGOInfo()->chest.groupLootRules ? looter->GetGroup() : nullptr;
+    MaybeAddEmber(chest->loot, looter, group, Config.DropChest);
+    if (!roll_chance_f(Config.DropChest))
         return;
 
     uint8 const rarity = PickRarity(Config.Elite);
-    Group* group = chest->GetGOInfo()->chest.groupLootRules ? looter->GetGroup() : nullptr;
     AddItems(chest->loot, looter, group, Tiers[rarity].Items, 1 + rarity + LuckOf(looter), looter->GetLevel() + rarity * 2);
 }
 }
