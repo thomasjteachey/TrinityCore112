@@ -89,7 +89,7 @@ class Build:
         self.S = {n: Dbc(os.path.join(a.server, n + '.dbc')) for n in ('Spell', 'CreatureDisplayInfo', 'CreatureModelData', 'Map', 'AreaTable', 'MapDifficulty', 'SkillLineAbility', 'Item')}
         self.stock = {n: Dbc(os.path.join(a.base, n + '.dbc')) for n in ('Spell',)}
         self.names, self.sql, self.notes = source.names, [], []
-        self.model_rows, self.textures, self.sleeps, self.kinds, self.pool = {}, {}, {}, {}, []
+        self.model_rows, self.textures, self.sleeps, self.kinds, self.skins, self.pool = {}, {}, {}, {}, {}, []
         self.next_model, self.next_icon, self.next_look = MODEL_FIRST, ICON_FIRST, LOOK_FIRST
 
     # ---- files
@@ -140,6 +140,23 @@ class Build:
             for r in t.rows: self.by_path.setdefault(os.path.splitext(t.s(r[2]).lower())[0], r)
         return self.by_path.get(os.path.splitext(path.lower().replace('/', '\\'))[0])
 
+    def twin_skins(self, d, model, skins, looks, models):
+        """Forever's rows name the skins of the original model. Where a table has an HD one in its place, that one wants other skins, and perhaps
+        one more (a slime's trail: without it a white disc). So an original creature with this model and these skins shows what the table uses."""
+        if not hasattr(self, 'twins'):
+            c, m = (Dbc(os.path.join(self.a.base, 'stock', n + '.dbc')) for n in ('CreatureDisplayInfo', 'CreatureModelData')); self.twins = collections.defaultdict(list)
+            files = {i: os.path.splitext(m.s(x[2]).lower())[0] for i, x in m.by_id().items()}
+            for x in c.rows: self.twins[files.get(x[1]), tuple(c.s(v).lower() for v in x[6:9])].append(x[0])
+            self.files = {}
+        if id(models) not in self.files: self.files[id(models)] = {i: os.path.splitext(models.s(x[2]).lower())[0] for i, x in models.by_id().items()}, looks.by_id(), models    # held: an id is only its own while it lives
+        files, rows, _ = self.files[id(models)]
+        for i in self.twins.get((model, tuple(v.lower() for v in (list(skins) + ['', '', ''])[:3])), ()):
+            if i in rows and files.get(rows[i][1]) == model:
+                found = [looks.s(v) for v in rows[i][6:9]]
+                if [v.lower() for v in found] == [v.lower() for v in (list(skins) + ['', '', ''])[:3]]: break
+                self.notes.append('display %d: skins %s as on display %d' % (d, found, i)); return found
+        return (list(skins) + ['', '', ''])[:3]
+
     def display(self, d):
         """The display row d of Forever in the client's and the server's tables."""
         t = self.C['CreatureDisplayInfo']
@@ -165,7 +182,12 @@ class Build:
         scale /= u2f(row[4])
         like = next((x for x in t.rows if x[1] == row[0]), None)                 # sound and size class as another look of that model
         new = [d, row[0], like[2] if like else 0, 0, f2u(scale), r['CreatureModelAlpha'], 0, 0, 0, 0, like[10] if like else 0, like[11] if like else 0, 0, 0, 0, 0]
-        self.both('CreatureDisplayInfo', new, {6 + k: v for k, v in enumerate(tex)})
+        self.skins[d] = tex, os.path.splitext(self.C['CreatureModelData'].s(row[2]).lower())[0]
+        if have: tex = self.twin_skins(d, self.skins[d][1], tex, t, self.C['CreatureModelData'])
+        for k in range(3):                                                       # what every other look of this model has, ours needs as well
+            others = [x for x in t.rows if x[1] == row[0]]
+            assert not others or any(not x[6 + k] for x in others) or (tex + ['', '', ''])[k], 'display %d has no skin %d' % (d, k + 1)
+        self.both('CreatureDisplayInfo', new, {6 + k: v for k, v in enumerate(tex) if v})
         self.notes.append('display %d: %s, %s, scale %.3g' % (d, how, tex, scale))
 
     def own_model(self, m, fid, path):
@@ -369,12 +391,16 @@ class Build:
         does not exist for their players, and patch-W's tables above theirs put the original head under an HD face. So each gets our rows added."""
         for name in PROFILES:
             d = os.path.join(self.a.out, 'client-' + name, 'DBFilesClient'); os.makedirs(d, exist_ok=True)
+            models = Dbc(os.path.join(self.a.base, name, 'CreatureModelData.dbc'))
             for n, text in (('CreatureDisplayInfo', (6, 7, 8, 9)), ('CreatureModelData', (2,))):
                 t, ours = Dbc(os.path.join(self.a.base, name, n + '.dbc')), self.C[n]
                 assert t.fields == ours.fields, (name, n)
                 have = {r[0] for r in t.rows}; new = [list(r) for r in ours.rows if r[0] not in have]
                 for r in new:
                     for k in text: r[k] = t.add_string(ours.s(r[k])) if r[k] else 0
+                    if n == 'CreatureDisplayInfo' and r[0] in self.skins:
+                        skins, model = self.skins[r[0]]
+                        for k, v in enumerate(self.twin_skins(r[0], model, skins, t, models)): r[6 + k] = t.add_string(v) if v else 0
                 t.rows += new; t.save(os.path.join(d, n + '.dbc'))
                 self.notes.append('profile %s: %d rows added to %s' % (name, len(new), n))
 
