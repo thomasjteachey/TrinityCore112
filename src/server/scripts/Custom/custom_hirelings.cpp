@@ -94,7 +94,7 @@ namespace
     bool s_likenesses = true;
     bool s_gossip = true;
     std::vector<uint32> s_minutes = { 30, 60, 120 };
-    uint32 s_levelsAbove = 3;          // how far above its employer a fighter may be
+    uint32 s_levelsAbove = 0;          // how far above its employer a fighter may be
     uint32 s_copperPerLevelSq = 25;    // a bot's price an hour: level x level x this
     uint32 s_returnSeconds = 60;       // from a fighter's death to its return
     uint32 s_unavailableMinutes = 10;  // nobody to send for this long: money back
@@ -111,7 +111,7 @@ namespace
         s_enabled = sConfigMgr->GetBoolDefault("Centurion.BountyBoard.Hirelings.Enable", false);
         s_likenesses = sConfigMgr->GetBoolDefault("Centurion.BountyBoard.Hirelings.Likeness.Enable", true);
         s_gossip = sConfigMgr->GetBoolDefault("Centurion.BountyBoard.Hirelings.Gossip.Enable", true);
-        s_levelsAbove = uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.BountyBoard.Hirelings.MaxLevelsAbove", 3), 0, 80));
+        s_levelsAbove = uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.BountyBoard.Hirelings.MaxLevelsAbove", 0), 0, 80));
         s_copperPerLevelSq = uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.BountyBoard.Hirelings.CopperPerLevelSquared", 25), 0, 10000));
         s_returnSeconds = uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.BountyBoard.Hirelings.ReturnSeconds", 60), 15, 3600));
         s_unavailableMinutes = uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.BountyBoard.Hirelings.UnavailableMinutes", 10), 1, 1440));
@@ -1074,7 +1074,7 @@ namespace
         }
         if (uint32(listing->Level) > uint32(player->GetLevel()) + s_levelsAbove)
         {
-            Result(player, false, "They are too far above you to stand behind you.");
+            Result(player, false, "They only stand guard for somebody of their own level or higher.");
             return;
         }
         if (CopiesOut(listing->Owner) >= s_maxCopies)
