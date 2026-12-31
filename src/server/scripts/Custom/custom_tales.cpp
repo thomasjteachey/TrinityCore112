@@ -5359,14 +5359,14 @@ public:
         return true;
     }
 
-    // .tales answer <person> <yes|no|mock|threat> - as an emote would.
+    // .tales answer <person> <yes|no|mock|threat|the number of a text emote|a word> - as if they had done or said that.
     static bool HandleAnswer(ChatHandler* handler, std::string who, std::string what)
     {
         Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
         if (!person)
             return false;
         uint32 const emote = what == "yes" ? TEXT_EMOTE_NOD : what == "no" ? TEXT_EMOTE_BYE
-            : what == "mock" ? TEXT_EMOTE_LAUGH : TEXT_EMOTE_THREATEN;
+            : what == "mock" ? TEXT_EMOTE_LAUGH : what == "threat" ? TEXT_EMOTE_THREATEN : uint32(std::atoi(what.c_str()));
         ObjectGuid target;
         for (Recruit const& recruit : g_recruits)
             if (recruit.Person == person->GetGUID())
@@ -5374,7 +5374,10 @@ public:
         for (Scene const& scene : g_scenes)
             if (scene.Person == person->GetGUID() && scene.Now != Phase::Done)
                 target = scene.Cast[Voice(scene)].Guid;
-        OnAnswer(person, target, AnswerOf(emote), emote, "");
+        if (emote)
+            OnAnswer(person, target, AnswerOf(emote), emote, "");
+        else
+            OnSpeech(person, what, false);
         handler->SendSysMessage("Done.");
         return true;
     }
