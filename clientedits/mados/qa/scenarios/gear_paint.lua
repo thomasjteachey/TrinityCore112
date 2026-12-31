@@ -58,6 +58,16 @@ local function GM(command)
     Wait(0.7)
 end
 
+-- What stands around the test's place may attack; and in a fight no addon may change the gear, this one too.
+local function Calm()
+    GM(".gm on")
+    for _ = 1, 5 do
+        if not UnitAffectingCombat("player") then return end
+        GM(".combatstop")
+        Wait(0.5)
+    end
+end
+
 local told, system = {}, {}
 hooksecurefunc(UIErrorsFrame, "AddMessage", function(_, text) table.insert(told, text) Log("told: " .. tostring(text)) end)
 local function Told(pattern, seconds)
@@ -345,15 +355,18 @@ local function AcceptBind()
 end
 local function IsWorn(item)
     for slot = 1, 19 do if GetInventoryItemID("player", slot) == item then return true end end
+    return false
 end
 local function Wear(item)
+    if UnitAffectingCombat("player") then Log("in a fight") Calm() end
     if GetItemCount(item) == 0 then GM(".additem " .. item) Wait(0.3) end
+    Until(3, function() return GetItemInfo(item) end)
     EquipItemByName(item)
     Wait(0.4)
     AcceptBind()
     if IsWorn(item) then return end
     Log(("not put on: %s, count %d, dead %s, fighting %s, casting %s, cursor %s"):format(item, GetItemCount(item),
-        tostring(UnitIsDeadOrGhost("player")), tostring(UnitAffectingCombat("player")), tostring(UnitCastingInfo("player")), tostring(GetCursorInfo())))
+        tostring(UnitIsDeadOrGhost("player")), tostring(UnitAffectingCombat("player")), tostring((UnitCastingInfo("player"))), tostring((GetCursorInfo()))))
     for i = 1, STATICPOPUP_NUMDIALOGS do local popup = _G["StaticPopup" .. i] if popup:IsShown() then Log("popup: " .. tostring(popup.which)) end end
     ClearCursor()
     for bag = 0, 4 do for s = 1, GetContainerNumSlots(bag) do
@@ -363,6 +376,14 @@ local function Wear(item)
             Wait(0.5)
             AcceptBind()
             Log("used from the bag: " .. tostring(IsWorn(item)))
+            if not IsWorn(item) then
+                PickupContainerItem(bag, s)
+                Log("on the cursor: " .. tostring((GetCursorInfo())))
+                AutoEquipCursorItem()
+                Wait(0.5)
+                AcceptBind()
+                Log("from the cursor: " .. tostring(IsWorn(item)))
+            end
             return
         end
     end end
@@ -779,7 +800,8 @@ parts[4] = function()
 
     -- a Wildforged helm from the backpack: its name and its bonuses are rolled, the paint goes on it all the same
     local bag, at
-    for s = 1, GetContainerNumSlots(0) do if GetContainerItemID(0, s) == WILDFORGED then bag, at = 0, s end end
+    if GetInventoryItemID("player", 1) == WILDFORGED then PickupInventoryItem(1) PutItemInBackpack() Wait(1) end
+    for b = 0, 1 do for s = 1, GetContainerNumSlots(b) do if GetContainerItemID(b, s) == WILDFORGED then bag, at = b, s end end end
     if not Check(bag, "a Wildforged helm: " .. tostring(bag and GetContainerItemLink(bag, at))) then return end
     local link = GetContainerItemLink(bag, at)
     PickupContainerItem(bag, at)
@@ -806,7 +828,9 @@ parts[4] = function()
     PickupInventoryItem(1) PutItemInBackpack()
     Wait(1)
     Check(not Carries(Slots("player"), 1), "taken off")
-    for s = 1, GetContainerNumSlots(0) do if GetContainerItemLink(0, s) == link then PickupContainerItem(0, s) EquipCursorItem(1) break end end
+    for b = 0, 1 do for s = 1, GetContainerNumSlots(b) do if GetContainerItemLink(b, s) == link then bag, at = b, s end end end
+    PickupContainerItem(bag, at)
+    EquipCursorItem(1)
     Wait(1.5)
     Check(Carries(Slots("player"), 1) and Carries(Items("player"), 11), "and on again, painted")
 end
@@ -835,7 +859,7 @@ driver:SetScript("OnUpdate", function()
         wakeAt = now + (wait or 0)
     end
 end)
-function GearPaintTestStart() thread = coroutine.create(parts[PART]) end
+function GearPaintTestStart() thread = coroutine.create(function() Calm() parts[PART]() end) end
 
 MadosSelfTestScenario = {
     { "wait", 3 },
