@@ -4072,6 +4072,25 @@ namespace
         return CheckWalkPath(bot, destination.GetPositionX(), destination.GetPositionY(), destination.GetPositionZ());
     }
 
+    // The ground at a spot well away from the person. UpdateAllowedPositionZ looks
+    // down from the height it is given, their own, so ground that rises above them
+    // was never found: the spot stayed at their height, inside the hill, and no
+    // route led there. With nothing underneath, the surface is taken instead.
+    void SettleOnGround(Player* person, float x, float y, float& z)
+    {
+        float ground = INVALID_HEIGHT;
+        person->UpdateAllowedPositionZ(x, y, z, &ground);
+        if (ground > INVALID_HEIGHT)
+            return;
+
+        float const surface = person->GetMapHeight(x, y, MAX_HEIGHT);
+        if (surface <= INVALID_HEIGHT)
+            return;
+
+        z = surface;
+        person->UpdateAllowedPositionZ(x, y, z);
+    }
+
     // A wander/patrol destination the bot can actually walk to. Later tries pull
     // in closer, so a bot hemmed in by terrain still shuffles somewhere legal
     // instead of freezing or scaling the scenery.
@@ -15541,11 +15560,13 @@ namespace
                 // Spread attempts around the whole ring instead of repeatedly
                 // gambling on the same blocked side of the player.
                 float const angle = firstAngle + (2.0f * float(M_PI) * float(attempt) / float(kLandingAttempts));
-                human->GetNearPoint(bot, x, y, z, dropDistance, angle);
+                human->GetNearPoint2D(bot, x, y, dropDistance, angle);
 
-                // Fix the height against the HUMAN's map: the hunter may still be
-                // on another continent, where that ground does not exist.
-                human->UpdateAllowedPositionZ(x, y, z);
+                // Take the height from the HUMAN's map: the hunter may still be
+                // on another continent, where that ground does not exist, and
+                // GetNearPoint would ask there.
+                z = human->GetPositionZ();
+                SettleOnGround(human, x, y, z);
 
                 // Somebody ELSE standing on this side of the ring.
                 //
@@ -19754,9 +19775,9 @@ namespace
             float const angle = firstAngle + (2.0f * float(M_PI) * float(attempt) / float(kLandingAttempts));
             float x = 0.0f;
             float y = 0.0f;
-            float z = 0.0f;
-            human->GetNearPoint(human, x, y, z, PvePlayerTeleportMinimumDistance, angle);
-            human->UpdateAllowedPositionZ(x, y, z);
+            float z = human->GetPositionZ();
+            human->GetNearPoint2D(human, x, y, PvePlayerTeleportMinimumDistance, angle);
+            SettleOnGround(human, x, y, z);
 
             if (WouldLandInSightOfAnybody(human->FindMap(), x, y))
                 continue;
@@ -21039,25 +21060,6 @@ namespace playerbot
         errand.Dispatch = NoticeDispatch::Never;
         errand.Scene = order;
         g_AnyNoticeErrand.store(true, std::memory_order_relaxed);
-    }
-
-    // The ground at a spot well away from the person. UpdateAllowedPositionZ looks
-    // down from the height it is given, their own, so ground that rises above them
-    // was never found: the spot stayed at their height, inside the hill, and no
-    // route led there. With nothing underneath, the surface is taken instead.
-    static void SettleOnGround(Player* person, float x, float y, float& z)
-    {
-        float ground = INVALID_HEIGHT;
-        person->UpdateAllowedPositionZ(x, y, z, &ground);
-        if (ground > INVALID_HEIGHT)
-            return;
-
-        float const surface = person->GetMapHeight(x, y, MAX_HEIGHT);
-        if (surface <= INVALID_HEIGHT)
-            return;
-
-        z = surface;
-        person->UpdateAllowedPositionZ(x, y, z);
     }
 
     PveManager::SceneLanding PveManager::LandSceneCast(std::vector<Player*> const& cast, Player* person,
