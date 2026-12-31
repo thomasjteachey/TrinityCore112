@@ -75,6 +75,15 @@ constexpr uint32 FIREWALL_FLAME_VISUAL = 46836;
 constexpr float FIREWALL_HALF_LENGTH = 6.0f;
 constexpr float FIREWALL_HALF_WIDTH = 2.0f;
 constexpr float FIREWALL_HEIGHT_TOLERANCE = 3.0f;
+constexpr float FIREWALL_SIGHT_HEIGHT = 2.0f;
+
+// A dynamic object has no height of its own: its own line of sight runs along
+// the floor and ends at the first lip. This one runs above it.
+bool FirewallReaches(DynamicObject const* wall, float x, float y, float z)
+{
+    return wall->GetMap()->isInLineOfSight(wall->GetPositionX(), wall->GetPositionY(), wall->GetPositionZ() + FIREWALL_SIGHT_HEIGHT,
+        x, y, z + FIREWALL_SIGHT_HEIGHT, wall->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+}
 
 class FirewallPulse : public BasicEvent
 {
@@ -99,7 +108,7 @@ public:
             if (std::abs(dx * cosAngle + dy * sinAngle) > FIREWALL_HALF_WIDTH ||
                 std::abs(dy * cosAngle - dx * sinAngle) > FIREWALL_HALF_LENGTH ||
                 std::abs(enemy->GetPositionZ() - wall->GetPositionZ()) > FIREWALL_HEIGHT_TOLERANCE ||
-                !wall->IsWithinLOSInMap(enemy) || !_hit.insert(enemy->GetGUID()).second)
+                !FirewallReaches(wall, enemy->GetPositionX(), enemy->GetPositionY(), enemy->GetPositionZ()) || !_hit.insert(enemy->GetGUID()).second)
                 continue;
 
             _mage->CastSpell(enemy, VioletHoldBoons::SPELL_FIREWALL_HIT, TRIGGERED_FULL_MASK);
@@ -199,7 +208,7 @@ class spell_vhr_firewall : public SpellScript
             float const ground = wall->GetMapHeight(flame.GetPositionX(), flame.GetPositionY(), center.GetPositionZ() + FIREWALL_HEIGHT_TOLERANCE,
                 true, 2.0f * FIREWALL_HEIGHT_TOLERANCE);
             if (std::abs(ground - center.GetPositionZ()) > FIREWALL_HEIGHT_TOLERANCE ||
-                !wall->IsWithinLOS(flame.GetPositionX(), flame.GetPositionY(), ground + 0.5f))
+                !FirewallReaches(wall, flame.GetPositionX(), flame.GetPositionY(), ground))
                 continue;
 
             flame.m_positionZ = ground;

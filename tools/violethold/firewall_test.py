@@ -52,6 +52,11 @@ class Mage(Player):
 
     def say(self, text): self.send(0x95, struct.pack('<II', 1, 7) + text.encode() + b'\0'); self.pump(0.5)
 
+    def floor(self, x, y, z):
+        """the ground there, as .gps tells it"""
+        self.walk(x, y, z); since = len(self.said); self.say('.gps'); text = ' '.join(self.said[since:])
+        m = re.search(r'FloorZ: (-?[0-9.]+)', text); check(m, 'the ground at %.0f %.0f: %s' % (x, y, m[1] if m else text)); return float(m[1]) if m else z
+
     def wall(self, x, y, z):
         """raises it and returns what came of it in eight seconds"""
         self.say('.cooldown'); self.hits, self.slows, self.flames, self.gone, self.misses, self.casts, self.refused = [], [], {}, {}, [], 0, []
@@ -75,7 +80,7 @@ def main():
     mage.pump(1); check(WALL in mage.learned, 'learned it')
     # the gates open after 30 s; nothing may be fought before
     mage.pump(max(0, 36 - (time.time() - T0)))
-    x, y, z = CENTRE; mage.walk(x + 16, y, z); mage.pump(0.3); mage.units = {}; mage.say('.npc add temp %d' % ENEMY); mage.walk(x, y, z); mage.wall(x + 8, y, z)
+    x, y, z = CENTRE; floors = [mage.floor(x + d, y, z) for d in (8, 14, 21)]; mage.walk(x + 16, y, z); mage.pump(0.3); mage.units = {}; mage.say('.npc add temp %d' % ENEMY); mage.walk(x, y, z); mage.wall(x + 8, y, floors[0])
     enemy = next((g for g in mage.units if g >> 24 & 0xFFFFFF == ENEMY), 0); check(enemy, 'the enemy stands there')
     mine = lambda: [h for h in mage.hits if h[1] == enemy]; count = lambda: len(mine()) + len(mage.misses)
     check(mage.casts == 1, 'the wall is cast'); check(len(mage.flames) == 5, 'five flames: %d' % len(mage.flames))
@@ -84,9 +89,14 @@ def main():
     lasted = [mage.gone[g] - mage.flames[g][0] for g in mage.gone]; check(len(lasted) == 5 and all(5 < s < 7.5 for s in lasted), 'they burn 6 s: %s' % [round(s, 1) for s in lasted])
     check(count() == 1, 'whoever runs through is hit once: %d' % count()); check(all(300 < h[2] < 1000 for h in mine()), 'damage %s' % [h[2] for h in mine()])
     if mine(): check(any(s[1] == enemy for s in mage.slows), 'and is slowed')
-    # it stands beside the mage now: a wall over there passes it by, one right here gets it again, once in six seconds
-    mage.wall(x + 14, y, z); check(mage.casts == 1 and count() == 0, 'a wall 14 yd away leaves it alone: %d' % count())
-    mage.wall(x + 0.5, y, z); check(mage.casts == 1 and count() == 1, 'standing in it for 6 s is one hit too: %d' % count())
+    # it stands before the mage now: a wall over there passes it by, one where it stands gets it again, once in six seconds
+    # and another enemy comes through over there, where the floor is uneven
+    mage.walk(x + 21, y, floors[2]); mage.pump(0.3); mage.say('.npc add temp %d' % ENEMY); mage.walk(x, y, z); mage.wall(x + 14, y, floors[1])
+    second = [h for h in mage.hits if h[1] != enemy]; check(mage.casts == 1 and not mine(), 'a wall 14 yd away leaves it alone: %d' % len(mine()))
+    check(len(second) + len(mage.misses) == 1, 'the second enemy is hit there: %d' % len(second))
+    check(len(mage.flames) == 5, 'five flames there too: %d at %s' % (len(mage.flames), sorted(tuple(round(v, 1) for v in p) for _, p in mage.flames.values())))
+    at = mage.where(enemy); log('mage', 'the enemy is at %s' % (tuple(round(v, 1) for v in at),))
+    mage.wall(*at); check(mage.casts == 1 and (len(mine()) == 1 or mage.misses), 'standing in it for 6 s is one hit too: %d' % len(mine()))
     mage.send(0x2E1, bytes(8)); mage.wait(lambda: WALL in mage.forgot, 20, 'forgets it on the way out'); mage.wait(lambda: mage.map in (0, 1), 15, 'outside again')
 
 
