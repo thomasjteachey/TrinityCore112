@@ -21,7 +21,7 @@ tar czf - -C "$ROOT/tools/rolledgear" make_ember.py | "$P" -agent -batch $H 'set
   printf "%s\n" "Centurion.RolledGear.Ember = 100" "Centurion.RolledGear.Orb.Drop = 100" "Centurion.RolledGear.Orb.Quest = 100" "Centurion.RolledGear.Orb.Ascension = 0" "Centurion.RolledGear.Orb.Ascension.Hard = 100" >> $T/etc/worldserver.conf; cat out/ember.sql; rm -r $W' > "$WORK/ember.sql"
 bash "$RTS" sql world < "$WORK/ember.sql"
 # .npc add writes its creatures to the database: those a broken run left behind stand there as a pack and kill the character
-echo "DELETE FROM creature WHERE id = 7432 AND guid > 923000 AND map = 1 AND position_x BETWEEN 7736 AND 7800 AND position_y BETWEEN -4131 AND -4041;" | bash "$RTS" sql world
+echo "DELETE FROM creature WHERE id = 7432 AND guid > 923000 AND map = 1 AND position_x BETWEEN 7650 AND 7880 AND position_y BETWEEN -4220 AND -3980;" | bash "$RTS" sql world
 for n in ${TESTS:-wildforge_ember wildforge_colors wildforge_orbs wildforge_drops wildforge_bench wildforge_ember_after}; do      # the last goes on with what the one before it left
   echo "===== $n"
   MF_HELD=Queue pwsh -NoProfile -File "$(cygpath -w "$ROOT/tools/tanaris/realm/rts-qa.ps1")" -Exe "$EXE" -Server "$SERVER" -Pack "$PACK" -Map 1 -Place '7766.5,-4100.8,697.6,2.66' \
