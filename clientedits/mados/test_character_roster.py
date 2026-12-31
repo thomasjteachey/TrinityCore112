@@ -2,7 +2,8 @@
 
 The character screens without a client: the group's script (CenturionCharacterRoster.h) against stand-ins for the glue
 API: a click on somebody else selects them, a drag that ends on them does not, the name follows the pointer, and every
-place has its light and sound; and the options page (CenturionCharacterScreen.lua) on the mock of
+place has its light and sound; the fight's script (CenturionCharacterFight.h): the black picture and the names; and the
+options page (CenturionCharacterScreen.lua) on the mock of
 test_centurion_options.py: it fits, and reads and writes both settings.
 """
 from pathlib import Path
@@ -26,6 +27,10 @@ local function Region()
     function r:ClearAllPoints() self.point = nil end
     function r:SetScript(k, f) self.scripts[k] = f end
     function r:SetWidth() end
+    function r:SetTexture() end
+    function r:SetAllPoints() end
+    function r:SetAlpha(a) self.alpha = a end
+    function r:SetTextColor(...) self.colour = {...} end
     function r:SetHeight() end
     function r:GetLeft() return 0 end
     function r:GetBottom() return 0 end
@@ -81,8 +86,44 @@ def main():
     for room in rooms:
         assert g.RaceLights[room.upper()] and g.CharModelGlowInfo[room.upper()] and g.GlueAmbienceTracks[room.upper()], room
     print("character group script: ok")
+    fight(header.parent / "CenturionCharacterFight.h", lua)
     options_page(Path(sys.argv[1]) / "WoW/Source/Ui/Centurion",
                  Path(sys.argv[2]) if len(sys.argv) > 2 else Path("C:/Projects/Gamedev/wow"))
+
+
+def fight(header, lua):
+    script = re.search(r'R"lua\((.*?)\)lua"', header.read_text(encoding="utf-8"), re.S).group(1)
+    lua.execute("""
+        local made = CharacterSelectUI
+        function CharacterSelect_OnShow() calls[#calls + 1] = "show" end
+        function CharacterSelect:CreateFontString(n) return made.CreateFontString(made, n) end
+        function CharacterSelect:CreateTexture(n) return made.CreateFontString(made, n) end
+        function CharacterSelect:GetWidth() return 1000 end
+        function CharacterSelect:GetHeight() return 500 end
+        fight = {}
+        function CharacterFight() return unpack(fight) end
+    """)
+    lua.execute(script)
+    lua.execute("""
+        CharacterSelect_OnShow()
+        assert(calls[#calls] == "show" and not CharacterFightCover.shown and not CharacterFightLoading.shown, "nothing without a fight")
+        fight = { 1 }
+        CharacterSelect_OnShow()
+        assert(CharacterFightCover.shown and CharacterFightCover.alpha == 1 and CharacterFightLoading.shown, "black while it is read")
+        fight = { 0.25, 3, 8, 0.5, 0.5, 1, 11, 0.1, 0.9 }
+        CharacterSelectFrame_OnUpdate()
+        assert(CharacterFightCover.alpha == 0.25 and not CharacterFightLoading.shown)
+        assert(CharacterFightName1.text == "Name3" and CharacterFightName1.alpha == 0.75 and CharacterFightName1.colour[1] == 0.41)
+        assert(CharacterFightName1.point[4] == 500 and CharacterFightName1.point[5] == 250)
+        assert(CharacterFightName2.text == "Name1" and CharacterFightName2.shown)
+        fight = { 0, 1, 99, 0.1, 0.9 }
+        CharacterSelectFrame_OnUpdate()
+        assert(not CharacterFightCover.shown and CharacterFightName1.text == "Name1" and not CharacterFightName2.shown)
+        fight = {}
+        CharacterSelectFrame_OnUpdate()
+        assert(not CharacterFightName1.shown)
+    """)
+    print("character fight script: ok")
 
 
 def options_page(ui, wow):
@@ -105,7 +146,7 @@ def options_page(ui, wow):
         local show, place = CenturionCharacterScreenDropDown, CenturionCharacterPlaceDropDown
         assert(InterfaceOptionsFramePanelContainer.displayedPanel == page and page:IsShown())
         assert(show.dropText == "Battleground" and place.dropText == "Random" and place.enabled)
-        for value, text in pairs({ ["0"] = "Classic", ["1"] = "Battleground" }) do
+        for value, text in pairs({ ["0"] = "Classic", ["1"] = "Battleground", ["2"] = "Battleground fight" }) do
             assert(ChooseDropDown(show, value) and CVARS.characterGroup == value and show.dropText == text)
             assert(place.enabled == (value == "1"), "the place is only for the group")
         end

@@ -1,6 +1,7 @@
 -- A glue script, started on the Eternity list (run_eternity_qa.ps1 with MADOS_DEV_GLUE_SCRIPT set to this file): what else
 -- the character screen does with the group on it. Another realm and back, the names' colours, a body shape alone and in the
--- group, and a very wide window. Nothing is made or changed on either realm.
+-- group. Nothing is made or changed on either realm. A window of another shape is not in here: the client then loads the
+-- whole screen anew and this script is gone (that was looked at from outside on 2026-12-30, 1600x686: all stand there).
 local now, pauseLeft = 0, 0
 local function wait(seconds)
     coroutine.yield(seconds)
@@ -70,14 +71,6 @@ local script = coroutine.create(function()
         Shoot("body shape alone")
         DevCharacterScreen("1", "1")
         Stand("all again")
-        SetCVar("gxResolution", "1600x686")
-        RestartGx()
-        wait(3)
-        Stand("21:9")
-        Shoot("21:9")
-        SetCVar("gxResolution", "1600x900")
-        RestartGx()
-        wait(3)
         Realm("Eternity")
         Shoot("Eternity again")
     end
