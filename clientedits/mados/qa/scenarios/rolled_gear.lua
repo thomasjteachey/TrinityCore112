@@ -217,13 +217,19 @@ local function Monsters()
         for _, line in ipairs(lines) do if line.text:find("^%a[%a ]*: ") then mods = mods + 1 end end
         Check(mods == rarity and (rarity == 0) == (name == "Frostsaber Stalker"), "it has " .. rarity .. " modifiers")
         Check(name == lines[1].text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""), "the tooltip names it alike")
-        Check((lines[1].text:match("|c(%x+)") or "") == (rarity > 0 and SHADES[rarity] or ""), "in the shade of its rarity")
+        Check((lines[1].text:match("|c(%x%x%x%x%x%x%x%x)") or "") == (rarity > 0 and SHADES[rarity] or ""), "in the shade of its rarity")
         Shot("monster " .. rarity)
         GameTooltip:Hide()
     end
     -- what it drops
+    heard = {}
+    GM(".npc info", 0.6)                            -- it may have walked away: to its side first
+    for _, text in ipairs(heard) do
+        local x, y, z = text:match("Position: (%-?[%d%.]+) (%-?[%d%.]+) (%-?[%d%.]+)")
+        if x then GM((".go xyz %s %s %.1f 1"):format(x, y, z:gsub("%.$", "") + 0.5), 0.8) break end
+    end
     GM(".gm off")
-    GM(".damage 200000", 0.5)     -- a blow of my own: what .die kills is nobody's and has no loot
+    GM(".damage " .. UnitHealth("target"), 0.5)     -- a blow of my own: what .die kills is nobody's and has no loot
     for try = 1, 5 do
         Log(("corpse: exists %s, dead %s, tapped %s by us %s, near %s"):format(tostring(UnitExists("target")), tostring(UnitIsDead("target")),
             tostring(UnitIsTapped("target")), tostring(UnitIsTappedByPlayer("target")), tostring(CheckInteractDistance("target", 3))))

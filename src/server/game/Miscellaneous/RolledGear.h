@@ -74,6 +74,10 @@ namespace RolledGear
     TC_GAME_API bool IsMinion(Unit const* unit);
     float MinionHealth(Creature const* creature);
     float StateDamage(Creature const* creature);
+    // Weapons stolen by a monster "of Borrowing" that was not killed: by mail to their owners, while the world runs and
+    // after a restart.
+    TC_GAME_API void MailLostWeapons();
+    TC_GAME_API void MailLeftWeapons();
 
     // ---- loot ----
 
