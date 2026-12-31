@@ -389,7 +389,8 @@ end)
 
 -- ------------------------------------------------------------------ the run
 local LIST = "Controls|>Mouse|>Camera|>Gamepad|>Gamepad Bindings|Combat|>Timers and Meters|>Combat Text|Action Bars|"
-    .. "Unit Frames|>Status Text|>Buffs and Debuffs|>Combo Points and DR|Nameplates|>Names|Display|Quests and Map|Battlegrounds and Arenas|"
+    .. "Unit Frames|>Status Text|>Buffs and Debuffs|>Combo Points and DR|Nameplates|>Names|Display|Quests and Map|"
+    .. (next(CenturionMatchOptionsPanel.sections) and "Battlegrounds and Arenas|" or "")
     .. "Chat and Social|Auction House|Accessibility|Help|Presets"
 local NAMEPLATES = "CENTURION_FOREVER_NAMEPLATES"
 local AUCTION = "CenturionAutoAuction_Options.Get('%s')"
@@ -496,8 +497,10 @@ Run("OptDefaults()")
 
 Page("InterfaceOptionsObjectivesPanel", "Quests and Map")
 CVarBox("InterfaceOptionsDisplayPanelShowClock", "showClock")
-Page("CenturionMatchOptionsPanel", "Battlegrounds and Arenas")
-CVarBox("CenturionVictoryPodiumCheck", "victoryPodium")
+if next(CenturionMatchOptionsPanel.sections) then
+    Page("CenturionMatchOptionsPanel", "Battlegrounds and Arenas")
+end
+if CenturionVictoryPodiumCheck then CVarBox("CenturionVictoryPodiumCheck", "victoryPodium") end
 Page("InterfaceOptionsSocialPanel", "Chat and Social")
 CVarBox("InterfaceOptionsControlsPanelBlockTrades", "blockTrades")
 

@@ -322,7 +322,7 @@ end
 -- 1. the list ---------------------------------------------------------------------------
 check("list", table.concat(ListRows(), "|"),
     "Controls|  Mouse|  Camera|  Gamepad|  Gamepad Bindings|Combat|  Timers and Meters|  Combat Text|Action Bars|"
-    .. "Unit Frames|  Status Text|  Buffs and Debuffs|  Combo Points and DR|Nameplates|  Names|Display|Quests and Map|Battlegrounds and Arenas|"
+    .. "Unit Frames|  Status Text|  Buffs and Debuffs|  Combo Points and DR|Nameplates|  Names|Display|Quests and Map|"
     .. "Chat and Social|Auction House|Accessibility|Help|Presets")
 check("folds Controls away", (function()
     InterfaceOptionsListButton_ToggleSubCategories(InterfaceOptionsFrameCategories.buttons[1])
@@ -405,8 +405,11 @@ CenturionOptions.Section(CenturionCombatOptionsPanel, "killCam", "Kill cam"):CVa
     "killCam", "Show the kill cam when you die")
 for _, item in ipairs({ { "CenturionVictoryPodiumCheck", "victoryPodium" }, { "TestMatchMusic", "victoryPodium" },
     { "TestPlayOfTheGame", "victoryPodium" } }) do
+    check("an empty page is not listed", table.concat(ListRows(), "|"):find("Battlegrounds and Arenas") ~= nil,
+        item[1] ~= "CenturionVictoryPodiumCheck")
     CenturionOptions.Section(CenturionOptions.home, "match", "In a match"):CVarCheck(item[1], item[2], item[1])
 end
+check("one with something on it is, in its place", table.concat(ListRows(), "|"):find("Quests and Map|Battlegrounds and Arenas|Chat and Social", 1, true) ~= nil, true)
 CenturionOptions.Section(CenturionOptions.home, "sprays", "Sprays"):CVarCheck("CenturionOptionsSpraysOthers",
     "sprayShowOthers", "Show other players' sprays")
 check("the kill cam is on Combat", InterfaceOptionsCombatPanel.sections.killCam ~= nil, true)
