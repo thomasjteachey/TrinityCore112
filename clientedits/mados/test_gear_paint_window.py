@@ -44,7 +44,7 @@ function methods:GetWidth() return self.ownWidth or self.kind == "PlayerModel" a
 function methods:GetHeight() return self.ownHeight or self.kind == "PlayerModel" and 4000 or 400 end
 function methods:SetFacing(v) self.shownFacing = v end
 function methods:SetPosition(...) self.position = { ... } end
-function methods:SetUnit(unit) self.unit = unit end
+function methods:SetUnit(unit) self.unit, self.stoodAt = unit, self.position and self.position[1] end
 function methods:SetColorRGB(r, g, b) self.rgb = { r, g, b } end
 function methods:GetColorRGB() return unpack(self.rgb) end
 UIParent = CreateFrame("Frame")
@@ -125,7 +125,9 @@ for i = 1, 50 do model.scripts.OnMouseWheel(model, -1) end near(model.position[1
 
 -- another armor while the window is open
 EVENTS.scripts.OnEvent(EVENTS, "UNIT_MODEL_CHANGED", "party1") eq(MOCK.bare, 1)
+model.scripts.OnMouseWheel(model, 1)
 EVENTS.scripts.OnEvent(EVENTS, "UNIT_MODEL_CHANGED", "player") eq(MOCK.bare, 2)
+eq(model.stoodAt, 0, "the camera is placed with the model at its spot") near(model.position[1], 0.25, "and the zoom stays")
 
 -- buying
 window.save.scripts.OnClick(window.save) eq(MOCK.popup[2], "1 x Mark of Honor: Horde")

@@ -315,8 +315,15 @@ parts[2] = function()
     FriendsFrame:Hide()
     if Check(bot, "another player is here: " .. tostring(bot)) then
         Check(Until(6, function() return Painted("target") end), "their paint shows")
-        Look(180, 8)
-        Shot("another player, painted")
+        Log("they wear " .. tostring(UnitRace("target")) .. " " .. tostring(UnitClass("target")))
+        UIParent:Hide()
+        Look(0, 2)
+        for i = 1, 6 do                             -- they walk off: keep behind them
+            FollowUnit("target")
+            Wait(1.2)
+            Shot("another player, painted, " .. i)
+        end
+        UIParent:Show()
         SetCVar("gearPaintShowOthers", 0)
         Check(Until(3, function() return not Painted("target") end), "the option hides it")
         Check(Painted("player"), "but not my own")
