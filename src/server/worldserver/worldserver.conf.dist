@@ -7458,6 +7458,17 @@ Centurion.DeathThrow.MaxHeightChange = 2.5
 Centurion.GearPaint.Enable = 0
 
 #
+#    Centurion.Flop.Enable
+#        Players on the Mados client can go limp with a key they bind themselves, or /flop, and
+#        tumble down the hill or the stairs they stand on until they jump. Not in a fight, a
+#        duel, a battleground or an arena. To anybody else they sleep on the ground.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+#
+
+Centurion.Flop.Enable = 1
+
+#
 #    Centurion.Sprays.Enable
 #        Players on the Mados client can spray an emblem on the wall, floor or ground they
 #        look at (a key they bind themselves). Everybody near by sees it. One per player: a

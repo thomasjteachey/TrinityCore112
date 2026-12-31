@@ -40,6 +40,7 @@
 #include "Language.h"
 #include "Log.h"
 #include "Miscellaneous/BorrowedActionBars.h"
+#include "Miscellaneous/Flop.h"
 #include "Miscellaneous/Surnames.h"
 #include "Miscellaneous/TournamentMode.h"
 #include "MapManager.h"
@@ -680,6 +681,13 @@ void WorldSession::HandleStandStateChangeOpcode(WorldPacket& recvData)
 {
     uint32 animstate;
     recvData >> animstate;
+
+    // Centurion: the flop key
+    if (animstate == Flop::REQUEST)
+    {
+        Flop::Start(_player);
+        return;
+    }
 
     switch (animstate)
     {
