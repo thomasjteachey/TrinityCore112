@@ -1,7 +1,7 @@
 # The Pet Garden in a client on the private test realm (tools/tanaris/realm): lends the realm our tables, map data, rows and settings, plays
 # clientedits/mados/qa/scenarios/pet_garden.lua and gives everything back.
-#   pwsh -NoProfile -File tools\petgarden\qa_run.ps1 -Exe D:\mados-forever\exe\<sha>\WowClient64.exe -Out <build_pets.py's --out> -MapData <regen_map_data's -Work> -Server <commit> [-Parts '1 2 3 4']
-param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$MapData, [Parameter(Mandatory)][string]$Server, [string]$Parts = '1 2 3 4')
+#   pwsh -NoProfile -File tools\petgarden\qa_run.ps1 -Exe D:\mados-forever\exe\<sha>\WowClient64.exe -Out <build_pets.py's --out> -MapData <regen_map_data's -Work> -Server <commit> [-Parts '1 2 3 4 visit']
+param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$MapData, [Parameter(Mandatory)][string]$Server, [string]$Parts = '1 2 3 4 visit')
 $ErrorActionPreference = 'Stop'
 $repo = Resolve-Path "$PSScriptRoot\..\.."; $bash = 'C:\Program Files\Git\bin\bash.exe'; $qa = "$repo\tools\tanaris\realm\rts-qa.ps1"; $rts = "$repo\tools\tanaris\realm\rts.sh" -replace '\\', '/'
 $lend = "$PSScriptRoot\qa_realm.sh" -replace '\\', '/'
@@ -15,6 +15,9 @@ try {
     $first = $true
     $module = "$PSScriptRoot\..\..\clientedits\petgarden\CENTURION_PetGarden.lua"    # the client module, for a client that does not have it built in
     foreach ($part in $Parts -split ' ') {
+        if ($part -eq 'visit') {    # two scripted players, no client: the realm must have our build and rows from a part before it
+            & $bash $rts start; & $bash $lend visit; & $bash $rts stop; continue
+        }
         $lua = "$env:TEMP\pet_garden_part$part.lua"
         [IO.File]::WriteAllText($lua, ([IO.File]::ReadAllText("$repo\clientedits\mados\qa\scenarios\pet_garden.lua") -replace '(?m)^local PART = \d', "local PART = $part"))
         $more = @{}; if ($first) { $first = $false; $more = @{ Server = $Server; Sql = "$Out\world.sql" } }

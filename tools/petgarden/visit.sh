@@ -1,0 +1,19 @@
+#!/bin/bash
+# visit.sh    on the game box, with the private test realm (tc-rtstest) running: visit.py with two accounts made for it.
+# Madoshunt and Madosshape, characters of the QA account there, are lent to them and given back.
+set -eu
+M() { mysql --defaults-file="$HOME/itemforge/my.cnf" --default-character-set=utf8mb4 -N -B "$@"; }
+HERE=$(cd "$(dirname "$0")" && pwd); HOST=Madoshunt; GUEST=Madosshape
+one=$(M rtstest_characters -e "SELECT guid FROM characters WHERE name='$HOST'"); two=$(M rtstest_characters -e "SELECT guid FROM characters WHERE name='$GUEST'")
+back() { M rtstest_characters -e "UPDATE characters SET account=440 WHERE guid IN ($one,$two)"; M rtstest_auth -e "DELETE FROM account WHERE id IN (990001,990002)"; }
+trap back EXIT; [ -n "$one" ] && [ -n "$two" ] || { echo "no $HOST or $GUEST on the test realm"; exit 1; }
+pets=10673,24696   # Bombay Cat and Murky
+k1=$(head -c 40 /dev/urandom | xxd -p -c 80); k2=$(head -c 40 /dev/urandom | xxd -p -c 80)
+for n in 1 2; do k=k$n
+  M rtstest_auth -e "DELETE FROM account WHERE id=99000$n; CREATE TEMPORARY TABLE a SELECT * FROM account WHERE id=440; UPDATE a SET id=99000$n, username='GARDENQA$n', email='', reg_mail='', online=0, session_key_auth=UNHEX('${!k}'); INSERT INTO account SELECT * FROM a"; done
+M rtstest_characters -e "UPDATE characters SET account=990001, map=0, position_x=-13221, position_y=224, position_z=33.3, instance_id=0, online=0 WHERE guid=$one;
+  UPDATE characters SET account=990002, map=1, position_x=1600, position_y=-4400, position_z=10, instance_id=0, online=0 WHERE guid=$two;
+  DELETE FROM character_spell WHERE guid IN ($one,$two) AND spell IN ($pets);
+  INSERT INTO character_spell (guid, spell, active, disabled) SELECT g.g, s.s, 1, 0 FROM (SELECT $one g UNION SELECT $two) g, (SELECT ${pets/,/ s UNION SELECT }) s;"
+export HOST_NAME=$HOST GUEST_NAME=$GUEST REALM=$(awk -F= '/^RealmID/{gsub(/ /,"",$2);print $2}' "$HOME/wow/servers/tc-rtstest/etc/worldserver.conf" | tr -d '\r')
+printf 'GARDENQA1 %s\nGARDENQA2 %s\n' "$k1" "$k2" | timeout 420 python3 "$HERE/visit.py" 8103 "$one" "$two"
