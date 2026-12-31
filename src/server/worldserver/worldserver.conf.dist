@@ -7658,6 +7658,12 @@ Centurion.PlayOfTheGame.Measure = 0
 #                     or 100 (purple: two items, orange: four).
 #        Default:     3, 8, 35, 100, 25
 #
+#    Centurion.RolledGear.Ember
+#        Description: Wildforge Embers, which reroll one modifier of such an item, drop from the same creatures and
+#                     chests, by themselves: this is their chance in percent of the chance of a piece of gear there.
+#                     Needs item 305900 and spell 94700 (tools/rolledgear/make_ember.py).
+#        Default:     25 (an ordinary creature: 0.75%, a boss: 25%) - 0 for none
+#
 #    Centurion.MonsterRarity.Enable
 #        Description: Creatures come to life green, blue, purple or orange now and then: more health and damage,
 #                     one random modifier for each step, better loot. Needs RolledGear.Enable. Battlegrounds,
@@ -7680,6 +7686,7 @@ Centurion.RolledGear.Drop.Elite = 8
 Centurion.RolledGear.Drop.Rare = 35
 Centurion.RolledGear.Drop.Boss = 100
 Centurion.RolledGear.Drop.Chest = 25
+Centurion.RolledGear.Ember = 25
 Centurion.MonsterRarity.Enable = 0
 Centurion.MonsterRarity.MinLevel = 5
 Centurion.MonsterRarity.Normal = "6 2 0.5 0.1"

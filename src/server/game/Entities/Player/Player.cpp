@@ -31236,7 +31236,8 @@ void Player::BuildEnchantmentsInfoData(WorldPacket* data)
 
         *data << int16(item->GetItemRandomPropertyId());                 // Random item property id
         *data << item->GetGuidValue(ITEM_FIELD_CREATOR).WriteAsPacked(); // item creator
-        *data << uint32(item->GetItemSuffixFactor());                    // SuffixFactor
+        // Rolled gear has no suffix factor, and once rerolled it needs all 32 bits of its random property: the upper half goes here
+        *data << uint32(RolledGear::IsRolled(item->GetEntry()) ? uint32(item->GetItemRandomPropertyId()) >> 16 : item->GetItemSuffixFactor()); // SuffixFactor
     }
 
     data->put<uint32>(slotUsedMaskPos, slotUsedMask);

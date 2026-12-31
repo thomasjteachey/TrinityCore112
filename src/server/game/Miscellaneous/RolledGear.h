@@ -10,6 +10,10 @@
  * for battlegrounds: it is no tournament gear, so a tournament match puts it away like everything else that has no
  * tournament twin (TournamentLoadout.cpp), and the world queue lets it in like any other gear of the world.
  *
+ * A Wildforge Ember (EMBER, an ordinary item to keep, trade and sell) drops from the same creatures and chests. Used on a
+ * piece, it takes one of its modifiers away at random and rolls another by the same rules: custom_rolled_gear.cpp has the
+ * spell, tools/rolledgear/make_ember.py the item and the client's half.
+ *
  * Off unless Centurion.RolledGear.Enable = 1. Monster rarity also needs Centurion.MonsterRarity.Enable = 1.
  */
 
@@ -42,6 +46,14 @@ namespace RolledGear
     TC_GAME_API bool MayHave(Player const* player);
     // The seed of a new item, 0 for any other item.
     TC_GAME_API int32 NewSeed(uint32 entry);
+    // Rolled gear and the ember that rerolls it: only for those who may have such gear.
+    inline bool IsLoot(uint32 entry) { return IsRolled(entry) || entry == EMBER; }
+    // A piece of the player's own, with modifiers, that is not on offer in a trade.
+    TC_GAME_API bool CanReroll(Player const* player, Item const* item);
+    // Another modifier for one of the item's, at random. What happened, for the player to read.
+    TC_GAME_API std::string RerollOne(Player* player, Item* item);
+    // item_instance.randomPropertyId was made for 16 bits, a rerolled item needs 32.
+    TC_GAME_API void WidenSeeds();
     // Puts the player's totals from one set of values to another.
     TC_GAME_API void Change(Player* player, Totals const& now);
 

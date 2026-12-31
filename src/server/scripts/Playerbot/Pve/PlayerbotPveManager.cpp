@@ -8580,6 +8580,43 @@ namespace
         }
     }
 
+    // A Wildforge Ember rerolls one modifier of a piece of rolled gear. Every other one a bot finds goes on what it wears,
+    // on the piece that serves it least; the rest it sells, so that the house has some for people.
+    void MaybeUseEmber(Player* bot)
+    {
+        if (!bot->HasItemCount(RolledGear::EMBER))
+            return;
+
+        Item* ember = nullptr;
+        ForEachBagItem(bot, [&](Item* item, uint8 /*bag*/, uint8 /*slot*/)
+        {
+            if (item->GetEntry() == RolledGear::EMBER && item->GetGUID().GetCounter() % 2 && !item->IsInTrade())
+                ember = item;
+        });
+        if (!ember)
+            return;
+
+        Item* piece = nullptr;
+        float least = 0.0f;
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+            if (Item* worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                if (RolledGear::CanReroll(bot, worn))
+                    if (float const score = ScoreItemForSpec(bot, worn); !piece || score < least)
+                    {
+                        piece = worn;
+                        least = score;
+                    }
+        if (!piece)
+            return;
+
+        std::string const text = RolledGear::RerollOne(bot, piece);
+        if (text.empty())
+            return;
+        uint32 count = 1;
+        bot->DestroyItemCount(ember, count, true);
+        TC_LOG_INFO("playerbots.pve", "Bot {} used a Wildforge Ember. {}", bot->GetName(), text);
+    }
+
     // ---------------------------------------------------------------------------
     // Talent auto-spend
     //
@@ -18444,6 +18481,7 @@ namespace
         {
             state.nextEquipCheckAt = now + std::chrono::seconds(15);
             TryEquipUpgrades(bot, state);
+            MaybeUseEmber(bot);
             // Companions never run vendor errands (they stay on their master's
             // heel), so critical durability gets the field repair here.
             if (!state.masterGuid.IsEmpty())
