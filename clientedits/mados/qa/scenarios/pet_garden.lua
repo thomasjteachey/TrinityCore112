@@ -122,6 +122,7 @@ local parts = {}
 parts[1] = function()
     GM(".gm off") GM(".cheat god on")
     GM(".go xyz -13219.8 226.5 33.3 0 4.0") Wait(1)
+    if UnitIsDeadOrGhost("player") then Log("dead: up again") GM(".revive") Wait(2) end   -- the dead get no menu; an earlier test may have died in the arena
     for _, spell in ipairs(MINE) do GM(".learn " .. spell) end
     Look(0, 8) Shot("outside, at the arena")
     local menu = Talk(KEEPER)
@@ -242,6 +243,7 @@ local function Arrive(...)
     for _, name in ipairs({ "UnitNameNPC", "UnitNameNonCombatCreatureName", "UnitNameFriendlyPetName" }) do pcall(SetCVar, name, 0) end
     for _, spell in ipairs(MINE) do GM(".learn " .. spell) end
     GM(".go xyz -13219.8 226.5 33.3 0 4.0") Wait(1)
+    if UnitIsDeadOrGhost("player") then Log("dead: up again") GM(".revive") Wait(2) end   -- the dead get no menu; an earlier test may have died in the arena
     local menu = Talk(KEEPER)
     Pick(menu, "Take me to")
     Check(Until(40, function() return GetRealZoneText() == "Pet Garden" end), "in the Pet Garden")
