@@ -366,3 +366,10 @@ and the three textures of Forever's particles, 2 the lights nearby on smoke and 
 - `make_particle_pack.py <out.MPQ>` makes the test pack: objects of the dev realm in the bodies of Forever models with
   three-texture particles. Without it the layered scenes say NOPACK. Never for players.
 - To see whether the hot air does anything, compare the still wall behind a fire at levels 2 and 3: at 0 to 2 its pixels are the same.
+
+## The trails of Sprint, Dash and Charge (2026-12-31)
+
+`scenarios/ribbon_trails.lua` (40 s, `-Map 1 -Place '-1777.2,-198.8,-9.0,0.8'`) runs from side to side without a trail, with Sprint's and
+with Dash's; `ribbon_trails_report.py <run folder>` fails when one is solid white instead of blue and green. `scenarios/charfight_trails.ps1 -Exe`
+(70 s) fills the character screen's fight with rogues and warriors and takes a picture whenever one of them has a trail: Sprint blue,
+Dash green, Charge red. Until then every ribbon with a lit material was drawn in constant white (`Color_T1`'s lit shaders, 36 models).
