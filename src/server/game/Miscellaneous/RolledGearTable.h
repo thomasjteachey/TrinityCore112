@@ -483,7 +483,7 @@ namespace RolledGear
             { "Mirrored",    false, "30% chance to reflect spells" },
             { "the Feast",   true,  "Killing a player heals it fully and raises its level" },
             { "Cowardice",   true,  "Bubbles at 20% health and hearths home" },
-            { "Borrowing",   true,  "Disarms you and hits you with your own weapon" }
+            { "Borrowing",   true,  "Steals your weapon: kill it to get it back" }
         };
         return mods[mod < MONSTER_MOD_COUNT ? mod : uint8_t(MOD_NONE)];
     }

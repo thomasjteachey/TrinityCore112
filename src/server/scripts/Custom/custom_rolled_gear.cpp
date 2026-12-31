@@ -25,6 +25,16 @@ public:
     {
         RolledGear::LoadConfig();
     }
+
+    void OnStartup() override
+    {
+        RolledGear::MailLeftWeapons();
+    }
+
+    void OnUpdate(uint32 /*diff*/) override
+    {
+        RolledGear::MailLostWeapons();
+    }
 };
 
 class custom_rolled_gear_commands : public CommandScript

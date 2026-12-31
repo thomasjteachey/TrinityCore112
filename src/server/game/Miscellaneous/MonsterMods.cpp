@@ -6,9 +6,15 @@
  */
 
 #include "RolledGear.h"
+#include "CharacterCache.h"
+#include "Chat.h"
 #include "CombatAI.h"
 #include "Creature.h"
+#include "DatabaseEnv.h"
+#include "GameTime.h"
 #include "Item.h"
+#include "Log.h"
+#include "Mail.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -21,14 +27,42 @@
 #include "SpellMgr.h"
 #include "SpellPackets.h"
 #include "TemporarySummon.h"
+#include "TournamentMode.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include <algorithm>
 #include <list>
+#include <mutex>
 
 namespace RolledGear
 {
+namespace
+{
+    // A stolen weapon whose monster is no more without having been killed, on its way home by mail.
+    struct LostWeapon
+    {
+        Item* Weapon;
+        ObjectGuid Owner;
+    };
+
+    std::mutex LostLock;                                    // monsters go in the threads of their maps
+    std::vector<LostWeapon> LostWeapons;
+
+    void Lose(Item* weapon, ObjectGuid owner)
+    {
+        std::lock_guard<std::mutex> lock(LostLock);
+        LostWeapons.push_back({ weapon, owner });
+    }
+}
+
 struct MonsterState
 {
+    MonsterState() = default;
+    MonsterState(MonsterState const&) = delete;
+    MonsterState& operator=(MonsterState const&) = delete;
+    // Despawned, or its dungeon closed: whatever becomes of the monster, the weapon is never lost with it.
+    ~MonsterState() { if (Stolen) Lose(Stolen, Lender); }
+
     // Notes left by hits and deaths, done at the next update.
     ObjectGuid Slam, Purify, CopyFrom;
     uint32 CopySpell = 0;
@@ -46,6 +80,9 @@ struct MonsterState
     ReactStates React = REACT_AGGRESSIVE;
     ObjectGuid Lender;                                      // of Borrowing: whose weapon it holds
     uint32 OwnWeapon = 0;
+    Item* Stolen = nullptr;                                 // the weapon itself; none if the lender is only disarmed (bots)
+    uint32 Picture = 0;                                     // what it looks like in the monster's hand
+    bool WasActive = false;
 
     // A small one or a friend, made by another monster.
     bool Minion = false;
@@ -62,6 +99,11 @@ namespace
     constexpr uint32 FuseTime = 2000, HearthTime = 10000, BubbleTime = 8000, MinionIdle = 10000;
     constexpr uint32 MostLevels = 5;
     constexpr float ExplosionRange = 8.0f, ExplosionPart = 0.30f, SmallScale = 0.6f, WeaponDamage = 1.25f;
+
+    // From the innkeeper of Goldshire, who finds everything.
+    constexpr uint32 WeaponMailSender = 295;
+    char const* const WeaponMailSubject = "Your stolen weapon";
+    char const* const WeaponMailText = "The thief is gone, but it left this behind. I believe it is yours.";
 
     bool Tick(uint32& wait, uint32 diff)
     {
@@ -195,12 +237,82 @@ namespace
         }
     }
 
-    // The weapon goes back to its owner, whose hands are free again.
+    // A person's weapon is really taken. Bots cannot chase a thief, or read the mail: they are disarmed for a while. So is
+    // everybody whose gear is not their own just now.
+    bool CanSteal(Player const* player, Item const* weapon)
+    {
+        return !player->GetSession()->IsVirtualSession() && MayHave(player) && !player->HasAllStarPersona() && !Tournament::HasBattlegroundLoadout(player)
+            && !weapon->IsInTrade() && !weapon->GetUInt32Value(ITEM_FIELD_DURATION) && weapon->GetTemplate()->Class != ITEM_CLASS_QUEST;
+    }
+
+    std::string WeaponName(Item const* weapon)
+    {
+        char const* const name = weapon->GetTemplate()->Name1.c_str();
+        return IsRolled(weapon->GetEntry()) ? Name(weapon->GetEntry(), weapon->GetItemRandomPropertyId(), name) : std::string(name);
+    }
+
+    // Out of the inventory and into character_stolen_weapon in one go: from here on a crash cannot lose it (MailLeftWeapons).
+    void Steal(Creature* creature, MonsterState& state, Player* player, Item* weapon)
+    {
+        player->MoveItemFromInventory(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND, true);
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        weapon->DeleteFromInventoryDB(trans);
+        weapon->SaveToDB(trans);
+        trans->PAppend("REPLACE INTO character_stolen_weapon (item, owner, stolen) VALUES ({}, {}, UNIX_TIMESTAMP())",
+            weapon->GetGUID().GetCounter(), player->GetGUID().GetCounter());
+        CharacterDatabase.CommitTransaction(trans);
+
+        state.Stolen = weapon;
+        state.WasActive = creature->isActiveObject();
+        creature->setActive(true);                          // it has to be there still when its victim comes back for it
+        ChatHandler(player->GetSession()).PSendSysMessage("%s has stolen your %s! Kill it to get it back.", creature->GetName().c_str(), WeaponName(weapon).c_str());
+        TC_LOG_INFO("entities.player.items", "Borrowing: {} took {} (item {}) from {}", creature->GetGUID().ToString(), WeaponName(weapon),
+            weapon->GetGUID().GetCounter(), player->GetGUID().ToString());
+    }
+
+    // Into the hand it came from, or into the bags if there is another weapon in it by now.
+    bool HandBack(Player* player, Item* weapon)
+    {
+        if (!MayHave(player) || player->HasAllStarPersona() || Tournament::HasBattlegroundLoadout(player))
+            return false;
+
+        uint16 hand = 0;
+        if (player->IsAlive() && !player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND)
+            && player->CanEquipItem(EQUIPMENT_SLOT_MAINHAND, hand, weapon, false) == EQUIP_ERR_OK && (hand & 255) == EQUIPMENT_SLOT_MAINHAND)
+        {
+            player->EquipItem(hand, weapon, true);
+            weapon->SetState(ITEM_NEW, player);             // its row in character_inventory is to be made again
+            player->AutoUnequipOffhandIfNeed();
+        }
+        else
+        {
+            ItemPosCountVec bag;
+            if (player->CanStoreItem(NULL_BAG, NULL_SLOT, bag, weapon, false) != EQUIP_ERR_OK)
+                return false;
+            player->MoveItemToInventory(bag, weapon, true, false);
+        }
+
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        player->SaveInventoryAndGoldToDB(trans);
+        trans->PAppend("DELETE FROM character_stolen_weapon WHERE item = {}", weapon->GetGUID().GetCounter());
+        CharacterDatabase.CommitTransaction(trans);
+        ChatHandler(player->GetSession()).PSendSysMessage("You take back your %s.", WeaponName(weapon).c_str());
+        return true;
+    }
+
+    // The weapon goes back to its owner, by mail if there is no other way.
     void GiveBack(Creature* creature, MonsterState& state)
     {
         if (!state.Lender)
             return;
-        if (Player* lender = ObjectAccessor::GetPlayer(*creature, state.Lender))
+        Player* lender = ObjectAccessor::GetPlayer(*creature, state.Lender);
+        if (Item* weapon = std::exchange(state.Stolen, nullptr))
+        {
+            if (!lender || !HandBack(lender, weapon))
+                Lose(weapon, state.Lender);
+            creature->setActive(state.WasActive);
+        }
+        else if (lender)
             lender->RemoveAurasDueToSpell(SpellDisarm, creature->GetGUID());
         creature->SetVirtualItem(0, state.OwnWeapon);
         state.Lender.Clear();
@@ -209,18 +321,27 @@ namespace
     void Borrow(Creature* creature, MonsterState& state)
     {
         Player* player = creature->GetVictim() ? creature->GetVictim()->ToPlayer() : nullptr;
-        if (!player || !Victim(creature, player->GetGUID(), 8.0f) || player->IsInFeralForm() || !player->GetWeaponForAttack(BASE_ATTACK, true))
+        if (!player || !Victim(creature, player->GetGUID(), 8.0f) || player->IsInFeralForm())
             return;
-        uint32 const weapon = player->GetUInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID);
+        Item* weapon = player->GetWeaponForAttack(BASE_ATTACK, true);
+        uint32 const picture = player->GetUInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID);
+        if (!weapon || !picture)
+            return;
         state.BorrowWait = BorrowEvery;
         creature->CastSpell(player, SpellDisarm, true);
-        if (!weapon || !player->HasAura(SpellDisarm, creature->GetGUID()))
+        if (!player->HasAura(SpellDisarm, creature->GetGUID()))
             return;                                         // it missed, or the player cannot be disarmed
 
-        static char const* const lines[] = { "Yoink!", "Ooh, is this for me?", "Mine now!", "I'll give it back. Probably." };
+        static char const* const lines[] = { "Yoink!", "Ooh, is this for me?", "Mine now!", "Finders keepers!" };
         state.Lender = player->GetGUID();
         state.OwnWeapon = creature->GetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID);
-        creature->SetVirtualItem(0, weapon);
+        state.Picture = picture;
+        if (CanSteal(player, weapon))
+        {
+            player->RemoveAurasDueToSpell(SpellDisarm, creature->GetGUID());    // free to draw another one
+            Steal(creature, state, player, weapon);
+        }
+        creature->SetVirtualItem(0, picture);
         creature->SetSheath(SHEATH_STATE_MELEE);
         creature->Say(OneOf(lines), LANG_UNIVERSAL);
     }
@@ -361,7 +482,8 @@ void OnKill(Unit* attacker, Unit* victim)
         if (MonsterState* state = creature->GetMonsterState(); state && !state->Minion)
         {
             StopHearth(creature, *state);
-            GiveBack(creature, *state);
+            if (!state->Stolen)
+                GiveBack(creature, *state);
             if (HasMonsterMod(MonsterField(creature), EXPLOSIVE))
             {
                 state->Fuse = FuseTime;
@@ -381,6 +503,7 @@ void UpdateMonster(Creature* creature, uint32 diff)
 
     if (!creature->IsAlive())
     {
+        GiveBack(creature, state);
         if (state.Fuse && Tick(state.Fuse, diff))
             Explode(creature);
         return;
@@ -418,10 +541,15 @@ void UpdateMonster(Creature* creature, uint32 diff)
     Tick(state.PurifyWait, diff);
     Tick(state.CopyWait, diff);
 
+    // A stolen weapon it keeps, also after the fight: only its death gives it back.
+    if (state.Stolen && creature->GetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID) != state.Picture)
+        creature->SetVirtualItem(0, state.Picture);
+
     if (!creature->IsInCombat() || creature->IsInEvadeMode())
     {
         StopHearth(creature, state);
-        GiveBack(creature, state);
+        if (!state.Stolen)
+            GiveBack(creature, state);
         state.Slam.Clear();
         state.Purify.Clear();
         state.CopySpell = 0;
@@ -430,7 +558,7 @@ void UpdateMonster(Creature* creature, uint32 diff)
         return;
     }
 
-    if (state.Lender)
+    if (state.Lender && !state.Stolen)
     {
         Player* lender = ObjectAccessor::GetPlayer(*creature, state.Lender);
         if (!lender || !lender->IsAlive() || !lender->HasAura(SpellDisarm, creature->GetGUID()))
@@ -511,6 +639,74 @@ void UpdateMonster(Creature* creature, uint32 diff)
         Jump(creature, enemy);
         state.JumpWait = urand(5000, 8000);
     }
+}
+
+// From the world's own thread, when no map is being updated: the owner may be anywhere, or not online.
+void MailLostWeapons()
+{
+    std::vector<LostWeapon> lost;
+    {
+        std::lock_guard<std::mutex> lock(LostLock);
+        lost.swap(LostWeapons);
+    }
+    for (LostWeapon const& one : lost)
+    {
+        ObjectGuid::LowType const item = one.Weapon->GetGUID().GetCounter(), owner = one.Owner.GetCounter();
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        trans->PAppend("DELETE FROM character_stolen_weapon WHERE item = {}", item);
+        if (sCharacterCache->HasCharacterCacheEntry(one.Owner))
+            MailDraft(WeaponMailSubject, WeaponMailText).AddItem(one.Weapon)
+                .SendMailTo(trans, MailReceiver(ObjectAccessor::FindConnectedPlayer(one.Owner), owner), MailSender(MAIL_CREATURE, WeaponMailSender), MAIL_CHECK_MASK_COPIED);
+        else
+        {
+            Item::DeleteFromDB(trans, item);                // the character is no more
+            delete one.Weapon;
+        }
+        CharacterDatabase.CommitTransaction(trans);
+    }
+}
+
+// The monsters of before the restart are gone, and what they held goes home. Before anybody is online: rows are enough.
+void MailLeftWeapons()
+{
+    CharacterDatabase.DirectExecute("CREATE TABLE IF NOT EXISTS character_stolen_weapon ("
+        "item INT UNSIGNED NOT NULL COMMENT 'item_instance.guid', owner INT UNSIGNED NOT NULL COMMENT 'characters.guid', "
+        "stolen INT UNSIGNED NOT NULL COMMENT 'unix time', PRIMARY KEY (item)) ENGINE=InnoDB "
+        "COMMENT='Weapons monsters of Borrowing hold (MonsterMods.cpp)'");
+
+    QueryResult left = CharacterDatabase.Query("SELECT s.item, s.owner FROM character_stolen_weapon s JOIN item_instance i ON i.guid = s.item");
+    if (!left)
+        return;
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    time_t const now = GameTime::GetGameTime();
+    do
+    {
+        uint32 const item = (*left)[0].GetUInt32(), owner = (*left)[1].GetUInt32(), mail = sObjectMgr->GenerateMailID();
+        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_MAIL);
+        stmt->setUInt32(0, mail);
+        stmt->setUInt8(1, uint8(MAIL_CREATURE));
+        stmt->setInt8(2, int8(MAIL_STATIONERY_DEFAULT));
+        stmt->setUInt16(3, 0);
+        stmt->setUInt32(4, WeaponMailSender);
+        stmt->setUInt32(5, owner);
+        stmt->setString(6, WeaponMailSubject);
+        stmt->setString(7, WeaponMailText);
+        stmt->setBool(8, true);
+        stmt->setUInt64(9, uint64(now + 30 * DAY));
+        stmt->setUInt64(10, uint64(now));
+        stmt->setUInt32(11, 0);
+        stmt->setUInt32(12, 0);
+        stmt->setUInt8(13, uint8(MAIL_CHECK_MASK_COPIED));
+        trans->Append(stmt);
+        stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_MAIL_ITEM);
+        stmt->setUInt32(0, mail);
+        stmt->setUInt32(1, item);
+        stmt->setUInt32(2, owner);
+        trans->Append(stmt);
+        trans->PAppend("DELETE FROM character_stolen_weapon WHERE item = {}", item);
+    } while (left->NextRow());
+    CharacterDatabase.DirectCommitTransaction(trans);
+    TC_LOG_INFO("server.loading", ">> Mailed {} stolen weapons home", left->GetRowCount());
 }
 
 std::shared_ptr<MonsterState> NewMonsterState()

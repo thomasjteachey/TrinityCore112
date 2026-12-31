@@ -65,7 +65,7 @@ local function Start(entry, rarity, mods, calm)
     if UnitIsDeadOrGhost("player") then GM(".revive", 1.5) end
     GM(".go xyz " .. place, 0.8)
     GM(".modify hp 30000", 0.3)
-    GM(".npc add temp " .. entry, 0.5)
+    GM(".npc add temp loot " .. entry, 0.5)      -- without "loot" it is gone the moment it dies
     GM(".go xyz " .. back, 1.2)
     Secure("TargetNearestEnemy()")
     wait(0.3)
@@ -79,6 +79,13 @@ local function Start(entry, rarity, mods, calm)
     return true
 end
 local function Hurt(part) GM(".damage " .. math.max(1, math.floor(UnitHealthMax("target") * part)), 0.4) end
+-- Dead by exactly the health it has left: more would throw the body away (DeathThrow). The client lets go of a target that
+-- dies, so it is taken back to look at it.
+local function Kill()
+    GM(".damage " .. math.max(1, UnitHealth("target")), 0.6)
+    if not UnitExists("target") then Secure("TargetLastTarget()") wait(0.2) end
+    return UnitExists("target") and UnitIsDead("target")
+end
 local function Level() return UnitLevel("target") end
 local function Near()
     local seen, count = {}, 0
@@ -95,7 +102,7 @@ local function Near()
     return count, seen
 end
 
-local tests = {}
+local tests, robbed = {}
 function tests.names()
     if not Start(KNIGHT, 4, "pounding feast cowardice borrowing", true) then return end
     Check(UnitName("target") == "Pounding Scarlet Knight of the Feast, Cowardice and Borrowing", "its name: " .. UnitName("target"))
@@ -114,21 +121,24 @@ function tests.pounding()
 end
 function tests.purifying()
     if not Start(BEAST, 1, "purifying", true) then return end
+    Secure("TargetUnit('player')")            -- the command gives it to the target
+    wait(0.2)
     GM(".aura 1459")
     GM(".aura 1126")
     local function Buffs() local n = 0 for i = 1, 40 do local _, _, _, _, kind = UnitBuff("player", i) if kind == "Magic" then n = n + 1 end end return n end
     local before = Buffs()
+    Secure("TargetNearestEnemy()")
+    wait(0.3)
     GM(".gm off")
     GM(".damage 5")
-    Check(before > 0 and Until(15, function() return Buffs() < before end), ("Purifying: %d magic buffs, then %d"):format(before, Buffs()))
+    local gone = Until(15, function() return Buffs() < before end)
+    Check(before == 2 and gone, ("Purifying: %d magic buffs, then %d"):format(before, Buffs()))
     Log("    dispels in the combat log: " .. Fought("DISPEL", "it"))
 end
 function tests.explosive()
     if not Start(BEAST, 1, "explosive") then return end
-    Hurt(2)
     local before = UnitHealth("player")
-    Check(UnitIsDead("target"), "Explosive: it is dead")
-    wait(0.8)
+    Check(Kill(), "Explosive: it is dead")
     Shot("explosive, before")
     local hit = Until(4, function() return Fought("SPELL_DAMAGE", "it") > 0 end)
     Shot("explosive, after")
@@ -151,10 +161,10 @@ function tests.splitting()
         if UnitName("target") == "Rabid Shardtooth" or UnitClassification("target") == "normal" then small = true break end
     end
     if small then
-        GM(".damage 100000", 0.8)
+        local dead = Kill()
         Secure('InteractUnit("target")')
         wait(0.8)
-        Check(UnitIsDead("target") and GetNumLootItems() == 0, "Splitting: a small one leaves nothing, " .. GetNumLootItems() .. " items")
+        Check(dead and GetNumLootItems() == 0, "Splitting: a small one leaves nothing, " .. GetNumLootItems() .. " items")
         CloseLoot()
     else Check(false, "Splitting: a small one to kill") end
 end
@@ -173,7 +183,7 @@ function tests.jittery()
         heard = {}
         GM(".npc info", 0.5)
         local x, y
-        for _, one in ipairs(heard) do x, y = one.text:match("X: (%-?[%d%.]+) Y: (%-?[%d%.]+)") if x then break end end
+        for _, one in ipairs(heard) do x, y = one.text:match("Position: (%-?[%d%.]+) (%-?[%d%.]+)") if x then break end end
         if x then
             x, y = tonumber(x), tonumber(y)
             if where and math.sqrt((x - where[1]) ^ 2 + (y - where[2]) ^ 2) > 3 then jumps = jumps + 1 end
@@ -183,10 +193,11 @@ function tests.jittery()
     Check(jumps >= 1, "Jittery: jumped " .. jumps .. " times")
 end
 function tests.copycat()
-    local copied = {}
-    for _, spell in ipairs({ 133, 116, 5176, 403, 585, 686 }) do GM(".learn " .. spell, 0.2) end
+    -- Fireball, Frostbolt, Fire Blast. Wrath, Smite and Lightning Bolt have scripts of their own here and are never copied.
+    local copied, spells = {}, { 133, 116, 2136 }
+    for _, spell in ipairs(spells) do GM(".learn " .. spell, 0.3) end
     if not Start(BEAST, 2, "copycat giant") then return end
-    for _, spell in ipairs({ 133, 116, 5176, 403, 585, 686 }) do
+    for _, spell in ipairs(spells) do
         fight = {}
         for _ = 1, 3 do GM((".cast %d triggered"):format(spell), 0.9) end
         local hits = Fought("SPELL_DAMAGE", me)
@@ -194,9 +205,9 @@ function tests.copycat()
         local count, last = Fought("SPELL_DAMAGE", "it", GetSpellInfo(spell))
         Log(("    %s: %d hits, copied %d times for %s"):format(GetSpellInfo(spell), hits, count, tostring(last and last.a)))
         if count > 0 then table.insert(copied, (GetSpellInfo(spell))) end
-        wait(2.5)
+        wait(8)                                 -- it copies every eight seconds
     end
-    Check(#copied >= 2, "Copycat: copied " .. table.concat(copied, ", "))
+    Check(#copied == 3, "Copycat: copied " .. table.concat(copied, ", "))
 end
 function tests.mirrored()
     if not Start(BEAST, 2, "mirrored giant") then return end
@@ -207,25 +218,116 @@ function tests.mirrored()
     for _, one in ipairs(fight) do if one.what == "SPELL_MISSED" and one.a == "REFLECT" then back = back + 1 end end
     Check(back >= 2 and back <= 14, "Mirrored: " .. back .. " of 24 reflected")
 end
+-- It takes the weapon itself: the hand is empty until the monster is dead, also after the fight.
+local function Hand() return GetInventoryItemLink("player", 16) end
+local function Carried(link)
+    local count = 0
+    for bag = 0, 4 do for slot = 1, GetContainerNumSlots(bag) do if GetContainerItemLink(bag, slot) == link then count = count + 1 end end end
+    return count
+end
+local function Robbed(mods)
+    if not Start(KNIGHT, 1, mods or "borrowing") then return end
+    local mine = Hand()
+    if not mine then Check(false, "Borrowing: I have a weapon to begin with") return end
+    if not Until(14, function() return not Hand() end) then Check(false, "Borrowing: it steals the weapon") return end
+    wait(0.5)
+    return mine
+end
+-- The letters in the box, and the weapon out of them.
+local function Post(link, take)
+    GM(".mailbox", 1)
+    CheckInbox()
+    wait(1.5)
+    local found = 0
+    for i = GetInboxNumItems(), 1, -1 do
+        local _, _, sender, subject = GetInboxHeaderInfo(i)
+        if subject == "Your stolen weapon" and GetInboxItemLink(i, 1) == link then
+            found = found + 1
+            Log(("    a letter from %s with %s"):format(tostring(sender), link:gsub("|", "!")))
+            if take then TakeInboxItem(i, 1) wait(1) end
+        end
+    end
+    CloseMail()
+    return found
+end
+local function Wear(link)
+    for bag = 0, 4 do for slot = 1, GetContainerNumSlots(bag) do
+        if GetContainerItemLink(bag, slot) == link then Secure(("PickupContainerItem(%d, %d) PickupInventoryItem(16)"):format(bag, slot)) wait(1) return end
+    end end
+end
 function tests.borrowing()
-    if not Start(KNIGHT, 1, "borrowing") then return end
-    local function Disarmed() for i = 1, 40 do local name = UnitDebuff("player", i) if name == "Disarm" then return true end end end
-    Check(Until(14, Disarmed), "Borrowing: disarmed")
-    wait(0.8)
-    Shot("borrowing")
+    local mine = Robbed()
+    if not mine then return end
+    Check(Carried(mine) == 0, "Borrowing: the hand is empty, and it is not in the bags")
+    local disarmed = false
+    for i = 1, 40 do if UnitDebuff("player", i) == "Disarm" then disarmed = true end end
+    Check(not disarmed, "Borrowing: I may draw another weapon")
     Check(Heard("CHAT_MSG_MONSTER_SAY") ~= nil, "Borrowing: it is happy about it")
-    Check(Until(14, function() return not Disarmed() end), "Borrowing: and has the weapon back")
-    wait(0.6)
+    local told = false
+    for _, one in ipairs(heard) do if one.text:find("has stolen your") then told = true end end
+    Check(told, "Borrowing: I am told")
+    Shot("borrowing")
+    -- the fight ends, and it keeps the weapon
+    GM(".gm on", 0.3)
+    GM(".combatstop", 0.2)
+    wait(12)
+    Check(not Hand() and Carried(mine) == 0, "Borrowing: it keeps the weapon after the fight")
+    Secure("TargetNearestEnemy()")
+    wait(0.3)
+    Shot("borrowing, after the fight")
+    GM(".gm off", 0.3)
+    Check(Kill(), "Borrowing: it is dead")
+    wait(0.5)
+    Check(Hand() == mine and Carried(mine) == 0, "Borrowing: its death puts the weapon back in my hand")
     Shot("borrowing, given back")
 end
-function tests.borrowing_dies()
-    if not Start(KNIGHT, 1, "borrowing") then return end
-    local function Disarmed() for i = 1, 40 do local name = UnitDebuff("player", i) if name == "Disarm" then return true end end end
-    if Until(14, Disarmed) then
-        wait(0.5)
-        GM(".damage 100000", 0.8)
-        Check(UnitIsDead("target") and not Disarmed(), "Borrowing: its death gives the weapon back")
-    else Check(false, "Borrowing: disarmed a second time") end
+function tests.borrowing_bags()
+    local mine = Robbed()
+    if not mine then return end
+    GM(".additem 2488", 1)                          -- Gladius, white
+    local _, other = GetItemInfo(2488)
+    for bag = 0, 4 do for slot = 1, GetContainerNumSlots(bag) do local link = GetContainerItemLink(bag, slot) if link and link:find("item:2488:") then other = link end end end
+    Wear(other)
+    Check(Hand() == other, "Borrowing: I drew another weapon in the fight")
+    wait(1)
+    Check(Kill(), "Borrowing: it is dead again")
+    wait(0.5)
+    Check(Hand() == other and Carried(mine) == 1, "Borrowing: the hand is full, so it is in the bags, once")
+    GM(".combatstop", 1)
+    Wear(mine)
+    Check(Hand() == mine, "Borrowing: and can be worn again")
+    GM(".additem 2488 -1", 0.5)
+end
+function tests.borrowing_gone()
+    local mine = Robbed()
+    if not mine then return end
+    GM(".npc delete", 1.5)
+    Check(not Hand() and Carried(mine) == 0, "Borrowing: the monster vanished, the hand is still empty")
+    Check(Post(mine, true) == 1, "Borrowing: one letter with the weapon")
+    Check(Carried(mine) == 1, "Borrowing: taken out of it, once")
+    GM(".combatstop", 1)
+    Wear(mine)
+    Check(Hand() == mine, "Borrowing: and worn again")
+end
+-- The last one: I log out, the realm stops with the monster still holding it. monster_mods_after.lua looks in the mail.
+function tests.borrowing_restart()
+    local mine = Robbed()
+    robbed = mine ~= nil
+    if mine then Log("LEFT WITH IT " .. mine:gsub("|", "!")) end
+end
+function tests.after_restart()
+    Check(not Hand(), "Borrowing: after the restart the hand is empty")
+    GM(".mailbox", 1)
+    CheckInbox()
+    wait(1.5)
+    local link
+    for i = 1, GetInboxNumItems() do local _, _, _, subject = GetInboxHeaderInfo(i) if subject == "Your stolen weapon" then link = GetInboxItemLink(i, 1) end end
+    CloseMail()
+    Check(link ~= nil, "Borrowing: after the restart it is in the mail: " .. tostring(link and link:gsub("|", "!")))
+    if not link then return end
+    Check(Post(link, true) == 1 and Carried(link) == 1, "Borrowing: once")
+    Wear(link)
+    Check(Hand() == link, "Borrowing: and in my hand again")
 end
 function tests.cowardice()
     if not Start(KNIGHT, 1, "cowardice") then return end
@@ -249,8 +351,7 @@ function tests.cowardice_stopped()
     Check(not cast, "Cowardice: a stun stops the cast")
     wait(6)
     Check(UnitExists("target") and not UnitIsDead("target"), "Cowardice: so it is still here")
-    GM(".damage 100000", 0.5)
-    Check(UnitIsDead("target"), "Cowardice: and can be killed")
+    Check(Kill(), "Cowardice: and can be killed")
 end
 function tests.feast()
     if not Start(KNIGHT, 2, "feast savage") then return end
@@ -271,7 +372,8 @@ function tests.feast()
     GM(".revive", 1.5)
 end
 
-local order = { "names", "pounding", "purifying", "explosive", "splitting", "popular", "jittery", "copycat", "mirrored", "borrowing", "borrowing_dies", "cowardice", "cowardice_stopped", "feast" }
+local order = { "names", "pounding", "purifying", "explosive", "splitting", "popular", "jittery", "copycat", "mirrored", "cowardice", "cowardice_stopped", "feast",
+    "borrowing", "borrowing_bags", "borrowing_gone", "borrowing_restart" }
 local script = coroutine.create(function()
     wait(4)
     Secure("CameraZoomOut(9)")
@@ -280,8 +382,8 @@ local script = coroutine.create(function()
         tests[name]()
         wait(0.3)
     end
-    Clear()
-    for _, spell in ipairs({ 133, 116, 5176, 403, 585, 686 }) do GM(".unlearn " .. spell, 0.2) end
+    if not robbed then Clear() end                  -- a deleted monster sends the weapon home: this one is to be found by the restart
+    for _, spell in ipairs({ 133, 116, 2136 }) do GM(".unlearn " .. spell, 0.2) end
     GM(".unaura all", 0.3)
     GM(".gm off")
     Log("done")
