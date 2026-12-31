@@ -3225,6 +3225,19 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         if (!player)
             return false;
 
+        // A restoration shaman running as a Ghost Wolf goes away from whoever
+        // is hitting it, which need not be its target.
+        if (player->GetClass() == CLASS_SHAMAN && playerbot::PvpCore::IsInDefensiveHealerForm(player))
+        {
+            Unit* threat = playerbot::PvpCore::GetDefensiveFormThreat(player);
+            if (!threat)
+                return false;
+
+            player->AttackStop();
+            MoveAwayFromUnit(player, threat, 28.0f);
+            return true;
+        }
+
         // Preserve the completed Elune's Grace invisibility instead of
         // immediately attacking and cancelling it on the next tactical tick.
         if (player->HasInvisibilityAura())
@@ -5983,6 +5996,18 @@ namespace playerbot
 
         if (TryDrivePlayerbotEscapeAura(player, target))
             return true;
+
+        // A restoration druid is a bear because of the player hitting it. It
+        // fights that one where it stands and does not run at its old target.
+        if (player->GetClass() == CLASS_DRUID && playerbot::PvpCore::IsInDefensiveHealerForm(player))
+        {
+            target = playerbot::PvpCore::GetDefensiveFormThreat(player);
+            if (!target)
+            {
+                player->AttackStop();
+                return true;
+            }
+        }
 
         player->SetSelection(target->GetGUID());
 
