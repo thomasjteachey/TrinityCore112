@@ -12,6 +12,7 @@
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "Util.h"
 
 using namespace Trinity::ChatCommands;
 
@@ -45,13 +46,25 @@ public:
         return commandTable;
     }
 
-    // .rolled monster <0-4>: the creature you have selected becomes white, green, blue, purple or orange
-    static bool HandleMonster(ChatHandler* handler, uint8 rarity)
+    // .rolled monster <0-4> [modifier...]: the creature you have selected becomes white, green, blue, purple or orange,
+    // with the modifiers you name (swift, feast, cowardice...) or with random ones
+    static bool HandleMonster(ChatHandler* handler, uint8 rarity, Tail names)
     {
         Creature* creature = handler->getSelectedCreature();
         if (!creature || rarity >= RolledGear::RARITY_COUNT)
             return false;
-        RolledGear::MakeMonster(creature, rarity);
+
+        std::vector<uint8> mods;
+        for (std::string_view name : Trinity::Tokenize(names, ' ', false))
+        {
+            uint8 mod = RolledGear::MOD_NONE + 1;
+            while (mod < RolledGear::MONSTER_MOD_COUNT && !StringContainsStringI(RolledGear::MonsterModAbout(mod).name, name))
+                ++mod;
+            if (mod == RolledGear::MONSTER_MOD_COUNT)
+                return false;
+            mods.push_back(mod);
+        }
+        RolledGear::MakeMonster(creature, rarity, mods);
         handler->PSendSysMessage("%s: %u of %u health", RolledGear::MonsterName(RolledGear::MonsterField(creature), creature->GetName().c_str()).c_str(),
             creature->GetHealth(), creature->GetMaxHealth());
         return true;

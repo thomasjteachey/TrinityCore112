@@ -18,6 +18,8 @@
 
 #include "Define.h"
 #include "RolledGearTable.h"
+#include <memory>
+#include <vector>
 
 class Creature;
 class GameObject;
@@ -25,6 +27,7 @@ class Item;
 class Player;
 class SpellInfo;
 class Unit;
+enum DamageEffectType : uint8;
 enum WeaponAttackType : uint8;
 struct Loot;
 
@@ -47,7 +50,7 @@ namespace RolledGear
     // A creature that is being made, or one that comes back to life in place, gets its rarity.
     TC_GAME_API void RollMonster(Creature* creature, bool again);
     // The same with a rarity of the caller's choice (the .monster command).
-    TC_GAME_API void MakeMonster(Creature* creature, uint8 rarity);
+    TC_GAME_API void MakeMonster(Creature* creature, uint8 rarity, std::vector<uint8> const& mods = {});
     TC_GAME_API uint32 MonsterField(Unit const* unit);
     TC_GAME_API float HealthFactor(Creature const* creature);
 
@@ -55,8 +58,22 @@ namespace RolledGear
 
     // spell is nullptr for a white hit.
     TC_GAME_API float DamageFactor(Unit const* attacker, Unit const* victim, SpellInfo const* spell, WeaponAttackType attack);
-    TC_GAME_API void OnDamage(Unit* attacker, Unit const* victim, uint32 damage);
+    TC_GAME_API void OnDamage(Unit* attacker, Unit* victim, uint32 damage, DamageEffectType type, SpellInfo const* spell);
     TC_GAME_API float DebuffFactor(Unit const* caster, Unit const* target, SpellInfo const* spell, uint32 mechanicMask);
+
+    // ---- modifiers that do something of their own (MonsterMods.cpp) ----
+
+    struct MonsterState;
+    std::shared_ptr<MonsterState> NewMonsterState();
+    // The creature gets these rarity and modifiers: whatever the ones before were up to ends.
+    void StartMonster(Creature* creature, uint32 field);
+    void UpdateMonster(Creature* creature, uint32 diff);
+    void OnHit(Unit* attacker, Unit* victim, DamageEffectType type, SpellInfo const* spell);
+    void OnKill(Unit* attacker, Unit* victim);
+    // Made by another monster: no loot, no experience, no credit.
+    TC_GAME_API bool IsMinion(Unit const* unit);
+    float MinionHealth(Creature const* creature);
+    float StateDamage(Creature const* creature);
 
     // ---- loot ----
 

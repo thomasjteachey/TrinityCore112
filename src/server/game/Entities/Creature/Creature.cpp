@@ -49,6 +49,7 @@
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "GroupMgr.h"
+#include "Miscellaneous/Hirelings.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "LootMgr.h"
@@ -783,6 +784,9 @@ void Creature::Update(uint32 diff)
 
     UpdateMovementFlags();
 
+    if (m_monsterState)
+        RolledGear::UpdateMonster(this, diff);
+
     sScriptMgr->OnAllCreatureUpdate(this, diff);
 
     switch (m_deathState)
@@ -1427,6 +1431,11 @@ void Creature::SetLootRecipient(Unit* unit, bool withGroup)
     Player* player = unit->GetCharmerOrOwnerPlayerOrPlayerItself();
     if (!player)                                             // normal creature, no player involved
         return;
+
+    // A hired fighter tags for whoever is paying it (Hirelings.h): the loot, the
+    // experience and the quest credit all follow the tag.
+    if (Player* employer = Hirelings::EmployerOf(player))
+        player = employer;
 
     bool disableLootTagging = GetCreatureTemplate()->DisableLootTag;
 
@@ -4132,9 +4141,16 @@ void Creature::ClearTextRepeatGroup(uint8 textGroup)
         groupItr->second.clear();
 }
 
+RolledGear::MonsterState& Creature::MakeMonsterState()
+{
+    m_monsterState = RolledGear::NewMonsterState();
+    return *m_monsterState;
+}
+
 bool Creature::CanGiveExperience() const
 {
     return !IsCritter()
+        && !RolledGear::IsMinion(this)
         && !IsPet()
         && !IsTotem()
         && !(GetCreatureTemplate()->flags_extra & CREATURE_FLAG_EXTRA_NO_XP);

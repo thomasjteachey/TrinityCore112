@@ -33,6 +33,7 @@
 
 #include "Custom/custom_loot_chest_helper.h"
 #include "Custom/custom_bounty.h"
+#include "Custom/custom_hirelings.h"
 
 #include "Bag.h"
 #include "CellImpl.h"
@@ -58,6 +59,7 @@
 #include "Item.h"
 #include "Log.h"
 #include "Loot.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Miscellaneous/PairStance.h"
 #include "Miscellaneous/Mokgora.h"
 #include "Miscellaneous/RolledGear.h"
@@ -81,6 +83,7 @@
 #include "Spell.h"
 #include "Random.h"
 #include "SharedDefines.h"
+#include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "Trainer.h"
@@ -282,6 +285,9 @@ namespace
     {
         ObjectGuid masterGuid;
         ObjectGuid orderedTargetGuid;
+        // A hired fighter's last ordered target, kept for as long as it lasts:
+        // the order is what allows it to go on with somebody who has not hit back.
+        ObjectGuid hirelingOrderGuid;
         bool passive = false;
         bool stay = false;
         bool engaged = false;
@@ -3188,6 +3194,10 @@ namespace
                 continue;
 
             if (!playerbot::IsManagedRandomBot(ally) || playerbot::PveManager::IsPvpOnlyBot(ally))
+                continue;
+
+            // Paid to be somewhere else: its fights are its employer's.
+            if (Hirelings::IsHireling(ally))
                 continue;
 
             if (!bot->IsWithinDistInMap(ally, 30.0f))
@@ -20388,6 +20398,439 @@ namespace
         return false;
     }
 
+    // ------------------------------------------------------------------
+    // Hired fighters (Custom/custom_hirelings.cpp)
+    // ------------------------------------------------------------------
+    //
+    // A world bot paid for its time off a bounty board, or a copy of another
+    // player's character whose likeness is on offer. The contract, the clock and
+    // the money are that script's; this owns what the fighter does with its day:
+    // stay close, join its employer's fights, patch itself up, ride along. Both
+    // kinds run this one tick, and it replaces the bot's own ticks completely -
+    // no errands, no quests, nobody of its own to hunt.
+    //
+    // It starts nothing. A creature or a person is fair game once it is fighting
+    // the employer or the fighter, or once the employer orders it.
+
+    // How far from the employer a fight may be picked up, and how far one may
+    // drag the fighter before it lets go and comes back.
+    constexpr float kHirelingAssistYards = 40.0f;
+    constexpr float kHirelingLeashYards = 60.0f;
+    constexpr float kHirelingFollowYards = 3.0f;
+    // Sitting down to eat is broken off once the employer has got this far.
+    constexpr float kHirelingRestYards = 30.0f;
+
+    Unit* PickHirelingTarget(Player* hireling, PveBotState& state, Player* employer)
+    {
+        Unit* best = nullptr;
+        float bestScore = 0.0f;
+        std::unordered_set<uint64> seen;
+
+        auto const consider = [&](Unit* candidate, float weight)
+        {
+            if (!candidate || !candidate->IsInWorld() || !candidate->IsAlive() ||
+                !seen.insert(candidate->GetGUID().GetRawValue()).second)
+                return;
+            if (candidate->FindMap() != hireling->FindMap() || !hireling->IsValidAttackTarget(candidate) ||
+                IsRecentBadTarget(state, candidate->GetGUID()))
+                return;
+            if (candidate->GetDistance(employer) > kHirelingAssistYards)
+                return;
+            if (Creature const* creature = candidate->ToCreature())
+                if (creature->IsInEvadeMode() || IsTargetDummyByIdentity(creature))
+                    return;
+            // The employer's sheep stays a sheep.
+            if (candidate->HasBreakableByDamageCrowdControlAura())
+                return;
+
+            float const score = weight - hireling->GetDistance(candidate);
+            if (!best || score > bestScore)
+            {
+                best = candidate;
+                bestScore = score;
+            }
+        };
+
+        // What the employer is hitting first, so the two of them kill one thing
+        // at a time; then whatever is on the employer; then on the fighter.
+        if (employer->IsInCombat())
+        {
+            consider(employer->GetVictim(), 60.0f);
+            // A caster has no victim, only something selected and in the fight.
+            if (Unit* selected = ObjectAccessor::GetUnit(*employer, employer->GetTarget()))
+                if (employer->IsInCombatWith(selected))
+                    consider(selected, 60.0f);
+
+            for (Unit* attacker : employer->getAttackers())
+                consider(attacker, 40.0f);
+            for (auto const& [guid, reference] : employer->GetCombatManager().GetPvPCombatRefs())
+                consider(reference->GetOther(employer), 40.0f);
+            for (auto const& [guid, reference] : employer->GetCombatManager().GetPvECombatRefs())
+                consider(reference->GetOther(employer), 20.0f);
+        }
+
+        for (Unit* attacker : hireling->getAttackers())
+            consider(attacker, 30.0f);
+        for (auto const& [guid, reference] : hireling->GetCombatManager().GetPvECombatRefs())
+            consider(reference->GetOther(hireling), 10.0f);
+
+        return best;
+    }
+
+    // Rides what the employer rides, by the same mount, so the two keep pace
+    // whatever either one has in its stable.
+    void KeepHirelingMounted(Player* hireling, Player* employer)
+    {
+        Unit::AuraEffectList const& ridden = employer->GetAuraEffectsByType(SPELL_AURA_MOUNTED);
+        if (ridden.empty())
+        {
+            if (hireling->IsMounted())
+                playerbot::PvpClassActions::ForceDismount(hireling);
+            return;
+        }
+
+        if (hireling->IsMounted() || hireling->IsInCombat() || hireling->IsInWater() || !hireling->IsOutdoors() ||
+            hireling->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        uint32 const mountSpellId = ridden.front()->GetId();
+        if (hireling->GetShapeshiftForm() != FORM_NONE)
+            hireling->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
+        hireling->CastSpell(hireling, mountSpellId, true);
+    }
+
+    // Map thread, from the bot's lifecycle tick or the copies' one.
+    void RunHirelingTick(Player* hireling, PveBotState& state)
+    {
+        PveTimePoint const now = PveClock::now();
+        if (now < state.nextFastTick)
+            return;
+        state.nextFastTick = now + std::chrono::milliseconds(250);
+
+        // Dead: the contract picks it up from here (or the bot's own death
+        // recovery does, once the contract has let go of it).
+        if (!hireling->IsAlive())
+        {
+            if (state.engaged)
+                DisengagePveCombat(hireling, state);
+            return;
+        }
+
+        if (hireling->HasUnitState(UNIT_STATE_CONTROLLED) || now < state.feignHoldUntil)
+            return;
+
+        if (Spell const* channelled = hireling->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+        {
+            SpellInfo const* channelInfo = channelled->GetSpellInfo();
+            if (channelInfo && channelInfo->IsChanneled() && !channelInfo->IsMoveAllowedChannel())
+                return;
+        }
+
+        Player* employer = Hirelings::EmployerOf(hireling);
+        if (!employer || !employer->IsInWorld())
+        {
+            if (state.engaged)
+                DisengagePveCombat(hireling, state);
+            return;
+        }
+
+        float const employerDistance = hireling->GetDistance(employer);
+        Unit* target = state.engaged ? ResolveAttackableByGuid(hireling, hireling->GetTarget()) : nullptr;
+
+        if (!state.orderedTargetGuid.IsEmpty())
+        {
+            state.hirelingOrderGuid = state.orderedTargetGuid;
+            state.orderedTargetGuid = ObjectGuid::Empty;
+            if (Unit* ordered = ResolveAttackableByGuid(hireling, state.hirelingOrderGuid))
+                target = ordered;
+        }
+
+        if (state.passive || (!state.stay && employerDistance > kHirelingLeashYards))
+        {
+            target = nullptr;
+            state.hirelingOrderGuid = ObjectGuid::Empty;
+        }
+        else if (!target)
+            target = PickHirelingTarget(hireling, state, employer);
+        else if (target->GetGUID() != state.hirelingOrderGuid && target->GetTypeId() != TYPEID_PLAYER)
+        {
+            // Somebody has come for the employer: that outranks the wildlife.
+            Unit* const better = PickHirelingTarget(hireling, state, employer);
+            if (better && better->GetTypeId() == TYPEID_PLAYER)
+                target = better;
+        }
+
+        if (target)
+        {
+            if (hireling->GetTarget() != target->GetGUID())
+                hireling->SetSelection(target->GetGUID());
+            if (!state.engaged)
+            {
+                state.engaged = true;
+                state.engagedSince = now;
+                RemoveRestAuras(hireling);
+                state.restingUntil = now;
+                hireling->SetStandState(UNIT_STAND_STATE_STAND);
+            }
+            playerbot::PvpCore::SetPveCombatEngagement(hireling->GetGUID(), true);
+            ExecuteEngagedCombatTick(hireling, state);
+            return;
+        }
+
+        if (state.engaged)
+            DisengagePveCombat(hireling, state);
+
+        // A healer sees to its employer between fights, and in a fight it has
+        // nobody of its own to hit in. Only what the class engine would cast on
+        // a friend: with nothing to fight there is nothing else worth having.
+        if (employer->IsAlive() && employer->GetHealthPct() < 85.0f && employerDistance < 35.0f && !state.passive &&
+            !hireling->IsMounted() && !hireling->HasUnitState(UNIT_STATE_CASTING))
+        {
+            playerbot::PvpValues const values{};
+            playerbot::PvpClassSpellContext const context =
+                playerbot::PvpCore::BuildClassSpellContext(hireling, values);
+            if (context.shouldExecute && context.targetMode == playerbot::PvpClassSpellContext::TargetMode::Ally)
+            {
+                RemoveRestAuras(hireling);
+                hireling->SetStandState(UNIT_STAND_STATE_STAND);
+                if (playerbot::PvpClassActions::Execute(hireling, context))
+                    return;
+            }
+        }
+
+        if (hireling->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        bool const calm = !hireling->IsInCombat() && !employer->IsInCombat();
+        if (IsRestingNow(hireling, state))
+        {
+            bool const recovering = hireling->GetHealthPct() < 99.0f ||
+                (hireling->GetMaxPower(POWER_MANA) > 0 && hireling->GetPowerPct(POWER_MANA) < 99.0f);
+            if (recovering && calm && employerDistance < kHirelingRestYards)
+                return;
+
+            RemoveRestAuras(hireling);
+            hireling->SetStandState(UNIT_STAND_STATE_STAND);
+            state.restingUntil = now;
+        }
+        else if (calm && !hireling->IsMounted() && !employer->IsMounted() && employerDistance < kHirelingRestYards * 0.6f &&
+            NeedsRecovery(hireling, g_PveConfig) && !playerbot::PvpClassActions::IsRefreshmentRefused(hireling))
+        {
+            playerbot::PvpClassActions::PrepareForExplicitMovement(hireling);
+            if (MotionMaster* motionMaster = hireling->GetMotionMaster())
+                motionMaster->Clear();
+            hireling->StopMoving();
+            CastFreeRefreshment(hireling, hireling->GetHealthPct() < g_PveConfig.restHealthPct);
+            return;
+        }
+
+        if (calm && now >= state.nextSlowTick)
+        {
+            state.nextSlowTick = now + std::chrono::seconds(2);
+            KeepHirelingMounted(hireling, employer);
+            if (!hireling->IsMounted() && !hireling->isMoving() && playerbot::PvpCore::TryCastOpenWorldBuff(hireling))
+                return;
+        }
+
+        if (!state.stay && employerDistance > kHirelingFollowYards + 1.5f)
+            playerbot::PvpClassActions::IssueFollowMovement(hireling, employer, kHirelingFollowYards);
+    }
+
+    // Everything the world tick may still have queued for this bot, gone: a
+    // relocation or a hunt asked for a second before it was hired would carry it
+    // off a second after.
+    void ForgetPendingTravel(uint64 rawGuid)
+    {
+        std::lock_guard<std::mutex> guard(g_PvePendingLock);
+        g_PendingSummonsByBotGuid.erase(rawGuid);
+        g_PendingGroupInviteAccepts.erase(rawGuid);
+        g_PendingGrindRelocations.erase(rawGuid);
+        g_PendingStuckRelocations.erase(rawGuid);
+        g_PendingGuardianTeleports.erase(rawGuid);
+        g_PendingLootExecutions.erase(rawGuid);
+        g_PendingSupplyRuns.erase(rawGuid);
+        g_PendingClassQuestTravels.erase(rawGuid);
+        g_PendingRebirths.erase(rawGuid);
+        g_PendingGuardianDemotions.erase(rawGuid);
+        g_PendingAuctionShopping.erase(rawGuid);
+    }
+
+}
+
+namespace playerbot
+{
+    bool PveManager::CanTakeHire(Player* bot, std::string& whyNot)
+    {
+        whyNot.clear();
+        if (!g_PveConfig.enabled || !bot || !bot->IsInWorld() || !IsManagedRandomBot(bot) || IsPvpOnlyBot(bot))
+            whyNot = "not for hire";
+        else if (Hirelings::IsHireling(bot))
+            whyNot = "already working for somebody";
+        else if (IsNoticeHeld(bot->GetGUID()))
+            whyNot = "spoken for by a notice";
+        else if (!bot->IsAlive())
+            whyNot = "dead just now";
+        else if (bot->IsInCombat() || bot->duel || IsFightingAPerson(bot))
+            whyNot = "in a fight";
+        else if (bot->InBattleground() || bot->InArena() || bot->InBattlegroundQueue())
+            whyNot = "off to a battleground";
+        else if (bot->GetGroup() || bot->IsInFlight() || bot->IsBeingTeleportedFar() || bot->IsBeingTeleportedNear())
+            whyNot = "on the road";
+        else
+        {
+            uint64 const rawGuid = bot->GetGUID().GetRawValue();
+            PveBotState const* state = LockedFind(g_PveBotStateByGuid, rawGuid);
+            if (g_LeviedBots.count(rawGuid) || g_DeployedHunters.count(rawGuid) || (state && !state->masterGuid.IsEmpty()))
+                whyNot = "busy hunting somebody";
+        }
+        return whyNot.empty();
+    }
+
+    bool PveManager::PickHirelingLanding(Player* employer, Position& landing)
+    {
+        if (!employer || !employer->FindMap())
+            return false;
+
+        // Behind the employer, so it walks into view, and only ground the
+        // employer could walk to. Right beside them is the answer to everywhere
+        // that has no such ground.
+        for (float const yards : { 18.0f, 10.0f })
+            for (float const turn : { 0.0f, 0.6f, -0.6f, 1.2f, -1.2f })
+            {
+                float const angle = Position::NormalizeOrientation(employer->GetOrientation() + float(M_PI) + turn);
+                float x = 0.0f;
+                float y = 0.0f;
+                float z = 0.0f;
+                employer->GetNearPoint(employer, x, y, z, yards, angle);
+                employer->UpdateAllowedPositionZ(x, y, z);
+                if (std::fabs(z - employer->GetPositionZ()) > 8.0f ||
+                    employer->GetMap()->IsInWater(PHASEMASK_NORMAL, x, y, z))
+                    continue;
+                if (CheckWalkPath(employer, x, y, z) != WalkPathResult::Reachable)
+                    continue;
+                landing.Relocate(x, y, z, Position::NormalizeOrientation(employer->GetAbsoluteAngle(x, y) + float(M_PI)));
+                return true;
+            }
+
+        landing.Relocate(employer->GetPositionX(), employer->GetPositionY(), employer->GetPositionZ(),
+            employer->GetOrientation());
+        return true;
+    }
+
+    bool PveManager::BringHireling(Player* hireling, Player* employer)
+    {
+        if (!hireling || !employer || !BotCanTeleportNow(hireling, /*ignoreWatchers*/ true))
+            return false;
+
+        Position landing;
+        if (!PickHirelingLanding(employer, landing))
+            return false;
+
+        if (PveBotState* state = LockedFind(g_PveBotStateByGuid, hireling->GetGUID().GetRawValue()))
+            if (state->engaged)
+                DisengagePveCombat(hireling, *state);
+        hireling->CombatStop(true);
+        if (!hireling->TeleportTo(employer->GetMapId(), landing.GetPositionX(), landing.GetPositionY(),
+            landing.GetPositionZ(), landing.GetOrientation()))
+            return false;
+
+        RestorePlayerbotTeleportVitals(hireling);
+        return true;
+    }
+
+    void PveManager::StartHireling(Player* hireling, ObjectGuid employer)
+    {
+        if (!hireling)
+            return;
+
+        uint64 const rawGuid = hireling->GetGUID().GetRawValue();
+        ForgetPendingTravel(rawGuid);
+
+        PveBotState& state = LockedGetOrCreate(g_PveBotStateByGuid, rawGuid);
+        if (state.engaged)
+            DisengagePveCombat(hireling, state);
+        // The companion master, too: every pass that leaves a companion alone
+        // leaves a hired fighter alone by the same test.
+        state.masterGuid = employer;
+        state.orderedTargetGuid = ObjectGuid::Empty;
+        state.hirelingOrderGuid = ObjectGuid::Empty;
+        state.passive = false;
+        state.stay = false;
+        state.journeyActive = false;
+        state.pendingLootGuid = ObjectGuid::Empty;
+        state.errandKind = PveErrandKind::None;
+        state.errandGuid = ObjectGuid::Empty;
+        ResetStuckWatchdog(state);
+
+        Hirelings::Bind(hireling->GetGUID(), employer);
+        Hirelings::Recolour(hireling);
+    }
+
+    void PveManager::StopHireling(ObjectGuid hirelingGuid)
+    {
+        Player* hireling = ObjectAccessor::FindConnectedPlayer(hirelingGuid);
+        if (PveBotState* state = LockedFind(g_PveBotStateByGuid, hirelingGuid.GetRawValue()))
+        {
+            if (hireling && hireling->IsInWorld())
+            {
+                DisengagePveCombat(hireling, *state);
+                RemoveRestAuras(hireling);
+                hireling->SetStandState(UNIT_STAND_STATE_STAND);
+                if (hireling->IsMounted())
+                    PvpClassActions::ForceDismount(hireling);
+            }
+            state->masterGuid = ObjectGuid::Empty;
+            state->orderedTargetGuid = ObjectGuid::Empty;
+            state->hirelingOrderGuid = ObjectGuid::Empty;
+            state->passive = false;
+            state->stay = false;
+        }
+
+        Hirelings::Release(hirelingGuid);
+
+        // Whoever it was fighting for its employer's sake may be nobody it is
+        // allowed to fight now, and the other way round.
+        if (hireling && hireling->IsInWorld())
+        {
+            hireling->CombatStop(true);
+            Hirelings::Recolour(hireling);
+        }
+    }
+
+    bool PveManager::IsHirelingToldToStay(ObjectGuid hireling)
+    {
+        PveBotState const* state = LockedFind(g_PveBotStateByGuid, hireling.GetRawValue());
+        return state && state->stay;
+    }
+
+    void PveManager::OrderHireling(Player* hireling, HirelingOrder order, ObjectGuid target)
+    {
+        if (!hireling || !Hirelings::IsHireling(hireling))
+            return;
+
+        PveBotState& state = LockedGetOrCreate(g_PveBotStateByGuid, hireling->GetGUID().GetRawValue());
+        switch (order)
+        {
+            case HirelingOrder::Follow:
+                state.stay = false;
+                state.passive = false;
+                break;
+            case HirelingOrder::Stay:
+                state.stay = true;
+                PvpClassActions::PrepareForExplicitMovement(hireling);
+                if (MotionMaster* motionMaster = hireling->GetMotionMaster())
+                    motionMaster->Clear();
+                hireling->StopMoving();
+                break;
+            case HirelingOrder::Passive:
+                state.passive = true;
+                break;
+            case HirelingOrder::Attack:
+                state.passive = false;
+                state.orderedTargetGuid = target;
+                break;
+        }
+    }
 }
 
 namespace playerbot
@@ -20454,6 +20897,11 @@ namespace playerbot
 
     bool PveManager::IsNoticeHeld(ObjectGuid bot)
     {
+        // Hired is held: kept online, out of the queues, and off everybody
+        // else's list of bots to send somewhere.
+        if (Hirelings::IsHireling(bot))
+            return true;
+
         if (!g_AnyNoticeErrand.load(std::memory_order_relaxed))
             return false;
 
@@ -20776,6 +21224,27 @@ namespace playerbot
             return false;
         if (Mokgora::IsMokgoraDuel(human))
             return false;
+
+        // A hired fighter starts on whoever is fighting its employer or itself,
+        // and on whoever it was ordered to. Asked about one instead, the answer
+        // is its employer's: nobody picks a fight with somebody by way of the
+        // fighter they are paying.
+        if (Hirelings::IsHireling(bot))
+        {
+            if (Hirelings::Between(bot, human) != Hirelings::Relation::Enemy)
+                return false;
+            Player const* employer = Hirelings::EmployerOf(bot);
+            if (bot->IsInCombatWith(human) || (employer && employer->IsInCombatWith(human)))
+                return true;
+            PveBotState const* state = LockedFind(g_PveBotStateByGuid, bot->GetGUID().GetRawValue());
+            return state && !state->hirelingOrderGuid.IsEmpty() && state->hirelingOrderGuid == human->GetGUID();
+        }
+        if (Hirelings::IsHireling(human))
+        {
+            Player const* employer = Hirelings::EmployerOf(human);
+            return employer && Hirelings::Between(bot, human) == Hirelings::Relation::Enemy &&
+                MayProactivelyEngage(bot, employer);
+        }
 
         // A bounty-board notice's pair (PairStance). A truce is a promise of no
         // first blow while a Mok'gora challenger walks up; a feud is consent the
@@ -22485,6 +22954,13 @@ namespace playerbot
             return;
         }
 
+        // Hired off a bounty board: its employer's business and nothing else.
+        if (Hirelings::IsHireling(guid))
+        {
+            RunHirelingTick(player, state);
+            return;
+        }
+
         // A bounty-board notice errand owns this bot: only death recovery from
         // the slow tick, and the errand in place of the fast tick - no errands of
         // its own, no relocation, nobody else to hunt. A fight hands it back to
@@ -22529,6 +23005,13 @@ namespace playerbot
     {
         if (!player || !player->IsInWorld())
             return;
+
+        // A hired likeness: the other open-world copy.
+        if (Hirelings::IsHireling(player))
+        {
+            RunHirelingTick(player, LockedGetOrCreate(g_PveBotStateByGuid, player->GetGUID().GetRawValue()));
+            return;
+        }
 
         ObjectGuid humanGuid;
         {
@@ -22889,6 +23372,14 @@ namespace playerbot
 
         if (command == "dismiss")
         {
+            // Paid for: this ends the contract, not the bot's session.
+            if (Hirelings::IsHireling(botReceiver))
+            {
+                if (senderIsMaster)
+                    CustomHirelings::Dismiss(sender);
+                return true;
+            }
+
             std::string statusMessage;
             RequestCompanionDismiss(sender, botReceiver, statusMessage);
             return true;
@@ -22974,6 +23465,12 @@ namespace playerbot
         if (!bot || !playerbot::IsManagedRandomBot(bot))
         {
             statusMessage = "That is not a managed playerbot.";
+            return false;
+        }
+
+        if (Hirelings::IsHireling(bot))
+        {
+            statusMessage = "That bot is under contract; its employer can let it go at a bounty board.";
             return false;
         }
 

@@ -125,6 +125,27 @@ local function Same(a, b)
     return fine
 end
 
+-- What an earlier run left on the character would count too
+local function Clean()
+    local function Rolled(id) return id and id >= 300000 and id < 306000 end
+    for slot = 1, 18 do
+        if Rolled(GetInventoryItemID("player", slot)) then
+            Secure(("PickupInventoryItem(%d) DeleteCursorItem()"):format(slot))
+            wait(0.4)
+            Check(not Rolled(GetInventoryItemID("player", slot)), "took off " .. slot)
+        end
+    end
+    for bag = 0, 4 do
+        for slot = 1, GetContainerNumSlots(bag) do
+            if Rolled(GetContainerItemID(bag, slot)) then
+                Secure(("PickupContainerItem(%d, %d) DeleteCursorItem()"):format(bag, slot))
+                wait(0.25)
+            end
+        end
+    end
+    wait(1)
+end
+
 local function Items()
     for _, entry in ipairs(WEAR) do if not Find(entry) then GM(".additem " .. entry, 0.4) end end
     for _, entry in ipairs(JUST_LOOK) do if not Find(entry) then GM(".additem " .. entry, 0.4) end end
@@ -192,7 +213,9 @@ local function Monsters()
         for _, line in ipairs(lines) do Log("    " .. line.text) end
         Log(("rarity %d: %s, %s, health %d, level line, scale"):format(rarity, tostring(name), tostring(rank), UnitHealthMax("target")))
         Check(rank == (rarity > 0 and "rare" or "normal"), "it shows as " .. (rarity > 0 and "rare" or "normal"))
-        Check(select(2, name:gsub(" ", "")) == 1 + rarity, "its name has " .. rarity .. " modifiers")
+        local mods = 0
+        for _, line in ipairs(lines) do if line.text:find("^%a[%a ]*: ") then mods = mods + 1 end end
+        Check(mods == rarity and (rarity == 0) == (name == "Frostsaber Stalker"), "it has " .. rarity .. " modifiers")
         Check(name == lines[1].text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""), "the tooltip names it alike")
         Check((lines[1].text:match("|c(%x+)") or "") == (rarity > 0 and SHADES[rarity] or ""), "in the shade of its rarity")
         Shot("monster " .. rarity)
@@ -200,7 +223,7 @@ local function Monsters()
     end
     -- what it drops
     GM(".gm off")
-    GM(".die", 0.5)
+    GM(".damage 200000", 0.5)     -- a blow of my own: what .die kills is nobody's and has no loot
     for try = 1, 5 do
         Log(("corpse: exists %s, dead %s, tapped %s by us %s, near %s"):format(tostring(UnitExists("target")), tostring(UnitIsDead("target")),
             tostring(UnitIsTapped("target")), tostring(UnitIsTappedByPlayer("target")), tostring(CheckInteractDistance("target", 3))))
@@ -250,6 +273,7 @@ end
 
 local script = coroutine.create(function()
     wait(4)
+    Clean()
     Items()
     Monsters()
     wait(1)

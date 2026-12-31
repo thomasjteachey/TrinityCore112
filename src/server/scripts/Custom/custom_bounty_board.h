@@ -21,6 +21,7 @@
 #include "Define.h"
 #include "ObjectGuid.h"
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,15 @@ namespace BountyBoard
     std::string NoticeName(Player const* bot);
 
     std::string ZoneName(uint32 zoneId);
+
+    // Everybody posted for a zone, strongest first. World thread.
+    std::vector<Player*> BotsOnBoard(uint32 zoneId);
+
+    // Points spent in each of the character's three talent trees.
+    std::array<uint32, 3> TalentPoints(Player const* player);
+
+    // The page of text above the board's gossip menu.
+    uint32 GossipTextId();
 
     // Every zone a board stands in. "Every contested zone" for the keepsake set.
     std::vector<uint32> BoardZones();

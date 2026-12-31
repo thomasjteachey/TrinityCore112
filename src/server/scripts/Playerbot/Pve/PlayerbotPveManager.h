@@ -26,6 +26,7 @@
 
 class Player;
 class WorldObject;
+struct Position;
 
 namespace playerbot
 {
@@ -434,6 +435,35 @@ public:
     // Whether a bot on an errand far from its person may be landed near them
     // (the 210 yard dispatch) or must walk. A config switch, set on every load.
     static void SetNoticeDispatchAllowed(bool allowed);
+
+    // --- hired fighters (scripts/Custom/custom_hirelings.cpp) ---------------
+    //
+    // A world bot or a likeness (a transient copy) working for one person. The
+    // hirelings script owns the contract and says when one starts and stops;
+    // the manager owns what the fighter does in between. World thread, except
+    // IsHirelingToldToStay.
+
+    // Whether this bot could be hired right now, and if not, a few words that
+    // finish "They are ...".
+    static bool CanTakeHire(Player* bot, std::string& whyNot);
+
+    // Ground a short walk behind the employer.
+    static bool PickHirelingLanding(Player* employer, Position& landing);
+    // Teleport a hired fighter to its employer. False when it cannot go yet.
+    static bool BringHireling(Player* hireling, Player* employer);
+
+    static void StartHireling(Player* hireling, ObjectGuid employer);
+    static void StopHireling(ObjectGuid hireling);
+    static bool IsHirelingToldToStay(ObjectGuid hireling);
+
+    enum class HirelingOrder : uint8
+    {
+        Follow  = 0,
+        Stay    = 1,
+        Passive = 2,
+        Attack  = 3,
+    };
+    static void OrderHireling(Player* hireling, HirelingOrder order, ObjectGuid target);
 
     // How aggressive this bot is by nature, 1-100 (the same figure the hunt
     // schedule and the GM stats feed read).
