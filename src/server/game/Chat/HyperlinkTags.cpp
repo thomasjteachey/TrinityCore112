@@ -128,19 +128,20 @@ bool Trinity::Hyperlinks::LinkTags::item::StoreTo(ItemLinkData& val, std::string
         t.TryConsumeTo(val.RenderLevel) && t.IsEmpty() && !dummy))
         return false;
 
-    if ((static_cast<int32>(std::numeric_limits<int16>::max()) < randomPropertyId) && (randomPropertyId <= std::numeric_limits<uint16>::max()))
-    { // this is the bug case, the id we received is actually static_cast<uint16>(i16RandomPropertyId)
-        randomPropertyId = static_cast<int16>(randomPropertyId);
-        val.IsBuggedInspectLink = true;
-    }
-
+    // Rolled gear: all 32 bits are the item's own, see RolledGearTable.h
     val.RolledSeed = 0;
     if (RolledGear::IsRolled(itemId))
     {
         val.RandomSuffix = nullptr;
         val.RandomProperty = nullptr;
         val.RolledSeed = randomPropertyId;
-        return randomPropertyId >= 0 && randomPropertyId <= int32(RolledGear::MAX_SEED) && !val.RandomSuffixBaseAmount;
+        return RolledGear::IsSeed(itemId, randomPropertyId) && !val.RandomSuffixBaseAmount;
+    }
+
+    if ((static_cast<int32>(std::numeric_limits<int16>::max()) < randomPropertyId) && (randomPropertyId <= std::numeric_limits<uint16>::max()))
+    { // this is the bug case, the id we received is actually static_cast<uint16>(i16RandomPropertyId)
+        randomPropertyId = static_cast<int16>(randomPropertyId);
+        val.IsBuggedInspectLink = true;
     }
 
     if (randomPropertyId < 0)

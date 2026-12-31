@@ -26,6 +26,7 @@
 #include "GameObjectAI.h"
 #include "GossipDef.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Log.h"
 #include "Miscellaneous/TournamentMode.h"
 #include "ObjectAccessor.h"
@@ -196,7 +197,7 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket& recvData)
                     {
                         Player* player = itr->GetSource();
 
-                        if (!player || player == _player || !player->IsInMap(_player))     // not self and in same map
+                        if (!player || player == _player || !player->IsInMap(_player) || Hirelings::IsHireling(player->GetGUID()))     // not self and in same map
                             continue;
 
                         if (player->CanTakeQuest(quest, true))
@@ -568,7 +569,7 @@ void WorldSession::HandlePushQuestToParty(WorldPacket& recvPacket)
 
     Player * const sender = GetPlayer();
 
-    Group* group = sender->GetGroup();
+    Group* group = Hirelings::SharedGroup(sender);
     if (!group)
     {
         sender->SendPushToPartyResponse(sender, QUEST_PARTY_MSG_NOT_IN_PARTY);
@@ -579,7 +580,7 @@ void WorldSession::HandlePushQuestToParty(WorldPacket& recvPacket)
     {
         Player* receiver = itr->GetSource();
 
-        if (!receiver || receiver == sender)
+        if (!receiver || receiver == sender || Hirelings::IsHireling(receiver->GetGUID()))
             continue;
 
         if (!receiver->GetPlayerSharingQuest().IsEmpty())

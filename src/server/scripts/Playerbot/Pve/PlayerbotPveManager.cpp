@@ -3639,7 +3639,7 @@ namespace
         if (Group const* group = human->GetGroup())
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
             {
-                if (slot.guid == human->GetGUID())
+                if (slot.guid == human->GetGUID() || Hirelings::IsHireling(slot.guid))
                     continue;
 
                 Player const* member = ObjectAccessor::FindConnectedPlayer(slot.guid);
@@ -8578,6 +8578,43 @@ namespace
             TC_LOG_INFO("playerbots.pve", "Bot {} equipped {} (item level {}).",
                 bot->GetName(), LoggedItemName(nowWorn), proto->ItemLevel);
         }
+    }
+
+    // A Wildforge Ember rerolls one modifier of a piece of rolled gear. Every other one a bot finds goes on what it wears,
+    // on the piece that serves it least; the rest it sells, so that the house has some for people.
+    void MaybeUseEmber(Player* bot)
+    {
+        if (!bot->HasItemCount(RolledGear::EMBER))
+            return;
+
+        Item* ember = nullptr;
+        ForEachBagItem(bot, [&](Item* item, uint8 /*bag*/, uint8 /*slot*/)
+        {
+            if (item->GetEntry() == RolledGear::EMBER && item->GetGUID().GetCounter() % 2 && !item->IsInTrade())
+                ember = item;
+        });
+        if (!ember)
+            return;
+
+        Item* piece = nullptr;
+        float least = 0.0f;
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+            if (Item* worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                if (RolledGear::CanReroll(bot, worn))
+                    if (float const score = ScoreItemForSpec(bot, worn); !piece || score < least)
+                    {
+                        piece = worn;
+                        least = score;
+                    }
+        if (!piece)
+            return;
+
+        std::string const text = RolledGear::RerollOne(bot, piece);
+        if (text.empty())
+            return;
+        uint32 count = 1;
+        bot->DestroyItemCount(ember, count, true);
+        TC_LOG_INFO("playerbots.pve", "Bot {} used a Wildforge Ember. {}", bot->GetName(), text);
     }
 
     // ---------------------------------------------------------------------------
@@ -18444,6 +18481,7 @@ namespace
         {
             state.nextEquipCheckAt = now + std::chrono::seconds(15);
             TryEquipUpgrades(bot, state);
+            MaybeUseEmber(bot);
             // Companions never run vendor errands (they stay on their master's
             // heel), so critical durability gets the field repair here.
             if (!state.masterGuid.IsEmpty())
@@ -21069,6 +21107,22 @@ namespace playerbot
         return SceneLanding::Refused;
     }
 
+    PveManager::SceneLanding PveManager::LandAt(Player* bot, Map* map, float x, float y, float z)
+    {
+        if (!bot || !map || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight() ||
+            bot->InBattleground() || bot->IsBeingTeleported() || map->Instanceable() || !BotCanTeleportNow(bot) ||
+            WouldLandInSightOfAnybody(map, x, y) || map->IsInWater(PHASEMASK_NORMAL, x, y, z) ||
+            !bot->TeleportTo(map->GetId(), x, y, z, frand(0.0f, 6.28f)))
+            return SceneLanding::Refused;
+
+        RestorePlayerbotTeleportVitals(bot);
+        PveBotState& state = playerbot::LockedGetOrCreate(g_PveBotStateByGuid, bot->GetGUID().GetRawValue());
+        state.engaged = false;
+        state.journeyActive = false;
+        state.walkFallbackUntil = {};
+        return SceneLanding::Done;
+    }
+
     PveManager::SceneLanding PveManager::FindSceneSpot(Player* person, float yards, float angle,
         float& x, float& y, float& z)
     {
@@ -23623,7 +23677,7 @@ namespace playerbot
             return true;
         }
 
-        if (command == "come")
+        if (command == "come" && !Hirelings::IsHireling(botReceiver))
         {
             QueuePendingSummon(botReceiver->GetGUID(), sender->GetGUID(), false);
             botReceiver->Whisper("On my way.", LANG_UNIVERSAL, sender);
@@ -23705,6 +23759,12 @@ namespace playerbot
         if (!std::binary_search(botAccounts.begin(), botAccounts.end(), accountId))
         {
             statusMessage = "'" + characterName + "' is not on a configured bot account.";
+            return false;
+        }
+
+        if (Hirelings::IsHireling(characterGuid))
+        {
+            statusMessage = "'" + characterName + "' is in somebody's service and cannot be summoned.";
             return false;
         }
 

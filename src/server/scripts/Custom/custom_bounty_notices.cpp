@@ -82,6 +82,7 @@
 #include "GameObject.h"
 #include "GameTime.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "Item.h"
 #include "Log.h"
 #include "Mail.h"
@@ -166,6 +167,9 @@ namespace
     float s_cappedMoney = 1.5f;
     uint32 s_sealsHunt = 1;
     uint32 s_sealsMokgora = 2;
+    // One board Mok'gora per account this often (owner, 2026-12-31: two hours).
+    // 0 = no limit.
+    uint32 s_mokgoraCooldownMinutes = 120;
     uint32 s_sealsRecovery = 1;
 
     std::vector<uint32> s_rankAt = { 5, 15, 35, 75 };
@@ -289,6 +293,7 @@ namespace
         s_cappedMoney = std::max(0.0f, sConfigMgr->GetFloatDefault("Centurion.BountyBoard.Notices.CappedMoney", 1.5f));
         s_sealsHunt = uint32(std::max(0, sConfigMgr->GetIntDefault("Centurion.BountyBoard.Notices.SealsHunt", 1)));
         s_sealsMokgora = uint32(std::max(0, sConfigMgr->GetIntDefault("Centurion.BountyBoard.Notices.SealsMokgora", 2)));
+        s_mokgoraCooldownMinutes = uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.BountyBoard.Notices.MokgoraCooldownMinutes", 120), 0, 10080));
         s_sealsRecovery = uint32(std::max(0, sConfigMgr->GetIntDefault("Centurion.BountyBoard.Notices.SealsRecovery", 1)));
         s_sealsPosse = uint32(std::max(0, sConfigMgr->GetIntDefault("Centurion.BountyBoard.Notices.SealsPosse", 3)));
         s_posseMoney = std::max(0.0f, sConfigMgr->GetFloatDefault("Centurion.BountyBoard.Notices.PosseMoney", 2.0f));
@@ -474,6 +479,17 @@ namespace
         time_t Until = 0;
     };
 
+    // The last Mok'gora an account fought off the board. Per account, like the
+    // daily limit on challenging bots outright, so an alt does not buy another;
+    // on disk, so a realm restart does not either. Who fought whom is kept so
+    // that the same notice may try again when somebody else broke up its duel.
+    struct MokgoraFought
+    {
+        ObjectGuid Holder;
+        ObjectGuid Quarry;
+        time_t At = 0;
+    };
+
     struct DeathEvent
     {
         ObjectGuid Victim;
@@ -487,6 +503,7 @@ namespace
     std::vector<Notice> g_notices;
     std::unordered_map<uint64, Ledger> g_ledgers;
     std::vector<Feud> g_feuds;
+    std::unordered_map<uint32, MokgoraFought> g_mokgoraFought;    // by account
     std::vector<DeathEvent> g_deaths;
     uint32 g_nextId = 0;
     std::atomic<bool> g_any{ false };
@@ -503,6 +520,74 @@ namespace
             if (notice.Id == id)
                 return &notice;
         return nullptr;
+    }
+
+    // ---------------------------------------------------------------- one Mok'gora every so often
+
+    // Seconds until this account may fight another Mok'gora off the board.
+    time_t MokgoraWaitLocked(uint32 account)
+    {
+        auto const itr = g_mokgoraFought.find(account);
+        if (!s_mokgoraCooldownMinutes || itr == g_mokgoraFought.end())
+            return 0;
+        return std::max<time_t>(0, itr->second.At + time_t(s_mokgoraCooldownMinutes) * MINUTE - GameTime::GetGameTime());
+    }
+
+    // Whether this notice's challenge has to wait: another one was fought since.
+    // Its own broken-up duel does not count against it.
+    time_t MokgoraWaitFor(Player* holder, Notice const& notice)
+    {
+        std::lock_guard<std::mutex> guard(g_lock);
+        uint32 const account = holder->GetSession()->GetAccountId();
+        auto const itr = g_mokgoraFought.find(account);
+        if (itr != g_mokgoraFought.end() && itr->second.Holder == notice.Holder &&
+            itr->second.Quarry == notice.Quarry && itr->second.At >= notice.TakenAt)
+            return 0;
+        return MokgoraWaitLocked(account);
+    }
+
+    // The flag is planted: the clock starts. World thread.
+    void StartMokgoraClock(uint32 account, ObjectGuid holder, ObjectGuid quarry)
+    {
+        time_t const now = GameTime::GetGameTime();
+        {
+            std::lock_guard<std::mutex> guard(g_lock);
+            g_mokgoraFought[account] = MokgoraFought{ holder, quarry, now };
+        }
+
+        if (s_tablesReady)
+            CharacterDatabase.PExecute("REPLACE INTO account_bounty_mokgora (account, holder, quarry, foughtAt) "
+                "VALUES ({}, {}, {}, {})", account, holder.GetCounter(), quarry.GetCounter(), uint32(now));
+    }
+
+    void LoadMokgoraClocks()
+    {
+        QueryResult result = CharacterDatabase.Query("SELECT account, holder, quarry, foughtAt FROM account_bounty_mokgora");
+        if (!result)
+            return;
+
+        std::lock_guard<std::mutex> guard(g_lock);
+        do
+        {
+            Field* fields = result->Fetch();
+            g_mokgoraFought[fields[0].GetUInt32()] = MokgoraFought{
+                ObjectGuid::Create<HighGuid::Player>(fields[1].GetUInt32()),
+                ObjectGuid::Create<HighGuid::Player>(fields[2].GetUInt32()), time_t(fields[3].GetUInt32()) };
+        } while (result->NextRow());
+    }
+
+    // Rounded up, so "1 minute" never means "a few seconds".
+    std::string WaitText(time_t seconds)
+    {
+        uint32 const minutes = uint32((seconds + MINUTE - 1) / MINUTE);
+        uint32 const hours = minutes / 60;
+        uint32 const rest = minutes % 60;
+        std::string text;
+        if (hours)
+            text = Trinity::StringFormat("{} hour{}", hours, hours == 1 ? "" : "s");
+        if (rest || !hours)
+            text += Trinity::StringFormat("{}{} minute{}", hours ? " " : "", rest, rest == 1 ? "" : "s");
+        return text;
     }
 
     // ---------------------------------------------------------------- words
@@ -1169,7 +1254,8 @@ namespace
 
         uint32 people = 0;
         for (GroupReference* ref = group->GetFirstMember(); ref != nullptr; ref = ref->next())
-            if (Player* member = ref->GetSource(); member && !BarracksHardcore::IsPlayerbot(member))
+            if (Player* member = ref->GetSource(); member && !BarracksHardcore::IsPlayerbot(member) &&
+                !Hirelings::IsHireling(member->GetGUID()))
                 ++people;
         return std::max<uint32>(people, 1);
     }
@@ -1241,6 +1327,9 @@ namespace
                 {
                     if (notice.Quarry == bot->GetGUID())
                         return "held";
+                    // Two at once would be two fights on one clock.
+                    if (kind == Kind::Mokgora && notice.Type == Kind::Mokgora && !notice.Complete && s_mokgoraCooldownMinutes)
+                        return "mokout";
                     if (notice.Type != Kind::Recovery)
                         ++contracts;
                     if (notice.Type == kind && notice.Slot < kSlots)
@@ -1249,6 +1338,9 @@ namespace
                 else if (kind == Kind::Mokgora && notice.Type == Kind::Mokgora && notice.Quarry == bot->GetGUID())
                     return "taken";
             }
+
+            if (kind == Kind::Mokgora && MokgoraWaitLocked(player->GetSession()->GetAccountId()) > 0)
+                return "cool";
 
             // A bot already set on somebody cannot walk to a second person.
             if (kind == Kind::Mokgora)
@@ -1292,6 +1384,8 @@ namespace
         if (code == "grave") return "That one has crawled out of a grave for somebody. The board will not post it until that is settled.";
         if (code == "chief") return "Only a zone's Warchief draws a posse.";
         if (code == "group") return Trinity::StringFormat("A posse needs at least {} of you in a party. Group up first.", s_posseMinGroup);
+        if (code == "mokout") return "You already have a Mok'gora to answer. One at a time.";
+        if (code == "cool")  return "You have fought your Mok'gora off the board for now.";
         if (code == "none")  return "They carry nothing of yours.";
         if (code == "quest") return "Your quest log is full.";
         return "The board will not give you that notice.";
@@ -1433,7 +1527,14 @@ namespace
         std::string const code = bot ? WhyNot(player, bot, kind, slot) : std::string("gone");
         if (code != "ok")
         {
-            Result(player, false, WhyNotText(code));
+            std::string text = WhyNotText(code);
+            if (code == "cool")
+            {
+                std::lock_guard<std::mutex> guard(g_lock);
+                text += Trinity::StringFormat(" You may take another in {}.",
+                    WaitText(MokgoraWaitLocked(player->GetSession()->GetAccountId())));
+            }
+            Result(player, false, text);
             return;
         }
 
@@ -1483,7 +1584,7 @@ namespace
                     {
                         Player* member = ref->GetSource();
                         if (!member || member == player || !member->IsInWorld() || BarracksHardcore::IsPlayerbot(member) ||
-                            member->GetZoneId() != player->GetZoneId())
+                            Hirelings::IsHireling(member->GetGUID()) || member->GetZoneId() != player->GetZoneId())
                             continue;
 
                         uint8 memberSlot = 0;
@@ -2337,6 +2438,9 @@ namespace
                         wait = "you have another Mok'gora to answer first";
                     else if (Mokgora::HasPendingOffer(quarry))
                         wait = "it is answering another challenge";
+                    else if (time_t const left = MokgoraWaitFor(holder, notice))
+                        wait = Trinity::StringFormat("you have fought another Mok'gora off the board, and may not fight "
+                            "the next for {}", WaitText(left));
                     bool const busy = !wait.empty() || !holder->IsAlive();
 
                     std::string why;
@@ -2425,6 +2529,10 @@ namespace
 
         if (!id)
             return;
+
+        if (answer == Mokgora::BotChallengeAnswer::Accepted)
+            if (Player* holder = ObjectAccessor::FindPlayer(target); holder && holder->GetSession())
+                StartMokgoraClock(holder->GetSession()->GetAccountId(), target, bot);
 
         if (answer == Mokgora::BotChallengeAnswer::Declined || answer == Mokgora::BotChallengeAnswer::Lapsed)
             EndNotice(id, ObjectAccessor::FindPlayer(target), EndReason::Refused,
@@ -2923,6 +3031,14 @@ public:
             "PRIMARY KEY (bot, day)"
             ") ENGINE=InnoDB");
 
+        CharacterDatabase.DirectExecute(
+            "CREATE TABLE IF NOT EXISTS account_bounty_mokgora ("
+            "account INT UNSIGNED NOT NULL PRIMARY KEY,"
+            "holder INT UNSIGNED NOT NULL DEFAULT 0,"
+            "quarry INT UNSIGNED NOT NULL DEFAULT 0,"
+            "foughtAt INT UNSIGNED NOT NULL DEFAULT 0"
+            ") ENGINE=InnoDB");
+
         // A ledger from before posses has no column for them.
         char const* const posseColumn = "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND "
             "TABLE_NAME = 'character_bounty_ledger' AND COLUMN_NAME = 'posses'";
@@ -2935,12 +3051,15 @@ public:
         s_tablesReady = bool(CharacterDatabase.Query(
             "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN "
             "('character_bounty_notice', 'character_bounty_ledger', 'character_bounty_ledger_zone', "
-            "'character_bounty_mostwanted', 'character_bounty_bot_kills') HAVING COUNT(*) = 5")) &&
+            "'character_bounty_mostwanted', 'character_bounty_bot_kills', 'account_bounty_mokgora') HAVING COUNT(*) = 6")) &&
             bool(CharacterDatabase.Query(posseColumn));
         if (!s_tablesReady)
             TC_LOG_ERROR("server.loading", "Bounty notices: the notice and ledger tables are missing - notices are off.");
         else
+        {
             LoadMostWanted();
+            LoadMokgoraClocks();
+        }
 
         for (uint8 k = 0; k < 4; ++k)
             for (uint8 s = 0; s < kSlots; ++s)

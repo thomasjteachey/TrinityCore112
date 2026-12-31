@@ -3936,7 +3936,7 @@ Centurion.Chest.SlowOpenPercent.Bot = 100
 #                     rescues the last copy only - same item, same price, fresh
 #                     clock - so at most one of each blue or purple is held open
 #                     and the house still churns. Any owner's listing counts as a
-#                     survivor, including a player's.
+#                     survivor, including a player's. Never Wildforged gear.
 #        Default:     1 - (rescue the last copy)
 #                     0 - (stock behaviour, always destroy)
 #
@@ -5158,6 +5158,8 @@ Centurion.BountyBoard.GossipTextId = 900310
 #        20), HuntBubbles 2 / MokgoraBubbles 3 / RecoveryBubbles 0 (twentieths of a level),
 #        MokgoraMoney 1.5 / RecoveryMoney 0.5 (money multipliers), CappedMoney 1.5 (at the level
 #        cap, instead of experience), SealsHunt 1 / SealsMokgora 2 / SealsRecovery 1,
+#        MokgoraCooldownMinutes 120 (one board Mok'gora per account this often, counted from the
+#        moment the duel begins and kept through a restart; 0 = no limit),
 #        RankAt "5,15,35,75", KeepsakeItem 4486, TabardItem 3557, HeadsmanTitle 210,
 #        RelentlessTitle 211, SealsPosse 3, PosseMoney 2.0, PosseBubbles 3, Posse.MinGroup 2,
 #        MostWanted.Multiplier 3, MostWanted.ResetHour 6 (server clock, UTC), MostWanted.MissingMinutes
@@ -5217,6 +5219,7 @@ Centurion.BountyBoard.Notices.MokgoraBubbles = 3
 Centurion.BountyBoard.Notices.RecoveryBubbles = 0
 Centurion.BountyBoard.Notices.MokgoraMoney = 1.5
 Centurion.BountyBoard.Notices.RecoveryMoney = 0.5
+Centurion.BountyBoard.Notices.MokgoraCooldownMinutes = 120
 Centurion.BountyBoard.Notices.CappedMoney = 1.5
 Centurion.BountyBoard.Notices.SealsHunt = 1
 Centurion.BountyBoard.Notices.SealsMokgora = 2
@@ -5309,7 +5312,9 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #                     coward, herald, preacher, collector, mimic, twins, deathless, duelist, drunk,
 #                     seer, cultist, sellsword, whisperer, beastmaster, berserker, friend, duel,
 #                     laststand, captive, deserter, blooddebt, debtrepaid, lastwords, camp, grave,
-#                     tavern, stranger, traveller.
+#                     tavern, stranger, traveller, grudge, marked, homeward, census, statue, house,
+#                     double, funeral, auction, countdown, tomorrow, egg, unseen, apprentice, blade,
+#                     toll, verdict, challenge.
 #        Default:     ""
 #
 #    Centurion.Tales.FirstMinutes
@@ -5318,6 +5323,12 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #        Description: How long after logging in a person's first tale comes, and how long between
 #                     one and the next (a random time between the two).
 #        Default:     3, 8, 18
+#
+#    Centurion.Tales.RepeatHours
+#        Description: Nobody is told the same tale again within this many hours, by the clock: being
+#                     logged out counts, and so does another character of the same account. Whoever
+#                     stands beside them counts as having been told it as well. 0 for no such rule.
+#        Default:     3
 #
 #    Centurion.Tales.MaxAtOnce
 #        Description: Tales running at the same time on the whole realm.
@@ -5329,7 +5340,8 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #
 #    Centurion.Tales.LevelsBelow
 #    Centurion.Tales.LevelsAbove
-#        Description: How far from the person's level the bots in a tale may be.
+#        Description: How far from the person's level the bots in a tale may be. Up to six levels
+#                     either way in a tale where nobody starts a fight.
 #                     Whoever offers to walk along is never above the person's own level.
 #        Default:     2, 2
 #
@@ -5355,16 +5367,43 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #
 #    Centurion.Tales.Recruits.Enable
 #    Centurion.Tales.Recruits.Minutes
-#    Centurion.Tales.Recruits.Max
 #        Description: Bots may walk with a person for a while: they follow, and fight what the
-#                     person fights, creatures and bots alike. How long, and how many at once.
-#        Default:     1, 30, 1
+#                     person fights, creatures and bots alike. And for how long. How many at once
+#                     is Centurion.Hirelings.Max; nobody comes offering to somebody who has that many.
+#        Default:     1, 30
 #
 #    Centurion.Tales.Recruits.OfferChance
 #    Centurion.Tales.Recruits.BetrayChance
 #        Description: Chance (%) that a character who was shown mercy offers to come along, and
 #                     that it means to turn on them.
 #        Default:     40, 12
+#
+#    Centurion.Tales.Errands.Minutes
+#    Centurion.Tales.Errands.RivalJoinsChance
+#        Description: A bot may ask for help with killing a rival, and walks with a person until it
+#                     is done (grudge). For how long at most; and the chance (%) that the rival of a
+#                     bot the person turned on and killed walks with them instead.
+#        Default:     20, 60
+#
+#    Centurion.Tales.Secrets.CopperPerLevel
+#        Description: About half of the tales hide something: a purse, and a story, for whoever takes
+#                     a bot at its word. What is in the purse, in copper, times the person's level.
+#                     0 for no secrets. Nothing in the game mentions them.
+#        Default:     500
+#
+#    Centurion.Tales.Challenge.Battlegrounds
+#    Centurion.Tales.Challenge.ArenaChance
+#    Centurion.Tales.Challenge.Reward
+#        Description: A crew calls somebody of level 10 and up out to a match. Their whole party goes
+#                     along: whoever stands beside them at once, the rest by a summons they have 40
+#                     seconds to take. Bots fill both sides, three against three in an arena and five
+#                     against five in a battleground, or as many as the party is.
+#                     The battlegrounds it may be in (type ids; one the level or the size does not fit
+#                     is left out), the chance (%) that it is an arena instead (the rotation of All
+#                     Arenas), and how many times over the winners are paid the honor and experience of
+#                     the match. It pays what a queued one does otherwise; marks, spoils and arena points
+#                     it never pays.
+#        Default:     "100,101,102,106" (Scarlet Chapel, Blackrock Throne, Obsidian Colosseum, Temple of Kotmogu), 50, 2
 #
 #    Centurion.Tales.CampfireObject
 #    Centurion.Tales.GraveObject
@@ -5377,6 +5416,7 @@ Centurion.Tales.Off = ""
 Centurion.Tales.FirstMinutes = 3
 Centurion.Tales.MinMinutes = 8
 Centurion.Tales.MaxMinutes = 18
+Centurion.Tales.RepeatHours = 3
 Centurion.Tales.MaxAtOnce = 6
 Centurion.Tales.RivalChance = 50
 Centurion.Tales.LevelsBelow = 2
@@ -5388,9 +5428,14 @@ Centurion.Tales.BloodDebtChance = 25
 Centurion.Tales.Sellsword.CopperPerLevel = 1500
 Centurion.Tales.Recruits.Enable = 1
 Centurion.Tales.Recruits.Minutes = 30
-Centurion.Tales.Recruits.Max = 1
 Centurion.Tales.Recruits.OfferChance = 40
 Centurion.Tales.Recruits.BetrayChance = 12
+Centurion.Tales.Errands.Minutes = 20
+Centurion.Tales.Errands.RivalJoinsChance = 60
+Centurion.Tales.Secrets.CopperPerLevel = 500
+Centurion.Tales.Challenge.Battlegrounds = "100,101,102,106"
+Centurion.Tales.Challenge.ArenaChance = 50
+Centurion.Tales.Challenge.Reward = 2
 Centurion.Tales.CampfireObject = 29784
 Centurion.Tales.GraveObject = 192256
 
@@ -5403,6 +5448,12 @@ Centurion.Tales.GraveObject = 192256
 #    The clock only runs while the fighter is alive and near its employer in the open world.
 #    Hirelings never drop their gear, and killing one pays nobody. Every key is read on
 #    .reload config.
+#
+#    Centurion.Hirelings.Max
+#        Description: How many bots one person may have with them at once (1 to 4), hired off a
+#                     board or met on the road (Centurion.Tales.Recruits). The board itself sells
+#                     one at a time.
+#        Default:     2
 #
 #    Centurion.BountyBoard.Hirelings.Enable
 #        Description: The whole feature. The tables are created at startup. Switched off, contracts
@@ -5454,6 +5505,7 @@ Centurion.Tales.GraveObject = 192256
 #        Default:     1
 #
 
+Centurion.Hirelings.Max = 2
 Centurion.BountyBoard.Hirelings.Enable = 0
 Centurion.BountyBoard.Hirelings.Minutes = "30,60,120"
 Centurion.BountyBoard.Hirelings.CopperPerLevelSquared = 25
@@ -7657,17 +7709,40 @@ Centurion.PlayOfTheGame.Measure = 0
 #
 #    Centurion.RolledGear.Enable
 #        Description: Creatures worth experience and chests drop, on top of their ordinary loot, items with a
-#                     rolled rarity (white 40%, green 30%, blue 20%, purple 8%, orange 2%) and random prefixes
+#                     rolled rarity (see Centurion.RolledGear.Rarity) and random prefixes
 #                     and suffixes. For world characters only. The tournament loadout puts it away like any
 #                     other world gear. Needs the items 300000-305999 in item_template (tools/rolledgear).
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
+#
+#    Centurion.RolledGear.Rarity
+#        Description: Chances in percent for green, blue, purple and orange, for every piece that drops; the rest is
+#                     white. A creature or chest of a better rarity, and Lucky gear, roll more than once and keep the best.
+#        Default:     "32 21.3 4 0.2"
 #
 #    Centurion.RolledGear.Drop.Normal / Elite / Rare / Boss / Chest
 #        Description: The chance of a drop, in percent, from an ordinary creature, an elite one, a rare one, a
 #                     boss, and a chest. A creature of a better rarity never has less than 15 (green), 50 (blue)
 #                     or 100 (purple: two items, orange: four).
 #        Default:     3, 8, 35, 100, 25
+#
+#    Centurion.RolledGear.Ember
+#        Description: Wildforge Embers, which reroll one modifier of such an item, drop from the same creatures and
+#                     chests, by themselves: this is their chance in percent of the chance of a piece of gear there.
+#                     Needs item 305900 and spell 94700 (tools/rolledgear/make_ember.py).
+#        Default:     25 (an ordinary creature: 0.75%, a boss: 25%) - 0 for none
+#
+#    Centurion.RolledGear.Orb.Quest
+#        Description: Chance in percent that a quest gives an orb which changes such an item, on top of its own reward:
+#                     Reforging (30 of 100), Prefixes or Suffixes (20 each), Unstable Prefixes or Suffixes (15 each).
+#                     Only quests worth experience, once each; never gray, repeatable, daily or seasonal ones.
+#                     Needs the items 305901-305906 and spells 94701-94706 (tools/rolledgear/make_ember.py).
+#        Default:     25 - 0 for none
+#
+#    Centurion.RolledGear.Orb.Ascension / Ascension.Hard
+#        Description: Chance in percent that the same quests also give an Orb of Ascension, which raises the rarity:
+#                     ordinary quests, and group, dungeon and raid quests.
+#        Default:     0.3, 10 - 0 for none
 #
 #    Centurion.MonsterRarity.Enable
 #        Description: Creatures come to life green, blue, purple or orange now and then: more health and damage,
@@ -7686,11 +7761,16 @@ Centurion.PlayOfTheGame.Measure = 0
 #        Default:     "6 2 0.5 0.1", "10 4 1.2 0.3", "25 15 8 3"
 #
 Centurion.RolledGear.Enable = 0
+Centurion.RolledGear.Rarity = "32 21.3 4 0.2"
 Centurion.RolledGear.Drop.Normal = 3
 Centurion.RolledGear.Drop.Elite = 8
 Centurion.RolledGear.Drop.Rare = 35
 Centurion.RolledGear.Drop.Boss = 100
 Centurion.RolledGear.Drop.Chest = 25
+Centurion.RolledGear.Ember = 25
+Centurion.RolledGear.Orb.Quest = 25
+Centurion.RolledGear.Orb.Ascension = 0.3
+Centurion.RolledGear.Orb.Ascension.Hard = 10
 Centurion.MonsterRarity.Enable = 0
 Centurion.MonsterRarity.MinLevel = 5
 Centurion.MonsterRarity.Normal = "6 2 0.5 0.1"

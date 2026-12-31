@@ -247,10 +247,12 @@ namespace
 
             player->ForceValuesUpdateAtIndex(UNIT_FIELD_FACTIONTEMPLATE);
             player->ForceValuesUpdateAtIndex(UNIT_FIELD_BYTES_2);
+            player->ForceValuesUpdateAtIndex(PLAYER_FLAGS);
             for (Unit* controlled : player->m_Controlled)
             {
                 controlled->ForceValuesUpdateAtIndex(UNIT_FIELD_FACTIONTEMPLATE);
                 controlled->ForceValuesUpdateAtIndex(UNIT_FIELD_BYTES_2);
+                controlled->ForceValuesUpdateAtIndex(UNIT_FIELD_FLAGS);
             }
 
             // Nothing re-checks a fight already under way. Asked of a bot, this

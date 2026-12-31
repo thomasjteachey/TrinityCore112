@@ -3140,7 +3140,8 @@ public:
         {
             for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
                 if (Player* member = itr->GetSource())
-                    if (member == killer || (member->IsAlive() && member->IsAtGroupRewardDistance(victim)))
+                    if (member == killer || (member->IsAlive() && member->IsAtGroupRewardDistance(victim) &&
+                        !Hirelings::IsHireling(member->GetGUID())))
                         recipients.push_back(member);
         }
         if (recipients.empty())

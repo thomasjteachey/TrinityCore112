@@ -18,6 +18,7 @@
 #include "ScriptMgr.h"
 #include "Player.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
 #include "DatabaseEnv.h"
@@ -164,7 +165,8 @@ private:
 
 static void EnforceZoneRuleForPlayer(Player* player)
 {
-    if (!player)
+    // Hired fighters go where their employer goes, and count for nobody.
+    if (!player || Hirelings::IsHireling(player->GetGUID()))
         return;
 
     uint32 const zoneId = player->GetZoneId();
@@ -176,7 +178,7 @@ static void EnforceZoneRuleForPlayer(Player* player)
 
     uint8 groupCount = 1;
     if (Group* group = player->GetGroup())
-        groupCount = group->GetMembersCount();
+        groupCount = Hirelings::PeopleIn(group);
 
     if (groupCount < rule.minMembers || groupCount > rule.maxMembers)
     {

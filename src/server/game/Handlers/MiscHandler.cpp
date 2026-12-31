@@ -36,6 +36,7 @@
 #include "GameTime.h"
 #include "GossipDef.h"
 #include "Group.h"
+#include "Miscellaneous/Hirelings.h"
 #include "GuildMgr.h"
 #include "Language.h"
 #include "Log.h"
@@ -1441,7 +1442,7 @@ void WorldSession::HandleResetInstancesOpcode(WorldPacket& /*recvData*/)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_RESET_INSTANCES");
 
-    if (Group* group = _player->GetGroup())
+    if (Group* group = Hirelings::SharedGroup(_player))
     {
         if (group->IsLeader(_player->GetGUID()))
             group->ResetInstances(INSTANCE_RESET_ALL, false, _player);
@@ -1475,7 +1476,7 @@ void WorldSession::HandleSetDungeonDifficultyOpcode(WorldPacket& recvData)
         return;
     }
 
-    Group* group = _player->GetGroup();
+    Group* group = Hirelings::SharedGroup(_player);
     if (group)
     {
         if (group->IsLeader(_player->GetGUID()))
@@ -1533,7 +1534,7 @@ void WorldSession::HandleSetRaidDifficultyOpcode(WorldPacket& recvData)
     if (Difficulty(mode) == _player->GetRaidDifficulty())
         return;
 
-    Group* group = _player->GetGroup();
+    Group* group = Hirelings::SharedGroup(_player);
     if (group)
     {
         if (group->IsLeader(_player->GetGUID()))
