@@ -4,9 +4,11 @@
 --      then one: the price, the picture in the world, transmog off and on, a second look at the window.
 --   2  helm, shoulders, cape and weapons: each painted, what hides them, clear and undo on one alone, drawn and
 --      sheathed, taken off and put on again, transmog off and on; a gallery of weapons as the window stands them up.
+--      The one-piece choice. The same helm and breastplate once more: clean. Two axes of one look, one of them painted.
 --   3  after a new login: the paint is still there; another player's paint (a bot: needs the throwaway server build of
 --      gear_paint_run.sh), the option that hides it, washing it off
 --      at the vendor, .gearpaint wipe.
+--   4  a painted cloak through the auction house and the mail and back on; paint on a Wildforged helm.
 -- "CHECK ok" and "CHECK FAIL" lines are the result; every screenshot is logged as "shot N ...".
 local PART = 1
 
@@ -66,7 +68,9 @@ end
 local listener = CreateFrame("Frame")
 listener:RegisterEvent("CHAT_MSG_SYSTEM")
 listener:RegisterEvent("CHAT_MSG_ADDON")
+listener:RegisterEvent("UI_ERROR_MESSAGE")
 listener:SetScript("OnEvent", function(_, event, a, b)
+    if event == "UI_ERROR_MESSAGE" then return Log("game says: " .. tostring(a)) end
     if event == "CHAT_MSG_SYSTEM" then
         table.insert(system, a)
         Log("system: " .. a:sub(1, 160))
@@ -79,6 +83,12 @@ local function Painted(unit) return (MadosQAGearPaint(unit)) and true or false e
 local function Cells() return (select(2, MadosQAGearPaint())) end
 local function Items(unit) return " " .. (select(5, MadosQAGearPaint(unit))) end
 local function PieceCells() return (select(6, MadosQAGearPaint())) end
+local function BySlot()                                         -- the open painting: cells by inventory slot
+    local slots = {}
+    for slot, cells in (select(8, MadosQAGearPaint())):gmatch("(%d+)=(%d+)") do slots[tonumber(slot)] = tonumber(cells) end
+    return slots
+end
+local function Slots(unit) return " " .. (select(9, MadosQAGearPaint(unit))) end
 local function Numbers(what) Log(("dab %s, %d and %d cells: %s"):format(what, Cells(), PieceCells(), tostring((select(4, MadosQAGearPaint()))))) end
 
 -- ------------------------------------------------------------------ the camera
@@ -227,6 +237,27 @@ parts[1] = function()
     Shot("window, erased a spot")
     CenturionGearPaintFrame.undo:Click()
     CenturionGearPaintEraser:Click()
+    before = Cells()
+    Swatch(0xC23FB0)
+    CenturionGearPaintOpacity:SetValue(40)
+    Check(CenturionGearPaintOpacityText:GetText() == "Opacity: 40%", CenturionGearPaintOpacityText:GetText())
+    Drag("LeftButton", 0.45, 0.45, 0.44, 0.2, 1)
+    Drag("LeftButton", 0.55, 0.45, 0.56, 0.2, 1)
+    Check(Cells() > before, "thin paint on both legs: " .. Cells())
+    Wait(0.5)
+    Shot("window, thin paint on the legs")
+    CenturionGearPaintFrame.undo:Click()
+    CenturionGearPaintFrame.undo:Click()
+    CenturionGearPaintOpacity:SetValue(100)
+    Drag("LeftButton", 0.45, 0.45, 0.44, 0.2, 1)
+    Drag("LeftButton", 0.55, 0.45, 0.56, 0.2, 1)
+    Wait(0.5)
+    Shot("window, the same in full")
+    CenturionGearPaintFrame.undo:Click()
+    CenturionGearPaintFrame.undo:Click()
+    CenturionGearPaintOpacity:SetValue(40)
+    Drag("LeftButton", 0.55, 0.45, 0.56, 0.2, 1)        -- thin, to be seen in the world too
+    CenturionGearPaintOpacity:SetValue(100)
     Drag("RightButton", 0.2, 0.5, 0.2 + math.pi / 0.012 / 320, 0.5, 1.5)
     Wait(0.7)
     Shot("window, from behind")
@@ -305,10 +336,41 @@ parts[1] = function()
     Check(Painted("player"), "painted again with the breastplate back on")
 end
 
+local function AcceptBind()
+    for i = 1, STATICPOPUP_NUMDIALOGS do
+        local popup = _G["StaticPopup" .. i]
+        if popup:IsShown() and popup.which:find("EQUIP_BIND") then _G["StaticPopup" .. i .. "Button1"]:Click() end
+    end
+    Wait(0.4)
+end
+local function IsWorn(item)
+    for slot = 1, 19 do if GetInventoryItemID("player", slot) == item then return true end end
+end
 local function Wear(item)
     if GetItemCount(item) == 0 then GM(".additem " .. item) Wait(0.3) end
     EquipItemByName(item)
-    Wait(0.5)
+    Wait(0.4)
+    AcceptBind()
+    if IsWorn(item) then return end
+    Log(("not put on: %s, count %d, dead %s, fighting %s, casting %s, cursor %s"):format(item, GetItemCount(item),
+        tostring(UnitIsDeadOrGhost("player")), tostring(UnitAffectingCombat("player")), tostring(UnitCastingInfo("player")), tostring(GetCursorInfo())))
+    for i = 1, STATICPOPUP_NUMDIALOGS do local popup = _G["StaticPopup" .. i] if popup:IsShown() then Log("popup: " .. tostring(popup.which)) end end
+    ClearCursor()
+    for bag = 0, 4 do for s = 1, GetContainerNumSlots(bag) do
+        if GetContainerItemID(bag, s) == item then
+            Log(("it is in bag %d at %d, locked %s"):format(bag, s, tostring((select(3, GetContainerItemInfo(bag, s))))))
+            UseContainerItem(bag, s)
+            Wait(0.5)
+            AcceptBind()
+            Log("used from the bag: " .. tostring(IsWorn(item)))
+            return
+        end
+    end end
+end
+local function Cloak()                                          -- the test character had it hidden
+    Log("shows its cloak: " .. tostring(ShowingCloak()))
+    if not ShowingCloak() then ShowCloak(1) Wait(1.5) end
+    Check(ShowingCloak(), "the cloak shows")
 end
 local function OpenWindow()
     Check(Pick("Paint my gear"), "asked the vendor to paint")
@@ -336,9 +398,15 @@ end
 parts[2] = function()
     for _, spell in ipairs(SKILLS) do SendChatMessage(".learn " .. spell, "SAY") Wait(0.15) end
     Wait(1)
+    if GetContainerNumSlots(1) == 0 then Wear(4500) end         -- a bag: the backpack is full of what others test with
     for _, item in ipairs(OVER) do Wear(item) end
     for _, item in ipairs({ SWORD, SHIELD, BOW }) do Wear(item) end
-    for _, slot in ipairs({ 1, 3, 15, 16, 17, 18 }) do Log("slot " .. slot .. ": " .. tostring(GetInventoryItemLink("player", slot))) end
+    Cloak()
+    for _, slot in ipairs({ 1, 3, 15, 16, 17, 18 }) do Log("slot " .. slot .. ": " .. tostring((GetInventoryItemLink("player", slot)))) end
+    for _, slot in ipairs({ 1, 3, 15, 16, 17, 18 }) do
+        local want = ({ [1] = OVER[1], [3] = OVER[2], [15] = OVER[3], [16] = SWORD, [17] = SHIELD, [18] = BOW })[slot]
+        if not Check((GetInventoryItemLink("player", slot) or ""):find("item:" .. want .. ":"), "wears " .. want) then return end
+    end
     GM(".additem " .. TOKEN .. " 3")
     GM(".npc add temp 110228")
     GM(".go xyz -7096 -3770 10 1 3.14")
@@ -390,6 +458,30 @@ parts[2] = function()
         Wait(0.3)
         Shot("view, " .. name .. " from the other side")
     end
+    -- one piece alone
+    View(0)
+    local before = BySlot()
+    Check(before[1] and before[3] and before[15] and before[16] and before[17] and before[18], "each item has its own: " .. (select(8, MadosQAGearPaint())))
+    window.ChooseOnly(5)
+    Swatch(0x1FA39A)
+    Drag("LeftButton", 0.3, 0.75, 0.7, 0.75, 0.6)
+    Drag("LeftButton", 0.5, 0.92, 0.5, 0.15, 0.9)
+    local after = BySlot()
+    local others = true
+    for _, slot in ipairs({ 1, 3, 4, 6, 7, 8, 9, 10, 15 }) do others = others and before[slot] == after[slot] end
+    Check((after[5] or 0) > (before[5] or 0) and others, "only the chest took paint: " .. (select(8, MadosQAGearPaint())))
+    Wait(0.7)
+    Shot("window, only the chest")
+    ToggleDropDownMenu(1, nil, CenturionGearPaintOnly)
+    Wait(0.3)
+    Shot("the list of pieces")
+    CloseDropDownMenus()
+    window.ChooseOnly(7)
+    Drag("LeftButton", 0.5, 0.92, 0.5, 0.15, 0.9)
+    CenturionPaint_Clear(7)
+    Check(not BySlot()[7] and BySlot()[5] == after[5], "clear on the legs alone")
+    window.ChooseOnly(nil)
+
     -- clear and undo touch what the window shows
     View(1)
     body, pieces = Cells(), PieceCells()
@@ -434,8 +526,39 @@ parts[2] = function()
     Shot("the character window")
     ToggleCharacter("PaperDollFrame")
 
+    -- the paint is on the item: another one of the same look is clean
+    Log("painted slots: " .. Slots("player"))
+    for _, one in ipairs({ { OVER[1], 1, 11, "helm" }, { ARMOR[1], 5, nil, "breastplate" } }) do
+        local item, slot, link, name = unpack(one)
+        Check(Carries(Slots("player"), slot), "a painted " .. name)
+        GM(".additem " .. item)
+        Wait(0.5)
+        local bag, at
+        for b = 0, 1 do for s = 1, GetContainerNumSlots(b) do if GetContainerItemID(b, s) == item then bag, at = b, s end end end
+        if Check(bag, "a second " .. name) then
+            local function Swap()
+                PickupContainerItem(bag, at)
+                EquipCursorItem(slot)
+                Wait(0.4)
+                for i = 1, STATICPOPUP_NUMDIALOGS do
+                    local popup = _G["StaticPopup" .. i]
+                    if popup:IsShown() and popup.which:find("EQUIP_BIND") then _G["StaticPopup" .. i .. "Button1"]:Click() end
+                end
+                Wait(1.2)
+            end
+            Swap()
+            Check(not Carries(Slots("player"), slot) and not (link and Carries(Items("player"), link)), "the second " .. name .. " is clean: " .. Slots("player"))
+            Shot("world, the same " .. name .. " without paint")
+            Swap()
+            Check(Carries(Slots("player"), slot) and (not link or Carries(Items("player"), link)), "the first " .. name .. " has its paint")
+            Shot("world, the painted " .. name .. " again")
+            PickupContainerItem(bag, at)                -- or Wear() below may take the clean one
+            DeleteCursorItem()
+            Wait(0.7)
+        end
+    end
+
     -- other items keep their own look, and the painted ones come back as they were
-    Wear(OTHER_SWORD)
     PickupInventoryItem(1) PutItemInBackpack()
     Wait(1.5)
     local other = Items("player")
@@ -463,6 +586,42 @@ parts[2] = function()
             Shot("gallery, " .. one[3])
         end
     end
+    -- two axes of one look: paint the right one alone
+    GM(".learn 674")
+    GM(".additem " .. OTHER_SWORD .. " 2")
+    for _, hand in ipairs({ 16, 17 }) do
+        EquipItemByName(OTHER_SWORD, hand)
+        Wait(0.5)
+        for i = 1, STATICPOPUP_NUMDIALOGS do
+            local popup = _G["StaticPopup" .. i]
+            if popup:IsShown() and popup.which:find("EQUIP_BIND") then _G["StaticPopup" .. i .. "Button1"]:Click() end
+        end
+        Wait(0.7)
+    end
+    View(1)
+    Swatch(0xF29BC1)
+    CenturionGearPaintSize:SetValue(60)
+    for _, x in ipairs({ 0.35, 0.5, 0.65 }) do Drag("LeftButton", x, 0.95, x, 0.05, 0.5) end
+    Wait(0.4)
+    Shot("two axes: the right one painted")
+    View(2)
+    Shot("two axes: the left one is clean")
+    Check((BySlot()[16] or 0) > 0 and not BySlot()[17], "only one of the two axes has paint: " .. (select(8, MadosQAGearPaint())))
+    window.save:Click()
+    Wait(0.4)
+    Shot("the price for one axe")
+    Accept()
+    Check(Told("has been painted", 20), "bought")
+    CloseGossip()
+    ClearTarget()
+    ToggleSheath()
+    Wait(2)
+    local axes = Items("player")
+    if not Carries(axes, 1) then ToggleSheath() Wait(2) axes = Items("player") end
+    Check(Carries(axes, 1) and not Carries(axes, 2), "in the world too: " .. axes)
+    UIParent:Hide()
+    Look(180, 3.2) Shot("world, two axes, one painted")
+    UIParent:Show()
     window:Hide()
     Wear(SWORD) Wear(SHIELD) Wear(BOW)
     Wait(1)
@@ -494,7 +653,7 @@ parts[3] = function()
     if Check(bot, "another player is here: " .. tostring(bot)) then
         Check(Until(6, function() return Painted("target") end), "their paint shows")
         Wait(1)
-        Check(Items("target") ~= " ", "on what they carry too: " .. Items("target"))
+        Check(Carries(Items("target"), "cape", 11, 5, 6), "on what they carry too: " .. Items("target"))
         Log("they wear " .. tostring(UnitRace("target")) .. " " .. tostring(UnitClass("target")))
         UIParent:Hide()
         Look(0, 0)                                  -- through my own eyes, from both sides
@@ -552,6 +711,104 @@ parts[3] = function()
     Check(Until(4, function() return not Painted("player") end), "a game master wiped mine")
     Wait(0.7)
     Shot("world, wiped")
+end
+
+parts[4] = function()
+    local CLOAK, AUCTIONEER, WILDFORGED = 2570, 8661, 302464
+    if GetContainerNumSlots(1) == 0 then Wear(4500) end
+    GM(".additem " .. TOKEN .. " 2")
+    GM(".modify money 100000")
+    GM(".npc add temp 110228")
+    GM(".go xyz -7096 -3770 10 1 3.14")
+    Wait(3)
+    Wear(CLOAK)
+    Cloak()
+    if not Has(Menu(), "Paint my gear") then Pick("Transmog display") end
+    if not OpenWindow() then return end
+    CenturionGearPaintFrame.ChooseOnly(15)
+    Drag("RightButton", 0.2, 0.5, 0.2 + math.pi / 0.012 / 320, 0.5, 0.6)
+    Swatch(0xC23FB0)
+    CenturionGearPaintSize:SetValue(60)
+    for _, x in ipairs({ 0.4, 0.5, 0.6 }) do Drag("LeftButton", x, 0.7, x, 0.2, 0.5) end
+    CenturionGearPaintFrame.save:Click()
+    Wait(0.4)
+    Accept()
+    Check(Told("has been painted", 20), "bought")
+    CloseGossip()
+    Wait(1)
+    Check(Carries(Items("player"), "cape"), "a painted cloak")
+    PickupInventoryItem(15) PutItemInBackpack()
+    Wait(1)
+    Check(not Carries(Slots("player"), 15), "taken off")
+
+    GM(".npc add temp " .. AUCTIONEER)
+    Wait(1)
+    Secure('TargetUnit("Auctioneer Beardo")')
+    Wait(0.3)
+    Secure('InteractUnit("target")')
+    if not Check(Until(4, function() return AuctionFrame and AuctionFrame:IsShown() end), "the auction house opens") then return end
+    for b = 0, 1 do for s = 1, GetContainerNumSlots(b) do if GetContainerItemID(b, s) == CLOAK then PickupContainerItem(b, s) end end end
+    ClickAuctionSellItemButton()
+    Wait(0.5)
+    Secure("StartAuction(100, 200, 1, 1, 1)")
+    Wait(2)
+    GetOwnerAuctionItems(0)
+    Wait(1.5)
+    Check(GetItemCount(CLOAK) == 0 and GetNumAuctionItems("owner") > 0, "the cloak is on auction")
+    for i = 1, GetNumAuctionItems("owner") do
+        if GetAuctionItemInfo("owner", i) == GetItemInfo(CLOAK) then Secure(("CancelAuction(%d)"):format(i)) break end
+    end
+    Wait(2)
+    AuctionFrame:Hide()
+    GM(".mailbox")
+    Wait(1)
+    CheckInbox()
+    Wait(2)
+    for i = GetInboxNumItems(), 1, -1 do
+        if GetInboxItem(i, 1) == GetItemInfo(CLOAK) then TakeInboxItem(i, 1) Wait(1.5) end
+    end
+    if Check(GetItemCount(CLOAK) == 1, "back from the mail") then
+        Wear(CLOAK)
+        Wait(1)
+        Check(Carries(Items("player"), "cape") and Carries(Slots("player"), 15), "and still painted: " .. Items("player"))
+        CloseMail()
+        UIParent:Hide()
+        Look(0, 3.2) Shot("world, the cloak after auction and mail")
+        UIParent:Show()
+    end
+
+    -- a Wildforged helm from the backpack: its name and its bonuses are rolled, the paint goes on it all the same
+    local bag, at
+    for s = 1, GetContainerNumSlots(0) do if GetContainerItemID(0, s) == WILDFORGED then bag, at = 0, s end end
+    if not Check(bag, "a Wildforged helm: " .. tostring(bag and GetContainerItemLink(bag, at))) then return end
+    local link = GetContainerItemLink(bag, at)
+    PickupContainerItem(bag, at)
+    EquipCursorItem(1)
+    Wait(1.5)
+    Check(GetInventoryItemLink("player", 1) == link, "put on")
+    if not OpenWindow() then return end
+    CenturionGearPaintFrame.ChooseOnly(1)
+    Swatch(0xE8641B)
+    CenturionGearPaintSize:SetValue(60)
+    for _, y in ipairs({ 0.9, 0.84, 0.78 }) do Drag("LeftButton", 0.35, y, 0.65, y, 0.5) end
+    Wait(0.4)
+    Log("on the Wildforged helm: " .. (select(8, MadosQAGearPaint())))
+    Shot("window, a Wildforged helm painted")
+    told = {}
+    CenturionGearPaintFrame.save:Click()
+    Wait(0.4)
+    Accept()
+    Check(Told("has been painted", 20), "bought")
+    CloseGossip()
+    Wait(1)
+    Check(Carries(Slots("player"), 1) and Carries(Items("player"), 11), "the Wildforged helm is painted: " .. Slots("player"))
+    Check(GetInventoryItemLink("player", 1) == link, "and is the same item as before")
+    PickupInventoryItem(1) PutItemInBackpack()
+    Wait(1)
+    Check(not Carries(Slots("player"), 1), "taken off")
+    for s = 1, GetContainerNumSlots(0) do if GetContainerItemLink(0, s) == link then PickupContainerItem(0, s) EquipCursorItem(1) break end end
+    Wait(1.5)
+    Check(Carries(Slots("player"), 1) and Carries(Items("player"), 11), "and on again, painted")
 end
 
 local thread, wakeAt = nil, 0
