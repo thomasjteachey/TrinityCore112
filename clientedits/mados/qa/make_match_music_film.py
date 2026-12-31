@@ -67,7 +67,7 @@ def main():
             why = "your side carries the flag" if points and points[mine] == "2" else "the score is close"
         else:
             why = "nothing special is going on"
-        return f"Music: {heard}", f"{level}: {why}", f"{before(matches, at, '')}  {points[1]} : {points[2]}" if points else "", level
+        return f"Music: {heard}", f"{level}: {why}", f"{before(matches, at, '')}:  Alliance {points[1]},  Horde {points[2]}" if points else "", level
 
     work = Path(tempfile.mkdtemp(prefix="match-music-"))
     clips, gif = [], []

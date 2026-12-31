@@ -31,7 +31,7 @@ drive() {
 from=$(date +%s)
 points "INSERT INTO game_tele (id, position_x, position_y, position_z, orientation, map, name) VALUES (299750, 1537.0, 1481.3, 352.0, 0, 489, 'MmFlagA'), (299751, 919.4, 1434.4, 345.6, 3.1416, 489, 'MmFlagH');"
 drive & D=$!
-pwsh -NoProfile -File "$(cygpath -w "$QA/record_client_sound.ps1")" -Profile "$PROFILE" -Out "$(cygpath -w "$WAV")" -MaxSeconds 720 > "$TMP/sound.log" 2>&1 & S=$!
+pwsh -NoProfile -File "$(cygpath -w "$QA/record_client_sound.ps1")" -Profile "$PROFILE" -Out "$(cygpath -w "$WAV")" -WaitSeconds 240 -MaxSeconds 720 > "$TMP/sound.log" 2>&1 & S=$!
 pwsh -NoProfile -File "$(cygpath -w "$QA/run_qa.ps1")" -Exe "$EXE" -Scenario "$(cygpath -w "$HERE/match_music.lua")" -Map 1 -Place '1987.25,-4810.1,57.1,4.76' -TimeoutSeconds 670 2>&1 | grep -v "MPQ\|failed to open" | tee "$TMP/qa.log"
 kill $D 2>/dev/null; wait $D 2>/dev/null; wait $S
 say "remote unaura $WHO $SHIELD"; say "kick $WHO"; points ""
