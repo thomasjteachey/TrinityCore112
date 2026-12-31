@@ -12,12 +12,13 @@
  *
  *   pet_garden       per character: the fruit in the basket, when each tree was last picked, the day of the last prize
  *   pet_garden_pet   per character and pet: its five skills, cups entered and won, the rank it goes for in each
- *                    kind of cup, whether it is asked out or kept home
+ *                    kind of cup, whether it is asked out or kept home, when it will be rested again
  *
  * The five skills are Run, Swim, Fly, Power and Stamina, 0-100. Each fruit raises one. A kind of pet is
  * gifted in two of them (world table pet_garden_species) and gains more from those fruits. A race has a
  * leg for each skill, over ground made by tools/petgarden/garden.py: COURSES here follow COURSE and
- * TRAILS there. In a battle (Bout) two pets face each other in the ring, near or far; energy fills with
+ * TRAILS there. A drill (DRILLS) raises one skill more than a fruit does and lowers another a little; it
+ * tires the pet, and a tired one learns less until it has slept it off, here or at home. In a battle (Bout) two pets face each other in the ring, near or far; energy fills with
  * time and pays for moves. Cups of rank E to S are the ladder in both; friendly ones cost and give nothing.
  *
  * The battle window and the invitation are client modules (CENTURION_PetGarden.lua). They talk over
@@ -96,6 +97,7 @@ namespace
         TEXT_RACE           = 925706,
         TEXT_BATTLE         = 925707,
         TEXT_VISITORS       = 925708,
+        TEXT_TRAIN          = 925709,
 
         SPELL_HEARTS        = 62011,    // Cosmetic - Love
         SPELL_ZZZ           = 55474,    // Cosmetic - Sleep Zzz
@@ -183,6 +185,49 @@ namespace
         } }
     };
 
+    // Training. Each skill has a drill, and each drill costs a little of another skill.
+    struct Drill
+    {
+        char const* name;                               // in the menu, and in "is back from its ..." without the capital
+        Skill costs;
+        float speed;
+        std::vector<G3D::Vector2> points;
+        bool jump;                                      // off the ledge at the end
+    };
+
+    std::array<Drill, SKILLS> const DRILLS =
+    {{
+        { "Laps around the meadow",  POWER,   9.0f, { { -38, 6 }, { -30, 30 }, { -10, 42 }, { 2, 36 }, { 3, 20 }, { -6, 13 }, { -24, 15 }, { -38, 6 } },            false },
+        { "Lengths in the pond",     RUN,     6.0f, { { 24, 36 }, { 28, 30 }, { 28, -14 }, { 28, 30 }, { 24, 36 } },                                               false },
+        { "Jump off the ledge",      STAMINA, 8.0f, { { 10, -9 }, { 23, -22 }, { 15, -31 }, { 13, -40 }, { 0, -44 }, { -12, -44 } },                               true },
+        { "Climbs up the cliff",     FLY,     6.0f, { { 10, -9 }, { 23, -22 }, { 15, -31 }, { 13, -40 }, { 15, -31 }, { 23, -22 }, { 15, -31 }, { 13, -40 }, { 15, -31 }, { 23, -22 }, { 10, -9 } }, false },
+        { "Walk the long way round", SWIM,    7.5f, { { -38, 6 }, { -30, 30 }, { -10, 42 }, { 12, 42 }, { 24, 36 }, { 12, 42 }, { -10, 42 }, { -30, 30 }, { -38, 6 }, { -14, 7 }, { 0, 3 } }, false }
+    }};
+    G3D::Vector2 const LEDGE_LANDING(-38.0f, -6.0f);
+
+    constexpr uint32 DRILL_GAIN = 6;
+    constexpr uint32 DRILL_GAIN_GIFTED = 9;
+    constexpr uint32 DRILL_LOSS = 2;
+    constexpr uint32 DRILL_TIRES = 35;                  // of 100
+
+    // How tired a pet is, and what that does to a drill.
+    struct Mood
+    {
+        uint32 upTo;                                    // tiredness, of 100
+        char const* name;
+        int32 great;                                    // chance that it goes half as well again, and that it goes only half as well
+        int32 poor;
+    };
+
+    constexpr std::array<Mood, 4> MOODS =
+    {{
+        { 25,  "rested",         30, 0 },
+        { 50,  "a little tired", 12, 20 },
+        { 74,  "tired",          0,  50 },
+        { 100, "worn out",       0,  100 }              // it does not train at all
+    }};
+    constexpr int32 CHEERED_HELPS = 20;
+
     // The ladder of cups. LEVEL is what the others in a cup have in each skill, about.
     enum Kind : uint8 { RACES, BATTLES };
     constexpr char const* KIND_NAMES[2] = { "race", "battle" };
@@ -226,6 +271,7 @@ namespace
     uint32 MaxPets() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.MaxPets", 12, true), 1, 30)); }
     uint32 FruitSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.FruitMinutes", 120, true), 1, 10080)) * MINUTE; }
     uint32 FruitMax() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.FruitPerTree", 3, true), 1, 20)); }
+    uint32 RestSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.RestMinutes", 240, true), 1, 10080)) * MINUTE; }
     uint32 PrizeItem() { return uint32(std::max(sConfigMgr->GetIntDefault("Centurion.PetGarden.PrizeItem", 204200, true), 0)); }
 
     Species SpeciesOf(uint32 entry)
@@ -413,7 +459,20 @@ namespace
     {
         Movement::PointsArray points;
         bool swim = false;
+        bool fly = false;
     };
+
+    // Through the air, from here to the ground there.
+    Trail Glide(Creature const* pet, G3D::Vector2 const& to)
+    {
+        G3D::Vector3 const from(pet->GetPositionX(), pet->GetPositionY(), pet->GetPositionZ());
+        G3D::Vector3 const down(CENTRE + to.x, CENTRE + to.y, pet->GetMap()->GetHeight(pet->GetPhaseMask(), CENTRE + to.x, CENTRE + to.y, 30.0f, true, 60.0f));
+        Trail glide;
+        glide.fly = true;
+        for (float part : { 0.0f, 0.2f, 0.45f, 0.7f, 1.0f })
+            glide.points.push_back(from.lerp(down, part) + G3D::Vector3(0, 0, 7.0f * part * (1.0f - part) * (1.6f - part)));
+        return glide;
+    }
 
     // Straight lines along the ground through the given points, cut where they enter or leave the water.
     void LayTrails(Creature const* pet, std::vector<G3D::Vector2> const& through, std::deque<Trail>& out)
@@ -454,14 +513,14 @@ namespace
             out.push_back(trail);
     }
 
-    void Follow(Creature* pet, Trail const& trail, float speed, bool fly = false)
+    void Follow(Creature* pet, Trail const& trail, float speed)
     {
         pet->SetSwim(trail.swim);
         Movement::MoveSplineInit init(pet);
         init.MovebyPath(trail.points);
         init.SetVelocity(speed);
-        init.SetWalk(!fly && !trail.swim && speed < 3.5f);
-        if (fly)
+        init.SetWalk(!trail.fly && !trail.swim && speed < 3.5f);
+        if (trail.fly)
             init.SetFly();
         init.Launch();
     }
@@ -475,6 +534,27 @@ namespace
         uint32 wins = 0;
         std::array<uint8, 2> rank = {};                 // the cup it goes for next: races, battles; RANKS when it has won them all
         uint8 wish = 0;                                 // 0 no wish, 1 out, 2 at home
+        uint32 rested = 0;                              // unix time at which it is quite rested
+
+        uint32 Tiredness() const
+        {
+            uint32 const now = uint32(GameTime::GetGameTime());
+            return rested > now ? std::min<uint32>(100, uint32((uint64(rested - now) * 100 + RestSeconds() - 1) / RestSeconds())) : 0;
+        }
+
+        Mood const& Feels() const
+        {
+            uint32 const tired = Tiredness();
+            return *std::find_if(MOODS.begin(), MOODS.end() - 1, [tired](Mood const& mood) { return tired <= mood.upTo; });
+        }
+
+        bool WornOut() const { return &Feels() == &MOODS.back(); }
+
+        void Tire()
+        {
+            uint32 const now = uint32(GameTime::GetGameTime());
+            rested = now + std::min(std::max(rested, now) - now + RestSeconds() * DRILL_TIRES / 100, RestSeconds());
+        }
     };
 
     struct Visitor
@@ -511,6 +591,7 @@ namespace
         bool OnGossipSelect(Player* player, uint32 menuId, uint32 gossipListId) override;
         bool ShowRaces(Player* player, Visitor& visitor);
         bool ShowBattles(Player* player, Visitor& visitor);
+        bool ShowDrills(Player* player, Visitor& visitor);
         void UpdateAI(uint32 diff) override;
 
         void Wake()
@@ -521,6 +602,14 @@ namespace
             Napping = false;
             me->RemoveAurasDueToSpell(SPELL_ZZZ);
             me->SetStandState(UNIT_STAND_STATE_STAND);
+        }
+
+        void Nap(uint32 time)
+        {
+            Napping = true;
+            me->SetStandState(UNIT_STAND_STATE_SLEEP);
+            me->CastSpell(me, SPELL_ZZZ, true);
+            Next = time;
         }
 
         // Stops what it is doing and looks at them for a moment.
@@ -586,7 +675,8 @@ namespace
         ObjectGuid Owner;
         uint32 Spell;
         bool Guest;                                     // here for one race or battle only
-        bool Busy = false;                              // in a race or in the ring: driven by the garden
+        bool Busy = false;                              // in a race, in the ring or at a drill: driven by the garden
+        Optional<Skill> Drilling;
         bool Cheered = false;
 
         std::deque<Trail> Trails;
@@ -725,7 +815,7 @@ namespace
 
             // One question for both tables: the character's own row comes as pet 0.
             _queries.AddCallback(CharacterDatabase.AsyncQuery(Trinity::StringFormat(
-                "SELECT pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank, 0 FROM pet_garden_pet WHERE guid = {0} "
+                "SELECT pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank, rested FROM pet_garden_pet WHERE guid = {0} "
                 "UNION ALL SELECT 0, fruit0, fruit1, fruit2, fruit3, fruit4, picked0, picked1, picked2, picked3, picked4, prize_day FROM pet_garden WHERE guid = {0}",
                 player->GetGUID().GetCounter()).c_str()).WithCallback([this, guid = player->GetGUID()](QueryResult result) { Welcome(guid, result); }));
         }
@@ -792,6 +882,7 @@ namespace
                         record.wins = number(7);
                         record.wish = uint8(number(8));
                         record.rank = { uint8(std::min<uint32>(number(9), RANKS)), uint8(std::min<uint32>(number(10), RANKS)) };
+                        record.rested = number(11);
                     }
                     else
                     {
@@ -868,7 +959,11 @@ namespace
                 return false;
 
             if (Creature* pet = instance->GetCreature(itr->second))
+            {
+                if (ENSURE_AI(GardenPetAI, pet->AI())->Drilling)
+                    return false;
                 pet->DespawnOrUnsummon();
+            }
             visitor.out.erase(itr);
             return true;
         }
@@ -876,9 +971,9 @@ namespace
         void SavePet(Player const* player, uint32 entry, PetRecord const& record)
         {
             CharacterDatabase.Execute(Trinity::StringFormat(
-                "REPLACE INTO pet_garden_pet (guid, pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
+                "REPLACE INTO pet_garden_pet (guid, pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank, rested) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
                 player->GetGUID().GetCounter(), entry, record.skills[RUN], record.skills[SWIM], record.skills[FLY], record.skills[POWER], record.skills[STAMINA],
-                record.races, record.wins, uint32(record.wish), uint32(record.rank[RACES]), uint32(record.rank[BATTLES])).c_str());
+                record.races, record.wins, uint32(record.wish), uint32(record.rank[RACES]), uint32(record.rank[BATTLES]), record.rested).c_str());
         }
 
         void SaveVisitor(Player const* player, Visitor const& visitor)
@@ -946,6 +1041,92 @@ namespace
             ai.Attend(player);
             ai.Hop();
             ChatHandler(player->GetSession()).PSendSysMessage("%s eats the %s: %s %u -> %u.", pet->GetName().c_str(), FRUIT_NAMES[skill], SKILL_NAMES[skill], before, value);
+        }
+
+        // -------------------------------------------------------------------------------------------- the drills
+
+        void Train(Player* player, Creature* pet, GardenPetAI& ai, Skill skill)
+        {
+            Visitor* visitor = Find(player);
+            if (!visitor || ai.Owner != player->GetGUID() || ai.Busy)
+                return;
+
+            PetRecord const& record = visitor->pets[pet->GetEntry()];
+            if (record.WornOut() || record.skills[skill] >= SKILL_MAX)
+                return;
+
+            Drill const& drill = DRILLS[skill];
+            ai.Wake();
+            ai.Busy = true;
+            ai.Drilling = skill;
+            ai.Trails.clear();
+            ai.Speed = drill.speed;
+            std::vector<G3D::Vector2> way = { { pet->GetPositionX() - CENTRE, pet->GetPositionY() - CENTRE } };
+            way.insert(way.end(), drill.points.begin(), drill.points.end());
+            LayTrails(pet, way, ai.Trails);
+            ChatHandler(player->GetSession()).PSendSysMessage("%s sets off: %s.", pet->GetName().c_str(), Uncapital(drill.name).c_str());
+        }
+
+        static std::string Uncapital(std::string text)
+        {
+            text[0] = char(std::tolower(text[0]));
+            return text;
+        }
+
+        // It has run its way. True: there is more to do.
+        bool DrillGoesOn(Creature* pet, GardenPetAI& ai)
+        {
+            // The jump is laid when it stands on the ledge.
+            if (!DRILLS[*ai.Drilling].jump || pet->GetPositionZ() < 3.0f)
+                return false;
+
+            ai.Speed = 9.0f;
+            ai.Trails.push_back(Glide(pet, LEDGE_LANDING));
+            return true;
+        }
+
+        void Drilled(Creature* pet, GardenPetAI& ai)
+        {
+            Skill const skill = *ai.Drilling;
+            ai.Drilling.reset();
+            ai.Busy = false;
+            ai.Next = 6 * IN_MILLISECONDS;
+
+            Player* player = instance->GetPlayer(ai.Owner);
+            Visitor* visitor = player ? Find(player) : nullptr;
+            if (!visitor)
+                return;
+
+            uint32 const entry = pet->GetEntry();
+            PetRecord& record = visitor->pets[entry];
+            Mood const& mood = record.Feels();
+            int32 const help = std::exchange(ai.Cheered, false) ? CHEERED_HELPS : 0;
+            int32 const roll = irand(0, 99);
+            bool const great = roll < mood.great + help;
+            bool const poor = !great && roll >= 100 - std::max(0, mood.poor - help);
+
+            Species const species = SpeciesOf(entry);
+            Skill const costs = DRILLS[skill].costs;
+            uint32 gain = species.first == skill || species.second == skill ? DRILL_GAIN_GIFTED : DRILL_GAIN;
+            gain = great ? gain * 3 / 2 : poor ? gain / 2 : gain;
+            uint32 const before = record.skills[skill], other = record.skills[costs];
+            record.skills[skill] = std::min(before + gain, SKILL_MAX);
+            record.skills[costs] = other - std::min(other, DRILL_LOSS);
+            record.Tire();
+            SavePet(player, entry, record);
+
+            std::string lost;
+            if (record.skills[costs] != other)
+                lost = Trinity::StringFormat(", {} {} -> {}", SKILL_NAMES[costs], other, record.skills[costs]);
+            ChatHandler(player->GetSession()).PSendSysMessage("%s %s %s %u -> %u%s. It is %s now.", pet->GetName().c_str(),
+                great ? "did great!" : poor ? "was too tired to do well." : "did well.", SKILL_NAMES[skill], before, record.skills[skill], lost.c_str(), record.Feels().name);
+
+            if (great)
+                pet->CastSpell(pet, SPELL_HEARTS, true);
+            if (record.WornOut() && species.sleeps && !pet->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING))
+                ai.Nap(45 * IN_MILLISECONDS);
+            else if (!poor)
+                ai.Hop();
         }
 
         // ---------------------------------------------------------------------------------------------- the race
@@ -1118,15 +1299,7 @@ namespace
 
             racer.trails.clear();
             if (leg.skill == FLY)
-            {
-                G3D::Vector3 const from(pet->GetPositionX(), pet->GetPositionY(), pet->GetPositionZ());
-                G3D::Vector2 const to = points.back();
-                G3D::Vector3 const down(CENTRE + to.x, CENTRE + to.y, instance->GetHeight(PHASEMASK_NORMAL, CENTRE + to.x, CENTRE + to.y, 30.0f, true, 60.0f));
-                Trail glide;
-                for (float part : { 0.0f, 0.2f, 0.45f, 0.7f, 1.0f })
-                    glide.points.push_back(from.lerp(down, part) + G3D::Vector3(0, 0, 7.0f * part * (1.0f - part) * (1.6f - part)));
-                racer.trails.push_back(glide);
-            }
+                racer.trails.push_back(Glide(pet, points.back()));
             else
                 LayTrails(pet, points, racer.trails);
 
@@ -1215,7 +1388,7 @@ namespace
                     StartLeg(racer, lane, pet);
                 }
 
-                Follow(pet, racer.trails.front(), racer.speed, COURSES[_course].legs[racer.leg].skill == FLY);
+                Follow(pet, racer.trails.front(), racer.speed);
                 racer.trails.pop_front();
             }
 
@@ -1781,6 +1954,15 @@ namespace
         }
 
         // Somebody else's pet near this one, to play with.
+        bool IsWornOut(Creature const* pet, ObjectGuid owner) const
+        {
+            auto visitor = _visitors.find(owner);
+            if (visitor == _visitors.end())
+                return false;
+            auto record = visitor->second.pets.find(pet->GetEntry());
+            return record != visitor->second.pets.end() && record->second.WornOut();
+        }
+
         Creature* Playmate(Creature const* pet)
         {
             std::vector<Creature*> near;
@@ -1824,7 +2006,7 @@ namespace
 
     // ------------------------------------------------------------------------------------- what pets do all day
 
-    enum PetActions : uint32 { ACTION_PET = 1, ACTION_RACE, ACTION_BATTLE, ACTION_BACK, ACTION_JOIN_RACE, ACTION_RACE_CUP, ACTION_RING, ACTION_BATTLE_CUP, ACTION_FEED = 10, ACTION_COURSE = 20 };
+    enum PetActions : uint32 { ACTION_PET = 1, ACTION_RACE, ACTION_BATTLE, ACTION_BACK, ACTION_JOIN_RACE, ACTION_RACE_CUP, ACTION_RING, ACTION_BATTLE_CUP, ACTION_TRAIN, ACTION_FEED = 10, ACTION_DRILL = 15, ACTION_COURSE = 20 };
 
     void GardenPetAI::UpdateAI(uint32 diff)
     {
@@ -1836,6 +2018,13 @@ namespace
                 Follow(me, Trails.front(), Speed);
                 Trails.pop_front();
             }
+            return;
+        }
+
+        if (Drilling)
+        {
+            if (me->movespline->Finalized() && !Garden->DrillGoesOn(me, *this))
+                Garden->Drilled(me, *this);
             return;
         }
 
@@ -1892,12 +2081,10 @@ namespace
             return;
         }
 
-        if (!wet && roll < 54 && species.sleeps)
+        // One that is worn out sleeps most of the time.
+        if (!wet && species.sleeps && roll < (Garden->IsWornOut(me, Owner) ? 95u : 54u))
         {
-            Napping = true;
-            me->SetStandState(UNIT_STAND_STATE_SLEEP);
-            me->CastSpell(me, SPELL_ZZZ, true);
-            Next = urand(15000, 40000);
+            Nap(urand(15000, 40000));
             return;
         }
 
@@ -1966,6 +2153,37 @@ namespace
         return true;
     }
 
+    bool GardenPetAI::ShowDrills(Player* player, Visitor& visitor)
+    {
+        ClearGossipMenuFor(player);
+        PetRecord const& record = visitor.pets[me->GetEntry()];
+        Species const species = SpeciesOf(me->GetEntry());
+        if (record.WornOut())
+        {
+            uint32 const minutes = std::max<uint32>(1, (record.Tiredness() - (MOODS.end() - 2)->upTo) * RestSeconds() / 100 / MINUTE);
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, Trinity::StringFormat("It is worn out and needs a rest. It will train again in about {} minute{}.", minutes, minutes == 1 ? "" : "s"), GOSSIP_SENDER_MAIN, ACTION_BACK);
+        }
+        else
+            for (uint8 skill = 0; skill < SKILLS; ++skill)
+            {
+                if (record.skills[skill] >= SKILL_MAX)
+                {
+                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, Trinity::StringFormat("{}: {} is as good as it gets", DRILLS[skill].name, SKILL_NAMES[skill]), GOSSIP_SENDER_MAIN, ACTION_TRAIN);
+                    continue;
+                }
+
+                bool const gifted = species.first == skill || species.second == skill;
+                Skill const costs = DRILLS[skill].costs;
+                std::string line = Trinity::StringFormat("{}: {} +{}", DRILLS[skill].name, SKILL_NAMES[skill], gifted ? DRILL_GAIN_GIFTED : DRILL_GAIN);
+                if (record.skills[costs])
+                    line += Trinity::StringFormat(", {} -{}", SKILL_NAMES[costs], std::min(record.skills[costs], DRILL_LOSS));
+                AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, line, GOSSIP_SENDER_MAIN, ACTION_DRILL + skill);
+            }
+        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Back.", GOSSIP_SENDER_MAIN, ACTION_BACK);
+        SendGossipMenuFor(player, TEXT_TRAIN, me);
+        return true;
+    }
+
     bool GardenPetAI::OnGossipHello(Player* player)
     {
         Visitor* visitor = Garden->Find(player);
@@ -1993,6 +2211,7 @@ namespace
                 AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, line, GOSSIP_SENDER_MAIN, ACTION_FEED + skill);
             }
 
+            AddGossipItemFor(player, GOSSIP_ICON_TRAINER, Trinity::StringFormat("Train! ({})", record.Feels().name), GOSSIP_SENDER_MAIN, ACTION_TRAIN);
             AddGossipItemFor(player, GOSSIP_ICON_BATTLE, "Race!" + RankOf(record, RACES), GOSSIP_SENDER_MAIN, ACTION_RACE);
             AddGossipItemFor(player, GOSSIP_ICON_BATTLE, "Battle!" + RankOf(record, BATTLES), GOSSIP_SENDER_MAIN, ACTION_BATTLE);
         }
@@ -2018,7 +2237,7 @@ namespace
             if (Owner == player->GetGUID() && !Cheered)
             {
                 Cheered = true;
-                ChatHandler(player->GetSession()).PSendSysMessage("%s cheers up. It will do a little better in its next race or battle.", me->GetName().c_str());
+                ChatHandler(player->GetSession()).PSendSysMessage("%s cheers up. It will do a little better in its next race, battle or drill.", me->GetName().c_str());
             }
             return true;
         }
@@ -2035,6 +2254,14 @@ namespace
 
         if (action == ACTION_RACE)
             return ShowRaces(player, *Garden->Find(player));
+        if (action == ACTION_TRAIN)
+            return ShowDrills(player, *Garden->Find(player));
+        if (action >= ACTION_DRILL && action < uint32(ACTION_DRILL) + SKILLS)
+        {
+            CloseGossipMenuFor(player);
+            Garden->Train(player, me, *this, Skill(action - ACTION_DRILL));
+            return true;
+        }
         if (action == ACTION_BATTLE)
             return ShowBattles(player, *Garden->Find(player));
 
@@ -2298,7 +2525,11 @@ namespace
                 "run INT UNSIGNED NOT NULL, swim INT UNSIGNED NOT NULL, fly INT UNSIGNED NOT NULL, power INT UNSIGNED NOT NULL, stamina INT UNSIGNED NOT NULL, "
                 "races INT UNSIGNED NOT NULL, wins INT UNSIGNED NOT NULL, wish INT UNSIGNED NOT NULL COMMENT '1 out, 2 at home', "
                 "race_rank INT UNSIGNED NOT NULL COMMENT 'the cup it goes for: 0 E .. 5 S, 6 all won', battle_rank INT UNSIGNED NOT NULL, "
+                "rested INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'unix time at which it is rested again', "
                 "PRIMARY KEY (guid, pet)) ENGINE=InnoDB");
+            // The first release had no drills.
+            if (!CharacterDatabase.Query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pet_garden_pet' AND COLUMN_NAME = 'rested'"))
+                CharacterDatabase.DirectExecute("ALTER TABLE pet_garden_pet ADD COLUMN rested INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'unix time at which it is rested again'");
         }
 
         void OnStartup() override

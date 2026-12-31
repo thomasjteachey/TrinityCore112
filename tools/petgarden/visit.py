@@ -181,6 +181,45 @@ REALM = int(os.environ.get('REALM', '8')); PLAYERS = []
 KEEPER, MURLOC, CAT = 925700, 15186, 7385
 
 
+SKILLS = 'Run', 'Swim', 'Fly', 'Power', 'Stamina'
+DRILLS = {'Laps around the meadow': (0, 3), 'Lengths in the pond': (1, 0), 'Jump off the ledge': (2, 4), 'Climbs up the cliff': (3, 2), 'Walk the long way round': (4, 1)}    # raises, lowers
+
+
+def skills(menu): return [int(re.search(r': (\d+)', next(t for t in menu if t.startswith(n + ':'))).group(1)) for n in SKILLS]
+
+
+def train(host):
+    """two pets at once through all five drills; the murloc does three and is worn out after them"""
+    plan = {MURLOC: ['Climbs up the cliff', 'Lengths in the pond', 'Jump off the ledge'], CAT: ['Laps around the meadow', 'Walk the long way round']}
+    name = {MURLOC: 'Murky', CAT: 'Bombay Cat'}; gifted = {MURLOC: (1, 3)}; now, was, high = {}, {}, {}; moods = {MURLOC: [], CAT: []}; mark = len(host.said)
+    for pet in plan:
+        menu = host.talk(pet, mine=True); check(menu and any(t == 'Train! (rested)' for t in menu), '%s is rested: %s' % (name[pet], menu)); was[pet] = skills(menu)
+    end = time.time() + 200
+    while (any(plan.values()) or now) and time.time() < end:
+        for pet in plan:
+            if pet not in now and plan[pet]:
+                drill = plan[pet].pop(0); host.talk(pet, mine=True); host.pick('Train!'); line = next((t for _, t in (host.menu or (0, []))[1] if t.startswith(drill)), None)
+                up, down = DRILLS[drill]; gain = 9 if up in gifted.get(pet, ()) else 6
+                want = '%s: %s +%d' % (drill, SKILLS[up], gain) + (', %s -%d' % (SKILLS[down], min(2, was[pet][down])) if was[pet][down] else '')
+                if pet in gifted: check(line == want, 'the menu says "%s"' % line)
+                since = len(host.said); host.pick(drill); now[pet] = drill, since, time.time(), line; high[pet] = 0
+        host.pump(0.3)
+        for pet, (drill, since, began, line) in list(now.items()):
+            high[pet] = max([high[pet]] + [host.where(g)[2] for g in host.units if g >> 24 & 0xFFFFFF == pet])
+            told = next((m for m in (re.match(name[pet] + r' (did great!|did well\.|was too tired to do well\.) (\w+) (\d+) -> (\d+)(?:, (\w+) (\d+) -> (\d+))?\. It is ([\w ]+) now\.', t) for t in host.said[since:]) if m), None)
+            if not told: continue
+            del now[pet]; up, down = DRILLS[drill]; how, a, a0, a1, b, b0, b1, mood = told.groups(); gain = int(re.search(r'\+(\d+)', line).group(1))
+            gain = {'did great!': gain * 3 // 2, 'did well.': gain}.get(how, gain // 2); moods[pet].append(mood)
+            check(a == SKILLS[up] and int(a0) == was[pet][up] and int(a1) == min(100, int(a0) + gain), '%s after %d s: %s' % (drill, time.time() - began, told.group(0))); was[pet][up] = int(a1)
+            low = min(2, was[pet][down]); check((b == SKILLS[down] and int(b0) - int(b1) == low) if low else b is None, 'and what it costs'); was[pet][down] -= low
+            if drill in ('Jump off the ledge', 'Climbs up the cliff'): check(high[pet] > 4, 'it was up there: %.1f' % high[pet])
+    check(not now and not any(plan.values()), 'all drills are done')
+    check(moods == {MURLOC: ['a little tired', 'tired', 'worn out'], CAT: ['a little tired', 'tired']}, 'it tires them: %s' % moods)
+    menu = host.talk(MURLOC, mine=True); check('Train! (worn out)' in menu and skills(menu) == was[MURLOC], 'the murloc is worn out, its skills are %s' % skills(menu))
+    host.pick('Train!'); rest = [t for _, t in (host.menu or (0, []))[1]]; check(any(re.search(r'worn out and needs a rest.* in about \d+ minutes', t) for t in rest) and len(rest) == 2, 'it does not train: %s' % rest)
+    return was
+
+
 def main():
     port, one, two = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); keys = [l.split() for l in sys.stdin.read().strip().split('\n')]
     host = Player('host', port, *keys[0], one); PLAYERS.append(host); guest = Player('guest', port, *keys[1], two); PLAYERS.append(guest)
@@ -224,6 +263,12 @@ def main():
     guest.wait(lambda: guest.map != 1700, 15, 'sent home'); check((guest.map, round(guest.pos[0]), round(guest.pos[1])) == (home[0], round(home[1]), round(home[2])), 'back where it came from: %s' % (guest.pos[:2],))
     host.wait(lambda: host.heard('went home'), 5, 'hears that it left')
     guest.ask('ACCEPT:' + garden[1]); guest.pump(2); check(guest.map != 1700, 'an invitation is good for one visit')
+    was = train(host)
+    host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again')
+    # all of it is remembered
+    host.pump(2); host.talk(KEEPER); host.pick('Take me to the Pet Garden'); host.wait(lambda: host.map == 1700, 15, 'in the garden again'); host.pump(3)
+    for pet, mood in ((MURLOC, 'worn out'), (CAT, 'tired')):
+        menu = host.talk(pet, mine=True); check(menu and 'Train! (%s)' % mood in menu and skills(menu) == was[pet], 'still %s: %s' % (mood, menu))
     host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again')
 
 

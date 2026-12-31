@@ -3,6 +3,7 @@
 -- PART 1  the keeper by GamBot, the way in, the garden from all sides, map and minimap, petting, fruit, feeding, choosing pets, the way out
 -- PART 3  the races: every course once, two of one's own pets in one; a cup won with a pet that has been trained
 -- PART 4  the battles: a cup played with the keys, a friendly one between two of one's own pets
+-- PART 6  the five drills, each filmed; a pet that is worn out
 -- PART 2  boxes opened, the pets in them learned and called; every one of Forever's companions beside the player, one picture each
 -- "CHECK ok" and "CHECK FAIL" lines are the result; every screenshot is logged as "shot N ...".
 local PART = 1
@@ -154,7 +155,7 @@ parts[1] = function()
     Go(-15, 10, 3, 0)
     local pet = TwoOut()
     menu = Talk(pet)
-    Check(#menu == 8, "a pet's menu has its eight lines: " .. #menu) Shot("a pet's menu")
+    Check(#menu == 9, "a pet's menu has its nine lines: " .. #menu) Shot("a pet's menu")
     Pick(menu, "Pet it") Shot("petted") Wait(0.7) Shot("petted, later")
     menu = Talk(pet) Pick(menu, "Run:") Check(Heard("eats the orange", 3), "it ate") Shot("fed")
     Pick(Options(), "Power:")
@@ -300,7 +301,7 @@ parts[5] = function()
         if Heard("wins the race cup of rank E", 1, from) then Check(Heard("first cup of the day", 1, from), "won, and the prize of the day") Shot("the cup is won") break end
         Check(Heard("did not win this one", 1, from), "lost, and told so") Wait(9)
     end
-    local menu = Talk(A) Shot("its menu after the cups") Check(menu[7]:find("rank D"), "it goes for rank D: " .. tostring(menu[7]))
+    local menu = Talk(A) Shot("its menu after the cups") Check(menu[8]:find("rank D"), "it goes for rank D: " .. tostring(menu[8]))
 end
 
 parts[4] = function()
@@ -350,6 +351,36 @@ parts[4] = function()
         if Check(box and box:IsVisible(), "a box for the name") then box:SetText("Nobodyatall") StaticPopup1Button1:Click() end
         Check(Heard("nobody called Nobodyatall", 4, heard), "an unknown name is refused")
     end
+end
+
+parts[6] = function()
+    Arrive()
+    local A, B = TwoOut()
+    -- where to stand and look from, and when: on the way, and near its end
+    local film = {
+        { A, "Laps around the meadow", { -10, 20, 5, 1.5 }, 22, 8, 9 },
+        { B, "Lengths in the pond", { 12, 10, 5, 0 }, 12, 12, 9 },
+        { A, "Jump off the ledge", { -20, -16, 4, 4.2 }, 14, 9, 6 },
+        { B, "Climbs up the cliff", { 8, -20, 4, 5.3 }, 12, 9, 8 },
+        { A, "Walk the long way round", { -10, 25, 5, 1.0 }, 20, 9, 9 } }
+    for i, drill in ipairs(film) do
+        local from, at = #system + 1, drill[3]
+        Go(-20, 8, 3, 0) Look(180, 9)
+        Pick(Talk(drill[1]), "Pet it") Wait(1)
+        local menu = Talk(drill[1])
+        if i == 1 then Shot("a pet's menu") end
+        Pick(menu, "Train!")
+        if i < 3 then Shot("the drills") end
+        if Check(Pick(Options(), drill[2]), "sent to: " .. drill[2]) then
+            Go(at[1], at[2], at[3], at[4]) Look(0, drill[4])
+            Wait(drill[5]) Shot(drill[2]) Wait(3) Shot(drill[2] .. ", 3 s later")
+            Check(Heard("It is .+ now%.", 45, from), "it is done")
+            Wait(1) Shot(drill[2] .. ", done")
+        end
+    end
+    Go(-20, 8, 3, 0) Look(180, 9)
+    local menu = Talk(A) Check(menu[7] == "Train! (worn out)", "three were enough: " .. tostring(menu[7])) Pick(menu, "Train!") Shot("worn out")
+    Check(#Options() == 2, "it does not train any more")
 end
 
 local thread, wakeAt = nil, 0

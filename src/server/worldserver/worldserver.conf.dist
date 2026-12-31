@@ -7524,6 +7524,11 @@ Centurion.Sprays.BoxItem = 35721
 #        The most a tree holds for a player who stays away (1-20).
 #        Default:     3
 #
+#    Centurion.PetGarden.RestMinutes
+#        Minutes a pet that is worn out from training needs until it is quite rested. A drill costs 35 of
+#        100, and above 74 it will not train.
+#        Default:     240
+#
 #    Centurion.PetGarden.PrizeItem
 #        The item for a character's first race won each day. 0: none.
 #        Default:     204200 - (Random Pet)
@@ -7533,6 +7538,7 @@ Centurion.PetGarden.Enable = 0
 Centurion.PetGarden.MaxPets = 12
 Centurion.PetGarden.FruitMinutes = 120
 Centurion.PetGarden.FruitPerTree = 3
+Centurion.PetGarden.RestMinutes = 240
 Centurion.PetGarden.PrizeItem = 204200
 
 #
