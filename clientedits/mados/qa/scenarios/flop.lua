@@ -178,6 +178,8 @@ function acts.looks()
     wait(2.2)
     Secure("MoveForwardStop()")
     SetCVar("sillyGraphics", 0)
+    if CenturionFlop_IsDown() then CenturionFlop() end      -- up again: whoever tests after this wants him on his feet
+    wait(1)
 end
 
 local script = coroutine.create(function()

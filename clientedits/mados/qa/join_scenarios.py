@@ -60,6 +60,8 @@ CreateFrame("Frame"):SetScript("OnUpdate", function(_, elapsed)
     Say("part " .. now .. " " .. parts[now][1])
     over, since, MadosSelfTestScenario = false, GetTime(), nil
     UIParent:Show()
+    if CenturionFlop_IsDown and CenturionFlop_IsDown() then Say("CHECK FAIL the part before left him lying there") CenturionFlop() end
+    if IsMounted and IsMounted() then Dismount() end
     for _, tip in ipairs({ "GameTooltip", "ShoppingTooltip1", "ShoppingTooltip2", "ItemRefTooltip" }) do if _G[tip] then _G[tip]:Hide() end end    -- of the part before
     local fine, message = pcall(setfenv(parts[now][2], World(now)))
     if not fine then Say("CHECK FAIL LUA ERROR " .. tostring(message)) over = true end

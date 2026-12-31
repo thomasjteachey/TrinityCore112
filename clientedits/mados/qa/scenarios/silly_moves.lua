@@ -49,7 +49,7 @@ end
 local acts = {}
 
 function acts.fight()
-    Command(".go xyz 1781.4 352.0 -62.2 0 1.6")
+    Command(".go xyz 1783.6 346.0 -62.2 0 4.95")        -- the Expert's dummy is within reach here
     wait(6)
     CameraZoomIn(20)
     CameraZoomOut(6)
