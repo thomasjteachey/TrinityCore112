@@ -3684,7 +3684,9 @@ namespace
         // Two bots somebody set against each other (PairStance): a duel by the
         // road, a hired sword against whoever is after its employer. Neither
         // the no-friendly-fire rule nor its mirror for healing holds for them.
-        if (PairStance::Between(self, target) == PairStance::Stance::Feud)
+        // Nor between a tale's bot and one standing in for a person (custom_tales.cpp).
+        PairStance::Stance const stance = PairStance::Between(self, target);
+        if (stance == PairStance::Stance::Feud || stance == PairStance::Stance::Peace)
             return false;
 
         WorldSession const* selfSession = selfPlayer->GetSession();
