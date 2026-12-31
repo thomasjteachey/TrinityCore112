@@ -5,6 +5,7 @@
  */
 
 #include "Battleground.h"
+#include "BattlegroundMgr.h"
 #include "BattlegroundVHR.h"
 #include "CellImpl.h"
 #include "Chat.h"
@@ -38,6 +39,7 @@
 #include "VioletHoldBoons.h"
 #include "VioletHoldClassBoons.h"
 #include "VioletHoldTuning.h"
+#include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WrappedSpells.h"
 
@@ -446,14 +448,19 @@ struct npc_violet_hold_boon_brokerAI : public ScriptedAI
         _consumed = false;
 
         uint32 eligible = 0;
+        auto add = [&](Offer offer)
+        {
+            _offers.push_back(offer);
+            if (CanTake(owner, offer) == PickResult::Ok)
+                ++eligible;
+        };
         if (owner)
+        {
+            for (uint8 index = 0; index < CLASS_SPELL_COUNT; ++index)
+                add({ Offer::Kind::ClassSpell, index });
             for (uint16 index = 0; index < uint16(Boon::Max); ++index)
-            {
-                Offer offer{ Offer::Kind::Boon, uint8(index) };
-                _offers.push_back(offer);
-                if (CanTake(owner, offer) == PickResult::Ok)
-                    ++eligible;
-            }
+                add({ Offer::Kind::Boon, uint8(index) });
+        }
 
         _rolled = true;
         return eligible;
@@ -1201,8 +1208,8 @@ public:
     }
 };
 
-// `.vhr broker`: a private, persistent test draft containing every boon the
-// invoking GM can legally take at that moment. It deliberately uses CanTake,
+// `.vhr broker`: a private, persistent test draft containing every boon and
+// class spell the invoking GM can legally take at that moment. It deliberately uses CanTake,
 // Take, and the normal gossip interaction so it tests the production grant
 // path. One successful pick does not consume this special broker.
 class violet_hold_boon_commands : public CommandScript
@@ -1230,6 +1237,7 @@ public:
             // Balancing: no run needed, so they work from the console too.
             { "tune",   HandleTune,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "boon",   HandleBoon,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "run",    HandleRun,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
         {
@@ -1343,6 +1351,54 @@ public:
     static bool HandleBoon(ChatHandler* handler, std::string name, Optional<std::string> what, Optional<std::string> value)
     {
         handler->SendSysMessage(VioletHoldTuning::BoonCommand(name, what ? *what : std::string(), value ? *value : std::string()).c_str());
+        return true;
+    }
+
+    // `.vhr run <player>`: a run for that player alone, the way the custom game
+    // lobby starts one, so that a test does not have to walk through the lobby.
+    static bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::PlayerIdentifier who)
+    {
+        Player* player = who.GetConnectedPlayer();
+        if (!player || player->InBattleground() || player->InBattlegroundQueue() || player->IsBeingTeleported() || !player->IsAlive())
+        {
+            handler->SendSysMessage("That player cannot join a run now.");
+            return true;
+        }
+
+        Battleground* bgTemplate = sBattlegroundMgr->GetBattlegroundTemplate(BATTLEGROUND_VHR);
+        PvPDifficultyEntry const* bracket = bgTemplate ? GetBattlegroundBracketByLevel(bgTemplate->GetMapId(), player->GetLevel()) : nullptr;
+        if (bgTemplate && !bracket)
+            bracket = GetBattlegroundBracketById(bgTemplate->GetMapId(), BG_BRACKET_ID_FIRST);
+        Battleground* bg = bracket ? sBattlegroundMgr->CreateNewBattleground(BATTLEGROUND_VHR, bracket, 0, false, true) : nullptr;
+        if (!bg)
+        {
+            handler->SendSysMessage("The run could not be created.");
+            return true;
+        }
+
+        BattlegroundQueueTypeId const queueType = BattlegroundMgr::BGQueueTypeId(bg->GetTypeID(), bg->GetArenaType());
+        uint32 const queueSlot = player->AddBattlegroundQueueId(queueType);
+        if (queueSlot >= PLAYER_MAX_BATTLEGROUND_QUEUES)
+        {
+            handler->SendSysMessage("That player has no free battleground slot.");
+            return true;
+        }
+
+        bg->ConfigureCustomGame(BattlegroundCustomRules());
+        bg->SetMinPlayersPerTeam(0);
+        bg->SetMinPlayers(0);
+        bg->StartBattleground();
+        player->SetBattlegroundEntryPoint();
+        player->SetInviteForBattlegroundQueueType(queueType, bg->GetInstanceID());
+        player->SetFactionForRace(RACE_HUMAN);
+        player->SetBGTeam(ALLIANCE);
+        player->SetBattlegroundId(bg->GetInstanceID(), bg->GetTypeID(), queueSlot, true, false, TEAM_ALLIANCE);
+        bg->IncreaseInvitedCount(ALLIANCE);
+        WorldPacket status;
+        sBattlegroundMgr->BuildBattlegroundStatusPacket(&status, bg, queueSlot, STATUS_WAIT_JOIN, 0, 0, bg->GetArenaType(), ALLIANCE);
+        player->SendDirectMessage(&status);
+        sBattlegroundMgr->SendToBattleground(player, bg->GetInstanceID(), bg->GetTypeID());
+        handler->PSendSysMessage("Violet Hold run %u started for %s.", bg->GetInstanceID(), player->GetName().c_str());
         return true;
     }
 
