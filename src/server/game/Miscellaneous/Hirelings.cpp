@@ -75,6 +75,18 @@ namespace Hirelings
         return itr != g_employerByHireling.end() ? itr->second : ObjectGuid::Empty;
     }
 
+    uint32 CountOf(ObjectGuid employer)
+    {
+        if (!Any())
+            return 0;
+
+        std::shared_lock guard(g_lock);
+        uint32 count = 0;
+        for (auto const& [hireling, who] : g_employerByHireling)
+            count += who == employer ? 1 : 0;
+        return count;
+    }
+
     Player* EmployerOf(Player const* hireling)
     {
         if (!hireling || !Any())

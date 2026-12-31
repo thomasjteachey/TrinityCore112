@@ -63,6 +63,8 @@ namespace Hirelings
     TC_GAME_API bool IsHireling(Player const* player);
     // Empty for anybody who is not hired.
     TC_GAME_API ObjectGuid EmployerGuid(ObjectGuid hireling);
+    // How many work for this person.
+    TC_GAME_API uint32 CountOf(ObjectGuid employer);
     // The employer, if standing on the hireling's map. Null otherwise, and for
     // anybody who is not hired.
     TC_GAME_API Player* EmployerOf(Player const* hireling);

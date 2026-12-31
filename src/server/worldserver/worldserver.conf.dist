@@ -5290,6 +5290,111 @@ Centurion.BountyBoard.Writs.TellTarget = 1
 Centurion.BountyBoard.Writs.Gossip.Enable = 1
 
 ###################################################################################################
+# CENTURION TALES (custom_tales.cpp, custom_tales_lines.cpp)
+#
+#    Small things that happen to people on the road: characters who remember them (one hunts them
+#    in limericks), duels, last stands, captives, camps and graves, played by the world bots. A
+#    bot with a part is neutral to everybody, War Mode or not, and can always be attacked. Some
+#    can be won over and walk with a person for a while. Tales are only staged around a real
+#    person, in the zone they are in. Every key below is read on .reload config.
+#
+#    Needs Centurion.BountyBoard.Notices.Stances.Enable: without stances the tales stay off.
+#
+#    Centurion.Tales.Enable
+#        Description: The whole feature. Off ends every tale at once and lets every bot go.
+#        Default:     0
+#
+#    Centurion.Tales.Off
+#        Description: Tales that are never told, by name, separated by commas: rhymer, scorekeeper,
+#                     coward, herald, preacher, collector, mimic, twins, deathless, duelist, drunk,
+#                     seer, cultist, sellsword, whisperer, beastmaster, berserker, friend, duel,
+#                     laststand, captive, deserter, blooddebt, debtrepaid, lastwords, camp, grave,
+#                     tavern, stranger, traveller.
+#        Default:     ""
+#
+#    Centurion.Tales.FirstMinutes
+#    Centurion.Tales.MinMinutes
+#    Centurion.Tales.MaxMinutes
+#        Description: How long after logging in a person's first tale comes, and how long between
+#                     one and the next (a random time between the two).
+#        Default:     3, 8, 18
+#
+#    Centurion.Tales.MaxAtOnce
+#        Description: Tales running at the same time on the whole realm.
+#        Default:     6
+#
+#    Centurion.Tales.RivalChance
+#        Description: Chance (%) that somebody the person has met before comes back, when one is free.
+#        Default:     50
+#
+#    Centurion.Tales.LevelsBelow
+#    Centurion.Tales.LevelsAbove
+#        Description: How far from the person's level the bots in a tale may be.
+#                     Whoever offers to walk along is never above the person's own level.
+#        Default:     2, 2
+#
+#    Centurion.Tales.Attack
+#        Description: Characters may start a fight with a person whose War Mode is on. Off, they
+#                     only ever fight back. With War Mode off they never start one either way.
+#        Default:     1
+#
+#    Centurion.Tales.LootNeedsWarMode
+#        Description: A bot killed in a tale by somebody whose War Mode is off leaves no cache:
+#                     they staked nothing in the fight either.
+#        Default:     1
+#
+#    Centurion.Tales.LastWordsChance
+#    Centurion.Tales.BloodDebtChance
+#        Description: Chance (%) that a world bot a person kills has something to say as it dies,
+#                     and that its friends come looking for them a few minutes later.
+#        Default:     15, 25
+#
+#    Centurion.Tales.Sellsword.CopperPerLevel
+#        Description: What the sellsword asks, in copper, times the person's level.
+#        Default:     1500
+#
+#    Centurion.Tales.Recruits.Enable
+#    Centurion.Tales.Recruits.Minutes
+#    Centurion.Tales.Recruits.Max
+#        Description: Bots may walk with a person for a while: they follow, and fight what the
+#                     person fights, creatures and bots alike. How long, and how many at once.
+#        Default:     1, 30, 1
+#
+#    Centurion.Tales.Recruits.OfferChance
+#    Centurion.Tales.Recruits.BetrayChance
+#        Description: Chance (%) that a character who was shown mercy offers to come along, and
+#                     that it means to turn on them.
+#        Default:     40, 12
+#
+#    Centurion.Tales.CampfireObject
+#    Centurion.Tales.GraveObject
+#        Description: Gameobject entries set down for a camp and a grave. 0 for none.
+#        Default:     29784, 192256
+#
+
+Centurion.Tales.Enable = 0
+Centurion.Tales.Off = ""
+Centurion.Tales.FirstMinutes = 3
+Centurion.Tales.MinMinutes = 8
+Centurion.Tales.MaxMinutes = 18
+Centurion.Tales.MaxAtOnce = 6
+Centurion.Tales.RivalChance = 50
+Centurion.Tales.LevelsBelow = 2
+Centurion.Tales.LevelsAbove = 2
+Centurion.Tales.Attack = 1
+Centurion.Tales.LootNeedsWarMode = 1
+Centurion.Tales.LastWordsChance = 15
+Centurion.Tales.BloodDebtChance = 25
+Centurion.Tales.Sellsword.CopperPerLevel = 1500
+Centurion.Tales.Recruits.Enable = 1
+Centurion.Tales.Recruits.Minutes = 30
+Centurion.Tales.Recruits.Max = 1
+Centurion.Tales.Recruits.OfferChance = 40
+Centurion.Tales.Recruits.BetrayChance = 12
+Centurion.Tales.CampfireObject = 29784
+Centurion.Tales.GraveObject = 192256
+
+###################################################################################################
 # CENTURION HIRELINGS (custom_hirelings.cpp, addon CENTURION_BountyBoard)
 #
 #    Hired help off the bounty boards. BLADES: a posted world bot fights at your side for a price
@@ -5314,8 +5419,9 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #        Default:     25
 #
 #    Centurion.BountyBoard.Hirelings.MaxLevelsAbove
-#        Description: How many levels above its employer a hireling may be.
-#        Default:     3
+#        Description: How many levels above its employer a hireling may be. 0: the employer's level
+#                     and below.
+#        Default:     0
 #
 #    Centurion.BountyBoard.Hirelings.ReturnSeconds
 #        Description: How long after its death a hireling is back.
@@ -5351,7 +5457,7 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 Centurion.BountyBoard.Hirelings.Enable = 0
 Centurion.BountyBoard.Hirelings.Minutes = "30,60,120"
 Centurion.BountyBoard.Hirelings.CopperPerLevelSquared = 25
-Centurion.BountyBoard.Hirelings.MaxLevelsAbove = 3
+Centurion.BountyBoard.Hirelings.MaxLevelsAbove = 0
 Centurion.BountyBoard.Hirelings.ReturnSeconds = 60
 Centurion.BountyBoard.Hirelings.UnavailableMinutes = 10
 Centurion.BountyBoard.Hirelings.LapseHours = 72

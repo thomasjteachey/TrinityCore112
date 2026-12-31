@@ -55,6 +55,7 @@
 #include "custom_barracks_hardcore.h"
 #include "custom_bounty_board.h"
 #include "custom_bounty_notices.h"
+#include "custom_tales.h"
 #include "Playerbot/Pve/PlayerbotPveManager.h"
 
 #include "CharacterCache.h"
@@ -1115,6 +1116,8 @@ namespace
     {
         if (!bot || !person || !bot->IsAlive() || !s_cfg.Taunts || !s_cfg.Yell)
             return;
+        if (Tales::IsInTale(bot->GetGUID()))
+            return;     // it has lines of its own
 
         time_t const now = GameTime::GetGameTime();
         uint64 const pairKey = bot->GetGUID().GetRawValue() * 1000003ull ^ person->GetGUID().GetRawValue();

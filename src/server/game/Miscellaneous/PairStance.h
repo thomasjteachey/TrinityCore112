@@ -39,6 +39,15 @@ class WorldObject;
 //          Mok'gora, or somebody going after the bot that walked off with
 //          their gear. Sanctuaries still hold.
 //
+//   PEACE  A bot playing a part in one of the realm's tales (custom_tales.cpp)
+//          is neutral to this person: shown yellow, never the one to start,
+//          War Mode or not - and always theirs to attack, War Mode or not.
+//          What a blow then turns it into is the tale's business.
+//
+// Two BOTS can hold a feud as well, and it is the only thing that lets them
+// hurt each other outside a battleground: a duel by the road, or somebody's
+// hired sword against a bot that is after them.
+//
 // A stance can also be SHARED: it then holds between the bot and everybody in
 // the person's party or raid as well, following the group as people join and
 // leave. Friends can help with a feud, and a truce covers the whole party, so
@@ -59,6 +68,7 @@ namespace PairStance
         None  = 0,
         Truce = 1,
         Feud  = 2,
+        Peace = 3,
     };
 
     // Order of the two does not matter. Setting None clears the pair.
@@ -89,6 +99,7 @@ namespace PairStance
     // the core behaves as if this file did not exist - but the pairs are kept,
     // so switching it back on restores them. Both ways re-colour every pair.
     TC_GAME_API void SetEnabled(bool enabled);
+    TC_GAME_API bool IsEnabled();
 
     // World thread, maps idle - call it from a world tick; any number of
     // callers is fine. Follows every shared stance onto its group as the group
