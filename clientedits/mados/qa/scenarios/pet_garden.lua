@@ -266,7 +266,7 @@ end
 parts[3] = function()
     Arrive()
     local A, B = TwoOut()
-    for i, course in ipairs({ "Meadow Dash", "Pond Round", "Cliff Climb", "Garden Tour", "Grand Tour" }) do
+    for i, course in ipairs({ "Meadow Dash", "Grand Tour" }) do    -- the shortest, and the one that goes everywhere; all five do not fit into the time a client gets
         local from = #system + 1
         Go(-28, 8, 3, 3.1) Look(0, 10)
         if Check(Send(A, "Race!", "A friendly race: " .. course), "asked for the " .. course) then
@@ -274,7 +274,7 @@ parts[3] = function()
             local go = GetTime()
             Wait(2) Shot(course .. ", off")
             Go(-6, 8, 6, 0) Look(180, 26)
-            for shot = 1, i < 4 and 2 or 3 do Wait(9) Shot(("%s, %d s"):format(course, GetTime() - go)) end
+            for shot = 1, i == 1 and 2 or 5 do Wait(9) Shot(("%s, %d s"):format(course, GetTime() - go)) end
             Check(Heard("The finish:", 160, from), ("%s is over after %d s"):format(course, GetTime() - go))
             Wait(9)
         end
