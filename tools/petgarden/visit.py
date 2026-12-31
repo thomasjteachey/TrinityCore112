@@ -422,7 +422,7 @@ def main():
     host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again')
     host.wait(lambda: host.heard('is back from its expedition and waits for you', said), 12, 'told that it is back')
     # its name goes with it into the world
-    host.units.clear(); host.send(0x12E, struct.pack('<BIBI', 1, 10673, 0, 0)); host.wait(lambda: named(host, CAT), 5, 'the cat is out in the world'); names = named(host, CAT); check(names == ["Sir Purr-O'Neil"], 'it keeps its name there: %s' % names)
+    host.units = {g: at for g, at in host.units.items() if g >> 24 & 0xFFFFFF != CAT}; host.send(0x12E, struct.pack('<BIBI', 1, 10673, 0, 0)); host.wait(lambda: named(host, CAT), 5, 'the cat is out in the world'); names = named(host, CAT); check(names == ["Sir Purr-O'Neil"], 'it keeps its name there: %s' % names)
     # all of it is remembered
     host.talk(KEEPER); host.pick('Take me to the Pet Garden'); host.wait(lambda: host.map == 1700, 15, 'in the garden again'); host.pump(3)
     host.wait(lambda: len(cards(host, far)) == 1, 6, 'it comes home'); host.pump(1)

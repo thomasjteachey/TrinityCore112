@@ -239,6 +239,7 @@ end
 -- In the garden with these pets out, wherever the character stood before.
 local function Arrive(...)
     GM(".gm off") GM(".cheat god on")
+    for _, name in ipairs({ "UnitNameNPC", "UnitNameNonCombatCreatureName", "UnitNameFriendlyPetName" }) do pcall(SetCVar, name, 0) end
     for _, spell in ipairs(MINE) do GM(".learn " .. spell) end
     GM(".go xyz -13219.8 226.5 33.3 0 4.0") Wait(1)
     local menu = Talk(KEEPER)
@@ -415,8 +416,11 @@ parts[7] = function()
     local menu = Talk(names[1]) Check(#menu == 11, "its menu has eleven lines: " .. #menu) Check(UnitName("target") == names[1], "it has its own name: " .. tostring(UnitName("target")))
     Shot("the menu of a shrine pet") Look(180, 4) Shot("a shrine pet, close")
     -- a name of its own for one that has none, here and out in the world
-    local cat = "Bombay Cat"
-    if Check(Pick(Talk(cat), "Give it a name"), "it can have a name") then
+    -- one that can also be called by its spell
+    local known, cat = {} for i = 1, GetNumCompanions("CRITTER") do local _, name = GetCompanionInfo("CRITTER", i) known[name] = i end
+    for _, name in ipairs({ TwoOut() }) do if known[name] then cat = name end end
+    Go(-20, 8, 3, 0)
+    if Check(cat and Pick(Talk(cat), "Give it a name"), "it can have a name: " .. tostring(cat)) then
         local box = _G[StaticPopup_Visible("GOSSIP_ENTER_CODE") or ""]
         if Check(box and _G[box:GetName() .. "Text"]:GetText():find("What shall its name be"), "the box asks for it") then
             local edit = _G[box:GetName() .. "EditBox"] edit:SetText("Sir Purr") Shot("a name") _G[box:GetName() .. "Button1"]:Click() Wait(1)
@@ -444,7 +448,7 @@ parts[7] = function()
     Go(-20, 8, 3, 0) for yaw = 0, 270, 90 do Look(yaw, 20) Shot("the garden with everything, camera " .. yaw) end
     menu = Talk(KEEPER) Pick(menu, "choose") Shot("the list")
     Pick(Talk(KEEPER), "Take me back") Check(Until(40, function() return GetRealZoneText() ~= "Pet Garden" end), "outside") Wait(4)
-    Secure('CastSpellByName("Bombay Cat")') Wait(3) Secure('TargetUnit("Sir Purr")') Wait(0.5)
+    CallCompanion("CRITTER", known[cat] or 1) Wait(3) Secure('TargetUnit("Sir Purr")') Wait(0.5)
     Check(UnitName("target") == "Sir Purr", "out in the world it keeps its name: " .. tostring(UnitName("target"))) Look(180, 6) Shot("out in the world with its name")
 end
 
@@ -457,6 +461,7 @@ parts[9] = function()
         SendChatMessage((".modify phase %d"):format(2 ^ (page % 14 + 1)), "SAY") Wait(page == 0 and 6 or 2.2) Shot("legends " .. page)
     end
     GM(".modify phase 1")
+    for _, name in ipairs({ "UnitNameNPC", "UnitNameNonCombatCreatureName", "UnitNameFriendlyPetName" }) do pcall(SetCVar, name, 0) end
 end
 
 parts[8] = function()

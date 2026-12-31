@@ -651,7 +651,7 @@ driver:SetScript("OnEvent", function(self, event, prefix, message)
 	elseif event == "GOSSIP_SHOW" then
 		-- The box for a name says "Enter Code" everywhere else.
 		StaticPopupDialogs["GOSSIP_ENTER_CODE"].text = GetRealZoneText() ~= "Pet Garden" and ENTER_CODE or
-			UnitName("npc") == "Poppy Thistlewick" and "Who may come and visit?" or "What shall its name be? Nothing at all takes the name away again."
+			UnitName("npc") == "Poppy Thistlewick" and "Who may come and visit?" or "What shall its name be?\n|cffb0b0b0Leave it empty to take the name away.|r"
 	elseif prefix == "CCGAME" and type(message) == "string" then
 		local tag, payload = message:match("^PETG:(%u+):(.*)$")
 		if tag and handlers[tag] then

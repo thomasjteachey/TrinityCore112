@@ -299,7 +299,8 @@ namespace
         return text;
     }
 
-    // Whether others can be made to read it. The client's own lists (NamesProfanity.dbc) let the plainest words through.
+    // Whether others can be made to read it. The client's own list (NamesProfanity.dbc) lets the plainest words through. The one of
+    // reserved names does not matter here: a pet may well be a Sir or a Lothar.
     bool IsClean(std::string const& name)
     {
         std::string letters;
@@ -310,7 +311,7 @@ namespace
             if (letters.find(word) != std::string::npos)
                 return false;
         std::wstring wide;
-        return Utf8toWStr(name, wide) && ValidateName(wide, LOCALE_enUS) == CHAR_NAME_SUCCESS;
+        return Utf8toWStr(name, wide) && ValidateName(wide, LOCALE_enUS) != CHAR_NAME_PROFANE;
     }
 
     std::unordered_map<uint32 /*entry*/, Species> _species;
