@@ -55,7 +55,7 @@ using namespace Trinity::ChatCommands;
 namespace
 {
     constexpr uint32 MAP_ID = 0;
-    constexpr size_t TITLE_LENGTH = 80;
+    constexpr size_t TITLE_BYTES = 120;
     // Between two videos: time for the clients to load the next one.
     constexpr int32 BREAK_MS = 3000;
     // A video of 3:20 is a little longer than 200 seconds.
@@ -136,9 +136,18 @@ namespace
             return "Untitled";
 
         std::wstring clean;
+        size_t bytes = 0;
         for (wchar_t c : wide)
-            if (c >= 32 && (c < 127 || c >= 160) && uint32(c) <= 0xFFFF && clean.size() < TITLE_LENGTH)
-                clean += c == L'|' ? L'/' : c;
+        {
+            if (c < 32 || (c >= 127 && c < 160) || uint32(c) > 0xFFFF)
+                continue;
+
+            bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+            if (bytes > TITLE_BYTES)
+                break;
+
+            clean += c == L'|' ? L'/' : c;
+        }
 
         std::string title;
         if (clean.find_first_not_of(L' ') == std::wstring::npos || !WStrToUtf8(clean, title))
