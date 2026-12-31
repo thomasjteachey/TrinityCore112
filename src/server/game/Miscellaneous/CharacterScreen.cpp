@@ -27,7 +27,9 @@
 #include "StringFormat.h"
 #include "Timer.h"
 #include "Util.h"
+#include "WorldPacket.h"
 #include "WorldSession.h"
+#include <map>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -138,6 +140,41 @@ void HandleCreate(WorldSession* session, std::string_view rawName, std::string_v
     pending.Mask = *mask & ChallengeMaskBits;
     pending.Expires = GameTime::GetGameTime() + PendingLifetime;
 }
+
+// Only a client that asks gets this packet, so no other client has to know it.
+void HandleTalents(WorldSession* session)
+{
+    // A list the client shows has at most MaxOrderedCharacters characters with some 50 talents each.
+    std::string const query = Trinity::StringFormat("SELECT t.`guid`, t.`spell` FROM `characters` c "
+        "JOIN `character_talent` t ON t.`guid` = c.`guid` AND t.`talentGroup` = c.`activeTalentGroup` WHERE c.`account` = {} LIMIT 5000", session->GetAccountId());
+
+    // The callback belongs to the session, so it never outlives it.
+    session->GetQueryProcessor().AddCallback(CharacterDatabase.AsyncQuery(query.c_str()).WithCallback([session](QueryResult result)
+    {
+        std::map<ObjectGuid::LowType, std::vector<uint32>> talents;
+        if (result)
+        {
+            do
+            {
+                Field* fields = result->Fetch();
+                talents[fields[0].GetUInt32()].push_back(fields[1].GetUInt32());
+            }
+            while (result->NextRow());
+        }
+
+        WorldPacket data(SMSG_DBLOOKUP, 16 + talents.size() * 220);
+        data << "TALENTS";
+        data << uint32(talents.size());
+        for (auto const& [guid, spells] : talents)
+        {
+            data << uint64(ObjectGuid(HighGuid::Player, guid).GetRawValue());
+            data << uint32(spells.size());
+            for (uint32 spell : spells)
+                data << uint32(spell);
+        }
+        session->SendPacket(&data);
+    }));
+}
 }
 
 void LoadConfig()
@@ -209,6 +246,8 @@ void HandleGlueRequest(WorldSession* session, std::string const& text)
         HandleCreate(session, parts[1], parts[2]);
     else if (parts.size() == 3 && parts[0] == "SURNAME")
         Surnames::HandleCreateRequest(session, parts[1], parts[2]);
+    else if (parts.size() == 2 && parts[0] == "TALENTS")
+        HandleTalents(session);
     else
         TC_LOG_DEBUG("network", "CharacterScreen: account {} sent an unrecognised glue request.", session->GetAccountId());
 }
