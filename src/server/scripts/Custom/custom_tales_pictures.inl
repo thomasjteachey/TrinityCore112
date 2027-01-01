@@ -993,7 +993,8 @@
                 TurnPage(scene);
                 Close(scene);
                 Say(scene, 0, Moment::First);
-                After(scene, 5000, [](Scene& s) { Say(s, 0, Moment::Farewell); });
+                After(scene, 5000, [](Scene&) { });        // and a pause, queued so that the last line comes before it goes
+                Say(scene, 0, Moment::Farewell);
                 // No smoke and no noise. It just is not there.
                 After(scene, 2500, [](Scene& s)
                 {

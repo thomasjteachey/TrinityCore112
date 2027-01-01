@@ -2961,8 +2961,9 @@ namespace
             {
                 Pose(scene, 1, UNIT_STAND_STATE_SIT);
                 Say(scene, 1, Moment::A);
-                After(scene, 5000, [](Scene& s) { Say(s, 1, Moment::B); });
-                After(scene, 14000, [](Scene& s) { Say(s, 0, Moment::C); });
+                After(scene, 5000, [](Scene&) { });
+                Say(scene, 1, Moment::B);
+                After(scene, 9000, [](Scene& s) { Say(s, 0, Moment::C); });
                 auto const alone = [](Moment moment)
                 {
                     return [moment](Scene& s)
