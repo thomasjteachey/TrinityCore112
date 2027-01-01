@@ -294,7 +294,11 @@ namespace
     float Ground(Slip const& slip, float x, float y)
     {
         Map* map = MapOf(slip);
-        float const z = map ? map->GetHeight(x, y, slip.Z + 25.0f, true, 80.0f) : INVALID_HEIGHT;
+        if (!map)
+            return slip.Z;
+        // From just over the land, or they would walk in the trees.
+        float const land = map->GetGridHeight(x, y);
+        float const z = map->GetHeight(x, y, (land > INVALID_HEIGHT ? land : slip.Z) + 4.0f, true, 80.0f);
         return z > INVALID_HEIGHT ? z : slip.Z;
     }
 
@@ -669,7 +673,7 @@ namespace
         slip.What = &scene;
         slip.Since = slip.Base = Now();
         slip.Sky = Atmosphere::NewOwner();
-        slip.Z = map->GetHeight(scene.Middle.X, scene.Middle.Y, MAX_HEIGHT, true, MAX_HEIGHT * 2.0f);
+        slip.Z = map->GetGridHeight(scene.Middle.X, scene.Middle.Y);
         g_any.store(true, std::memory_order_relaxed);
         AddMember(slip, lead);
         Gather(slip);
