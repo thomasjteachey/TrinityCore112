@@ -5293,6 +5293,54 @@ Centurion.BountyBoard.Writs.TellTarget = 1
 Centurion.BountyBoard.Writs.Gossip.Enable = 1
 
 ###################################################################################################
+# TIME SLIPS (custom_timeslip.cpp, custom_timeslip_scenes.inl)
+#
+#    Somebody crosses a stretch of road, the sky changes color, and for two minutes it is decades
+#    earlier there: other banners, other people. Whoever is near is in it with them. Nothing
+#    announces it and nothing is paid for it. Needs the people of tools/timeslip/world.sql, and no
+#    bots. Every key is read on .reload config; ".timeslip" starts and stops one.
+#
+#    Centurion.Timeslip.Enable
+#        Description: The whole feature. Off ends one that is running at once.
+#        Default:     0
+#
+#    Centurion.Timeslip.Chance
+#        Description: Chance (%) each time somebody who has not seen it lately comes near the place.
+#        Default:     20
+#
+#    Centurion.Timeslip.RepeatDays
+#        Description: Days before an account can be in the same one again.
+#        Default:     21
+#
+#    Centurion.Timeslip.Off
+#        Description: Scenes that are not played, by their names with commas: hillsbrad.
+#        Default:     ""
+#
+
+Centurion.Timeslip.Enable = 0
+Centurion.Timeslip.Chance = 20
+Centurion.Timeslip.RepeatDays = 21
+Centurion.Timeslip.Off = ""
+
+#
+###################################################################################################
+
+###################################################################################################
+# THE SKY OVER AN EVENT (custom_atmosphere.cpp)
+#
+#    Centurion.Atmosphere.Enable
+#        Description: Events may change the light, the music and the weather for whoever they happen
+#                     to, for as long as they last (time slips, some of the tales, the nemesis). Off
+#                     takes it from everybody at once and leaves the events plain.
+#        Default:     1
+#
+
+Centurion.Atmosphere.Enable = 1
+
+#
+###################################################################################################
+
+###################################################################################################
 # CENTURION TALES (custom_tales.cpp, custom_tales_lines.cpp)
 #
 #    Small things that happen to people on the road: characters who remember them (one hunts them

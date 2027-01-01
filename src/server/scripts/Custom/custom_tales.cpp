@@ -45,6 +45,7 @@
 #include "custom_challenge.h"
 #include "custom_hirelings.h"
 #include "custom_nemesis.h"
+#include "custom_timeslip.h"
 #include "Playerbot/Pve/PlayerbotPveManager.h"
 #include "Playerbot/Pvp/PlayerbotResourceGovernor.h"
 
@@ -4836,7 +4837,7 @@ namespace
     {
         if (!person || !person->IsInWorld() || !person->IsAlive() || !IsPerson(person) || !InOpenWorld(person) ||
             person->IsInCombat() || person->IsInFlight() || person->isAFK() || person->duel || person->IsBeingTeleported() ||
-            InQuietPlace(person))
+            InQuietPlace(person) || Timeslip::IsIn(person->GetGUID()))
             return false;
         if (IsTestPerson(person))
             return true;
@@ -5388,6 +5389,14 @@ namespace Tales
             return false;
         std::shared_lock<std::shared_mutex> guard(g_castLock);
         return g_cast.count(bot.GetRawValue()) != 0;
+    }
+
+    bool IsWith(ObjectGuid person)
+    {
+        return std::any_of(g_scenes.begin(), g_scenes.end(), [person](Scene const& scene)
+        {
+            return scene.Person == person && scene.Now != Phase::Done;
+        });
     }
 }
 
