@@ -2189,7 +2189,7 @@ namespace
                 if (uint32 const look = !tile.tilled ? GO_WEEDS : tile.wet > now ? GO_WET_SOIL : GO_DRY_SOIL; look != tile.look)
                 {
                     TakeDown(tile.soil);
-                    tile.soil = PutDown(farmer, number, look, look == GO_DRY_SOIL ? -0.8f : look == GO_WET_SOIL ? -0.76f : 0.0f);      // just the top shows
+                    tile.soil = PutDown(farmer, number, look, look == GO_DRY_SOIL ? -0.6f : look == GO_WET_SOIL ? -0.76f : 0.0f);      // just the top shows
                     tile.look = look;
                 }
 
@@ -4973,7 +4973,8 @@ namespace
         G3D::Vector2 const at = PlaceOf(number);
         float const x = CENTRE + at.x, y = CENTRE + at.y;
         float const facing = entry >= GO_FIRST_CROP || entry == GO_WEEDS ? 2.4f * number : 0.0f;
-        Position const place(x, y, instance->GetHeight(PHASEMASK_NORMAL, x, y, 30.0f, true, 60.0f) + above, facing);
+        // The ground alone: what stood on the tile until now is still there, and would lift this up.
+        Position const place(x, y, instance->GetHeight(x, y, 30.0f, true, 60.0f) + above, facing);
         if (!sObjectMgr->GetGameObjectTemplate(entry))
             return ObjectGuid::Empty;
 

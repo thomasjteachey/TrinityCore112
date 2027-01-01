@@ -505,12 +505,14 @@ def farm(port, keys, one, two, host, guest):
         menu = host.talk(MURLOC, mine=True); check('Feed it something from your field.' in menu and len(menu) == 12, 'the pet smells it'); said = len(host.said); host.pick('from your field'); host.pick('Some wheat: Stamina 0'); check(host.heard('eats some wheat: Stamina 0 -> [12]', said), 'fed')
         if wheat > 1: was = money(); menu = poppy(host); host.pick('Sell %d wheat for %s' % (wheat - 1, ('', '4 silver 50 copper', '9 silver')[wheat - 1])); check(money() - was == 450 * (wheat - 1), 'sold'); check(not any(t.startswith('Sell') for _, t in host.menu[1]), 'the barn is empty')
     else: log('host', 'all the wheat was golden: nothing to feed or sell')
-    earnings(port, keys, one, host, money, marks)
+    host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again')
 
 
-def earnings(port, keys, one, host, money, marks):
+def earnings(one, host):
     """what cups, games and expeditions pay, and that the day's mark is one for all of them"""
-    sql('UPDATE pet_garden_mark SET day = day - 1 WHERE account = 990001'); host = relog(host, port, keys[0], one); cup = 'The cup of rank A: '; was, had = money(), marks()
+    def money(): host.pump(.4); return int(sql('SELECT money FROM characters WHERE guid=%d' % one))
+    def marks(): host.pump(.4); return int(sql('SELECT COALESCE(SUM(count), 0) FROM item_instance WHERE owner_guid=%d AND itemEntry BETWEEN 203608 AND 203624' % one))
+    cup = 'The cup of rank A: '; was, had = money(), marks()
     for go in range(4):
         said = len(host.said); host.talk(CAT, mine=True); host.pick('Race'); line = next((t for _, t in host.menu[1] if t.startswith(cup)), None) if host.menu else None; check(go or line and '(25 silver and a Depleted Mark)' in line, 'the prize: %s' % line)
         host.pick('The cup of rank A'); host.wait(lambda: host.heard('wins the race cup|did not win this one|wins the .* cup of rank', said), 150, 'the cup is over')
@@ -527,12 +529,13 @@ def main():
     port, one, two = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); keys = [l.split() for l in sys.stdin.read().strip().split('\n')]
     host = Player('host', port, *keys[0], one); PLAYERS.append(host); guest = Player('guest', port, *keys[1], two); PLAYERS.append(guest)
     home = (guest.map, *guest.pos[:2]); host.pump(2); guest.pump(1)
-    if WHAT == 'farm': sql("REPLACE INTO pet_garden_pet (guid, pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank) VALUES (%d, 15186, 100, 100, 100, 100, 0, 0, 0, 0, 0, 0), (%d, 7385, 100, 100, 100, 100, 100, 0, 0, 0, 4, 0)" % (one, one))
+    if WHAT in ('farm', 'earn'): sql("REPLACE INTO pet_garden_pet (guid, pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank) VALUES (%d, 15186, 100, 100, 100, 100, 0, 0, 0, 0, 0, 0), (%d, 7385, 100, 100, 100, 100, 100, 0, 0, 0, 4, 0)" % (one, one))
     check(host.talk(KEEPER) is not None, 'the keeper outside talks'); host.pick('Take me to the Pet Garden')
     host.wait(lambda: host.map == 1700, 15, 'in the garden'); host.pump(3)
     if WHAT == 'logout': return logouts(port, keys, one, two, host, guest)
     if WHAT == 'day': return days(port, keys, one, host, guest)
     if WHAT == 'farm': return farm(port, keys, one, two, host, guest)
+    if WHAT == 'earn': return earnings(one, host)
     # a refusal, then the invitation
     menu = host.talk(KEEPER); check(menu and any('invite' in t for t in menu), 'the host can invite'); host.pick('invite', 'Nobodyatall')
     host.wait(lambda: host.heard('nobody called Nobodyatall'), 5, 'an unknown name is refused')

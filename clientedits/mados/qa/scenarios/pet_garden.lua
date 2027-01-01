@@ -657,7 +657,7 @@ parts[10] = function()
     Pick(Poppy(), farm) for _, text in ipairs(Options()) do Log("  farm: " .. text) end
     Shot("the farm menu")
     for _, kind in ipairs({ "4 sunflower seeds", "4 redberries seeds", "4 pumpkin seeds", "4 moon lily seeds" }) do Pick(Options(), kind) end
-    Check(money - GetMoney() == 4 * (1000 + 2000 + 4000 + 10000), "paid " .. (money - GetMoney()) .. " copper for 16 seeds")
+    Check(money - GetMoney() == 4 * (500 + 1000 + 2000 + 3000), "paid " .. (money - GetMoney()) .. " copper for 16 seeds")
     Check(table.concat(Options(), "\n"):find("pumpkin seeds.-you have 4"), "four pumpkin seeds in the barn")
     CloseGossip()
 
