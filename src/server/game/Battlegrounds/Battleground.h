@@ -151,7 +151,8 @@ struct BattlegroundDropExit
 // hop leads one way only, from a take-off point at the lip of a ledge to where
 // an ordinary running jump comes down, for ledges whose two ends the navmesh
 // joins only by the long way round. A HoldGround node is where a flag carrier
-// can wait out its own flag when the flag room is too hot.
+// can wait for its own flag away from the flag room: the highest of them near
+// its base is the one it climbs to, the others it only jumps down to.
 struct BattlegroundTravelNode
 {
     char const* Name = "";

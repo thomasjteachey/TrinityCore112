@@ -70,6 +70,7 @@ struct CtfBotOrders
 
     bool enemyFlagPickable = false;  // on its stand or lying on the ground
     bool ownFlagAtBase = false;
+    bool ownFlagTaken = false;       // an enemy is carrying it
     Position ownFlagStand;
     Position enemyFlagStand;
 
@@ -81,7 +82,7 @@ struct CtfBotOrders
 
     // Carrying, our flag is away, and the bot is already where it waits for it,
     // its own flag room or the roof: it can stand and fight there instead of
-    // guarding a run it cannot finish.
+    // guarding a run it cannot finish. Not while it leads somebody round.
     bool carrierHolding = false;
 
     // One of the one or two bots a team leaves to fight in the field while the

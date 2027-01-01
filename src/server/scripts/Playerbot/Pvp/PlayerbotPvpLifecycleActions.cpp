@@ -4521,7 +4521,7 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
             playerbot::CtfBotOrders carrierOrders;
             if (playerbot::CtfCoordinator::GetOrders(player, carrierOrders) && !carrierOrders.ownFlagAtBase)
             {
-                Position const ground = playerbot::TravelRoutes::ChooseHoldGround(player, carrierOrders.ownFlagStand);
+                Position const ground = playerbot::TravelRoutes::ChooseHoldGround(player, carrierOrders.ownFlagStand, carrierOrders.ownFlagTaken);
                 if (ground.GetExactDist(&carrierOrders.ownFlagStand) > 1.0f)
                 {
                     if (player->GetExactDist(&ground) <= 4.0f)

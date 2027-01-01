@@ -901,6 +901,7 @@ bool CtfCoordinator::GetOrders(Player const* bot, CtfBotOrders& orders)
     orders.enemyCarrierGuid = flags.enemyCarrierGuid;
     orders.enemyFlagPickable = flags.enemyFlagState == kFlagOnBase || flags.enemyFlagState == kFlagOnGround;
     orders.ownFlagAtBase = flags.ownFlagState == kFlagOnBase;
+    orders.ownFlagTaken = flags.ownFlagState == kFlagOnPlayer;
     orders.ownFlagStand = flags.ownFlagStand;
     orders.enemyFlagStand = flags.enemyFlagStand;
     orders.isDesignatedRunner = !plan.runnerGuid.IsEmpty() && plan.runnerGuid == botGuid;
@@ -908,7 +909,7 @@ bool CtfCoordinator::GetOrders(Player const* bot, CtfBotOrders& orders)
     if (!flags.teamCarrierGuid.IsEmpty() && flags.teamCarrierGuid == botGuid)
     {
         orders.role = CtfRole::Carrier;
-        orders.carrierHolding = !orders.ownFlagAtBase &&
+        orders.carrierHolding = !orders.ownFlagAtBase && !TravelRoutes::IsChangingHoldGround(bot) &&
             (bot->GetExactDist(flags.ownFlagStand) <= kCarrierHoldRange || TravelRoutes::IsOnHoldGround(bot));
         if (plan.handoffPhase == HandoffPhase::Converging && plan.handoffGiver == botGuid)
         {
