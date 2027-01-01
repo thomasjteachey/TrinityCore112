@@ -8048,6 +8048,49 @@ namespace playerbot
         return false;
     }
 
+    namespace
+    {
+        // The enemy a bot left to fight in the field is on, until he is dead or
+        // gets away, or else the nearest one it can see.
+        Player* FindEnemyForFieldFighter(Player* player, Player const* enemyCarrier)
+        {
+            constexpr float kTakeOnRange = 30.0f;
+            constexpr float kLetGoRange = 40.0f;
+
+            Map* map = player->FindMap();
+            if (!map)
+                return nullptr;
+
+            TeamId const botTeam = ResolveBotTeamId(player);
+            auto const isFightable = [&](Player* enemy, float range) -> bool
+            {
+                return enemy && enemy != player && enemy != enemyCarrier && enemy->IsAlive() &&
+                    enemy->GetBattlegroundId() == player->GetBattlegroundId() && ResolveBotTeamId(enemy) != botTeam &&
+                    player->IsWithinDistInMap(enemy, range) && player->IsValidAttackTarget(enemy) &&
+                    !PvpCore::IsEffectivelyImmuneTarget(player, enemy);
+            };
+
+            Unit* current = player->GetVictim() ? player->GetVictim() : player->GetSelectedUnit();
+            if (Player* currentPlayer = current ? current->ToPlayer() : nullptr; isFightable(currentPlayer, kLetGoRange))
+                return currentPlayer;
+
+            Player* nearest = nullptr;
+            float nearestDistance = kTakeOnRange;
+            for (MapReference const& reference : map->GetPlayers())
+            {
+                Player* enemy = reference.GetSource();
+                if (!isFightable(enemy, nearestDistance) || PvpCore::HasBreakableCrowdControlFor(player, enemy) ||
+                    !player->IsWithinLOSInMap(enemy))
+                    continue;
+
+                nearest = enemy;
+                nearestDistance = player->GetDistance(enemy);
+            }
+
+            return nearest;
+        }
+    }
+
     bool BattlegroundTacticalActions::AttackEnemyFlagCarrierPrimitive(Player* player, BattlegroundTacticalContext const& context)
     {
         if (!player || !player->InBattleground())
@@ -8062,6 +8105,16 @@ namespace playerbot
             TC_LOG_DEBUG("playerbots.pvp.lifecycle",
                 "Playerbot PvP enemy-FC support selected: guid={} target={}.",
                 player->GetGUID().ToString(), enemyCarrier->GetGUID().ToString());
+
+            // The one or two left to fight in the field take whoever comes near
+            // them, unless the carrier himself does.
+            constexpr float kFighterTakesCarrierRange = 40.0f;
+            CtfBotOrders orders;
+            if (CtfCoordinator::GetOrders(player, orders) && orders.staysToFight &&
+                !player->IsWithinDistInMap(enemyCarrier, kFighterTakesCarrierRange))
+                if (Player* enemy = FindEnemyForFieldFighter(player, enemyCarrier))
+                    if (EngageSelectedEnemyPlayer(player, enemy, "field-fighter"))
+                        return true;
         }
 
         return EngageSelectedEnemyPlayer(player, enemyCarrier, "enemy-flag-carrier");

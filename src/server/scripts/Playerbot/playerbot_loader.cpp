@@ -54,7 +54,6 @@
 #include "Playerbot/Pvp/PlayerbotResourceGovernor.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
-#include "World.h"
 #include "WorldSession.h"
 #include "Spell.h"
 #include "SpellAuras.h"
@@ -79,6 +78,8 @@ using namespace Trinity::ChatCommands;
 namespace
 {
 constexpr uint32 PLAYERBOT_REDUCED_MAGMA_DAMAGE_SPELL_ID = 57634;
+// Yards between a flag carrier and the teammate who says or yells "drop".
+constexpr float SPOKEN_DROP_ORDER_RANGE = 10.0f;
 
 bool IsChromieWhisperFacade(Player const* player)
 {
@@ -1338,9 +1339,10 @@ public:
     }
 
     // "drop" said or yelled inside a match: every bot of the speaker's own side
-    // that is carrying a flag and is close enough to hear it lets go. Nobody is
-    // addressed by name, so unlike the whispered order below there is no reply
-    // to a line that reaches no carrier.
+    // that is carrying a flag and stands right by the speaker lets go. Yelling
+    // reaches no further than saying: the flag is for the one who asks for it.
+    // Nobody is addressed by name, so unlike the whispered order below there is
+    // no reply to a line that reaches no carrier.
     void OnChat(Player* sender, uint32 type, uint32 lang, std::string& msg) override
     {
         if (!sender || lang == LANG_ADDON || (type != CHAT_MSG_SAY && type != CHAT_MSG_YELL))
@@ -1365,8 +1367,6 @@ public:
         if (!senderTeam)
             return;
 
-        float const range = sWorld->getFloatConfig(type == CHAT_MSG_YELL ? CONFIG_LISTEN_RANGE_YELL : CONFIG_LISTEN_RANGE_SAY);
-
         // Collected first: a drop runs battleground code.
         std::vector<Player*> carriers;
         for (auto const& entry : battleground->GetPlayers())
@@ -1375,7 +1375,7 @@ public:
                 continue;
 
             Player* bot = ObjectAccessor::GetPlayer(*sender, entry.first);
-            if (!bot || bot == sender || !sender->IsWithinDistInMap(bot, range))
+            if (!bot || bot == sender || !sender->IsWithinDistInMap(bot, SPOKEN_DROP_ORDER_RANGE, true, false, false))
                 continue;
 
             if (!playerbot::IsManagedRandomBot(bot) && !playerbot::PlayerbotObcCloneManager::IsActiveClone(bot))

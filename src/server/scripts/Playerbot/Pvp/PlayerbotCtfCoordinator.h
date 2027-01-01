@@ -84,6 +84,10 @@ struct CtfBotOrders
     // guarding a run it cannot finish.
     bool carrierHolding = false;
 
+    // One of the one or two bots a team leaves to fight in the field while the
+    // rest are after the enemy carrier.
+    bool staysToFight = false;
+
     bool handoffGive = false;
     bool handoffReceive = false;
     ObjectGuid handoffPartnerGuid;
