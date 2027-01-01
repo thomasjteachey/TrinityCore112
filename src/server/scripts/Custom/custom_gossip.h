@@ -72,6 +72,7 @@ namespace Gossip
         char const* Wrong;
         char const* Right;
         char const* Back;
+        bool Plain = false;             // Right flatly denies Wrong: there can be a bet on it
     };
 
     // What is said around it. A line break is a pause.
@@ -90,7 +91,7 @@ namespace Gossip
         CastA, CastB, CastFall, CastUp, // playing it with two
         MisnameA, MisnameB, MisnameC,
         Caught, CaughtB,                // it was about to say something, and there they are
-        MoreB, MoreA, MoreEnd,          // each time there are more of them
+        MoreB, MoreEnd,                 // each time there are more of them
         VerseWon, VerseLost, VerseOther, VerseB, VerseA,
         Idle,               // while nobody is near
         Max

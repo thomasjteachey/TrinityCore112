@@ -494,7 +494,7 @@ namespace
             if (picture.Spot >= 0 || (!now && GameTime::GetGameTime() < picture.Dry))
                 continue;
             Inn const& inn = INNS[picture.Inn];
-            if (!now && AnybodyNear(inn, SEEN_YARDS + 25.0f))
+            if (inn.Spots.empty() || (!now && AnybodyNear(inn, SEEN_YARDS + 25.0f)))
                 continue;
 
             std::vector<int32> free;
@@ -1237,13 +1237,13 @@ public:
         return true;
     }
 
-    // .painter walls [part of the innkeeper's name] - lines for custom_painter_walls.inl.
-    static bool HandleWalls(ChatHandler* handler, Optional<std::string> part)
+    // .painter walls <part of the innkeeper's name> - lines for custom_painter_walls.inl. An inn takes a while: on a test realm only.
+    static bool HandleWalls(ChatHandler* handler, std::string part)
     {
         for (auto const& [spawn, data] : sObjectMgr->GetAllCreatureData())
         {
             CreatureTemplate const* keeper = data.mapId <= 1 ? sObjectMgr->GetCreatureTemplate(data.id) : nullptr;
-            if (!keeper || !(keeper->npcflag & UNIT_NPC_FLAG_INNKEEPER) || (part && keeper->Name.find(*part) == std::string::npos))
+            if (!keeper || !(keeper->npcflag & UNIT_NPC_FLAG_INNKEEPER) || keeper->Name.find(part) == std::string::npos)
                 continue;
             Map* map = sMapMgr->CreateBaseMap(data.mapId);
             std::vector<Spot> const spots = WallsOf(map, data.spawnPoint);

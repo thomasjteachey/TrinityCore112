@@ -518,7 +518,7 @@ namespace
             case Shape::Play:       return kind == Kind::Slew || kind == Kind::SlainBy || kind == Kind::Mauled || kind == Kind::DuelWon || kind == Kind::DuelLost
                 || kind == Kind::Mokgora || kind == Kind::Giant || kind == Kind::Critter;
             case Shape::Caught:     return present;
-            case Shape::More:       return kind == Kind::Slew || kind == Kind::Critter || kind == Kind::Giant;
+            case Shape::More:       return kind == Kind::Slew || kind == Kind::SlainBy || kind == Kind::Mauled || kind == Kind::Critter || kind == Kind::Giant;
             default:                return true;
         }
     }
@@ -553,7 +553,14 @@ namespace
         auto const act = [&](uint8 who, Deed deed) { to->push_back({ who, deed, "" }); };
         auto const part = [&](uint8 who, Part which, Deed deed = Deed::None) { say(who, Gossip::Pick(which), deed); };
 
-        std::vector<Gossip::Claim const*> const& claims = Gossip::ClaimsOf(story.What);
+        std::vector<Gossip::Claim const*> claims = Gossip::ClaimsOf(story.What);
+        std::erase_if(claims, [&](Gossip::Claim const* one)
+        {
+            return (shape == Shape::Bet && !one->Plain) || (shape == Shape::More && !std::strstr(one->Wrong, "{many}"))
+                || (story.Number < 2 && std::strstr(one->Wrong, "{times}"));
+        });
+        if (claims.empty())
+            claims = Gossip::ClaimsOf(story.What);
         if (claims.empty())
             return script;
         Gossip::Claim const& claim = *claims[urand(0, uint32(claims.size()) - 1)];
@@ -562,14 +569,20 @@ namespace
         switch (shape)
         {
             case Shape::Witness:
-                part(0, Part::Witness);
+            {
+                char const* const witness = Gossip::Pick(Part::Witness);
+                say(0, witness);
                 say(0, claim.Wrong);
-                part(1, Part::Liar);
+                if (std::strstr(witness, "horse"))
+                    say(1, "You haven't got a horse, you've never held a horse, and horses don't like you.");
+                else
+                    part(1, Part::Liar);
                 say(1, claim.Right);
                 say(0, claim.Back);
                 if (present)
                     closer();
                 break;
+            }
             case Shape::Bet:
                 say(0, claim.Wrong);
                 say(1, claim.Right);
@@ -632,6 +645,7 @@ namespace
                 part(0, Part::MisnameC);
                 say(1, "{name}.");
                 say(0, "That's what I said.");
+                say(0, claim.Wrong);
                 say(1, claim.Right);
                 say(0, claim.Back);
                 if (present)
@@ -651,14 +665,12 @@ namespace
             {
                 say(0, claim.Wrong);
                 say(1, claim.Right);
-                part(0, Part::MoreA);
+                // What the second says in jest the first takes up.
                 Story grown = story;
-                for (uint8 i = 0; i < 2; ++i)
-                {
-                    grown.Number = i ? urand(11, 19) : urand(5, 9);
-                    std::string const text = Telling(grown, "", "").Fill(i ? "{n}. And one of them had wings." : "{n}, it was {n}.");
-                    to->push_back({ i, Deed::None, text });
-                }
+                grown.Number = urand(21, 39);
+                Telling const jest(grown, "", "");
+                to->push_back({ 1, Deed::None, jest.Fill(Gossip::Pick(Part::MoreB)) });
+                to->push_back({ 0, Deed::None, jest.Fill("{n}. And one of them had wings.") });
                 part(1, Part::MoreEnd);
                 break;
             }
@@ -667,6 +679,7 @@ namespace
                     : story.What == Kind::Slew || story.What == Kind::Giant || story.What == Kind::Critter || story.What == Kind::Mokgora ? Part::VerseWon : Part::VerseOther);
                 part(1, Part::VerseB);
                 part(0, Part::VerseA);
+                say(0, claim.Wrong);
                 say(1, claim.Right);
                 say(0, claim.Back);
                 if (present)
