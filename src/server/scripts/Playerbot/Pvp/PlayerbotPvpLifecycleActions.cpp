@@ -3872,6 +3872,34 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         return castResult == SPELL_CAST_OK;
     }
 
+    // Would a melee enemy running at this hunter be inside its minimum range
+    // before the next Auto Shot gets off? The shot needs its whole aim standing
+    // still (Unit::_UpdateAutoRepeatSpell), and somebody at a run covers three
+    // or four yards in that time. A hunter that stops with less room than that
+    // turns round, loses the shot and runs again, over and over.
+    bool WouldBeRunDownBeforeAutoShot(Player const* player, Unit const* target, float exactDistance, float safeShootMin)
+    {
+        if (!target->IsPlayer() || !IsMeleePressureTarget(target) ||
+            target->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING))
+            return false;
+
+        if (!target->isMoving() && !target->HasUnitState(UNIT_STATE_MOVING | UNIT_STATE_MOVE))
+            return false;
+
+        // Running at the hunter, not past it.
+        if (!target->HasInArc(float(M_PI) / 2.0f, player))
+            return false;
+
+        // One that is after this hunter will still be coming when the next shot
+        // is due, so keep the lead until then. Anybody else only matters for
+        // the moment it takes to aim.
+        uint32 const aimMs = uint32(500.0f * player->m_modAttackSpeedPct[RANGED_ATTACK]);
+        uint32 const timerMs = target->GetVictim() == player ? player->getAttackTimer(RANGED_ATTACK) : 0;
+        constexpr uint32 ReactionMs = 100;
+        float const seconds = float(std::max(aimMs, timerMs) + ReactionMs) / 1000.0f;
+        return exactDistance - target->GetSpeed(MOVE_RUN) * seconds <= safeShootMin;
+    }
+
     bool DriveHunterKiteLoop(Player* player, Unit* target, CombatPositioningProfile const& profile)
     {
         if (!player || player->GetClass() != CLASS_HUNTER || !target || !target->IsAlive())
@@ -4104,6 +4132,16 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         {
             plantUntilMs = 0;
             playerbot::LockedErase(g_HunterAutoShotPlantFireSequence, hunterGuidRaw);
+        }
+
+        // Neither stop to shoot nor hold the ideal range in front of somebody
+        // who gets here first. Instants still go out on the run. When there is
+        // nowhere to run to, shoot after all.
+        if (!shouldCommitForBite && WouldBeRunDownBeforeAutoShot(player, target, exactDistance, safeShootMin))
+        {
+            MarkHunterKiteHold(player);
+            if (IssueHunterStutterFlee(player, target, std::max(safeShootMin + 6.0f, 15.0f), "run-down-before-autoshot"))
+                return true;
         }
 
         uint32 const autoShotTimerMs = player->getAttackTimer(RANGED_ATTACK);
