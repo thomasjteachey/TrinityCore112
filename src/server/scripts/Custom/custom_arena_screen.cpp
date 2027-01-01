@@ -23,10 +23,12 @@
  *              SCREEN:OPEN                                     the player talks to the goblin
  *              SCREEN:NO:<far|npc|muted|full|long|video|price|gold>
  *              SCREEN:OFF
+ * While no video is on, the lines of custom_arena_live.cpp travel the same way: live fights from all over the realm.
  *
  * Everything runs on the world thread. Off unless Centurion.ArenaScreen.Enable = 1.
  */
 
+#include "custom_arena_live.h"
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "Config.h"
@@ -83,6 +85,7 @@ namespace
     {
         uint32 Hello = 0;           // when it last said HI
         uint32 Revision = 0;        // of the queue it was told
+        bool Watches = false;       // knows the live fight that is on
     };
 
     std::deque<Video> _queue;       // the first one is on the screen
@@ -221,6 +224,7 @@ namespace
 
         listener.Hello = std::max<uint32>(getMSTime(), 1);
         listener.Revision = 0;      // the queue follows as soon as they are near
+        listener.Watches = false;
         SendRules(player);
     }
 
@@ -447,9 +451,46 @@ public:
                 if (Player* player = ObjectAccessor::FindConnectedPlayer(guid))
                     if (IsNear(player, TELL_MARGIN))
                         SendQueue(player, listener);
+
+        ShowLive();
     }
 
 private:
+    // Live fights cost something only while there is no video and somebody is there to see them.
+    static void ShowLive()
+    {
+        std::vector<std::pair<Player*, Listener*>> watchers;
+        if (_queue.empty() && sConfigMgr->GetBoolDefault("Centurion.ArenaScreen.Live", true, true))
+        {
+            for (auto& [guid, listener] : _listeners)
+            {
+                Player* player = ObjectAccessor::FindConnectedPlayer(guid);
+                if (player && IsNear(player, 0.0f))
+                    watchers.emplace_back(player, &listener);
+                else
+                    listener.Watches = false;
+            }
+        }
+        else
+            for (auto& [guid, listener] : _listeners)
+                listener.Watches = false;
+
+        // Who has just come hears it from the beginning, before the news.
+        for (auto& [player, listener] : watchers)
+        {
+            if (listener->Watches)
+                continue;
+
+            listener->Watches = true;
+            for (std::string const& line : ArenaLive::Everything())
+                SendLine(player, "SCREEN:" + line);
+        }
+
+        for (std::string const& line : ArenaLive::Look(!watchers.empty(), MAP_ID, Place(), SeenFrom()))
+            for (auto& [player, listener] : watchers)
+                SendLine(player, "SCREEN:" + line);
+    }
+
     uint32 _untilLook = 0;
 };
 
@@ -468,6 +509,7 @@ public:
 // .arenascreen remove <n>       takes the n-th out; 1 is the one on the screen
 // .arenascreen block <n>        the same, and nobody can show that video again
 // .arenascreen unblock <video>  the 11 letters of its address
+// .arenascreen next             another live fight, while no video is on
 // No gold goes back by itself.
 class custom_arena_screen_commandscript : public CommandScript
 {
@@ -481,6 +523,7 @@ public:
             { "remove",  HandleRemove,  rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
             { "block",   HandleBlock,   rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
             { "unblock", HandleUnblock, rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
+            { "next",    HandleNext,    rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
             { "",        HandleShow,    rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
         };
         static ChatCommandTable commandTable =
@@ -492,7 +535,9 @@ public:
 
     static bool HandleShow(ChatHandler* handler)
     {
-        if (_queue.empty())
+        if (_queue.empty() && Enabled() && !ArenaLive::Title().empty())
+            handler->SendSysMessage(("Live: " + ArenaLive::Title()).c_str());
+        else if (_queue.empty())
             handler->SendSysMessage(Enabled() ? "Nothing is on the arena screen." : "The arena screen is off (Centurion.ArenaScreen.Enable).");
 
         uint32 n = 0;
@@ -500,6 +545,13 @@ public:
             handler->SendSysMessage(Trinity::StringFormat("{}. {} ({}) by {}, {}", ++n, video.Title, Clock(video.Length),
                 video.OwnerName, video.Code).c_str());
 
+        return true;
+    }
+
+    static bool HandleNext(ChatHandler* handler)
+    {
+        ArenaLive::Next();
+        handler->SendSysMessage("Something else comes on, if there is anything.");
         return true;
     }
 
@@ -557,6 +609,7 @@ private:
 void AddSC_custom_arena_screen()
 {
     AddonRequestRoutes::Register("SCREEN", &HandleRequest);
+    ArenaLive::Register();
     new npc_arena_screen();
     new custom_arena_screen_world();
     new custom_arena_screen_player();
