@@ -140,6 +140,8 @@ constexpr float HoldFloorFirstYards = 100.0f;
 constexpr float HoldStairsDislike = 50.0f;
 constexpr float HoldStairsLapYards = 170.0f;
 
+constexpr float TrapRoomReach = 45.0f;
+
 // An enemy is known to a bot when somebody on its side can have seen it.
 constexpr float KnownEnemyReach = 70.0f;
 constexpr float KnownEnemyTeamReach = 45.0f;
@@ -492,6 +494,45 @@ bool IsAtHoldSpot(Player const* bot, Position const& spot)
         std::fabs(bot->GetPositionZ() - spot.GetPositionZ()) <= HoldSameFloor;
 }
 
+uint8 NodeAt(BattlegroundTravelMap const& travel, Position const& spot, float reach)
+{
+    uint8 best = NoNode;
+    for (std::size_t i = 0; i < travel.Nodes.size(); ++i)
+    {
+        float const distance = travel.Nodes[i].Spot.GetExactDist(&spot);
+        if (distance <= reach)
+        {
+            reach = distance;
+            best = uint8(i);
+        }
+    }
+    return best;
+}
+
+// The flag room a stand is in and the hold grounds round it.
+struct HoldGrounds
+{
+    uint8 room = NoNode;
+    uint8 top = NoNode;             // the highest of them
+    std::vector<uint8> high;        // all of them, the flag room left out
+};
+
+HoldGrounds FindHoldGrounds(BattlegroundTravelMap const& travel, Position const& flagStand)
+{
+    HoldGrounds grounds;
+    grounds.room = NodeAt(travel, flagStand, RouteGoalNodeReach);
+    for (std::size_t i = 0; i < travel.Nodes.size(); ++i)
+    {
+        BattlegroundTravelNode const& node = travel.Nodes[i];
+        if (!node.HoldGround || node.Spot.GetExactDist(&flagStand) > HoldGroundReach)
+            continue;
+        grounds.high.push_back(uint8(i));
+        if (grounds.top == NoNode || node.Spot.GetPositionZ() > travel.Nodes[grounds.top].Spot.GetPositionZ())
+            grounds.top = uint8(i);
+    }
+    return grounds;
+}
+
 // The stops of a team's way out, the field it leads to last.
 struct WayOutView
 {
@@ -544,21 +585,6 @@ bool HasCompanyOnTop(Player const* bot, Battleground const* battleground)
 float TollShare(Player const* bot)
 {
     return float((bot->GetGUID().GetCounter() * 37u + bot->GetInstanceId() * 53u) % 100u) / 100.0f;
-}
-
-uint8 NodeAt(BattlegroundTravelMap const& travel, Position const& spot, float reach)
-{
-    uint8 best = NoNode;
-    for (std::size_t i = 0; i < travel.Nodes.size(); ++i)
-    {
-        float const distance = travel.Nodes[i].Spot.GetExactDist(&spot);
-        if (distance <= reach)
-        {
-            reach = distance;
-            best = uint8(i);
-        }
-    }
-    return best;
 }
 
 // Ways onto the map from where the bot stands: the nearest few nodes by the
@@ -1081,18 +1107,9 @@ Position TravelRoutes::ChooseHoldGround(Player* bot, Position const& ownFlagStan
     if (!OpenTravelView(bot, view) || bot->GetExactDist2d(ownFlagStand.GetPositionX(), ownFlagStand.GetPositionY()) > HoldDecideReach)
         return ownFlagStand;
 
-    uint8 const room = NodeAt(*view.travel, ownFlagStand, RouteGoalNodeReach);
-    std::vector<uint8> high;
-    uint8 top = NoNode;
-    for (std::size_t i = 0; i < view.travel->Nodes.size(); ++i)
-    {
-        BattlegroundTravelNode const& node = view.travel->Nodes[i];
-        if (!node.HoldGround || node.Spot.GetExactDist(&ownFlagStand) > HoldGroundReach)
-            continue;
-        high.push_back(uint8(i));
-        if (top == NoNode || node.Spot.GetPositionZ() > view.travel->Nodes[top].Spot.GetPositionZ())
-            top = uint8(i);
-    }
+    HoldGrounds const base = FindHoldGrounds(*view.travel, ownFlagStand);
+    uint8 const room = base.room;
+    uint8 const top = base.top;
     if (room == NoNode || top == NoNode)
         return ownFlagStand;
 
@@ -1114,7 +1131,7 @@ Position TravelRoutes::ChooseHoldGround(Player* bot, Position const& ownFlagStan
         bool const chased = ThreatOnFloor(threats, ToPoint(*bot), HoldChasedReach) >= HoldChasedWeight;
         float const alarm = TravelMath::DangerYardsPerEnemy * (1.0f + HoldHurtAlarm * (1.0f - bot->GetHealthPct() / 100.0f));
 
-        std::vector<uint8> grounds = high;
+        std::vector<uint8> grounds = base.high;
         grounds.push_back(room);
         std::vector<TravelMath::Approach> const approaches = BuildApproaches(bot, *view.travel, grounds);
         TravelMath::Planner const planner(view.travel->Nodes.size(), view.measured->links, threats, bot->GetHealthPct() - CarrierHealthReserve);
@@ -1176,6 +1193,43 @@ Position TravelRoutes::ChooseHoldGround(Player* bot, Position const& ownFlagStan
     }
 
     return state.holdSpot;
+}
+
+std::vector<Position> TravelRoutes::FindTrapPosts(Player const* viewer, Player const* carrier, Position const& carrierStand)
+{
+    TravelView view;
+    if (!carrier || !OpenTravelView(viewer, view) ||
+        carrier->GetExactDist2d(carrierStand.GetPositionX(), carrierStand.GetPositionY()) > HoldDecideReach)
+        return {};
+
+    HoldGrounds const base = FindHoldGrounds(*view.travel, carrierStand);
+    if (base.room == NoNode || base.top == NoNode)
+        return {};
+
+    // Up to the roof there is one way on foot; the first stop on it is where a
+    // carrier that runs from the flag room comes by.
+    TravelMath::Approach fromRoom;
+    fromRoom.node = base.room;
+    fromRoom.points = { ToPoint(carrierStand) };
+    TravelMath::Planner const planner(view.travel->Nodes.size(), view.measured->links, std::vector<TravelMath::Threat>(), 0.0f);
+    TravelMath::Route const up = planner.Best({ fromRoom }, base.top);
+    if (up.nodes.size() < 2)
+        return {};
+
+    Position const& foot = view.travel->Nodes[up.nodes[1]].Spot;
+    bool const inFlagRoom = std::fabs(carrier->GetPositionZ() - carrierStand.GetPositionZ()) <= HoldSameFloor &&
+        carrier->GetExactDist2d(carrierStand.GetPositionX(), carrierStand.GetPositionY()) <= TrapRoomReach;
+    if (inFlagRoom)
+        return { foot, carrierStand };
+    return { carrierStand, foot };
+}
+
+void TravelRoutes::WaitInAmbush(Player const* bot, Position const& post)
+{
+    TravelState& state = TouchState(bot);
+    state.cutOff = true;
+    state.cutOffSpot = post;
+    state.cutOffLastMs = GameTime::GetGameTimeMS();
 }
 
 void TravelRoutes::StopHolding(Player const* bot)

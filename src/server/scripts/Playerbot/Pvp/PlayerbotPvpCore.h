@@ -129,6 +129,7 @@ struct PvpValues
     bool ctfTeamCarrierActive = false;
     float ctfTeamCarrierDistance = 0.0f;
     bool ctfCarrierHolding = false;
+    bool ctfPowerUp = false;
     bool ctfHandoffGive = false;
     bool ctfHandoffReceive = false;
 };

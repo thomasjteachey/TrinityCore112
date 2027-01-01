@@ -89,6 +89,18 @@ struct CtfBotOrders
     // rest are after the enemy carrier.
     bool staysToFight = false;
 
+    // Posted where the enemy carrier comes by next if the rest chase it round
+    // its base.
+    bool trapping = false;
+    Position trapPost;
+
+    // A power-up worth the few steps to it, and this bot's to take.
+    bool powerUp = false;
+    Position powerUpSpot;
+
+    // The runner, close to the enemy base: the escorts are nearly here.
+    bool waitForEscorts = false;
+
     bool handoffGive = false;
     bool handoffReceive = false;
     ObjectGuid handoffPartnerGuid;

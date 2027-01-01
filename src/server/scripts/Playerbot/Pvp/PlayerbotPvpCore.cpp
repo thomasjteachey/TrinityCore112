@@ -1398,6 +1398,7 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
         values.ctfPickupIsReturn = ctfOrders.pickupIsReturn;
         values.ctfOpportunisticPickup = ctfOrders.pickupIsOpportunistic;
         values.ctfCarrierHolding = ctfOrders.carrierHolding;
+        values.ctfPowerUp = ctfOrders.powerUp;
         values.ctfHandoffGive = ctfOrders.handoffGive;
         values.ctfHandoffReceive = ctfOrders.handoffReceive;
         values.flagPickupAvailable = !ctfOrders.pickupGuid.IsEmpty();
@@ -9535,13 +9536,15 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
             bool const isDefender = role == playerbot::CtfRole::Defender;
             bool const teamCarrierClose = values.ctfTeamCarrierActive && values.ctfTeamCarrierDistance <= 60.0f;
 
-            std::array<TacticalRule, 14> const ctfRules =
+            std::array<TacticalRule, 16> const ctfRules =
             {{
                 { "flag handoff give", bgActive && values.ctfHandoffGive, "bg flag handoff", 101.0f },
+                { "power-up for the flag carrier", bgActive && values.playerHasFlag && values.ctfPowerUp, "bg use buff", 100.5f },
                 { "player has flag", bgActive && values.playerHasFlag, "bg move to objective", 100.0f },
                 { "flag pickup nearby", bgActive && values.flagPickupNearby, "bg move to objective", 99.0f },
                 { "flag handoff receive", bgActive && values.ctfHandoffReceive, "bg flag handoff", 98.0f },
                 { "own flag return", bgActive && values.flagPickupAvailable && values.ctfPickupIsReturn, "bg move to objective", 97.0f },
+                { "power-up", bgActive && values.ctfPowerUp, "bg use buff", 96.5f },
                 { "flag runner goes for the flag", bgActive && isRunner && values.flagPickupAvailable, "bg move to objective", 96.0f },
                 { "flag near", bgActive && values.flagPickupAvailable, "bg move to objective", 95.5f },
                 { "escort team carrier", bgActive && isEscort && values.ctfTeamCarrierActive, "bg escort flag runner", 95.2f },
@@ -10793,7 +10796,7 @@ PvpValues PvpCore::CollectValues(Player const* player)
         values.objectiveDuty == uint8(playerbot::ObjectiveDuty::DriveSiege);
     context.preserveFlagObjectiveMovement = inActiveBattleground && (siegeDutyOwnsRoute ||
         (values.ctfRole != 0
-            ? (values.playerHasFlag || values.flagPickupAvailable)
+            ? (values.playerHasFlag || values.flagPickupAvailable || values.ctfPowerUp)
             : (values.playerHasFlag || values.flagPickupNearby ||
                 (values.flagPickupAvailable && !values.nearbyEnemyActive))));
     // So does a bot on its way off a ledge: a class action walking it back to
