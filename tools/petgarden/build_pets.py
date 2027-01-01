@@ -374,7 +374,7 @@ class Build:
                 'VALUES (%d, %d, %d, 1, 1, %.3f, %.3f, %.3f, 1.1, %.5f, %.5f, 60, 100, 1);' % (FRUIT_GUIDS + 5, SHRINE, MAP, CENTRE + x, CENTRE + y, garden.height(x, y), math.sin(.55), math.cos(.55)),
                 'INSERT INTO gameobject_template (entry, type, displayId, name, size) VALUES %s;' % ', '.join('(%d, 5, %d, %s, %g)' % (ORNAMENT + k, d, q(n), z) for k, (n, d, z) in enumerate(ORNAMENTS))]
         # the fields: pet_garden.cpp puts these up for each player (Tile, CROPS there)
-        FIELD = [('Weeds', 7886, .5), ('Dry Soil', 20, .72), ('Wet Soil', 49, .5), ('Wheat', 2315, 1.5), ('Sunflower', 8426, 1), ('Redberries', 28, .45), ('Pumpkin', 60, .62), ('Moon Lily', 3253, 1.1)]
+        FIELD = [('Weeds', 7886, .75), ('Dry Soil', 20, .78), ('Wet Soil', 49, .56), ('Wheat', 2315, 2.1), ('Sunflower', 8426, 1.5), ('Redberries', 28, .58), ('Pumpkin', 60, .72), ('Moon Lily', 3253, 1.4)]
         sql += ['DELETE FROM gameobject_template WHERE entry BETWEEN %d AND %d;' % (TILE, TILE + 9),
                 "INSERT INTO gameobject_template (entry, type, displayId, name, IconName, size, ScriptName) VALUES %s;" % ', '.join("(%d, 10, %d, %s, 'Interact', %g, 'go_pet_garden_tile')" % (TILE + k, d, q(n), z) for k, (n, d, z) in enumerate(FIELD))]
         # the barrels of the game with three of them

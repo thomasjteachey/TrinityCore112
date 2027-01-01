@@ -2186,7 +2186,7 @@ namespace
                 if (!tile.crop)
                     TakeDown(tile.plant);
                 else if (!tile.plant)
-                    tile.plant = PutDown(farmer, number, GO_FIRST_CROP + tile.crop - 1, 0.28f);
+                    tile.plant = PutDown(farmer, number, GO_FIRST_CROP + tile.crop - 1, 0.33f);
                 if (GameObject* plant = tile.plant ? instance->GetGameObject(tile.plant) : nullptr)
                 {
                     float const size = plant->GetGOInfo()->size * (tile.Ripe() ? 1.0f : 0.2f + 0.65f * tile.Share());
