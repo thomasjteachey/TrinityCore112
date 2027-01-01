@@ -8207,8 +8207,11 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
     // down. Only ever the current target - stepping to whoever else is nearest
     // would abandon the kill. A rogue without the talent gets false from
     // IsSpellReady, and a bot's near teleport lands inline (Player::TeleportTo).
+    // Never with the flag: it took a carrier that had just jumped off the roof
+    // straight back up to the enemy it was getting away from.
     constexpr uint32 kRogueShadowstepSpellId = 36554;
     bool const shadowstepToTarget = IsSpellReady(player, kRogueShadowstepSpellId) &&
+        !playerbot::PvpCore::IsBattlegroundFlagCarrier(player) &&
         SelectEnemyGapCloserTarget(player, target, 8.0f, 25.0f, false) == target;
     AddDecisionCandidate(candidates, shadowstepToTarget, 46.5f,
         { "rogue shadowstep", holdStealthForOpener ? "step behind the target for the stealth opener" : "close the gap behind the target",

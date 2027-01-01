@@ -1736,10 +1736,17 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
     bool LeaveBaseOverTheTop(Player* player)
     {
         Battleground* battleground = player->GetBattleground();
-        if (!battleground || battleground->GetStatus() != STATUS_IN_PROGRESS || playerbot::PvpCore::IsBattlegroundFlagCarrier(player))
+        if (!battleground || battleground->GetStatus() != STATUS_IN_PROGRESS)
             return false;
 
+        // Handed the flag on its way out, it has somewhere else to be.
         bool const leaving = playerbot::TravelRoutes::IsLeavingBase(player);
+        if (playerbot::PvpCore::IsBattlegroundFlagCarrier(player))
+        {
+            if (leaving)
+                playerbot::TravelRoutes::StopLeaving(player);
+            return false;
+        }
         if (!leaving && (!playerbot::TravelRoutes::IsAtWayOut(player) || playerbot::IsHeldBehindGate(battleground, player)))
             return false;
         if (IsNeededAtHome(player, battleground, leaving))
