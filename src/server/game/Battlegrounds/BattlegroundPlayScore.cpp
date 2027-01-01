@@ -32,14 +32,24 @@ namespace
         float Interrupts = 0.f;
         float Control = 0.f;
         float Vanish = 0.f;
+        float Handoff = 0.f;
         float Damage = 0.f;
         float Healing = 0.f;
         float Deaths = 0.f;
+        bool Hype = false;                      // enough happened for the objectives to count
 
         // What a play is called after, when there is any of it.
-        float Most() const { return std::max({ Kills, Capture, Save, Taken, Defended, Returned, Interrupts, Control, Vanish }); }
-        float Sum() const { return Kills + Capture + Save + Taken + Defended + Returned + Interrupts + Control + Vanish + Damage + Healing + Deaths; }
+        float Most() const { return std::max({ Kills, Capture, Save, Taken, Defended, Returned, Interrupts, Control, Vanish, Handoff }); }
+        float Sum() const { return Kills + Capture + Save + Taken + Defended + Returned + Interrupts + Control + Vanish + Handoff + Damage + Healing + Deaths; }
     };
+
+    // What counts only when enough else happened.
+    bool IsObjective(PlayScore::Moment const& m)
+    {
+        using PlayScore::Deed;
+        return m.What == Deed::Capture || m.What == Deed::BaseTaken || m.What == Deed::BaseDefended || m.What == Deed::FlagReturn
+            || m.What == Deed::Handoff || m.What == Deed::HandoffScored;
+    }
 
     Shares Share(PlayScore::Numbers const& n, std::vector<PlayScore::Moment> const& moments)
     {
@@ -49,6 +59,8 @@ namespace
         uint32_t kills = 0;
         uint32_t vanished = 0;
         float control = 0.f;
+        float carriers = 0.f;
+        bool scored = false;
         for (PlayScore::Moment const& m : moments)
         {
             switch (m.What)
@@ -58,7 +70,7 @@ namespace
                     float points = n.Kill * (1.f + n.KillStep * float(kills++));
                     if (m.TargetCarried)
                     {
-                        points += n.CarrierKill;
+                        carriers += n.CarrierKill;
                         if (m.CarrierToCapture >= 0.f && m.CarrierToCapture <= n.CaptureCloseYards)
                             points += n.CarrierNearCapture;
                     }
@@ -120,11 +132,30 @@ namespace
                 case Deed::Healing:
                     shares.Healing += n.Healing * m.Bars;
                     break;
+                case Deed::Handoff:
+                    shares.Handoff = std::max(shares.Handoff, n.Handoff
+                        + (m.EnemiesNear ? n.HandoffContested * float(std::min(m.EnemiesNear - 1, n.HandoffContestedMost)) : 0.f)
+                        + (m.StarHealthPct <= n.HandoffLowHealthPct ? n.HandoffLowHealth : 0.f));
+                    break;
+                case Deed::HandoffScored:
+                    scored = true;
+                    break;
                 case Deed::Death:
                     shares.Deaths += n.Death;
                     break;
             }
         }
+
+        if (scored && shares.Handoff > 0.f)
+            shares.Handoff += n.HandoffScored;
+        shares.Hype = shares.Kills + shares.Save + shares.Interrupts + shares.Control + shares.Vanish + shares.Handoff >= n.Hype;
+        if (shares.Hype)
+            shares.Kills += carriers;
+        else
+            shares.Capture = shares.Taken = shares.Defended = shares.Returned = shares.Handoff = 0.f;
+        if (shares.Handoff > 0.f)
+            shares.Deaths = 0.f;                                        // given away with the last breath: all the better
+
         shares.Damage = std::min(shares.Damage, n.EffortMost);
         shares.Healing = std::min(shares.Healing, n.EffortMost);
         return shares;
@@ -146,10 +177,18 @@ PlayScore::Play PlayScore::Describe(Numbers const& numbers, std::vector<Moment> 
     if (moments.empty())
         return play;
 
-    play.Moments = moments;
     play.Points = Points(numbers, moments);
     play.Star = moments.front().Star;
     play.StarIsBot = moments.front().StarIsBot;
+
+    // An objective that does not count is not shown either.
+    if (!Share(numbers, moments).Hype && std::any_of(moments.begin(), moments.end(), IsObjective))
+    {
+        std::vector<Moment> others = moments;
+        std::erase_if(others, IsObjective);
+        return Describe(numbers, others);
+    }
+    play.Moments = moments;
 
     uint32_t first = moments.back().Time;
     uint32_t last = moments.front().Time;
@@ -158,7 +197,8 @@ PlayScore::Play PlayScore::Describe(Numbers const& numbers, std::vector<Moment> 
     {
         if (m.What == Deed::Death)
             continue;                                                   // nobody needs to see that
-        first = std::min(first, before(m.Time, m.HeldMs / 2));          // how the enemy got into it is part of it
+        // How the enemy got into it is part of it, and how the flag was let go.
+        first = std::min(first, before(m.Time, m.What == Deed::Handoff ? m.HeldMs : m.HeldMs / 2));
         last = std::max(last, m.Time);
     }
     play.To = last + numbers.TailMs;
@@ -182,6 +222,17 @@ PlayScore::Play PlayScore::Describe(Numbers const& numbers, std::vector<Moment> 
                 hardest = m.Bars;
                 play.Target = m.Target;
             }
+        }
+    }
+    else if (most == s.Handoff)
+    {
+        play.Why = Reason::Handoff;
+        for (Moment const& m : moments)
+        {
+            if (m.What == Deed::Handoff || m.What == Deed::HandoffScored)
+                play.Target = m.Target;
+            if (m.What == Deed::HandoffScored)
+                play.Value = 1;
         }
     }
     else if (most == s.Capture)

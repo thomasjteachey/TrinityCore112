@@ -220,7 +220,9 @@ def main(root):
                                        (10, 1, "", "Kept an enemy out of the fight"), (11, 860, "Victim", "Dealt 860 damage"),
                                        (11, 12345, "Victim", "Dealt 12,345 damage"), (12, 4007, "", "Healed 4,007 damage"),
                                        (13, 1, "Victim", "Vanished before Victim's big hit landed"), (13, 2, "Victim", "Vanished before 2 big hits landed"),
-                                       (13, 1, "", "Vanished before a big hit landed"), (14, 1, "Victim", None)):
+                                       (13, 1, "", "Vanished before a big hit landed"),
+                                       (14, 0, "Victim", "Handed the flag to Victim"), (14, 1, "Victim", "Handed the flag to Victim, who scored"),
+                                       (14, 0, "", "Handed the flag to a teammate"), (15, 1, "Victim", None)):
         run(f"Enter('pvp'); Over({{ 'Star', 1, false, {reason}, {count}, '{name}', 0 }}); Until(1.0)")
         check(f"the card for reason {reason}, {count} of '{name}'", ev("(Line(1, 3))") or None, words)
         run("Leave()")
