@@ -84,6 +84,10 @@ struct CtfBotOrders
     // guarding a run it cannot finish.
     bool carrierHolding = false;
 
+    // One of the bots nearest the enemy carrier: it stays on him whoever it
+    // passes. The rest stop for the enemies they meet on the way.
+    bool chaseCarrier = false;
+
     bool handoffGive = false;
     bool handoffReceive = false;
     ObjectGuid handoffPartnerGuid;

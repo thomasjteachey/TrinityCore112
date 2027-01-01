@@ -5781,6 +5781,42 @@ namespace playerbot
         return nearestEnemy;
     }
 
+    // Somebody to stop for on the way to an enemy further off: the nearest one
+    // within reach and in sight, unless a teammate has taken him out of the
+    // fight with something a hit would break.
+    Player* FindEnemyInTheWay(Player* player, Unit const* boundFor, float maxDistance)
+    {
+        Battleground* battleground = player && player->FindMap() ? player->GetBattleground() : nullptr;
+        if (!battleground || battleground->GetStatus() != STATUS_IN_PROGRESS)
+            return nullptr;
+
+        TeamId const playerBgTeam = ResolveBotTeamId(player);
+        Player* nearestEnemy = nullptr;
+        float nearestDistance = maxDistance;
+        Map::PlayerList const& players = player->FindMap()->GetPlayers();
+        for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
+        {
+            Player* candidate = itr->GetSource();
+            if (!candidate || candidate == player || candidate == boundFor || !candidate->IsAlive() ||
+                candidate->GetBattlegroundId() != player->GetBattlegroundId())
+                continue;
+            if (battleground->IsSquadMatch() ? battleground->AreTeammates(player->GetGUID(), candidate->GetGUID()) :
+                ResolveBotTeamId(candidate) == playerBgTeam)
+                continue;
+
+            float const distance = player->GetDistance(candidate);
+            if (distance > nearestDistance || !player->IsValidAttackTarget(candidate) ||
+                playerbot::PvpCore::IsEffectivelyImmuneTarget(player, candidate) ||
+                playerbot::PvpCore::HasBreakableCrowdControlFor(player, candidate) || !player->IsWithinLOSInMap(candidate))
+                continue;
+
+            nearestDistance = distance;
+            nearestEnemy = candidate;
+        }
+
+        return nearestEnemy;
+    }
+
     // Who a bot holding a base should be fighting: the enemy it is already on,
     // for as long as he stays inside pursueRange of the banner, otherwise the
     // nearest one standing inside engageRange of it. Measured from the banner,
@@ -5931,6 +5967,20 @@ namespace playerbot
         if (Pet* pet = player->GetPet())
             if (Unit* petVictim = pet->GetVictim(); petVictim && playerbot::PvpCore::IsEffectivelyImmuneTarget(player, petVictim))
                 StopDamageAgainstEffectivelyImmuneTarget(player, petVictim);
+        // The enemy it picked may be across the field by now, and others right
+        // here. It kept to him at any distance and ran past them all.
+        if (isAttackableTarget(target) && player->InBattleground() && !player->InArena())
+        {
+            constexpr float kTargetGotAwayDistance = 25.0f;
+            constexpr float kMuchNearer = 0.5f;
+            float const targetDistance = player->GetDistance(target);
+            CombatPositioningProfile const reach = GetCombatPositioningProfile(player);
+            bool const canHitFromHere = reach.primarilyRanged && targetDistance <= reach.preferredMaxPressureRange &&
+                player->IsWithinLOSInMap(target);
+            if (targetDistance > kTargetGotAwayDistance && !canHitFromHere)
+                if (Player* nearer = FindEnemyInTheWay(player, target, std::min(targetDistance * kMuchNearer, 40.0f)))
+                    target = nearer;
+        }
         if (!isAttackableTarget(target) && player->InBattleground())
             target = FindNearestEnemyBattlegroundPlayer(player, scanDistance, nullptr, nullptr);
         if (!isAttackableTarget(target))
@@ -8068,6 +8118,25 @@ namespace playerbot
             TC_LOG_DEBUG("playerbots.pvp.lifecycle",
                 "Playerbot PvP enemy-FC support selected: guid={} target={}.",
                 player->GetGUID().ToString(), enemyCarrier->GetGUID().ToString());
+
+            // The whole team is after him, and both teams when both flags are
+            // out: they ran through each other in midfield. The ones closest to
+            // him go on; the others fight whoever they meet, and come after him
+            // when that is done.
+            constexpr float kMeetOnTheWayDistance = 25.0f;
+            constexpr float kLetGoOnTheWayDistance = 35.0f;
+            CtfBotOrders orders;
+            if (CtfCoordinator::GetOrders(player, orders) && !orders.chaseCarrier)
+            {
+                Unit* met = player->GetVictim();
+                if (!met)
+                    met = player->GetSelectedUnit();
+                if (!met || met == enemyCarrier || met->GetTypeId() != TYPEID_PLAYER || !met->IsAlive() || !player->IsValidAttackTarget(met) ||
+                    !player->IsWithinDistInMap(met, kLetGoOnTheWayDistance) || PvpCore::IsEffectivelyImmuneTarget(player, met))
+                    met = FindEnemyInTheWay(player, enemyCarrier, kMeetOnTheWayDistance);
+                if (met && EngageSelectedEnemyPlayer(player, met, "met-on-the-way-to-the-carrier"))
+                    return true;
+            }
         }
 
         return EngageSelectedEnemyPlayer(player, enemyCarrier, "enemy-flag-carrier");
