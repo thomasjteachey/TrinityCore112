@@ -3,8 +3,9 @@
   python unmix.py --live DIR --before DIR --ours DIR --out DIR
 
 --live    what `remake.sh dump` fetched: client/<pack>/*.dbc, server/*.dbc
---before  base/ and server/ from before the garden was there
---ours    build_pets.py's --out that was made from those and is the one on the realm now
+--before  base/ and server/, the tables without the garden that --ours was made from: remake.sh keeps them as from/ beside it. With older ones,
+          rows others added in between would be taken for the garden's and go (12-31: 21 spells of the new gear; compare.py said so)
+--ours    build_pets.py's --out that is the one on the realm now
 --out     gets base/ and server/, the same two folders as things are today, and server/live.md5: the realm's tables as they are
 
 A row the garden added goes; one it changed goes back to what it was, unless somebody has changed it again since (that is said, and kept).

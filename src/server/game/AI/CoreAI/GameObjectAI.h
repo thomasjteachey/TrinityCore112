@@ -44,6 +44,11 @@ class TC_GAME_API GameObjectAI
         // How big this viewer sees it. After a change: me->ForceValuesUpdateAtIndex(OBJECT_FIELD_SCALE_X).
         virtual float GetScaleFor(Player const* /*viewer*/) const;
 
+        // Who sees it at all, and for whom it sparkles like something to loot. After a change of the second:
+        // me->ForceValuesUpdateAtIndex(GAMEOBJECT_DYNAMIC).
+        virtual bool IsSeenBy(Player const* /*viewer*/) const { return true; }
+        virtual bool SparklesFor(Player const* /*viewer*/) const { return false; }
+
         virtual void InitializeAI() { Reset(); }
 
         virtual void Reset() { }

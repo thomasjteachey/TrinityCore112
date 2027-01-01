@@ -84,7 +84,8 @@ def rough(x, y):
 
 
 # (x, y, how far it is level, where the lawn is itself again): flat things lie there, and the lawn is not flat
-PADS = [(5.3, 7.4, 5.4, 8.2)]
+FIELD, FIELD_R = (-26.0, -34.0), (5.7, 3.9)                                         # where everybody has a field of their own: 4 x 3 tiles (PlaceOf in pet_garden.cpp)
+PADS = [(5.3, 7.4, 5.4, 8.2), (*FIELD, 6.9, 9.6)]
 
 
 def height(x, y):
@@ -105,6 +106,12 @@ def slope_x(x, y, e): return (height(x + e, y) - height(x - e, y)) / (2 * e)
 def slope_y(x, y, e): return (height(x, y + e) - height(x, y - e)) / (2 * e)
 
 
+def field_distance(x, y):
+    """yards from the field's edge; below 0 in it"""
+    dx, dy = np.abs(np.asarray(x, float) - FIELD[0]) - FIELD_R[0], np.abs(np.asarray(y, float) - FIELD[1]) - FIELD_R[1]
+    return np.hypot(np.maximum(dx, 0), np.maximum(dy, 0)) + np.minimum(np.maximum(dx, dy), 0)
+
+
 def alphas(x, y):
     """weights of flowers, dirt and rock over the grass, each 0..1"""
     s, p = slope(x, y), pond(x, y)
@@ -113,7 +120,8 @@ def alphas(x, y):
     path = .85 * (1 - step(1.1, 3.0, path_distance(x, y) + .7 * noise(x, y, 4)))
     trail = .5 * (1 - step(.8, 2.4, trail_distance(x, y) + .7 * noise(x, y, 4)))
     ring = .95 * (1 - step(RING_R - .6, RING_R + .5, ring_distance(x, y) + .3 * noise(x, y, 6)))
-    dirt = np.maximum.reduce([beach, path, trail, ring]) * (1 - rock)
+    field = .9 * (1 - step(-.5, .7, field_distance(x, y) + .35 * noise(x, y, 6)))
+    dirt = np.maximum.reduce([beach, path, trail, ring, field]) * (1 - rock)
     flowers = step(.25, .7, noise(x + 40, y - 15, 1.9)) * (1 - step(.3, .6, s)) * (1 - dirt)
     return flowers * (1 - rock), dirt, rock
 
@@ -165,6 +173,16 @@ def props():
         add(E_ + 'Detail\\ElwynnFlower0%d.m2' % (i % 2 + 1), RING[0] + (RING_R + .6) * math.cos(a), RING[1] + (RING_R + .6) * math.sin(a), 40 * i, 1.3, dz=-.1)
     for a in (90, 270):
         add('World\\Kalimdor\\ThousandNeedles\\PassiveDoodads\\RacingFlags\\RacingFlag01.m2', RING[0] + (RING_R + .8) * math.cos(math.radians(a)), RING[1] + (RING_R + .8) * math.sin(math.radians(a)), a, .6)
+    # the field: fenced but for the side towards the lawn, and what one needs there
+    X, Y = FIELD; W, H = FIELD_R[0] + .9, FIELD_R[1] + .9; fence = E_ + 'ElwynnFences\\ElwynnWoodFence01.m2'
+    for i in range(3): add(fence, X + W - i * 2 * W / 3, Y - H, 0, 2 * W / 3 / 4.15)                      # its post at the given point, the rails 4.15 to the back
+    for i in range(2):
+        add(fence, X - W, Y - H + i * H, 270, H / 4.15); add(fence, X + W, Y - H + i * H, 270, H / 4.15)
+    add('World\\Azeroth\\Westfall\\PassiveDoodads\\Scarecrow\\WestFallScarecrow.m2', X, Y - FIELD_R[1] + .1, 90, .75, dz=-.1)
+    add('World\\Goober\\G_Water_Barrel_01.m2', X - W + .4, Y + H + .6, 0, .7)
+    add(G + 'PassiveDoodads\\Misc\\WheelBarrow\\CaveMineWheelBarrow01.m2', X + W + .9, Y + H - .2, 200, .8)
+    add('World\\Azeroth\\Karazahn\\PassiveDoodads\\GrainSacks\\KN_GrainSack02.m2', X - W - 1.3, Y + 1, 80, .8)
+    add(E_ + 'Shovel\\Shovel.m2', X + W + .05, Y + H + .3, 30, .9, dz=-.25)
     # rocks at the foot of the wall, flowers and ferns about the lawn, a wood on top
     for i in range(30):
         a = 2 * math.pi * (i + .5 * rng.random()) / 30; r = rng.uniform(1.0, 1.05)
@@ -180,7 +198,8 @@ def props():
         m = (E_ + 'Detail\\ElwynnFlower01.m2', E_ + 'Detail\\ElwynnFlower02.m2', E_ + 'Detail\\ElwynnMushroom01\\ElwynnMushroom01.m2',
              'World\\Azeroth\\Stranglethorn\\PassiveDoodads\\Detail\\StranglethornFern0%d.m2' % (2 if n % 2 else 4),
              'World\\Expansion02\\Doodads\\Scholazar\\Bushes\\Sholazar_FlowerA.m2')[n % 5]
-        add(m, x, y, rng.uniform(0, 360), rng.uniform(.9, 1.5))
+        turn, size = rng.uniform(0, 360), rng.uniform(.9, 1.5)
+        if field_distance(x, y) > 2.2: add(m, x, y, turn, size)
     n = 0
     while n < 70:
         a, r = rng.uniform(0, 2 * math.pi), rng.uniform(1.24, 1.9)

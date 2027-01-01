@@ -3276,6 +3276,8 @@ void GameObject::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player co
                         // scenery.
                         else if (GetGoType() == GAMEOBJECT_TYPE_CHEST && getLootState() == GO_READY && !loot.isLooted())
                             dynFlags |= GO_DYNFLAG_LO_ACTIVATE | GO_DYNFLAG_LO_SPARKLE;
+                        if (AI() && AI()->SparklesFor(target))
+                            dynFlags |= GO_DYNFLAG_LO_SPARKLE;
                         break;
                     case GAMEOBJECT_TYPE_GENERIC:
                         if (ActivateToQuest(target))
