@@ -97,6 +97,8 @@ namespace
         NPC_KEEPER          = 925700,   // on the outside, and the one inside
         NPC_BARREL          = 925711,
         GO_FIRST_FRUIT      = 925701,   // ..925705, in the order of Skill
+        GUID_FIRST_FRUIT    = 5925721,  // ..5925735, FRUIT_HANGING on each tree
+        FRUIT_HANGING       = 3,
         GO_SHRINE           = 925706,
         GO_FIRST_ORNAMENT   = 925710,   // ..925721, in the order of ORNAMENTS
 
@@ -1214,6 +1216,7 @@ namespace
         std::map<uint32 /*key*/, ObjectGuid> out;
         std::array<uint32, SKILLS> basket = {};
         std::array<uint32, SKILLS> picked = {};         // unix time up to which each tree's fruit is taken
+        std::array<uint8, SKILLS> turn = {};            // which of the pieces on the tree is the next to be ripe
         uint32 prizeDay = 0;
         uint32 ornaments = 0;                           // a bit for each that was found
         std::array<GameRecord, GAMES> games;
@@ -1601,6 +1604,13 @@ namespace
             UpdateHunt(diff);
             UpdateShell(diff);
 
+            _fruitShown -= std::min(_fruitShown, diff);
+            if (!_fruitShown)
+            {
+                _fruitShown = 20 * IN_MILLISECONDS;
+                ShowFruit();
+            }
+
             _homecoming -= std::min(_homecoming, diff);
             if (!_homecoming)
             {
@@ -1668,6 +1678,7 @@ namespace
                 } while (result->NextRow());
             }
             visitor.loaded = true;
+            ShowFruit();
             if (_bout.stage != BoutStage::None)
                 TellRing(player);
 
@@ -1850,6 +1861,30 @@ namespace
 
         // ---------------------------------------------------------------------------------------------- the trees
 
+        // How much of its full size a piece of fruit has for this visitor: everybody picks for themselves. One after the other they
+        // grow back; what was just picked is gone for a moment.
+        float FruitGrown(Player const* player, uint32 skill, uint32 piece)
+        {
+            Visitor const* visitor = Find(player);
+            if (!visitor || skill >= SKILLS)
+                return 1.0f;
+
+            uint32 const now = uint32(GameTime::GetGameTime());
+            uint32 const before = (piece + FRUIT_HANGING - visitor->turn[skill]) % FRUIT_HANGING;       // so many are ripe before this one
+            float const grown = float(now - std::min(visitor->picked[skill], now)) / float(FruitSeconds()) - float(before);
+            if (before >= FruitMax() || grown < 0.01f)
+                return 0.01f;                           // gone: the client divides by it, so not nothing
+            return grown >= 1.0f ? 1.0f : 0.15f + 0.75f * grown;
+        }
+
+        // Tells everybody here how big their fruit is now.
+        void ShowFruit()
+        {
+            for (auto const& [spawn, go] : instance->GetGameObjectBySpawnIdStore())
+                if (go->GetEntry() >= GO_FIRST_FRUIT && go->GetEntry() < GO_FIRST_FRUIT + SKILLS)
+                    go->ForceValuesUpdateAtIndex(OBJECT_FIELD_SCALE_X);
+        }
+
         void Pick(Player* player, Skill skill)
         {
             Visitor* visitor = Find(player);
@@ -1876,6 +1911,8 @@ namespace
             }
 
             picked += ripe * grow;
+            visitor->turn[skill] = (visitor->turn[skill] + ripe) % FRUIT_HANGING;
+            ShowFruit();
             visitor->basket[skill] += ripe;
             SaveVisitor(player, *visitor);
             player->HandleEmoteCommand(EMOTE_ONESHOT_LOOT);
@@ -3532,6 +3569,7 @@ namespace
         QueryCallbackProcessor _queries;
         ObjectGuid _keeper;
         uint32 _homecoming = 2 * IN_MILLISECONDS;
+        uint32 _fruitShown = 0;
 
         RaceStage _stage = RaceStage::None;
         uint32 _timer = 0;
@@ -4160,6 +4198,14 @@ namespace
             if (instance_pet_garden* garden = GardenOf(me); garden && skill < SKILLS)
                 garden->Pick(player, Skill(skill));
             return true;
+        }
+
+        float GetScaleFor(Player const* viewer) const override
+        {
+            float const full = me->GetObjectScale();
+            if (instance_pet_garden* garden = GardenOf(me); garden && me->GetSpawnId() >= GUID_FIRST_FRUIT)
+                return full * garden->FruitGrown(viewer, me->GetEntry() - GO_FIRST_FRUIT, (me->GetSpawnId() - GUID_FIRST_FRUIT) % FRUIT_HANGING);
+            return full;
         }
     };
 

@@ -25,6 +25,7 @@
 
 class Creature;
 class GameObject;
+class Player;
 class Unit;
 class SpellInfo;
 class WorldObject;
@@ -39,6 +40,9 @@ class TC_GAME_API GameObjectAI
         virtual ~GameObjectAI() { }
 
         virtual void UpdateAI(uint32 /*diff*/) { }
+
+        // How big this viewer sees it. After a change: me->ForceValuesUpdateAtIndex(OBJECT_FIELD_SCALE_X).
+        virtual float GetScaleFor(Player const* /*viewer*/) const;
 
         virtual void InitializeAI() { Reset(); }
 

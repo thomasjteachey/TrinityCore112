@@ -4,6 +4,8 @@
 #include <set>
 using namespace RolledGear;
 
+static uint64_t const GOLDEN = 15913479508496117409ull;
+
 static int s_bad = 0;
 static void Check(bool ok, char const* what) { if (!ok) { ++s_bad; std::printf("FAILED: %s\n", what); } }
 static bool Near(float a, float b) { return std::fabs(a - b) < 0.051f; }
@@ -53,6 +55,59 @@ int main()
         }
     std::printf("blue: both %.1f%%, prefix only %.1f%%, suffix only %.1f%%; tripled rows %ld\n", 100.0 * both / blues, 100.0 * prefixOnly / blues, 100.0 * suffixOnly / blues, tripled);
     Check(std::fabs(100.0 * both / blues - 40) < 1 && std::fabs(100.0 * prefixOnly / blues - 30) < 1 && std::fabs(100.0 * suffixOnly / blues - 30) < 1, "30/30/40");
+    // What people own stays what it is: a sum over every piece a seed can make, taken before some modifiers stopped to roll (12-31)
+    {
+        uint64_t sum = 1469598103934665603ull;
+        auto add = [&](uint32_t n) { sum = (sum ^ n) * 1099511628211ull; };
+        for (uint32_t kind = 0; kind < KIND_COUNT; ++kind)
+            for (uint32_t band = 0; band < BAND_COUNT; ++band)
+                for (uint32_t rarity = GREEN; rarity < RARITY_COUNT; ++rarity)
+                    for (int32_t seed = 1; seed <= int32_t(MAX_SEED); seed += 61)
+                    {
+                        Rolled const r = Roll(EntryOf(kind, band, rarity), seed);
+                        add(r.prefixCount); add(r.suffixCount);
+                        for (int i = 0; i < 4; ++i) { add(r.prefixes[i]); add(r.triple[i]); add(r.suffixes[i]); }
+                    }
+        std::printf("every seed: %llu\n", static_cast<unsigned long long>(sum));
+        Check(sum == GOLDEN, "a seed that says something else than it did");
+    }
+    // New pieces: nothing on them that helps nobody, and still 30/30/40
+    {
+        auto can = [](uint32_t kind, uint32_t band, uint8_t stat) { return Helps(EntryOf(kind, band, GREEN), stat); };
+        Check(!can(17, 11, HOLY) && !can(17, 3, SHADOW) && can(17, 3, HOLY) && can(25, 11, HOLY) && can(1, 11, HOLY), "Holy: plate and cloth, and mail before there is plate");
+        Check(can(17, 11, FIRE) && can(48, 11, FIRE) && can(48, 11, NATURE) && can(48, 11, SPELL_POWER) && !can(48, 11, FROST) && !can(48, 11, HOLY), "hunters: fire, nature and Arcane Shot");
+        Check(can(9, 11, NATURE) && !can(9, 11, FIRE) && can(9, 3, FIRE) && !can(1, 11, STR) && !can(51, 11, RANGED_DAMAGE) && can(51, 11, RANGED_HASTE), "leather, cloth and wands");
+        for (uint32_t band : { 3u, 11u })
+            for (uint32_t kind = 0; kind < KIND_COUNT; ++kind)
+            {
+                uint32_t const entry = EntryOf(kind, band, GREEN);
+                std::string never;
+                for (uint32_t row = 0; row < PREFIX_COUNT; ++row)
+                    if (Fits(PrefixAt(row).needs, KindAt(kind).hold) && !PrefixHelps(entry, row)) never += std::string(" ") + PrefixAt(row).name + ",";
+                for (uint32_t row = 0; row < SUFFIX_COUNT; ++row)
+                    if (!SuffixHelps(entry, row)) never += std::string(" of ") + SuffixAt(row).name + ",";
+                std::printf("   item level %u %s:%s\n", ItemLevelOf(entry), KindAt(kind).noun, never.empty() ? " all can roll" : never.c_str());
+            }
+        long shapes[3] = {}, all = 0;
+        Dice fresh(1231);
+        for (uint32_t kind = 0; kind < KIND_COUNT; ++kind)
+            for (uint32_t rarity = GREEN; rarity < RARITY_COUNT; ++rarity)
+            {
+                std::set<int32_t> seeds;
+                for (int n = 0; n < 1500; ++n)
+                {
+                    uint32_t const entry = EntryOf(kind, n % 2 ? 11 : 3, rarity);
+                    int32_t const seed = NewSeedFor(entry, fresh);
+                    Rolled const r = Roll(entry, seed);
+                    Check(seed > 0 && seed <= int32_t(MAX_SEED) && AllHelp(entry, r), "a new piece with a modifier that helps nobody");
+                    ++shapes[r.prefixCount == r.suffixCount ? 0 : r.prefixCount > r.suffixCount ? 1 : 2]; ++all;
+                    seeds.insert(seed);
+                }
+                Check(seeds.size() > 1000, "too few different pieces");
+            }
+        std::printf("new pieces: both %.1f%%, prefix only %.1f%%, suffix only %.1f%%\n", 100.0 * shapes[0] / all, 100.0 * shapes[1] / all, 100.0 * shapes[2] / all);
+        Check(std::fabs(100.0 * shapes[0] / all - 40) < 1 && std::fabs(100.0 * shapes[1] / all - 30) < 1 && std::fabs(100.0 * shapes[2] / all - 30) < 1, "30/30/40 of new pieces");
+    }
     // Rerolls: what a new item may have, nothing else, one modifier changed, and the number says the same as the modifiers
     Dice dice(20261231);
     uint32_t biggest = 0;
@@ -84,7 +139,11 @@ int main()
                 }
                 for (int i = 0; i < next.suffixCount; ++i) has.insert(1000 + next.suffixes[i]);
                 int kept = 0;
-                for (int mod : has) kept += int(had.count(mod));
+                for (int mod : has)
+                {
+                    kept += int(had.count(mod));
+                    Check(had.count(mod) || (mod >= 1000 ? SuffixHelps(entry, mod - 1000) : PrefixHelps(entry, mod % 100)), "a rerolled modifier that helps nobody");
+                }
                 Check(int(has.size()) == next.prefixCount + next.suffixCount && kept == int(has.size()) - 1, "exactly one modifier is another one");
                 if (which < item.prefixCount)
                     strengths += rows.count(item.prefixes[which]) != 0;
@@ -165,6 +224,7 @@ int main()
                     for (int i = 0; i < next.suffixCount; ++i) has.insert(1000 + next.suffixes[i]);
                     std::set<int> const& big = step > 0 ? has : had;
                     for (int mod : step > 0 ? had : has) Check(big.count(mod) == 1, "the others stay");
+                    for (int mod : has) Check(had.count(mod) || (mod >= 1000 ? SuffixHelps(entry, mod - 1000) : PrefixHelps(entry, mod % 100)), "an orb adds what helps nobody");
                     (step > 0 ? added : removed)++;
                 }
                 else
@@ -237,6 +297,8 @@ int main()
                     for (int i = 0; i < now.suffixCount; ++i)
                         Check(rows.insert(1000 + now.suffixes[i]).second, "its suffixes, each once");
                     bool const same = SameModifiers(old, now);
+                    if (orb == REFORGING || orb == ALTERATION || orb == CHAOS || orb == ASCENSION || orb == TRANSMUTATION || orb == ALCHEMY || orb == CHANCE)
+                        Check(AllHelp(next, now), "a piece made anew with what helps nobody");
                     switch (orb)
                     {
                         case REFORGING:     Check(!step && !same, "reforging"); break;

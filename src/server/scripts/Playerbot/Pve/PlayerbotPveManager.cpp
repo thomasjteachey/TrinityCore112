@@ -4037,7 +4037,9 @@ namespace
         return false;
     }
 
-    WalkPathResult CheckWalkPath(Player* bot, float x, float y, float z)
+    // pathType, when asked for, is what PathGenerator made of the route (PathType
+    // bits); left alone when no route was looked for.
+    WalkPathResult CheckWalkPath(Player* bot, float x, float y, float z, uint32* pathType = nullptr)
     {
         // Out of allowance means "try again next tick", never "walk without a
         // verified route". Treating an unknown route as reachable is precisely
@@ -4058,6 +4060,8 @@ namespace
             return WalkPathResult::Unreachable;
 
         PathType const type = path.GetPathType();
+        if (pathType)
+            *pathType = uint32(type);
         if (type & (PATHFIND_NOPATH | PATHFIND_SHORTCUT | PATHFIND_FARFROMPOLY | PATHFIND_NOT_USING_PATH))
             return WalkPathResult::Unreachable;
         return (type & PATHFIND_NORMAL) != 0 ? WalkPathResult::Reachable : WalkPathResult::Unreachable;
@@ -4066,6 +4070,25 @@ namespace
     WalkPathResult CheckWalkPath(Player* bot, Position const& destination)
     {
         return CheckWalkPath(bot, destination.GetPositionX(), destination.GetPositionY(), destination.GetPositionZ());
+    }
+
+    // The ground at a spot well away from the person. UpdateAllowedPositionZ looks
+    // down from the height it is given, their own, so ground that rises above them
+    // was never found: the spot stayed at their height, inside the hill, and no
+    // route led there. With nothing underneath, the surface is taken instead.
+    void SettleOnGround(Player* person, float x, float y, float& z)
+    {
+        float ground = INVALID_HEIGHT;
+        person->UpdateAllowedPositionZ(x, y, z, &ground);
+        if (ground > INVALID_HEIGHT)
+            return;
+
+        float const surface = person->GetMapHeight(x, y, MAX_HEIGHT);
+        if (surface <= INVALID_HEIGHT)
+            return;
+
+        z = surface;
+        person->UpdateAllowedPositionZ(x, y, z);
     }
 
     // A wander/patrol destination the bot can actually walk to. Later tries pull
@@ -15537,11 +15560,13 @@ namespace
                 // Spread attempts around the whole ring instead of repeatedly
                 // gambling on the same blocked side of the player.
                 float const angle = firstAngle + (2.0f * float(M_PI) * float(attempt) / float(kLandingAttempts));
-                human->GetNearPoint(bot, x, y, z, dropDistance, angle);
+                human->GetNearPoint2D(bot, x, y, dropDistance, angle);
 
-                // Fix the height against the HUMAN's map: the hunter may still be
-                // on another continent, where that ground does not exist.
-                human->UpdateAllowedPositionZ(x, y, z);
+                // Take the height from the HUMAN's map: the hunter may still be
+                // on another continent, where that ground does not exist, and
+                // GetNearPoint would ask there.
+                z = human->GetPositionZ();
+                SettleOnGround(human, x, y, z);
 
                 // Somebody ELSE standing on this side of the ring.
                 //
@@ -19750,9 +19775,9 @@ namespace
             float const angle = firstAngle + (2.0f * float(M_PI) * float(attempt) / float(kLandingAttempts));
             float x = 0.0f;
             float y = 0.0f;
-            float z = 0.0f;
-            human->GetNearPoint(human, x, y, z, PvePlayerTeleportMinimumDistance, angle);
-            human->UpdateAllowedPositionZ(x, y, z);
+            float z = human->GetPositionZ();
+            human->GetNearPoint2D(human, x, y, PvePlayerTeleportMinimumDistance, angle);
+            SettleOnGround(human, x, y, z);
 
             if (WouldLandInSightOfAnybody(human->FindMap(), x, y))
                 continue;
@@ -21037,24 +21062,50 @@ namespace playerbot
         g_AnyNoticeErrand.store(true, std::memory_order_relaxed);
     }
 
-    PveManager::SceneLanding PveManager::LandSceneCast(std::vector<Player*> const& cast, Player* person)
+    PveManager::SceneLanding PveManager::LandSceneCast(std::vector<Player*> const& cast, Player* person,
+        SceneRefusals* refusals)
     {
-        if (cast.empty() || !person || !person->IsInWorld() || !person->IsAlive() || person->IsInFlight() ||
-            person->InBattleground() || !person->GetMap() || person->GetMap()->Instanceable())
+        auto const refuse = [refusals](std::string const& reason)
+        {
+            if (refusals)
+                refusals->Add(reason);
             return SceneLanding::Refused;
+        };
+
+        if (cast.empty())
+            return refuse("nobody to land");
+        if (!person || !person->IsInWorld() || !person->GetMap())
+            return refuse("the person is not in the world");
+        if (!person->IsAlive())
+            return refuse("the person is dead");
+        if (person->IsInFlight())
+            return refuse("the person is on a flight path");
+        if (person->InBattleground())
+            return refuse("the person still counts as in a battleground");
+        if (person->GetMap()->Instanceable())
+            return refuse("the person is in an instance");
 
         std::vector<Player*> travellers;
         for (Player* bot : cast)
         {
-            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight() ||
-                bot->InBattleground() || bot->IsBeingTeleportedFar() || bot->IsBeingTeleportedNear())
-                return SceneLanding::Refused;
+            if (!bot || !bot->IsInWorld())
+                return refuse("a bot is not in the world");
+            if (!bot->IsAlive())
+                return refuse(bot->GetName() + " is dead");
+            if (bot->IsInCombat())
+                return refuse(bot->GetName() + " is in a fight");
+            if (bot->IsInFlight())
+                return refuse(bot->GetName() + " is on a flight path");
+            if (bot->InBattleground())
+                return refuse(bot->GetName() + " is in a battleground");
+            if (bot->IsBeingTeleportedFar() || bot->IsBeingTeleportedNear())
+                return refuse(bot->GetName() + " is being teleported");
             // Close enough to come on foot, and probably in somebody's sight.
             if (bot->GetMapId() == person->GetMapId() &&
                 bot->GetExactDist2d(person) <= PvePlayerTeleportMinimumDistance + 40.0f)
                 continue;
             if (!BotCanTeleportNow(bot))
-                return SceneLanding::Refused;
+                return refuse(bot->GetName() + (bot->IsInGrid() ? " is in somebody's sight" : " is not in a grid"));
             travellers.push_back(bot);
         }
         if (travellers.empty())
@@ -21066,19 +21117,44 @@ namespace playerbot
         for (uint8 attempt = 0; attempt < kAttempts; ++attempt)
         {
             float const angle = firstAngle + 2.0f * float(M_PI) * float(attempt) / float(kAttempts);
-            float x = 0.0f, y = 0.0f, z = 0.0f;
+            float x = 0.0f, y = 0.0f, z = person->GetPositionZ();
             // Three yards over, so nobody placed around the spot is inside it.
-            person->GetNearPoint(travellers.front(), x, y, z, PvePlayerTeleportMinimumDistance + 5.0f, angle);
-            person->UpdateAllowedPositionZ(x, y, z);
-            if (WouldLandInSightOfAnybody(person->FindMap(), x, y) ||
-                person->GetMap()->IsInWater(PHASEMASK_NORMAL, x, y, z))
-                continue;
+            // Not GetNearPoint: that takes the height from the bot's own map, which
+            // may be another continent, and turns towards what the person can see.
+            person->GetNearPoint2D(travellers.front(), x, y, PvePlayerTeleportMinimumDistance + 5.0f, angle);
+            SettleOnGround(person, x, y, z);
 
-            WalkPathResult const path = CheckWalkPath(person, x, y, z);
-            if (path == WalkPathResult::Deferred)
-                return SceneLanding::Retry;
-            if (path != WalkPathResult::Reachable)
+            auto const turnDown = [&](std::string const& reason)
+            {
+                if (!refusals)
+                    return;
+                refusals->Add(reason);
+                refusals->LastSpot = Trinity::StringFormat("{:.1f} {:.1f} {:.1f}, {}", x, y, z, reason);
+            };
+            if (WouldLandInSightOfAnybody(person->FindMap(), x, y))
+            {
+                turnDown("spot in somebody's sight");
                 continue;
+            }
+            if (person->GetMap()->IsInWater(PHASEMASK_NORMAL, x, y, z))
+            {
+                turnDown("spot in water");
+                continue;
+            }
+
+            uint32 pathType = 0;
+            WalkPathResult const path = CheckWalkPath(person, x, y, z, &pathType);
+            if (path == WalkPathResult::Deferred)
+            {
+                if (refusals)
+                    refusals->Add("no path lookups left this second");
+                return SceneLanding::Retry;
+            }
+            if (path != WalkPathResult::Reachable)
+            {
+                turnDown(Trinity::StringFormat("no route to the spot (path type 0x{:02X})", pathType));
+                continue;
+            }
 
             for (size_t i = 0; i < travellers.size(); ++i)
             {
@@ -21089,13 +21165,13 @@ namespace playerbot
                     float const around = 2.0f * float(M_PI) * float(i) / float(travellers.size());
                     px += 2.5f * std::cos(around);
                     py += 2.5f * std::sin(around);
-                    person->UpdateAllowedPositionZ(px, py, pz);
+                    SettleOnGround(person, px, py, pz);
                     if (std::fabs(pz - z) > 2.5f)
                         px = x, py = y, pz = z;
                 }
 
                 if (!bot->TeleportTo(person->GetMapId(), px, py, pz, frand(0.0f, 6.28f)))
-                    return SceneLanding::Refused;
+                    return refuse("the teleport of " + bot->GetName() + " was refused");
                 RestorePlayerbotTeleportVitals(bot);
                 PveBotState& state = playerbot::LockedGetOrCreate(g_PveBotStateByGuid, bot->GetGUID().GetRawValue());
                 state.engaged = false;
@@ -21151,6 +21227,12 @@ namespace playerbot
     bool PveManager::IsSpokenFor(Player const* bot)
     {
         if (!bot || IsNoticeHeld(bot->GetGUID()) || HasPendingSummon(bot->GetGUID()))
+            return true;
+
+        // Out hunting a bounty, or raised to: it has somebody to fight already.
+        // CanTakeHire asks the same.
+        uint64 const rawGuid = bot->GetGUID().GetRawValue();
+        if (g_LeviedBots.count(rawGuid) || g_DeployedHunters.count(rawGuid))
             return true;
 
         PveBotState stateCopy;

@@ -65,7 +65,7 @@ def trail_distance(x, y): return path_distance(x, y, [(t[i], t[i + 1]) for t in 
 def ring_distance(x, y): return np.hypot(np.asarray(x, float) - RING[0], np.asarray(y, float) - RING[1])
 
 
-def height(x, y):
+def rough(x, y):
     x, y = np.asarray(x, float), np.asarray(y, float)
     level = step(RING_R + 4, RING_R, ring_distance(x, y))
     h = .8 + .55 * noise(x, y, 1) * (1 - level) + .25 * level
@@ -83,8 +83,26 @@ def height(x, y):
     return h + step(80, 210, far) * (16 + 12 * noise(x, y, .45))
 
 
+# (x, y, how far it is level, where the lawn is itself again): flat things lie there, and the lawn is not flat
+PADS = [(5.3, 7.4, 5.4, 8.2)]
+
+
+def height(x, y):
+    h = rough(x, y)
+    for px, py, near, far in PADS:
+        k = step(far, near, np.hypot(np.asarray(x, float) - px, np.asarray(y, float) - py))
+        h = h * (1 - k) + rough(px, py) * k
+    return h
+
+
 def slope(x, y, e=1.2):
     return np.hypot(height(x + e, y) - height(x - e, y), height(x, y + e) - height(x, y - e)) / (2 * e)
+
+
+def slope_x(x, y, e): return (height(x + e, y) - height(x - e, y)) / (2 * e)
+
+
+def slope_y(x, y, e): return (height(x, y + e) - height(x, y - e)) / (2 * e)
 
 
 def alphas(x, y):
@@ -108,6 +126,20 @@ D = 'World\\Kalimdor\\Durotar\\PassiveDoodads\\Trees\\DurotarPalm0%d.m2'
 E_ = 'World\\Azeroth\\Elwynn\\PassiveDoodads\\'
 G = 'World\\Generic\\'
 FRUIT_TREES = [(-22, -20), (8, 27), (6, -19), (-26, 49), (-46, -25)]       # run, swim, fly, power, stamina
+# Fruit hangs under the crown, and nobody reaches higher than five yards: small palms that lean over the lawn, their crown LEAN yards from the foot.
+FRUIT_PALM, FRUIT_SCALE, LEAN, HANG = D % 2, .64, 4.75, 5.05
+
+
+def crown(k):
+    """the middle of fruit tree k's crown on the ground, and the way the tree faces to lean there: towards the middle of the garden"""
+    x, y = FRUIT_TREES[k]; far = math.hypot(x, y)
+    return x - LEAN * x / far, y - LEAN * y / far, math.degrees(math.atan2(x, -y))
+
+
+def fruits(k):
+    """where tree k's three pieces hang (their middles)"""
+    x, y, o = crown(k); z = min(float(height(*FRUIT_TREES[k])), float(height(x, y))) - .2 + HANG
+    return [(x + .95 * math.cos(math.radians(o + 90 + 120 * i)), y + .95 * math.sin(math.radians(o + 90 + 120 * i)), z - .12 * i) for i in range(3)]
 
 
 def props():
@@ -116,21 +148,21 @@ def props():
     add = lambda m, x, y, o=0, s=1.0, z=None, dz=0.0: out.append((m, x, y, (float(height(x, y)) if z is None else z) + dz, o, s))
     rng = np.random.default_rng(12)
     add(E_ + 'Waterfall\\ElwynnMediumWaterfall01.m2', 52.5, 10, 180, 1.1, WATER - .3)
-    for i, (x, y) in enumerate(FRUIT_TREES): add(D % (i % 2 + 1), x, y, i * 72, 1.0, dz=-.2)
-    for x, y, k, o in ((13, 46, 3, 30), (50, 35, 1, 200), (47, -18, 3, 100), (-50, 27, 3, 0), (-50, -8, 1, 60), (-8, -28, 2, 210), (20, -52, 3, 90), (-6, -56, 1, 20), (-10, 56, 1, 140)):
+    for i, (x, y) in enumerate(FRUIT_TREES): add(FRUIT_PALM, x, y, crown(i)[2], FRUIT_SCALE, dz=-.2)
+    for x, y, k, o in ((13, 46, 3, 30), (46, 33, 1, 200), (47, -18, 3, 100), (-50, 27, 3, 0), (-50, -8, 1, 60), (-8, -28, 2, 210), (20, -52, 3, 90), (-6, -56, 1, 20), (-10, 56, 1, 140)):
         add(D % k, x, y, o, .95 + .02 * k, dz=-.2)
     add('World\\Kalimdor\\ThousandNeedles\\PassiveDoodads\\RacingFlags\\RacingFlag01.m2', -38, 0, 90, 1.0)
     add(G + 'Tauren\\Passive Doodads\\BallAndHoop\\TaurenBallHoopStand.m2', -2, -7, 40, .8)
     add(G + 'Tauren\\Passive Doodads\\BallAndHoop\\TaurenLeatherBall.m2', -4, -4, 0, 1.6)
     add(G + 'Tauren\\Passive Doodads\\BallAndHoop\\TaurenLeatherBall.m2', -24, 22, 70, 2.2)
-    add(G + 'Human\\Passive Doodads\\Toys\\ToyTrain_01.m2', 4, 10, 0, 1.0)
-    add('World\\Goober\\G_BlanketUmbrella.m2', 7, 4, 200, 1.0)
+    add(G + 'Human\\Passive Doodads\\Toys\\ToyTrain_01.m2', 4, 10, 0, 1.0, dz=.04)
+    add('World\\Goober\\G_BlanketUmbrella.m2', 7, 4, 200, 1.0, dz=.1)
     for i, (x, y) in enumerate(((-17, 22), (-4, 29), (-30, -8))): add(G + 'Tauren\\Passive Doodads\\Kites\\TaurenKite0%d.m2' % (i + 1), x, y, i * 90, 1.2)
-    for i, (x, y) in enumerate(((10.5, 6), (9.5, -6), (17, 31), (15, -12), (11.5, 14))):
-        add(('World\\Expansion02\\Doodads\\BoreanTundra\\Beach\\Borean_Starfish_01.m2', 'World\\Kalimdor\\Azshara\\PassiveDoodads\\SeaShells\\AzsharaShell0%d.m2' % (i + 1))[i % 2], x, y, i * 77, .6)
+    for i, (x, y) in enumerate(((12.4, -2.1), (9.5, -6), (14.5, 36.6), (15, -12), (10.3, 18.5))):       # where the beach is level
+        add(('World\\Expansion02\\Doodads\\BoreanTundra\\Beach\\Borean_Starfish_01.m2', 'World\\Kalimdor\\Azshara\\PassiveDoodads\\SeaShells\\AzsharaShell0%d.m2' % (i + 1))[i % 2], x, y, (300, 77, 90, 231, 90)[i], (.45, .6)[i % 2])
     for i in range(8):                                                             # the ring's edge
         a = math.radians(22.5 + 45 * i)
-        add(E_ + 'Detail\\ElwynnFlower0%d.m2' % (i % 2 + 1), RING[0] + (RING_R + .6) * math.cos(a), RING[1] + (RING_R + .6) * math.sin(a), 40 * i, 1.3)
+        add(E_ + 'Detail\\ElwynnFlower0%d.m2' % (i % 2 + 1), RING[0] + (RING_R + .6) * math.cos(a), RING[1] + (RING_R + .6) * math.sin(a), 40 * i, 1.3, dz=-.1)
     for a in (90, 270):
         add('World\\Kalimdor\\ThousandNeedles\\PassiveDoodads\\RacingFlags\\RacingFlag01.m2', RING[0] + (RING_R + .8) * math.cos(math.radians(a)), RING[1] + (RING_R + .8) * math.sin(math.radians(a)), a, .6)
     # rocks at the foot of the wall, flowers and ferns about the lawn, a wood on top
@@ -138,8 +170,8 @@ def props():
         a = 2 * math.pi * (i + .5 * rng.random()) / 30; r = rng.uniform(1.0, 1.05)
         x, y = 57 * r * math.cos(a), 65 * r * math.sin(a)
         if abs(y - 10) < 17 and x > 30 or plateau(x, y) > .1: continue
-        if i % 3: add(E_ + 'Bush\\ElwynnBush0%d.m2' % rng.integers(3, 10), x * .92, y * .92, rng.uniform(0, 360), rng.uniform(.7, 1.0), dz=-.3)
-        else: add(E_ + 'CliffRocks\\ElwynnCliffRock0%d.m2' % rng.integers(1, 3), x * .97, y * .97, rng.uniform(0, 360), rng.uniform(.6, .9), dz=-1.5)
+        if i % 3: add(E_ + 'Bush\\ElwynnBush0%d.m2' % rng.integers(3, 10), x * .92, y * .92, rng.uniform(0, 360), rng.uniform(.7, 1.0), dz=-.4 - .9 * float(slope(x * .92, y * .92)))
+        else: add(E_ + 'CliffRocks\\ElwynnCliffRock0%d.m2' % rng.integers(1, 3), x * .94, y * .94, rng.uniform(0, 360), rng.uniform(.6, .9), dz=-1.4)      # nearer the wall it has nothing under it, and a rock has no bottom
     n = 0
     while n < 85:
         x, y = rng.uniform(-54, 40), rng.uniform(-58, 60)
@@ -172,7 +204,8 @@ def mcnk(ix, iy, refs):
         xs += [ox - r / 2 * UNIT] * n; ys += [oy - (c + (r % 2) / 2) * UNIT for c in range(n)]
     xs, ys = np.array(xs), np.array(ys)
     h = height(xs, ys)
-    nx, ny = -(height(xs + 1, ys) - height(xs - 1, ys)) / 2, -(height(xs, ys + 1) - height(xs, ys - 1)) / 2
+    # measured as wide as the triangles are: a corner that catches the sun by itself lights up a whole triangle of a dark wall
+    nx, ny = -(slope_x(xs, ys, UNIT / 2) + slope_x(xs, ys, UNIT)) / 2, -(slope_y(xs, ys, UNIT / 2) + slope_y(xs, ys, UNIT)) / 2
     n = np.column_stack([nx, ny, np.ones_like(nx)]); n /= np.linalg.norm(n, axis=1, keepdims=True)
     nb = np.clip(np.rint(n * 127), -127, 127).astype(np.int8).tobytes()
     # 64 x 64 texels, rows going south, columns going east; the client repeats row and column 62
@@ -211,14 +244,18 @@ def mcnk(ix, iy, refs):
 
 def mh2o():
     heads, data = b'', bytearray()
+    # The client's waves lift the water over cells whose ground is just above the still water. Without water of their own they cut
+    # the shore off in straight lines, so the water goes on for one more cell all round, under the ground.
+    at = lambda i, j: (TILE / 2 - (i + np.array([0, 0, 1, 1, .5])) * UNIT, TILE / 2 - (j + np.array([0, 1, 0, 1, .5])) * UNIT)
+    under = np.array([[pond(*at(i, j)).min() < 1.3 and height(*at(i, j)).min() < WATER for j in range(128)] for i in range(128)])
+    wet = np.zeros_like(under)
+    for i, j in zip(*np.where(under)): wet[i - 1:i + 2, j - 1:j + 2] = True
     for iy in range(16):
         for ix in range(16):
-            ox, oy = TILE / 2 - iy * CHUNK, TILE / 2 - ix * CHUNK
             bits = 0
             for r in range(8):
                 for c in range(8):
-                    x, y = ox - (r + np.array([0, 0, 1, 1, .5])) * UNIT, oy - (c + np.array([0, 1, 0, 1, .5])) * UNIT
-                    if pond(x, y).min() < 1.3 and height(x, y).min() < WATER: bits |= 1 << (r * 8 + c)
+                    if wet[iy * 8 + r, ix * 8 + c]: bits |= 1 << (r * 8 + c)
             if not bits: heads += struct.pack('<3I', 0, 0, 0); continue
             at = 3072 + len(data)
             data += struct.pack('<HHff4BII', 5, 0, WATER, WATER, 0, 0, 8, 8, at + 24, 0) + struct.pack('<Q', bits) + struct.pack('<QQ', bits, 0)
