@@ -307,24 +307,119 @@ CHECK(play && play->Value == 2 && play->Moments.size() == 2 && play->Moments.bac
         CHECK(best && best->StarIsBot && best->Points == 225.f);
     }
 
-    {   // The capture that wins the match, cut at once; an equal one earlier has to give way.
+    {   // The capture that wins the match, out of a fight and cut at once; an equal one earlier has to give way.
         Judge judge(n, 200.f);
+        Moment kill = Kill(9000, 1, 9);
+        kill.EnemiesNear = 2;                                   // one more than there are of them: 120
         Moment m = Did(Deed::Capture, 10000, 1);
         m.EnemiesNear = 4;
+        judge.Add(kill);
         judge.Add(m);
         auto const first = judge.Take(12000);
-        CHECK(first && first->Why == Reason::Capture && first->Points == 200.f && first->Value == 4);
+        CHECK(first && first->Why == Reason::Capture && first->Points == 320.f && first->Value == 4 && first->Moments.size() == 2);
+        kill.Time = 49000;
         m.Time = 50000;
         m.EnemiesNear = 1;
-        m.Star = 2;
+        kill.Star = m.Star = 2;
+        judge.Add(kill);
         judge.Add(m);
         judge.EndMatch(50010, false);
         auto const last = judge.TakeLast(50010);
-        CHECK(last && last->Star == 2 && last->Points == 220.f && last->To == 50010 && last->From == 46000);
+        CHECK(last && last->Star == 2 && last->Points == 340.f && last->To == 50010 && last->From == 46000);
     }
 
-    {   // With no enemy near, winning the match with it makes it no better: two bots killed earlier stay the play. It is
-        // one when there was nothing else.
+    {   // Never just an objective, whatever it is, however many enemies are around and even if it wins the match.
+        for (Deed const what : { Deed::Capture, Deed::FlagReturn, Deed::BaseTaken, Deed::BaseDefended })
+        {
+            Moment m = Did(what, 50000, 1);
+            m.EnemiesNear = 5;
+            CHECK(Points(n, { m }) == 0.f && Points(n, { m, m, m }) == 0.f && Describe(n, { m }).Moments.empty());
+            Judge judge(n, 0.f);
+            judge.Add(m);
+            CHECK(!judge.Take(60000));
+            m.Time = 70000;
+            judge.Add(m);
+            judge.EndMatch(70010, false);
+            CHECK(!judge.TakeLast(70010));
+
+            // One plain kill, one cast cut off or some damage next to it: that is all there is to the play then.
+            Moment hit = Did(Deed::Damage, 49000, 1, 9);
+            hit.Bars = 2.f;
+            hit.Amount = 9000;
+            for (Moment const& other : { Kill(49000, 1, 9), Did(Deed::Interrupt, 49000, 1, 9), hit })
+            {
+                m.Time = 52000;
+                Play const play = Describe(n, { other, m });
+                CHECK(play.Points == Points(n, { other }) && play.Star == 1 && play.Target == 9 && play.Moments.size() == 1);
+                CHECK(play.Why == Describe(n, { other }).Why && play.To == 49000 + n.TailMs);
+            }
+
+            // With two kills it counts.
+            CHECK(Points(n, { Kill(48000, 1, 9), Kill(49000, 1, 8), m }) > 250.f);
+            CHECK(Describe(n, { Kill(48000, 1, 9), Kill(49000, 1, 8), m }).Moments.size() == 3);
+        }
+    }
+
+    {   // A carrier killed somewhere on the way, and the flag brought back: a kill like any other, and two are better. Right
+        // before scoring it is a play by itself, and the return is part of it.
+        Moment carrier = Kill(10000, 1, 9);
+        carrier.TargetCarried = true;
+        Moment const back = Did(Deed::FlagReturn, 11500, 1);
+        for (float const yards : { -1.f, 41.f, 200.f })
+        {
+            carrier.CarrierToCapture = yards;
+            CHECK(Points(n, { carrier }) == 100.f && Points(n, { carrier, back }) == 100.f);
+        }
+        carrier.CarrierToCapture = 40.f;
+        CHECK(Points(n, { carrier }) == 300.f && Points(n, { carrier, back }) == 360.f);
+        CHECK(Describe(n, { carrier }).Why == Reason::StoppedCarrier && Describe(n, { carrier, back }).Why == Reason::StoppedCarrier);
+    }
+
+    {   // A flag handed over: nothing much with one enemy near and in good health, a play under pressure or at death's door,
+        // and the best of it when the other one scores.
+        auto const pass = [](uint32_t time, uint32_t enemies, float health, uint64_t to = 5)
+        {
+            Moment m = Did(Deed::Handoff, time, 1, to);
+            m.EnemiesNear = enemies;
+            m.StarHealthPct = health;
+            m.HeldMs = 1500;
+            return m;
+        };
+        Moment const scored = Did(Deed::HandoffScored, 53500, 1, 5);
+        Moment const death = Did(Deed::Death, 50200, 1);
+        CHECK(Points(n, { pass(50000, 1, 90.f) }) == 0.f && Points(n, { pass(50000, 2, 36.f) }) == 0.f);
+        CHECK(Points(n, { pass(50000, 3, 90.f) }) == 120.f && Points(n, { pass(50000, 9, 90.f) }) == 140.f);
+        CHECK(Points(n, { pass(50000, 1, 35.f) }) == 140.f && Points(n, { pass(50000, 4, 10.f) }) == 200.f);
+        CHECK(Points(n, { pass(50000, 1, 90.f), scored }) == 200.f && Points(n, { pass(50000, 4, 10.f), scored }) == 320.f);
+        CHECK(Points(n, { scored }) == 0.f);
+        // One counts, the best; with a kill the plain one counts as well; dying of it costs nothing, dying of a plain one does.
+        CHECK(Points(n, { pass(50000, 3, 90.f), pass(52000, 4, 90.f) }) == 140.f);
+        CHECK(Points(n, { Kill(49000, 1, 9), pass(50000, 1, 90.f) }) == 180.f);
+        CHECK(Points(n, { pass(50000, 1, 20.f), death }) == 140.f && Points(n, { pass(50000, 1, 90.f), death }) == -100.f);
+
+        Play const alone = Describe(n, { pass(50000, 3, 90.f) });
+        CHECK(alone.Why == Reason::Handoff && uint8_t(alone.Why) == 14 && alone.Value == 0 && alone.Target == 5);
+        CHECK(alone.From <= 50000 - 1500 - n.LeadMs && alone.To == 50000 + n.TailMs);
+
+        // Told of as it is caught and again as it scores, which may end the match: all of it is seen, from before the drop.
+        Judge judge(n, 0.f);
+        judge.Add(pass(50000, 2, 30.f));
+        judge.Add(death);
+        judge.Add(Did(Deed::Capture, 53500, 5));
+        judge.Add(scored);
+        judge.EndMatch(53500, false);
+        auto const play = judge.TakeLast(53500);
+        CHECK(play && play->Star == 1 && play->Why == Reason::Handoff && play->Value == 1 && play->Target == 5 && play->Points == 280.f);
+        CHECK(play && play->From <= 50000 - 1500 && play->To == 53500);
+        CHECK(n.HandoffMs + n.HandoffScoredMs + n.TailMs <= n.LongestMs + 500);
+
+        // Of the objectives' rule: one that is not worth much is not seen with a plain kill's worth of damage either.
+        Moment hit = Did(Deed::Damage, 49000, 1, 9);
+        hit.Bars = 2.f;
+        CHECK(Describe(n, { hit, pass(50000, 1, 90.f) }).Moments.size() == 1);
+    }
+
+    {   // Two bots killed earlier stay the play when a walk home wins the match. Without them there is none.
         for (bool const fought : { true, false })
         {
             Judge judge(n, 0.f);
@@ -339,7 +434,7 @@ CHECK(play && play->Value == 2 && play->Moments.size() == 2 && play->Moments.bac
             judge.Add(Did(Deed::Capture, 50000, 1));
             judge.EndMatch(50010, false);
             auto const last = judge.TakeLast(50010);
-            CHECK(last.has_value() != fought && (!last || (last->Why == Reason::Capture && last->Points == 140.f)));
+            CHECK(!last);
         }
     }
 
@@ -804,7 +899,7 @@ static void TestEffort()
         CHECK(Near(Points(n, row), 100.f + 2.f * n.EffortMost) && Describe(n, row).Why == Reason::Kills && Describe(n, row).Value == 1);
         Moment const base = Did(Deed::BaseTaken, 9500, 2);
         std::vector<Moment> const taken = { Effort(Deed::Damage, 9000, 2, 8, 20.f), base };
-        CHECK(Describe(n, taken).Why == Reason::BaseTaken);
+        CHECK(Describe(n, taken).Why == Reason::Damage && Describe(n, taken).Moments.size() == 1);
     }
 
     {   // Dying in it costs as much as a kill gives, and nobody sees it.

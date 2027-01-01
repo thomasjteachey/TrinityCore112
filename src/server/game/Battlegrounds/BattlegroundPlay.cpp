@@ -285,6 +285,7 @@ void BattlegroundPlay::Forget()
     _tracks.clear();
     _areas.clear();
     _carriers.clear();
+    _handoffs.clear();
     _holds.clear();
     _chains.Clear();
     _efforts.clear();
@@ -584,6 +585,7 @@ void BattlegroundPlay::NoteCarriers(bool newPage)
 {
     _carrierGuids.clear();
     _bg->GetObjectiveCarriers(_carrierGuids);
+    NoteDrops();
     std::erase_if(_carriers, [&](Carrier const& carrier)
     {
         return std::find(_carrierGuids.begin(), _carrierGuids.end(), carrier.Guid) == _carrierGuids.end();
@@ -601,6 +603,8 @@ void BattlegroundPlay::NoteCarriers(bool newPage)
         {
             _carriers.emplace_back().Guid = guid;
             carrier = std::prev(_carriers.end());
+            if (Player const* player = track->second.Here->ToPlayer())
+                NoteCatch(player);
         }
         // Where to does not change from one moment to the next, and some battlegrounds look through all their bases for it.
         if (first || newPage)
@@ -611,6 +615,59 @@ void BattlegroundPlay::NoteCarriers(bool newPage)
             carrier->Goal[1] = goal.GetPositionY();
         }
         carrier->Yards = carrier->HasGoal ? track->second.Here->GetExactDist2d(carrier->Goal[0], carrier->Goal[1]) : -1.f;
+    }
+}
+
+// Who had a flag a moment ago, has none now, and lives: it was let go, in a fight if it is to count. (Or brought home; then
+// there is nothing to catch.) Orbs are no flags: there are four of them, and they go back to where they came from.
+void BattlegroundPlay::NoteDrops()
+{
+    uint32 const now = Now();
+    std::erase_if(_handoffs, [&](Handoff const& handoff)
+    {
+        return now - handoff.Done.Time > (handoff.Receiver.IsEmpty() ? _numbers.HandoffMs : _numbers.HandoffScoredMs);
+    });
+    if (_bg->GetTypeID(true) == BATTLEGROUND_TOK)
+        return;
+
+    for (Carrier const& carrier : _carriers)
+    {
+        if (std::find(_carrierGuids.begin(), _carrierGuids.end(), carrier.Guid) != _carrierGuids.end())
+            continue;
+
+        auto const track = _tracks.find(carrier.Guid);
+        Player const* const player = track != _tracks.end() && track->second.Here ? track->second.Here->ToPlayer() : nullptr;
+        if (!player || !player->IsAlive())
+            continue;
+
+        Handoff handoff;
+        handoff.Done = MomentOf(PlayScore::Deed::Handoff, player, nullptr, _numbers.NearYards);
+        if (!handoff.Done.EnemiesNear)
+            continue;
+        handoff.Team = _bg->GetPlayerTeam(carrier.Guid);
+        handoff.At[0] = player->GetPositionX();
+        handoff.At[1] = player->GetPositionY();
+        _handoffs.push_back(handoff);
+    }
+}
+
+// Somebody has a flag who had none a moment ago.
+void BattlegroundPlay::NoteCatch(Player const* player)
+{
+    ObjectGuid const guid = player->GetGUID();
+    for (Handoff& handoff : _handoffs)
+    {
+        if (!handoff.Receiver.IsEmpty() || handoff.Done.Star == guid.GetRawValue() || handoff.Team != _bg->GetPlayerTeam(guid)
+            || player->GetExactDist2d(handoff.At[0], handoff.At[1]) > _numbers.HandoffYards)
+            continue;
+
+        handoff.Receiver = guid;
+        handoff.Done.Target = guid.GetRawValue();
+        handoff.Done.TargetIsBot = _bg->IsBotParticipantSession(player->GetSession());
+        handoff.Done.HeldMs = Now() - handoff.Done.Time;
+        handoff.Done.Time = Now();
+        _judge.Add(handoff.Done);
+        return;
     }
 }
 
@@ -892,6 +949,17 @@ void BattlegroundPlay::OnScore(Player const* player, uint32 type)
     {
         case SCORE_FLAG_CAPTURES:
             _judge.Add(MomentOf(PlayScore::Deed::Capture, player, nullptr, _numbers.ContestedYards));
+            for (Handoff const& handoff : _handoffs)
+            {
+                if (handoff.Receiver != player->GetGUID() || Now() - handoff.Done.Time > _numbers.HandoffScoredMs)
+                    continue;
+
+                PlayScore::Moment scored = handoff.Done;
+                scored.What = PlayScore::Deed::HandoffScored;
+                scored.Time = Now();
+                scored.HeldMs = 0;
+                _judge.Add(scored);
+            }
             break;
         case SCORE_FLAG_RETURNS:
             _judge.Add(MomentOf(PlayScore::Deed::FlagReturn, player, nullptr, _numbers.NearYards));

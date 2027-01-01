@@ -42,8 +42,8 @@ namespace PlayScore
         // The second kill of the play counts half as much again, the third twice as much, and so on.
         float KillStep = 0.5f;
         // On top of a killing blow.
-        float CarrierKill = 80.f;               // the victim carried the flag (or an orb)
-        float CarrierNearCapture = 120.f;       // ... and was about to score with it
+        float CarrierKill = 80.f;               // the victim carried the flag (or an orb): an objective, see Hype
+        float CarrierNearCapture = 120.f;       // ... and was about to score with it, which is hype by itself
         float CaptureCloseYards = 40.f;
         float LowHealth = 30.f;                 // the killer was nearly dead
         float LowHealthPct = 20.f;
@@ -51,6 +51,24 @@ namespace PlayScore
         uint32_t OutnumberedMost = 3;
         float NearYards = 30.f;
         float LastBlow = 40.f;                  // it ended the match
+
+        // An objective is never a play by itself: a capture, a return, a base or a carrier killed anywhere but right before
+        // scoring counts only when what else the star did in the play (kills, saves, control, interrupts, a Vanish, a
+        // flag handed over) is worth this much, more than one plain killing blow. Otherwise it gives nothing and is no part
+        // of the play.
+        float Hype = 120.f;
+
+        // The flag dropped by somebody alive with enemies around, and caught by a teammate. With one enemy near and plenty
+        // of health that is not worth Hype, and then counts as little as the objectives. One in a play counts, the best.
+        float Handoff = 80.f;
+        float HandoffContested = 20.f;          // each further enemy that was near the one who let go
+        uint32_t HandoffContestedMost = 3;
+        float HandoffLowHealth = 60.f;          // ... who had not long to live. Dying of it then costs nothing
+        float HandoffLowHealthPct = 35.f;
+        float HandoffScored = 120.f;            // and the other one scored with it
+        uint32_t HandoffMs = 3000;              // from hand to hand
+        float HandoffYards = 15.f;
+        uint32_t HandoffScoredMs = 4000;        // from the catch to the capture: all of it fits into LongestMs
 
         float Capture = 140.f;
         float CaptureContested = 20.f;          // each enemy that was next to them
@@ -134,6 +152,8 @@ namespace PlayScore
         Vanish,                                 // its time is when the hit would have landed, its target whose hit it was
         Damage,                                 // dealt to enemies within EffortMs
         Healing,                                // done to teammates in a fight, likewise
+        Handoff,                                // its time is the catch, its target who caught it, HeldMs how long it lay there
+        HandoffScored,                          // that one's capture, the star still who handed it over
         Death                                   // the star's own
     };
 
@@ -151,7 +171,7 @@ namespace PlayScore
         float StarHealthPct = 100.f;
         float TargetHealthPct = 100.f;          // Save: before the heal
         bool WasHeal = false;                   // Interrupt: of a heal
-        uint32_t HeldMs = 0;                    // HardControl: how long, ControlLongMs at most
+        uint32_t HeldMs = 0;                    // HardControl: how long, ControlLongMs at most. Handoff: from hand to hand
         bool Deadly = false;                    // Vanish: the hit would have killed the star
         uint32_t Amount = 0;                    // Damage and Healing: how much ...
         float Bars = 0.f;                       // ... and in whole healths of those it was done to
@@ -175,7 +195,8 @@ namespace PlayScore
         HardControl = 10,                       // value: how many enemies
         Damage = 11,                            // value: how much. Only when there was nothing else
         Healing = 12,
-        Vanish = 13                             // value: how many big hits, the target's. A client that does not know it says nothing
+        Vanish = 13,                            // value: how many big hits, the target's. A client that does not know it says nothing
+        Handoff = 14                            // value: 1 if the target scored with it. Likewise
     };
 
     struct Play

@@ -137,6 +137,15 @@ private:
         float Yards = -1.f;
     };
 
+    // A flag let go by somebody alive with enemies around: a handoff once a teammate has it.
+    struct Handoff
+    {
+        PlayScore::Moment Done;                             // as it was let go
+        uint32 Team = 0;
+        float At[2] = { 0.f, 0.f };
+        ObjectGuid Receiver;                                // empty until then
+    };
+
     // Centurion.PlayOfTheGame.Measure. In nanoseconds and bytes.
     struct Cost
     {
@@ -191,6 +200,8 @@ private:
     void Record();
     void Sample();
     void NoteCarriers(bool newPage);
+    void NoteDrops();
+    void NoteCatch(Player const* player);
     PlayScore::Moment MomentOf(PlayScore::Deed deed, Player const* star, Player const* target, float yards) const;
     bool Carries(ObjectGuid guid) const;
     void NoteHolds(bool last);
@@ -216,6 +227,7 @@ private:
     std::unordered_map<ObjectGuid, PlayClip::Actor> _areas; // of spells, on the ground right now
     std::unordered_map<uint64, PlayClip::Person> _people;
     std::vector<Carrier> _carriers;                         // a moment ago
+    std::vector<Handoff> _handoffs;                         // the last seconds'
     std::vector<Hold> _holds;                               // right now
     PlayScore::Chains _chains;
     std::vector<Effort> _efforts;                           // the last second's

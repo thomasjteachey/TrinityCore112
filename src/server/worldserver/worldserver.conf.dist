@@ -7814,14 +7814,18 @@ Centurion.VictoryPodium.Enable = 0
 #    Centurion.PlayOfTheGame.MinScore
 #        Description: Points a play needs to be shown at all; an arena needs 70% of it. With 0 every
 #                     match in which anybody fought has one, however small. A killing blow has 100,
-#                     the second in a row 150, the third 200, a captured flag 140 (60 more if it wins
-#                     the match with an enemy near), a teammate healed back from death's door 120, a
-#                     cast cut off 40 (a heal 70), an enemy kept in hard crowd control 30 for 4
+#                     the second in a row 150, the third 200, a teammate healed back from death's door
+#                     120, a cast cut off 40 (a heal 70), an enemy kept in hard crowd control 30 for 4
 #                     seconds, up to 70 for 8, and 60 more when a different one had held them for 5
 #                     seconds before, a Vanish that makes a big hit miss 120, damage and healing 25 for
 #                     as much as one player's whole health, up to 90 each; dying in the middle of it
-#                     costs 100. What bots do counts half, killing one in full. All the numbers:
-#                     BattlegroundPlayScore.h.
+#                     costs 100. Objectives (a captured flag 140, a return or a base 60, a carrier
+#                     killed 80 more) only count together with 120 points of the other deeds, never by
+#                     themselves; a carrier killed right before scoring has those. A flag handed to a
+#                     teammate with an enemy near counts 80, 20 more for each further one up to three,
+#                     60 more when nearly dead and 120 more when the teammate scores with it at once,
+#                     but below 120 it is treated as an objective. What bots do counts half, killing
+#                     one in full. All the numbers: BattlegroundPlayScore.h.
 #                     "reload config" changes the matches that begin afterwards.
 #        Default:     0
 #
