@@ -71,7 +71,7 @@ local SPOTS = {
 local ME
 local script = coroutine.create(function()
     wait(4)
-    ME = UnitName("player")
+    ME = "Madosprobe"       -- what the client shows is another name
     Log("START")
     GM(".revive") GM(".gm off") GM(".cheat god on")
     GM(".go xyz -9462.66 13.2 57.05 0 1.5708", 3)
