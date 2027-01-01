@@ -5691,6 +5691,8 @@ public:
             { "person", HandlePerson, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "strong", HandleStrong, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "strike", HandleStrike, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "step",   HandleStep,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "look",   HandleLook,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "stop",   HandleStop,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
@@ -5884,6 +5886,54 @@ public:
                     return true;
                 }
         handler->SendSysMessage("Nobody is playing to them.");
+        return true;
+    }
+
+    // .tales step <stand-in> <spot|goal|lead|mount> - they are suddenly at
+    // the middle of it, where it is going, or beside whoever speaks; or in the saddle.
+    static bool HandleStep(ChatHandler* handler, std::string who, std::string where)
+    {
+        Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
+        if (!person || !IsTestPerson(person))
+        {
+            handler->SendSysMessage("Only a stand-in steps on command.");
+            return true;
+        }
+        for (Scene const& scene : g_scenes)
+        {
+            if (scene.Person != person->GetGUID() || scene.Now == Phase::Done)
+                continue;
+            float x = scene.X, y = scene.Y, z = scene.Z;
+            if (where == "mount")
+                person->Mount(2404);
+            else if (where == "goal")
+                scene.Goal.GetPosition(x, y, z);
+            else if (where == "lead")
+            {
+                Player* bot = BotOf(scene, 0);
+                if (!bot || bot->GetMap() != person->GetMap())
+                    break;
+                bot->GetPosition(x, y, z);
+            }
+            if (where != "mount")
+                person->NearTeleportTo(x, y, z + 0.3f, person->GetOrientation());
+            handler->PSendSysMessage("%s: %s.", person->GetName().c_str(), where.c_str());
+            return true;
+        }
+        handler->SendSysMessage("Nobody is playing to them.");
+        return true;
+    }
+
+    // .tales look <bot> - what it looks like, and whether that is its own face.
+    static bool HandleLook(ChatHandler* handler, std::string who)
+    {
+        Player* bot = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
+        if (!bot)
+            return false;
+        auto const look = g_looks.find(bot->GetGUID().GetRawValue());
+        handler->PSendSysMessage("%s: model %u (own %u), size %.2f, %s, %s, %s", bot->GetName().c_str(), bot->GetDisplayId(),
+            bot->GetNativeDisplayId(), bot->GetObjectScale(), bot->IsVisible() ? "seen" : "hidden", bot->IsAlive() ? "alive" : "dead",
+            look == g_looks.end() ? "itself" : look->second.ShedAt ? "in costume, its part over" : "in costume");
         return true;
     }
 
