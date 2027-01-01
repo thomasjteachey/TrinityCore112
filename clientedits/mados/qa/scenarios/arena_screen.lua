@@ -65,6 +65,10 @@ local script = coroutine.create(function()
     GM(".gm off")
     wait(3)
     GM(".modify money 1000000")
+    GM(".go xyz -13249 238 33.5 0 0.665", 3)        -- the stands, out of the goblin's reach
+    local live = Until(90, function() return CenturionArenaScreen_GetLive() end)    -- with -Drive arena_live_drive.sh
+    Log("live before the videos: " .. tostring(CenturionArenaScreen_GetLive()))
+    if live then wait(3) Shot("live before the videos") end
     CenturionArenaScreen_Toggle()
     wait(0.5)
     Check(not select(5, Look()) and not CenturionArenaScreenFrameAddress:IsShown(), "without the goblin nothing can be queued")
@@ -146,20 +150,13 @@ local script = coroutine.create(function()
     wait(1)
     Shot("the second")
 
-    -- from the sand, right under it
-    for i, place in ipairs({ "-13230 255 23 0 0.6", "-13206 240 23 0 1.57", "-13206 270 23 0 0.6" }) do
-        GM(".go xyz " .. place, 2)
-        for look = 1, 3 do
-            Shot(("from the sand, place %d, look %d"):format(i, look))
-            MoveViewDownStart(0.3)
-            wait(0.4)
-            MoveViewDownStop()
-            wait(0.4)
-        end
-        MoveViewUpStart(0.3)
-        wait(1.2)
-        MoveViewUpStop()
+    if live then Check(not CenturionArenaScreen_GetLive(), "a video takes the screen from the fights") end
+    for _, place in ipairs({ { "a corner", "-13196 250 45 0 1.99" }, { "the north stand", "-13178 326 38.5 0 4.24" } }) do
+        GM(".gm fly on")
+        GM(".go xyz " .. place[2], 3)
+        Shot("a video from " .. place[1])
     end
+    GM(".gm fly off")
     GM(".go xyz -14300 500 10 0", 4)
     Check(not Look() and not CenturionArenaScreenBar:IsShown() and select(4, Look()) == "idle", "in Booty Bay there is nothing of it")
     GM(".go xyz -13217.9 229 33.5 0 1.2", 3)
