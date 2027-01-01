@@ -6401,8 +6401,9 @@ namespace playerbot
         CombatPositioningProfile const profile = GetCombatPositioningProfile(player);
 
         // A chase follows the navmesh, which leads a bot on a cliff away from
-        // the enemy under it. Hop down instead - unless it can shoot from here.
-        if (player->InBattleground() && !player->IsWithinMeleeRange(target) &&
+        // the enemy under it. Hop down instead - unless it can shoot from here,
+        // or has a flag to look after.
+        if (player->InBattleground() && !player->IsWithinMeleeRange(target) && !playerbot::PvpCore::IsBattlegroundFlagCarrier(player) &&
             !(profile.primarilyRanged && player->IsWithinDistInMap(target, profile.preferredMaxPressureRange) && player->IsWithinLOSInMap(target)) &&
             CanIssueBotMovement(player))
         {

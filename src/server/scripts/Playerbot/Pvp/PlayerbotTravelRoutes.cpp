@@ -743,6 +743,12 @@ bool TravelRoutes::TryStartLedge(Player* bot, Position const& destination)
     if (state.ledge != LedgeState::None)
         return false;
 
+    // A carrier that waits at home jumps only to where it means to wait. On the
+    // roof it went over the edge after whatever it was fighting below.
+    if (state.holdNode != NoNode && state.holdSpot.GetExactDist(&destination) > RouteHopReach &&
+        playerbot::PvpCore::IsBattlegroundFlagCarrier(bot))
+        return false;
+
     TravelMath::Link const* hop = PickLedge(bot, view, state, destination, false);
     if (!hop)
         return false;
@@ -1105,7 +1111,10 @@ Position TravelRoutes::ChooseHoldGround(Player* bot, Position const& ownFlagStan
 {
     TravelView view;
     if (!OpenTravelView(bot, view) || bot->GetExactDist2d(ownFlagStand.GetPositionX(), ownFlagStand.GetPositionY()) > HoldDecideReach)
+    {
+        StopHolding(bot);
         return ownFlagStand;
+    }
 
     HoldGrounds const base = FindHoldGrounds(*view.travel, ownFlagStand);
     uint8 const room = base.room;
