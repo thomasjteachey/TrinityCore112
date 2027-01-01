@@ -28,6 +28,8 @@
 #include "CinematicMgr.h"
 #include "Common.h"
 #include "Creature.h"
+#include "GameObject.h"
+#include "GameObjectAI.h"
 #include "GameTime.h"
 #include "GridNotifiersImpl.h"
 #include "G3DPosition.hpp"
@@ -1691,6 +1693,13 @@ bool WorldObject::CanSeeOrDetect(WorldObject const* obj, bool implicitDetect, bo
         if (hidden->GetMap() && hidden->GetMap()->IsBattleground())
             if (Battleground const* bg = hidden->GetBattleground())
                 if (bg->HidesFrom(hidden, this))
+                    return false;
+
+    // An object that is there for some players only (the Pet Garden's fields).
+    if (GameObject const* object = obj->ToGameObject())
+        if (object->AI())
+            if (Player const* viewer = ToPlayer())
+                if (!object->AI()->IsSeenBy(viewer))
                     return false;
 
     // Balin's Tomb: an enemy in the fog of war.

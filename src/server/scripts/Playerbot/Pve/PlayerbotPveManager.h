@@ -455,6 +455,7 @@ public:
         ObjectGuid Face;            // once there, look at them rather than along O
         bool Walk = false;          // at a walk, not a run
         bool Pacified = false;      // hit or not, it does not fight (a yielded duellist)
+        float Reach = 2.0f;         // how near the spot is there
     };
     static void SetSceneErrand(ObjectGuid bot, SceneOrder const& order);
 
@@ -476,8 +477,9 @@ public:
     // Bring a tale's cast to one spot 210 yards from the person it is for: out
     // of everybody's sight, on ground that connects to them on foot. A bot that
     // is near enough to walk is left where it is. All of them or none.
+    // Given a direction, the spots nearest to it are tried first.
     static SceneLanding LandSceneCast(std::vector<Player*> const& cast, Player* person,
-        SceneRefusals* refusals = nullptr);
+        SceneRefusals* refusals = nullptr, float const* towards = nullptr);
     // Put one of a cast down somewhere of its own. Refused when anybody would see it arrive.
     static SceneLanding LandAt(Player* bot, Map* map, float x, float y, float z);
     // Dry ground about this far from the person, near this direction, that they

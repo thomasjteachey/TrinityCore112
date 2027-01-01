@@ -43,6 +43,10 @@ class Player;
 // starts nothing unannounced - and it can be cut down at any moment, which is
 // something the tale notices.
 //
+// Some are out of other people's stories: a gunslinger at noon, somebody with two
+// cups, something up a tree. Those wear a costume, which a bot may do while it has
+// a part to play and until nobody is near enough to see it taken off.
+//
 // Nothing happens where nobody is. A tale is staged around one person, in the
 // zone they are standing in, and is over when the last person leaves it.
 //
@@ -110,6 +114,26 @@ namespace Tales
         Verdict,            // is a murloc a fish?
         Challenge,          // three of them, a booked arena, and nobody to fight in it
 
+        // The pictures: strangers out of somebody else's story, in costume
+        // (custom_tales_pictures.inl).
+        Crate,              // nobody has told it that the war is over
+        Kingpin,            // wants somebody to say hello to its little friend
+        Standoff,           // three of them, and nobody can blink
+        Quickdraw,          // this zone is not big enough
+        Wiseguys,           // funny how?
+        Father,             // somebody's, it says
+        Protector,          // come with it, if you want to live
+        Flesh,              // it is only a wound
+        Agents,             // there was nothing to see
+        Trophy,             // something in the trees, and it is taking them
+        Sisters,            // come and play
+        Wits,               // two cups
+        Pills,              // red or blue, and what it knows about itself
+        Master,             // do as it does
+        Race,               // to the fire and no further
+        Favour,             // some day it will ask for one
+        Gentleman,          // knows them, though they have not met
+
         // Whoever is at the other end of one. Never set out by themselves.
         Rival,
         Hunters,
@@ -161,6 +185,53 @@ namespace Tales
         Max
     };
 
+    // Small things by the road, that ask nothing of anybody
+    // (custom_tales_asides.inl).
+    enum class Aside : uint8
+    {
+        Any = 0,
+        // One bot, alone.
+        Blade,              // draws it beautifully, twice
+        Horse,              // and who carries whom
+        Sneak,              // a shadow, or possibly a bush
+        Steps,              // has lost count
+        Bury,               // is it still there?
+        Dance,              // it was putting the fire out
+        Rabbit,             // reports to the captain
+        Puddle,             // there was one this morning
+        Speech,             // to a tree
+        // Two.
+        Bows,               // after you
+        Eulogy,             // and the deceased has notes
+        Scary,              // from the stomach
+        Proposal,           // only wanted the way to town
+        Waving,             // have never met
+        Map,                // of here
+        Rock,               // is being guarded
+        Followed,           // by somebody about your height
+        MapUp,              // up is where the sky is
+        // More.
+        Band,               // without the instruments
+        Search,             // for one of the searchers
+        Cult,               // it is ten past
+        Ambush,             // who says what
+        Procession,         // the other left
+        // In costume.
+        Droids,             // not the gnomes you are looking for
+        Boulder,            // it dropped its hat
+        Coconuts,           // nobody is asking
+        Ring,               // are they there yet
+        Max
+    };
+
+    struct AsideLine
+    {
+        Aside What;
+        uint8 Number;
+        uint8 Who;          // which of them says it
+        char const* Text;
+    };
+
     struct Zone
     {
         uint32 Id;
@@ -177,6 +248,11 @@ namespace Tales
     // break in it is a pause in the speech.
     char const* PickLine(Tale tale, Moment moment);
     Zone const& ZoneLore(uint32 zoneId);
+
+    char const* KeyOf(Aside aside);                  // "blade"
+    Aside AsideFromKey(std::string const& key);      // Any when there is no such aside
+    // One of the aside's lines of this number, or null.
+    AsideLine const* PickAsideLine(Aside aside, uint8 number);
 
     // --- for the rest of the realm ------------------------------------------
 

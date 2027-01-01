@@ -32,7 +32,7 @@ undo() {
   (cd $T/data; while IFS= read -r f; do rm -f "$f"; done < $B/added); db < $B/undo.sql; mv $B $B-undone-$(date +%H%M%S); echo undone
 }
 # What came after the first release: the tables that differ now, and the rows of update.sql (all of them ours, each deleted and written anew).
-ROWS="creature_template:entry = 925711 OR entry BETWEEN 925800 AND 926299 gameobject_template:entry BETWEEN 925701 AND 925721 gameobject:id BETWEEN 925701 AND 925721 npc_text:ID BETWEEN 925700 AND 925711"
+ROWS="creature_template:entry = 925711 OR entry BETWEEN 925800 AND 926299 gameobject_template:entry BETWEEN 925701 AND 925737 gameobject:id BETWEEN 925701 AND 925737 npc_text:ID BETWEEN 925700 AND 925714"
 rows() { echo "$ROWS" | sed 's/ \([a-z_]*:\)/\n\1/g'; }
 old_rows() { rows | while IFS=: read -r t where; do echo "DROP TABLE IF EXISTS zz_petgarden_old_$t; CREATE TABLE zz_petgarden_old_$t LIKE $t; INSERT INTO zz_petgarden_old_$t SELECT * FROM $t WHERE $where;"; done; }
 back_rows() { rows | while IFS=: read -r t where; do echo "DELETE FROM $t WHERE $where; INSERT INTO $t SELECT * FROM zz_petgarden_old_$t; DROP TABLE zz_petgarden_old_$t;"; done; }
@@ -45,7 +45,7 @@ update() {
   : > $B/update/added; (cd data; find . -type f) | while IFS= read -r f; do cmp -s "data/$f" "$T/data/$f" && continue      # the ground, trees and rocks
     if [ -e "$T/data/$f" ]; then mkdir -p "$B/update/data/$(dirname "$f")"; cp -p "$T/data/$f" "$B/update/data/$f"; else echo "$f" >> $B/update/added; fi
     cp "data/$f" "$T/data/$f.new"; mv "$T/data/$f.new" "$T/data/$f"; echo "map data: $f"; done
-  echo "SELECT 'barrel, legends, objects, stands, texts', (SELECT COUNT(*) FROM creature_template WHERE entry = 925711), (SELECT COUNT(*) FROM creature_template c JOIN pet_garden_legend l ON l.entry = c.entry), (SELECT COUNT(*) FROM gameobject_template WHERE entry BETWEEN 925706 AND 925721), (SELECT COUNT(*) FROM gameobject WHERE id = 925706), (SELECT COUNT(*) FROM npc_text WHERE ID BETWEEN 925700 AND 925711);" | db
+  echo "SELECT 'barrel, legends, objects, stands, texts', (SELECT COUNT(*) FROM creature_template WHERE entry = 925711), (SELECT COUNT(*) FROM creature_template c JOIN pet_garden_legend l ON l.entry = c.entry), (SELECT COUNT(*) FROM gameobject_template WHERE entry BETWEEN 925706 AND 925737), (SELECT COUNT(*) FROM gameobject WHERE id = 925706), (SELECT COUNT(*) FROM npc_text WHERE ID BETWEEN 925700 AND 925714);" | db
 }
 undo_update() {
   [ -e $B/update ] || { echo 'nothing to undo'; exit 1; }; (cd $T/data/dbc; md5sum -c --quiet $B/ours.md5) || { echo "a table changed since: put the DBCs back by hand from $B/update"; exit 1; }
