@@ -56,7 +56,7 @@ namespace PlayScore
         float CaptureContested = 20.f;          // each enemy that was next to them
         uint32_t CaptureContestedMost = 3;
         float ContestedYards = 20.f;
-        float WinningCapture = 60.f;
+        float WinningCapture = 60.f;            // it ended the match, with an enemy next to them: a walk home is no feat
 
         // A heal that kept somebody alive: they were this low, got this much back, and lived on.
         float Save = 120.f;
@@ -94,8 +94,8 @@ namespace PlayScore
         // Who dies in the middle of it loses as much as a kill gives.
         float Death = -100.f;
 
-        // Bots count, for less: killing one is worth this much of a kill, and what a bot does itself this much.
-        // A match without a human play worth showing still shows the bot's.
+        // Killing a bot is a kill like any other. Hurting, holding or interrupting one is worth this much of the same done to
+        // a person, and what a bot does itself this much. A match without a human play worth showing still shows the bot's.
         float BotVictim = 0.75f;
         float BotStar = 0.5f;
 
