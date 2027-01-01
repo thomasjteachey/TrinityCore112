@@ -16,6 +16,6 @@ for _, look in ipairs({ 22650, 17327, 44816, 44823 }) do      -- on themselves, 
 end
 table.insert(steps, {"shot", "themselves again"})
 -- Whoever dies under one has the world back as it is.
-for _, step in ipairs({ say(".mood show Madosprobe 643 5174"), {"wait", 4}, {"shot", "violet"}, {"run", "TargetUnit('player')"}, {"wait", 1},
+for _, step in ipairs({ say(".mood show Madosprobe 643 5174"), {"wait", 4}, {"shot", "violet"}, {"run", "(MadosQASecure or MadosQARagdollSecure or RunScript)(\"TargetUnit('player')\")"}, {"wait", 1},
     say(".die"), {"wait", 5}, {"shot", "dead and plain"}, say(".mood list"), say(".revive"), {"wait", 2}, {"quit"} }) do table.insert(steps, step) end
 MadosSelfTestScenario = steps
