@@ -64,6 +64,7 @@
 #include "Log.h"
 #include "LootMgr.h"
 #include "Miscellaneous/BotPvePower.h"
+#include "Miscellaneous/DispelMemory.h"
 #include "Miscellaneous/Hirelings.h"
 #include "Miscellaneous/PairStance.h"
 #include "Miscellaneous/RiftLeague.h"
@@ -5499,6 +5500,7 @@ void Unit::RemoveAurasDueToSpellByDispel(uint32 spellId, uint32 dispellerSpellId
         if (aura->GetCasterGUID() == casterGUID)
         {
             DispelInfo dispelInfo(dispeller, dispellerSpellId, chargesRemoved);
+            ObjectGuid const owner = DispelMemory::OwnerOf(aura);
 
             // Call OnDispel hook on AuraScript
             aura->CallScriptDispel(&dispelInfo);
@@ -5511,6 +5513,7 @@ void Unit::RemoveAurasDueToSpellByDispel(uint32 spellId, uint32 dispellerSpellId
             // Call AfterDispel hook on AuraScript
             aura->CallScriptAfterDispel(&dispelInfo);
 
+            DispelMemory::Note(this, owner, spellId, aura->IsRemoved());
             return;
         }
         else
@@ -5590,11 +5593,13 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, W
                 }
             }
 
+            ObjectGuid const owner = DispelMemory::OwnerOf(aura);
             if (stealCharge)
                 aura->ModCharges(-1, AURA_REMOVE_BY_ENEMY_SPELL);
             else
                 aura->ModStackAmount(-1, AURA_REMOVE_BY_ENEMY_SPELL);
 
+            DispelMemory::Note(this, owner, spellId, aura->IsRemoved());
             return;
         }
         else
