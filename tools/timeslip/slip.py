@@ -15,14 +15,23 @@ def tail():
         if not c: time.sleep(0.05); continue
         buf+=c; *ls,buf=buf.split('\n'); t=time.time(); lines.extend((t,l) for l in ls)
 threading.Thread(target=tail,daemon=True).start()
-def run(title,who,seconds,acts):
-    pos=len(lines); print('=====',title,flush=True); t0=time.time(); print(cmd('timeslip start hillsbrad '+who) or '(begun)')
+def begin(who):
+    # a stand-in that came from another map takes a while to arrive, and may have wandered off since
+    for n in range(6):
+        got=cmd('timeslip start hillsbrad '+who)
+        if 'Be within' not in got: return got or '(begun)'
+        cmd('tele name %s slipspot'%who); time.sleep(4)
+    return who+' never got there'
+def run(title,who,seconds,acts,others=()):
+    print('=====',title,flush=True)
+    for x in others: cmd('tele name %s slipspot'%x); time.sleep(4)
+    pos=len(lines); print(begin(who)); t0=time.time()
     acts=list(acts)
     while time.time()-t0<seconds:
         if acts and time.time()-t0>acts[0][0]:
             c=acts.pop(0)[1]; print('%6.1f  > %s: %s'%(time.time()-t0,c,cmd(c).replace('\n',' | ')),flush=True)
         for t,l in lines[pos:]:
-            if re.search('Slip |Skarloc|Pell|Hale|Forty|light \d+, music|ERROR|Camp Guard',l): print('%6.1f  %s'%(t-t0,re.sub(r'^\S+ \S+ ','',l)[:230]),flush=True)
+            if re.search('Slip |Skarloc|Pell|Hale|Forty|light [0-9]+, music|ERROR|Camp Guard',l): print('%6.1f  %s'%(t-t0,re.sub(r'^\S+ \S+ ','',l)[:230]),flush=True)
         pos=len(lines); time.sleep(0.1)
     print(cmd('timeslip status')); print(cmd('mood list'),flush=True)
 cmd('tales person')
@@ -37,7 +46,7 @@ def bring(ns,n):
     return got
 people=bring(orcs,1)+bring(dead,1)+bring(names,2); print('stand-ins',people)
 a,b,c,d=(people+people)[:4]
-run('silence, and one of two is sent out of it',a,125,[(6,'timeslip start hillsbrad '+d),(9,'timeslip status'),(30,'tele name %s stormwind'%d)])
+run('silence, and one of two is sent out of it',a,125,[(9,'timeslip status'),(30,'tele name %s stormwind'%d)],[d])
 run('an answer',b,125,[(30,'timeslip answer %s I am looking for the inn.'%b)])
 run('struck',c,45,[(15,'timeslip strike '+c)])
 run('stopped',a,12,[(8,'timeslip stop')])

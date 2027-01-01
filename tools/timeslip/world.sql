@@ -31,7 +31,7 @@ DELETE FROM gameobject_template WHERE entry BETWEEN @E AND @E + 5;
 INSERT INTO gameobject_template (entry, type, displayId, name, size) VALUES
 (@E + 0, 5, 7195, 'Large Tent', 1),
 (@E + 1, 5, 7194, 'Tent', 1),
-(@E + 2, 5, 7295, 'Cage', 1),
+(@E + 2, 5, 675, 'Cage', 1.5),
 (@E + 3, 5, 7184, 'Wagon', 0.7),
 (@E + 4, 5, 192,  'Campfire', 1),
-(@E + 5, 5, 4715, 'Banner of Lordaeron', 1);
+(@E + 5, 5, 4715, 'Banner of Lordaeron', 1.7);
