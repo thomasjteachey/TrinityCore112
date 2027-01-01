@@ -10918,6 +10918,7 @@ PvpValues PvpCore::CollectValues(Player const* player)
         SpellDecision const flagRunDecision = SelectBattlegroundFlagRunSpell(player, values);
         if (flagRunDecision.spellId)
         {
+            PvpClassSpellContext const beforeManeuver = context;
             context.actionName = flagRunDecision.actionName;
             context.reason = flagRunDecision.reason;
             context.spellId = flagRunDecision.spellId;
@@ -10926,7 +10927,18 @@ PvpValues PvpCore::CollectValues(Player const* player)
             context.selfCast = context.targetMode == PvpClassSpellContext::TargetMode::Self;
             context.flagManeuver = true;
             context.shouldExecute = true;
-            return context;
+
+            // A shot at a chaser behind it needs a stretch of route to jump
+            // and turn along. Where there is none (a doorway, a corner), do
+            // something else this tick instead of waiting on it.
+            Unit const* const chaser = context.targetMode == PvpClassSpellContext::TargetMode::Enemy ?
+                ObjectAccessor::GetUnit(*player, context.targetGuid) : nullptr;
+            SpellInfo const* const maneuverInfo = chaser ?
+                sSpellMgr->GetSpellInfo(ResolveKnownPlayerSpellInChain(player, context.spellId)) : nullptr;
+            if (!maneuverInfo || !JumpTurn::MustWaitToTurn(player, chaser, context, maneuverInfo))
+                return context;
+
+            context = beforeManeuver;
         }
 
         // A druid in its running form stays in it. Every rotation pick from

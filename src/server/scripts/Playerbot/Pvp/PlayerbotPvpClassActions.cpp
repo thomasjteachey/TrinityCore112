@@ -394,6 +394,12 @@ constexpr std::chrono::milliseconds kPlayerbotFlagRunFormShiftSpacing(2500);
 // path, read by SelectWarriorSpell.
 constexpr uint32 kPlayerbotChargePathRefusedToken = 900010;
 constexpr std::chrono::seconds kPlayerbotChargePathRefusedHold(5);
+// A running bot with its target behind it and no room to jump holds the shot
+// this long, then stops and turns. The second token says the wait has begun.
+constexpr uint32 kPlayerbotTurnWaitToken = 900011;
+constexpr uint32 kPlayerbotTurnWaitStartedToken = 900012;
+constexpr std::chrono::milliseconds kPlayerbotTurnWait(1000);
+constexpr std::chrono::milliseconds kPlayerbotTurnWaitMemory(3000);
 // Environmental Magma periodically damages units standing on hazardous ground.
 // Some custom terrain does not expose the matching liquid flags, so the aura is
 // also a generic signal that the bot is currently standing in a hazard.
@@ -5419,13 +5425,14 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
         NotifyWandDiagnostic(player, target, "post_stationary_stop", resolvedSpellId);
     }
 
-    // A flag runner's slow on a chaser behind it turns to fire (orientation
-    // only while running, so the route spline is untouched), as does a carrier
-    // holding its flag room.
+    // Judged by what other players see, not by isInFront: a bot turned only on
+    // the server shoots out of its back. A bot on a flag route turns too, in a
+    // jump along the route, and never stops for it.
+    bool const seenInFront = context.targetMode != playerbot::PvpClassSpellContext::TargetMode::Enemy || itemTarget ||
+        playerbot::JumpTurn::IsSeenInFront(player, target);
     if (context.targetMode == playerbot::PvpClassSpellContext::TargetMode::Enemy &&
         !sideDispelKeepsFacing &&
-        (!context.preserveFlagObjectiveMovement || context.flagManeuver || context.flagCarrierHolding) &&
-        !player->isInFront(target))
+        (!seenInFront || !player->isInFront(target)))
     {
         bool const hasActiveMovementSpline = !player->IsStopped() ||
             (player->movespline && !player->movespline->Finalized());
@@ -5439,12 +5446,46 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
 
             // Running away from it: jump, turn, cast in the air, turn back.
             // The jump makes this same cast itself in about a quarter second.
-            if (effectiveCastTimeMs <= 0 && !itemTarget && target != player &&
-                playerbot::JumpTurn::TryStart(player, target, context, spellInfo,
-                    spellInfo->GetMinRange(false), playerbot::PvpCore::SpellMaxRange(player, spellInfo)))
+            playerbot::JumpTurn::Outcome turn = playerbot::JumpTurn::Outcome::NotApplicable;
+            if (!seenInFront && effectiveCastTimeMs <= 0 && !itemTarget && target != player)
+                turn = playerbot::JumpTurn::TryStart(player, target, context, spellInfo);
+
+            if (turn == playerbot::JumpTurn::Outcome::Started)
             {
                 failureReason = "jump_turn_started";
                 return true;
+            }
+
+            if (turn == playerbot::JumpTurn::Outcome::NoRoom)
+            {
+                // The path usually straightens out, or comes round to the
+                // target, within a moment. Whoever is on a route it must not
+                // leave waits for that however long it takes.
+                bool const mayStop = !context.preserveFlagObjectiveMovement && !playerbot::JumpTurn::IsActive(player) &&
+                    !playerbot::PvpCore::ShouldSeekLightwell(player) && !playerbot::PvpCore::GetHealerWardToApproach(player);
+                if (mayStop && !playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotTurnWaitStartedToken))
+                {
+                    playerbot::PvpClassActions::RegisterCasterSpellCooldown(player, kPlayerbotTurnWaitToken, kPlayerbotTurnWait);
+                    playerbot::PvpClassActions::RegisterCasterSpellCooldown(player, kPlayerbotTurnWaitStartedToken, kPlayerbotTurnWaitMemory);
+                }
+                if (!mayStop || playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotTurnWaitToken))
+                {
+                    failureReason = "waiting_for_room_to_turn";
+                    return false;
+                }
+
+                StopPlayerbotForStationaryCast(player);
+                if (!player->IsStopped() || (player->movespline && !player->movespline->Finalized()))
+                {
+                    failureReason = "still_moving_after_stop_to_turn";
+                    return false;
+                }
+                player->SetFacingToObject(target);
+            }
+            else if (!seenInFront && context.preserveFlagObjectiveMovement && !context.flagManeuver && !context.flagCarrierHolding)
+            {
+                failureReason = "flag_route_target_behind";
+                return false;
             }
 
             // Instant and explicitly move-allowed spells cast during the
@@ -6691,9 +6732,12 @@ bool PvpClassActions::Execute(Player* player, PvpClassSpellContext const& contex
                 !spellInfo->IsAutoRepeatRangedSpell() && !stopsForHunterShot && !stopsForRecovery && !repositionsCaster &&
                 resolvedSpellId != kRacialNightElfShadowmeldSpellId &&
                 (!context.preserveFlagCarrierMovement || !PvpCore::SpellWouldBreakFlagCarry(resolvedSpellId)) &&
+                // At a target behind it, a bot on a flag route fires from a
+                // jump along that route, or not at all.
                 (!context.preserveFlagObjectiveMovement ||
                     context.targetMode != PvpClassSpellContext::TargetMode::Enemy ||
-                    (target && player->isInFront(target))) &&
+                    (target && (JumpTurn::IsSeenInFront(player, target) ||
+                        JumpTurn::HasRoom(player, target, context, spellInfo)))) &&
                 IsSpellReadyAtCurrentPosition(player, target, spellInfo, context.targetMode));
         }
         // A healthstone or potion goes down at a run: a flag route is no reason
