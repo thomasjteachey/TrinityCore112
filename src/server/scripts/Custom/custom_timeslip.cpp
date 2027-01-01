@@ -739,7 +739,8 @@ namespace
                 continue;
             Player* player = ObjectAccessor::FindPlayer(member.Guid);
             bool const here = player && player->IsAlive() && player->GetMapId() == slip.What->MapId && !player->IsBeingTeleported() &&
-                player->GetExactDist2d(slip.What->Middle.X, slip.What->Middle.Y) < slip.What->Reach + 40.0f;
+                player->GetExactDist2d(slip.What->Middle.X, slip.What->Middle.Y) < slip.What->Reach + 40.0f &&
+                (slip.At != Stage::Turning || !player->IsInCombat());      // nobody slips away out of a fight that has just begun
             if (here)
             {
                 if (member.Person && member.In && !member.Seen && Now() - slip.Since > 25 * IN_MILLISECONDS)
