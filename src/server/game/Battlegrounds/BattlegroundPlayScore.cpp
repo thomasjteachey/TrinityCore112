@@ -31,13 +31,14 @@ namespace
         float Returned = 0.f;
         float Interrupts = 0.f;
         float Control = 0.f;
+        float Vanish = 0.f;
         float Damage = 0.f;
         float Healing = 0.f;
         float Deaths = 0.f;
 
         // What a play is called after, when there is any of it.
-        float Most() const { return std::max({ Kills, Capture, Save, Taken, Defended, Returned, Interrupts, Control }); }
-        float Sum() const { return Kills + Capture + Save + Taken + Defended + Returned + Interrupts + Control + Damage + Healing + Deaths; }
+        float Most() const { return std::max({ Kills, Capture, Save, Taken, Defended, Returned, Interrupts, Control, Vanish }); }
+        float Sum() const { return Kills + Capture + Save + Taken + Defended + Returned + Interrupts + Control + Vanish + Damage + Healing + Deaths; }
     };
 
     Shares Share(PlayScore::Numbers const& n, std::vector<PlayScore::Moment> const& moments)
@@ -46,6 +47,7 @@ namespace
 
         Shares shares;
         uint32_t kills = 0;
+        uint32_t vanished = 0;
         float control = 0.f;
         for (PlayScore::Moment const& m : moments)
         {
@@ -97,6 +99,19 @@ namespace
                     float const points = std::min(n.Control + (n.ControlLong - n.Control) * length + (m.TargetCarried ? n.HinderedCarrier : 0.f), n.ControlMost - control);
                     control += points;
                     shares.Control += m.TargetIsBot ? points * n.BotVictim : points;
+                    break;
+                }
+                case Deed::ControlChain:
+                {
+                    float const points = std::min(n.ControlChain, n.ControlMost - control);
+                    control += points;
+                    shares.Control += m.TargetIsBot ? points * n.BotVictim : points;
+                    break;
+                }
+                case Deed::Vanish:
+                {
+                    float const points = (vanished++ ? n.VanishMore : n.Vanish) + (m.Deadly ? n.VanishDeadly : 0.f);
+                    shares.Vanish += m.TargetIsBot ? points * n.BotVictim : points;
                     break;
                 }
                 case Deed::Damage:
@@ -220,15 +235,28 @@ PlayScore::Play PlayScore::Describe(Numbers const& numbers, std::vector<Moment> 
         for (std::size_t i = 0; i < moments.size(); ++i)
         {
             Moment const& m = moments[i];
-            if (m.What != Deed::HardControl)
+            auto const holds = [](Moment const& deed) { return deed.What == Deed::HardControl || deed.What == Deed::ControlChain; };
+            if (!holds(m))
                 continue;
-            if (std::none_of(moments.begin(), moments.begin() + i, [&](Moment const& other) { return other.What == m.What && other.Target == m.Target; }))
+            if (std::none_of(moments.begin(), moments.begin() + i, [&](Moment const& other) { return holds(other) && other.Target == m.Target; }))
                 ++play.Value;
-            if (m.HeldMs > longest)
+            if (!play.Target || m.HeldMs > longest)
             {
                 longest = m.HeldMs;
                 play.Target = m.Target;
             }
+        }
+    }
+    else if (most == s.Vanish)
+    {
+        play.Why = Reason::Vanish;
+        for (Moment const& m : moments)
+        {
+            if (m.What != Deed::Vanish)
+                continue;
+            ++play.Value;
+            if (!play.Target || m.Deadly)
+                play.Target = m.Target;
         }
     }
     else if (most == s.Interrupts)
@@ -246,6 +274,50 @@ PlayScore::Play PlayScore::Describe(Numbers const& numbers, std::vector<Moment> 
         play.Why = most == s.Returned ? Reason::FlagReturn : most == s.Taken ? Reason::BaseTaken : Reason::BaseDefended;
 
     return play;
+}
+
+void PlayScore::Chains::Note(uint64_t holder, uint64_t held, uint32_t spell, uint32_t now)
+{
+    auto captive = std::find_if(_captives.begin(), _captives.end(), [&](Captive const& known) { return known.Held == held; });
+    if (captive == _captives.end())
+    {
+        captive = _captives.insert(_captives.end(), Captive());
+        captive->Held = held;
+        captive->Began = now;
+    }
+    captive->Seen = now;
+
+    std::vector<Bond>& bonds = captive->Bonds;
+    auto bond = std::find_if(bonds.begin(), bonds.end(), [&](Bond const& known) { return known.Holder == holder && known.Spell == spell; });
+    if (bond == bonds.end())
+    {
+        Bond taken;
+        taken.Holder = holder;
+        taken.Spell = spell;
+        taken.Began = now;
+        taken.Chained = !bonds.empty() && now - captive->Began >= _numbers.ControlChainAfterMs
+            && std::none_of(bonds.begin(), bonds.end(), [&](Bond const& other) { return _same(other.Spell, spell); });
+        bond = bonds.insert(bonds.end(), taken);
+    }
+    bond->Seen = now;
+}
+
+std::vector<PlayScore::Chains::Link> PlayScore::Chains::Take(uint32_t now)
+{
+    std::vector<Link> links;
+    for (Captive& captive : _captives)
+    {
+        for (Bond& bond : captive.Bonds)
+        {
+            if (!bond.Chained || bond.Told || bond.Seen - bond.Began < _numbers.ControlChainHeldMs)
+                continue;
+            bond.Told = true;
+            links.push_back({ bond.Holder, captive.Held, bond.Began });
+        }
+        std::erase_if(captive.Bonds, [&](Bond const& bond) { return now - bond.Seen > _numbers.ControlGapMs; });
+    }
+    std::erase_if(_captives, [&](Captive const& captive) { return now - captive.Seen > _numbers.ControlGapMs; });
+    return links;
 }
 
 void PlayScore::Judge::Add(Moment const& moment)

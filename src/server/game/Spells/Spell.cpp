@@ -29,6 +29,7 @@
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
+#include "BattlegroundPlay.h"
 #include "CellImpl.h"
 #include "Chat.h"
 #include "Common.h"
@@ -2809,6 +2810,9 @@ void Spell::TargetInfo::PreprocessTarget(Spell* spell)
             spell->targetMissInfo = missInfo;
             if (missInfo != SPELL_MISS_MISS)
                 spell->m_caster->SendSpellMiss(unit, spell->m_spellInfo->Id, missInfo);
+            if (missInfo == SPELL_MISS_IMMUNE && _spellHitTarget->HasAura(SPELL_ROGUE_VANISH_AURA))
+                PlayOfTheGame::OnVanished(spell->m_originalCaster ? spell->m_originalCaster : spell->m_caster->ToUnit(), _spellHitTarget,
+                    spell->m_spellInfo, spell->m_damage, IsCrit);   // Centurion: Play of the Game
             spell->m_damage = 0;
             spell->m_healing = 0;
             _spellHitTarget = nullptr;

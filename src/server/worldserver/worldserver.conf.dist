@@ -7817,9 +7817,11 @@ Centurion.VictoryPodium.Enable = 0
 #                     the second in a row 150, the third 200, a captured flag 140 (60 more if it wins
 #                     the match with an enemy near), a teammate healed back from death's door 120, a
 #                     cast cut off 40 (a heal 70), an enemy kept in hard crowd control 30 for 4
-#                     seconds, up to 70 for 8, damage and healing 25 for as much as one player's whole
-#                     health, up to 90 each; dying in the middle of it costs 100. What bots do counts
-#                     half, killing one in full. All the numbers: BattlegroundPlayScore.h.
+#                     seconds, up to 70 for 8, and 60 more when a different one had held them for 5
+#                     seconds before, a Vanish that makes a big hit miss 120, damage and healing 25 for
+#                     as much as one player's whole health, up to 90 each; dying in the middle of it
+#                     costs 100. What bots do counts half, killing one in full. All the numbers:
+#                     BattlegroundPlayScore.h.
 #                     "reload config" changes the matches that begin afterwards.
 #        Default:     0
 #

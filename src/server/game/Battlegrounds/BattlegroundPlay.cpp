@@ -136,6 +136,17 @@ namespace
         SPELL_AURA_MOD_STUN, SPELL_AURA_MOD_FEAR, SPELL_AURA_MOD_CONFUSE, SPELL_AURA_MOD_CHARM, SPELL_AURA_MOD_POSSESS, SPELL_AURA_AOE_CHARM
     };
 
+    // Another rank or look of the same spell (a sheep and a pig) is no different crowd control.
+    bool SameControl(uint32 spellId, uint32 otherId)
+    {
+        SpellInfo const* const spell = sSpellMgr->GetSpellInfo(spellId);
+        SpellInfo const* const other = sSpellMgr->GetSpellInfo(otherId);
+        if (!spell || !other || spell->GetFirstRankSpell() == other->GetFirstRankSpell())
+            return true;
+        return spell->SpellFamilyName != SPELLFAMILY_GENERIC && spell->SpellFamilyName == other->SpellFamilyName
+            && spell->Mechanic == other->Mechanic && (spell->SpellFamilyFlags & other->SpellFamilyFlags);
+    }
+
     // By itself or by what it sets off every so often.
     bool IsHeal(SpellInfo const* spell, bool andTriggered = true)
     {
@@ -229,7 +240,7 @@ namespace
 }
 
 BattlegroundPlay::BattlegroundPlay(Battleground* bg) : _bg(bg), _mapId(bg->GetMapId()), _instanceId(bg->GetInstanceID()), _started(GameTime::GetGameTimeMS()),
-    _judge(_numbers, float(_minScore) * (bg->isArena() ? _numbers.ArenaMinScore : 1.f)), _measure(_measuring)
+    _chains(_numbers, SameControl), _judge(_numbers, float(_minScore) * (bg->isArena() ? _numbers.ArenaMinScore : 1.f)), _measure(_measuring)
 {
     ++PlayOfTheGame::Existing;
 }
@@ -275,6 +286,7 @@ void BattlegroundPlay::Forget()
     _areas.clear();
     _carriers.clear();
     _holds.clear();
+    _chains.Clear();
     _efforts.clear();
     _spareActors = {};
 }
@@ -743,6 +755,18 @@ void BattlegroundPlay::OnInterrupt(Player const* player, Player const* target, b
     _judge.Add(moment);
 }
 
+void BattlegroundPlay::OnVanished(Player const* player, Player const* attacker, uint32 damage)
+{
+    bool const deadly = damage >= player->GetHealth();
+    if (!_writing || !player->IsAlive() || (!deadly && float(damage) * 100.f < float(player->GetMaxHealth()) * _numbers.VanishHitPct))
+        return;
+
+    Spent const spent(_measure, _cost.Tick);
+    PlayScore::Moment moment = MomentOf(PlayScore::Deed::Vanish, player, attacker, _numbers.NearYards);
+    moment.Deadly = deadly;
+    _judge.Add(moment);
+}
+
 bool BattlegroundPlay::Carries(ObjectGuid guid) const
 {
     return std::any_of(_carriers.begin(), _carriers.end(), [&](Carrier const& carrier) { return carrier.Guid == guid; });
@@ -776,6 +800,7 @@ void BattlegroundPlay::NoteHolds(bool last)
                 }
                 hold->Seen = now;
                 hold->Carried |= Carries(guid);
+                _chains.Note(holder->GetGUID().GetRawValue(), guid.GetRawValue(), effect->GetId(), now);
             }
         }
     });
@@ -801,6 +826,20 @@ void BattlegroundPlay::NoteHolds(bool last)
     }
 
     std::erase_if(_holds, [&](Hold const& hold) { return now - hold.Seen > _numbers.ControlGapMs; });
+
+    for (PlayScore::Chains::Link const& link : _chains.Take(now))
+    {
+        ObjectGuid const holderGuid(link.Holder);
+        ObjectGuid const heldGuid(link.Held);
+        Player const* const holder = FindPlayer(holderGuid);
+        Player const* const held = FindPlayer(heldGuid);
+        if (!holder || !held || !_bg->IsPlayerInBattleground(holderGuid) || !_bg->IsPlayerInBattleground(heldGuid))
+            continue;
+
+        PlayScore::Moment moment = MomentOf(PlayScore::Deed::ControlChain, holder, held, _numbers.NearYards);
+        moment.Time = link.Time;
+        _judge.Add(moment);
+    }
 }
 
 void BattlegroundPlay::OnEffort(PlayScore::Deed what, Player const* player, Player const* target, uint32 amount)
@@ -1209,6 +1248,25 @@ void PlayOfTheGame::Interrupt(Unit const* caster, Unit const* target, SpellInfo 
     if (Player const* interrupted = target->ToPlayer())
         if (Battleground* bg = MatchOf(interrupted))
             bg->NoteInterrupt(caster, interrupted, IsHeal(spell));
+}
+
+void PlayOfTheGame::Vanished(Unit const* caster, Unit* target, SpellInfo const* spell, uint32 damage, bool crit)
+{
+    Player const* const vanished = target->ToPlayer();
+    Battleground* const bg = vanished ? MatchOf(vanished) : nullptr;
+    // A pet's hit is its owner's.
+    Player const* const attacker = bg && bg->GetPlay() ? caster->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    if (!attacker || attacker == vanished || !bg->IsPlayerInBattleground(attacker->GetGUID()) || !bg->IsPlayerInBattleground(vanished->GetGUID())
+        || bg->AreTeammates(attacker->GetGUID(), vanished->GetGUID()))
+        return;
+
+    // About what it would have done. Not by way of Unit::CalculateSpellDamageTaken: that uses up absorbs and charges, and
+    // nothing has hit anybody.
+    if (Unit::IsDamageReducedByArmor(spell->GetSchoolMask(), spell))
+        damage = Unit::CalcArmorReducedDamage(caster, target, damage, nullptr);
+    if (crit)
+        damage += spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE || spell->DmgClass == SPELL_DAMAGE_CLASS_RANGED ? damage : damage / 2;
+    bg->GetPlay()->OnVanished(vanished, attacker, damage);
 }
 
 void PlayOfTheGame::AfterMapUpdate(Battleground* bg, std::chrono::steady_clock::time_point began)

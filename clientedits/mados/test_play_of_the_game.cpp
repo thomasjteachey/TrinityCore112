@@ -220,6 +220,47 @@ CHECK(play && play->Value == 2 && play->Moments.size() == 2 && play->Moments.bac
         CHECK(Describe(n, { held(0, 4000, 1, 5) }).From == 0);
     }
 
+    {   // Crowd control that takes over from a different one: on top of its length, within the cap, and called the same.
+        Moment const chain = Did(Deed::ControlChain, 10000, 1, 5);
+        Moment hold = Did(Deed::HardControl, 14000, 1, 5);
+        hold.HeldMs = 8000;
+        CHECK(Points(n, { chain }) == 60.f && Points(n, { chain, hold }) == 130.f && Points(n, { chain, hold }) > Points(n, { Kill(1, 1, 2) }));
+        Play const play = Describe(n, { chain, hold });
+        CHECK(play.Why == Reason::HardControl && play.Value == 1 && play.Target == 5 && play.From == 8000 && play.To == 15500);
+        Play const alone = Describe(n, { chain });
+        CHECK(alone.Why == Reason::HardControl && alone.Value == 1 && alone.Target == 5 && alone.To - alone.From == n.LeadLastMs + n.TailMs);
+        Moment const other = Did(Deed::ControlChain, 10100, 1, 6);
+        CHECK(Points(n, { chain, other, hold }) == 190.f && Points(n, { chain, other, hold, hold }) == 200.f && Describe(n, { chain, other, hold }).Value == 2);
+        Moment ofBot = chain;
+        ofBot.TargetIsBot = true;
+        CHECK(Points(n, { ofBot }) == 45.f);
+
+        // Told of two seconds after it began, while that is still recorded.
+        Judge judge(n, 0.f);
+        judge.Add(Kill(11900, 1, 9));
+        judge.Add(chain);
+        auto const both = judge.Take(13400);
+        CHECK(both && both->Points == 160.f && both->Why == Reason::Kills && both->Moments.size() == 2);
+    }
+
+    {   // A Vanish that makes a big hit miss.
+        Moment m = Did(Deed::Vanish, 10000, 1, 5);
+        CHECK(Points(n, { m }) == 120.f);
+        Moment deadly = Did(Deed::Vanish, 10200, 1, 6);
+        deadly.Deadly = true;
+        CHECK(Points(n, { deadly }) == 160.f && Points(n, { m, deadly }) == 190.f);
+        Play const play = Describe(n, { m, deadly });
+        CHECK(play.Why == Reason::Vanish && uint8_t(play.Why) == 13 && play.Value == 2 && play.Target == 6);
+        CHECK(Describe(n, { m }).Target == 5 && Describe(n, { m }).Value == 1);
+        m.TargetIsBot = true;
+        CHECK(Points(n, { m }) == 90.f);
+        m.StarIsBot = true;
+        CHECK(Points(n, { m }) == 45.f);
+        // With the kill that came of it, it is the vanish that is spoken of; two kills are more.
+        CHECK(Describe(n, { Did(Deed::Vanish, 10000, 1, 5), Kill(13000, 1, 5) }).Why == Reason::Vanish);
+        CHECK(Describe(n, { Did(Deed::Vanish, 10000, 1, 5), Kill(13000, 1, 5), Kill(14000, 1, 6) }).Why == Reason::Kills);
+    }
+
     {   // Outnumbered and nearly dead.
         Moment m = Kill(10000, 1, 9);
         m.StarHealthPct = 12.f;
@@ -581,6 +622,69 @@ static PlayClip::Request MatchPlay()
 
 // How long the server's own code takes, in an optimised build: for the numbers only, nothing here fails. The middle one of
 // many tries, as this PC has other things to do.
+// Who takes over from whom, as the recorder sees it: ten times a second.
+static void TestChains()
+{
+    Numbers const n;
+    struct Aura { uint64_t Holder; uint32_t Spell; uint32_t From; uint32_t To; };
+    // Spells of the same ten are the same one.
+    auto const same = [](uint32_t spell, uint32_t other) { return spell / 10 == other / 10; };
+    auto const links = [&](std::vector<Aura> const& auras, std::vector<uint32_t>* told = nullptr)
+    {
+        Chains chains(n, same);
+        std::vector<Chains::Link> all;
+        for (uint32_t now = 0; now <= 40000; now += 100)
+        {
+            for (Aura const& aura : auras)
+                if (now >= aura.From && now < aura.To)
+                    chains.Note(aura.Holder, 9, aura.Spell, now);
+            for (Chains::Link const& link : chains.Take(now))
+            {
+                all.push_back(link);
+                if (told)
+                    told->push_back(now);
+            }
+        }
+        return all;
+    };
+
+    // Somebody else's stun in the last seconds of a sheep, told of once, when it has held for two seconds.
+    std::vector<uint32_t> told;
+    auto const stun = links({ { 1, 10, 1000, 9000 }, { 2, 20, 8000, 14000 } }, &told);
+    CHECK(stun.size() == 1 && stun[0].Holder == 2 && stun[0].Held == 9 && stun[0].Time == 8000 && told[0] == 10000);
+    // One's own is as good, and so is one just after the other is over, or from the very moment of five seconds on.
+    CHECK(links({ { 1, 10, 1000, 9000 }, { 1, 20, 8000, 14000 } }).size() == 1);
+    CHECK(links({ { 1, 10, 1000, 9000 }, { 2, 20, 9300, 14000 } }).size() == 1);
+    CHECK(links({ { 1, 10, 1000, 9000 }, { 2, 20, 6000, 14000 } }).size() == 1);
+    // Not before that, not when they were free for a while, not by itself, not when it is gone at once.
+    CHECK(links({ { 1, 10, 1000, 9000 }, { 2, 20, 5900, 14000 } }).empty());
+    CHECK(links({ { 1, 10, 1000, 9000 }, { 2, 20, 9700, 15000 } }).empty());
+    CHECK(links({ { 1, 10, 1000, 30000 } }).empty());
+    CHECK(links({ { 1, 10, 1000, 9000 }, { 2, 20, 8000, 9500 } }).empty());
+    // The same again, in another rank or by somebody else, is no different one.
+    CHECK(links({ { 1, 10, 1000, 9000 }, { 1, 10, 9200, 15000 } }).empty());
+    CHECK(links({ { 1, 10, 1000, 9000 }, { 2, 11, 8000, 15000 } }).empty());
+    // Three in a row: the five seconds are of all before it; both take over when both come late enough.
+    CHECK(links({ { 1, 10, 1000, 4000 }, { 2, 20, 3900, 8000 }, { 3, 30, 7900, 12000 } }).size() == 1);
+    CHECK(links({ { 1, 10, 1000, 8000 }, { 2, 20, 7900, 12000 }, { 3, 30, 11900, 16000 } }).size() == 2);
+
+    // Somebody else's captivity is their own, and nothing is left after Clear.
+    Chains chains(n, same);
+    for (uint32_t now = 0; now <= 8000; now += 100)
+    {
+        chains.Note(1, 9, 10, now);
+        if (now >= 5500)
+            chains.Note(2, 8, 20, now);
+        CHECK(chains.Take(now).empty());
+    }
+    chains.Clear();
+    for (uint32_t now = 8100; now <= 12000; now += 100)
+    {
+        chains.Note(2, 9, 20, now);
+        CHECK(chains.Take(now).empty());
+    }
+}
+
 static void Cost()
 {
     using Clock = std::chrono::steady_clock;
@@ -1127,6 +1231,7 @@ int main(int count, char**)
     }
 
     TestChoice();
+    TestChains();
     TestEffort();
     TestClip();
     std::printf("%d checks, %d failed\n", s_checks, s_failures);

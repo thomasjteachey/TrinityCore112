@@ -78,7 +78,18 @@ namespace PlayScore
         uint32_t ControlFromMs = 4000;
         uint32_t ControlLongMs = 8000;
         uint32_t ControlGapMs = 500;            // from one stun into the next is one hold
+        // Hard crowd control put on somebody whom a different one has held for so long already, whoever did that: on top of
+        // what its own length is worth. It has to hold them for a while itself. Part of ControlMost.
+        float ControlChain = 60.f;
+        uint32_t ControlChainAfterMs = 5000;
+        uint32_t ControlChainHeldMs = 2000;
         float HinderedCarrier = 30.f;           // either of them on the carrier
+
+        // A Vanish that made a big hit on its way miss: one of this much of their whole health, or that would have killed them.
+        float Vanish = 120.f;
+        float VanishDeadly = 40.f;              // it would have killed them
+        float VanishMore = 30.f;                // each further one within the play
+        float VanishHitPct = 25.f;
 
         float BaseTaken = 60.f;
         float BaseDefended = 60.f;
@@ -94,8 +105,8 @@ namespace PlayScore
         // Who dies in the middle of it loses as much as a kill gives.
         float Death = -100.f;
 
-        // Killing a bot is a kill like any other. Hurting, holding or interrupting one is worth this much of the same done to
-        // a person, and what a bot does itself this much. A match without a human play worth showing still shows the bot's.
+        // Killing a bot is a kill like any other. Hurting, holding, interrupting or vanishing from one is worth this much of the
+        // same done to a person, and what a bot does itself this much. A match without a human play worth showing still shows the bot's.
         float BotVictim = 0.75f;
         float BotStar = 0.5f;
 
@@ -119,6 +130,8 @@ namespace PlayScore
         FlagReturn,
         Interrupt,
         HardControl,                            // its time is the middle of it, so that a kill meanwhile is always near
+        ControlChain,                           // its time is when it took over from the other one
+        Vanish,                                 // its time is when the hit would have landed, its target whose hit it was
         Damage,                                 // dealt to enemies within EffortMs
         Healing,                                // done to teammates in a fight, likewise
         Death                                   // the star's own
@@ -139,6 +152,7 @@ namespace PlayScore
         float TargetHealthPct = 100.f;          // Save: before the heal
         bool WasHeal = false;                   // Interrupt: of a heal
         uint32_t HeldMs = 0;                    // HardControl: how long, ControlLongMs at most
+        bool Deadly = false;                    // Vanish: the hit would have killed the star
         uint32_t Amount = 0;                    // Damage and Healing: how much ...
         float Bars = 0.f;                       // ... and in whole healths of those it was done to
         uint32_t EnemiesNear = 0;               // within NearYards, or ContestedYards for a capture
@@ -160,7 +174,8 @@ namespace PlayScore
         Interrupts = 9,                         // value: how many casts
         HardControl = 10,                       // value: how many enemies
         Damage = 11,                            // value: how much. Only when there was nothing else
-        Healing = 12
+        Healing = 12,
+        Vanish = 13                             // value: how many big hits, the target's. A client that does not know it says nothing
     };
 
     struct Play
@@ -180,6 +195,53 @@ namespace PlayScore
     float Points(Numbers const& numbers, std::vector<Moment> const& moments);
     // The play a row of deeds makes, whatever it is worth.
     Play Describe(Numbers const& numbers, std::vector<Moment> const& moments);
+
+    // Who is in hard crowd control and by what, to tell when somebody takes over from a different one that has held an enemy
+    // for ControlChainAfterMs.
+    class Chains
+    {
+    public:
+        // Whether two spells are the same crowd control, as another rank or look of it is.
+        using Same = bool (*)(uint32_t spell, uint32_t other);
+
+        struct Link
+        {
+            uint64_t Holder = 0;
+            uint64_t Held = 0;
+            uint32_t Time = 0;                  // when it took over
+        };
+
+        Chains(Numbers const& numbers, Same same) : _numbers(numbers), _same(same) { }
+
+        // `held` is in `spell` of `holder`'s right now. To be told of all there is every so often, more often than ControlGapMs.
+        void Note(uint64_t holder, uint64_t held, uint32_t spell, uint32_t now);
+        // Those that have held for ControlChainHeldMs themselves by now, each once: a stun that goes with the next hit is none.
+        std::vector<Link> Take(uint32_t now);
+        void Clear() { _captives.clear(); }
+
+    private:
+        struct Bond
+        {
+            uint64_t Holder = 0;
+            uint32_t Spell = 0;
+            uint32_t Began = 0;
+            uint32_t Seen = 0;
+            bool Chained = false;
+            bool Told = false;
+        };
+
+        struct Captive
+        {
+            uint64_t Held = 0;
+            uint32_t Began = 0;
+            uint32_t Seen = 0;
+            std::vector<Bond> Bonds;            // right now, and those that were over less than ControlGapMs ago
+        };
+
+        Numbers _numbers;
+        Same _same;
+        std::vector<Captive> _captives;
+    };
 
     // Listens to a match and hands out each play that is better than all before it, once it is over.
     class Judge

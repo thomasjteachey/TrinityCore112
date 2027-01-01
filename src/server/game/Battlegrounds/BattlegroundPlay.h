@@ -86,6 +86,8 @@ public:
     PlayScore::Moment SaveBy(Player const* healer, Player const* victim, float healthPct);
     void OnSaved(PlayScore::Moment const& moment);
     void OnInterrupt(Player const* player, Player const* target, bool wasHeal);
+    // A hit of `attacker`'s was on its way to somebody who has vanished from it; about what it would have done.
+    void OnVanished(Player const* player, Player const* attacker, uint32 damage);
     // Damage that did something to an enemy, or healing to somebody of the same side.
     void OnEffort(PlayScore::Deed what, Player const* player, Player const* target, uint32 amount);
     void OnScore(Player const* player, uint32 type);
@@ -215,6 +217,7 @@ private:
     std::unordered_map<uint64, PlayClip::Person> _people;
     std::vector<Carrier> _carriers;                         // a moment ago
     std::vector<Hold> _holds;                               // right now
+    PlayScore::Chains _chains;
     std::vector<Effort> _efforts;                           // the last second's
 
     // Used again and again.
@@ -247,6 +250,7 @@ namespace PlayOfTheGame
     void Area(DynamicObject const* area, bool added);
     void Heal(Unit const* healer, Unit const* victim, uint32 gain);
     void Interrupt(Unit const* caster, Unit const* target, SpellInfo const* spell);
+    void Vanished(Unit const* caster, Unit* target, SpellInfo const* spell, uint32 damage, bool crit);
     void Damage(Player const* attacker, Unit const* victim, uint32 damage);
 
     // Something was sent to everybody around `source`.
@@ -282,6 +286,14 @@ namespace PlayOfTheGame
     {
         if (caster && target && spell)
             Interrupt(caster, target, spell);
+    }
+
+    // `spell` of `caster`'s has reached `target`, whose Vanish made them immune to it meanwhile: `damage` before armour and
+    // the like, and without what a critical hit adds.
+    inline void OnVanished(Unit const* caster, Unit* target, SpellInfo const* spell, int32 damage, bool crit)
+    {
+        if (damage > 0 && caster && target && spell && Recorders.load(std::memory_order_relaxed))
+            Vanished(caster, target, spell, uint32(damage), crit);
     }
 
     // Whether any match may have a recorder: one of the settings is on.
