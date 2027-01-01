@@ -6229,6 +6229,27 @@ namespace playerbot
         if (HoldHunterStationaryCast(player, target, "engage-selected-enemy"))
             return true;
 
+        // Our flag on top of our own base comes down off a ledge. Whoever gets
+        // under it first waits there; whoever can shoot it from here does.
+        if (Player* carrier = target->ToPlayer(); carrier && player->InBattleground() && playerbot::PvpCore::IsBattlegroundFlagCarrier(carrier) &&
+            CanIssueBotMovement(player))
+        {
+            CombatPositioningProfile const reach = GetCombatPositioningProfile(player);
+            Position waitAt;
+            if (!player->IsWithinMeleeRange(carrier) &&
+                !(reach.primarilyRanged && player->IsWithinDistInMap(carrier, reach.preferredMaxPressureRange) && player->IsWithinLOSInMap(carrier)) &&
+                playerbot::TravelRoutes::CutOffUnderLedge(player, carrier, waitAt))
+            {
+                if (player->GetVictim())
+                    player->AttackStop();
+                if (player->GetExactDist(&waitAt) > 3.0f)
+                    IssueMovePointThrottled(player, waitAt, 4.0f, 500);
+                else if (!player->isMoving() && !player->isInFront(carrier))
+                    player->SetFacingToObject(carrier);
+                return true;
+            }
+        }
+
         // A map-wide objective (most visibly an enemy flag carrier) can select
         // a target well beyond the range used by mount selection. Keep using
         // mount speed for that travel instead of dismounting merely because a

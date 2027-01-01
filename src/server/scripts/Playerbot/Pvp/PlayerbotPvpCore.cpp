@@ -10654,8 +10654,9 @@ PvpValues PvpCore::CollectValues(Player const* player)
     // So does a bot on its way off a ledge: a class action walking it back to
     // its casting range left it turning round at the edge. And one leaving its
     // base, or a caster's class pass walks it down the tunnel to an enemy at
-    // the far end of the map.
-    if (inActiveBattleground && (playerbot::TravelRoutes::IsTakingLedge(player) || playerbot::TravelRoutes::IsLeavingBase(player)))
+    // the far end of the map. And one waiting for a carrier to come down a cliff.
+    if (inActiveBattleground && (playerbot::TravelRoutes::IsTakingLedge(player) || playerbot::TravelRoutes::IsLeavingBase(player) ||
+        playerbot::TravelRoutes::IsCuttingOff(player)))
         context.preserveFlagObjectiveMovement = true;
     context.preserveFlagCarrierMovement = inActiveBattleground && values.playerHasFlag;
     // A carrier waiting in its own flag room for our flag to come home still

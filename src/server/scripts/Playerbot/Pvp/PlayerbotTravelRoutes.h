@@ -73,6 +73,13 @@ public:
     // Somewhere on that way, feet on the ground: time to get on a mount.
     static bool MayMountOnTheWay(Player const* bot);
 
+    // An enemy on top of the bot's base with our flag comes down off a ledge. A
+    // bot that gets under it sooner than up to the carrier waits there instead
+    // of running in by the tunnel while the carrier drops out behind it. Not
+    // for ever: one that stays up there is gone after.
+    static bool CutOffUnderLedge(Player* bot, Player const* carrier, Position& waitAt);
+    static bool IsCuttingOff(Player const* bot);
+
     // Where a carrier waits for its own flag: the flag room, or the roof once
     // the flag room is no place to be.
     static Position ChooseHoldGround(Player* bot, Position const& ownFlagStand);

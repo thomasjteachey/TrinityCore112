@@ -100,6 +100,12 @@ constexpr float WayOutMinHealth = 35.0f;
 constexpr uint32 WayOutTimeoutMs = 75 * IN_MILLISECONDS;
 constexpr uint32 WayOutRetryMs = 6 * IN_MILLISECONDS;
 
+constexpr float CutOffTopReach = 45.0f;
+constexpr float CutOffTopVertical = 12.0f;
+constexpr float CutOffLedgeReach = 70.0f;
+constexpr uint32 CutOffRecheckMs = 1 * IN_MILLISECONDS;
+constexpr uint32 CutOffPatienceMs = 20 * IN_MILLISECONDS;
+
 constexpr float HoldGroundReach = 120.0f;
 constexpr float HoldDecideReach = 150.0f;
 constexpr uint32 HoldRecheckMs = 1500;
@@ -167,6 +173,13 @@ struct TravelState
     uint32 wayOutSinceMs = 0;
     uint32 wayOutNotBeforeMs = 0;
     Position wayOutGoal;
+
+    // Waiting for an enemy carrier to come down off a ledge.
+    bool cutOff = false;
+    Position cutOffSpot;
+    uint32 cutOffSinceMs = 0;
+    uint32 cutOffDecidedMs = 0;
+    uint32 cutOffLastMs = 0;
 
     uint8 holdNode = NoNode;
     Position holdSpot;
@@ -946,6 +959,88 @@ bool TravelRoutes::MayMountOnTheWay(Player const* bot)
     return state && (state->wayOutNext || state->ledge == LedgeState::Walking);
 }
 
+bool TravelRoutes::CutOffUnderLedge(Player* bot, Player const* carrier, Position& waitAt)
+{
+    TravelView view;
+    std::optional<WayOutView> const out = carrier && OpenTravelView(bot, view) ? GetWayOut(view, bot) : std::nullopt;
+    if (!out)
+        return false;
+
+    bool onTop = false;
+    for (std::size_t i = 1; i <= out->Graveyard() && !onTop; ++i)
+        onTop = carrier->GetExactDist2d(out->Spot(i).GetPositionX(), out->Spot(i).GetPositionY()) <= CutOffTopReach &&
+            std::fabs(carrier->GetPositionZ() - out->Spot(i).GetPositionZ()) <= CutOffTopVertical;
+
+    TravelState& state = TouchState(bot);
+    if (!onTop)
+    {
+        state.cutOff = false;
+        state.cutOffSinceMs = 0;
+        state.cutOffDecidedMs = 0;
+        return false;
+    }
+
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    if (!state.cutOffSinceMs)
+        state.cutOffSinceMs = nowMs;
+    if (nowMs - state.cutOffSinceMs > CutOffPatienceMs)
+    {
+        state.cutOff = false;
+        return false;
+    }
+
+    if (!state.cutOffDecidedMs || nowMs - state.cutOffDecidedMs >= CutOffRecheckMs)
+    {
+        state.cutOffDecidedMs = nowMs;
+        state.cutOff = false;
+
+        TravelMath::Link const* nearest = nullptr;
+        float nearestDistance = CutOffLedgeReach;
+        for (TravelMath::Link const& link : view.measured->links)
+        {
+            if (!link.jump || !link.usable)
+                continue;
+            Position const& edge = view.travel->Nodes[link.from].Spot;
+            float const distance = carrier->GetExactDist2d(edge.GetPositionX(), edge.GetPositionY());
+            if (distance < nearestDistance && std::fabs(edge.GetPositionZ() - carrier->GetPositionZ()) <= LedgeReachVertical)
+            {
+                nearest = &link;
+                nearestDistance = distance;
+            }
+        }
+        if (nearest)
+        {
+            // A few steps out from where it comes down, not all on one spot.
+            Position const& edge = view.travel->Nodes[nearest->from].Spot;
+            Position spot = view.travel->Nodes[nearest->to].Spot;
+            float const outward = std::atan2(spot.GetPositionY() - edge.GetPositionY(), spot.GetPositionX() - edge.GetPositionX());
+            float const step = 2.0f + 3.0f * float(bot->GetGUID().GetCounter() % 3u);
+            float x = spot.GetPositionX() + step * std::cos(outward);
+            float y = spot.GetPositionY() + step * std::sin(outward);
+            float z = spot.GetPositionZ() + 2.0f;
+            bot->UpdateGroundPositionZ(x, y, z);
+            spot.Relocate(x, y, z);
+
+            float const under = WalkLength(bot, *bot, spot);
+            state.cutOff = under < Unreachable && under < WalkLength(bot, *bot, *carrier);
+            state.cutOffSpot = spot;
+        }
+    }
+
+    if (!state.cutOff)
+        return false;
+    state.cutOffLastMs = nowMs;
+    waitAt = state.cutOffSpot;
+    return true;
+}
+
+bool TravelRoutes::IsCuttingOff(Player const* bot)
+{
+    constexpr uint32 StillMs = 500;
+    TravelState const* state = FindState(bot);
+    return state && state->cutOff && GameTime::GetGameTimeMS() - state->cutOffLastMs <= StillMs;
+}
+
 Position TravelRoutes::ChooseHoldGround(Player* bot, Position const& ownFlagStand)
 {
     TravelView view;
@@ -1033,6 +1128,8 @@ std::string TravelRoutes::Describe(Player const* bot)
         line << (state->ledge == LedgeState::Airborne ? ", in the air off " : ", walking to ") << view.travel->Nodes[state->ledgeFrom].Name;
     if (state->wayOutNext)
         line << ", leaving the base";
+    if (IsCuttingOff(bot))
+        line << ", cutting the carrier off under a ledge";
     if (state->holdNode < view.travel->Nodes.size())
         line << ", holding at " << view.travel->Nodes[state->holdNode].Name;
     return line.str();

@@ -6692,7 +6692,7 @@ bool PvpClassActions::Execute(Player* player, PvpClassSpellContext const& contex
             bool const getsReadyToGo = spellInfo && target == player && !context.preserveFlagCarrierMovement &&
                 (spellInfo->HasAura(SPELL_AURA_MOUNTED) || spellInfo->HasEffect(SPELL_EFFECT_SUMMON_PET) ||
                     spellInfo->HasEffect(SPELL_EFFECT_RESURRECT_PET)) &&
-                TravelRoutes::MayMountOnTheWay(player) &&
+                (TravelRoutes::MayMountOnTheWay(player) || TravelRoutes::IsCuttingOff(player)) &&
                 IsSpellReadyAtCurrentPosition(player, target, spellInfo, context.targetMode);
             allowInstantSpell = flagRunManeuver || holdingCarrierCast || getsReadyToGo ||
                 (instant && !spellInfo->IsChanneled() &&
