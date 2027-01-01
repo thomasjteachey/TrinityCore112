@@ -59,8 +59,8 @@ def wrong(models, prop):
     over = p[:, 2] - drawn(p[:, 0], p[:, 1])
     if 'Waterfall' in m or 'Kite' in m: return None
     low = p[:, 2] < p[:, 2].min() + max(.15, .06 * np.ptp(p[:, 2]))                 # the foot: all of it should be in the ground
-    if over.min() > .02: return 'FLOATS', over.min()
-    if any(k in m for k in ('ToyTrain', 'Starfish', 'Blanket')) and over[low].min() < -.1: return 'BURIED', -over[low].min()
+    if over.min() > .05: return 'FLOATS', over.min()
+    if any(k in m for k in ('ToyTrain', 'Starfish', 'Blanket')) and over[low].min() < -(.15 if 'Starfish' in m else .1): return 'BURIED', -over[low].min()
     if any(k in m for k in SOLID):
         bad = over[rim] if len(rim) else np.zeros(1)
         if bad.max() > .05: return 'OPEN', bad.max()

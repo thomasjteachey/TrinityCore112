@@ -355,7 +355,7 @@ class Build:
                 'DELETE FROM creature WHERE guid IN (%d, %d);' % KEEPER_GUIDS,
                 'INSERT INTO creature (guid, id, map, spawnMask, phaseMask, modelid, equipment_id, position_x, position_y, position_z, orientation, spawntimesecs, curhealth) VALUES '
                 '(%d, %d, 0, 1, 1, 0, 0, %s, 300, 1000), (%d, %d, %d, 1, 1, 0, 0, %s, 300, 1000);' % (KEEPER_GUIDS[0], KEEPER, self.a.outside, KEEPER_GUIDS[1], KEEPER, MAP, '%.3f, %.3f, %.3f, 2.5' % (CENTRE - 41, CENTRE + 13, garden.height(-41, 13)))]
-        fruit = [('Oranges', 435, 1.9, .72), ('Melons', 434, 1.15, .74), ('Pears', 473, 1.1, .87), ('Apples', 433, 1.7, .8), ('Bananas', 367, 2, .66)]      # size and height; what they raise: run, swim, fly, power, stamina
+        fruit = [('Oranges', 435, 1.9, .72), ('Melons', 434, 1.15, .74), ('Pears', 473, 1.1, .87), ('Apples', 433, 1.7, .8), ('Bananas', 367, 1.45, .48)]      # size and height; what they raise: run, swim, fly, power, stamina
         sql += ['DELETE FROM gameobject_template WHERE entry BETWEEN %d AND %d;' % (FRUIT, FRUIT + 4),
                 'DELETE FROM gameobject WHERE id BETWEEN %d AND %d;' % (FRUIT, FRUIT + 4)]
         for k, (n, view, size, high) in enumerate(fruit):                        # three on each tree; pet_garden.cpp knows them by their guids

@@ -265,6 +265,57 @@ local function Told(pattern, seconds, from)
     return Until(seconds, function() for i = from or 1, #hits do if hits[i]:find(pattern) then return true end end end)
 end
 
+-- The whole garden in pictures, and the fruit: full, gone, small, ripe again. Run it with $env:PETG_FRUIT = 1, a minute for each piece.
+local TREES = { { -22, -20 }, { 8, 27 }, { 6, -19 }, { -26, 49 }, { -46, -25 } }
+local function Under(i, out)                                        -- under the crown of tree i, or out yards from its foot, looking at the tree
+    local x, y = TREES[i][1], TREES[i][2]
+    local far = math.sqrt(x ^ 2 + y ^ 2)
+    Go(x - (out or 5.8) * x / far, y - (out or 5.8) * y / far, 4, math.atan2(y, x))
+end
+parts[0] = function()
+    Arrive()
+    SetCVar("softTargetInteract", 3) SetCVar("SoftTargetInteractArc", 0)
+    local picked = {}
+    for i = 1, 5 do
+        Under(i, 11) Look(0, 8) Shot("tree " .. i .. ", full")
+        Under(i) Wait(1)
+        local before = #system + 1
+        Log("soft: " .. tostring(UnitName("softinteract")))
+        Secure("RunBinding('INTERACTTARGET')")
+        Check(Heard("You pick 3", 3, before), "picked three from tree " .. i)
+        picked[i] = GetTime()
+        if i < 3 then Under(i, 11) Wait(1.5) Shot("tree " .. i .. ", picked") end
+    end
+    local function Grown(i, seconds, what)
+        Under(i, 11) Look(0, 8)
+        while GetTime() < picked[i] + seconds do Wait(0.5) end
+        Shot(("tree %d, %s after %d s"):format(i, what, GetTime() - picked[i]))
+    end
+    -- what was wrong on 12-31: the pond's shore, the rock in the west, the train
+    Go(12, 22, 3, -1.571) Look(0, 14) Shot("the pond's shore") Look(0, 28) Shot("the pond's shore from above")
+    for _, cvar in ipairs({ "hdCataSkyReflection", "hdCataReflection" }) do
+        local was = GetCVar(cvar) Log(cvar .. " " .. tostring(was))
+        if was and was ~= "0" then SetCVar(cvar, 0) Wait(1.5) Shot("the pond without " .. cvar) SetCVar(cvar, was) Wait(1) end
+    end
+    Grown(1, 40, "growing")
+    Go(8, 13, 3, -2.6) Look(0, 9) Shot("the train") Look(0, 20) Shot("the train from above")
+    for _, at in ipairs({ { 41, 40 }, { 12, 62 }, { -17, 61 }, { -47, 34.5 }, { -55, -4.5 }, { -41, -39.5 }, { 44, -35.5 } }) do
+        Go(at[1] * .72, at[2] * .72, 14, math.atan2(at[2], at[1])) Look(0, 9) Shot(("rock at %d %d"):format(at[1], at[2]))
+    end
+    for turn = 0, 330, 30 do
+        local a = math.rad(turn)
+        Go(33 * math.cos(a), 38 * math.sin(a), 14, a) Look(0, 14) Shot("looking out, " .. turn)
+    end
+    Grown(2, 100, "one ripe")
+    Go(0, 0, 3, 0) for turn = 0, 270, 90 do Look(turn, 45) Shot("from above, " .. turn) end
+    Go(20, -34, 20, 1.5) Look(0, 14) Shot("on the ledge") Look(180, 14) Shot("on the ledge, back")
+    Grown(1, 195, "ripe again")
+    Under(1) Wait(1)
+    local before = #system + 1
+    Secure("RunBinding('INTERACTTARGET')")
+    Check(Heard("You pick 3", 3, before), "three again from tree 1")
+end
+
 parts[3] = function()
     Arrive()
     local A, B = TwoOut()

@@ -84,7 +84,7 @@ def rough(x, y):
 
 
 # (x, y, how far it is level, where the lawn is itself again): flat things lie there, and the lawn is not flat
-PADS = [(5.6, 7.4, 7.0, 10.0), (17, 31, 3.2, 5.5), (11.5, 14, 2.6, 4.5)]
+PADS = [(5.3, 7.4, 5.4, 8.2)]
 
 
 def height(x, y):
@@ -97,6 +97,12 @@ def height(x, y):
 
 def slope(x, y, e=1.2):
     return np.hypot(height(x + e, y) - height(x - e, y), height(x, y + e) - height(x, y - e)) / (2 * e)
+
+
+def slope_x(x, y, e): return (height(x + e, y) - height(x - e, y)) / (2 * e)
+
+
+def slope_y(x, y, e): return (height(x, y + e) - height(x, y - e)) / (2 * e)
 
 
 def alphas(x, y):
@@ -121,7 +127,7 @@ E_ = 'World\\Azeroth\\Elwynn\\PassiveDoodads\\'
 G = 'World\\Generic\\'
 FRUIT_TREES = [(-22, -20), (8, 27), (6, -19), (-26, 49), (-46, -25)]       # run, swim, fly, power, stamina
 # Fruit hangs under the crown, and nobody reaches higher than five yards: small palms that lean over the lawn, their crown LEAN yards from the foot.
-FRUIT_PALM, FRUIT_SCALE, LEAN, HANG = D % 2, .7, 5.2, 4.75
+FRUIT_PALM, FRUIT_SCALE, LEAN, HANG = D % 2, .64, 4.75, 5.05
 
 
 def crown(k):
@@ -132,8 +138,8 @@ def crown(k):
 
 def fruits(k):
     """where tree k's three pieces hang (their middles)"""
-    x, y, o = crown(k); z = float(height(*FRUIT_TREES[k])) - .2 + HANG
-    return [(x + .85 * math.cos(math.radians(o + 90 + 120 * i)), y + .85 * math.sin(math.radians(o + 90 + 120 * i)), z - .22 * i) for i in range(3)]
+    x, y, o = crown(k); z = min(float(height(*FRUIT_TREES[k])), float(height(x, y))) - .2 + HANG
+    return [(x + .95 * math.cos(math.radians(o + 90 + 120 * i)), y + .95 * math.sin(math.radians(o + 90 + 120 * i)), z - .12 * i) for i in range(3)]
 
 
 def props():
@@ -152,8 +158,8 @@ def props():
     add(G + 'Human\\Passive Doodads\\Toys\\ToyTrain_01.m2', 4, 10, 0, 1.0, dz=.04)
     add('World\\Goober\\G_BlanketUmbrella.m2', 7, 4, 200, 1.0, dz=.1)
     for i, (x, y) in enumerate(((-17, 22), (-4, 29), (-30, -8))): add(G + 'Tauren\\Passive Doodads\\Kites\\TaurenKite0%d.m2' % (i + 1), x, y, i * 90, 1.2)
-    for i, (x, y) in enumerate(((10.5, 6), (9.5, -6), (17, 31), (15, -12), (11.5, 14))):
-        add(('World\\Expansion02\\Doodads\\BoreanTundra\\Beach\\Borean_Starfish_01.m2', 'World\\Kalimdor\\Azshara\\PassiveDoodads\\SeaShells\\AzsharaShell0%d.m2' % (i + 1))[i % 2], x, y, i * 77, .6)
+    for i, (x, y) in enumerate(((12.4, -2.1), (9.5, -6), (14.5, 36.6), (15, -12), (10.3, 18.5))):       # where the beach is level
+        add(('World\\Expansion02\\Doodads\\BoreanTundra\\Beach\\Borean_Starfish_01.m2', 'World\\Kalimdor\\Azshara\\PassiveDoodads\\SeaShells\\AzsharaShell0%d.m2' % (i + 1))[i % 2], x, y, (300, 77, 90, 231, 90)[i], (.45, .6)[i % 2])
     for i in range(8):                                                             # the ring's edge
         a = math.radians(22.5 + 45 * i)
         add(E_ + 'Detail\\ElwynnFlower0%d.m2' % (i % 2 + 1), RING[0] + (RING_R + .6) * math.cos(a), RING[1] + (RING_R + .6) * math.sin(a), 40 * i, 1.3, dz=-.1)
@@ -198,7 +204,8 @@ def mcnk(ix, iy, refs):
         xs += [ox - r / 2 * UNIT] * n; ys += [oy - (c + (r % 2) / 2) * UNIT for c in range(n)]
     xs, ys = np.array(xs), np.array(ys)
     h = height(xs, ys)
-    nx, ny = -(height(xs + 1, ys) - height(xs - 1, ys)) / 2, -(height(xs, ys + 1) - height(xs, ys - 1)) / 2
+    # measured as wide as the triangles are: a corner that catches the sun by itself lights up a whole triangle of a dark wall
+    nx, ny = -(slope_x(xs, ys, UNIT / 2) + slope_x(xs, ys, UNIT)) / 2, -(slope_y(xs, ys, UNIT / 2) + slope_y(xs, ys, UNIT)) / 2
     n = np.column_stack([nx, ny, np.ones_like(nx)]); n /= np.linalg.norm(n, axis=1, keepdims=True)
     nb = np.clip(np.rint(n * 127), -127, 127).astype(np.int8).tobytes()
     # 64 x 64 texels, rows going south, columns going east; the client repeats row and column 62
