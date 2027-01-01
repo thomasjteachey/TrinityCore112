@@ -93,6 +93,7 @@ void AddSC_custom_spawn_commands();
 void AddSC_custom_death_throw_command();
 void AddSC_custom_play_of_the_game();
 void AddSC_custom_sprays();
+void AddSC_custom_arena_screen();
 void AddSC_custom_fart_cloud();
 void AddSC_pet_garden();
 void AddSC_custom_rolled_gear();
@@ -183,6 +184,7 @@ void AddCustomScripts()
     AddSC_custom_death_throw_command();
     AddSC_custom_play_of_the_game();
     AddSC_custom_sprays();
+    AddSC_custom_arena_screen();
     AddSC_custom_fart_cloud();
     AddSC_pet_garden();
     AddSC_custom_rolled_gear();
