@@ -154,6 +154,7 @@ local function Items()
     for i = 1, 19 do if GetInventoryItemID("player", i) and GetInventoryItemID("player", i) >= 300000 and GetInventoryItemID("player", i) < 306000 then Log("already worn: " .. i) end end
     local before = Stats()
     Say("before", before)
+    if UnitIsDeadOrGhost("player") then GM(".revive", 1.5) end      -- a test before this one may have died
     GM(".gm on")
     for _, entry in ipairs(JUST_LOOK) do Look(entry) end
     local expected = {}
@@ -229,6 +230,8 @@ local function Monsters()
         if x then GM((".go xyz %s %s %.1f 1"):format(x, y, z:gsub("%.$", "") + 0.5), 0.8) break end
     end
     GM(".gm off")
+    SetCVar("autoLootDefault", "0")                 -- or the window is empty before anybody looks
+    if not UnitExists("target") then Secure("TargetLastTarget()") end
     GM(".damage " .. UnitHealth("target"), 0.5)     -- a blow of my own: what .die kills is nobody's and has no loot
     for try = 1, 5 do
         Log(("corpse: exists %s, dead %s, tapped %s by us %s, near %s"):format(tostring(UnitExists("target")), tostring(UnitIsDead("target")),
