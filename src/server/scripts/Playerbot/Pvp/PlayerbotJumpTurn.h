@@ -53,7 +53,12 @@ namespace JumpTurn
     // Is the target in front of the bot as other players see it? A running bot
     // is drawn facing the way it runs; SetInFront turns it on the server only,
     // so isInFront can be true for a bot that everyone sees from behind.
-    bool IsSeenInFront(Player const* player, Unit const* target);
+    bool IsSeenInFront(Player const* player, Unit const* target, SpellInfo const* spellInfo);
+
+    // How much of what is ahead counts as in front for this spell: half a
+    // circle for a shot, a quarter for a cone (Cone of Cold, Dragon's Breath,
+    // Wyrm's Shadow), which goes off anyway and hits nobody outside it.
+    float FacingArc(SpellInfo const* spellInfo);
 
     // In the air (or dropping back down after being stopped there). Whatever
     // stops, plants or steers a bot has to wait for this to end.

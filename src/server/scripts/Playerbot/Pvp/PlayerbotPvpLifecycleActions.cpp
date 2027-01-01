@@ -4031,6 +4031,21 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         return exactDistance - target->GetSpeed(MOVE_RUN) * seconds <= safeShootMin;
     }
 
+    // Yards per second the target is putting between itself and the hunter by
+    // running, 0 when it stands or comes closer.
+    float HunterTargetRecedingSpeed(Player const* player, Unit const* target)
+    {
+        if (target->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED))
+            return 0.0f;
+        if (!target->isMoving() && !target->HasUnitState(UNIT_STATE_MOVING | UNIT_STATE_MOVE))
+            return 0.0f;
+
+        float const along = std::cos(target->GetOrientation() - player->GetAbsoluteAngle(target));
+        if (target->HasUnitMovementFlag(MOVEMENTFLAG_BACKWARD))
+            return std::max(0.0f, -along * target->GetSpeed(MOVE_RUN_BACK));
+        return std::max(0.0f, along * target->GetSpeed(MOVE_RUN));
+    }
+
     bool DriveHunterKiteLoop(Player* player, Unit* target, CombatPositioningProfile const& profile)
     {
         if (!player || player->GetClass() != CLASS_HUNTER || !target || !target->IsAlive())
@@ -4045,7 +4060,11 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
 
         float const exactDistance = rangeInfo.exactDistance;
         float const minAutoShotRange = rangeInfo.minRange;
-        float const maxAutoShotRange = rangeInfo.maxRange;
+        // What is left of the range once the hunter stands still to shoot.
+        // Planned with the running allowance, it stopped just outside, lost
+        // the shot, ran a step closer and stopped again, for as long as the
+        // target kept walking away.
+        float const maxAutoShotRange = rangeInfo.maxRange - rangeInfo.movingAllowance;
 
         uint32 const nowMs = GameTime::GetGameTimeMS();
         uint64 const hunterGuidRaw = player->GetGUID().GetRawValue();
@@ -4091,7 +4110,12 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         uint32 const* coreRejectUntilMs = playerbot::LockedFind(g_HunterAutoShotCoreRejectUntilMs, hunterGuidRaw);
         bool const coreRejectsAutoShot = coreRejectUntilMs && *coreRejectUntilMs > nowMs;
 
-        bool const inAutoShotBand = hasLos && exactDistance > safeShootMin && exactDistance <= maxAutoShotRange;
+        // A target walking off has to be in range still when the aim is done.
+        float const recedingSpeed = HunterTargetRecedingSpeed(player, target);
+        float const aimSeconds = 0.5f * player->m_modAttackSpeedPct[RANGED_ATTACK] + 0.1f;
+        bool const walksOutOfRange = recedingSpeed > 0.0f && exactDistance + recedingSpeed * aimSeconds > maxAutoShotRange;
+
+        bool const inAutoShotBand = hasLos && exactDistance > safeShootMin && exactDistance <= maxAutoShotRange && !walksOutOfRange;
         bool const tooClose = exactDistance <= safeShootMin;
 
         if (playerbot::PvpCore::HasBreakableCrowdControlFor(player, target))
@@ -4153,6 +4177,25 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         // handled separately below, before this is ever reached).
         auto pursueDesiredDistance = [&](char const* reason) -> bool
         {
+            // After somebody on the run: keep running until well inside, in one
+            // go. Holding the ideal range exactly means a stop and a start for
+            // every few yards the target makes.
+            if (!shouldCommitForBite && recedingSpeed > 2.0f)
+            {
+                float const closeEnough = std::max(safeShootMin + 3.0f, idealRange - 10.0f);
+                if (walksOutOfRange || exactDistance > (player->isMoving() ? closeEnough : idealRange + 2.0f))
+                    return IssueHumanLikeFollow(player, target, std::max(safeShootMin + 1.0f, idealRange - 15.0f), 3.0f, 500) ||
+                        player->isMoving();
+
+                StopHunterTargetMovementForPlant(player);
+                if (hasLos)
+                {
+                    player->SetFacingToObject(target);
+                    player->SetInFront(target);
+                }
+                return true;
+            }
+
             if (std::fabs(exactDistance - desiredDistance) <= 2.0f)
             {
                 StopHunterTargetMovementForPlant(player);
