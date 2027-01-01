@@ -17,6 +17,12 @@ Random Pet: nothing to wear or use, so nothing that counts in an arena or a batt
 barrels are played in the garden, Memory, Rock Paper Scissors, Bounce and Ball in a window. Each brings one to three fruit a day by the day's
 best score; what a window reports has to be possible in the time it took.
 
+**The field** is the one thing in here that earns something for the world outside. Everybody has twelve tiles of their own on the same ground and sees only those: till, plant,
+water, harvest, a click for each. A plant grows only while the soil is wet, a watering lasts a day, and a dry one waits. Five crops take 6 hours to 7 days;
+a full field tended well earns 3 to 6 gold a day whatever grows on it, or the crops are fed to the pets. A golden crop (1 to 30 %) is worth a depleted Centurion Mark,
+one a day for each **account**, not each character. Idle pets water thirsty tiles, trained ones more often. Seeds and harvest are at the keeper's. The objects are put up by the script for
+one player each (`GameObjectAI::IsSeenBy`), so they need no spawn numbers. Prices and chances: `CROPS` in `pet_garden.cpp`, `Centurion.PetGarden.Farm*`.
+
 Every pet can be given a **name** in its menu (2 to 16 letters, checked against the realm's list of bad words, `pet_garden_pet.nick`). It goes
 by it in the garden, in races and battles, on expeditions and as a companion out in the world.
 
@@ -31,7 +37,7 @@ by it in the garden, in races and battles, on expeditions and as a companion out
 | `src/server/scripts/Custom/pet_garden.cpp` | the garden itself; settings `Centurion.PetGarden.*` |
 | `src/server/game/Maps/SharedInstances.*` | instances whose script says who enters which copy: no binds, saves or hourly limit |
 | `clientedits/petgarden/CENTURION_PetGarden.lua`, `CENTURION_PetGardenGames.lua` | battle window, invitation, shrine and expedition cards; the four games. In the client they are in `WoW/Source/Ui/Centurion/Gameplay/Realm/Modules` of centurion-mados |
-| `qa_run.ps1`, `qa_realm.sh` | the tests on the private realm: parts 1 to 8 in a client (`clientedits/mados/qa/scenarios/pet_garden.lua`), `visit` with two scripted players, `quick` the same without the battle, the race and the drills |
+| `qa_run.ps1`, `qa_realm.sh` | the tests on the private realm: parts 1 to 10 in a client (10: the field) (`clientedits/mados/qa/scenarios/pet_garden.lua`), `visit` with two scripted players, `quick` the same without the battle, the race and the drills, `farm` the field |
 | `visit.py`, `visit.sh` | those two: invited, arriving, a battle and a race against each other, sent home; the shrine, the games, expeditions, all five drills, and that all of it is remembered |
 | `remake.sh` | tables, packs and test archive again on what is live now, in one go; with `unmix.py` (takes our rows out of the live tables) and `compare.py` (what would change) |
 | `release_packs.sh` | the client packs for a release, made from the live ones and compared with them |

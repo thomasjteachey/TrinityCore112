@@ -2391,7 +2391,7 @@ namespace
             ChatHandler(player->GetSession()).PSendSysMessage("Poppy pays you %s for %u %s.", Money(pays).c_str(), sold, sold == 1 ? CROPS[crop].name : CROPS[crop].names);
         }
 
-        // One a day for all characters of an account: marks can be sent on.
+        // One a day for all characters of an account together.
         void SwapGolden(Player* player)
         {
             Visitor* visitor = Find(player);
