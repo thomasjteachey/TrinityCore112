@@ -1345,6 +1345,243 @@ namespace
         { 41000, "", "", "" },
     };
 
+    // ---------------------------------------------------------------- the asides
+
+    using Tales::Aside;
+
+    char const* const kAsideKeys[] =
+    {
+        "any", "blade", "horse", "sneak", "steps", "bury", "dance", "rabbit", "puddle", "speech",
+        "bows", "eulogy", "scary", "proposal", "waving", "map", "rock", "followed", "mapup",
+        "band", "search", "cult", "ambush", "procession", "droids", "boulder", "coconuts", "ring"
+    };
+    static_assert(std::size(kAsideKeys) == size_t(Aside::Max));
+
+    // Which aside, which of its lines, and which of them says it. Several of one
+    // number: any of them will do. What happens in between is in
+    // custom_tales_asides.inl, which counts on the numbers.
+    Tales::AsideLine const kAsideLines[] =
+    {
+        { Aside::Blade, 0, 0, "No. Too slow. They'd have had time to sit down." },
+        { Aside::Blade, 1, 0, "HA! And they'll all say, who IS that?" },
+        { Aside::Blade, 2, 0, "...Nobody saw." },
+        { Aside::Blade, 3, 0, "I meant to do that. It's a throw. It's a short one." },
+
+        { Aside::Horse, 0, 0, "No. We AGREED. You carry me, and I do the thinking." },
+        { Aside::Horse, 1, 0, "Don't look at me like that. I saw what you did to the hat." },
+        { Aside::Horse, 2, 0, "I am not walking. I have my PRIDE." },
+        { Aside::Horse, 3, 0, "...It's that way, is it?" },
+        { Aside::Horse, 4, 0, "FINE. You were right about the bridge as well. Are you happy?" },
+
+        { Aside::Sneak, 0, 0, "I am a shadow." },
+        { Aside::Sneak, 1, 0, "...I am a bush." },
+        { Aside::Sneak, 2, 0, "Bushes don't talk. Hush." },
+        { Aside::Sneak, 3, 0, "And nobody saw a thing. It's a gift." },
+
+        { Aside::Steps, 0, 0, "Forty-one. Forty-two. Forty-three." },
+        { Aside::Steps, 1, 0, "Forty-four. Forty... did I say forty-three?" },
+        { Aside::Steps, 2, 0, "Oh, for pity's SAKE." },
+        { Aside::Steps, 3, 0, "One. Two. Three. Nobody talk to me." },
+
+        { Aside::Bury, 0, 0, "There. Nobody will EVER find that." },
+        { Aside::Bury, 1, 0, "...What if somebody found it?" },
+        { Aside::Bury, 2, 0, "Still there." },
+        { Aside::Bury, 3, 0, "Was it deep enough? I don't think it was deep enough." },
+        { Aside::Bury, 4, 0, "Still there. ...I'll just sit with it." },
+
+        { Aside::Dance, 0, 0, "...Ninety-eight. Ninety-nine. Very good fire, this." },
+        { Aside::Dance, 1, 0, "I was putting it OUT. With my feet. That's how it's done." },
+
+        { Aside::Rabbit, 0, 0, "Captain." },
+        { Aside::Rabbit, 1, 0, "All quiet on the road, sir. Two wolves, and one of them has resigned." },
+        { Aside::Rabbit, 2, 0, "Yes, sir. ...No, sir. I wouldn't question it, sir." },
+        { Aside::Rabbit, 3, 0, "Thank you, sir. It's an honour, sir." },
+
+        { Aside::Puddle, 0, 0, "Shh. They're shy." },
+        { Aside::Puddle, 1, 0, "There was a puddle here this morning. I'm giving it time." },
+        { Aside::Puddle, 2, 0, "I've got one! It's HUGE! It's... it's my own boot." },
+        { Aside::Puddle, 3, 0, "Good boot, mind. Fought like a trout." },
+
+        { Aside::Speech, 0, 0, "Soldiers of {zone}! THEY have the numbers! THEY have the walls!" },
+        { Aside::Speech, 1, 0, "But WE have... we have..." },
+        { Aside::Speech, 2, 0, "...What do we have? I had it in the bath." },
+        { Aside::Speech, 3, 0, "We have HEART! And I say to you, this very night, we..." },
+        { Aside::Speech, 4, 0, "...How long have you been there?" },
+        { Aside::Speech, 5, 0, "It's a nice tree. I was telling it that it's a nice tree." },
+
+        { Aside::Bows, 0, 0, "After you." },
+        { Aside::Bows, 1, 1, "No, no. After YOU." },
+        { Aside::Bows, 2, 0, "I couldn't possibly. You were here first." },
+        { Aside::Bows, 3, 1, "But you're the elder, I think." },
+        { Aside::Bows, 4, 0, "That's very kind. ...What do you mean by that?" },
+        { Aside::Bows, 5, 1, "Nothing! I only meant, please, do. Strike." },
+        { Aside::Bows, 6, 0, "I insist." },
+        { Aside::Bows, 7, 1, "...Same time tomorrow?" },
+        { Aside::Bows, 8, 0, "Same time tomorrow." },
+
+        { Aside::Eulogy, 0, 0, "We have come to say farewell to {other}, who was brave, and tall..." },
+        { Aside::Eulogy, 1, 1, "Taller." },
+        { Aside::Eulogy, 2, 0, "...who was VERY tall, and died as they lived..." },
+        { Aside::Eulogy, 3, 1, "Rich. Say rich." },
+        { Aside::Eulogy, 4, 0, "...owing me two silver." },
+        { Aside::Eulogy, 5, 1, "That was a GIFT." },
+        { Aside::Eulogy, 6, 0, "{other} leaves behind a hat." },
+        { Aside::Eulogy, 7, 1, "The hat goes WITH me." },
+        { Aside::Eulogy, 8, 0, "You keep TALKING! You said it was to sound natural!" },
+        { Aside::Eulogy, 9, 1, "Well, say it better, then! I'm only going to die the once!" },
+
+        { Aside::Scary, 0, 0, "Go on, then. Show me." },
+        { Aside::Scary, 1, 1, "...Rar?" },
+        { Aside::Scary, 2, 0, "No. From the STOMACH." },
+        { Aside::Scary, 3, 1, "Rar." },
+        { Aside::Scary, 4, 0, "You sound as if you're agreeing with somebody. Think of a thing you hate." },
+        { Aside::Scary, 5, 1, "...Soup with bits in." },
+        { Aside::Scary, 6, 0, "Good. GOOD. Now, be angry at the bits." },
+        { Aside::Scary, 7, 1, "RAAAAAAAR!" },
+        { Aside::Scary, 8, 0, "...I need to sit down." },
+        { Aside::Scary, 9, 1, "Was that the stomach?" },
+
+        { Aside::Proposal, 0, 1, "Excuse me. Is it far to {place}?" },
+        { Aside::Proposal, 1, 0, "I have waited my whole life for somebody to ask me that." },
+        { Aside::Proposal, 2, 1, "It's only that my feet hurt." },
+        { Aside::Proposal, 3, 0, "Will you make me the happiest soul in {zone}?" },
+        { Aside::Proposal, 4, 1, "...Is it left at the bridge, or is it right?" },
+        { Aside::Proposal, 5, 0, "LEFT, my heart! Always left!" },
+        { Aside::Proposal, 6, 1, "Thank you." },
+        { Aside::Proposal, 7, 0, "They said THANK YOU!" },
+
+        { Aside::Waving, 0, 0, "Hello!" },
+        { Aside::Waving, 1, 1, "HELLO! It's been AGES!" },
+        { Aside::Waving, 2, 0, "It HAS! How's... how's the family?" },
+        { Aside::Waving, 3, 1, "Big! Bigger! And how's... yours?" },
+        { Aside::Waving, 4, 0, "Also big!" },
+        { Aside::Waving, 5, 1, "...We've never met, have we." },
+        { Aside::Waving, 6, 0, "No. But it's too late now. I've asked after your family." },
+        { Aside::Waving, 7, 1, "I'll see you at the wedding, then?" },
+        { Aside::Waving, 8, 0, "I wouldn't miss it!" },
+
+        { Aside::Map, 0, 0, "The only one of its kind. Drawn from memory, by somebody who'd never been." },
+        { Aside::Map, 1, 1, "What's this cross?" },
+        { Aside::Map, 2, 0, "That's where the treasure is." },
+        { Aside::Map, 3, 1, "And this, next to it?" },
+        { Aside::Map, 4, 0, "That's that, there." },
+        { Aside::Map, 5, 1, "Then the cross is HERE! I'm STANDING on it!" },
+        { Aside::Map, 6, 0, "You see? It's working already. That'll be forty silver." },
+        { Aside::Map, 7, 1, "FORTY? It's worth TWICE that!" },
+
+        { Aside::Rock, 0, 0, "Anything?" },
+        { Aside::Rock, 1, 1, "No." },
+        { Aside::Rock, 2, 0, "It moved on Tuesday." },
+        { Aside::Rock, 3, 1, "It did NOT move on Tuesday." },
+        { Aside::Rock, 4, 0, "That's what it wants us to put in the report." },
+        { Aside::Rock, 5, 1, "...Who are we guarding it FROM?" },
+        { Aside::Rock, 6, 0, "We don't ask that." },
+        { Aside::Rock, 7, 1, "Or are we guarding everybody from IT?" },
+        { Aside::Rock, 8, 0, "We ESPECIALLY don't ask that." },
+
+        { Aside::Followed, 0, 0, "We're being followed. I can feel it." },
+        { Aside::Followed, 1, 1, "Since when?" },
+        { Aside::Followed, 2, 0, "Since the bridge. Somebody about your height." },
+        { Aside::Followed, 3, 1, "Did you see a face?" },
+        { Aside::Followed, 4, 0, "No. Every time I turn round, there's only you." },
+        { Aside::Followed, 5, 1, "That's how good they are." },
+        { Aside::Followed, 6, 0, "I'm glad you're here." },
+        { Aside::Followed, 7, 1, "I've been here the whole time." },
+
+        { Aside::MapUp, 0, 0, "North's at the top." },
+        { Aside::MapUp, 1, 1, "The top's UP. That's where the sky is." },
+        { Aside::MapUp, 2, 0, "The top of the MAP. So we want to go that way." },
+        { Aside::MapUp, 3, 1, "That's a hedge." },
+        { Aside::MapUp, 4, 0, "Turn it round, then." },
+        { Aside::MapUp, 5, 1, "If I turn it round, we'll be going BACKWARDS." },
+        { Aside::MapUp, 6, 0, "...Then WE turn round, and we leave the map where it is." },
+        { Aside::MapUp, 7, 1, "THAT'S it. That's why you hold the purse." },
+        { Aside::MapUp, 8, 1, "...WHERE ARE YOU GOING?" },
+
+        { Aside::Band, 0, 0, "Ready? From the top. And..." },
+        { Aside::Band, 1, 0, "OOM. Pah. OOM. Pah." },
+        { Aside::Band, 2, 1, "Ta-ta-ta-TAAAA!" },
+        { Aside::Band, 3, 2, "Rrrrrum-tum-tum. Rrrrrum-tum-tum." },
+        { Aside::Band, 4, 3, "Ting." },
+        { Aside::Band, 5, 0, "Who's on the big drum?" },
+        { Aside::Band, 6, 3, "I AM the big drum. I've got a cold." },
+        { Aside::Band, 7, 0, "OOM. Pah. OOM. Pah." },
+        { Aside::Band, 8, 3, "...Ting." },
+
+        { Aside::Search, 0, 0, "{other}! {other}! WHERE ARE YOU?" },
+        { Aside::Search, 1, 1, "We've been at it since dawn. What did they look like?" },
+        { Aside::Search, 2, 2, "I'll help. Who have we lost?" },
+        { Aside::Search, 3, 0, "{other}. About so high. Boots like yours." },
+        { Aside::Search, 4, 2, "That's terrible. I'm called {other}." },
+        { Aside::Search, 5, 0, "It's a common name. Have you looked under that?" },
+        { Aside::Search, 6, 1, "What if they don't WANT to be found?" },
+        { Aside::Search, 7, 2, "We keep looking. {other} would do the same for us." },
+        { Aside::Search, 8, 2, "{other}! IT'S ALL RIGHT! NOBODY'S ANGRY!" },
+
+        { Aside::Cult, 0, 0, "The hour is COME! The sky shall open! It ENDS, at NOON!" },
+        { Aside::Cult, 1, 1, "It's ten past." },
+        { Aside::Cult, 2, 0, "...It ends at ABOUT noon." },
+        { Aside::Cult, 3, 2, "I gave away my chickens." },
+        { Aside::Cult, 4, 3, "I told my captain what I thought of the moustache." },
+        { Aside::Cult, 5, 0, "It may be noon somewhere ELSE first." },
+        { Aside::Cult, 6, 1, "So do we come back after lunch?" },
+        { Aside::Cult, 7, 0, "Bring a blanket. The End has been held up." },
+        { Aside::Cult, 8, 2, "Who do I see about the chickens?" },
+
+        { Aside::Ambush, 0, 0, "Right. They come round the bend, we jump out, and I say, your money or your life!" },
+        { Aside::Ambush, 1, 1, "You said it LAST time." },
+        { Aside::Ambush, 2, 0, "I've got the voice for it." },
+        { Aside::Ambush, 3, 2, "Could we each have a bit? I could do OR." },
+        { Aside::Ambush, 4, 1, "I'll be YOUR MONEY." },
+        { Aside::Ambush, 5, 0, "FINE. From the top. One, two..." },
+        { Aside::Ambush, 6, 1, "YOUR MONEY!" },
+        { Aside::Ambush, 7, 2, "OR!" },
+        { Aside::Ambush, 8, 0, "...I've forgotten mine." },
+        { Aside::Ambush, 9, 2, "It was LIFE, boss. You had LIFE." },
+
+        { Aside::Procession, 0, 0, "Slowly, now. With RESPECT." },
+        { Aside::Procession, 1, 1, "Boss. The graveyard was the other left." },
+        { Aside::Procession, 2, 0, "...We are turning round. With RESPECT." },
+        { Aside::Procession, 3, 2, "Who is it we've got, anyway?" },
+        { Aside::Procession, 4, 0, "It's written on the box." },
+        { Aside::Procession, 5, 3, "I thought YOU had the box." },
+        { Aside::Procession, 6, 0, "...We are going a bit FASTER now. With RESPECT." },
+
+        { Aside::Droids, 0, 0, "Keep moving. Look natural." },
+        { Aside::Droids, 1, 2, "Beep." },
+        { Aside::Droids, 2, 3, "Bip. Bip-bip. BIP." },
+        { Aside::Droids, 3, 1, "That one's got a mouth on it." },
+        { Aside::Droids, 4, 0, "These aren't the gnomes you're looking for." },
+        { Aside::Droids, 5, 1, "Nobody asked." },
+        { Aside::Droids, 6, 0, "You see? It's working." },
+        { Aside::Droids, 7, 2, "...Boop." },
+
+        { Aside::Boulder, 0, 0, "AAAAAAAAH! DON'T LOOK BACK! DON'T LOOK BAAAACK!" },
+        { Aside::Boulder, 1, 1, "YOU DROP HAT!" },
+        { Aside::Boulder, 2, 1, "...Every time." },
+
+        { Aside::Coconuts, 0, 1, "Clop. Clop. Clop. Clop." },
+        { Aside::Coconuts, 1, 0, "WHOA, there!" },
+        { Aside::Coconuts, 2, 1, "Clop-clop. ...Clop." },
+        { Aside::Coconuts, 3, 0, "Good day to you! We seek a castle. People shout from the top of it." },
+        { Aside::Coconuts, 4, 1, "They'll be wondering where I got the coconuts." },
+        { Aside::Coconuts, 5, 0, "NOBODY is wondering that." },
+        { Aside::Coconuts, 6, 1, "It was a bird. It had help." },
+        { Aside::Coconuts, 7, 0, "ONWARD!" },
+        { Aside::Coconuts, 8, 1, "Clop. Clop. Clop. Clop." },
+
+        { Aside::Ring, 0, 0, "Are we there yet?" },
+        { Aside::Ring, 1, 1, "No." },
+        { Aside::Ring, 2, 0, "Are we there NOW?" },
+        { Aside::Ring, 3, 1, "That's nine times since breakfast. The first breakfast." },
+        { Aside::Ring, 4, 0, "It's heavier than it looks, this ring." },
+        { Aside::Ring, 5, 1, "Well, let me have a go of it." },
+        { Aside::Ring, 6, 0, "NO! ...Sorry. No. Thank you." },
+        { Aside::Ring, 7, 1, "We could have asked the eagles, you know." },
+        { Aside::Ring, 8, 0, "...WHAT eagles?" },
+        { Aside::Ring, 9, 1, "Nothing. Keep walking." },
+    };
+
     // Indices into kLines by tale and moment, built once.
     struct Index
     {
@@ -1391,6 +1628,29 @@ namespace Tales
         if (rows->empty())
             return nullptr;
         return kLines[(*rows)[urand(0, uint32(rows->size()) - 1)]].Text;
+    }
+
+    char const* KeyOf(Aside aside)
+    {
+        return aside < Aside::Max ? kAsideKeys[size_t(aside)] : kAsideKeys[0];
+    }
+
+    Aside AsideFromKey(std::string const& key)
+    {
+        for (size_t i = 1; i < std::size(kAsideKeys); ++i)
+            if (key == kAsideKeys[i])
+                return Aside(i);
+        return Aside::Any;
+    }
+
+    AsideLine const* PickAsideLine(Aside aside, uint8 number)
+    {
+        AsideLine const* picked = nullptr;
+        uint32 found = 0;
+        for (AsideLine const& line : kAsideLines)
+            if (line.What == aside && line.Number == number && !urand(0, found++))
+                picked = &line;
+        return picked;
     }
 
     Zone const& ZoneLore(uint32 zoneId)

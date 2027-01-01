@@ -185,6 +185,53 @@ namespace Tales
         Max
     };
 
+    // Small things by the road, that ask nothing of anybody
+    // (custom_tales_asides.inl).
+    enum class Aside : uint8
+    {
+        Any = 0,
+        // One bot, alone.
+        Blade,              // draws it beautifully, twice
+        Horse,              // and who carries whom
+        Sneak,              // a shadow, or possibly a bush
+        Steps,              // has lost count
+        Bury,               // is it still there?
+        Dance,              // it was putting the fire out
+        Rabbit,             // reports to the captain
+        Puddle,             // there was one this morning
+        Speech,             // to a tree
+        // Two.
+        Bows,               // after you
+        Eulogy,             // and the deceased has notes
+        Scary,              // from the stomach
+        Proposal,           // only wanted the way to town
+        Waving,             // have never met
+        Map,                // of here
+        Rock,               // is being guarded
+        Followed,           // by somebody about your height
+        MapUp,              // up is where the sky is
+        // More.
+        Band,               // without the instruments
+        Search,             // for one of the searchers
+        Cult,               // it is ten past
+        Ambush,             // who says what
+        Procession,         // the other left
+        // In costume.
+        Droids,             // not the gnomes you are looking for
+        Boulder,            // it dropped its hat
+        Coconuts,           // nobody is asking
+        Ring,               // are they there yet
+        Max
+    };
+
+    struct AsideLine
+    {
+        Aside What;
+        uint8 Number;
+        uint8 Who;          // which of them says it
+        char const* Text;
+    };
+
     struct Zone
     {
         uint32 Id;
@@ -201,6 +248,11 @@ namespace Tales
     // break in it is a pause in the speech.
     char const* PickLine(Tale tale, Moment moment);
     Zone const& ZoneLore(uint32 zoneId);
+
+    char const* KeyOf(Aside aside);                  // "blade"
+    Aside AsideFromKey(std::string const& key);      // Any when there is no such aside
+    // One of the aside's lines of this number, or null.
+    AsideLine const* PickAsideLine(Aside aside, uint8 number);
 
     // --- for the rest of the realm ------------------------------------------
 

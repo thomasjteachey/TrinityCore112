@@ -20364,7 +20364,7 @@ namespace
             return true;
 
         float x = order.X, y = order.Y, z = order.Z;
-        float reach = 2.0f;
+        float reach = order.Reach;
         Player* follow = nullptr;
         if (!order.Follow.IsEmpty())
         {
@@ -21063,7 +21063,7 @@ namespace playerbot
     }
 
     PveManager::SceneLanding PveManager::LandSceneCast(std::vector<Player*> const& cast, Player* person,
-        SceneRefusals* refusals)
+        SceneRefusals* refusals, float const* towards)
     {
         auto const refuse = [refusals](std::string const& reason)
         {
@@ -21112,11 +21112,13 @@ namespace playerbot
             return SceneLanding::Done;
 
         // The same ring the hunters land on (ProcessPendingGuardianTeleports).
-        float const firstAngle = frand(0.0f, 2.0f * float(M_PI));
+        float const firstAngle = towards ? *towards : frand(0.0f, 2.0f * float(M_PI));
         constexpr uint8 kAttempts = 8;
         for (uint8 attempt = 0; attempt < kAttempts; ++attempt)
         {
-            float const angle = firstAngle + 2.0f * float(M_PI) * float(attempt) / float(kAttempts);
+            // Outwards from the first, one side and then the other.
+            float const step = float((attempt + 1) / 2) * (attempt % 2 ? 1.0f : -1.0f);
+            float const angle = firstAngle + 2.0f * float(M_PI) * step / float(kAttempts);
             float x = 0.0f, y = 0.0f, z = person->GetPositionZ();
             // Three yards over, so nobody placed around the spot is inside it.
             // Not GetNearPoint: that takes the height from the bot's own map, which

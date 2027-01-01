@@ -141,6 +141,11 @@ namespace
         float Stakes = 2.0f;
         struct Place { uint32 MapId = 0; float X = 0.0f, Y = 0.0f, Z = 0.0f, Yards = 0.0f; };
         std::vector<Place> QuietPlaces;     // no tale begins for anybody in one
+        bool Asides = true;
+        std::set<Tales::Aside> AsidesOff;
+        uint32 AsideMinMinutes = 3;
+        uint32 AsideMaxMinutes = 7;
+        uint32 AsidesAtOnce = 5;
     };
 
     Config s_cfg;
@@ -167,6 +172,19 @@ namespace
         c.MinMinutes = number("Centurion.Tales.MinMinutes", 8, 1, 1440);
         c.MaxMinutes = std::max(c.MinMinutes, number("Centurion.Tales.MaxMinutes", 18, 1, 1440));
         c.MaxAtOnce = number("Centurion.Tales.MaxAtOnce", 6, 0, 50);
+        c.Asides = sConfigMgr->GetBoolDefault("Centurion.Tales.Asides.Enable", true);
+        c.AsideMinMinutes = number("Centurion.Tales.Asides.MinMinutes", 3, 1, 600);
+        c.AsideMaxMinutes = std::max(c.AsideMinMinutes, number("Centurion.Tales.Asides.MaxMinutes", 7, 1, 600));
+        c.AsidesAtOnce = number("Centurion.Tales.Asides.MaxAtOnce", 5, 0, 50);
+        std::istringstream asidesOff(sConfigMgr->GetStringDefault("Centurion.Tales.Asides.Off", ""));
+        for (std::string key; std::getline(asidesOff, key, ','); )
+        {
+            key.erase(std::remove_if(key.begin(), key.end(), [](unsigned char ch) { return std::isspace(ch) != 0; }), key.end());
+            if (Tales::Aside const aside = Tales::AsideFromKey(key); aside != Tales::Aside::Any)
+                c.AsidesOff.insert(aside);
+            else if (!key.empty())
+                TC_LOG_ERROR("scripts.tales", "Centurion.Tales.Asides.Off names '{}', which is no aside.", key);
+        }
         c.RivalChance = number("Centurion.Tales.RivalChance", 50, 0, 100);
         c.LevelsBelow = number("Centurion.Tales.LevelsBelow", 2, 0, 80);
         c.LevelsAbove = number("Centurion.Tales.LevelsAbove", 2, 0, 80);
@@ -5154,6 +5172,8 @@ namespace
         g_sitters.remove_if([](Sitter const& sitter) { return !sitter.Until; });
     }
 
+#include "custom_tales_asides.inl"
+
     void Direct()
     {
         uint32 const now = Now();
@@ -5226,6 +5246,9 @@ namespace
         for (Scene& scene : g_scenes)
             End(scene, false, why);
         g_scenes.clear();
+        for (Sketch& s : g_sketches)
+            Finish(s, why);
+        g_sketches.clear();
         while (!g_recruits.empty())
         {
             Recruit copy = g_recruits.front();
@@ -5489,7 +5512,7 @@ public:
         _sinceTick = 0;
 
         ReadNotes();
-        if (!On() && (!g_scenes.empty() || !g_recruits.empty()))
+        if (!On() && (!g_scenes.empty() || !g_recruits.empty() || !g_sketches.empty()))
             EndEverything("switched off");
 
         // Scenes are only ever added at the end, so a parting recruit's new
@@ -5499,6 +5522,7 @@ public:
                 RunScene(scene);
         g_scenes.remove_if([](Scene const& scene) { return scene.Now == Phase::Done; });
 
+        TickAsides(On());
         TickRecruits();
         TickLingering();
         TickLooks();
@@ -5512,7 +5536,10 @@ public:
         {
             _sinceDirector = 0;
             if (On())
+            {
                 Direct();
+                DirectAsides();
+            }
         }
     }
 
@@ -5686,6 +5713,7 @@ public:
             { "status", HandleStatus, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "force",  HandleForce,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "body",   HandleBody,   rbac::RBAC_PERM_COMMAND_GM, Console::No },
+            { "aside",  HandleAside,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "seen",   HandleSeen,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "answer", HandleAnswer, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "person", HandlePerson, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -5724,6 +5752,10 @@ public:
             handler->PSendSysMessage("  %u %s for %s, %s: %s", scene.Id, Tales::KeyOf(scene.What), scene.PersonName.c_str(),
                 kPhases[size_t(scene.Now)], cast.c_str());
         }
+        for (Sketch const& s : g_sketches)
+            handler->PSendSysMessage("  aside %u %s for %s: %s, %u to come", s.Id, Tales::KeyOf(s.What), s.PersonName.c_str(),
+                s.Now == Sketch::Stage::Landing ? "landing" : s.Now == Sketch::Stage::Coming ? "waiting to be come by"
+                    : s.Now == Sketch::Stage::Playing ? "playing" : "leaving", uint32(s.Beats.size()));
         for (Sitter const& sitter : g_sitters)
         {
             Player* person = Find(sitter.Person);
@@ -5762,6 +5794,20 @@ public:
         }
         handler->SendSysMessage(Begin(person, tale, nullptr, true, how && *how == "near") ? "It has set out."
             : "Nobody free, near enough in level, to play it, or it is one that follows and they have no room.");
+        return true;
+    }
+
+    // .tales aside <name> <person> [near] - something small by the road.
+    static bool HandleAside(ChatHandler* handler, std::string key, std::string who, Optional<std::string> how)
+    {
+        Tales::Aside const aside = Tales::AsideFromKey(key);
+        Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
+        if (aside == Tales::Aside::Any || !person || !IsPerson(person) || !InOpenWorld(person) || !On())
+        {
+            handler->SendSysMessage("No such aside, or that is not a person in the open world, or the tales are off.");
+            return true;
+        }
+        handler->SendSysMessage(BeginAside(person, aside, how && *how == "near") ? "They have set out." : "Nobody is free to play it.");
         return true;
     }
 
@@ -5951,7 +5997,10 @@ public:
         if (!bot)
             return false;
         auto const look = g_looks.find(bot->GetGUID().GetRawValue());
-        handler->PSendSysMessage("%s: model %u (own %u), size %.2f, %s, %s, %s", bot->GetName().c_str(), bot->GetDisplayId(),
+        handler->PSendSysMessage("%s: emote %u, weapon %s, standing %u, stance flags %u; model %u (own %u), size %.2f, %s, %s, %s", bot->GetName().c_str(),
+            bot->GetUInt32Value(UNIT_NPC_EMOTESTATE), !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) ||
+                bot->GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + EQUIPMENT_SLOT_MAINHAND * 2) ? "shown" : "MISSING",
+            uint32(bot->GetStandState()), uint32(bot->GetByteValue(UNIT_FIELD_BYTES_1, 2)), bot->GetDisplayId(),
             bot->GetNativeDisplayId(), bot->GetObjectScale(), bot->IsVisible() ? "seen" : "hidden", bot->IsAlive() ? "alive" : "dead",
             look == g_looks.end() ? "itself" : look->second.ShedAt ? "in costume, its part over" : "in costume");
         return true;
