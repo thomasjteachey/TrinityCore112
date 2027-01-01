@@ -1188,7 +1188,11 @@ public:
         handler->PSendSysMessage("The painter is %s; %zu pictures, %zu inns.", _config.Enabled && _ready ? "on" : "off", _pictures.size(), INNS.size());
         static char const* const STAGES[] = { "landing", "coming", "waiting", "drawing", "leaving", "done" };
         for (Sitting const& sitting : _sittings)
+        {
             handler->PSendSysMessage("  %s: %s for %u s", sitting.Name.c_str(), STAGES[size_t(sitting.Now)], (getMSTime() - sitting.Since) / IN_MILLISECONDS);
+            if (Player const* bot = Troupe::Find(sitting.Painter))
+                handler->PSendSysMessage("    at %.1f %.1f %.1f %u %.2f", bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId(), bot->GetOrientation());
+        }
         for (auto itr = _pictures.rbegin(); itr != _pictures.rend() && itr - _pictures.rbegin() < 15; ++itr)
             handler->PSendSysMessage("  %u: %s, \"%s\", %s, %s", itr->Id, itr->Name.c_str(), itr->Title.c_str(), INNS[itr->Inn].Name, itr->Spot >= 0 ? "hangs" : "not dry");
         return true;

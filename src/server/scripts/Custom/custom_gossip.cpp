@@ -1609,7 +1609,12 @@ public:
         handler->PSendSysMessage("Gossip is %s; %zu stories, %zu inns.", _config.Enabled && _ready ? "on" : "off", _stories.size(), Inns().size());
         static char const* const STAGES[] = { "landing", "coming", "waiting", "talking", "resting", "done" };
         for (Talk const& talk : _talks)
+        {
             handler->PSendSysMessage("  %s and %s: %s for %u s", talk.Names[0].c_str(), talk.Names[1].c_str(), STAGES[size_t(talk.Now)], (getMSTime() - talk.Since) / IN_MILLISECONDS);
+            for (ObjectGuid const& guid : talk.Cast)
+                if (Player const* bot = Troupe::Find(guid))
+                    handler->PSendSysMessage("    at %.1f %.1f %.1f %u %.2f", bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId(), bot->GetOrientation());
+        }
         size_t shown = 0;
         for (auto itr = _stories.rbegin(); itr != _stories.rend() && shown < 12; ++itr, ++shown)
             handler->PSendSysMessage("  %u: %s, %s, %s, %u, %s ago", itr->Id, itr->Name.c_str(), Gossip::KeyOf(itr->What), itr->Other.c_str(), itr->Number,
