@@ -230,6 +230,8 @@ local function Monsters()
         if x then GM((".go xyz %s %s %.1f 1"):format(x, y, z:gsub("%.$", "") + 0.5), 0.8) break end
     end
     GM(".gm off")
+    SetCVar("autoLootDefault", "0")                 -- or the window is empty before anybody looks
+    if not UnitExists("target") then Secure("TargetLastTarget()") end
     GM(".damage " .. UnitHealth("target"), 0.5)     -- a blow of my own: what .die kills is nobody's and has no loot
     for try = 1, 5 do
         Log(("corpse: exists %s, dead %s, tapped %s by us %s, near %s"):format(tostring(UnitExists("target")), tostring(UnitIsDead("target")),

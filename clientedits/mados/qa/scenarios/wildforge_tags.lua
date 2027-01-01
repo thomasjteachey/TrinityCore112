@@ -69,7 +69,7 @@ end
 local SHADES = { [0] = "e3d5b0", "7dffb8", "52c8ff", "ff7de3", "ff5a36" }       -- RolledGearTable.h, Color()
 local function Hex(r, g, b) return ("%02x%02x%02x"):format(r * 255 + 0.5, g * 255 + 0.5, b * 255 + 0.5) end
 
--- The plates on screen: how many, and the shade of the tag on the one that has it
+-- The plates on screen: how many, and the shade of the tag on that of my target (others walk by, and some are Wildforged)
 local function Plates()
     local count, shade, text = 0, nil, nil
     for _, frame in ipairs({ WorldFrame:GetChildren() }) do
@@ -77,14 +77,14 @@ local function Plates()
             local guid, _, r, g, b = CenturionNamePlateUnit(frame)
             if guid then
                 count = count + 1
-                if r then shade = Hex(r, g, b) end
+                if r and guid == UnitGUID("target") then shade = Hex(r, g, b) end
                 local function Search(parent)
                     for _, region in ipairs({ parent:GetRegions() }) do
                         if region:GetObjectType() == "FontString" and region:GetText() == "Wildforged" and region:IsVisible() then text = Hex(region:GetTextColor()) end
                     end
                     for _, child in ipairs({ parent:GetChildren() }) do Search(child) end
                 end
-                Search(frame)
+                if guid == UnitGUID("target") then Search(frame) end
             end
         end
     end
@@ -137,7 +137,7 @@ end
 local PRIMARY = { Strength = true, Agility = true, Stamina = true, Intellect = true, Spirit = true }
 local function Tooltips()
     local white, green = 0, 0
-    for entry = 302460, 302464 do GM(".additem " .. entry .. " 3", 0.6) end
+    for _, entry in ipairs({ 302461, 302462, 302463, 302464, 302462, 302463 }) do GM(".additem " .. entry, 0.6) end
     local shot
     for bag = 0, 4 do
         for slot = 1, GetContainerNumSlots(bag) do
@@ -175,7 +175,7 @@ local function PutUp(entry)
 end
 local function Auctions()
     GM(".modify money 9000000", 0.6)
-    GM(".additem 6096 2", 0.6)
+    GM(".additem 6096", 0.6) GM(".additem 6096", 0.6)
     GM(".npc add temp 8661", 1.5)
     Secure('TargetUnit("Auctioneer Beardo")')
     wait(0.5)
@@ -205,14 +205,22 @@ local function Auctions()
         return ours, others, total
     end
     local ours, others, all = Search("everything")
-    Check(ours + others > 0 and all >= 5, "without it the house shows everything")
+    Check(ours > 0 and others > 0 and all >= 5, "without it the house shows everything")
+    local mine = GetAuctionItemInfo("owner", 1)
+    BrowseName:SetText(mine)
+    ours = Search(mine)
+    Check(ours >= 1, "found by its name")
+    BrowseName:SetText("")
     check:Click()
     local only, none, total = Search("checked")
     Check(only >= 3 and none == 0 and total < all, "with it only Wildforged gear")
     Shot("browse, only Wildforged")
     BrowseName:SetText("Shirt")
     only, none = Search("checked, Shirt")
-    Check(only == 0 and none == 0, "together with a name")
+    Check(only == 0 and none == 0, "together with a name it does not have")
+    BrowseName:SetText(mine)
+    only, none = Search("checked, " .. mine)
+    Check(only >= 1 and none == 0, "and with one it has")
     BrowseName:SetText("")
     BrowseResetButton:Click()
     Check(not check:GetChecked(), "Reset clears it")
