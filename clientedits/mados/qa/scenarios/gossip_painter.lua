@@ -131,6 +131,7 @@ local script = coroutine.create(function()
     GM(".go xyz -9462.66 13.2 57.05 0 1.5708", 4)
     Check(Until(30, function() local hang, ready = MadosQAPictures() return hang > 0 and ready == hang end), "a picture hangs in the inn and is painted")
     Log(select(3, MadosQAPictures()))
+    ResetView(2) SetView(2)
     CameraZoomIn(50)
     wait(1)
     for _, spot in ipairs(SPOTS) do GM(".go xyz " .. spot, 1) Shot("the wall") end
