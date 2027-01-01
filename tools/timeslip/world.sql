@@ -15,7 +15,7 @@ INSERT INTO creature_template (entry, modelid1, modelid2, modelid3, name, subnam
 (@E + 4, 18023, 18091, 18092, 'Interned Orc',      NULL, 20, 20, 7, 1, 1, 1.14286, 2000, 2000, 1, 512, 7, '', 0, 3, 66, 'npc_timeslip', NULL),
 (@E + 5, 18091, 0, 0,         'Forty-One',         NULL, 20, 20, 7, 1, 1, 1.14286, 2000, 2000, 1, 512, 7, '', 0, 3, 66, 'npc_timeslip', NULL),
 -- The one of today, who cannot be struck: there has been enough of that.
-(@E + 6, 3662, 0, 0,          'Tobin Hale',        NULL, 20, 20, 35, 0, 1, 1.14286, 2000, 2000, 1, 770, 6, '', 0, 3, 66, 'npc_timeslip', NULL),
+(@E + 6, 3662, 0, 0,          'Tobin Hale',        NULL, 20, 20, 35, 0, 1, 1.14286, 2000, 2000, 1, 768, 6, '', 0, 3, 66, 'npc_timeslip', NULL),
 (@E + 7, 17999, 18000, 18001, 'Camp Guard',        NULL, 20, 20, 7, 1, 1, 1.14286, 2000, 2000, 1, 512, 7, '', 0, 3, 66, 'npc_timeslip', NULL);
 
 DELETE FROM creature_equip_template WHERE CreatureID BETWEEN @E AND @E + 7;
