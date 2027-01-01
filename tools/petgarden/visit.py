@@ -444,14 +444,80 @@ def contests(host, guest):
     check(os.environ['HOST_NAME'] in board and os.environ['GUEST_NAME'] in board, 'both are on the board'); host.pump(9); guest.pump(1)
 
 
+def field(player):
+    """what stands on each tile of the field, as this player sees it: {tile: {object entry: guid}}"""
+    seen = {t: {} for t in range(12)}
+    for g, (x, y, z) in player.things.items():
+        entry = g >> 24 & 0xFFFFFF
+        if not 925730 <= entry <= 925737: continue
+        t = min(seen, key=lambda t: math.dist((x, y), plot(t))); check(math.dist((x, y), plot(t)) < .2, 'object %d is off its tile' % entry) if math.dist((x, y), plot(t)) >= .2 else None
+        check(False, 'two of %d on tile %d' % (entry, t)) if entry in seen[t] else None; seen[t][entry] = g
+    return seen
+
+
+def plot(t): return -800 / 3 - 26 + (t % 4 - 1.5) * 2.8, -800 / 3 - 34 + (t // 4 - 1) * 2.4
+
+
+def farm(port, keys, one, two, host, guest):
+    """an hour takes two seconds on the field, sunflowers always turn out golden, and the pets are well trained (qa_realm.sh, main)"""
+    WEEDS, DRY, WET, WHEAT, SUN = range(925730, 925735)
+    look = lambda p, t: sorted(field(p)[t])
+    def work(p, t, guid=None):
+        said = len(p.said); p.menu = None; x, y = plot(t); p.walk(x, y + 1.2, 1); p.send(0xB1, struct.pack('<Q', guid or next(iter(field(p)[t].values())))); p.pump(.5); return said
+    def poppy(p): p.talk(KEEPER); p.pick('about my field'); return [t for _, t in p.menu[1]] if p.menu else []
+    def money(): host.pump(.4); return int(sql('SELECT money FROM characters WHERE guid=%d' % one))
+    def marks(): host.pump(.4); return int(sql('SELECT COALESCE(SUM(count), 0) FROM item_instance WHERE owner_guid=%d AND itemEntry BETWEEN 203608 AND 203624' % one))
+    check(host.heard('Poppy has a field for you') and host.heard('4 wheat seeds'), 'told about the field, with seeds to begin with')
+    host.talk(KEEPER); host.pick('invite', os.environ['GUEST_NAME']); guest.wait(lambda: guest.told('^INVITE:'), 5, 'invited')
+    guest.ask('ACCEPT:' + re.match(r'INVITE:(\d+)', next(l for l in guest.lines if l.startswith('INVITE')))[1]); guest.wait(lambda: guest.map == 1700, 15, 'in the garden'); guest.pump(3)
+    check(all(look(p, t) == [WEEDS] for p in (host, guest) for t in range(12)), 'both see weeds on twelve tiles, their own only')
+    for t in range(8): work(host, t)
+    check([look(host, t) for t in range(12)] == [[DRY]] * 8 + [[WEEDS]] * 4, 'eight tiles are tilled: %s' % field(host)); guest.pump(.5)
+    check(all(look(guest, t) == [WEEDS] for t in range(12)), 'the guest sees nothing of it')
+    for t in range(4): said = work(host, t); check(host.heard('You plant some wheat, %d seed' % (3 - t), said), 'wheat on tile %d' % t)
+    check(look(host, 0) == [DRY, WHEAT], 'there it stands: %s' % look(host, 0)); said = work(host, 4); check(host.heard('You have no seeds', said), 'no more seeds')
+    guid = field(host)[0][WHEAT]; work(guest, 0, guid); check(sql('SELECT wet FROM pet_garden_farm WHERE guid=%d AND tile=0' % one) == '0' and sql('SELECT COUNT(*) FROM pet_garden_farm WHERE guid=%d' % two) == '0', 'nobody works on the field of another')
+    for t in range(3): work(host, t)
+    planted = time.time(); check([look(host, t) for t in range(4)] == [[WET, WHEAT]] * 3 + [[DRY, WHEAT]], 'three are watered: %s' % [look(host, t) for t in range(4)])
+    said = work(host, 0); check(host.heard('The wheat will be ripe in [1-6] hour', said), 'it takes some hours')
+    was = money(); menu = poppy(host); check(len(menu) == 6 and '4 sunflower seeds for 40 silver: ripe in 24 hours' in menu and any('4 moon lily seeds for 4 gold: ripe in 7 days' in t for t in menu), 'the seeds: %s' % menu)
+    host.pick('4 sunflower seeds'); check(was - money() == 4000, 'four sunflower seeds cost 40 silver'); said = len(host.said); host.pick('That is all')
+    for t in range(4, 8): work(host, t); work(host, t)
+    sown = time.time(); check([look(host, t) for t in range(4, 8)] == [[WET, SUN]] * 4, 'four sunflowers, watered')
+    # planting took the last of them without asking; with two kinds it asks
+    host.wait(lambda: time.time() > planted + 15, 20, 'the wheat had its time'); golden = wheat = 0
+    for t in range(3):
+        said = work(host, t); got = host.heard('You harvest some wheat', said); check(got, 'harvested tile %d' % t); g = host.heard('made of gold', said); golden += g; wheat += got and not g
+    check([look(host, t) for t in range(3)] == [[WEEDS]] * 3, 'the tiles are free again')
+    check(sql('SELECT grown FROM pet_garden_farm WHERE guid=%d AND tile=3' % one) == '0' and WHEAT in look(host, 3), 'the dry one has not grown and has not died')
+    # gone in the middle of it, and back
+    host = relog(host, port, keys[0], one); check([look(host, t) for t in range(12)][4:] == [[WET, SUN]] * 4 + [[WEEDS]] * 4, 'the field is as it was: %s' % field(host))
+    check(not host.heard('Poppy has a field for you'), 'no second present')
+    host.wait(lambda: host.heard('waters your wheat|waters your sunflowers'), 170, 'a pet waters a tile')
+    host.wait(lambda: time.time() > sown + 50, 60, 'the sunflowers had their time')
+    for t in range(4, 8): said = work(host, t); golden += host.heard('You harvest a sunflower, and it is made of gold', said); check(host.heard('made of gold', said), 'tile %d: gold' % t)
+    row = sql('SELECT crop0, golden FROM pet_garden_barn WHERE guid=%d' % one).split(); check(row == [str(wheat), str(golden)], 'in the barn: %s, counted %d %d' % (row, wheat, golden))
+    # one mark a day
+    was = marks(); menu = poppy(host); check(menu[0] == 'Look, a golden crop! (one Depleted Mark, you have %d)' % golden, 'the first line: %s' % menu[0]); host.pick('Look, a golden crop'); check(marks() == was + 1, 'a depleted mark')
+    check(host.menu and 'come back tomorrow; you have %d' % (golden - 1) in host.menu[1][0][1], 'one a day: %s' % (host.menu and host.menu[1][:1])); host.pick('Look, a golden crop'); check(marks() == was + 1, 'no second')
+    sql('UPDATE pet_garden_mark SET day = day - 1 WHERE account = 990001'); host = relog(host, port, keys[0], one); poppy(host); host.pick('Look, a golden crop'); check(marks() == was + 2, 'the next day another')
+    if wheat:
+        menu = host.talk(MURLOC, mine=True); check('Feed it something from your field.' in menu and len(menu) == 12, 'the pet smells it'); said = len(host.said); host.pick('from your field'); host.pick('Some wheat: Stamina 0'); check(host.heard('eats some wheat: Stamina 0 -> [12]', said), 'fed')
+        if wheat > 1: was = money(); menu = poppy(host); host.pick('Sell %d wheat for %d silver' % (wheat - 1, 15 * (wheat - 1))); check(money() - was == 1500 * (wheat - 1), 'sold'); check(not any(t.startswith('Sell') for _, t in host.menu[1]), 'the barn is empty')
+    else: log('host', 'all the wheat was golden: nothing to feed or sell')
+    host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again')
+
+
 def main():
     port, one, two = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); keys = [l.split() for l in sys.stdin.read().strip().split('\n')]
     host = Player('host', port, *keys[0], one); PLAYERS.append(host); guest = Player('guest', port, *keys[1], two); PLAYERS.append(guest)
     home = (guest.map, *guest.pos[:2]); host.pump(2); guest.pump(1)
+    if WHAT == 'farm': sql("REPLACE INTO pet_garden_pet (guid, pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank) VALUES (%d, 15186, 100, 100, 100, 100, 0, 0, 0, 0, 0, 0), (%d, 7385, 100, 100, 100, 100, 0, 0, 0, 0, 0, 0)" % (one, one))
     check(host.talk(KEEPER) is not None, 'the keeper outside talks'); host.pick('Take me to the Pet Garden')
     host.wait(lambda: host.map == 1700, 15, 'in the garden'); host.pump(3)
     if WHAT == 'logout': return logouts(port, keys, one, two, host, guest)
     if WHAT == 'day': return days(port, keys, one, host, guest)
+    if WHAT == 'farm': return farm(port, keys, one, two, host, guest)
     # a refusal, then the invitation
     menu = host.talk(KEEPER); check(menu and any('invite' in t for t in menu), 'the host can invite'); host.pick('invite', 'Nobodyatall')
     host.wait(lambda: host.heard('nobody called Nobodyatall'), 5, 'an unknown name is refused')
