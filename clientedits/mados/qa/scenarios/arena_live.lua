@@ -45,10 +45,10 @@ local script = coroutine.create(function()
     -- In front of the side that faces the Warchief, at the height of its middle.
     GM(".go xyz -13219.5 245.1 43 0 1.0974", 3)
     CameraZoomIn(50)
-    Check(Until(120, Live), "a fight is on")
+    Check(Until(70, Live), "a fight is on")
     wait(3)
     local seen, last, since = 0, nil, 0
-    local stop = GetTime() + 100
+    local stop = GetTime() + 75
     while GetTime() < stop and seen < 20 do
         local title, cost = Live()
         if title then
@@ -61,15 +61,14 @@ local script = coroutine.create(function()
             title, cost = Live()
             Log("takes " .. tostring(cost))
             Shot(tostring(title))
-            if since >= 5 then GM(".arenascreen next", 1) end
         end
-        wait(2)
+        wait(1)
     end
     Check(seen >= 5, "there was something to see")
     Check(Until(40, Live), "one is on for the other places")
     GM(".go xyz -13249 238 33.5 0 0.665", 3)
     Shot("the mailbox")
-    Log("takes " .. tostring(select(2, Live())))
+    Log("takes " .. tostring((select(2, Live()))))
     GM(".go xyz -13196 250 45 0 1.99", 3)       -- at a corner
     Shot("a corner")
     GM(".go xyz -13178 326 38.5 0 4.24", 3)

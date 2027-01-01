@@ -153,6 +153,7 @@ namespace
         uint32 Since = 0;
         uint32 Calm = 0;            // since when nobody fights
         uint32 Over = 0;            // since when the result is known
+        bool Wished = false;        // staff wanted to see First: he need not fight
         bool Scored = false;
         uint32 Score[2] = { };
         std::vector<Actor> Actors;
@@ -179,6 +180,7 @@ namespace
     uint32 _nextId = 1;
     uint32 _searched = 0;
     bool _skip = false;
+    ObjectGuid _wanted;             // staff wants to see this one next
     uint64 _last = 0;               // what was shown before, so that it does not come twice in a row
 
     // The map threads say who died. They look at _watched first and take the lock only when it is the scene's map.
@@ -313,6 +315,23 @@ namespace
         }
 
         return choice;
+    }
+
+    // What the one staff wants to see is in, or he alone. Nothing if he is gone.
+    std::vector<Candidate> Wish()
+    {
+        Player* player = ObjectAccessor::FindPlayer(_wanted);
+        _wanted.Clear();
+        if (!player || !CanBeSeen(player))
+            return {};
+
+        if (Battleground* match = player->GetBattleground(); match && match->GetStatus() == STATUS_IN_PROGRESS && match->FindBgMap())
+            return { { match->isArena() ? KIND_ARENA : KIND_BATTLEGROUND, match, player } };
+
+        if (player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS)
+            return { { KIND_DUEL, nullptr, player, player->duel->Opponent } };
+
+        return { { KIND_FIGHT, nullptr, player } };
     }
 
     Battleground* Match()
@@ -1008,13 +1027,13 @@ std::vector<std::string> ArenaLive::Look(bool wanted, uint32 screenMap, Position
                 gone = !first || !first->duel;
             }
             else if (_scene.What == KIND_FIGHT)
-                gone = now - _scene.Calm > CALM_MS;
+                gone = _scene.Wished ? now - _scene.Since > SCENE_MS : now - _scene.Calm > CALM_MS;
         }
 
         if (_scene.Over && now - _scene.Over > LAST_LOOK_MS)
             gone = true;
 
-        if (!gone && (_scene.Over || _scene.What == KIND_DUEL || now - _scene.Since < (_scene.What == KIND_FIGHT ? FIGHT_MS : SCENE_MS)))
+        if (!gone && (_scene.Over || _scene.What == KIND_DUEL || now - _scene.Since < (_scene.What == KIND_FIGHT && !_scene.Wished ? FIGHT_MS : SCENE_MS)))
             return lines;
 
         if (!gone)
@@ -1034,15 +1053,24 @@ std::vector<std::string> ArenaLive::Look(bool wanted, uint32 screenMap, Position
     }
 
     _skip = false;
-    if (_searched && now - _searched < SEARCH_MS)
+    bool const wished = !_wanted.IsEmpty();
+    if (!wished && _searched && now - _searched < SEARCH_MS)
         return lines;
 
     _searched = std::max<uint32>(now, 1);
-    std::vector<Candidate> const next = Search(screenMap, screen, screenSeenFrom);
+    std::vector<Candidate> const next = wished ? Wish() : Search(screenMap, screen, screenSeenFrom);
     if (next.empty())
         return lines;
 
     Begin(next.front());
+    if (wished)
+    {
+        _scene.Wished = true;
+        _scene.Star = next.front().First->GetGUID();
+        _scene.StarSince = now;
+        if (next.front().What == KIND_FIGHT)
+            _scene.Title = Clean(next.front().First->GetName()) + " in " + Clean(ZoneName(next.front().First->GetZoneId()));
+    }
     lines.push_back(ShowLine());
     Move(lines, next.front().Match);
     if (next.front().Match)
@@ -1081,6 +1109,16 @@ std::vector<std::string> ArenaLive::Everything()
 void ArenaLive::Next()
 {
     _skip = true;
+}
+
+bool ArenaLive::Show(Player const* player)
+{
+    if (!CanBeSeen(player))
+        return false;
+
+    _wanted = player->GetGUID();
+    _skip = true;
+    return true;
 }
 
 std::string ArenaLive::Title()

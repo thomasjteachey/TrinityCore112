@@ -519,6 +519,7 @@ public:
 // .arenascreen block <n>        the same, and nobody can show that video again
 // .arenascreen unblock <video>  the 11 letters of its address
 // .arenascreen next             another live fight, while no video is on
+// .arenascreen show <player>    what he is in, or he alone, for a minute and a half
 // No gold goes back by itself.
 class custom_arena_screen_commandscript : public CommandScript
 {
@@ -533,6 +534,7 @@ public:
             { "block",   HandleBlock,   rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
             { "unblock", HandleUnblock, rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
             { "next",    HandleNext,    rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
+            { "show",    HandlePerson,  rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
             { "",        HandleShow,    rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
         };
         static ChatCommandTable commandTable =
@@ -561,6 +563,16 @@ public:
     {
         ArenaLive::Next();
         handler->SendSysMessage("Something else comes on, if there is anything.");
+        return true;
+    }
+
+    static bool HandlePerson(ChatHandler* handler, Trinity::ChatCommands::PlayerIdentifier who)
+    {
+        Player const* player = who.GetConnectedPlayer();
+        if (!player || !ArenaLive::Show(player))
+            return Refuse(handler, "Nobody can see that player.");
+
+        handler->SendSysMessage(("The screen goes to " + who.GetName() + ", if no video is on and somebody watches.").c_str());
         return true;
     }
 

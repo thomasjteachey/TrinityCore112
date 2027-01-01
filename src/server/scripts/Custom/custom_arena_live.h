@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+class Player;
 struct Position;
 
 // What the screen over the Gurubashi Arena shows while nobody has a video on: a battleground, an arena match, a duel or a
@@ -18,6 +19,8 @@ namespace ArenaLive
     std::vector<std::string> Everything();
     // Another scene, please.
     void Next();
+    // That one: the match or the duel he is in, or what he does. False: he is not to be seen.
+    bool Show(Player const* player);
     std::string Title();
     void Register();
 }
