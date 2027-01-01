@@ -398,4 +398,4 @@ The YouTube screen over the Gurubashi Arena: client `WorldClient/ArenaScreen.cpp
 - `../test_arena_ground.py <client checkout>` reads the scenery behind the live fights (client `ArenaGround.cpp`) without the game:
   eight places as pictures, and how long each took.
 - `scenarios/arena_live.lua` with `-Drive scenarios/arena_live_drive.sh` shows the live fights in the game (client `ArenaLive.cpp`,
-  `ArenaStage.cpp`, server `custom_arena_live.cpp`): sixty bots, a duel and a match, and what each picture costs in milliseconds.
+  `ArenaStage.cpp`, server `custom_arena_live.cpp`): sixty bots, eight of them put on the screen in turn with `.arenascreen show`, and what each picture costs in milliseconds.
