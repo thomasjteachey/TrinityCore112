@@ -12,7 +12,7 @@ X, Y, Z = -13221.0, 224.0, 33.3
 
 
 class Guest(Player):
-    def __init__(self, *a): self.auras, self.dusted, self.fights = {}, [], 0; super().__init__(*a)
+    def __init__(self, *a): self.auras, self.dusted, self.fights, self.casts = {}, [], 0, set(); super().__init__(*a)
 
     def handle(self, op, d):
         if op in (0x495, 0x496):        # aura updates: slot, spell, flags, level, stacks, [caster], [duration, left]
@@ -27,6 +27,7 @@ class Guest(Player):
                 self.auras[to, slot] = spell
                 if spell == DUSTED: self.dusted.append((time.time(), to, flags, stacks, time_)); log(self.label, 'Crop Dusted on %s: flags %#x, %s ms' % (hex(to), flags, time_))
         elif op == 0x143: self.fights += 1
+        elif op == 0x132: _, at = packed(d, 0); _, at = packed(d, at); self.casts.add(struct.unpack_from('<I', d, at + 1)[0])
         super().handle(op, d)
 
     def has(self, who): return any(s == DUSTED and to == who for (to, _), s in self.auras.items())
@@ -76,9 +77,13 @@ def main():
     # the one walks off: the cloud stays
     clean(a, b); a.fart(); both(1.4); a.step(X + 15, Y, Z); both(0.4); b.step(X + 15, Y + 1, Z); both(0.5); check(not b.dusted, 'it does not follow the one who did it')
     b.step(X - 0.6, Y, Z); both(0.6); check(b.has(b.guid), 'it stays where it was let out')
-    # Divine Shield takes off what a spell school or a dispel type would let it; and the realm's own dispels find nothing
-    b.say('.cast 642 triggered'); both(0.8); check(b.has(b.guid), 'an immunity does not take it off')
-    b.say('.cast 51886 triggered'); both(0.5); b.say('.cast 4987 triggered'); both(0.5); check(b.has(b.guid), 'nor do Cleanse Spirit and Cleanse')
+    b.say('.save'); both(1.5); amount = subprocess.run(['mysql', '--defaults-file=' + os.path.expanduser('~/itemforge/my.cnf'), '-NB', 'rtstest_characters', '-e',
+        'SELECT amount0, maxDuration FROM character_aura WHERE guid=%d AND spell=%d' % (b.guid, DUSTED)], capture_output=True, text=True).stdout.split()
+    check(amount == ['-1', '300000'], 'one Spirit less, and a logout does not lose it: %s' % amount)
+    # Divine Shield, Cleanse Spirit, Cleanse, on oneself
+    self_cast = lambda spell: (b.send(0x13D, struct.pack('<Q', b.guid)), b.say('.cast self %d triggered' % spell), both(0.8))
+    self_cast(642); check(any(s == 642 and to == b.guid for (to, _), s in b.auras.items()), 'Divine Shield is up'); check(b.has(b.guid), 'an immunity does not take it off')
+    self_cast(51886); self_cast(4987); check({51886, 4987} <= b.casts, 'both dispels were cast: %s' % sorted(b.casts)); check(b.has(b.guid), 'nor do Cleanse Spirit and Cleanse')
     b.say('.unaura 642'); b.say('.unaura %d' % DUSTED); both(0.5); check(not b.has(b.guid), 'clean again')
 
 
