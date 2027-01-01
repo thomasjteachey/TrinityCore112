@@ -8,6 +8,7 @@ Writes out/ember.sql for the realm's world database, and for every Item.dbc and 
 out/<same name> with their rows added, or put in place of those it has. Everything else in the file stays as it is. What the
 spells do is spell_wildforge_ember and spell_wildforge_orb in src/server/scripts/Custom/custom_rolled_gear.cpp; how often the
 items come is Centurion.RolledGear.Ember and Centurion.RolledGear.Orb.*. The orbs are in the order of RolledGearTable.h's Orb.
+For the client's packs use pack_client.py: more than one of them has a Spell.dbc, and only the one read first counts.
 """
 import struct
 import sys
@@ -125,6 +126,15 @@ def spell_row(thing, rows, text):
     return struct.pack("<234I", *row)
 
 
+def add_rows(path, out):
+    if path.name == "Item.dbc":
+        write(path, out, 8, 32, item_row)
+    elif path.name == "Spell.dbc":
+        write(path, out, 234, 936, spell_row)
+    else:
+        sys.exit(f"{path}: neither Item.dbc nor Spell.dbc")
+
+
 def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
@@ -141,12 +151,8 @@ def main():
                   f"INSERT INTO spell_script_names (spell_id, ScriptName) VALUES ({thing.spell}, '{thing.script}');"]
     (out / "ember.sql").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     for path in map(Path, sys.argv[2:]):
-        if path.name == "Item.dbc":
-            write(path, out, 8, 32, item_row)
-        elif path.name == "Spell.dbc":
-            write(path, out, 234, 936, spell_row)
-        else:
-            sys.exit(f"{path}: neither Item.dbc nor Spell.dbc")
+        add_rows(path, out)
 
 
-main()
+if __name__ == "__main__":
+    main()

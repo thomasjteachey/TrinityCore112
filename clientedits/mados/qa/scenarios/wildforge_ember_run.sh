@@ -22,15 +22,15 @@ tar czf - -C "$ROOT/tools/rolledgear" make_ember.py | "$P" -agent -batch $H 'set
 bash "$RTS" sql world < "$WORK/ember.sql"
 # .npc add writes its creatures to the database: those a broken run left behind stand there as a pack and kill the character
 echo "DELETE FROM creature WHERE id = 7432 AND guid > 923000 AND map = 1 AND position_x BETWEEN 7650 AND 7880 AND position_y BETWEEN -4220 AND -3980;" | bash "$RTS" sql world
-for n in ${TESTS:-wildforge_ember wildforge_colors wildforge_orbs wildforge_drops wildforge_bench wildforge_ember_after}; do      # the last goes on with what the one before it left
+for n in ${TESTS:-wildforge_ember wildforge_colors wildforge_tags wildforge_orbs wildforge_drops wildforge_bench wildforge_ember_after}; do      # the last goes on with what the one before it left
   echo "===== $n"
   MF_HELD=Queue pwsh -NoProfile -File "$(cygpath -w "$ROOT/tools/tanaris/realm/rts-qa.ps1")" -Exe "$EXE" -Server "$SERVER" -Pack "$PACK" -Map 1 -Place '7766.5,-4100.8,697.6,2.66' \
     -TimeoutSeconds 520 -Scenario "$(cygpath -w "$HERE/$n.lua")" > "$WORK/$n.txt" 2>&1 || true
   run=$(grep -oP '^run: \K.*(?= \(\d+ s)' "$WORK/$n.txt" | tail -1 | tr -d '\r' || true); [ -n "$run" ] || { echo "NO RUN"; tail -12 "$WORK/$n.txt"; exit 1; }
   echo "$run"; grep '^TIMEOUT' "$WORK/$n.txt" || true
   L=$(cygpath -u "$run")/MadosSelfTestLog.lua; from=$(grep -n 'in world' "$L" | tail -1 | cut -d: -f1)
-  tail -n +"${from:-1}" "$L" | grep "EMBER\|ORBS\|COLORS\|BENCH" > "$WORK/$n.log"; cp "$WORK/$n.log" "$(cygpath -u "$run")/ember.log"
-  echo "$(grep -c 'CHECK ok' "$WORK/$n.log") ok, $(grep -c 'CHECK FAIL' "$WORK/$n.log") failed, finished: $(grep -c 'EMBER done\|ORBS done\|COLORS done\|BENCH done' "$WORK/$n.log")"; grep 'CHECK FAIL' "$WORK/$n.log" || true
+  tail -n +"${from:-1}" "$L" | grep "EMBER\|ORBS\|COLORS\|BENCH\|TAGS\|ROLLED" > "$WORK/$n.log"; cp "$WORK/$n.log" "$(cygpath -u "$run")/ember.log"
+  echo "$(grep -c 'CHECK ok' "$WORK/$n.log") ok, $(grep -c 'CHECK FAIL' "$WORK/$n.log") failed, finished: $(grep -c 'EMBER done\|ORBS done\|COLORS done\|BENCH done\|TAGS done\|ROLLED done' "$WORK/$n.log")"; grep 'CHECK FAIL' "$WORK/$n.log" || true
 done
 "$P" -agent -batch $H 'grep -a "Wildforge Ember" ~/wow/servers/tc-rtstest/logs/Playerbot.log | tail -5; grep -a "RolledGear\|ember\|94700" ~/wow/servers/tc-rtstest/logs/DBErrors.log ~/wow/servers/tc-rtstest/logs/Server.log | tail -5'
 echo "SELECT itemEntry, randomPropertyId FROM item_instance WHERE itemEntry BETWEEN 300000 AND 305199 AND (randomPropertyId < 0 OR randomPropertyId > 65535) LIMIT 8; SHOW COLUMNS FROM item_instance LIKE 'randomPropertyId'; SELECT i.itemEntry, i.count, m.subject, m.body FROM mail_items x JOIN item_instance i ON i.guid = x.item_guid JOIN mail m ON m.id = x.mail_id WHERE i.itemEntry BETWEEN 305900 AND 305918; SELECT itemEntry, randomPropertyId, HEX(flags) FROM item_instance WHERE flags & 0x00C00000;" | bash "$RTS" sql characters

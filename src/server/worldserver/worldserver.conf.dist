@@ -5330,6 +5330,12 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #                     stands beside them counts as having been told it as well. 0 for no such rule.
 #        Default:     3
 #
+#    Centurion.Tales.QuietPlaces
+#        Description: Places where no tale begins for anybody, separated by commas, each as
+#                     "map x y z yards". For gathering places that only count as open world because
+#                     of the map they are on. "" for none.
+#        Default:     "571 4010 7328 179 60" (the mall under the Nexus)
+#
 #    Centurion.Tales.MaxAtOnce
 #        Description: Tales running at the same time on the whole realm.
 #        Default:     6
@@ -5417,6 +5423,7 @@ Centurion.Tales.FirstMinutes = 3
 Centurion.Tales.MinMinutes = 8
 Centurion.Tales.MaxMinutes = 18
 Centurion.Tales.RepeatHours = 3
+Centurion.Tales.QuietPlaces = "571 4010 7328 179 60"
 Centurion.Tales.MaxAtOnce = 6
 Centurion.Tales.RivalChance = 50
 Centurion.Tales.LevelsBelow = 2
@@ -7634,7 +7641,7 @@ Centurion.ArenaScreen.Live = 1
 #        The Pet Garden (map 1700): a walled meadow where the companion pets a player has
 #        collected run free, are fed fruit and race the pets of other players. Creature 925700
 #        leads in. Needs the map's data files, its world rows and the client's pet-garden files;
-#        the two tables in the characters database are made at the start when they are missing.
+#        the tables in the characters database are made at the start when they are missing.
 #        Tournament characters also need 1700 in Centurion.Tournament.OpenDungeons and 925700 in
 #        Centurion.Tournament.AllowedCreatures.
 #        Default:     0 - (Disabled)
@@ -7652,8 +7659,22 @@ Centurion.ArenaScreen.Live = 1
 #        The most a tree holds for a player who stays away (1-20).
 #        Default:     3
 #
+#    Centurion.PetGarden.RestMinutes
+#        Minutes a pet that is worn out from training needs until it is quite rested. A drill costs 35 of
+#        100, and above 74 it will not train.
+#        Default:     240
+#
+#    Centurion.PetGarden.WakesADay
+#        How many addons one character can wake at the addon shrine each day (0-1000).
+#        Default:     1
+#
+#    Centurion.PetGarden.ExpeditionHour
+#        Minutes an hour of an expedition takes: those to the shore, the hills and the isles take 2, 4 and 8.
+#        0: a pet is back as soon as it has left, for tests.
+#        Default:     60
+#
 #    Centurion.PetGarden.PrizeItem
-#        The item for a character's first race won each day. 0: none.
+#        The new friend: a character's first cup won each day, and sometimes the find of an expedition. 0: none.
 #        Default:     204200 - (Random Pet)
 #
 
@@ -7661,6 +7682,9 @@ Centurion.PetGarden.Enable = 0
 Centurion.PetGarden.MaxPets = 12
 Centurion.PetGarden.FruitMinutes = 120
 Centurion.PetGarden.FruitPerTree = 3
+Centurion.PetGarden.RestMinutes = 240
+Centurion.PetGarden.WakesADay = 1
+Centurion.PetGarden.ExpeditionHour = 60
 Centurion.PetGarden.PrizeItem = 204200
 
 #

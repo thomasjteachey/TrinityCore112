@@ -12,15 +12,24 @@
  *
  *   pet_garden       per character: the fruit in the basket, when each tree was last picked, the day of the last prize
  *   pet_garden_pet   per character and pet: its five skills, cups entered and won, the rank it goes for in each
- *                    kind of cup, whether it is asked out or kept home
+ *                    kind of cup, whether it is asked out or kept home, when it will be rested again, the expedition it is on
+ *   pet_garden_game  per character and game: the best score, and the fruit it has brought today
+ *   pet_garden_shrine  the realm's addon pets: what each addon turned out to be, and who woke it first
  *
  * The five skills are Run, Swim, Fly, Power and Stamina, 0-100. Each fruit raises one. A kind of pet is
  * gifted in two of them (world table pet_garden_species) and gains more from those fruits. A race has a
  * leg for each skill, over ground made by tools/petgarden/garden.py: COURSES here follow COURSE and
- * TRAILS there. In a battle (Bout) two pets face each other in the ring, near or far; energy fills with
+ * TRAILS there. A drill (DRILLS) raises one skill more than a fruit does and lowers another a little; it
+ * tires the pet, and a tired one learns less until it has slept it off, here or at home. In a battle (Bout) two pets face each other in the ring, near or far; energy fills with
  * time and pays for moves. Cups of rank E to S are the ladder in both; friendly ones cost and give nothing.
  *
- * The battle window and the invitation are client modules (CENTURION_PetGarden.lua). They talk over
+ * The addon shrine (Shrine) wakes the player's addons as pets. An expedition (PLACES) takes a pet away for hours. Every prize in here is
+ * fruit, an ornament for the garden or a Random Pet: nothing that helps anybody in an arena or a battleground.
+ *
+ * Six small games (GAMES), at the keeper: two are played in the garden (Hunt, Shell), four in windows of the client, which only
+ * reports the score. So what a game brings is little and once a day, and a score is checked against the time it took.
+ *
+ * The windows are client modules (CENTURION_PetGarden.lua, CENTURION_PetGardenGames.lua). They talk over
  * CCGAME / CCGAMEREQ whispers with the verb PETG; the lines are described above Tell().
  *
  * All of a garden lives in its InstanceScript and runs on that map's thread.
@@ -86,7 +95,12 @@ namespace
         MAP_GARDEN          = 1700,
 
         NPC_KEEPER          = 925700,   // on the outside, and the one inside
+        NPC_BARREL          = 925711,
         GO_FIRST_FRUIT      = 925701,   // ..925705, in the order of Skill
+        GUID_FIRST_FRUIT    = 5925721,  // ..5925735, FRUIT_HANGING on each tree
+        FRUIT_HANGING       = 3,
+        GO_SHRINE           = 925706,
+        GO_FIRST_ORNAMENT   = 925710,   // ..925721, in the order of ORNAMENTS
 
         TEXT_OUTSIDE        = 925700,
         TEXT_INSIDE         = 925701,
@@ -97,10 +111,23 @@ namespace
         TEXT_RACE           = 925706,
         TEXT_BATTLE         = 925707,
         TEXT_VISITORS       = 925708,
+        TEXT_TRAIN          = 925709,
+        TEXT_PLACES         = 925710,
+        TEXT_GAMES          = 925711,
 
         SPELL_HEARTS        = 62011,    // Cosmetic - Love
         SPELL_ZZZ           = 55474,    // Cosmetic - Sleep Zzz
         SPELL_FIREWORK      = 62077,
+        SPELL_WAKES         = 24171,    // Resurrection Impact Visual
+
+        SOUND_EATS          = 45,
+        SOUND_SPLASH        = 1090,
+        SOUND_PICKED        = 1279,
+        SOUND_RIGHT         = 878,
+        SOUND_WRONG         = 847,
+        SOUND_HORN          = 15881,    // the tournament's squires
+        SOUND_GONG          = 12827,
+        SOUND_CHEER         = 8571,
 
         FACTION_GARDEN      = 35
     };
@@ -127,6 +154,8 @@ namespace
     constexpr uint32 VISITORS_MAX = 10;                       // MapDifficulty.dbc says the same
     G3D::Vector2 const RING(-14.0f, -6.0f);
     constexpr float RING_RADIUS = 8.0f;
+    G3D::Vector2 const SHRINE(-34.0f, -17.0f);
+    G3D::Vector2 const GATE(-49.0f, 18.0f);                   // where they leave for an expedition, and come back
 
     struct Leg
     {
@@ -184,6 +213,49 @@ namespace
         } }
     };
 
+    // Training. Each skill has a drill, and each drill costs a little of another skill.
+    struct Drill
+    {
+        char const* name;                               // in the menu, and in "is back from its ..." without the capital
+        Skill costs;
+        float speed;
+        std::vector<G3D::Vector2> points;
+        bool jump;                                      // off the ledge at the end
+    };
+
+    std::array<Drill, SKILLS> const DRILLS =
+    {{
+        { "Laps around the meadow",  POWER,   9.0f, { { -38, 6 }, { -30, 30 }, { -10, 42 }, { 2, 36 }, { 3, 20 }, { -6, 13 }, { -24, 15 }, { -38, 6 } },            false },
+        { "Lengths in the pond",     RUN,     6.0f, { { 24, 36 }, { 28, 30 }, { 28, -14 }, { 28, 30 }, { 24, 36 } },                                               false },
+        { "Jump off the ledge",      STAMINA, 8.0f, { { 10, -9 }, { 23, -22 }, { 15, -31 }, { 13, -40 }, { 0, -44 }, { -12, -44 } },                               true },
+        { "Climbs up the cliff",     FLY,     6.0f, { { 10, -9 }, { 23, -22 }, { 15, -31 }, { 13, -40 }, { 15, -31 }, { 23, -22 }, { 15, -31 }, { 13, -40 }, { 15, -31 }, { 23, -22 }, { 10, -9 } }, false },
+        { "Walk the long way round", SWIM,    7.5f, { { -38, 6 }, { -30, 30 }, { -10, 42 }, { 12, 42 }, { 24, 36 }, { 12, 42 }, { -10, 42 }, { -30, 30 }, { -38, 6 }, { -14, 7 }, { 0, 3 } }, false }
+    }};
+    G3D::Vector2 const LEDGE_LANDING(-38.0f, -6.0f);
+
+    constexpr uint32 DRILL_GAIN = 6;
+    constexpr uint32 DRILL_GAIN_GIFTED = 9;
+    constexpr uint32 DRILL_LOSS = 2;
+    constexpr uint32 DRILL_TIRES = 35;                  // of 100
+
+    // How tired a pet is, and what that does to a drill.
+    struct Mood
+    {
+        uint32 upTo;                                    // tiredness, of 100
+        char const* name;
+        int32 great;                                    // chance that it goes half as well again, and that it goes only half as well
+        int32 poor;
+    };
+
+    constexpr std::array<Mood, 4> MOODS =
+    {{
+        { 25,  "rested",         30, 0 },
+        { 50,  "a little tired", 12, 20 },
+        { 74,  "tired",          0,  50 },
+        { 100, "worn out",       0,  100 }              // it does not train at all
+    }};
+    constexpr int32 CHEERED_HELPS = 20;
+
     // The ladder of cups. LEVEL is what the others in a cup have in each skill, about.
     enum Kind : uint8 { RACES, BATTLES };
     constexpr char const* KIND_NAMES[2] = { "race", "battle" };
@@ -212,28 +284,600 @@ namespace
         bool sleeps = false;                            // its model has a sleeping pose
     };
 
+    // A kind of pet goes by its creature entry. The shrine's pets are one of a kind: their key has the top bit set.
+    constexpr uint32 SHRINE_PET = 0x80000000;
+
     struct Companion
     {
         uint32 spell = 0;
         uint32 entry = 0;
         std::string name;
+        uint32 key = 0;
     };
+
+    std::string Lower(std::string text)
+    {
+        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char letter) { return char(std::tolower(letter)); });
+        return text;
+    }
+
+    // Whether others can be made to read it. The client's own list (NamesProfanity.dbc) lets the plainest words through. The one of
+    // reserved names does not matter here: a pet may well be a Sir or a Lothar.
+    bool IsClean(std::string const& name)
+    {
+        std::string letters;
+        for (unsigned char sign : Lower(name))
+            if (sign < 128 && std::isalpha(sign))
+                letters += char(sign);
+        for (char const* word : { "fuck", "shit", "cunt", "nigg", "faggot", "whore", "bitch", "hitler", "pussy", "penis", "vagina" })
+            if (letters.find(word) != std::string::npos)
+                return false;
+        std::wstring wide;
+        return Utf8toWStr(name, wide) && ValidateName(wide, LOCALE_enUS) != CHAR_NAME_PROFANE;
+    }
 
     std::unordered_map<uint32 /*entry*/, Species> _species;
     std::unordered_map<uint32 /*spell*/, Companion> _companions;
     std::vector<uint32 /*spell*/> _companionSpells;
+    std::map<uint32 /*entry*/, uint32 /*spell*/> _spellOf;
+
+    // The great names of the world, a yard tall. Only the addon shrine has them (world table pet_garden_legend).
+    struct Rarity
+    {
+        char const* name;
+        char const* color;
+        uint32 below;                                   // of a hundred addons, how many are of this kind or a better one
+    };
+
+    constexpr std::array<Rarity, 3> RARITIES = {{ { "rare", "ff0060c0", 100 }, { "epic", "ff8a20c8", 40 }, { "legendary", "ffc05000", 10 } }};
+
+    struct Legend
+    {
+        std::string name;
+        Species species;
+        uint8 rarity = 0;
+    };
+
+    std::map<uint32 /*entry*/, Legend> _legends;
 
     bool Enabled() { return sConfigMgr->GetBoolDefault("Centurion.PetGarden.Enable", false, true); }
     uint32 MaxPets() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.MaxPets", 12, true), 1, 30)); }
     uint32 FruitSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.FruitMinutes", 120, true), 1, 10080)) * MINUTE; }
     uint32 FruitMax() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.FruitPerTree", 3, true), 1, 20)); }
+    uint32 RestSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.RestMinutes", 240, true), 1, 10080)) * MINUTE; }
+    uint32 WakesADay() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.WakesADay", 1, true), 0, 1000)); }
+    uint32 HourSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.ExpeditionHour", 60, true), 0, 10080)) * MINUTE; }
     uint32 PrizeItem() { return uint32(std::max(sConfigMgr->GetIntDefault("Centurion.PetGarden.PrizeItem", 204200, true), 0)); }
 
-    Species SpeciesOf(uint32 entry)
+    Species SpeciesOfKind(uint32 entry)
     {
         auto itr = _species.find(entry);
         return itr != _species.end() ? itr->second : Species();
     }
+
+    // ----------------------------------------------------------------------------------------- the addon shrine
+
+    // An addon put into the shrine wakes as a pet, and the same addon wakes as the same pet for everybody. Everything about it comes
+    // from the addon's name, but no two addons get the same legend: the first one to wake it settles it for the realm (characters
+    // table pet_garden_shrine).
+    struct ShrinePet
+    {
+        Companion companion;                            // its kind, under its own name and key
+        std::string addon;
+        std::string kind;
+        std::string finder;
+        Species species;
+        uint8 rarity = 0;
+        uint8 glow = 0;
+        float scale = 1.0f;
+        Skills skills = {};                             // what it knows when it wakes
+    };
+
+    struct Glow
+    {
+        char const* name;
+        uint32 aura;
+        uint32 more = 0;
+    };
+
+    // Light tints with particles: the game's "Glowy" auras of a strong colour paint the whole pet over.
+    constexpr std::array<Glow, 8> GLOWS =
+    {{
+        { "", 0 }, { "fiery", 45457 }, { "frosty", 23116, 26388 }, { "fel", 40071 }, { "golden", 22580 }, { "shadowy", 45455 }, { "arcane", 45832 }, { "sparkling", 26388 }
+    }};
+
+    class Shrine
+    {
+    public:
+        static constexpr size_t LONGEST = 64;
+
+        static uint64 HashOf(std::string const& addon)
+        {
+            uint64 hash = 14695981039346656037ull;
+            for (unsigned char letter : Lower(addon))
+                hash = (hash ^ letter) * 1099511628211ull;
+            return hash;
+        }
+
+        static uint32 KeyOf(std::string const& addon) { return SHRINE_PET | uint32(Mix(HashOf(addon), 0)); }
+
+        ShrinePet const* Find(uint32 key)
+        {
+            std::lock_guard<std::mutex> guard(_lock);
+            auto itr = _pets.find(key);
+            return itr != _pets.end() ? &itr->second : nullptr;                 // never removed, so good for ever
+        }
+
+        void Load()
+        {
+            QueryResult result = CharacterDatabase.Query("SELECT pet, addon, name, entry, first, second, scale, glow, finder FROM pet_garden_shrine");
+            if (!result)
+                return;
+
+            std::lock_guard<std::mutex> guard(_lock);
+            do
+            {
+                Field* fields = result->Fetch();
+                auto legend = _legends.find(fields[3].GetUInt32());
+                if (legend == _legends.end())
+                    continue;
+
+                ShrinePet pet = Dream(fields[1].GetString(), legend->first);
+                pet.companion.key = fields[0].GetUInt32();
+                pet.companion.name = fields[2].GetString();
+                pet.species.first = Skill(std::min<uint8>(fields[4].GetUInt8(), STAMINA));
+                pet.species.second = Skill(std::min<uint8>(fields[5].GetUInt8(), STAMINA));
+                pet.scale = fields[6].GetUInt32() / 100.0f;
+                pet.glow = std::min<uint8>(fields[7].GetUInt8(), uint8(GLOWS.size() - 1));
+                pet.finder = fields[8].GetString();
+                _taken[legend->first].insert(pet.glow);
+                _pets.emplace(pet.companion.key, pet);
+            } while (result->NextRow());
+        }
+
+        ShrinePet const* Wake(std::string const& addon, std::string const& finder)
+        {
+            if (_legends.empty())
+                return nullptr;
+
+            uint32 const key = KeyOf(addon);
+            std::lock_guard<std::mutex> guard(_lock);
+            if (auto itr = _pets.find(key); itr != _pets.end())
+                return &itr->second;
+
+            uint32 const luck = Draw(HashOf(addon), 6, 100);
+            uint8 rarity = 0;
+            while (rarity + 1u < RARITIES.size() && luck < RARITIES[rarity + 1].below)
+                ++rarity;
+
+            // One that no other addon has: of its rarity, or else of any. When all are taken, one that glows as no other of its kind does.
+            uint32 entry = Choose(addon, [&](uint32 kind, Legend const& legend) { return legend.rarity == rarity && !_taken.count(kind); });
+            if (!entry)
+                entry = Choose(addon, [&](uint32 kind, Legend const&) { return !_taken.count(kind); });
+            if (!entry)
+                entry = Choose(addon, [&](uint32 kind, Legend const& legend) { return legend.rarity == rarity && _taken[kind].size() < GLOWS.size(); });
+            if (!entry)
+                entry = Choose(addon, [&](uint32 kind, Legend const&) { return _taken[kind].size() < GLOWS.size(); });
+            if (!entry)
+                entry = Choose(addon, [](uint32, Legend const&) { return true; });
+
+            ShrinePet pet = Dream(addon, entry);
+            std::set<uint8>& glows = _taken[entry];
+            for (size_t tries = 0; tries < GLOWS.size() && glows.count(pet.glow); ++tries)
+                pet.glow = uint8((pet.glow + 1) % GLOWS.size());
+            glows.insert(pet.glow);
+            pet.finder = finder;
+            CharacterDatabase.EscapeString(pet.addon);
+            std::string name = pet.companion.name, by = finder;
+            CharacterDatabase.EscapeString(name);
+            CharacterDatabase.EscapeString(by);
+            CharacterDatabase.Execute(Trinity::StringFormat("REPLACE INTO pet_garden_shrine (pet, addon, name, entry, first, second, scale, glow, finder, found) "
+                "VALUES ({}, '{}', '{}', {}, {}, {}, {}, {}, '{}', NOW())", key, pet.addon, name, entry, uint32(pet.species.first), uint32(pet.species.second),
+                uint32(std::lround(pet.scale * 100)), uint32(pet.glow), by).c_str());
+            pet.addon = addon;
+            return &_pets.emplace(key, pet).first->second;
+        }
+
+    private:
+        static uint64 Mix(uint64 hash, uint64 salt)
+        {
+            uint64 mixed = hash + (salt + 1) * 0x9E3779B97F4A7C15ull;
+            mixed = (mixed ^ (mixed >> 30)) * 0xBF58476D1CE4E5B9ull;
+            mixed = (mixed ^ (mixed >> 27)) * 0x94D049BB133111EBull;
+            return mixed ^ (mixed >> 31);
+        }
+
+        static uint32 Draw(uint64 hash, uint32 what, uint32 sides) { return uint32(Mix(hash, 1000000000ull + what) % sides); }
+
+        // Each legend draws a number for this addon and the highest wins.
+        template <class Fits>
+        static uint32 Choose(std::string const& addon, Fits&& fits)
+        {
+            uint64 const hash = HashOf(addon);
+            uint32 entry = 0;
+            uint64 highest = 0;
+            for (auto const& [kind, legend] : _legends)
+                if (fits(kind, legend))
+                    if (uint64 const number = Mix(hash, kind); !entry || number > highest)
+                    {
+                        highest = number;
+                        entry = kind;
+                    }
+            return entry;
+        }
+
+        static ShrinePet Dream(std::string const& addon, uint32 entry)
+        {
+            uint64 const hash = HashOf(addon);
+            auto draw = [&](uint32 what, uint32 sides) { return Draw(hash, what, sides); };
+            Legend const& legend = _legends.at(entry);
+
+            ShrinePet pet;
+            pet.addon = addon;
+            pet.companion.spell = _companionSpells.empty() ? 0 : _companionSpells.front();
+            pet.companion.entry = entry;
+            pet.kind = legend.name;
+            pet.companion.key = KeyOf(addon);
+            pet.companion.name = NameOf(addon, pet.kind);
+            pet.species = legend.species;
+            pet.rarity = legend.rarity;
+            pet.scale = (92 + draw(3, 21)) / 100.0f;
+            pet.glow = uint8(draw(4, 3) ? 0 : 1 + draw(5, GLOWS.size() - 1));
+            for (uint8 skill = 0; skill < SKILLS; ++skill)
+                pet.skills[skill] = skill == pet.species.first || skill == pet.species.second ? 10 + 5 * pet.rarity + draw(10 + skill, 11) : 3 * pet.rarity + draw(10 + skill, 9);
+            return pet;
+        }
+
+        // "Prat-3.0_HighCPUUsageModules" is Prat-3.0, "Blizzard_GuildBankUI" is Guild Bank. One that says nothing goodly is called by its kind.
+        static std::string NameOf(std::string addon, std::string const& kind)
+        {
+            constexpr std::string_view OWN = "blizzard_", UI = "UI";
+            bool const own = Lower(addon).compare(0, OWN.size(), OWN) == 0;
+            if (own)
+                addon.erase(0, OWN.size());
+            if (own && addon.size() > UI.size() && addon.compare(addon.size() - UI.size(), UI.size(), UI) == 0)
+                addon.erase(addon.size() - UI.size());
+
+            std::string name;
+            bool letters = false;
+            for (size_t i = 0; i < addon.size() && name.size() < 24; ++i)
+            {
+                unsigned char const letter = addon[i];
+                bool const word = letter == '_' || letter == ' ';
+                if (word && name.size() >= 8)
+                    break;
+                if (word || (own && i && std::isupper(letter) && std::islower(static_cast<unsigned char>(addon[i - 1]))))
+                    if (!name.empty() && name.back() != ' ')
+                        name += ' ';
+                if (letter < 128 && (std::isalnum(letter) || ((letter == '-' || letter == '.' || letter == '\'') && !name.empty())))
+                    name += char(letter);
+                letters = letters || (letter < 128 && std::isalpha(letter));
+            }
+            while (!name.empty() && !std::isalnum(static_cast<unsigned char>(name.back())))
+                name.pop_back();
+
+            if (!letters || name.size() < 2 || !IsClean(name))
+                return kind;
+            name[0] = char(std::toupper(static_cast<unsigned char>(name[0])));
+            return name;
+        }
+
+        std::mutex _lock;
+        std::unordered_map<uint32 /*key*/, ShrinePet> _pets;
+        std::map<uint32 /*entry*/, std::set<uint8 /*glow*/>> _taken;
+    };
+
+    Shrine _shrine;
+
+    Companion const* CompanionOf(uint32 key)
+    {
+        if (key & SHRINE_PET)
+        {
+            ShrinePet const* pet = _shrine.Find(key);
+            return pet ? &pet->companion : nullptr;
+        }
+        auto spell = _spellOf.find(key);
+        return spell != _spellOf.end() ? &_companions[spell->second] : nullptr;
+    }
+
+    Species SpeciesOf(uint32 key)
+    {
+        if (key & SHRINE_PET)
+            if (ShrinePet const* pet = _shrine.Find(key))
+                return pet->species;
+        return SpeciesOfKind(key);
+    }
+
+    // ------------------------------------------------------------------------------------------------ expeditions
+
+    constexpr size_t STORIES = 7;
+    constexpr size_t ORNAMENTS_EACH = 4;
+
+    // A pet goes there for hours and brings back what it finds: fruit, something for the garden, now and then a Random Pet. Nothing
+    // that is of use outside the garden, least of all in an arena or a battleground.
+    struct Place
+    {
+        char const* name;
+        uint32 hours;
+        Skill first;                                    // those who are good at these find more
+        Skill second;
+        uint32 fruit;
+        int32 ornament;                                 // chance of one that is not in the garden yet
+        int32 friends;                                  // chance of a Random Pet
+        std::array<char const*, STORIES> stories;       // three of a great day, two of a good one, two of a poor one
+    };
+
+    std::array<Place, 3> const PLACES =
+    {{
+        { "the coral shore", 2, SWIM, STAMINA, 2, 30, 2,
+        {
+            "{} raced a school of fish around the reef and says that it won.",
+            "{} dived off the pier until the fishermen clapped.",
+            "{} rode a turtle all the way around the bay.",
+            "{} followed a crab for an hour. The crab knew where the good fruit was.",
+            "{} dug forty-one holes in the beach. There was something in the last one.",
+            "{} sat under an umbrella the whole time and still got sand everywhere.",
+            "{} was afraid of the waves, and later of a seagull too."
+        } },
+        { "the jungle hills", 4, POWER, RUN, 4, 45, 4,
+        {
+            "{} climbed the highest hill and stood up there like a king.",
+            "{} outran a raptor. The raptor would like to do it again.",
+            "{} pushed a boulder aside, and behind it was an old orchard.",
+            "{} found a troll camp, was given dinner and left before anybody asked questions.",
+            "{} got lost twice and found something both times.",
+            "{} got stuck in a bush, and then in the bush behind that one.",
+            "{} met a very loud frog and went the other way."
+        } },
+        { "the cloud isles", 8, FLY, STAMINA, 8, 70, 8,
+        {
+            "{} caught a warm wind and stayed up there until evening.",
+            "{} jumped from cloud to cloud. One of them was a sheep.",
+            "{} went up higher than the birds and came back with a cold nose.",
+            "{} shared a cloud with an old owl, who talks a lot.",
+            "{} counted the stars, fell asleep at nine hundred and began again.",
+            "{} got dizzy on the first cloud and held on to it.",
+            "{} was blown back by the wind three times."
+        } }
+    }};
+
+    struct Ornament
+    {
+        char const* name;
+        float x, y;                                     // garden coordinates
+        float facing;
+        float above;                                    // the ground
+    };
+
+    // Objects 925710.. in this order: four from each place. They stand in the garden of whoever found them.
+    std::array<Ornament, PLACES.size() * ORNAMENTS_EACH> const ORNAMENTS =
+    {{
+        { "an old rowboat",       16.5f,  -9.0f, 0.9f, 0.0f },
+        { "a great pearl",        12.0f,  20.0f, 0.0f, 0.0f },
+        { "a ship's anchor",      10.0f,  -1.5f, 2.6f, 0.0f },
+        { "a coral tree",         38.0f,  22.0f, 0.0f, 0.0f },
+        { "a laughing tiki",     -33.0f,  43.0f, 5.4f, 0.0f },
+        { "a troll gong",        -16.0f,  54.0f, 4.7f, 0.0f },
+        { "a stone bear",        -44.0f, -17.0f, 0.5f, 0.0f },
+        { "a giant drum",          0.0f,  54.0f, 4.7f, 0.0f },
+        { "a moon lantern",      -52.0f,   8.0f, 0.0f, 0.0f },
+        { "a globe",             -40.0f,  35.0f, 5.6f, 0.0f },
+        { "a floating crystal",   22.0f,  46.0f, 0.0f, 0.0f },
+        { "an elven fountain",   -14.0f,  30.0f, 0.0f, 0.0f }
+    }};
+
+    constexpr uint32 AWAY_MAX = 3;
+
+    // ------------------------------------------------------------------------------------------------ small games
+
+    enum GameNumber : uint8 { HIDE_AND_SEEK, BARRELS, MEMORY, HANDS, BOUNCE, BALL, GAMES };        // the client counts from 1
+
+    struct Game
+    {
+        char const* menu;
+        bool window;                                    // played in the client's, which reports the score
+        uint32 seconds;                                 // it cannot be over sooner
+        float perSecond;                                // nor can anybody score faster
+        uint32 most;
+        std::array<uint32, 3> levels;                   // the scores that bring one, two and three fruits
+    };
+
+    constexpr std::array<Game, GAMES> GAME =
+    {{
+        { "Hide and seek: how many can you find in two minutes?",     false, 0,  0.0f, 1000, { 2, 5, 8 } },
+        { "Three barrels: which one is it in?",                       false, 0,  0.0f, 1000, { 1, 3, 5 } },
+        { "Memory: seven pairs, and a pet that moves the cards.",     true,  8,  3.0f, 23,   { 1, 11, 16 } },
+        { "Rock, Paper, Scissors: thirty seconds, ten cards.",        true,  25, 2.0f, 60,   { 4, 9, 14 } },
+        { "Bounce: keep a pet in the air and catch the coins.",       true,  3,  3.0f, 150,  { 5, 15, 25 } },
+        { "Ball: ten of one colour have to touch.",                   true,  8,  4.0f, 480,  { 10, 30, 60 } }
+    }};
+
+    struct GameRecord
+    {
+        uint32 best = 0;
+        uint32 day = 0;                                 // unix time / 86400 of
+        uint32 paid = 0;                                // the fruit it brought
+    };
+
+    struct HidingPlace
+    {
+        float x, y;
+        char const* where;
+    };
+
+    std::array<HidingPlace, 20> const HIDING_PLACES =
+    {{
+        { 9, 24, "by the pond" }, { 12, -7, "by the pond" }, { 14, 34, "by the pond" }, { 20, 42, "by the pond" },
+        { 24, 14, "in the water" }, { 34, -3, "in the water" }, { 22, -5, "in the water" },
+        { 6, -43, "up on the ledge" }, { -5, -46, "up on the ledge" }, { 17, -47, "up on the ledge" }, { -9, -42, "up on the ledge" },
+        { -25, -23, "under a fruit tree" }, { 10, 30, "under a fruit tree" }, { -29, 51, "under a fruit tree" }, { -48, -28, "under a fruit tree" }, { 8, -21, "under a fruit tree" },
+        { -53, 3, "at the wall behind you, where you came in" }, { -51, 23, "at the wall behind you, where you came in" },
+        { -13, 54, "at the wall on the far side of the big lawn" }, { 5, 54, "at the wall on the far side of the big lawn" }
+    }};
+
+    // Everybody in the garden seeks together, and each finds for themself.
+    struct Hunt
+    {
+        uint32 timer = 0;                               // left; 0: nobody plays
+        uint32 clock = 0;                               // since it was asked for the one that is wanted
+        bool hinted = false;
+        std::map<ObjectGuid, size_t /*hiding place*/> hidden;
+        ObjectGuid wanted;
+        std::map<ObjectGuid /*player*/, uint32> found;
+    };
+
+    enum class ShellStage : uint8 { None, HopsIn, Shuffle, Guess, Reveal };
+
+    // One pet, three barrels, one player.
+    struct Shell
+    {
+        ShellStage stage = ShellStage::None;
+        uint32 timer = 0;
+        uint32 round = 1;
+        uint32 swaps = 0;
+        ObjectGuid player;
+        ObjectGuid pet;
+        std::array<ObjectGuid, 3> barrels;
+        std::array<uint8, 3> at = { 0, 1, 2 };          // the place each barrel stands at
+        uint8 holds = 0;                                // the barrel it is in
+        bool right = false;
+    };
+    G3D::Vector2 const BARRELS_AT(-27.0f, 11.0f);
+    constexpr float BARRELS_APART = 3.2f;
+    constexpr uint32 ROUNDS_MAX = 10;
+
+    // What people call their pets, for those of them who are online.
+    class Nicknames
+    {
+    public:
+        static constexpr size_t LONGEST = 16;
+
+        void Set(ObjectGuid owner, uint32 key, std::string const& name)
+        {
+            std::lock_guard<std::mutex> guard(_lock);
+            if (!name.empty())
+                _names[owner][key] = name;
+            else if (auto itr = _names.find(owner); itr != _names.end())
+                itr->second.erase(key);
+        }
+
+        // Empty when it has none.
+        std::string Of(ObjectGuid owner, uint32 key)
+        {
+            std::lock_guard<std::mutex> guard(_lock);
+            if (auto itr = _names.find(owner); itr != _names.end())
+                if (auto name = itr->second.find(key); name != itr->second.end())
+                    return name->second;
+            return std::string();
+        }
+
+        void Forget(ObjectGuid owner)
+        {
+            std::lock_guard<std::mutex> guard(_lock);
+            _names.erase(owner);
+        }
+
+        // Letters, and a space, a hyphen or an apostrophe between two of them. Others read it, so it goes past the list of bad words.
+        static bool IsGood(std::string const& name)
+        {
+            if (name.size() < 2 || name.size() > LONGEST)
+                return false;
+
+            bool letter = false;
+            for (unsigned char sign : name)
+            {
+                bool const another = sign < 128 && std::isalpha(sign);
+                if (!another && (!letter || (sign != ' ' && sign != '-' && sign != '\'')))
+                    return false;
+                letter = another;
+            }
+            return letter && IsClean(name);
+        }
+
+    private:
+        std::mutex _lock;
+        std::unordered_map<ObjectGuid, std::map<uint32 /*key*/, std::string>> _names;
+    };
+
+    Nicknames _nicknames;
+
+    // The client asks for the name of a unit with a pet number instead of taking that of its kind. It keeps the answers by that
+    // number, so the number comes from the name.
+    void CallIt(Creature* pet, std::string const& name)
+    {
+        uint32 number = 2166136261u;
+        for (unsigned char letter : name)
+            number = (number ^ letter) * 16777619u;
+        pet->SetName(name);
+        pet->SetPetNumberForClient(number | 0x80000000);
+        pet->SetPetNameTimestamp(1);
+    }
+
+    // Who is away for whom, to tell them wherever they are that a pet is back.
+    class Expeditions
+    {
+    public:
+        void Set(ObjectGuid owner, uint32 key, uint32 back)
+        {
+            std::lock_guard<std::mutex> guard(_lock);
+            _away[owner][key] = back;
+        }
+
+        void Done(ObjectGuid owner, uint32 key)
+        {
+            std::lock_guard<std::mutex> guard(_lock);
+            if (auto itr = _away.find(owner); itr != _away.end())
+            {
+                itr->second.erase(key);
+                if (itr->second.empty())
+                    _away.erase(itr);
+            }
+        }
+
+        void Forget(ObjectGuid owner)
+        {
+            std::lock_guard<std::mutex> guard(_lock);
+            _away.erase(owner);
+        }
+
+        // On the world thread. Nobody is disturbed in a match.
+        void Announce()
+        {
+            std::lock_guard<std::mutex> guard(_lock);
+            uint32 const now = uint32(GameTime::GetGameTime());
+            for (auto owner = _away.begin(); owner != _away.end(); )
+            {
+                Player* player = ObjectAccessor::FindConnectedPlayer(owner->first);
+                if (!player || !player->IsInWorld() || player->InBattleground() || player->IsBeingTeleported() || player->GetMapId() == MAP_GARDEN)
+                {
+                    ++owner;
+                    continue;
+                }
+
+                for (auto pet = owner->second.begin(); pet != owner->second.end(); )
+                {
+                    if (pet->second > now)
+                    {
+                        ++pet;
+                        continue;
+                    }
+                    if (Companion const* companion = CompanionOf(pet->first))
+                    {
+                        std::string const nick = _nicknames.Of(owner->first, pet->first);
+                        ChatHandler(player->GetSession()).PSendSysMessage("%s is back from its expedition and waits for you in the Pet Garden.", (nick.empty() ? companion->name : nick).c_str());
+                    }
+                    pet = owner->second.erase(pet);
+                }
+                owner = owner->second.empty() ? _away.erase(owner) : std::next(owner);
+            }
+        }
+
+    private:
+        std::mutex _lock;
+        std::unordered_map<ObjectGuid, std::map<uint32 /*key*/, uint32 /*back*/>> _away;
+    };
+
+    Expeditions _expeditions;
 
     // ---------------------------------------------------------------------------------- whose garden is which
 
@@ -253,27 +897,27 @@ namespace
             std::lock_guard<std::mutex> guard(_lock);
             if (auto accepted = _accepted.find(player->GetGUID()); accepted != _accepted.end())
             {
-                uint32 const instance = accepted->second;
+                uint32 const instance = accepted->second.instance;
                 _accepted.erase(accepted);
                 if (_open.count(instance))
                     return instance;
             }
 
             // Back to where they logged out. The number alone does not say so: that of a closed garden is given out again.
-            if (_open.count(loginInstanceId) && _been[loginInstanceId].count(player->GetGUID()))
+            if (auto open = _open.find(loginInstanceId); open != _open.end() && open->second.been.count(player->GetGUID()) && HasRoom(loginInstanceId))
                 return loginInstanceId;
 
-            // The party leader's, then that of anybody in the party, then one's own.
+            // The party leader's, then that of anybody in the party, then one's own. Not those nobody is in any more, they only wait to be closed.
             uint32 own = 0, friends = 0;
             Group const* group = player->GetGroup();
-            for (auto const& [instance, host] : _open)
+            for (auto const& [instance, open] : _open)
             {
-                if (group && group->GetLeaderGUID() == host)
+                bool const mine = open.host == player->GetGUID();
+                if ((!mine && (!group || !group->IsMember(open.host))) || !HasRoom(instance) || (!mine && !IsInUse(instance, open)))
+                    continue;
+                if (group && group->GetLeaderGUID() == open.host)
                     return instance;
-                if (host == player->GetGUID())
-                    own = instance;
-                else if (group && group->IsMember(host))
-                    friends = instance;
+                (mine ? own : friends) = instance;
             }
             return friends ? friends : own;
         }
@@ -281,28 +925,34 @@ namespace
         void Opened(ObjectGuid host, uint32 instance)
         {
             std::lock_guard<std::mutex> guard(_lock);
-            _open[instance] = host;
-            _been.erase(instance);
+            _open[instance] = { host, GameTime::GetGameTime(), {} };
         }
 
         void Entered(Player const* player, uint32 instance)
         {
             std::lock_guard<std::mutex> guard(_lock);
-            _been[instance].insert(player->GetGUID());
+            if (auto open = _open.find(instance); open != _open.end())
+                open->second.been.insert(player->GetGUID());
+        }
+
+        // With those who are on their way there.
+        bool IsFull(uint32 instance)
+        {
+            std::lock_guard<std::mutex> guard(_lock);
+            return !HasRoom(instance);
         }
 
         void Closed(uint32 instance)
         {
             std::lock_guard<std::mutex> guard(_lock);
             _open.erase(instance);
-            _been.erase(instance);
         }
 
         ObjectGuid HostOf(uint32 instance)
         {
             std::lock_guard<std::mutex> guard(_lock);
             auto itr = _open.find(instance);
-            return itr != _open.end() ? itr->second : ObjectGuid::Empty;
+            return itr != _open.end() ? itr->second.host : ObjectGuid::Empty;
         }
 
         // False when this one was asked to the same garden moments ago.
@@ -336,7 +986,7 @@ namespace
         void Accept(ObjectGuid guest, uint32 instance)
         {
             std::lock_guard<std::mutex> guard(_lock);
-            _accepted[guest] = instance;
+            _accepted[guest] = { instance, GameTime::GetGameTime() + ON_THE_WAY_SECONDS };
         }
 
         void Refuse(ObjectGuid guest)
@@ -377,12 +1027,35 @@ namespace
     private:
         static constexpr int32 INVITE_SECONDS = 120;
         static constexpr int32 INVITE_AGAIN_SECONDS = 30;
+        static constexpr int32 ON_THE_WAY_SECONDS = 60;
+
+        struct Open
+        {
+            ObjectGuid host;
+            time_t since = 0;
+            std::set<ObjectGuid> been;                  // everybody who was in there
+        };
+
+        // Both on the world thread and under the lock.
+        static uint32 Inside(uint32 instance)
+        {
+            Map const* map = sMapMgr->FindMap(MAP_GARDEN, instance);
+            return map ? map->GetPlayersCountExceptGMs() : 0;
+        }
+
+        bool HasRoom(uint32 instance) const
+        {
+            time_t const now = GameTime::GetGameTime();
+            return Inside(instance) + std::count_if(_accepted.begin(), _accepted.end(), [&](auto const& guest) { return guest.second.instance == instance && guest.second.until > now; }) < VISITORS_MAX;
+        }
+
+        // Its host may still be looking at the loading screen.
+        static bool IsInUse(uint32 instance, Open const& open) { return Inside(instance) || open.since + ON_THE_WAY_SECONDS > GameTime::GetGameTime(); }
 
         std::mutex _lock;
-        std::map<uint32 /*instance*/, ObjectGuid> _open;
-        std::map<uint32 /*instance*/, std::set<ObjectGuid>> _been;      // who was in it since it opened
+        std::map<uint32 /*instance*/, Open> _open;
         std::unordered_map<ObjectGuid, std::map<uint32 /*instance*/, Invitation>> _invited;
-        std::unordered_map<ObjectGuid, uint32 /*instance*/> _accepted;
+        std::unordered_map<ObjectGuid, Invitation> _accepted;                                   // and on their way
         std::unordered_map<ObjectGuid, WorldLocation> _cameFrom;
     };
 
@@ -395,7 +1068,13 @@ namespace
     //   PETG:STAT:<near 1|0>^<health 1>^<of>^<energy 1>^<health 2>^<of>^<energy 2>
     //   PETG:HIT:<who struck 1|2>^<move>^<damage, 0 dodged>
     //   PETG:END:<winner 1|2|0>
-    // and from it: PETG:MOVE:<1 quick|2 strong|3 closer or further>, PETG:ACCEPT:<garden>
+    //   PETG:SHRINE:<how many it wakes today>             the shrine's window; follows a WOKE line for each pet this player has from it
+    //   PETG:WOKE:<addon>^<name>^<kind>^<creature>        one that is awake already
+    //   PETG:WAKES:<addon>^<name>^<kind>^<creature>^<glow>^<first woken by>^<how many more today>    it wakes now
+    //   PETG:CARD:<name>^<creature>^<place 1-3>^<how it went 1-3>^<story>^<what it brings>    back from an expedition
+    //   PETG:GAME:<number>^<best so far>^<creature>^<name>    play this one now, with this pet
+    //   PETG:SCORED:<number>^<score>^<best>^<what it brings, or nothing>
+    // and from it: PETG:PLAY:<number>, PETG:SCORE:<number>^<score>, PETG:MOVE:<1 quick|2 strong|3 closer or further>, PETG:ACCEPT:<garden>, PETG:WAKE:<addon>
     void Tell(Player const* player, std::string const& line)
     {
         WorldPacket data;
@@ -417,14 +1096,27 @@ namespace
     bool OnLawn(float x, float y)
     {
         return EllipseOf(x, y, 0, 0, 57, 65) < 0.84f && EllipseOf(x, y, 30, 10, 17, 27) > 1.3f && y > -28.0f
-            && std::hypot(x - RING.x, y - RING.y) > RING_RADIUS + 1.5f;
+            && std::hypot(x - RING.x, y - RING.y) > RING_RADIUS + 1.5f && std::hypot(x - SHRINE.x, y - SHRINE.y) > 4.0f;
     }
 
     struct Trail
     {
         Movement::PointsArray points;
         bool swim = false;
+        bool fly = false;
     };
+
+    // Through the air, from here to the ground there.
+    Trail Glide(Creature const* pet, G3D::Vector2 const& to)
+    {
+        G3D::Vector3 const from(pet->GetPositionX(), pet->GetPositionY(), pet->GetPositionZ());
+        G3D::Vector3 const down(CENTRE + to.x, CENTRE + to.y, pet->GetMap()->GetHeight(pet->GetPhaseMask(), CENTRE + to.x, CENTRE + to.y, 30.0f, true, 60.0f));
+        Trail glide;
+        glide.fly = true;
+        for (float part : { 0.0f, 0.2f, 0.45f, 0.7f, 1.0f })
+            glide.points.push_back(from.lerp(down, part) + G3D::Vector3(0, 0, 7.0f * part * (1.0f - part) * (1.6f - part)));
+        return glide;
+    }
 
     // Straight lines along the ground through the given points, cut where they enter or leave the water.
     void LayTrails(Creature const* pet, std::vector<G3D::Vector2> const& through, std::deque<Trail>& out)
@@ -465,14 +1157,16 @@ namespace
             out.push_back(trail);
     }
 
-    void Follow(Creature* pet, Trail const& trail, float speed, bool fly = false)
+    void Follow(Creature* pet, Trail const& trail, float speed)
     {
+        if (trail.swim && !pet->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING))
+            pet->PlayDistanceSound(SOUND_SPLASH);
         pet->SetSwim(trail.swim);
         Movement::MoveSplineInit init(pet);
         init.MovebyPath(trail.points);
         init.SetVelocity(speed);
-        init.SetWalk(!fly && !trail.swim && speed < 3.5f);
-        if (fly)
+        init.SetWalk(!trail.fly && !trail.swim && speed < 3.5f);
+        if (trail.fly)
             init.SetFly();
         init.Launch();
     }
@@ -486,25 +1180,67 @@ namespace
         uint32 wins = 0;
         std::array<uint8, 2> rank = {};                 // the cup it goes for next: races, battles; RANKS when it has won them all
         uint8 wish = 0;                                 // 0 no wish, 1 out, 2 at home
+        uint32 rested = 0;                              // unix time at which it is quite rested
+        uint32 since = 0;                               // unix time at which the shrine woke it
+        uint32 place = 0;                               // 1..: where it is on an expedition
+        uint32 back = 0;                                // unix time at which it is back from there
+        std::string nick;                               // what its owner calls it, or nothing
+
+        uint32 Tiredness() const
+        {
+            uint32 const now = uint32(GameTime::GetGameTime());
+            return rested > now ? std::min<uint32>(100, uint32((uint64(rested - now) * 100 + RestSeconds() - 1) / RestSeconds())) : 0;
+        }
+
+        Mood const& Feels() const
+        {
+            uint32 const tired = Tiredness();
+            return *std::find_if(MOODS.begin(), MOODS.end() - 1, [tired](Mood const& mood) { return tired <= mood.upTo; });
+        }
+
+        bool WornOut() const { return &Feels() == &MOODS.back(); }
+
+        void Tire()
+        {
+            uint32 const now = uint32(GameTime::GetGameTime());
+            rested = now + std::min(std::max(rested, now) - now + RestSeconds() * DRILL_TIRES / 100, RestSeconds());
+        }
     };
 
     struct Visitor
     {
         bool loaded = false;
-        std::map<uint32 /*entry*/, PetRecord> pets;
-        std::map<uint32 /*entry*/, uint32 /*spell*/> owned;
-        std::map<uint32 /*entry*/, ObjectGuid> out;
+        size_t spells = 0;                              // how many they knew when their companions were counted
+        std::map<uint32 /*key*/, PetRecord> pets;
+        std::map<uint32 /*key*/, uint32 /*spell*/> owned;
+        std::map<uint32 /*key*/, ObjectGuid> out;
         std::array<uint32, SKILLS> basket = {};
         std::array<uint32, SKILLS> picked = {};         // unix time up to which each tree's fruit is taken
+        std::array<uint8, SKILLS> turn = {};            // which of the pieces on the tree is the next to be ripe
         uint32 prizeDay = 0;
+        uint32 ornaments = 0;                           // a bit for each that was found
+        std::array<GameRecord, GAMES> games;
+        bool gamesKnown = false;
+        uint8 playing = GAMES;                          // the game its window is open for
+        uint32 playingSince = 0;
+
+        uint32 WokenToday() const
+        {
+            return uint32(std::count_if(pets.begin(), pets.end(), [](auto const& pet) { return pet.second.since / DAY == Today(); }));
+        }
+
+        uint32 Away() const
+        {
+            return uint32(std::count_if(pets.begin(), pets.end(), [](auto const& pet) { return pet.second.place != 0; }));
+        }
     };
 
     struct instance_pet_garden;
 
     struct GardenPetAI : public CreatureAI
     {
-        GardenPetAI(Creature* creature, instance_pet_garden* garden, ObjectGuid owner, uint32 spell, bool guest)
-            : CreatureAI(creature), Garden(garden), Owner(owner), Spell(spell), Guest(guest) { }
+        GardenPetAI(Creature* creature, instance_pet_garden* garden, ObjectGuid owner, uint32 key, bool guest)
+            : CreatureAI(creature), Garden(garden), Owner(owner), Key(key), Guest(guest) { }
 
         void InitializeAI() override
         {
@@ -520,8 +1256,11 @@ namespace
 
         bool OnGossipHello(Player* player) override;
         bool OnGossipSelect(Player* player, uint32 menuId, uint32 gossipListId) override;
+        bool OnGossipSelectCode(Player* player, uint32 menuId, uint32 gossipListId, char const* code) override;
         bool ShowRaces(Player* player, Visitor& visitor);
         bool ShowBattles(Player* player, Visitor& visitor);
+        bool ShowDrills(Player* player, Visitor& visitor);
+        bool ShowPlaces(Player* player, Visitor& visitor);
         void UpdateAI(uint32 diff) override;
 
         void Wake()
@@ -532,6 +1271,34 @@ namespace
             Napping = false;
             me->RemoveAurasDueToSpell(SPELL_ZZZ);
             me->SetStandState(UNIT_STAND_STATE_STAND);
+        }
+
+        void Nap(uint32 time)
+        {
+            Napping = true;
+            me->SetStandState(UNIT_STAND_STATE_SLEEP);
+            me->CastSpell(me, SPELL_ZZZ, true);
+            Next = time;
+        }
+
+        // A frog on the race track is a third of a yard long, nobody could follow it. Those that small are bigger while everybody watches them.
+        void OnStage(bool on)
+        {
+            if (!Size)
+                Size = me->GetObjectScale();
+
+            float bigger = 1.0f;
+            CreatureDisplayInfoEntry const* display = on ? sCreatureDisplayInfoStore.LookupEntry(me->GetDisplayId()) : nullptr;
+            if (CreatureModelDataEntry const* model = display ? sCreatureModelDataStore.LookupEntry(display->ModelID) : nullptr)
+            {
+                float widest = 0.0f;
+                for (uint8 side = 0; side < 3; ++side)
+                    widest = std::max(widest, model->GeoBoxMax[side] - model->GeoBoxMin[side]);
+                widest *= model->ModelScale * display->CreatureModelScale * Size;
+                if (widest > 0.0f)
+                    bigger = std::clamp(1.35f / widest, 1.0f, 2.2f);
+            }
+            me->SetObjectScale(Size * bigger);
         }
 
         // Stops what it is doing and looks at them for a moment.
@@ -595,16 +1362,22 @@ namespace
 
         instance_pet_garden* Garden;
         ObjectGuid Owner;
-        uint32 Spell;
+        uint32 Key;
         bool Guest;                                     // here for one race or battle only
-        bool Busy = false;                              // in a race or in the ring: driven by the garden
+        bool Busy = false;                              // in a race, in the ring or at a drill: driven by the garden
+        Optional<Skill> Drilling;
+        bool Hiding = false;                            // one of those to be found in a game
+        bool Leaving = false;                           // on its way to the gate and off on an expedition
         bool Cheered = false;
+        float Size = 0.0f;                              // of the creature itself, while it is on stage
 
         std::deque<Trail> Trails;
         float Speed = 2.0f;
         uint32 Next = 0;
         bool Napping = false;
     };
+
+    uint32 KeyOf(Creature const* pet) { return ENSURE_AI(GardenPetAI, pet->AI())->Key; }
 
     // --------------------------------------------------------------------------------------------------- races
 
@@ -624,9 +1397,10 @@ namespace
     struct Rival
     {
         ObjectGuid owner;
-        uint32 entry = 0;
+        uint32 key = 0;
         Skills skills = {};
         std::string ownerName;
+        std::string nick;
     };
 
     enum class RaceStage : uint8 { None, Lineup, Countdown, Running, Over };
@@ -715,8 +1489,6 @@ namespace
             if (player->GetSession()->IsVirtualSession())
                 return;
 
-            _gardens.Entered(player, instance->GetInstanceId());
-
             // It is always a bright afternoon here. Every change of map sends the real time again.
             WorldPackets::Misc::LoginSetTimeSpeed afternoon;
             afternoon.NewSpeed = 0.00001f;
@@ -729,18 +1501,65 @@ namespace
                 if (Player* present = instance->GetPlayer(guid))
                     ChatHandler(present->GetSession()).PSendSysMessage("%s comes to visit.", player->GetName().c_str());
 
+            _gardens.Entered(player, instance->GetInstanceId());
             Visitor& visitor = _visitors[player->GetGUID()];
             visitor = Visitor();
-            for (auto const& [spell, state] : player->GetSpellMap())
-                if (state.state != PLAYERSPELL_REMOVED && state.active && !state.disabled)
-                    if (auto itr = _companions.find(spell); itr != _companions.end())
-                        visitor.owned.emplace(itr->second.entry, spell);
+            FindOwned(player, visitor);
+
+            _queries.AddCallback(CharacterDatabase.AsyncQuery(Trinity::StringFormat("SELECT game, best, day, paid FROM pet_garden_game WHERE guid = {}",
+                player->GetGUID().GetCounter()).c_str()).WithCallback([this, guid = player->GetGUID()](QueryResult result)
+            {
+                auto itr = _visitors.find(guid);
+                if (itr == _visitors.end())
+                    return;
+
+                itr->second.gamesKnown = true;
+                if (result)
+                    do
+                    {
+                        Field* fields = result->Fetch();
+                        if (uint8 const game = fields[0].GetUInt8(); game < GAMES)
+                            itr->second.games[game] = { fields[1].GetUInt32(), fields[2].GetUInt32(), fields[3].GetUInt32() };
+                    } while (result->NextRow());
+            }));
 
             // One question for both tables: the character's own row comes as pet 0.
             _queries.AddCallback(CharacterDatabase.AsyncQuery(Trinity::StringFormat(
-                "SELECT pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank, 0 FROM pet_garden_pet WHERE guid = {0} "
-                "UNION ALL SELECT 0, fruit0, fruit1, fruit2, fruit3, fruit4, picked0, picked1, picked2, picked3, picked4, prize_day FROM pet_garden WHERE guid = {0}",
+                "SELECT pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank, rested, since, place, back, nick FROM pet_garden_pet WHERE guid = {0} "
+                "UNION ALL SELECT 0, fruit0, fruit1, fruit2, fruit3, fruit4, picked0, picked1, picked2, picked3, picked4, prize_day, ornaments, 0, 0, '' FROM pet_garden WHERE guid = {0}",
                 player->GetGUID().GetCounter()).c_str()).WithCallback([this, guid = player->GetGUID()](QueryResult result) { Welcome(guid, result); }));
+        }
+
+        // Which companions they know. Returns those that are new.
+        static std::vector<uint32> FindOwned(Player const* player, Visitor& visitor)
+        {
+            std::vector<uint32> found;
+            visitor.spells = player->GetSpellMap().size();
+            for (auto const& [spell, state] : player->GetSpellMap())
+                if (state.state != PLAYERSPELL_REMOVED && state.active && !state.disabled)
+                    if (auto itr = _companions.find(spell); itr != _companions.end() && visitor.owned.emplace(itr->second.entry, spell).second)
+                        found.push_back(itr->second.entry);
+            return found;
+        }
+
+        // A box opened in here: the new friend comes out at once.
+        void NewFriends(Player* player, Visitor& visitor)
+        {
+            if (visitor.spells == player->GetSpellMap().size())
+                return;
+
+            for (uint32 key : FindOwned(player, visitor))
+                if (visitor.out.size() < MaxPets() && visitor.pets[key].wish != 2 && !visitor.pets[key].place)
+                    if (Creature* pet = PutOut(player, visitor, key, SpotNear(player)))
+                        pet->CastSpell(pet, SPELL_HEARTS, true);
+        }
+
+        static G3D::Vector2 SpotNear(Player const* player)
+        {
+            G3D::Vector2 at(player->GetPositionX() - CENTRE + 3.0f * std::cos(player->GetOrientation()), player->GetPositionY() - CENTRE + 3.0f * std::sin(player->GetOrientation()));
+            for (uint32 tries = 0; tries < 20 && !OnLawn(at.x, at.y); ++tries)
+                at = at.lerp(LAWN, 0.15f);
+            return at;
         }
 
         void OnPlayerLeave(Player* player) override
@@ -748,6 +1567,17 @@ namespace
             auto itr = _visitors.find(player->GetGUID());
             if (itr == _visitors.end())
                 return;
+
+            // What they have found so far counts.
+            if (auto hunter = _hunt.found.find(player->GetGUID()); hunter != _hunt.found.end())
+            {
+                uint32 const found = hunter->second;
+                _hunt.found.erase(hunter);
+                if (itr->second.loaded && found)
+                    Scored(player, itr->second, HIDE_AND_SEEK, found);
+            }
+            if (_shell.player == player->GetGUID())
+                EndShell();
 
             for (auto const& [entry, guid] : itr->second.out)
                 if (Creature* pet = instance->GetCreature(guid))
@@ -762,6 +1592,7 @@ namespace
             {
                 EndRace();
                 EndBout();
+                EndHunt();
             }
         }
 
@@ -770,6 +1601,22 @@ namespace
             _queries.ProcessReadyCallbacks();
             UpdateRace(diff);
             UpdateBout(diff);
+            UpdateHunt(diff);
+            UpdateShell(diff);
+
+            _fruitShown -= std::min(_fruitShown, diff);
+            if (!_fruitShown)
+            {
+                _fruitShown = 20 * IN_MILLISECONDS;
+                ShowFruit();
+            }
+
+            _homecoming -= std::min(_homecoming, diff);
+            if (!_homecoming)
+            {
+                _homecoming = 2 * IN_MILLISECONDS;
+                Homecomings();
+            }
         }
 
         // ------------------------------------------------------------------------------------------ the visitors
@@ -787,7 +1634,11 @@ namespace
             if (!player || itr == _visitors.end())
                 return;
 
+            // They went out and in again before the first answer came.
             Visitor& visitor = itr->second;
+            if (visitor.loaded)
+                return;
+
             // A first visit finds every tree full.
             visitor.picked.fill(uint32(GameTime::GetGameTime()) - FruitMax() * FruitSeconds());
             if (result)
@@ -805,6 +1656,14 @@ namespace
                         record.wins = number(7);
                         record.wish = uint8(number(8));
                         record.rank = { uint8(std::min<uint32>(number(9), RANKS)), uint8(std::min<uint32>(number(10), RANKS)) };
+                        record.rested = number(11);
+                        record.since = number(12);
+                        record.place = std::min<uint32>(number(13), PLACES.size());
+                        record.back = number(14);
+                        record.nick = fields[15].GetString();
+                        if (pet & SHRINE_PET)
+                            if (Companion const* companion = CompanionOf(pet))
+                                visitor.owned.emplace(pet, companion->spell);
                     }
                     else
                     {
@@ -814,17 +1673,19 @@ namespace
                             visitor.picked[skill] = number(6 + skill);
                         }
                         visitor.prizeDay = number(11);
+                        visitor.ornaments = number(12);
                     }
                 } while (result->NextRow());
             }
             visitor.loaded = true;
+            ShowFruit();
             if (_bout.stage != BoutStage::None)
                 TellRing(player);
 
             // Those asked out first, then the ones that were raised, then whoever turns up.
             std::vector<uint32> order;
             for (auto const& [entry, spell] : visitor.owned)
-                if (visitor.pets[entry].wish != 2)
+                if (visitor.pets[entry].wish != 2 && !visitor.pets[entry].place)
                     order.push_back(entry);
             Trinity::Containers::RandomShuffle(order);
             std::stable_sort(order.begin(), order.end(), [&](uint32 left, uint32 right)
@@ -837,26 +1698,44 @@ namespace
                 order.resize(MaxPets());
             for (uint32 entry : order)
                 BringOut(player, visitor, entry);
+            if (_gardens.HostOf(instance->GetInstanceId()) == guid)
+                for (size_t number = 0; number < ORNAMENTS.size(); ++number)
+                    if (visitor.ornaments >> number & 1)
+                        PutUp(number);
+            _homecoming = std::min<uint32>(_homecoming, 4 * IN_MILLISECONDS);
 
             if (visitor.owned.empty())
                 ChatHandler(player->GetSession()).SendSysMessage("You have no companion pets yet. GamBot, in front of the Gurubashi Arena, sells random ones.");
         }
 
-        Creature* Summon(uint32 entry, uint32 spell, ObjectGuid owner, G3D::Vector2 const& at, bool guest)
+        Creature* Summon(Companion const& companion, ObjectGuid owner, G3D::Vector2 const& at, bool guest)
         {
             float const x = CENTRE + at.x, y = CENTRE + at.y;
-            float const z = instance->GetHeight(PHASEMASK_NORMAL, x, y, 30.0f, true, 60.0f);
-            TempSummon* pet = instance->SummonCreature(entry, Position(x, y, z, frand(0.0f, 2.0f * float(M_PI))), nullptr, 0, nullptr, spell);
+            float z = instance->GetHeight(PHASEMASK_NORMAL, x, y, 30.0f, true, 60.0f);
+            bool const wet = z < WATER - 0.4f;
+            if (wet)
+                z = WATER - SWIM_DEPTH;
+            TempSummon* pet = instance->SummonCreature(companion.entry, Position(x, y, z, frand(0.0f, 2.0f * float(M_PI))), nullptr, 0, nullptr, companion.spell);
             if (!pet)
                 return nullptr;
 
             // The client reads "<Name>'s Companion" off these two.
             pet->SetCreatorGUID(owner);
-            pet->SetCreatedBySpell(spell);
+            pet->SetCreatedBySpell(companion.spell);
             pet->SetFaction(FACTION_GARDEN);
             pet->SetImmuneToAll(true);
+            pet->SetSwim(wet);
             pet->ReplaceAllNpcFlags(guest ? UNIT_NPC_FLAG_NONE : UNIT_NPC_FLAG_GOSSIP);
-            pet->AIM_Initialize(new GardenPetAI(pet, this, owner, spell, guest));
+            pet->AIM_Initialize(new GardenPetAI(pet, this, owner, companion.key, guest));
+            if (companion.name != pet->GetName())
+                CallIt(pet, companion.name);
+            if (ShrinePet const* shrine = companion.key & SHRINE_PET ? _shrine.Find(companion.key) : nullptr)
+            {
+                pet->SetObjectScale(pet->GetObjectScale() * shrine->scale);
+                for (uint32 const glow : { GLOWS[shrine->glow].aura, GLOWS[shrine->glow].more })
+                    if (glow)
+                        pet->AddAura(glow, pet);
+            }
             return pet;
         }
 
@@ -870,8 +1749,78 @@ namespace
                 at = { frand(-45.0f, 25.0f), frand(-26.0f, 52.0f) };
             while (!OnLawn(at.x, at.y));
 
-            if (Creature* pet = Summon(entry, visitor.owned[entry], player->GetGUID(), at, false))
-                visitor.out[entry] = pet->GetGUID();
+            PutOut(player, visitor, entry, at);
+        }
+
+        Creature* PutOut(Player* player, Visitor& visitor, uint32 key, G3D::Vector2 const& at)
+        {
+            Companion const* companion = CompanionOf(key);
+            Creature* pet = companion ? Summon(Named(*companion, visitor.pets[key].nick), player->GetGUID(), at, false) : nullptr;
+            if (pet)
+                visitor.out[key] = pet->GetGUID();
+            return pet;
+        }
+
+        static Companion Named(Companion companion, std::string const& nick)
+        {
+            if (!nick.empty())
+                companion.name = nick;
+            return companion;
+        }
+
+        // Its owner's name for it, or its own.
+        static std::string NameIn(Visitor const& visitor, uint32 key)
+        {
+            if (auto pet = visitor.pets.find(key); pet != visitor.pets.end() && !pet->second.nick.empty())
+                return pet->second.nick;
+            Companion const* companion = CompanionOf(key);
+            return companion ? companion->name : std::string();
+        }
+
+        void Rename(Player* player, Creature* pet, GardenPetAI& ai, std::string name)
+        {
+            Visitor* visitor = Find(player);
+            Companion const* companion = CompanionOf(ai.Key);
+            if (!visitor || !companion || ai.Owner != player->GetGUID() || ai.Busy)
+                return;
+
+            name.erase(0, name.find_first_not_of(' '));
+            name.erase(name.find_last_not_of(' ') + 1);
+            ChatHandler chat(player->GetSession());
+            if (!name.empty() && !Nicknames::IsGood(name))
+            {
+                chat.PSendSysMessage("It does not listen to that. A name has 2 to %u letters; spaces, hyphens and apostrophes may stand between them.", uint32(Nicknames::LONGEST));
+                return;
+            }
+
+            if (!name.empty())
+                name[0] = char(std::toupper(static_cast<unsigned char>(name[0])));
+            if (name == companion->name)
+                name.clear();
+            PetRecord& record = visitor->pets[ai.Key];
+            if (record.nick == name)
+                return;
+
+            std::string const before = NameIn(*visitor, ai.Key);
+            record.nick = name;
+            SavePet(player, ai.Key, record);
+            _nicknames.Set(player->GetGUID(), ai.Key, name);
+
+            // Everybody here learns the name with a pet they have not seen yet.
+            G3D::Vector2 const at(pet->GetPositionX() - CENTRE, pet->GetPositionY() - CENTRE);
+            pet->DespawnOrUnsummon();
+            visitor->out.erase(ai.Key);
+            if (Creature* same = PutOut(player, *visitor, ai.Key, at))
+            {
+                GardenPetAI* now = ENSURE_AI(GardenPetAI, same->AI());
+                now->Cheered = ai.Cheered;
+                now->Attend(player);
+                same->CastSpell(same, SPELL_HEARTS, true);
+            }
+            if (name.empty())
+                chat.PSendSysMessage("%s is called %s again.", before.c_str(), companion->name.c_str());
+            else
+                chat.PSendSysMessage("%s listens to the name %s now.", before.c_str(), name.c_str());
         }
 
         bool SendHome(Visitor& visitor, uint32 entry)
@@ -881,29 +1830,60 @@ namespace
                 return false;
 
             if (Creature* pet = instance->GetCreature(itr->second))
+            {
+                if (ENSURE_AI(GardenPetAI, pet->AI())->Drilling || ENSURE_AI(GardenPetAI, pet->AI())->Leaving)
+                    return false;
                 pet->DespawnOrUnsummon();
+            }
             visitor.out.erase(itr);
             return true;
         }
 
         void SavePet(Player const* player, uint32 entry, PetRecord const& record)
         {
+            std::string nick = record.nick;
+            CharacterDatabase.EscapeString(nick);
             CharacterDatabase.Execute(Trinity::StringFormat(
-                "REPLACE INTO pet_garden_pet (guid, pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
+                "REPLACE INTO pet_garden_pet (guid, pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank, rested, since, place, back, nick) "
+                "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, '{}')",
                 player->GetGUID().GetCounter(), entry, record.skills[RUN], record.skills[SWIM], record.skills[FLY], record.skills[POWER], record.skills[STAMINA],
-                record.races, record.wins, uint32(record.wish), uint32(record.rank[RACES]), uint32(record.rank[BATTLES])).c_str());
+                record.races, record.wins, uint32(record.wish), uint32(record.rank[RACES]), uint32(record.rank[BATTLES]), record.rested, record.since, record.place, record.back, nick).c_str());
         }
 
         void SaveVisitor(Player const* player, Visitor const& visitor)
         {
             CharacterDatabase.Execute(Trinity::StringFormat(
-                "REPLACE INTO pet_garden (guid, fruit0, fruit1, fruit2, fruit3, fruit4, picked0, picked1, picked2, picked3, picked4, prize_day) "
-                "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})", player->GetGUID().GetCounter(),
+                "REPLACE INTO pet_garden (guid, fruit0, fruit1, fruit2, fruit3, fruit4, picked0, picked1, picked2, picked3, picked4, prize_day, ornaments) "
+                "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})", player->GetGUID().GetCounter(),
                 visitor.basket[0], visitor.basket[1], visitor.basket[2], visitor.basket[3], visitor.basket[4],
-                visitor.picked[0], visitor.picked[1], visitor.picked[2], visitor.picked[3], visitor.picked[4], visitor.prizeDay).c_str());
+                visitor.picked[0], visitor.picked[1], visitor.picked[2], visitor.picked[3], visitor.picked[4], visitor.prizeDay, visitor.ornaments).c_str());
         }
 
         // ---------------------------------------------------------------------------------------------- the trees
+
+        // How much of its full size a piece of fruit has for this visitor: everybody picks for themselves. One after the other they
+        // grow back; what was just picked is gone for a moment.
+        float FruitGrown(Player const* player, uint32 skill, uint32 piece)
+        {
+            Visitor const* visitor = Find(player);
+            if (!visitor || skill >= SKILLS)
+                return 1.0f;
+
+            uint32 const now = uint32(GameTime::GetGameTime());
+            uint32 const before = (piece + FRUIT_HANGING - visitor->turn[skill]) % FRUIT_HANGING;       // so many are ripe before this one
+            float const grown = float(now - std::min(visitor->picked[skill], now)) / float(FruitSeconds()) - float(before);
+            if (before >= FruitMax() || grown < 0.01f)
+                return 0.01f;                           // gone: the client divides by it, so not nothing
+            return grown >= 1.0f ? 1.0f : 0.15f + 0.75f * grown;
+        }
+
+        // Tells everybody here how big their fruit is now.
+        void ShowFruit()
+        {
+            for (auto const& [spawn, go] : instance->GetGameObjectBySpawnIdStore())
+                if (go->GetEntry() >= GO_FIRST_FRUIT && go->GetEntry() < GO_FIRST_FRUIT + SKILLS)
+                    go->ForceValuesUpdateAtIndex(OBJECT_FIELD_SCALE_X);
+        }
 
         void Pick(Player* player, Skill skill)
         {
@@ -931,9 +1911,12 @@ namespace
             }
 
             picked += ripe * grow;
+            visitor->turn[skill] = (visitor->turn[skill] + ripe) % FRUIT_HANGING;
+            ShowFruit();
             visitor->basket[skill] += ripe;
             SaveVisitor(player, *visitor);
             player->HandleEmoteCommand(EMOTE_ONESHOT_LOOT);
+            player->PlayDirectSound(SOUND_PICKED, player);
             chat.PSendSysMessage("You pick %u %s. Talk to one of your pets to feed it: %s raise %s.", ripe, ripe == 1 ? FRUIT_NAMES[skill] : FRUITS_NAMES[skill], FRUITS_NAMES[skill], SKILL_NAMES[skill]);
         }
 
@@ -943,7 +1926,7 @@ namespace
             if (!visitor || ai.Owner != player->GetGUID() || !visitor->basket[skill])
                 return;
 
-            uint32 const entry = pet->GetEntry();
+            uint32 const entry = KeyOf(pet);
             PetRecord& record = visitor->pets[entry];
             uint32& value = record.skills[skill];
             if (value >= SKILL_MAX)
@@ -958,17 +1941,764 @@ namespace
 
             ai.Attend(player);
             ai.Hop();
+            pet->PlayDistanceSound(SOUND_EATS);
             ChatHandler(player->GetSession()).PSendSysMessage("%s eats the %s: %s %u -> %u.", pet->GetName().c_str(), FRUIT_NAMES[skill], SKILL_NAMES[skill], before, value);
+        }
+
+        // -------------------------------------------------------------------------------------------- the drills
+
+        void Train(Player* player, Creature* pet, GardenPetAI& ai, Skill skill)
+        {
+            Visitor* visitor = Find(player);
+            if (!visitor || ai.Owner != player->GetGUID() || ai.Busy)
+                return;
+
+            PetRecord const& record = visitor->pets[KeyOf(pet)];
+            if (record.WornOut() || record.skills[skill] >= SKILL_MAX)
+                return;
+
+            Drill const& drill = DRILLS[skill];
+            ai.Wake();
+            ai.Busy = true;
+            ai.Drilling = skill;
+            ai.Trails.clear();
+            ai.Speed = drill.speed;
+            std::vector<G3D::Vector2> way = { { pet->GetPositionX() - CENTRE, pet->GetPositionY() - CENTRE } };
+            way.insert(way.end(), drill.points.begin(), drill.points.end());
+            LayTrails(pet, way, ai.Trails);
+            ChatHandler(player->GetSession()).PSendSysMessage("%s sets off: %s.", pet->GetName().c_str(), Uncapital(drill.name).c_str());
+        }
+
+        static std::string WithArticle(std::string const& word) { return (std::string_view("AEIOUaeiou").find(word[0]) != std::string_view::npos ? "an " : "a ") + word; }
+
+        static std::string Uncapital(std::string text)
+        {
+            text[0] = char(std::tolower(text[0]));
+            return text;
+        }
+
+        // It has run its way. True: there is more to do.
+        bool DrillGoesOn(Creature* pet, GardenPetAI& ai)
+        {
+            // The jump is laid when it stands on the ledge.
+            if (!DRILLS[*ai.Drilling].jump || pet->GetPositionZ() < 3.0f)
+                return false;
+
+            ai.Speed = 9.0f;
+            ai.Trails.push_back(Glide(pet, LEDGE_LANDING));
+            return true;
+        }
+
+        void Drilled(Creature* pet, GardenPetAI& ai)
+        {
+            Skill const skill = *ai.Drilling;
+            ai.Drilling.reset();
+            ai.Busy = false;
+            ai.Next = 6 * IN_MILLISECONDS;
+
+            Player* player = instance->GetPlayer(ai.Owner);
+            Visitor* visitor = player ? Find(player) : nullptr;
+            if (!visitor)
+                return;
+
+            uint32 const entry = KeyOf(pet);
+            PetRecord& record = visitor->pets[entry];
+            Mood const& mood = record.Feels();
+            int32 const help = std::exchange(ai.Cheered, false) ? CHEERED_HELPS : 0;
+            int32 const roll = irand(0, 99);
+            bool const great = roll < mood.great + help;
+            bool const poor = !great && roll >= 100 - std::max(0, mood.poor - help);
+
+            Species const species = SpeciesOf(entry);
+            Skill const costs = DRILLS[skill].costs;
+            uint32 gain = species.first == skill || species.second == skill ? DRILL_GAIN_GIFTED : DRILL_GAIN;
+            gain = great ? gain * 3 / 2 : poor ? gain / 2 : gain;
+            uint32 const before = record.skills[skill], other = record.skills[costs];
+            record.skills[skill] = std::min(before + gain, SKILL_MAX);
+            record.skills[costs] = other - std::min(other, DRILL_LOSS);
+            record.Tire();
+            SavePet(player, entry, record);
+
+            std::string lost;
+            if (record.skills[costs] != other)
+                lost = Trinity::StringFormat(", {} {} -> {}", SKILL_NAMES[costs], other, record.skills[costs]);
+            ChatHandler(player->GetSession()).PSendSysMessage("%s %s %s %u -> %u%s. It is %s now.", pet->GetName().c_str(),
+                great ? "did great!" : poor ? "was too tired to do well." : "did well.", SKILL_NAMES[skill], before, record.skills[skill], lost.c_str(), record.Feels().name);
+
+            if (great)
+                pet->CastSpell(pet, SPELL_HEARTS, true);
+            if (record.WornOut() && species.sleeps && !pet->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING))
+                ai.Nap(45 * IN_MILLISECONDS);
+            else if (!poor)
+                ai.Hop();
+        }
+
+        // -------------------------------------------------------------------------------------------- the shrine
+
+        void OpenShrine(Player* player)
+        {
+            Visitor* visitor = Find(player);
+            if (!visitor)
+                return;
+
+            for (auto const& [key, spell] : visitor->owned)
+                if (ShrinePet const* pet = key & SHRINE_PET ? _shrine.Find(key) : nullptr)
+                    Tell(player, Trinity::StringFormat("WOKE:{}^{}^{}^{}^{}", pet->addon, NameIn(*visitor, key), pet->kind, pet->companion.entry, uint32(pet->rarity)));
+            Tell(player, Trinity::StringFormat("SHRINE:{}", WakesADay() - std::min(WakesADay(), visitor->WokenToday())));
+        }
+
+        void WakeAddon(Player* player, std::string const& addon)
+        {
+            Visitor* visitor = Find(player);
+            if (!visitor || visitor->owned.count(Shrine::KeyOf(addon)))
+                return;
+
+            uint32 const woken = visitor->WokenToday();
+            if (woken >= WakesADay())
+            {
+                ChatHandler(player->GetSession()).SendSysMessage("The shrine is quiet for today. Come back tomorrow to wake another addon.");
+                return;
+            }
+
+            ShrinePet const* pet = _shrine.Wake(addon, player->GetName());
+            if (!pet)
+                return;
+
+            uint32 const key = pet->companion.key;
+            visitor->owned[key] = pet->companion.spell;
+            PetRecord& record = visitor->pets[key];
+            if (!record.since)
+            {
+                record.skills = pet->skills;
+                record.since = uint32(GameTime::GetGameTime());
+            }
+            record.wish = 1;
+            SavePet(player, key, record);
+
+            // Somebody makes room for it when the garden is full.
+            if (visitor->out.size() >= MaxPets())
+            {
+                std::vector<uint32> out;
+                for (auto const& [other, guid] : visitor->out)
+                    out.push_back(other);
+                std::sort(out.begin(), out.end(), [&](uint32 left, uint32 right) { return Total(visitor->pets[left].skills) < Total(visitor->pets[right].skills); });
+                for (uint32 other : out)
+                    if (SendHome(*visitor, other))
+                        break;
+            }
+
+            char const* glow = GLOWS[pet->glow].name;
+            if (Creature* creature = PutOut(player, *visitor, key, SHRINE + G3D::Vector2(2.2f, 1.6f)))
+            {
+                creature->CastSpell(creature, SPELL_HEARTS, true);
+                creature->CastSpell(creature, SPELL_WAKES, true);
+                ENSURE_AI(GardenPetAI, creature->AI())->Attend(player);
+            }
+            std::string what = WithArticle(RARITIES[pet->rarity].name) + " pet";
+            if (*glow)
+                what += " with " + WithArticle(glow) + " glow";
+            if (pet->rarity + 1u == RARITIES.size())
+                Sound(SOUND_CHEER);
+            Call(Trinity::StringFormat("{} wakes in the shrine! It is {}{}!", pet->companion.name, pet->kind != pet->companion.name ? pet->kind + ", " : std::string(), what));
+            Tell(player, Trinity::StringFormat("WAKES:{}^{}^{}^{}^{}^{}^{}^{}", addon, NameIn(*visitor, key), pet->kind, pet->companion.entry, uint32(pet->rarity), glow, pet->finder == player->GetName() ? "" : pet->finder, WakesADay() - woken - 1));
+            ChatHandler chat(player->GetSession());
+            if (pet->finder == player->GetName())
+                chat.PSendSysMessage("%s lives in your garden now. You are the first one ever to wake it!", pet->companion.name.c_str());
+            else
+                chat.PSendSysMessage("%s lives in your garden now. %s was the first one to wake it.", pet->companion.name.c_str(), pet->finder.c_str());
+        }
+
+        // ------------------------------------------------------------------------------------------ expeditions
+
+        void SetOff(Player* player, Creature* pet, GardenPetAI& ai, uint32 number)
+        {
+            Visitor* visitor = Find(player);
+            if (!visitor || ai.Owner != player->GetGUID() || ai.Busy || number >= PLACES.size() || visitor->Away() >= AWAY_MAX)
+                return;
+
+            PetRecord& record = visitor->pets[ai.Key];
+            if (record.WornOut())
+                return;
+
+            Place const& place = PLACES[number];
+            record.place = number + 1;
+            record.back = uint32(GameTime::GetGameTime()) + place.hours * HourSeconds();
+            SavePet(player, ai.Key, record);
+            _expeditions.Set(player->GetGUID(), ai.Key, record.back);
+
+            ai.Wake();
+            ai.Busy = ai.Leaving = true;
+            ai.GoTo(GATE.x, GATE.y, 7.0f);
+            pet->CastSpell(pet, SPELL_HEARTS, true);
+            ChatHandler(player->GetSession()).PSendSysMessage("%s sets off for %s. It will be back in %s.", pet->GetName().c_str(), place.name, InTime(record.back).c_str());
+        }
+
+        // It has reached the gate.
+        void Gone(Creature* pet, GardenPetAI& ai)
+        {
+            if (auto visitor = _visitors.find(ai.Owner); visitor != _visitors.end())
+                visitor->second.out.erase(ai.Key);
+            pet->DespawnOrUnsummon();
+        }
+
+        static std::string InTime(uint32 when)
+        {
+            uint32 const now = uint32(GameTime::GetGameTime());
+            uint32 const minutes = when > now ? (when - now + MINUTE - 1) / MINUTE : 0;
+            if (minutes < 100)
+                return Trinity::StringFormat("{} minute{}", minutes, minutes == 1 ? "" : "s");
+            return Trinity::StringFormat("{} hours", (minutes + 30) / 60);
+        }
+
+        void Homecomings()
+        {
+            uint32 const now = uint32(GameTime::GetGameTime());
+            for (auto& [guid, visitor] : _visitors)
+                if (Player* player = visitor.loaded ? instance->GetPlayer(guid) : nullptr)
+                {
+                    for (auto& [key, record] : visitor.pets)
+                        if (record.place && record.back <= now && !visitor.out.count(key))
+                            ComeHome(player, visitor, key, record);
+                    NewFriends(player, visitor);
+                }
+        }
+
+        void ComeHome(Player* player, Visitor& visitor, uint32 key, PetRecord& record)
+        {
+            Place const& place = PLACES[record.place - 1];
+            uint32 const number = record.place;
+            record.place = record.back = 0;
+            _expeditions.Done(player->GetGUID(), key);
+            Companion const* companion = CompanionOf(key);
+            if (!companion || !visitor.owned.count(key))
+            {
+                SavePet(player, key, record);
+                return;
+            }
+
+            // 0..100 in the two skills that count there: from one great day in five to seven in ten, from two poor ones in five to none.
+            int32 const good = int32(record.skills[place.first] + record.skills[place.second]) / 2;
+            int32 const roll = irand(0, 99);
+            bool const great = roll < 20 + good / 2;
+            bool const poor = !great && roll >= 60 + good * 2 / 5;
+            uint32 const fruit = std::max(1u, great ? place.fruit * 3 / 2 : poor ? place.fruit / 2 : place.fruit);
+
+            std::vector<std::string> brings;
+            std::array<uint32, 2> const found = { fruit - fruit / 2, fruit / 2 };
+            std::array<Skill, 2> const kinds = { place.first, place.second };
+            for (size_t i = 0; i < 2; ++i)
+                if (uint32 const more = std::min(found[i], BASKET_MAX - std::min(BASKET_MAX, visitor.basket[kinds[i]])))
+                {
+                    visitor.basket[kinds[i]] += more;
+                    brings.push_back(Trinity::StringFormat("{} {}", more, more == 1 ? FRUIT_NAMES[kinds[i]] : FRUITS_NAMES[kinds[i]]));
+                }
+
+            if (!poor && roll_chance_i(place.ornament + (great ? 20 : 0)))
+            {
+                std::vector<size_t> missing;
+                for (size_t i = (number - 1) * ORNAMENTS_EACH; i < number * ORNAMENTS_EACH; ++i)
+                    if (!(visitor.ornaments >> i & 1))
+                        missing.push_back(i);
+                if (!missing.empty())
+                {
+                    size_t const which = Trinity::Containers::SelectRandomContainerElement(missing);
+                    visitor.ornaments |= 1u << which;
+                    brings.push_back(std::string(ORNAMENTS[which].name) + " for your garden");
+                    if (_gardens.HostOf(instance->GetInstanceId()) == player->GetGUID())
+                        PutUp(which);
+                }
+            }
+
+            bool const friends = PrizeItem() && sObjectMgr->GetItemTemplate(PrizeItem()) && roll_chance_i(place.friends + (great ? place.friends : 0));
+            if (friends)
+                brings.push_back("a new friend");
+
+            SavePet(player, key, record);
+            SaveVisitor(player, visitor);
+
+            std::string list;
+            for (size_t i = 0; i < brings.size(); ++i)
+                list += (i ? i + 1 == brings.size() ? " and " : ", " : "") + brings[i];
+            if (list.empty())
+                list = "nothing, your basket is full";
+            std::string const name = NameIn(visitor, key);
+            std::string const story = Trinity::StringFormat(fmt::runtime(place.stories[great ? urand(0, 2) : poor ? urand(5, 6) : urand(3, 4)]), name);
+            Tell(player, Trinity::StringFormat("CARD:{}^{}^{}^{}^{}^{}", name, companion->entry, number, great ? 3 : poor ? 1 : 2, story, list));
+            ChatHandler(player->GetSession()).PSendSysMessage("%s is back from %s. %s It brings you %s.", name.c_str(), place.name, story.c_str(), list.c_str());
+            if (friends)
+                GivePet(player);
+
+            if (Creature* pet = PutOut(player, visitor, key, GATE))
+            {
+                pet->CastSpell(pet, SPELL_HEARTS, true);
+                G3D::Vector2 const at(player->GetPositionX() - CENTRE + 2.0f, player->GetPositionY() - CENTRE);
+                ENSURE_AI(GardenPetAI, pet->AI())->Come(OnLawn(at.x, at.y) ? at : LAWN);
+            }
+        }
+
+        // --------------------------------------------------------------------------------------------- the games
+
+        void Play(Player* player, uint8 game)
+        {
+            Visitor* visitor = Find(player);
+            if (!visitor || game >= GAMES || !visitor->gamesKnown)
+                return;
+
+            if (game == HIDE_AND_SEEK)
+                StartHunt(player);
+            else if (game == BARRELS)
+                StartShell(player);
+            else
+            {
+                visitor->playing = game;
+                visitor->playingSince = getMSTime();
+                Optional<Companion> const friend_ = SomeFriend(*visitor);
+                Tell(player, Trinity::StringFormat("GAME:{}^{}^{}^{}", game + 1, visitor->games[game].best, friend_ ? friend_->entry : 0, friend_ ? friend_->name : std::string("A pet")));
+            }
+        }
+
+        // One of their own to play with, or any.
+        Optional<Companion> SomeFriend(Visitor const& visitor)
+        {
+            std::vector<uint32> out;
+            for (auto const& [key, guid] : visitor.out)
+                out.push_back(key);
+            if (!out.empty())
+            {
+                uint32 const key = Trinity::Containers::SelectRandomContainerElement(out);
+                if (Companion const* companion = CompanionOf(key))
+                    return Named(*companion, NameIn(visitor, key));
+            }
+            if (_companionSpells.empty())
+                return std::nullopt;
+            return _companions[Trinity::Containers::SelectRandomContainerElement(_companionSpells)];
+        }
+
+        // What the client's window says.
+        void Report(Player* player, uint8 game, uint32 score)
+        {
+            Visitor* visitor = Find(player);
+            if (!visitor || game >= GAMES || !GAME[game].window || visitor->playing != game)
+                return;
+
+            visitor->playing = GAMES;
+            float const seconds = GetMSTimeDiffToNow(visitor->playingSince) / 1000.0f;
+            if (score > GAME[game].most || (score && (seconds < GAME[game].seconds || score > seconds * GAME[game].perSecond)))
+                return;
+            Scored(player, *visitor, game, score);
+        }
+
+        void Scored(Player* player, Visitor& visitor, uint8 game, uint32 score)
+        {
+            if (!visitor.gamesKnown)
+                return;
+
+            GameRecord& record = visitor.games[game];
+            bool const best = score > record.best;
+            record.best = std::max(record.best, score);
+            if (record.day != Today())
+            {
+                record.day = Today();
+                record.paid = 0;
+            }
+
+            // The day's best result counts: a better one brings what is missing.
+            uint32 const level = uint32(std::count_if(GAME[game].levels.begin(), GAME[game].levels.end(), [score](uint32 needed) { return score >= needed; }));
+            std::map<uint8, uint32> found;
+            for (; record.paid < level; ++record.paid)
+            {
+                std::vector<uint8> room;
+                for (uint8 kind = 0; kind < SKILLS; ++kind)
+                    if (visitor.basket[kind] < BASKET_MAX)
+                        room.push_back(kind);
+                if (room.empty())
+                    break;
+
+                uint8 const kind = Trinity::Containers::SelectRandomContainerElement(room);
+                ++visitor.basket[kind];
+                ++found[kind];
+            }
+
+            std::string brings;
+            for (auto const& [kind, number] : found)
+                brings += Trinity::StringFormat("{}{} {}", brings.empty() ? "" : ", ", number, number == 1 ? FRUIT_NAMES[kind] : FRUITS_NAMES[kind]);
+            if (!found.empty())
+                SaveVisitor(player, visitor);
+            CharacterDatabase.Execute(Trinity::StringFormat("REPLACE INTO pet_garden_game (guid, game, best, day, paid) VALUES ({}, {}, {}, {}, {})",
+                player->GetGUID().GetCounter(), uint32(game), record.best, record.day, record.paid).c_str());
+
+            if (GAME[game].window)
+                Tell(player, Trinity::StringFormat("SCORED:{}^{}^{}^{}", game + 1, score, record.best, brings));
+            ChatHandler chat(player->GetSession());
+            if (!GAME[game].window)
+                chat.PSendSysMessage(game == HIDE_AND_SEEK ? "You found %u of them.%s" : score == 1 ? "You got it right %u time.%s" : "You got it right %u times.%s", score, best && score ? " Your best so far!" : "");
+            if (!brings.empty())
+                chat.PSendSysMessage("You win %s.", brings.c_str());
+            else if (record.paid == GAME[game].levels.size() && level == record.paid)
+                chat.SendSysMessage("You have won all this game brings today. Tomorrow there is more.");
+            else if (record.paid < level)
+                chat.SendSysMessage("Your basket is full. Feed some fruit to your pets, and this game still has some for you.");
+        }
+
+        std::string GameLine(Visitor const& visitor, uint8 game) const
+        {
+            GameRecord const& record = visitor.games[game];
+            uint32 const paid = record.day == Today() ? record.paid : 0;
+            std::string line = GAME[game].menu;
+            if (record.best)
+                line += Trinity::StringFormat(" Your best: {}.", record.best);
+            if (paid < GAME[game].levels.size())
+                line += Trinity::StringFormat(" |cff1a7a1a({} fruit to win)|r", GAME[game].levels.size() - paid);
+            return line;
+        }
+
+        // Hide and seek.
+        void StartHunt(Player* player)
+        {
+            if (_hunt.timer)
+            {
+                ChatHandler(player->GetSession()).SendSysMessage("They are hiding already. Join in!");
+                return;
+            }
+
+            std::vector<uint32> kinds;
+            for (auto const& [entry, spell] : _spellOf)
+                if (std::none_of(_visitors.begin(), _visitors.end(), [entry = entry](auto const& visitor) { return visitor.second.out.count(entry) != 0; }))
+                    kinds.push_back(entry);
+            Trinity::Containers::RandomShuffle(kinds);
+
+            _hunt = Hunt();
+            std::vector<std::string> names;
+            for (uint32 entry : kinds)
+            {
+                Companion const* companion = CompanionOf(entry);
+                if (_hunt.hidden.size() >= HIDING_PLACES.size())
+                    break;
+                if (std::find(names.begin(), names.end(), companion->name) != names.end())
+                    continue;
+
+                size_t const place = _hunt.hidden.size();
+                Creature* pet = Summon(*companion, ObjectGuid::Empty, { HIDING_PLACES[place].x, HIDING_PLACES[place].y }, true);
+                if (!pet)
+                    continue;
+
+                GardenPetAI* ai = ENSURE_AI(GardenPetAI, pet->AI());
+                ai->Busy = ai->Hiding = true;
+                pet->ReplaceAllNpcFlags(UNIT_NPC_FLAG_GOSSIP);
+                _hunt.hidden[pet->GetGUID()] = place;
+                names.push_back(companion->name);
+            }
+            if (_hunt.hidden.empty())
+                return;
+
+            _hunt.timer = 2 * MINUTE * IN_MILLISECONDS;
+            _hunt.found[player->GetGUID()] = 0;
+            Call("They are all hiding now. Two minutes, off you go!");
+            Sound(SOUND_HORN);
+            NextWanted();
+        }
+
+        void NextWanted()
+        {
+            if (_hunt.hidden.empty())
+            {
+                Shout("You found them all!");
+                EndHunt();
+                return;
+            }
+
+            _hunt.wanted = Trinity::Containers::SelectRandomContainerElement(_hunt.hidden).first;
+            _hunt.clock = 0;
+            _hunt.hinted = false;
+            if (Creature* pet = instance->GetCreature(_hunt.wanted))
+                Shout(Trinity::StringFormat("Find {}!", pet->GetName()));
+        }
+
+        void Found(Player* player, Creature* pet)
+        {
+            Creature* wanted = _hunt.timer ? instance->GetCreature(_hunt.wanted) : nullptr;
+            if (!wanted || !Find(player) || !_hunt.hidden.count(pet->GetGUID()))
+                return;
+
+            if (pet != wanted)
+            {
+                player->GetSession()->SendAreaTriggerMessage("That is %s. Find %s!", pet->GetName().c_str(), wanted->GetName().c_str());
+                return;
+            }
+
+            ++_hunt.found[player->GetGUID()];
+            player->PlayDirectSound(SOUND_RIGHT, player);
+            _hunt.hidden.erase(pet->GetGUID());
+            pet->ReplaceAllNpcFlags(UNIT_NPC_FLAG_NONE);
+            pet->CastSpell(pet, SPELL_HEARTS, true);
+            ENSURE_AI(GardenPetAI, pet->AI())->Hop(4.0f);
+            pet->DespawnOrUnsummon(2s);
+            NextWanted();
+        }
+
+        void UpdateHunt(uint32 diff)
+        {
+            if (!_hunt.timer)
+                return;
+
+            uint32 const before = _hunt.timer;
+            _hunt.timer -= std::min(_hunt.timer, diff);
+            if (!_hunt.timer)
+            {
+                Shout("Time! Out they come.");
+                EndHunt();
+                return;
+            }
+            if (before > 30 * IN_MILLISECONDS && _hunt.timer <= 30 * IN_MILLISECONDS)
+                Call("Thirty seconds left!");
+
+            // After a while a word about the place, and then it cannot sit still any more.
+            Creature* pet = instance->GetCreature(_hunt.wanted);
+            uint32 const clock = _hunt.clock;
+            _hunt.clock += diff;
+            if (!pet)
+                return;
+            if (!_hunt.hinted && _hunt.clock >= 10 * IN_MILLISECONDS)
+            {
+                _hunt.hinted = true;
+                Shout(Trinity::StringFormat("{} is {}!", pet->GetName(), HIDING_PLACES[_hunt.hidden[_hunt.wanted]].where));
+            }
+            if (_hunt.clock >= 20 * IN_MILLISECONDS && clock / 4000 != _hunt.clock / 4000)
+            {
+                pet->CastSpell(pet, SPELL_HEARTS, true);
+                ENSURE_AI(GardenPetAI, pet->AI())->Hop(5.0f);
+            }
+        }
+
+        void EndHunt()
+        {
+            Hunt const over = std::exchange(_hunt, Hunt());
+            for (auto const& [guid, place] : over.hidden)
+                if (Creature* pet = instance->GetCreature(guid))
+                    pet->DespawnOrUnsummon();
+            for (auto const& [guid, found] : over.found)
+                if (Player* player = instance->GetPlayer(guid))
+                    if (Visitor* visitor = Find(player))
+                        Scored(player, *visitor, HIDE_AND_SEEK, found);
+        }
+
+        // The three barrels.
+        static G3D::Vector2 BarrelPlace(uint8 place) { return BARRELS_AT + G3D::Vector2(0.0f, BARRELS_APART * (float(place) - 1.0f)); }
+
+        Creature* Barrel(uint8 number) { return instance->GetCreature(_shell.barrels[number]); }
+
+        void StartShell(Player* player)
+        {
+            ChatHandler chat(player->GetSession());
+            if (_shell.stage != ShellStage::None)
+            {
+                chat.SendSysMessage("Somebody is playing with the barrels. Try again in a moment.");
+                return;
+            }
+
+            Optional<Companion> const friend_ = SomeFriend(*Find(player));
+            Creature* pet = friend_ ? Summon(*friend_, ObjectGuid::Empty, BARRELS_AT + G3D::Vector2(4.0f, 0.0f), true) : nullptr;
+            if (!pet)
+                return;
+
+            _shell = Shell();
+            _shell.player = player->GetGUID();
+            _shell.pet = pet->GetGUID();
+            ENSURE_AI(GardenPetAI, pet->AI())->Busy = true;
+            for (uint8 number = 0; number < 3; ++number)
+            {
+                G3D::Vector2 const at = BarrelPlace(number);
+                float const x = CENTRE + at.x, y = CENTRE + at.y;
+                if (Creature* barrel = instance->SummonCreature(NPC_BARREL, Position(x, y, instance->GetHeight(PHASEMASK_NORMAL, x, y, 30.0f, true, 60.0f), float(M_PI))))
+                {
+                    barrel->SetFaction(FACTION_GARDEN);
+                    barrel->SetImmuneToAll(true);
+                    barrel->SetReactState(REACT_PASSIVE);
+                    _shell.barrels[number] = barrel->GetGUID();
+                }
+            }
+            Call(Trinity::StringFormat("Keep your eyes on {}!", pet->GetName()));
+            HopIn();
+        }
+
+        void HopIn()
+        {
+            Creature* pet = instance->GetCreature(_shell.pet);
+            if (!pet)
+                return;
+
+            _shell.stage = ShellStage::HopsIn;
+            _shell.timer = 2600;
+            _shell.holds = uint8(urand(0, 2));
+            G3D::Vector2 const into = BarrelPlace(_shell.at[_shell.holds]);
+            ENSURE_AI(GardenPetAI, pet->AI())->GoTo(into.x, into.y, 4.0f);
+        }
+
+        // Two barrels trade places, each on half a circle around the middle between them.
+        void Swap(uint32 time)
+        {
+            uint8 const first = uint8(urand(0, 2)), second = uint8((first + urand(1, 2)) % 3);
+            G3D::Vector2 const a = BarrelPlace(_shell.at[first]), b = BarrelPlace(_shell.at[second]);
+            std::swap(_shell.at[first], _shell.at[second]);
+            G3D::Vector2 const middle = (a + b) / 2.0f, arm = a - middle, across(arm.y * 0.55f, -arm.x * 0.55f);
+            for (uint8 which = 0; which < 2; ++which)
+            {
+                Creature* barrel = Barrel(which ? second : first);
+                if (!barrel)
+                    continue;
+
+                float const sign = which ? -1.0f : 1.0f;
+                Movement::PointsArray points;
+                float length = 0.0f;
+                for (uint32 step = 0; step <= 8; ++step)
+                {
+                    float const angle = float(M_PI) * float(step) / 8.0f;
+                    G3D::Vector2 const at = middle + (arm * std::cos(angle) + across * std::sin(angle)) * sign;
+                    float const x = CENTRE + at.x, y = CENTRE + at.y;
+                    points.emplace_back(x, y, instance->GetHeight(PHASEMASK_NORMAL, x, y, 30.0f, true, 60.0f));
+                    if (step)
+                        length += (points[step] - points[step - 1]).length();
+                }
+                Movement::MoveSplineInit init(barrel);
+                init.MovebyPath(points);
+                init.SetVelocity(length * IN_MILLISECONDS / time);
+                init.SetOrientationFixed(true);
+                init.Launch();
+            }
+        }
+
+        void UpdateShell(uint32 diff)
+        {
+            if (_shell.stage == ShellStage::None)
+                return;
+
+            Creature* pet = instance->GetCreature(_shell.pet);
+            Player* player = instance->GetPlayer(_shell.player);
+            if (!pet || !player || !Barrel(0) || !Barrel(1) || !Barrel(2))
+            {
+                EndShell();
+                return;
+            }
+
+            _shell.timer -= std::min(_shell.timer, diff);
+            if (_shell.timer)
+                return;
+
+            switch (_shell.stage)
+            {
+                case ShellStage::HopsIn:
+                    pet->SetVisible(false);
+                    _shell.stage = ShellStage::Shuffle;
+                    _shell.swaps = 2 + _shell.round;
+                    _shell.timer = 700;
+                    break;
+                case ShellStage::Shuffle:
+                    if (_shell.swaps)
+                    {
+                        --_shell.swaps;
+                        uint32 const time = std::max<int32>(280, 950 - 85 * int32(_shell.round));
+                        Swap(time);
+                        _shell.timer = time + 90;
+                        break;
+                    }
+                    for (uint8 number = 0; number < 3; ++number)
+                        Barrel(number)->ReplaceAllNpcFlags(UNIT_NPC_FLAG_GOSSIP);
+                    Shout("Which one is it in?");
+                    _shell.stage = ShellStage::Guess;
+                    _shell.timer = 20 * IN_MILLISECONDS;
+                    break;
+                case ShellStage::Guess:
+                    Call("It got bored and came out by itself.");
+                    Reveal(false);
+                    break;
+                case ShellStage::Reveal:
+                    if (!_shell.right || _shell.round >= ROUNDS_MAX)
+                    {
+                        EndShell();
+                        break;
+                    }
+                    ++_shell.round;
+                    HopIn();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        void Guess(Player* player, Creature const* barrel)
+        {
+            if (_shell.stage != ShellStage::Guess || _shell.player != player->GetGUID())
+                return;
+
+            bool const right = _shell.barrels[_shell.holds] == barrel->GetGUID();
+            Shout(right ? _shell.round >= ROUNDS_MAX ? "Right again! Nobody can fool you." : "Right! Once more, a little faster." : "No, it was in another one.");
+            Sound(right ? SOUND_RIGHT : SOUND_WRONG);
+            Reveal(right);
+        }
+
+        void Reveal(bool right)
+        {
+            for (uint8 number = 0; number < 3; ++number)
+                Barrel(number)->ReplaceAllNpcFlags(UNIT_NPC_FLAG_NONE);
+            _shell.right = right;
+            _shell.stage = ShellStage::Reveal;
+            _shell.timer = 3 * IN_MILLISECONDS;
+
+            Creature* pet = instance->GetCreature(_shell.pet);
+            Creature* barrel = Barrel(_shell.holds);
+            pet->NearTeleportTo(barrel->GetPositionX(), barrel->GetPositionY(), barrel->GetPositionZ(), 0.0f);
+            pet->SetVisible(true);
+            G3D::Vector2 const out = BarrelPlace(_shell.at[_shell.holds]) + G3D::Vector2(3.0f, 0.0f);
+            ENSURE_AI(GardenPetAI, pet->AI())->Leap(G3D::Vector3(CENTRE + out.x, CENTRE + out.y,
+                instance->GetHeight(PHASEMASK_NORMAL, CENTRE + out.x, CENTRE + out.y, 30.0f, true, 60.0f)), 6.0f, 1.5f);
+            if (right)
+                pet->CastSpell(pet, SPELL_HEARTS, true);
+        }
+
+        void EndShell()
+        {
+            Shell const over = std::exchange(_shell, Shell());
+            if (over.stage == ShellStage::None)
+                return;
+
+            if (Creature* pet = instance->GetCreature(over.pet))
+                pet->DespawnOrUnsummon();
+            for (ObjectGuid guid : over.barrels)
+                if (Creature* barrel = instance->GetCreature(guid))
+                    barrel->DespawnOrUnsummon();
+            if (Player* player = instance->GetPlayer(over.player))
+                if (Visitor* visitor = Find(player))
+                    Scored(player, *visitor, BARRELS, over.right && over.stage == ShellStage::Reveal ? over.round : over.round - 1);
+        }
+
+        // One of the host's finds stands in the garden.
+        void PutUp(size_t number)
+        {
+            if (_standing >> number & 1)
+                return;
+
+            _standing |= 1 << number;
+            Ornament const& ornament = ORNAMENTS[number];
+            float const x = CENTRE + ornament.x, y = CENTRE + ornament.y;
+            float const z = instance->GetHeight(PHASEMASK_NORMAL, x, y, 30.0f, true, 60.0f) + ornament.above;
+            if (Creature* keeper = Keeper())
+                keeper->SummonGameObject(GO_FIRST_ORNAMENT + uint32(number), Position(x, y, z, ornament.facing),
+                    QuaternionData::fromEulerAnglesZYX(ornament.facing, 0.0f, 0.0f), 0s, GO_SUMMON_TIMED_DESPAWN);
         }
 
         // ---------------------------------------------------------------------------------------------- the race
 
         Creature* Keeper() { return instance->GetCreature(_keeper); }
 
+        // The keeper says it, and it is heard on the ledge and behind the pond as well.
         void Call(std::string const& text)
         {
             if (Creature* keeper = Keeper())
-                keeper->Say(text, LANG_UNIVERSAL);
+            {
+                WorldPacket data;
+                ChatHandler::BuildChatPacket(data, CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, keeper, nullptr, text);
+                instance->SendToPlayers(&data);
+            }
         }
 
         bool IsEntered(ObjectGuid pet) const
@@ -997,7 +2727,7 @@ namespace
                 _cup = cup;
                 _cupOwner = player->GetGUID();
                 _cupPet = pet->GetGUID();
-                _rank = std::min<uint8>(visitor->pets[pet->GetEntry()].rank[RACES], RANKS - 1);
+                _rank = std::min<uint8>(visitor->pets[KeyOf(pet)].rank[RACES], RANKS - 1);
                 _course = cup ? RANK_COURSE[_rank] : std::min(course, COURSES.size() - 1);
             }
 
@@ -1005,12 +2735,13 @@ namespace
             racer.guid = pet->GetGUID();
             racer.owner = player->GetGUID();
             racer.name = pet->GetName() + " (" + player->GetName() + ")";
-            racer.skills = visitor->pets[pet->GetEntry()].skills;
+            racer.skills = visitor->pets[KeyOf(pet)].skills;
             racer.cheered = std::exchange(ai.Cheered, false);
             _entered.push_back(racer);
 
             ai.Wake();
             ai.Busy = true;
+            ai.OnStage(true);
             ai.GoTo(LanePoint({ -38, 6 }, _entered.size() - 1).x, LanePoint({ -38, 6 }, _entered.size() - 1).y, 7.0f);
 
             if (_stage == RaceStage::None)
@@ -1035,7 +2766,7 @@ namespace
         {
             rivals.clear();
             _queries.AddCallback(CharacterDatabase.AsyncQuery(Trinity::StringFormat(
-                "SELECT p.guid, p.pet, p.run, p.swim, p.fly, p.power, p.stamina, c.name FROM pet_garden_pet p JOIN characters c ON c.guid = p.guid "
+                "SELECT p.guid, p.pet, p.run, p.swim, p.fly, p.power, p.stamina, c.name, p.nick FROM pet_garden_pet p JOIN characters c ON c.guid = p.guid "
                 "WHERE p.guid <> {} AND p.run + p.swim + p.fly + p.power + p.stamina BETWEEN {} AND {} ORDER BY RAND() LIMIT {}",
                 player.GetCounter(), std::max<int32>(1, int32(total) - 40), total + 40, LANES).c_str()).WithCallback([&rivals](QueryResult result)
             {
@@ -1047,10 +2778,11 @@ namespace
                     Field* fields = result->Fetch();
                     Rival rival;
                     rival.owner = ObjectGuid::Create<HighGuid::Player>(fields[0].GetUInt32());
-                    rival.entry = fields[1].GetUInt32();
+                    rival.key = fields[1].GetUInt32();
                     for (uint8 skill = 0; skill < SKILLS; ++skill)
                         rival.skills[skill] = fields[2 + skill].GetUInt32();
                     rival.ownerName = fields[7].GetString();
+                    rival.nick = fields[8].GetString();
                     rivals.push_back(rival);
                 } while (result->NextRow());
             }));
@@ -1069,11 +2801,12 @@ namespace
                 if (_entered.size() >= LANES)
                     break;
 
-                auto companion = std::find_if(_companions.begin(), _companions.end(), [&](auto const& pair) { return pair.second.entry == rival.entry; });
-                if (companion == _companions.end() || _visitors.count(rival.owner))
+                Companion const* companion = CompanionOf(rival.key);
+                if (!companion || _visitors.count(rival.owner))
                     continue;
 
-                AddGuest(companion->second, rival.owner, companion->second.name + " (" + rival.ownerName + ")", rival.skills);
+                Companion const named = Named(*companion, rival.nick);
+                AddGuest(named, rival.owner, named.name + " (" + rival.ownerName + ")", rival.skills);
             }
 
             // Nobody's pets for the lanes that are left, a little worse or better than the one that asked.
@@ -1098,17 +2831,17 @@ namespace
 
         void AddGuest(Companion const& companion, ObjectGuid owner, std::string name, Skills const& skills)
         {
-            Creature* pet = Summon(companion.entry, companion.spell, owner, LanePoint({ -38, 6 }, _entered.size()), true);
+            Creature* pet = Summon(companion, owner, LanePoint({ -38, 6 }, _entered.size()), true);
             if (!pet)
                 return;
 
             ENSURE_AI(GardenPetAI, pet->AI())->Busy = true;
+            ENSURE_AI(GardenPetAI, pet->AI())->OnStage(true);
             pet->SetFacingTo(float(M_PI) / 2.0f);
 
             Racer racer;
             racer.guid = pet->GetGUID();
-            racer.owner = owner;
-            racer.name = std::move(name);
+            racer.name = std::move(name);               // no owner: nobody here takes it home
             racer.skills = skills;
             _entered.push_back(racer);
         }
@@ -1131,15 +2864,7 @@ namespace
 
             racer.trails.clear();
             if (leg.skill == FLY)
-            {
-                G3D::Vector3 const from(pet->GetPositionX(), pet->GetPositionY(), pet->GetPositionZ());
-                G3D::Vector2 const to = points.back();
-                G3D::Vector3 const down(CENTRE + to.x, CENTRE + to.y, instance->GetHeight(PHASEMASK_NORMAL, CENTRE + to.x, CENTRE + to.y, 30.0f, true, 60.0f));
-                Trail glide;
-                for (float part : { 0.0f, 0.2f, 0.45f, 0.7f, 1.0f })
-                    glide.points.push_back(from.lerp(down, part) + G3D::Vector3(0, 0, 7.0f * part * (1.0f - part) * (1.6f - part)));
-                racer.trails.push_back(glide);
-            }
+                racer.trails.push_back(Glide(pet, points.back()));
             else
                 LayTrails(pet, points, racer.trails);
 
@@ -1183,6 +2908,7 @@ namespace
                         return;
                     }
                     Shout("Go!");
+                    Sound(SOUND_HORN);
                     _stage = RaceStage::Running;
                     _clock = 0;
                     _leaders = 0;
@@ -1228,7 +2954,7 @@ namespace
                     StartLeg(racer, lane, pet);
                 }
 
-                Follow(pet, racer.trails.front(), racer.speed, COURSES[_course].legs[racer.leg].skill == FLY);
+                Follow(pet, racer.trails.front(), racer.speed);
                 racer.trails.pop_front();
             }
 
@@ -1252,6 +2978,7 @@ namespace
             if (Creature* keeper = Keeper())
                 keeper->CastSpell(keeper, SPELL_FIREWORK, true);
             Shout(racer.name + " wins!");
+            Sound(SOUND_CHEER);
         }
 
         void Results()
@@ -1280,7 +3007,7 @@ namespace
                 return;
 
             ChatHandler chat(player->GetSession());
-            PetRecord& record = visitor->pets[pet->GetEntry()];
+            PetRecord& record = visitor->pets[KeyOf(pet)];
             uint8& rank = record.rank[kind];
             ++record.races;
             if (won)
@@ -1289,19 +3016,20 @@ namespace
                 if (rank < RANKS)
                 {
                     ++rank;
-                    Skill const taste = SpeciesOf(pet->GetEntry()).first;
-                    visitor->basket[taste] = std::min(visitor->basket[taste] + RANK_FRUIT, BASKET_MAX);
+                    Skill const taste = SpeciesOf(KeyOf(pet)).first;
+                    uint32 const fruit = std::min(RANK_FRUIT, BASKET_MAX - std::min(visitor->basket[taste], BASKET_MAX));
+                    visitor->basket[taste] += fruit;
                     SaveVisitor(player, *visitor);
                     std::string const next = rank < RANKS ? Trinity::StringFormat("The {} cup of rank {} is open to it now.", KIND_NAMES[kind], RANK_NAMES[rank])
                         : Trinity::StringFormat("It has won every {} cup there is!", KIND_NAMES[kind]);
-                    chat.PSendSysMessage("%s wins the %s cup of rank %s! %s It brings you %u %s.", pet->GetName().c_str(), KIND_NAMES[kind], RANK_NAMES[rank - 1],
-                        next.c_str(), RANK_FRUIT, FRUITS_NAMES[taste]);
+                    chat.PSendSysMessage("%s wins the %s cup of rank %s! %s%s", pet->GetName().c_str(), KIND_NAMES[kind], RANK_NAMES[rank - 1], next.c_str(),
+                        fruit ? Trinity::StringFormat(" It brings you {} {}.", fruit, fruit == 1 ? FRUIT_NAMES[taste] : FRUITS_NAMES[taste]).c_str() : "");
                 }
                 Reward(player, *visitor);
             }
             else
                 chat.PSendSysMessage("%s did not win this one. Fruit raises its skills, and you can try again right away.", pet->GetName().c_str());
-            SavePet(player, pet->GetEntry(), record);
+            SavePet(player, KeyOf(pet), record);
         }
 
         // The first cup won each day is worth a random pet.
@@ -1314,11 +3042,20 @@ namespace
             visitor.prizeDay = Today();
             SaveVisitor(player, visitor);
             ChatHandler(player->GetSession()).SendSysMessage("Your first cup of the day: here is a new friend!");
+            GivePet(player);
+        }
 
+        void GivePet(Player* player)
+        {
+            uint32 const item = PrizeItem();
             ItemPosCountVec dest;
             if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item, 1) == EQUIP_ERR_OK)
             {
+                // Saved at once, like the day it is the prize of.
                 player->AddItem(item, 1);
+                CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+                player->SaveInventoryAndGoldToDB(trans);
+                CharacterDatabase.CommitTransaction(trans);
                 return;
             }
 
@@ -1327,10 +3064,10 @@ namespace
             {
                 CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
                 prize->SaveToDB(trans);
-                MailDraft("Your prize", "Your bags were full, so I am sending your new friend this way. See you in the garden!")
+                MailDraft("A new friend", "Your bags were full, so I am sending your new friend this way. See you in the garden!")
                     .AddItem(prize).SendMailTo(trans, player, MailSender(MAIL_CREATURE, NPC_KEEPER));
                 CharacterDatabase.CommitTransaction(trans);
-                ChatHandler(player->GetSession()).SendSysMessage("Your bags are full: the prize is in your mailbox.");
+                ChatHandler(player->GetSession()).SendSysMessage("Your bags are full: your new friend is in your mailbox.");
             }
         }
 
@@ -1345,6 +3082,7 @@ namespace
                 GardenPetAI* ai = ENSURE_AI(GardenPetAI, pet->AI());
                 ai->Busy = false;
                 ai->Next = 3 * IN_MILLISECONDS;
+                ai->OnStage(false);
                 pet->SetSwim(false);
                 if (ai->Guest)
                     pet->DespawnOrUnsummon();
@@ -1387,11 +3125,12 @@ namespace
             if (!side)
                 _bout = Bout();
 
-            PetRecord const& record = visitor->pets[pet->GetEntry()];
+            PetRecord const& record = visitor->pets[KeyOf(pet)];
             SetFighter(side, pet, player->GetGUID(), pet->GetName() + " (" + player->GetName() + ")", record.skills);
             _bout.fighters[side].cheered = std::exchange(ai.Cheered, false);
             ai.Wake();
             ai.Busy = true;
+            ai.OnStage(true);
             ai.GoTo(RingSpot(side, false).x, RingSpot(side, false).y, 7.0f);
 
             if (side)
@@ -1423,21 +3162,21 @@ namespace
             fighter.owner = owner;
             fighter.name = std::move(name);
             fighter.skills = skills;
-            fighter.health = fighter.maxHealth = 150.0f + 2.0f * skills[STAMINA];
+            fighter.health = fighter.maxHealth = 130.0f + 2.2f * skills[STAMINA];
             fighter.energy = 30.0f;
         }
 
         void FindOpponent()
         {
-            Companion const* companion = nullptr;
+            Optional<Companion> companion;
             std::string name;
             Skills skills;
             for (Rival const& rival : _challengers)
             {
-                auto itr = std::find_if(_companions.begin(), _companions.end(), [&](auto const& pair) { return pair.second.entry == rival.entry; });
-                if (itr == _companions.end() || _visitors.count(rival.owner))
+                Companion const* known = CompanionOf(rival.key);
+                if (!known || _visitors.count(rival.owner))
                     continue;
-                companion = &itr->second;
+                companion = Named(*known, rival.nick);
                 name = companion->name + " (" + rival.ownerName + ")";
                 skills = rival.skills;
                 break;
@@ -1445,14 +3184,15 @@ namespace
 
             if (!companion && !_companionSpells.empty())
             {
-                companion = &_companions[Trinity::Containers::SelectRandomContainerElement(_companionSpells)];
+                companion = _companions[Trinity::Containers::SelectRandomContainerElement(_companionSpells)];
                 name = companion->name;
                 skills = SomeSkills(companion->entry, _bout.around);
             }
 
-            if (Creature* pet = companion ? Summon(companion->entry, companion->spell, ObjectGuid::Empty, RingSpot(1, false), true) : nullptr)
+            if (Creature* pet = companion ? Summon(*companion, ObjectGuid::Empty, RingSpot(1, false), true) : nullptr)
             {
                 ENSURE_AI(GardenPetAI, pet->AI())->Busy = true;
+                ENSURE_AI(GardenPetAI, pet->AI())->OnStage(true);
                 SetFighter(1, pet, ObjectGuid::Empty, name, skills);
             }
         }
@@ -1515,6 +3255,7 @@ namespace
                     _bout.stage = BoutStage::Fight;
                     _bout.clock = 0;
                     Shout("Fight!");
+                    Sound(SOUND_GONG);
                     TellRing();
                     TellState();
                     break;
@@ -1642,7 +3383,7 @@ namespace
             uint32 damage = 0;
             if (frand(0.0f, 100.0f) >= 4.0f + 0.22f * victim.skills[SWIM])
             {
-                float hit = move.damage * (0.6f + fighter.skills[move.skill] / 100.0f) * frand(0.88f, 1.12f);
+                float hit = move.damage * (0.8f + 0.008f * fighter.skills[move.skill]) * frand(0.88f, 1.12f);
                 if (fighter.cheered)
                     hit *= 1.05f;
                 damage = std::max(1u, uint32(hit));
@@ -1675,7 +3416,7 @@ namespace
             GardenPetAI* loser = ENSURE_AI(GardenPetAI, second->AI());
             loser->Trails.clear();
             // Nobody is hurt: it lies down for a moment.
-            if (SpeciesOf(second->GetEntry()).sleeps)
+            if (SpeciesOf(KeyOf(second)).sleeps)
             {
                 loser->Napping = true;
                 second->SetStandState(UNIT_STAND_STATE_SLEEP);
@@ -1683,6 +3424,7 @@ namespace
             if (Creature* keeper = Keeper())
                 keeper->CastSpell(keeper, SPELL_FIREWORK, true);
             Shout(_bout.fighters[winner].name + " wins!");
+            Sound(SOUND_CHEER);
             if (_bout.cup)
                 CupOver(_bout.fighters[0].owner, _bout.fighters[0].guid, BATTLES, winner == 0);
         }
@@ -1699,6 +3441,7 @@ namespace
                 ai->Wake();
                 ai->Busy = false;
                 ai->Next = 2 * IN_MILLISECONDS;
+                ai->OnStage(false);
                 if (ai->Guest)
                     pet->DespawnOrUnsummon();
             }
@@ -1785,6 +3528,13 @@ namespace
             }
         }
 
+        void Sound(uint32 id)
+        {
+            for (auto const& [guid, visitor] : _visitors)
+                if (Player* player = instance->GetPlayer(guid))
+                    player->PlayDirectSound(id, player);
+        }
+
         void Shout(std::string const& text)
         {
             Call(text);
@@ -1794,6 +3544,15 @@ namespace
         }
 
         // Somebody else's pet near this one, to play with.
+        bool IsWornOut(Creature const* pet, ObjectGuid owner) const
+        {
+            auto visitor = _visitors.find(owner);
+            if (visitor == _visitors.end())
+                return false;
+            auto record = visitor->second.pets.find(KeyOf(pet));
+            return record != visitor->second.pets.end() && record->second.WornOut();
+        }
+
         Creature* Playmate(Creature const* pet)
         {
             std::vector<Creature*> near;
@@ -1809,6 +3568,8 @@ namespace
         std::map<ObjectGuid, Visitor> _visitors;
         QueryCallbackProcessor _queries;
         ObjectGuid _keeper;
+        uint32 _homecoming = 2 * IN_MILLISECONDS;
+        uint32 _fruitShown = 0;
 
         RaceStage _stage = RaceStage::None;
         uint32 _timer = 0;
@@ -1825,6 +3586,9 @@ namespace
         uint8 _rank = 0;
         Bout _bout;
         std::vector<Rival> _challengers;
+        Hunt _hunt;
+        uint32 _standing = 0;                           // ornaments that are up: the garden outlives its host's visits
+        Shell _shell;
     };
 
     instance_pet_garden* GardenOf(WorldObject const* object)
@@ -1837,7 +3601,8 @@ namespace
 
     // ------------------------------------------------------------------------------------- what pets do all day
 
-    enum PetActions : uint32 { ACTION_PET = 1, ACTION_RACE, ACTION_BATTLE, ACTION_BACK, ACTION_JOIN_RACE, ACTION_RACE_CUP, ACTION_RING, ACTION_BATTLE_CUP, ACTION_FEED = 10, ACTION_COURSE = 20 };
+    enum PetActions : uint32 { ACTION_PET = 1, ACTION_RACE, ACTION_BATTLE, ACTION_BACK, ACTION_JOIN_RACE, ACTION_RACE_CUP, ACTION_RING, ACTION_BATTLE_CUP, ACTION_TRAIN,
+        ACTION_FEED = 10, ACTION_DRILL = 15, ACTION_COURSE = 20, ACTION_PLACES = 30, ACTION_PLACE = 31, ACTION_NAME = 40 };
 
     void GardenPetAI::UpdateAI(uint32 diff)
     {
@@ -1849,6 +3614,19 @@ namespace
                 Follow(me, Trails.front(), Speed);
                 Trails.pop_front();
             }
+            return;
+        }
+
+        if (Drilling)
+        {
+            if (me->movespline->Finalized() && !Garden->DrillGoesOn(me, *this))
+                Garden->Drilled(me, *this);
+            return;
+        }
+
+        if (Leaving && me->movespline->Finalized())
+        {
+            Garden->Gone(me, *this);
             return;
         }
 
@@ -1872,7 +3650,7 @@ namespace
         }
 
         bool const wet = me->GetPositionZ() < WATER;
-        Species const species = SpeciesOf(me->GetEntry());
+        Species const species = SpeciesOf(Key);
         uint32 const roll = urand(0, 99);
 
         // Its owner is near: come and look.
@@ -1905,12 +3683,10 @@ namespace
             return;
         }
 
-        if (!wet && roll < 54 && species.sleeps)
+        // One that is worn out sleeps most of the time.
+        if (!wet && species.sleeps && roll < (Garden->IsWornOut(me, Owner) ? 95u : 54u))
         {
-            Napping = true;
-            me->SetStandState(UNIT_STAND_STATE_SLEEP);
-            me->CastSpell(me, SPELL_ZZZ, true);
-            Next = urand(15000, 40000);
+            Nap(urand(15000, 40000));
             return;
         }
 
@@ -1945,7 +3721,7 @@ namespace
     bool GardenPetAI::ShowRaces(Player* player, Visitor& visitor)
     {
         ClearGossipMenuFor(player);
-        uint8 const rank = std::min<uint8>(visitor.pets[me->GetEntry()].rank[RACES], RANKS - 1);
+        uint8 const rank = std::min<uint8>(visitor.pets[Key].rank[RACES], RANKS - 1);
         if (Garden->CanJoinRace())
             AddGossipItemFor(player, GOSSIP_ICON_BATTLE, Trinity::StringFormat("Join the {}!", Garden->CourseName()), GOSSIP_SENDER_MAIN, ACTION_JOIN_RACE);
         else if (Garden->CanStartRace())
@@ -1964,7 +3740,7 @@ namespace
     bool GardenPetAI::ShowBattles(Player* player, Visitor& visitor)
     {
         ClearGossipMenuFor(player);
-        uint8 const rank = std::min<uint8>(visitor.pets[me->GetEntry()].rank[BATTLES], RANKS - 1);
+        uint8 const rank = std::min<uint8>(visitor.pets[Key].rank[BATTLES], RANKS - 1);
         if (Garden->CanJoinBout())
             AddGossipItemFor(player, GOSSIP_ICON_BATTLE, "Step into the ring against " + Garden->Challenger() + "!", GOSSIP_SENDER_MAIN, ACTION_RING);
         else if (Garden->CanStartBout())
@@ -1979,9 +3755,63 @@ namespace
         return true;
     }
 
+    bool GardenPetAI::ShowDrills(Player* player, Visitor& visitor)
+    {
+        ClearGossipMenuFor(player);
+        PetRecord const& record = visitor.pets[Key];
+        Species const species = SpeciesOf(Key);
+        if (record.WornOut())
+        {
+            uint32 const minutes = std::max<uint32>(1, (record.Tiredness() - (MOODS.end() - 2)->upTo) * RestSeconds() / 100 / MINUTE);
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, Trinity::StringFormat("It is worn out and needs a rest. It will train again in about {} minute{}.", minutes, minutes == 1 ? "" : "s"), GOSSIP_SENDER_MAIN, ACTION_BACK);
+        }
+        else
+            for (uint8 skill = 0; skill < SKILLS; ++skill)
+            {
+                if (record.skills[skill] >= SKILL_MAX)
+                {
+                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, Trinity::StringFormat("{}: {} is as good as it gets", DRILLS[skill].name, SKILL_NAMES[skill]), GOSSIP_SENDER_MAIN, ACTION_TRAIN);
+                    continue;
+                }
+
+                bool const gifted = species.first == skill || species.second == skill;
+                Skill const costs = DRILLS[skill].costs;
+                std::string line = Trinity::StringFormat("{}: {} +{}", DRILLS[skill].name, SKILL_NAMES[skill], gifted ? DRILL_GAIN_GIFTED : DRILL_GAIN);
+                if (record.skills[costs])
+                    line += Trinity::StringFormat(", {} -{}", SKILL_NAMES[costs], std::min(record.skills[costs], DRILL_LOSS));
+                AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, line, GOSSIP_SENDER_MAIN, ACTION_DRILL + skill);
+            }
+        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Back.", GOSSIP_SENDER_MAIN, ACTION_BACK);
+        SendGossipMenuFor(player, TEXT_TRAIN, me);
+        return true;
+    }
+
+    bool GardenPetAI::ShowPlaces(Player* player, Visitor& visitor)
+    {
+        ClearGossipMenuFor(player);
+        if (visitor.pets[Key].WornOut())
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, "It is worn out and would rather sleep.", GOSSIP_SENDER_MAIN, ACTION_BACK);
+        else if (visitor.Away() >= AWAY_MAX)
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, Trinity::StringFormat("{} of your pets are away already. This one waits for them.", AWAY_MAX), GOSSIP_SENDER_MAIN, ACTION_BACK);
+        else
+            for (uint32 number = 0; number < PLACES.size(); ++number)
+            {
+                Place const& place = PLACES[number];
+                std::string name = place.name;
+                name[0] = char(std::toupper(name[0]));
+                AddGossipItemFor(player, GOSSIP_ICON_TAXI, Trinity::StringFormat("{}: {} hours ({} and {} help it)", name, place.hours, SKILL_NAMES[place.first], SKILL_NAMES[place.second]),
+                    GOSSIP_SENDER_MAIN, ACTION_PLACE + number);
+            }
+        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Back.", GOSSIP_SENDER_MAIN, ACTION_BACK);
+        SendGossipMenuFor(player, TEXT_PLACES, me);
+        return true;
+    }
+
     bool GardenPetAI::OnGossipHello(Player* player)
     {
         Visitor* visitor = Garden->Find(player);
+        if (visitor && Hiding)
+            Garden->Found(player, me);
         if (!visitor || Busy)
             return true;
 
@@ -1991,8 +3821,8 @@ namespace
         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Pet it.", GOSSIP_SENDER_MAIN, ACTION_PET);
         if (own)
         {
-            PetRecord const& record = visitor->pets[me->GetEntry()];
-            Species const species = SpeciesOf(me->GetEntry());
+            PetRecord const& record = visitor->pets[Key];
+            Species const species = SpeciesOf(Key);
             for (uint8 skill = 0; skill < SKILLS; ++skill)
             {
                 bool const gifted = species.first == skill || species.second == skill;
@@ -2006,8 +3836,11 @@ namespace
                 AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, line, GOSSIP_SENDER_MAIN, ACTION_FEED + skill);
             }
 
+            AddGossipItemFor(player, GOSSIP_ICON_TRAINER, Trinity::StringFormat("Train! ({})", record.Feels().name), GOSSIP_SENDER_MAIN, ACTION_TRAIN);
+            AddGossipItemFor(player, GOSSIP_ICON_TAXI, "Go on an expedition!", GOSSIP_SENDER_MAIN, ACTION_PLACES);
             AddGossipItemFor(player, GOSSIP_ICON_BATTLE, "Race!" + RankOf(record, RACES), GOSSIP_SENDER_MAIN, ACTION_RACE);
             AddGossipItemFor(player, GOSSIP_ICON_BATTLE, "Battle!" + RankOf(record, BATTLES), GOSSIP_SENDER_MAIN, ACTION_BATTLE);
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, record.nick.empty() ? "Give it a name." : "Call it something else.", GOSSIP_SENDER_MAIN, ACTION_NAME, "", 0, true);
         }
         SendGossipMenuFor(player, own ? TEXT_OWN_PET : TEXT_OTHER_PET, me);
         return true;
@@ -2031,7 +3864,7 @@ namespace
             if (Owner == player->GetGUID() && !Cheered)
             {
                 Cheered = true;
-                ChatHandler(player->GetSession()).PSendSysMessage("%s cheers up. It will do a little better in its next race or battle.", me->GetName().c_str());
+                ChatHandler(player->GetSession()).PSendSysMessage("%s cheers up. It will do a little better in its next race, battle or drill.", me->GetName().c_str());
             }
             return true;
         }
@@ -2046,8 +3879,32 @@ namespace
             return true;
         }
 
+        // A box that was left empty comes as a plain click.
+        if (action == ACTION_NAME)
+        {
+            CloseGossipMenuFor(player);
+            Garden->Rename(player, me, *this, "");
+            return true;
+        }
+
         if (action == ACTION_RACE)
             return ShowRaces(player, *Garden->Find(player));
+        if (action == ACTION_TRAIN)
+            return ShowDrills(player, *Garden->Find(player));
+        if (action >= ACTION_DRILL && action < uint32(ACTION_DRILL) + SKILLS)
+        {
+            CloseGossipMenuFor(player);
+            Garden->Train(player, me, *this, Skill(action - ACTION_DRILL));
+            return true;
+        }
+        if (action == ACTION_PLACES)
+            return ShowPlaces(player, *Garden->Find(player));
+        if (action >= ACTION_PLACE && action < ACTION_PLACE + PLACES.size())
+        {
+            CloseGossipMenuFor(player);
+            Garden->SetOff(player, me, *this, action - ACTION_PLACE);
+            return true;
+        }
         if (action == ACTION_BATTLE)
             return ShowBattles(player, *Garden->Find(player));
 
@@ -2075,13 +3932,22 @@ namespace
         return true;
     }
 
+    bool GardenPetAI::OnGossipSelectCode(Player* player, uint32 /*menuId*/, uint32 gossipListId, char const* code)
+    {
+        uint32 const action = GetGossipActionFor(player, gossipListId);
+        CloseGossipMenuFor(player);
+        if (action == ACTION_NAME)
+            Garden->Rename(player, me, *this, code);
+        return true;
+    }
+
     // --------------------------------------------------------------------------------------------- the keeper
 
     struct npc_pet_garden_keeper : public ScriptedAI
     {
         npc_pet_garden_keeper(Creature* creature) : ScriptedAI(creature) { }
 
-        enum Actions : uint32 { GO_IN = 1, GO_OUT, HOW, CHOOSE, BACK, INVITE, VISITORS, SEND_HOME = 100, PAGE = 1000, TOGGLE = 10000 };
+        enum Actions : uint32 { GO_IN = 1, GO_OUT, HOW, CHOOSE, BACK, INVITE, VISITORS, PLAY, GAME_FIRST = 20, SEND_HOME = 100, PAGE = 1000, TOGGLE = 10000 };
         static constexpr size_t PER_PAGE = 12;
 
         void MoveInLineOfSight(Unit* /*who*/) override { }
@@ -2092,6 +3958,7 @@ namespace
             ClearGossipMenuFor(player);
             if (instance_pet_garden* garden = GardenOf(me))
             {
+                AddGossipItemFor(player, GOSSIP_ICON_BATTLE, "Let us play a game!", GOSSIP_SENDER_MAIN, PLAY);
                 AddGossipItemFor(player, GOSSIP_ICON_CHAT, "I want to choose which of my pets are out.", GOSSIP_SENDER_MAIN, CHOOSE);
                 if (IsHost(player))
                 {
@@ -2153,6 +4020,23 @@ namespace
                 return true;
             }
 
+            if (garden && action == PLAY)
+            {
+                if (Visitor* visitor = garden->Find(player))
+                    for (uint8 game = 0; game < GAMES; ++game)
+                        AddGossipItemFor(player, GOSSIP_ICON_BATTLE, garden->GameLine(*visitor, game), GOSSIP_SENDER_MAIN, GAME_FIRST + game);
+                AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Another time.", GOSSIP_SENDER_MAIN, BACK);
+                SendGossipMenuFor(player, TEXT_GAMES, me);
+                return true;
+            }
+
+            if (garden && action >= GAME_FIRST && action < uint32(GAME_FIRST) + GAMES)
+            {
+                CloseGossipMenuFor(player);
+                garden->Play(player, uint8(action - GAME_FIRST));
+                return true;
+            }
+
             if (garden && action == VISITORS && IsHost(player))
             {
                 uint32 number = SEND_HOME;
@@ -2189,7 +4073,7 @@ namespace
             else if (!garden && action == GO_IN && Enabled())
             {
                 if (player->IsInCombat() || player->IsInFlight() || !player->IsAlive())
-                    player->GetSession()->SendAreaTriggerMessage("Not while you are fighting.");
+                    player->GetSession()->SendAreaTriggerMessage("You cannot go there right now.");
                 else
                 {
                     _gardens.Remember(player);
@@ -2202,14 +4086,13 @@ namespace
         // Every pet of the player by name.
         static std::vector<uint32> Sorted(Visitor const& visitor)
         {
-            std::vector<uint32> entries;
-            for (auto const& [entry, spell] : visitor.owned)
-                entries.push_back(entry);
-            std::sort(entries.begin(), entries.end(), [&](uint32 left, uint32 right)
-            {
-                return std::make_pair(_companions[visitor.owned.at(left)].name, left) < std::make_pair(_companions[visitor.owned.at(right)].name, right);
-            });
-            return entries;
+            std::set<std::pair<std::string, uint32>> names;
+            for (auto const& [key, spell] : visitor.owned)
+                names.emplace(instance_pet_garden::NameIn(visitor, key), key);
+            std::vector<uint32> keys;
+            for (auto const& [name, key] : names)
+                keys.push_back(key);
+            return keys;
         }
 
         bool ShowPets(Player* player, instance_pet_garden* garden, size_t page)
@@ -2226,8 +4109,17 @@ namespace
             for (size_t i = page * PER_PAGE; i < std::min(entries.size(), (page + 1) * PER_PAGE); ++i)
             {
                 bool const out = visitor->out.count(entries[i]) != 0;
-                AddGossipItemFor(player, out ? GOSSIP_ICON_DOT : GOSSIP_ICON_CHAT, _companions[visitor->owned[entries[i]]].name + (out ? " |cff1a7a1a(in the garden)|r" : ""),
-                    GOSSIP_SENDER_MAIN, TOGGLE + uint32(i));
+                std::string line = instance_pet_garden::NameIn(*visitor, entries[i]);
+                if (ShrinePet const* shrine = entries[i] & SHRINE_PET ? _shrine.Find(entries[i]) : nullptr)
+                    line = Trinity::StringFormat("{}|c{}{}|r", shrine->kind != line ? line + ", " : std::string(), RARITIES[shrine->rarity].color, shrine->kind);
+                else if (Companion const* kind = CompanionOf(entries[i]); kind && kind->name != line)
+                    line += ", " + kind->name;
+                PetRecord const& record = visitor->pets[entries[i]];
+                if (record.place)
+                    line += " |cff7a4a1a(back in " + instance_pet_garden::InTime(record.back) + ")|r";
+                else if (out)
+                    line += " |cff1a7a1a(in the garden)|r";
+                AddGossipItemFor(player, out ? GOSSIP_ICON_DOT : record.place ? GOSSIP_ICON_TAXI : GOSSIP_ICON_CHAT, line, GOSSIP_SENDER_MAIN, TOGGLE + uint32(i));
             }
             if (page)
                 AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, "Previous page", GOSSIP_SENDER_MAIN, PAGE + uint32(page) - 1);
@@ -2250,7 +4142,9 @@ namespace
 
             uint32 const entry = entries[index];
             PetRecord& record = visitor->pets[entry];
-            if (visitor->out.count(entry))
+            if (record.place)
+                player->GetSession()->SendAreaTriggerMessage("It is on an expedition to %s.", PLACES[record.place - 1].name);
+            else if (visitor->out.count(entry))
             {
                 if (garden->SendHome(*visitor, entry))
                 {
@@ -2270,6 +4164,30 @@ namespace
         }
     };
 
+    struct npc_pet_garden_barrel : public CreatureAI
+    {
+        npc_pet_garden_barrel(Creature* creature) : CreatureAI(creature) { }
+
+        void InitializeAI() override
+        {
+            me->SetReactState(REACT_PASSIVE);
+            me->GetMotionMaster()->Clear();
+            me->GetMotionMaster()->MoveIdle();
+        }
+
+        void MoveInLineOfSight(Unit* /*who*/) override { }
+        void AttackStart(Unit* /*target*/) override { }
+        void EnterEvadeMode(EvadeReason /*why*/) override { }
+        void UpdateAI(uint32 /*diff*/) override { }
+
+        bool OnGossipHello(Player* player) override
+        {
+            if (instance_pet_garden* garden = GardenOf(me))
+                garden->Guess(player, me);
+            return true;
+        }
+    };
+
     struct go_pet_garden_fruit : public GameObjectAI
     {
         go_pet_garden_fruit(GameObject* go) : GameObjectAI(go) { }
@@ -2279,6 +4197,26 @@ namespace
             uint32 const skill = me->GetEntry() - GO_FIRST_FRUIT;
             if (instance_pet_garden* garden = GardenOf(me); garden && skill < SKILLS)
                 garden->Pick(player, Skill(skill));
+            return true;
+        }
+
+        float GetScaleFor(Player const* viewer) const override
+        {
+            float const full = me->GetObjectScale();
+            if (instance_pet_garden* garden = GardenOf(me); garden && me->GetSpawnId() >= GUID_FIRST_FRUIT)
+                return full * garden->FruitGrown(viewer, me->GetEntry() - GO_FIRST_FRUIT, (me->GetSpawnId() - GUID_FIRST_FRUIT) % FRUIT_HANGING);
+            return full;
+        }
+    };
+
+    struct go_pet_garden_shrine : public GameObjectAI
+    {
+        go_pet_garden_shrine(GameObject* go) : GameObjectAI(go) { }
+
+        bool OnGossipHello(Player* player) override
+        {
+            if (instance_pet_garden* garden = GardenOf(me))
+                garden->OpenShrine(player);
             return true;
         }
     };
@@ -2307,11 +4245,46 @@ namespace
                 "picked0 INT UNSIGNED NOT NULL, picked1 INT UNSIGNED NOT NULL, picked2 INT UNSIGNED NOT NULL, picked3 INT UNSIGNED NOT NULL, picked4 INT UNSIGNED NOT NULL, "
                 "prize_day INT UNSIGNED NOT NULL COMMENT 'unix time / 86400') ENGINE=InnoDB");
             CharacterDatabase.DirectExecute("CREATE TABLE IF NOT EXISTS pet_garden_pet ("
-                "guid INT UNSIGNED NOT NULL, pet INT UNSIGNED NOT NULL COMMENT 'creature entry', "
+                "guid INT UNSIGNED NOT NULL, pet INT UNSIGNED NOT NULL COMMENT 'creature entry, or a pet_garden_shrine one', "
                 "run INT UNSIGNED NOT NULL, swim INT UNSIGNED NOT NULL, fly INT UNSIGNED NOT NULL, power INT UNSIGNED NOT NULL, stamina INT UNSIGNED NOT NULL, "
                 "races INT UNSIGNED NOT NULL, wins INT UNSIGNED NOT NULL, wish INT UNSIGNED NOT NULL COMMENT '1 out, 2 at home', "
                 "race_rank INT UNSIGNED NOT NULL COMMENT 'the cup it goes for: 0 E .. 5 S, 6 all won', battle_rank INT UNSIGNED NOT NULL, "
                 "PRIMARY KEY (guid, pet)) ENGINE=InnoDB");
+            CharacterDatabase.DirectExecute("CREATE TABLE IF NOT EXISTS pet_garden_shrine ("
+                "pet INT UNSIGNED NOT NULL PRIMARY KEY COMMENT 'pet_garden_pet.pet', addon VARCHAR(64) CHARACTER SET utf8mb4 NOT NULL, name VARCHAR(32) CHARACTER SET utf8mb4 NOT NULL, "
+                "entry INT UNSIGNED NOT NULL COMMENT 'world.pet_garden_legend', first TINYINT UNSIGNED NOT NULL, second TINYINT UNSIGNED NOT NULL COMMENT 'gifts: 0 run 1 swim 2 fly 3 power 4 stamina', "
+                "scale INT UNSIGNED NOT NULL COMMENT 'percent', glow TINYINT UNSIGNED NOT NULL, finder VARCHAR(16) CHARACTER SET utf8mb4 NOT NULL, found DATETIME NOT NULL) ENGINE=InnoDB");
+            CharacterDatabase.DirectExecute("CREATE TABLE IF NOT EXISTS pet_garden_game ("
+                "guid INT UNSIGNED NOT NULL, game TINYINT UNSIGNED NOT NULL COMMENT '0 hide and seek, 1 barrels, 2 memory, 3 hands, 4 bounce, 5 ball', "
+                "best INT UNSIGNED NOT NULL, day INT UNSIGNED NOT NULL COMMENT 'unix time / 86400', paid INT UNSIGNED NOT NULL COMMENT 'fruit it brought that day', "
+                "PRIMARY KEY (guid, game)) ENGINE=InnoDB");
+            // The first release had no drills, no shrine and no expeditions.
+            AddColumn("pet_garden_pet", "rested", "COMMENT 'unix time at which it is rested again'");
+            AddColumn("pet_garden_pet", "since", "COMMENT 'unix time at which the shrine woke it'");
+            AddColumn("pet_garden_pet", "place", "COMMENT 'the expedition it is on, 1..'");
+            AddColumn("pet_garden_pet", "back", "COMMENT 'unix time at which it is back'");
+            AddColumn("pet_garden_pet", "nick", "COMMENT 'what its owner calls it'", "VARCHAR(16) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''");
+            AddColumn("pet_garden", "ornaments", "COMMENT 'a bit for each one found'");
+
+            // Opened by a reload: the tables above are there only now.
+            if (_started)
+                _shrine.Load();
+        }
+
+        static void AddColumn(char const* table, char const* column, char const* comment, char const* type = "INT UNSIGNED NOT NULL DEFAULT 0")
+        {
+            if (!CharacterDatabase.Query(Trinity::StringFormat("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{}' AND COLUMN_NAME = '{}'", table, column).c_str()))
+                CharacterDatabase.DirectExecute(Trinity::StringFormat("ALTER TABLE {} ADD COLUMN {} {} {}", table, column, type, comment).c_str());
+        }
+
+        // Once in a while, for those who are elsewhere.
+        void OnUpdate(uint32 diff) override
+        {
+            _announce -= std::min(_announce, diff);
+            if (_announce)
+                return;
+            _announce = 5 * IN_MILLISECONDS;
+            _expeditions.Announce();
         }
 
         void OnStartup() override
@@ -2332,8 +4305,11 @@ namespace
                     if (!creature)
                         continue;
 
-                    if (_companions.emplace(spell->Id, Companion{ spell->Id, creature->Entry, creature->Name }).second)
+                    if (_companions.emplace(spell->Id, Companion{ spell->Id, creature->Entry, creature->Name, creature->Entry }).second)
+                    {
                         _companionSpells.push_back(spell->Id);
+                        _spellOf.emplace(creature->Entry, spell->Id);
+                    }
                     break;
                 }
             }
@@ -2351,7 +4327,54 @@ namespace
                         _species[fields[0].GetUInt32()] = species;
                     } while (result->NextRow());
 
-            TC_LOG_INFO("server.loading", ">> Pet Garden: {} companions, {} kinds known, {}.", _companions.size(), _species.size(), Enabled() ? "open" : "closed");
+            if (WorldDatabase.Query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pet_garden_legend'"))
+                if (QueryResult result = WorldDatabase.Query("SELECT entry, rarity, first, second, sleeps FROM pet_garden_legend"))
+                    do
+                    {
+                        Field* fields = result->Fetch();
+                        CreatureTemplate const* creature = sObjectMgr->GetCreatureTemplate(fields[0].GetUInt32());
+                        if (!creature)
+                            continue;
+
+                        Legend legend;
+                        legend.name = creature->Name;
+                        legend.rarity = std::min<uint8>(fields[1].GetUInt8(), uint8(RARITIES.size() - 1));
+                        legend.species.first = Skill(std::min<uint8>(fields[2].GetUInt8(), STAMINA));
+                        legend.species.second = Skill(std::min<uint8>(fields[3].GetUInt8(), STAMINA));
+                        legend.species.sleeps = fields[4].GetUInt8() != 0;
+                        _legends[creature->Entry] = legend;
+                    } while (result->NextRow());
+
+            _started = true;
+            if (Enabled())
+                _shrine.Load();
+
+            TC_LOG_INFO("server.loading", ">> Pet Garden: {} companions, {} kinds known, {} legends, {}.", _companions.size(), _species.size(), _legends.size(), Enabled() ? "open" : "closed");
+        }
+
+    private:
+        bool _started = false;
+        uint32 _announce = 0;
+    };
+
+    // A companion out in the world goes by the name it has in the garden, for everybody who meets it.
+    class pet_garden_companion : public AllCreatureScript
+    {
+    public:
+        pet_garden_companion() : AllCreatureScript("pet_garden_companion") { }
+
+        void OnCreatureAddWorld(Creature* creature) override
+        {
+            if (!creature->HasUnitTypeMask(UNIT_MASK_MINION))
+                return;
+
+            SummonPropertiesEntry const* properties = creature->ToTempSummon()->m_Properties;
+            if (!properties || properties->Title != SUMMON_TYPE_MINIPET)
+                return;
+
+            std::string const nick = _nicknames.Of(creature->GetOwnerGUID(), creature->GetEntry());
+            if (!nick.empty())
+                CallIt(creature, nick);
         }
     };
 
@@ -2367,14 +4390,41 @@ namespace
                     garden->Whistle(player);
         }
 
-        // A deleted character's pets do not race on.
+        void OnLogin(Player* player, bool /*firstLogin*/) override
+        {
+            if (!Enabled() || player->GetSession()->IsVirtualSession())
+                return;
 
+            player->GetSession()->GetQueryProcessor().AddCallback(CharacterDatabase.AsyncQuery(Trinity::StringFormat(
+                "SELECT pet, place, back, nick FROM pet_garden_pet WHERE guid = {} AND (place > 0 OR nick <> '')", player->GetGUID().GetCounter()).c_str()).WithCallback([guid = player->GetGUID()](QueryResult result)
+            {
+                if (!result)
+                    return;
+
+                do
+                {
+                    Field* fields = result->Fetch();
+                    if (fields[1].GetUInt32())
+                        _expeditions.Set(guid, fields[0].GetUInt32(), fields[2].GetUInt32());
+                    _nicknames.Set(guid, fields[0].GetUInt32(), fields[3].GetString());
+                } while (result->NextRow());
+            }));
+        }
+
+        void OnLogout(Player* player) override
+        {
+            _expeditions.Forget(player->GetGUID());
+            _nicknames.Forget(player->GetGUID());
+        }
+
+        // A deleted character's pets do not race on.
         void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
         {
             if (!Enabled())
                 return;
 
             CharacterDatabase.Execute(Trinity::StringFormat("DELETE FROM pet_garden WHERE guid = {}", guid.GetCounter()).c_str());
+            CharacterDatabase.Execute(Trinity::StringFormat("DELETE FROM pet_garden_game WHERE guid = {}", guid.GetCounter()).c_str());
             CharacterDatabase.Execute(Trinity::StringFormat("DELETE FROM pet_garden_pet WHERE guid = {}", guid.GetCounter()).c_str());
         }
     };
@@ -2385,6 +4435,27 @@ static void HandlePetGardenRequest(Player* player, std::string_view request)
 {
     size_t const colon = request.find(':');
     std::string_view const what = request.substr(0, colon);
+    if (what == "WAKE" && colon != std::string_view::npos && Enabled())
+    {
+        // Anything a folder can be called. What it says is up to the one who names it, so NameOf() looks at it before others see it.
+        std::string const addon(request.substr(colon + 1));
+        instance_pet_garden* garden = GardenOf(player);
+        if (garden && !addon.empty() && addon.size() <= Shrine::LONGEST && std::none_of(addon.begin(), addon.end(), [](unsigned char letter) { return letter < 32 || letter == '^' || letter == '|'; }))
+            garden->WakeAddon(player, addon);
+        return;
+    }
+
+    if (what == "SCORE" && colon != std::string_view::npos)
+    {
+        std::string_view const rest = request.substr(colon + 1);
+        size_t const caret = rest.find('^');
+        Optional<uint32> const game = Trinity::StringTo<uint32>(rest.substr(0, caret));
+        Optional<uint32> const score = caret != std::string_view::npos ? Trinity::StringTo<uint32>(rest.substr(caret + 1)) : std::nullopt;
+        if (instance_pet_garden* garden = GardenOf(player); garden && game && score && *game >= 1 && *game <= GAMES)
+            garden->Report(player, uint8(*game - 1), *score);
+        return;
+    }
+
     Optional<uint32> const number = colon != std::string_view::npos ? Trinity::StringTo<uint32>(request.substr(colon + 1)) : std::nullopt;
     if (!number || !Enabled())
         return;
@@ -2393,6 +4464,13 @@ static void HandlePetGardenRequest(Player* player, std::string_view request)
     {
         if (instance_pet_garden* garden = GardenOf(player); garden && *number <= MOVE_STEP)
             garden->Order(player, uint8(*number));
+        return;
+    }
+
+    if (what == "PLAY")
+    {
+        if (instance_pet_garden* garden = GardenOf(player); garden && *number >= 1 && *number <= GAMES && GAME[*number - 1].window)
+            garden->Play(player, uint8(*number - 1));
         return;
     }
 
@@ -2406,7 +4484,7 @@ static void HandlePetGardenRequest(Player* player, std::string_view request)
     }
 
     Map const* garden = sMapMgr->FindMap(MAP_GARDEN, *number);
-    if (!garden || garden->GetPlayersCountExceptGMs() >= VISITORS_MAX)
+    if (!garden || _gardens.IsFull(*number))
     {
         player->GetSession()->SendAreaTriggerMessage("The garden is full.");
         return;
@@ -2426,6 +4504,9 @@ void AddSC_pet_garden()
     new pet_garden_map();
     new pet_garden_world();
     new pet_garden_player();
+    new pet_garden_companion();
     RegisterCreatureAI(npc_pet_garden_keeper);
+    RegisterCreatureAI(npc_pet_garden_barrel);
     RegisterGameObjectAI(go_pet_garden_fruit);
+    RegisterGameObjectAI(go_pet_garden_shrine);
 }

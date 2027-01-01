@@ -17,10 +17,16 @@
 
 #include "GameObjectAI.h"
 #include "CreatureAI.h"
+#include "GameObject.h"
 
 int32 GameObjectAI::Permissible(GameObject const* /*go*/)
 {
     return PERMIT_BASE_NO;
+}
+
+float GameObjectAI::GetScaleFor(Player const* /*viewer*/) const
+{
+    return me->GetObjectScale();
 }
 
 NullGameObjectAI::NullGameObjectAI(GameObject* go) : GameObjectAI(go) { }

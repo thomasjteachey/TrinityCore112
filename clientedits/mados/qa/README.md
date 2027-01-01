@@ -96,6 +96,13 @@ running (a standing mount rears up instead of jumping), and checks that one jump
 dismounting in the middle of one leaves the character upright. `MadosQAAnimation("player")` gives the turn (0 to 1) as
 its fourth value. Pictures: the first flip on each mount.
 
+## The world map in combat (2026-12-31)
+
+`worldmap_combat.lua` on Madosprobe, `-Map 1 -Place '-7215.96,455.47,13.8,1.5'` (Southwind Village, Silithus), about 40 s, no
+setup script (the test account is a GM on the dev realm). It taints the map's settings as any addon can, gets into a fight, opens
+the map and changes between the quest list and the full map, and measures where the player and every graveyard stand on the map
+art. On a client before centurion-mados 963a6a294 the art keeps its size while the markers change theirs, and the checks fail.
+
 ## Gamepad on a possessed unit (2026-12-27)
 
 `pad_possessed.lua` on the hunter: `-Character Madoshunt -Map 1 -Place '-5588.8,-3752.2,-58.0,4.2' -Sql scenarios\pad_possessed_setup.sql`,
