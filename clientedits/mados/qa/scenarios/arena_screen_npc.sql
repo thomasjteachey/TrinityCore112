@@ -5,7 +5,7 @@ DELETE FROM creature_template WHERE entry = 925710;
 INSERT INTO creature_template (entry, modelid1, name, subname, gossip_menu_id, minlevel, maxlevel, exp, faction, npcflag, speed_walk, speed_run, scale,
     BaseAttackTime, RangeAttackTime, unit_class, unit_flags, unit_flags2, type, HealthModifier, ManaModifier, ArmorModifier, DamageModifier,
     RegenHealth, flags_extra, ScriptName, VerifiedBuild)
-VALUES (925710, 7168, 'Flicks Reelspinner', 'Arena Screen', 0, 60, 60, 0, 35, 1, 1, 1.14286, 1,
+VALUES (925710, 7168, 'Flicks Reelspinner', 'Big Screen', 0, 60, 60, 0, 35, 1, 1, 1.14286, 1,
     2000, 2000, 1, 768, 2048, 7, 1, 1, 1, 1, 1, 2, 'npc_arena_screen', 12340);
 INSERT INTO creature (guid, id, map, phaseMask, position_x, position_y, position_z, orientation, spawntimesecs, curhealth, MovementType)
 VALUES (925710, 925710, 0, 327681, -13216.6, 232.4, 33.45, 4.35, 30, 1, 0);

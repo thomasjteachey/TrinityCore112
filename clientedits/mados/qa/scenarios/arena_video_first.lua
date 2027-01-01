@@ -33,7 +33,7 @@ local function GM(text, seconds) SendChatMessage(text, "SAY") wait(seconds or 0.
 local Live = CenturionArenaScreen_GetLive
 local function Saved() return select(3, Live()) end
 local function Front() GM(".go xyz -13219.5 245.1 43 0 1.0974", 2) end        -- of the side that faces the Warchief
-local function Bar() return tostring(CenturionArenaScreenBar.title:GetText()) end
+local function Bar() return tostring(CenturionContextWindow.title:GetText()) end
 local function Burst(label, count)
     Log("takes " .. tostring((select(2, Live()))))
     for n = 1, count do
@@ -47,6 +47,7 @@ end
 local script = coroutine.create(function()
     wait(4)
     Log("START")
+    SetCVar("contextWindow", 1)             -- off for everybody until it is turned on
     Check(Until(25, function() return (Look()) end), "the realm told where the screen is")
     GM(".revive")
     GM(".gm off")

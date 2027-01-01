@@ -395,6 +395,9 @@ The YouTube screen over the Gurubashi Arena: client `WorldClient/ArenaScreen.cpp
 - `scenarios/arena_screen.lua` with `-Drive scenarios/arena_screen_drive.sh` (the command is at its top, two minutes) queues, pays,
   watches, hides, leaves and removes on the private test realm. The drive script turns the screen on there and puts the settings back.
 - `scenarios/arena_screen_look.lua` with the same drive script photographs it from eight places.
+- The Context Window (the small bar that says what is on) is off for everybody: a scenario that reads it sets the CVar
+  `contextWindow` to 1 first. `../test_context_window.py <client checkout>` tries it in Edit Mode without the game,
+  `scenarios/arena_context_window.lua` with `-Drive scenarios/arena_screen_idle_drive.sh` in the game (half a minute).
 - `../test_arena_ground.py <client checkout>` reads the scenery behind the live fights (client `ArenaGround.cpp`) without the game:
   eight places as pictures, and how long each took.
 - `scenarios/arena_live.lua` with `-Drive scenarios/arena_live_drive.sh` shows the live fights in the game (client `ArenaLive.cpp`,
