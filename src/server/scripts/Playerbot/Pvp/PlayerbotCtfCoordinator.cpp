@@ -77,8 +77,8 @@ namespace
     // The enemy carrier is hunted by this many of the bots closest to him, and
     // by anybody this close. A bot already on him gives up its place only to
     // one that is nearer by a good margin.
-    constexpr std::size_t kChaseClosestCount = 4;
-    constexpr float kChaseAnyoneRange = 50.0f;
+    constexpr std::size_t kChaseClosestCount = 2;
+    constexpr float kChaseAnyoneRange = 60.0f;
     constexpr float kChaseKeepMargin = 20.0f;
     // A runner on its way to the enemy flag only detours for a close return.
     constexpr float kRunnerDetourForReturnRange = 40.0f;

@@ -93,6 +93,7 @@ namespace playerbot
     uint64 BuildBattlegroundInstanceKey(Battleground const* battleground);
     Player* FindNearestEnemyBattlegroundPlayer(Player* player, float maxDistance, uint32* scannedPlayers = nullptr, uint32* attackableEnemies = nullptr);
     bool EngageNearestEnemyPlayer(Player* player, float scanDistance);
+    bool EngageSelectedEnemyPlayer(Player* player, Unit* target, char const* reason);
     void ApplyDeterministicObjectiveOffset(Battleground const* battleground, Player const* player, Position& destination);
     bool TryGetObjectivePosition(Battleground* battleground, Player* player, Position& destination);
     void WhisperAutoShotDiagnosticToArena(Player* player, std::string const& message, uint32 throttleMs);
@@ -5817,6 +5818,22 @@ namespace playerbot
         return nearestEnemy;
     }
 
+    // Fights an enemy the bot meets on its way to somebody far off, and stays on
+    // him until he is dead or has got away.
+    bool FightEnemyMetOnTheWay(Player* player, Unit const* boundFor)
+    {
+        constexpr float kMeetDistance = 25.0f;
+        constexpr float kLetGoDistance = 35.0f;
+
+        Unit* met = player->GetVictim();
+        if (!met)
+            met = player->GetSelectedUnit();
+        if (!met || met == boundFor || met->GetTypeId() != TYPEID_PLAYER || !met->IsAlive() || !player->IsValidAttackTarget(met) ||
+            !player->IsWithinDistInMap(met, kLetGoDistance) || playerbot::PvpCore::IsEffectivelyImmuneTarget(player, met))
+            met = FindEnemyInTheWay(player, boundFor, kMeetDistance);
+        return met && EngageSelectedEnemyPlayer(player, met, "met-on-the-way");
+    }
+
     // Who a bot holding a base should be fighting: the enemy it is already on,
     // for as long as he stays inside pursueRange of the banner, otherwise the
     // nearest one standing inside engageRange of it. Measured from the banner,
@@ -8123,20 +8140,9 @@ namespace playerbot
             // out: they ran through each other in midfield. The ones closest to
             // him go on; the others fight whoever they meet, and come after him
             // when that is done.
-            constexpr float kMeetOnTheWayDistance = 25.0f;
-            constexpr float kLetGoOnTheWayDistance = 35.0f;
             CtfBotOrders orders;
-            if (CtfCoordinator::GetOrders(player, orders) && !orders.chaseCarrier)
-            {
-                Unit* met = player->GetVictim();
-                if (!met)
-                    met = player->GetSelectedUnit();
-                if (!met || met == enemyCarrier || met->GetTypeId() != TYPEID_PLAYER || !met->IsAlive() || !player->IsValidAttackTarget(met) ||
-                    !player->IsWithinDistInMap(met, kLetGoOnTheWayDistance) || PvpCore::IsEffectivelyImmuneTarget(player, met))
-                    met = FindEnemyInTheWay(player, enemyCarrier, kMeetOnTheWayDistance);
-                if (met && EngageSelectedEnemyPlayer(player, met, "met-on-the-way-to-the-carrier"))
-                    return true;
-            }
+            if (CtfCoordinator::GetOrders(player, orders) && !orders.chaseCarrier && FightEnemyMetOnTheWay(player, enemyCarrier))
+                return true;
         }
 
         return EngageSelectedEnemyPlayer(player, enemyCarrier, "enemy-flag-carrier");
@@ -8279,6 +8285,11 @@ namespace playerbot
 
         if (Player* threat = FindCtfEscortThreat(player, escorted))
             return EngageSelectedEnemyPlayer(player, threat, "escort-flag-runner");
+
+        // Too far off to guard anybody yet, it has the same enemies in its way
+        // as everybody else.
+        if (!player->IsWithinDistInMap(escorted, kCtfEscortLeashRange) && FightEnemyMetOnTheWay(player, escorted))
+            return true;
 
         return MoveTowardUnit(player, escorted, kCtfEscortFollowDistance);
     }
