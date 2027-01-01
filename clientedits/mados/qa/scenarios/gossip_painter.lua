@@ -63,10 +63,10 @@ end
 
 -- In front of every nail in that inn (custom_painter_walls.inl).
 local SPOTS = {
-    "-9458.74 15.83 57.16 0 6.1610",
     "-9463.43 10.38 57.16 0 4.5902",
     "-9462.80 4.74 57.16 0 1.4486",
     "-9466.26 5.16 57.16 0 1.4487",
+    "-9459.60 4.34 57.15 0 1.4486",
 }
 local ME
 local script = coroutine.create(function()

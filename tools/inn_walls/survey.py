@@ -75,7 +75,9 @@ def wmo(name):
     p,s=ch[b'MODN']; dn=strings(d[p:p+s]); p,s=ch[b'MODS']
     sets=[struct.unpack_from('<II',d,p+i*32+20) for i in range(s//32)]
     p,s=ch[b'MODD']; dd=[(struct.unpack_from('<I',d,p+i*40)[0]&0xFFFFFF,)+struct.unpack_from('<8f',d,p+i*40+4) for i in range(s//40)]
-    V=[]
+    p,s=ch[b'MOTX']; tx=strings(d[p:p+s]); p,s=ch[b'MOMT']; names=[tx.get(struct.unpack_from('<I',d,p+i*64+12)[0],'').upper() for i in range(s//64)]
+    glass=np.array([any(w in n for w in('WINDOW','GLASS','DOOR','SHUTTER')) for n in names]+[False]*(256-len(names)))
+    V,G=[],[]
     for g in range(ng):
         gd=rd(name[:-4]+'_%03d.wmo'%g)
         if not gd: continue
@@ -83,11 +85,12 @@ def wmo(name):
             if c==b'MOGP': sub={c2:(p2,s2) for c2,p2,s2 in chunks(gd,p+68,p+s)}; break
         v=np.frombuffer(gd,'<f4',sub[b'MOVT'][1]//4,sub[b'MOVT'][0]).reshape(-1,3); i=np.frombuffer(gd,'<u2',sub[b'MOVI'][1]//2,sub[b'MOVI'][0]).reshape(-1,3)
         m=np.frombuffer(gd,'u1',sub[b'MOPY'][1],sub[b'MOPY'][0]).reshape(-1,2)
-        V.append(v[i[m[:,1]!=255]])
-    WM[k]=(np.concatenate(V).astype(np.float64),dn,sets,dd); return WM[k]
+        V.append(v[i[m[:,1]!=255]]); G.append(glass[m[:,1][m[:,1]!=255]])
+    WM[k]=(np.concatenate(V).astype(np.float64),dn,sets,dd,np.concatenate(G),names); return WM[k]
 NM={0:'Azeroth',1:'Kalimdor'}
 def near(mp,c,R=32):
-    tris,boxes,seen=[],[],set()
+    global GLASS
+    tris,boxes,seen,glass=[],[],set(),[]
     for dx in(-R,R):
         for dy in(-R,R):
             a,b=int((MID-(c[1]+dy))/533.33333),int((MID-(c[0]+dx))/533.33333)
@@ -101,10 +104,10 @@ def near(mp,c,R=32):
                 if ('w',e[1]) in seen: continue
                 seen.add(('w',e[1])); M,t=place(e[2:5],e[5:8])
                 if np.hypot(*(t-c)[:2])>400: continue
-                T,dn,sets,dd=wmo(wn[e[0]]); W=T@M.T+t
+                T,dn,sets,dd,pane,_=wmo(wn[e[0]]); W=T@M.T+t
                 k=(np.abs(W.min(1)+W.max(1)-2*c)/2<(W.max(1)-W.min(1))/2+[R,R,26]).all(1)
                 if not k.any(): continue
-                tris.append(W[k])
+                tris.append(W[k]); glass.append(pane[k])
                 for st,n in [sets[0]]+([sets[e[15]]] if e[15] and e[15]<len(sets) else []):
                     for q in dd[st:st+n]:
                         pos=M@np.array(q[1:4])+t
@@ -119,6 +122,7 @@ def near(mp,c,R=32):
                 if (np.abs(t-c)>[R,R,15]).any(): continue
                 b=m2box(mn[e[0]])
                 if b and np.linalg.norm(b[1]-b[0])*e[8]/1024<12: boxes.append(obb(b,M*(e[8]/1024),t,os.path.basename(mn[e[0]].replace('\\','/'))))
+    GLASS=np.concatenate(glass) if glass else np.zeros(0,bool)
     return (np.concatenate(tris) if tris else np.zeros((0,3,3))),boxes
 LAST=[None]
 def cast(T,o,d,far):   # first hit distance and triangle per ray; only triangles around each batch of rays are tried
@@ -162,23 +166,40 @@ def gobox(g):
     M=quat(*v[4:8]) if any(v[4:8]) else eul(v[3],0,0); return obb(box,M*(sz or 1),np.array(v[:3]),nm)
 W,UP=1.6,np.array([0,0,1.])
 def frame(f): return np.array([math.cos(f),math.sin(f),0]),np.array([-math.sin(f),math.cos(f),0])
-def check(T,boxes,npcs,c,f,W=W):
-    n,r=frame(f); hw=W/2+.18; k=W/1.6; o=c+n+np.array([[x,z] for x in(-hw,0,hw) for z in(-1.0*k,.78*k)])@np.array([r,UP])
-    d,_=cast(T,o,np.broadcast_to(-n,o.shape),1.6)
-    if np.abs(d-1.0).max()>.05: return 'wall %.2f..%.2f'%(d.min(),d.max())
-    xs,zs=np.meshgrid(np.linspace(-hw,hw,9),np.linspace(-1.0*k,.78*k,8)); o=c+n*1.0+xs.ravel()[:,None]*r+zs.ravel()[:,None]*UP
-    d,_=cast(T,o,np.broadcast_to(-n,o.shape),1.6)
-    if np.abs(d-1.0).max()>.05: return 'wall %.2f..%.2f'%(d.min(),d.max())
+def between(bx,a,b):   # does a box stand between two points?
+    C,H,_=bx; lo,hi=0.,1.
+    for i in range(3):
+        h=np.linalg.norm(H[:,i])
+        if h<1e-6: return False
+        u=H[:,i]/h; p,d=(a-C)@u,(b-a)@u
+        if abs(d)<1e-9:
+            if abs(p)>h: return False
+            continue
+        x,y=sorted(((-h-p)/d,(h-p)/d)); lo,hi=max(lo,x),min(hi,y)
+        if lo>hi: return False
+    return True
+def check(T,boxes,npcs,c,f,W,up):   # None, or why not; with None the place is moved out to what stands out most of the wall behind it
+    n,r=frame(f); hw=W/2+.18; k=W/1.6
+    for xs,zs in (((-hw,0,hw),(-1.0*k,.78*k)),(np.linspace(-hw,hw,9),np.linspace(-1.0*k,.78*k,8))):
+        o=c+n+np.array([[x,z] for x in xs for z in zs])@np.array([r,UP]); d,w=cast(T,o,np.broadcast_to(-n,o.shape),1.6)
+        if np.abs(d-1.0).max()>.05: return 'wall %.2f..%.2f'%(d.min(),d.max())
+        if GLASS[w[w>=0]].any(): return 'window'
     for b in boxes:
         if meets(b,c+n*.35-UP*.1,(n,r,UP),(.33,hw,.88*k)): return 'furniture '+b[2]
-    for b in boxes:      # between the picture and somebody standing before it, at the height of the picture
-        if meets(b,c+n*1.2,(n,r,UP),(.5,.45,.5)): return 'hidden by '+b[2]
     for p in npcs:
         q=p-c; u=q@n
         if -.3<u<1.3 and abs(q@r)<1.2 and -3.2<q[2]<0: return 'somebody stands there'
-    d,_=cast(T,np.array([c+n*.1]),n[None],4)
-    if d[0]<2.5: return 'no room before it'
+    stand=np.array([c+n*a for a in (1.,1.7,2.3)]); z,_=cast(T,stand,np.tile(-UP,(3,1)),4)
+    if np.abs(z-up).max()>.35: return 'no floor before it'
+    e=c+n*2.3+UP*(1.9-up)
+    at=[c+n*.08+r*x+UP*y for x in (-hw,0,hw) for y in (-.9*k,0,.7*k)]; d,_=cast(T,np.tile(e,(9,1)),np.array([p-e for p in at]),1)
+    if d.min()<1: return 'behind a wall'
+    for b in boxes:
+        if any(between(b,e,p) for p in at): return 'hidden by '+b[2]
+    c+=n*(1-zs_min(T,c,n,r,hw,k))
     return None
+def zs_min(T,c,n,r,hw,k):
+    o=c+n+np.array([[x,z] for x in np.linspace(-hw,hw,13) for z in np.linspace(-1.0*k,.78*k,11)])@np.array([r,UP]); return cast(T,o,np.broadcast_to(-n,o.shape),1.6)[0].min()
 def inns():
     return [[p[0],p[1],int(p[2]),np.array([float(v) for v in p[3:6]])] for p in (l.strip().split('|') for l in open(P+'/inns.txt',encoding='utf-8')) if len(p)>5]
 def survey(mp,k):
@@ -213,7 +234,7 @@ def survey(mp,k):
             c=o[i]+d[i]*h[i]; f=math.atan2(n[1],n[0])%(2*math.pi); key=tuple(np.round(c/.4).astype(int)[:2])+(round(f*4),)
             if key in seen: continue
             seen[key]=1
-            if check(T,bx,npcs,c,f,w_) is None: fn,_=frame(f); dd,_=cast(T,np.array([c+fn*.2]),fn[None],12); res.append([*c,f,float(dd[0]),w_,int(bx is calm)])
+            if check(T,bx,npcs,c,f,w_,dz) is None: fn,_=frame(f); dd,_=cast(T,np.array([c+fn*.2]),fn[None],12); res.append([*c,f,float(dd[0]),w_,int(bx is calm)])
         res.sort(key=lambda s:-min(s[4],6)+.25*np.hypot(s[0]-k[0],s[1]-k[1]))
         for s in res:
             if all(math.hypot(s[0]-t[0],s[1]-t[1])>(3.2 if math.cos(s[3]-t[3])>.9 else 1.6) for t in out): out.append(s)
