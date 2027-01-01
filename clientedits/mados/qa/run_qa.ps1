@@ -61,6 +61,9 @@ for ($i = 0; $i -lt 12; $i++) {
 if ($Place) {
     $x, $y, $z, $o = $Place.Split(',')
     Invoke-DevSql "UPDATE $CharacterDb.characters SET map=$Map, position_x=$x, position_y=$y, position_z=$z, orientation=$o WHERE name='$Character' AND online=0;" | Out-Null
+    # A client that quit inside a battleground leaves its match in here. The realm forgets it at login only for a character saved on a
+    # battleground map, and this one no longer is: it would count as in a match for good, and no queue would take it, without a word.
+    Invoke-DevSql "UPDATE $CharacterDb.character_battleground_data b JOIN $CharacterDb.characters c ON c.guid=b.guid SET b.instanceId=0 WHERE c.name='$Character' AND c.online=0;" | Out-Null
 }
 if ($Sql) { Get-Content $Sql -Raw | & $plink -agent -batch $GameHost '~/wq.sh world' }
 $env:MADOS_DEV_BENCHMARK_CHARACTER = $Character
