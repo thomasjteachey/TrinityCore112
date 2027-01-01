@@ -82,14 +82,24 @@ events:SetScript("OnEvent", function(_, event, ...)
         local _, _, source, _, _, dest = ...
         if tostring(source):find("^0x[fF]000") or tostring(dest):find("^0x[fF]000") then heard.log = heard.log + 1 end
     elseif event == "ARENA_OPPONENT_UPDATE" then
-        if Showing() then heard.arena = heard.arena + 1 end
+        if Showing() then
+            local token, what = ...
+            L(("ARENA_OPPONENT_UPDATE %s %s: %s %s"):format(tostring(token), tostring(what), tostring(token and UnitName(token)), tostring(token and UnitGUID(token))))
+            heard.arena = heard.arena + 1
+        end
     else
         L(event .. " " .. tostring((...)))
     end
 end)
 
+local seen
+-- What is summoned in the middle of a play (a totem, a trap, a pet) is not there when it begins: it has come by its end.
+local function AllCame()
+    return seen.actors >= 1 and (seen.missing == 0 or (seen.most or 0) >= seen.actors), ("all %d stand-ins came, %d of them after it began"):format(seen.actors, seen.missing)
+end
+
 -- The end of a match, frame by frame.
-local seen, burstNext, burstUntil = nil, 0, 0
+local burstNext, burstUntil = 0, 0
 local function Forget() seen = { frames = 0, longest = 0, nearest = 1e9, farthest = 0, moved = 0, most = 0, maxDark = 0, anims = {} } end
 Forget()
 local watch = CreateFrame("Frame")
@@ -268,6 +278,7 @@ local function Again()
     local mode = MODE
     MODE = mode .. " again"
     Forget()
+    heard.log, heard.arena = 0, 0
     burstNext, burstUntil = GetTime(), GetTime() + 25
     button:Click()
     Check(Showing() and not UIParent:IsShown() and select(2, CenturionPlayOfTheGame("state")) == 1, "black at once, with the interface away")
@@ -275,12 +286,13 @@ local function Again()
     Check(seen.over and seen.picture, "the play is seen again, to its end")
     if seen.over and seen.picture then
         Check(seen.handled == seen.packets and seen.packets == (first.packets or seen.packets), ("%d of %d packets were played again"):format(seen.handled, seen.packets))
-        Check(seen.missing == 0 and seen.actors == first.actors, ("all %d stand-ins were there again"):format(seen.actors))
+        Check(AllCame())
+        Check(seen.missing == first.missing and seen.actors == first.actors, ("the same %d stand-ins as before, %d of them after it began"):format(seen.actors, seen.missing))
         local off = 0
         for axis = 1, 3 do off = math.max(off, math.abs(seen.place[axis] - first.place[axis])) end
         Check(off < 1, ("the star begins where it did (%.2f yd off)"):format(off))
         Check(seen.nearest > 0.5 and seen.farthest < 16, "the camera stayed behind the star")
-        Check(heard.log == 0 and heard.arena == 0, "nobody heard of it")
+        Check(heard.log == 0 and heard.arena == 0, ("neither the combat log nor the arena frames heard of it (%d, %d)"):format(heard.log, heard.arena))
     end
     Sleep(5)
     Check(PodiumUp() == podium and UIParent:IsShown() and WorldStateScoreFrame:IsVisible() and button:IsVisible(), "then what was there before: " .. (podium and "the podium beside the scores" or "the scores"))
@@ -330,9 +342,10 @@ local function Verdict()
             Check(math.abs(to.facing - from.facing) < 0.01, "the player did not turn along")
         end
     end
-    Check(seen.missing == 0 and seen.actors >= 1, ("all %d stand-ins were there when it began"):format(seen.actors))
+    if seen.acted and seen.missing > 0 then L(("%d of %d stand-ins had not come when it was ended early"):format(seen.actors - seen.most, seen.actors)) else Check(AllCame()) end
     Check(seen.nearest > 0.5 and seen.farthest < 16, "the camera stayed behind the star")
-    Check(heard.log == 0 and heard.arena == 0, ("neither the combat log nor the arena frames heard of it (%d, %d)"):format(heard.log, heard.arena))
+    -- The arena frames may: the match is just over, and the real fighters' pets and totems go. The second time nothing does.
+    Check(heard.log == 0, ("the combat log did not hear of it (%d; the arena frames %d)"):format(heard.log, heard.arena))
     if MODE == "leave" then
         Check(WaitFor(25, function() return not Inside() end), ("Leave Battleground left the match (%.1f s)"):format(GetTime() - seen.acted))
         Sleep(4)

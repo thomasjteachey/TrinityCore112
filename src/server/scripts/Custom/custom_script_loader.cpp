@@ -40,6 +40,8 @@ void AddSC_custom_nemesis();
 void AddSC_custom_atmosphere();
 void AddSC_custom_tales();
 void AddSC_custom_timeslip();
+void AddSC_custom_gossip();
+void AddSC_custom_painter();
 void AddSC_custom_bounty_writs();
 void AddSC_custom_hirelings();
 void AddSC_custom_remote_gm();
@@ -143,6 +145,8 @@ void AddCustomScripts()
     AddSC_custom_atmosphere();
     AddSC_custom_tales();
     AddSC_custom_timeslip();
+    AddSC_custom_gossip();
+    AddSC_custom_painter();
     AddSC_custom_bounty_writs();
     AddSC_custom_hirelings();
     AddSC_custom_remote_gm();

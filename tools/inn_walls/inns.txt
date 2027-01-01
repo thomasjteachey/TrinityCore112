@@ -1,0 +1,39 @@
+Goldshire|Innkeeper Farley|0|-9462.7|16.2|57.0
+Stormwind|Innkeeper Allison|0|-8867.8|673.7|98.0
+Southshore|Innkeeper Anderson|0|-857.1|-570.8|11.1
+Kharanos|Innkeeper Belm|0|-5601.6|-531.2|399.7
+Lakeshire|Innkeeper Brianna|0|-9224.0|-2157.1|64.0
+Ironforge|Innkeeper Firebrew|0|-4840.7|-857.1|502.0
+Thelsamar|Innkeeper Hearthstove|0|-5377.9|-2973.9|323.3
+Sentinel Hill|Innkeeper Heather|0|-10653.4|1166.5|34.5
+Menethil Harbor|Innkeeper Helbrek|0|-3827.9|-831.9|10.1
+Undercity|Innkeeper Norman|0|1635.4|223.3|-43.0
+Brill|Innkeeper Renee|0|2269.5|244.9|34.3
+Booty Bay|Innkeeper Skindle|0|-14457.7|495.3|15.2
+Aerie Peak|Innkeeper Thulfram|0|399.7|-2119.7|131.6
+Darkshire|Innkeeper Trelayne|0|-10516.0|-1161.2|28.1
+Tarren Mill|Innkeeper Shay|0|-6.0|-942.3|57.2
+The Sepulcher|Innkeeper Bates|0|510.9|1636.5|126.0
+Orgrimmar|Innkeeper Gryshka|1|1634.0|-4439.4|15.7
+Razor Hill|Innkeeper Grosk|1|340.4|-4686.3|16.5
+The Crossroads|Innkeeper Boorand Plainswind|1|-407.1|-2645.2|96.3
+Thunder Bluff|Innkeeper Pala|1|-1300.3|38.5|129.3
+Astranaar|Innkeeper Kimlya|1|2781.2|-433.0|116.7
+Theramore|Innkeeper Janene|1|-3616.1|-4470.8|14.3
+Ratchet|Innkeeper Wiley|1|-1050.0|-3664.8|24.0
+Auberdine|Innkeeper Shaussiy|1|6406.5|515.4|8.7
+Bloodhoof Village|Innkeeper Kauth|1|-2365.4|-347.3|-8.9
+Camp Mojache|Innkeeper Greul|1|-4460.1|242.7|39.2
+Sun Rock Retreat|Innkeeper Jayka|1|893.7|927.9|106.4
+Camp Taurajo|Innkeeper Byula|1|-2376.3|-1995.7|96.8
+Shadowprey Village|Innkeeper Sikewa|1|-1592.8|3150.3|46.6
+Nijel's Point|Innkeeper Lyshaerya|1|255.6|1253.8|192.2
+Stonetalon Peak|Innkeeper Faralia|1|2729.9|1498.1|237.6
+Dolanaar|Innkeeper Keldamyr|1|9802.2|982.6|1314.0
+Craftsmen's Terrace|Innkeeper Saelienne|1|10127.9|2224.8|1328.8
+Everlook|Innkeeper Vizzie|1|6695.1|-4673.0|721.7
+Stonard|Innkeeper Karakul|0|-10487.3|-3258.8|21.1
+Hammerfall|Innkeeper Adegwa|0|-912.4|-3524.9|72.8
+Kargath|Innkeeper Shul'kar|0|-6650.0|-2149.1|245.4
+Grom'gol|Innkeeper Thulbek|0|-12434.4|211.6|2.4
+Splintertree Post|Innkeeper Kaylisk|1|2341.9|-2567.0|102.9

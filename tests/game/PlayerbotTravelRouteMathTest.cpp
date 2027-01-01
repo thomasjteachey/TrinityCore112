@@ -153,6 +153,15 @@ TEST_CASE("Playerbot travel: a hurt carrier does not jump", "[Playerbot]")
     REQUIRE(Planner(NodeCount, links, InTunnel(4), 5.0f).Cost(AtFlag, { Flag, Plateau, Edge, Landing, Field }, 0) >= Unreachable);
 }
 
+TEST_CASE("Playerbot travel: a drop that does not hurt is open to the nearly dead", "[Playerbot]")
+{
+    std::vector<Link> links = Base();
+    Approach const atRoof{ Roof, 0.0f, { { 180, 0, 25 } } };
+    REQUIRE_FALSE(Planner(NodeCount, links, {}, -10.0f).Best({ atRoof }, Flag).Found());
+    links.back().fallPercent = 0.0f;
+    REQUIRE(Planner(NodeCount, links, {}, -10.0f).Best({ atRoof }, Flag).nodes == Nodes{ Roof, Flag });
+}
+
 TEST_CASE("Playerbot travel: hops lead down only, and a broken stretch is left out", "[Playerbot]")
 {
     std::vector<Link> links = Base();

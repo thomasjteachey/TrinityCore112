@@ -22,6 +22,7 @@
 #include "Position.h"
 
 #include <string>
+#include <vector>
 
 class Battleground;
 class Player;
@@ -80,12 +81,25 @@ public:
     static bool CutOffUnderLedge(Player* bot, Player const* carrier, Position& waitAt);
     static bool IsCuttingOff(Player const* bot);
 
-    // Where a carrier waits for its own flag: the flag room, or the roof once
-    // the flag room is no place to be.
-    static Position ChooseHoldGround(Player* bot, Position const& ownFlagStand);
+    // Where an enemy carrier in its own base comes by next when it is chased,
+    // the likeliest place first: the flag room under the drops when it is up
+    // high, the foot of the way up when it is in the flag room. None when it is
+    // not there or the battleground has no map.
+    static std::vector<Position> FindTrapPosts(Player const* viewer, Player const* carrier, Position const& carrierStand);
+    // The bot waits at such a post; IsCuttingOff says so for as long as this is
+    // repeated.
+    static void WaitInAmbush(Player const* bot, Position const& post);
+
+    // Where a carrier waits for its own flag. In a stalemate, both flags
+    // carried, that is the roof. Chased, it leads them round its base: down to
+    // the balcony or the flag floor and up again.
+    static Position ChooseHoldGround(Player* bot, Position const& ownFlagStand, bool stalemate);
     static void StopHolding(Player const* bot);
-    // Standing on the hold ground it chose, other than the flag room.
+    // Standing on the hold ground it chose.
     static bool IsOnHoldGround(Player const* bot);
+    // On its way to hold ground other than the flag room: nothing to stop for,
+    // not even in the flag room.
+    static bool IsChangingHoldGround(Player const* bot);
 
     // For .playerbot pvp ctf.
     static std::string Describe(Player const* bot);

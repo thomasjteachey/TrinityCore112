@@ -1699,6 +1699,126 @@ private:
     }
 };
 
+bool ArenaLive::Draw(Player* star, Unit* foe, Position const& from, Still& still)
+{
+    if (!star || !foe || !star->IsInWorld() || !star->IsInMap(foe) || !CanBeSeen(star))
+        return false;
+
+    // They two, what fights for either, and whoever else is at it with the one it is a picture of.
+    std::vector<Unit*> cast{ star, foe };
+    auto const add = [&cast, star](Unit* one)
+    {
+        if (one && cast.size() < 6 && one->IsInMap(star) && one->IsAlive() && one->IsWithinDist(star, 14.0f) && std::find(cast.begin(), cast.end(), one) == cast.end()
+            && (one->GetTypeId() == TYPEID_PLAYER ? CanBeSeen(one->ToPlayer()) : one->IsVisible() && !one->IsTotem()))
+            cast.push_back(one);
+    };
+    add(star->GetPet());
+    for (auto const& [guid, reference] : star->GetCombatManager().GetPvPCombatRefs())
+        add(reference->GetOther(star));
+    for (auto const& [guid, reference] : star->GetCombatManager().GetPvECombatRefs())
+        add(reference->GetOther(star));
+
+    std::vector<Position> at;
+    for (Unit const* one : cast)
+        at.push_back(PlaceOf(one));
+    Position const focus((at[0].GetPositionX() + at[1].GetPositionX()) / 2, (at[0].GetPositionY() + at[1].GetPositionY()) / 2,
+        (at[0].GetPositionZ() + at[1].GetPositionZ()) / 2 + 1.3f);
+
+    // From the side he stands on, across the two, or one hides the other, and a little round to where the face of the one it is a
+    // picture of can be seen: farther round when they stand apart, which brings them together, and hardly past something huge.
+    Map const* map = star->GetMap();
+    auto const open = [map, star](Position const& a, Position const& b)
+    {
+        return map->isInLineOfSight(a.GetPositionX(), a.GetPositionY(), a.GetPositionZ(), b.GetPositionX(), b.GetPositionY(), b.GetPositionZ(), star->GetPhaseMask(),
+            LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+    };
+    float const gap = at[0].GetExactDist2d(&at[1]);
+    float const axis = gap > 0.3f ? at[0].GetAbsoluteAngle(&at[1]) : star->GetOrientation();
+    float const side = std::sin(from.GetExactDist2d(&focus) > 0.5f ? focus.GetAbsoluteAngle(&from) - axis : 1.0f) < 0.0f ? -1.0f : 1.0f;
+    float const lean = gap > 5.0f ? 0.75f : foe->GetCombatReach() > 3.0f ? 0.2f : 0.45f;
+    float const across = float(M_PI_2);
+    float const away = std::clamp(9.0f + gap * 0.9f, 10.0f, 26.0f);
+    Position eye;
+    bool found = false;
+    for (float const turn : { side * (across - lean), -side * (across - lean), side * across, -side * across, side * (across + 0.4f), -side * (across + 0.4f) })
+    {
+        for (float const high : { 0.16f, 0.32f })
+        {
+            eye = Position(focus.GetPositionX() + std::cos(axis + turn) * away, focus.GetPositionY() + std::sin(axis + turn) * away, focus.GetPositionZ() + away * high);
+            float const ground = map->GetHeight(star->GetPhaseMask(), eye.GetPositionX(), eye.GetPositionY(), eye.GetPositionZ() + 3.0f);
+            if (ground > INVALID_HEIGHT && eye.GetPositionZ() < ground + 1.5f)
+                eye.m_positionZ = ground + 1.5f;
+            found = open(eye, focus) && std::all_of(at.begin(), at.begin() + 2, [&](Position const& one)
+            {
+                return open(eye, Position(one.GetPositionX(), one.GetPositionY(), one.GetPositionZ() + 1.4f));
+            });
+            if (found)
+                break;
+        }
+        if (found)
+            break;
+    }
+    if (!found)
+        return false;
+
+    still = Still();
+    auto const numberOf = [&cast](ObjectGuid guid)
+    {
+        auto const itr = std::find_if(cast.begin(), cast.end(), [guid](Unit const* one) { return one->GetGUID() == guid; });
+        return itr != cast.end() ? int32(itr - cast.begin()) : -1;
+    };
+    std::string moves;
+    for (size_t i = 0; i < cast.size(); ++i)
+    {
+        Unit const* unit = cast[i];
+        Player const* player = unit->ToPlayer();
+        Actor actor;
+        actor.Team = !player ? SIDE_CREATURE : player->GetTeam() == star->GetTeam() ? SIDE_LEFT : SIDE_RIGHT;
+        actor.Class = player ? player->GetClass() : 0;
+        // Only the one it is a picture of has a name in it.
+        actor.Name = i ? "" : Clean(star->GetName());
+        still.Looks.push_back(LooksOf(actor, unit));
+
+        Act const act = ActOf(unit);
+        if (act.Display || act.Mount || act.Percent != 100)
+            still.Deeds += Trinity::StringFormat("t,{},{},{},{};", i, act.Display, act.Mount, act.Percent);
+        size_t auras = 0;
+        for (Act::Aura const& aura : act.Auras)
+            if (auras < 8 && (Endless(aura.Spell) || (aura.Longest && aura.Longest <= uint32(LONGEST_AURA_MS))))
+            {
+                still.Deeds += Trinity::StringFormat("a,{},{},{};", i, aura.Spell, LONGEST_AURA_MS);
+                ++auras;
+            }
+        if (act.Casts)
+        {
+            still.Moment += Trinity::StringFormat("{},{},{},3000,{};", act.Channels ? 'h' : 'c', i, act.Casts, numberOf(act.Target));
+            if (!i)
+                still.After = 1000;
+        }
+        else if (unit->IsAlive() && unit->GetVictim() && unit->IsWithinMeleeRange(unit->GetVictim()))
+            still.Moment += Trinity::StringFormat("s,{},{},0;", i, numberOf(unit->GetVictim()->GetGUID()));
+
+        Body body;
+        body.Living = cast[i];
+        body.Plays = player != nullptr;
+        body.Alive = unit->IsAlive();
+        float const health = HealthOf(body);
+        moves += Digit(uint32(i) / BASE);
+        moves += Digit(uint32(i) % BASE);
+        PutPlace(moves, at[i].GetPositionX(), focus.GetPositionX());
+        PutPlace(moves, at[i].GetPositionY(), focus.GetPositionY());
+        PutPlace(moves, at[i].GetPositionZ(), focus.GetPositionZ());
+        moves += Digit(uint32(Position::NormalizeOrientation(at[i].GetOrientation()) / (2.0f * float(M_PI)) * BASE));
+        moves += Digit((health > 0.0f ? std::clamp<uint32>(uint32(std::ceil(health * 20.0f)), 1, 20) : 0) + (unit->IsInCombat() ? 42 : 0));
+        moves += Digit(DoingOf(body));
+    }
+    if (!still.After)
+        still.After = 380;              // the blade is on its way down
+    still.Stand = Trinity::StringFormat("1:{:.2f} {:.2f} {:.2f}:{:.2f} {:.2f} {:.2f}:{}", eye.GetPositionX(), eye.GetPositionY(), eye.GetPositionZ(),
+        focus.GetPositionX(), focus.GetPositionY(), focus.GetPositionZ(), moves);
+    return true;
+}
+
 void ArenaLive::Register()
 {
     new custom_arena_live_player();

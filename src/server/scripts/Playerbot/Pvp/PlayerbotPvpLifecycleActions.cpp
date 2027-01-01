@@ -1736,10 +1736,17 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
     bool LeaveBaseOverTheTop(Player* player)
     {
         Battleground* battleground = player->GetBattleground();
-        if (!battleground || battleground->GetStatus() != STATUS_IN_PROGRESS || playerbot::PvpCore::IsBattlegroundFlagCarrier(player))
+        if (!battleground || battleground->GetStatus() != STATUS_IN_PROGRESS)
             return false;
 
+        // Handed the flag on its way out, it has somewhere else to be.
         bool const leaving = playerbot::TravelRoutes::IsLeavingBase(player);
+        if (playerbot::PvpCore::IsBattlegroundFlagCarrier(player))
+        {
+            if (leaving)
+                playerbot::TravelRoutes::StopLeaving(player);
+            return false;
+        }
         if (!leaving && (!playerbot::TravelRoutes::IsAtWayOut(player) || playerbot::IsHeldBehindGate(battleground, player)))
             return false;
         if (IsNeededAtHome(player, battleground, leaving))
@@ -4521,7 +4528,7 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
             playerbot::CtfBotOrders carrierOrders;
             if (playerbot::CtfCoordinator::GetOrders(player, carrierOrders) && !carrierOrders.ownFlagAtBase)
             {
-                Position const ground = playerbot::TravelRoutes::ChooseHoldGround(player, carrierOrders.ownFlagStand);
+                Position const ground = playerbot::TravelRoutes::ChooseHoldGround(player, carrierOrders.ownFlagStand, carrierOrders.ownFlagTaken);
                 if (ground.GetExactDist(&carrierOrders.ownFlagStand) > 1.0f)
                 {
                     if (player->GetExactDist(&ground) <= 4.0f)
@@ -4617,6 +4624,13 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         if (!inReach)
         {
             // The runner picks its way into the enemy base as it does out of it.
+            // Not alone: it waits a moment in front for the escorts.
+            if (ctfOrdered && ctfOrders.waitForEscorts && !ctfOrders.pickupIsReturn && !isDroppedFlag)
+            {
+                if (player->isMoving())
+                    StopVirtualPlayerbotMovement(player);
+                return true;
+            }
             if (ctfOrdered && ctfOrders.isDesignatedRunner && !ctfOrders.pickupIsReturn && !isDroppedFlag &&
                 FollowTravelRoute(player, flag->GetPosition()))
                 return true;
@@ -6215,6 +6229,24 @@ namespace playerbot
         }
     }
 
+    // The enemy carrier is being led round its own base and this bot was posted
+    // where it comes by next. Sprung once the carrier is there.
+    bool LiesInAmbush(Player* player, Player const* carrier, Position& waitAt)
+    {
+        constexpr float SprungReach = 30.0f;
+        constexpr float FloorYards = 3.0f;
+
+        playerbot::CtfBotOrders orders;
+        if (!playerbot::CtfCoordinator::GetOrders(player, orders) || !orders.trapping ||
+            player->GetExactDist2d(carrier->GetPositionX(), carrier->GetPositionY()) +
+                FloorYards * std::fabs(player->GetPositionZ() - carrier->GetPositionZ()) <= SprungReach)
+            return false;
+
+        waitAt = orders.trapPost;
+        playerbot::TravelRoutes::WaitInAmbush(player, waitAt);
+        return true;
+    }
+
     bool EngageSelectedEnemyPlayer(Player* player, Unit* target, char const* reason)
     {
         if (!player || !player->IsAlive() || !target || !target->IsAlive() || !player->IsValidAttackTarget(target))
@@ -6281,8 +6313,14 @@ namespace playerbot
             Position waitAt;
             if (!player->IsWithinMeleeRange(carrier) &&
                 !(reach.primarilyRanged && player->IsWithinDistInMap(carrier, reach.preferredMaxPressureRange) && player->IsWithinLOSInMap(carrier)) &&
-                playerbot::TravelRoutes::CutOffUnderLedge(player, carrier, waitAt))
+                (playerbot::TravelRoutes::CutOffUnderLedge(player, carrier, waitAt) || LiesInAmbush(player, carrier, waitAt)))
             {
+                // Whoever comes at it there is fought, not waited out.
+                constexpr float AmbushSelfDefence = 12.0f;
+                if (Player* enemy = FindNearestEnemyBattlegroundPlayer(player, AmbushSelfDefence, nullptr, nullptr);
+                    enemy && enemy != carrier && enemy->GetVictim() == player)
+                    return EngageSelectedEnemyPlayer(player, enemy, "ambush-self-defence");
+
                 if (player->GetVictim())
                     player->AttackStop();
                 if (player->GetExactDist(&waitAt) > 3.0f)
@@ -6363,8 +6401,9 @@ namespace playerbot
         CombatPositioningProfile const profile = GetCombatPositioningProfile(player);
 
         // A chase follows the navmesh, which leads a bot on a cliff away from
-        // the enemy under it. Hop down instead - unless it can shoot from here.
-        if (player->InBattleground() && !player->IsWithinMeleeRange(target) &&
+        // the enemy under it. Hop down instead - unless it can shoot from here,
+        // or has a flag to look after.
+        if (player->InBattleground() && !player->IsWithinMeleeRange(target) && !playerbot::PvpCore::IsBattlegroundFlagCarrier(player) &&
             !(profile.primarilyRanged && player->IsWithinDistInMap(target, profile.preferredMaxPressureRange) && player->IsWithinLOSInMap(target)) &&
             CanIssueBotMovement(player))
         {
@@ -8045,7 +8084,55 @@ namespace playerbot
         if (!player || !player->InBattleground())
             return false;
 
-        return false;
+        // Walked onto, it takes effect by itself.
+        CtfBotOrders orders;
+        if (!CtfCoordinator::GetOrders(player, orders) || !orders.powerUp || !CanIssueBotMovement(player))
+            return false;
+
+        return IssueMovePointThrottled(player, orders.powerUpSpot, 1.0f, 500) || player->isMoving();
+    }
+
+    namespace
+    {
+        // The enemy a bot left to fight in the field is on, until he is dead or
+        // gets away, or else the nearest one it can see.
+        Player* FindEnemyForFieldFighter(Player* player, Player const* enemyCarrier)
+        {
+            constexpr float kTakeOnRange = 30.0f;
+            constexpr float kLetGoRange = 40.0f;
+
+            Map* map = player->FindMap();
+            if (!map)
+                return nullptr;
+
+            TeamId const botTeam = ResolveBotTeamId(player);
+            auto const isFightable = [&](Player* enemy, float range) -> bool
+            {
+                return enemy && enemy != player && enemy != enemyCarrier && enemy->IsAlive() &&
+                    enemy->GetBattlegroundId() == player->GetBattlegroundId() && ResolveBotTeamId(enemy) != botTeam &&
+                    player->IsWithinDistInMap(enemy, range) && player->IsValidAttackTarget(enemy) &&
+                    !PvpCore::IsEffectivelyImmuneTarget(player, enemy);
+            };
+
+            Unit* current = player->GetVictim() ? player->GetVictim() : player->GetSelectedUnit();
+            if (Player* currentPlayer = current ? current->ToPlayer() : nullptr; isFightable(currentPlayer, kLetGoRange))
+                return currentPlayer;
+
+            Player* nearest = nullptr;
+            float nearestDistance = kTakeOnRange;
+            for (MapReference const& reference : map->GetPlayers())
+            {
+                Player* enemy = reference.GetSource();
+                if (!isFightable(enemy, nearestDistance) || PvpCore::HasBreakableCrowdControlFor(player, enemy) ||
+                    !player->IsWithinLOSInMap(enemy))
+                    continue;
+
+                nearest = enemy;
+                nearestDistance = player->GetDistance(enemy);
+            }
+
+            return nearest;
+        }
     }
 
     bool BattlegroundTacticalActions::AttackEnemyFlagCarrierPrimitive(Player* player, BattlegroundTacticalContext const& context)
@@ -8062,6 +8149,16 @@ namespace playerbot
             TC_LOG_DEBUG("playerbots.pvp.lifecycle",
                 "Playerbot PvP enemy-FC support selected: guid={} target={}.",
                 player->GetGUID().ToString(), enemyCarrier->GetGUID().ToString());
+
+            // The one or two left to fight in the field take whoever comes near
+            // them, unless the carrier himself does.
+            constexpr float kFighterTakesCarrierRange = 40.0f;
+            CtfBotOrders orders;
+            if (CtfCoordinator::GetOrders(player, orders) && orders.staysToFight &&
+                !player->IsWithinDistInMap(enemyCarrier, kFighterTakesCarrierRange))
+                if (Player* enemy = FindEnemyForFieldFighter(player, enemyCarrier))
+                    if (EngageSelectedEnemyPlayer(player, enemy, "field-fighter"))
+                        return true;
         }
 
         return EngageSelectedEnemyPlayer(player, enemyCarrier, "enemy-flag-carrier");

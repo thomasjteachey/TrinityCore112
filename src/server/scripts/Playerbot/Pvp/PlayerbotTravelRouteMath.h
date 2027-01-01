@@ -197,7 +197,7 @@ private:
 
     bool IsOpen(Link const& link) const
     {
-        return link.usable && link.from < _nodeCount && link.to < _nodeCount && (!link.jump || link.fallPercent <= _maxFallPercent);
+        return link.usable && link.from < _nodeCount && link.to < _nodeCount && (!link.jump || link.fallPercent <= 0.0f || link.fallPercent <= _maxFallPercent);
     }
 
     float LengthOf(Link const& link, uint8_t from) const

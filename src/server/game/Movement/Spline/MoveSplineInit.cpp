@@ -330,6 +330,34 @@ namespace Movement
         return true;
     }
 
+    // A jump does not fly the straight line to its landing: it goes up and over
+    // what that line runs through, such as the rim of the roof it leaves from.
+    // True when the arc itself meets no wall on the way.
+    static bool IsBotSplineArcClear(Unit const* unit, MoveSplineInitArgs const& args)
+    {
+        Map const* map = unit->FindMap();
+        if (!map || !args.flags.parabolic || args.time_perc > 0.0f || args.path.size() != 2)
+            return false;
+
+        Vector3 const& from = args.path[0];
+        Vector3 const& to = args.path[1];
+        if (IsBotSplineLegThroughGate(unit, map, from, to))
+            return false;
+
+        constexpr int Steps = 12;
+        Vector3 last = from;
+        for (int i = 1; i <= Steps; ++i)
+        {
+            float const u = float(i) / Steps;
+            Vector3 at = from + (to - from) * u;
+            at.z += 4.0f * args.parabolic_amplitude * u * (1.0f - u);
+            if (IsBotSplineRayBlocked(unit, map, last, at, BotSplineChestHeight))
+                return false;
+            last = at;
+        }
+        return true;
+    }
+
     // `floorSplits` counts the held legs split over the floor; only a plain run
     // on the ground (`followFloor`) is split, as only it is terrain-hugged.
     static bool FindBotSplineWallCrossing(Unit const* unit, PointsArray& path, uint32& blockedLeg,
@@ -608,10 +636,11 @@ namespace Movement
             uint32 blockedLeg = 0;
             uint32 floorSplits = 0;
             std::optional<PathGenerator> navmesh;
-            if (serverDriven && FindBotSplineWallCrossing(unit, args.path, blockedLeg, navmesh, plainGroundRun, floorSplits))
+            if (serverDriven && FindBotSplineWallCrossing(unit, args.path, blockedLeg, navmesh, plainGroundRun, floorSplits) &&
+                !IsBotSplineArcClear(unit, args))
             {
                 // Only a plain run is bent around a corner. A jump, knockback
-                // or fall keeps its own arc, so it is held as before.
+                // or fall keeps its own arc, and is held when that is blocked.
                 Vector3 const heldTo = args.path[1];
                 bool const sidestepped = blockedLeg == 1 && args.flags.isLinear() && !args.flags.parabolic &&
                     !args.flags.falling && !args.flags.animation && !args.flags.cyclic &&
