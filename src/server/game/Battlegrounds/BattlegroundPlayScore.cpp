@@ -66,12 +66,12 @@ namespace
                         points += n.Outnumbered * float(std::min(m.EnemiesNear - m.FriendsNear - 1, n.OutnumberedMost));
                     if (m.EndedMatch)
                         points += n.LastBlow;
-                    shares.Kills += m.TargetIsBot ? points * n.BotVictim : points;
+                    shares.Kills += points;
                     break;
                 }
                 case Deed::Capture:
                     shares.Capture += n.Capture + n.CaptureContested * float(std::min(m.EnemiesNear, n.CaptureContestedMost))
-                        + (m.EndedMatch ? n.WinningCapture : 0.f);
+                        + (m.EndedMatch && m.EnemiesNear ? n.WinningCapture : 0.f);
                     break;
                 case Deed::Save:
                     shares.Save += n.Save + (m.TargetHealthPct <= n.SaveCloseCallPct ? n.SaveCloseCall : 0.f);

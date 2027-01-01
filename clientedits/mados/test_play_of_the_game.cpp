@@ -232,12 +232,15 @@ CHECK(play && play->Value == 2 && play->Moments.size() == 2 && play->Moments.bac
         CHECK(Points(n, { m }) == 130.f);
     }
 
-    {   // Bots: a kill of one is worth less, and so is all a bot does. The human's play wins.
+    {   // Bots: a kill of one is a whole kill, and all a bot does is worth less. The human's play wins.
         Moment m = Kill(10000, 1, 9);
         m.TargetIsBot = true;
-        CHECK(Points(n, { m }) == 75.f);
+        CHECK(Points(n, { m }) == 100.f);
+        Moment second = Kill(12000, 1, 8);
+        second.TargetIsBot = true;
+        CHECK(Points(n, { m, second }) == 250.f);
         m.StarIsBot = true;
-        CHECK(Points(n, { m }) == 37.5f);
+        CHECK(Points(n, { m }) == 50.f);
 
         Judge judge(n, 200.f);
         for (uint32_t i = 0; i < 3; ++i)
@@ -271,12 +274,32 @@ CHECK(play && play->Value == 2 && play->Moments.size() == 2 && play->Moments.bac
         auto const first = judge.Take(12000);
         CHECK(first && first->Why == Reason::Capture && first->Points == 200.f && first->Value == 4);
         m.Time = 50000;
-        m.EnemiesNear = 0;
+        m.EnemiesNear = 1;
         m.Star = 2;
         judge.Add(m);
         judge.EndMatch(50010, false);
         auto const last = judge.TakeLast(50010);
-        CHECK(last && last->Star == 2 && last->Points == 200.f && last->To == 50010 && last->From == 46000);
+        CHECK(last && last->Star == 2 && last->Points == 220.f && last->To == 50010 && last->From == 46000);
+    }
+
+    {   // With no enemy near, winning the match with it makes it no better: two bots killed earlier stay the play. It is
+        // one when there was nothing else.
+        for (bool const fought : { true, false })
+        {
+            Judge judge(n, 0.f);
+            for (uint32_t i = 0; fought && i < 2; ++i)
+            {
+                Moment kill = Kill(10000 + i * 2000, 1, 9 - i);
+                kill.TargetIsBot = true;
+                judge.Add(kill);
+            }
+            auto const fight = judge.Take(20000);
+            CHECK(fight.has_value() == fought && (!fight || fight->Points == 250.f));
+            judge.Add(Did(Deed::Capture, 50000, 1));
+            judge.EndMatch(50010, false);
+            auto const last = judge.TakeLast(50010);
+            CHECK(last.has_value() != fought && (!last || (last->Why == Reason::Capture && last->Points == 140.f)));
+        }
     }
 
     {   // An arena: the last kill counts for more there, not in a battleground that ran out of time.
