@@ -7578,6 +7578,8 @@ Centurion.Sprays.BoxItem = 35721
 #        What was paid for survives a restart (arena_screen_queue in the characters database,
 #        made at the start when it is missing). Staff: .arenascreen, .arenascreen remove <n>,
 #        .arenascreen block <n>, .arenascreen show <player>.
+#        Tournament characters also need 925710, who takes the videos, in
+#        Centurion.Tournament.AllowedCreatures.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
 #
