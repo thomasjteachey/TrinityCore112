@@ -6,7 +6,8 @@ Light row only in the packs gets the emergency light, a blank grey-white sky.
 
 ar_world_light.txt takes the rows, settings and skies. hd_forever_light.txt has For Ever's newer colours, one line per light: a light copied from
 one of those gets the same line, or it looks older than the place it was copied from. Water always has the old colours.
-<client> is an installed client (Data + forever_data). Needs mpyq. The result ships in runtime.zip's forever_data: publish_light.sh. 2027-01-01: 1616 Eye of Eternity, 1403 The Twisting Nether, 1691 Balin's Tomb, 1700 Pet Garden.
+<client> is an installed client (Data + forever_data). LIGHT_FILES=<folder>: the light files from there instead, when the installed ones are older
+than the live runtime's (publish_light.sh live <folder> fetches those). Needs mpyq. The result ships in runtime.zip's forever_data: publish_light.sh. 2027-01-01: 1616 Eye of Eternity, 1403 The Twisting Nether, 1691 Balin's Tomb, 1700 Pet Garden, 726 Twin Peaks, 761 Battle for Gilneas.
 A test client of your own: make its folder with a copy of forever_data in it first, clientedits/mados/qa/make_qa_profile.ps1 keeps that.
 """
 import os, struct, sys
@@ -47,7 +48,7 @@ def setting_lines(t, p):
 
 
 def read(client, name):
-    raw = open(os.path.join(client, "forever_data", name), "rb").read().decode("latin-1")
+    raw = open(os.path.join(os.environ.get("LIGHT_FILES") or os.path.join(client, "forever_data"), name), "rb").read().decode("latin-1")
     return raw.splitlines(), "\r\n" if "\r\n" in raw else "\n"
 
 

@@ -1,5 +1,6 @@
 #!/bin/bash
 # The two light files of map_light.py to players: the live Mados runtime with only those replaced. From the PC (Git Bash):
+#   publish_light.sh live <folder>                fetches the two files players have now: make yours from these
 #   publish_light.sh stage <folder>               builds the new runtime.zip on the server and checks it; nothing is published
 #   publish_light.sh publish                      publishes the staged one, if the live runtime is still the one it was made from; prints the new version
 #   publish_light.sh drop                         removes the staged one
@@ -8,6 +9,7 @@ set -euo pipefail
 P=plink; command -v plink > /dev/null || P="/c/Program Files/PuTTY/plink.exe"
 R() { "$P" -batch claudeops@192.168.1.226 "sudo -n -u brokilodeluxe bash -c '$1'"; }
 case "${1:-}" in
+live) mkdir -p "$2"; for f in ar_world_light hd_forever_light; do R "unzip -p /var/www/html/downloads/mados/patches/runtime.zip forever_data/$f.txt" > "$2/$f.txt"; done; wc -l "$2"/*.txt;;
 stage)
   tar cf - -C "$2" ar_world_light.txt hd_forever_light.txt | R 'mkdir -p /tmp/maplight && tar xf - -C /tmp/maplight'
   R 'cat > /tmp/maplight/stage.py && cd /tmp/maplight && python3 stage.py && python3 ~/wow/tools/mados-release/publish-mados-patch.py --runtime /tmp/maplight/runtime.zip --check-only' <<'PY'
@@ -36,5 +38,5 @@ publish)
     T=$(date +%Y%m%d-%H%M); for f in version sha256 zip; do cp -p $L/runtime.$f ~/patch-backups/runtime.$f.$T; done; cp -p $L/versions.json ~/patch-backups/versions.json.$T-runtime
     python3 ~/wow/tools/mados-release/publish-mados-patch.py --runtime /tmp/maplight/runtime.zip | tail -5; echo "live runtime: $(cat $L/runtime.version), the old one is kept as $T"';;
 drop) R 'rm -rf /tmp/maplight';;
-*) sed -n 2,7p "$0"; exit 1;;
+*) sed -n 2,8p "$0"; exit 1;;
 esac
