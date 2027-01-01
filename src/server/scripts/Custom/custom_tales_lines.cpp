@@ -30,6 +30,7 @@
 //   {score} {tally}         the bare numbers, its kills and theirs
 //   {zone} {foe} {place} {deed}   where they stand, and what is said of it
 //   {price}                 the sellsword's
+//   {level}                 the person's
 
 #include "custom_tales.h"
 
@@ -51,7 +52,9 @@ namespace
         "berserker", "friend", "duel", "laststand", "captive", "deserter", "blooddebt", "debtrepaid",
         "lastwords", "camp", "grave", "tavern", "stranger", "traveller",
         "grudge", "marked", "homeward", "census", "statue", "house", "double", "funeral", "auction", "countdown",
-        "tomorrow", "egg", "unseen", "apprentice", "blade", "toll", "verdict", "challenge", "rival", "hunters"
+        "tomorrow", "egg", "unseen", "apprentice", "blade", "toll", "verdict", "challenge",
+        "crate", "kingpin", "standoff", "quickdraw", "wiseguys", "father", "protector", "flesh", "agents", "trophy", "sisters",
+        "wits", "pills", "master", "race", "favour", "gentleman", "rival", "hunters"
     };
     static_assert(std::size(kKeys) == size_t(Tale::Max));
 
@@ -333,6 +336,285 @@ namespace
         { Tale::Challenge, Moment::YouFled, "About the match\nWe have not won since the spring, {name}. We did not know what to do. We stood there. Somebody should have shouted something, and that was always Pell.\nSo we went up the hill and told Pell about it, all three of us at once. We may have made you out to be a bit bigger than you are.\nThank you for coming. You were the last in the book." },
         { Tale::Challenge, Moment::YouMocked, "We have told them\nWe said at home that it was a rematch, {name}. The aunt asked how you fight, and none of us could think of a bad word to say, so it was a quiet supper.\nShe says that you are to come to dinner. We said we would ask.\nShe says that you are to come INSTEAD of us." },
         { Tale::Challenge, Moment::Hates, "It is true now\nWe only wanted to put in writing that it really happened, {name}, as of today.\nWe thought it would be better. It was a much better fight when we made it up. You had a beard, and there was a bridge.\nThe aunt says that she never doubted us. We feel dreadful. There is pie, if you are ever by." },
+
+        // ------------------------------------------------------------ the pictures
+        // Strangers out of somebody else's story. What each of them wants said or
+        // done is in what it says; custom_tales_pictures.inl listens for it.
+
+        // The soldier in the crate. "It's over" is what it has been waiting for.
+        { Tale::Crate, Moment::A, "Psst. Keep walking, {name}. You didn't see a crate." },
+        { Tale::Crate, Moment::B, "Six years I've held {zone}. I've eaten things that would make a goat sick. They drew first blood. I only came through for a sandwich.\nAre they still out there? Nod if you've seen them." },
+        { Tale::Crate, Moment::Accept, "I KNEW it. How many? No. Don't point.\nI'm moving position. Act like it's normal for a crate." },
+        { Tale::Crate, Moment::Refuse, "That's what they'd WANT you to say.\nMy colonel said, you hold here, and somebody'll come and tell you when it's over. In those words. And nobody's ever come and said them." },
+        { Tale::Crate, Moment::C, "...Say that again.\nNothing's over. You don't just switch it OFF! I had a whole company. I had a mule. I can strip a ballista in the dark, and back home they wouldn't let me park a CART!" },
+        { Tale::Crate, Moment::D, "...It's over? It's really over?\nWho won?" },
+        { Tale::Crate, Moment::E, "That's... good. That's good, {name}. Was it us?\nDon't tell me. Here. It's six years' pay, I'd nowhere to spend it. I'm going to go and stand in a field, and not be anything.\nYou can keep the crate." },
+        { Tale::Crate, Moment::F, "Nobody knows. No. That sounds right.\nI'll walk home, then. It's that way. It was that way when I left." },
+        { Tale::Crate, Moment::Leave, "Good. You never saw me. I'm a crate." },
+        { Tale::Crate, Moment::Struck, "AMBUSH! It's what I TOLD them! It's what I TOLD them!" },
+        { Tale::Crate, Moment::Attack, "You should have let it go, {name}. I'll give you a war you won't believe!" },
+        { Tale::Crate, Moment::Low, "I can't feel my legs! ...No, they're there. I've been in a crate." },
+        { Tale::Crate, Moment::Kills, "All clear. Hold position." },
+        { Tale::Crate, Moment::Slain, "Tell the colonel... I held it..." },
+
+        // The kingpin. Somebody has to SAY hello.
+        { Tale::Kingpin, Moment::A, "You know how I got all this, {name}? I came off the boat with nothing. I washed DISHES.\nIn this country, first you get the turnips. Then you get the wagons. THEN you get {zone}." },
+        { Tale::Kingpin, Moment::B, "You want to play rough? No? That's fine. That's fine. I got manners.\nSay hello to my little friend!" },
+        { Tale::Kingpin, Moment::C, "...Hello.\nNobody ever says it BACK. They scream, and there's all running about." },
+        { Tale::Kingpin, Moment::D, "What's that? That's a nod. I didn't say NOD at my little friend.\nI said, say HELLO." },
+        { Tale::Kingpin, Moment::E, "Look at that. Look at that face. Four years I've been telling people to, and you're the first.\nAll I have in this world is my word and that ogre, {name}, and I don't break either of them. Take this. Take it! I got a bath full of it at home. I can't get IN the bath." },
+        { Tale::Kingpin, Moment::Refuse, "Nothing. Not a word. You see what you've done? Now I've got to CARRY him.\nYou're lucky I'm a businessman. Say good night to the bad guy, little friend. ...He won't. He's upset." },
+        { Tale::Kingpin, Moment::Attack, "You got no MANNERS! Little friend, say GOODBYE!" },
+        { Tale::Kingpin, Moment::Struck, "You think you can take me? You need an ARMY to take me! And I've got half an ogre!" },
+        { Tale::Kingpin, Moment::Low, "I'm still STANDING! Go on! I'm still standing!" },
+        { Tale::Kingpin, Moment::Kills, "The world is mine, {name}. You can have the bit that you're lying on." },
+        { Tale::Kingpin, Moment::Slain, "Who'll... feed him..." },
+
+        // Three of them, in a ring. Somebody has to do something.
+        { Tale::Standoff, Moment::A, "Nobody move. That's you as well, {name}. Nobody MOVE." },
+        { Tale::Standoff, Moment::B, "There's two sorts of people in {zone}. There's them with the map, and them with the name on the grave.\nAnd there's that one, and I've never found out what that one's for." },
+        { Tale::Standoff, Moment::C, "I came for the gold. It's been two days. If I look at the one, the other one looks at ME.\nAnd I think I'm going to sneeze." },
+        { Tale::Standoff, Moment::D, "{name}. You've no stake in it. Say DRAW, and we'll have it over with.\nOr come and stand here in the middle and tell us we're fools. Only somebody do SOMETHING. My arm's gone." },
+        { Tale::Standoff, Moment::Leave, "I can't... I can't hold it... ah... AH..." },
+        { Tale::Standoff, Moment::E, "...Am I dead?" },
+        { Tale::Standoff, Moment::F, "No. No, I'm not either. Did... did ANYBODY load theirs?" },
+        { Tale::Standoff, Moment::G, "I thought that was the whole idea. I thought that we were all just LOOKING.\nWell, I feel daft. Shall we go and dig it up? Here, {name}, have a third. There's a third going, now nobody's dead." },
+        { Tale::Standoff, Moment::Accept, "You're standing right where I'd shoot.\nYou'd have to be very brave to do that. Or not know what's going on. ...Arms down, all of us. On three. I'm so TIRED." },
+        { Tale::Standoff, Moment::H, "Oh, that's lovely. Oh, my shoulder.\nYou know, I'd have shared it. Nobody asked. Here, {name}, you have some. It's only gold." },
+        { Tale::Standoff, Moment::Struck, "THAT one moved! That one MOVED!" },
+        { Tale::Standoff, Moment::Attack, "When you have to fight, FIGHT! Don't TALK!" },
+        { Tale::Standoff, Moment::Kills, "Right. Where were we? Nobody move." },
+        { Tale::Standoff, Moment::Slain, "Just... put any name... on it..." },
+
+        // High noon. After the word, not before.
+        { Tale::Quickdraw, Moment::A, "{name}. I've been looking for you across four zones and a desert.\nI'm told that you're fast." },
+        { Tale::Quickdraw, Moment::B, "{zone} isn't big enough for the both of us. I've measured.\nHere's how it goes. I'll say DRAW. When I've said it, and not before, you POINT at me. First one's the quick one. Nod, if you've the stomach." },
+        { Tale::Quickdraw, Moment::C, "Ten paces. Hands where I can see them.\nSteady, now." },
+        { Tale::Quickdraw, Moment::D, "Dr...\n...agons. Nice country for dragons." },
+        { Tale::Quickdraw, Moment::D, "Dr...\n...y, isn't it? For the time of year." },
+        { Tale::Quickdraw, Moment::E, "DRAW!" },
+        { Tale::Quickdraw, Moment::F, "I hadn't SAID it! I said, WHEN I've said it!\nThat's not quick, {name}. That's just early. I'll tell them that, in four zones and a desert." },
+        { Tale::Quickdraw, Moment::G, "...My hat. You shot me right through the HAT.\nThat was quick. That was the quickest I ever saw, and I've only ever seen me.\nTake it. Somebody'll come for you now, {name}, across four zones and a desert. They always do. Be kind to them. It's a long walk." },
+        { Tale::Quickdraw, Moment::H, "Bang.\nYou're dead, {name}. You don't have to lie down. It's only manners." },
+        { Tale::Quickdraw, Moment::Refuse, "Smartest thing anybody's said to me all year.\nI'll walk into the sunset, then. Which way's that? It's over there. It's... no, it moves. Never mind." },
+        { Tale::Quickdraw, Moment::Leave, "Strong, silent type. That's MY part." },
+        { Tale::Quickdraw, Moment::Struck, "That's not TEN PACES!" },
+        { Tale::Quickdraw, Moment::Attack, "Then we'll skip the clock." },
+        { Tale::Quickdraw, Moment::Kills, "Somebody get a box. And a small one for the hat." },
+        { Tale::Quickdraw, Moment::Slain, "Bury me... with my boots... they're new..." },
+
+        // A funny story.
+        { Tale::Wiseguys, Moment::A, "So the guard comes up to me, and says, whose cart is this? I say, what cart? And the guard says, the one you're SITTING on!\nAnd I say, that's no cart, officer, that's my MOTHER! {name}! You hear that? My MOTHER!" },
+        { Tale::Wiseguys, Moment::B, "...What's so funny?" },
+        { Tale::Wiseguys, Moment::C, "No, tell me. You laughed. I'm funny, am I? Funny HOW? Funny like a clown? I'm here to amuse you?\nYou've come all the way to {zone} to laugh at my MOTHER?" },
+        { Tale::Wiseguys, Moment::D, "...AHHH! I had you! I HAD you! Look at that face! You should see your FACE, {name}!\nOh, I love this one. Laughed right at me. I should have you stuffed.\nHere, go and buy yourself something. Don't say where you got it. Don't say where you got ANYTHING." },
+        { Tale::Wiseguys, Moment::E, "Ohhh, it went all quiet! You know what, {name}? You might fold under questioning.\nIt's all right. It's ALL RIGHT. We're only playing. Sit down. Nobody sits down. Fine. We were going anyway." },
+        { Tale::Wiseguys, Moment::Refuse, "Nothing? That's the funniest thing anybody's ever said in {place}!\nCome on. We'll find somebody with an ear." },
+        { Tale::Wiseguys, Moment::Leave, "...Not a word. Not a WORD. I like that. You'd do well, in my family. You'd live for AGES." },
+        { Tale::Wiseguys, Moment::Struck, "At the TABLE? You do this at the TABLE?" },
+        { Tale::Wiseguys, Moment::Attack, "Now go home and get your shovel." },
+        { Tale::Wiseguys, Moment::Mid, "You got to hit me in the COAT?" },
+        { Tale::Wiseguys, Moment::Kills, "Somebody get the legs. And mind the sauce." },
+        { Tale::Wiseguys, Moment::Slain, "I always... wanted to be..." },
+
+        // Somebody's father.
+        { Tale::Father, Moment::A, "...Hhhhh.\n...Pffffh.\n{name}. They told you that your father was killed, in the war." },
+        { Tale::Father, Moment::B, "...Hhhhh. No.\nI am your father." },
+        { Tale::Father, Moment::C, "...You're NODDING?\nNobody nods. They all shout. One jumped down a WELL." },
+        { Tale::Father, Moment::D, "I didn't plan any more than this. I've missed... what is it, {level} birthdays?\nI put something by for every one of them. I have had it on me the whole time, {name}. It is why I breathe like this. It's HEAVY.\n...You have got so tall. Or you haven't. I don't know how tall you were." },
+        { Tale::Father, Moment::E, "...Hhhhh. Search your feelings.\nGo on. I'll wait. Have a proper look. At the back." },
+        { Tale::Father, Moment::F, "No? You're certain? A {race}. {name}. From... oh. It says NEXT Tuesday.\nI beg your pardon. There'll be another one along. Forget the part about the war. Your father's probably FINE." },
+        { Tale::Father, Moment::Leave, "...Hhhhh.\nIt's a lot to take in. I'll go and stand over there. I'm told that I loom." },
+        { Tale::Father, Moment::Struck, "Yes... use your ANGER! Good! Not on the HAND!" },
+        { Tale::Father, Moment::Attack, "You have your mother's temper." },
+        { Tale::Father, Moment::Low, "...Hhhhh... pfh... hhh... one moment..." },
+        { Tale::Father, Moment::Kills, "...Hhhhh. I should have been there. To teach you to DUCK." },
+        { Tale::Father, Moment::Slain, "Help me... take this mask off... no... leave it... it's the cold..." },
+
+        // Come with it.
+        { Tale::Protector, Moment::A, "{name}? {race}? {class}?\nYou have been selected for ending. It has not happened yet. I am from after." },
+        { Tale::Protector, Moment::B, "There is no time. Come with me if you want to live." },
+        { Tale::Protector, Moment::C, "You were standing there.\nThree.\nTwo." },
+        { Tale::Protector, Moment::D, "...One.\nYou would have been on that. You would have been on a great deal of it, and some of the trees." },
+        { Tale::Protector, Moment::E, "My coat is burned. Do not look.\nIn the time that I come from, {name}, you are a statue. Birds sit on it. It is a good statue.\nI must go back. I will keep the boots. I know now why you have pockets. These are yours." },
+        { Tale::Protector, Moment::F, "You did not come.\nIt did not happen either. What is today? ...Ah. I have the wrong Thursday.\nStand here again in one week, please. Then RUN." },
+        { Tale::Protector, Moment::Struck, "That was not a friendly gesture. I have a list of them." },
+        { Tale::Protector, Moment::Attack, "Your ending is rescheduled." },
+        { Tale::Protector, Moment::Mid, "I have detailed files on this. You are holding {weapon} WRONG." },
+        { Tale::Protector, Moment::Kills, "Mission... hm. That was the opposite." },
+        { Tale::Protector, Moment::Slain, "I'll... be... back..." },
+
+        // It is only a wound.
+        { Tale::Flesh, Moment::A, "None shall pass." },
+        { Tale::Flesh, Moment::B, "I have held this spot against all comers, {name}. Nobody has ever got by me, unless they went round.\nI'm invincible. If you would pass, then you must fight me. Nod, if you dare." },
+        { Tale::Flesh, Moment::Accept, "HA! Then have at you!" },
+        { Tale::Flesh, Moment::C, "A scratch! I've had worse from a CAT!\nThat? That's not my arm. I came without one." },
+        { Tale::Flesh, Moment::D, "It's only a flesh wound! Come here! Come HERE, you {race}!\nYou've got taller! That's CHEATING!" },
+        { Tale::Flesh, Moment::E, "I can do this all DAY! I'll bite your KNEES! I'm just the right HEIGHT for it!" },
+        { Tale::Flesh, Moment::F, "...All right. We'll call it a draw.\nYou may pass, {name}. Here's what the last one dropped. Mind your step. Mind ME. I'm down here." },
+        { Tale::Flesh, Moment::Refuse, "Running away, are we? I see! COWARD! Come back, and take what's coming to you!\n...It gets quiet here, when they go." },
+        { Tale::Flesh, Moment::Leave, "You're thinking about it. Good. It's the chin. People see the chin and they THINK.\nI'll be over there. NOT passing." },
+        { Tale::Flesh, Moment::Struck, "Oh, straight IN, is it? HAVE AT YOU!" },
+        { Tale::Flesh, Moment::Attack, "HAVE AT YOU!" },
+        { Tale::Flesh, Moment::Yield, "I'm not kneeling. This is just how high I AM." },
+        { Tale::Flesh, Moment::Spared, "Oh, I see. Had ENOUGH, have you?" },
+        { Tale::Flesh, Moment::Mocked, "Laugh all you like! You're laughing UP my end!" },
+        { Tale::Flesh, Moment::Kills, "And with one ARM! Did anybody SEE that?" },
+        { Tale::Flesh, Moment::Slain, "It's only... a..." },
+
+        // There was nothing to see.
+        { Tale::Agents, Moment::A, "Good afternoon, {name}. We're from the tax.\nHave you seen anything out of the ordinary today?" },
+        { Tale::Agents, Moment::B, "If it's the tall glowing one behind us, that's marsh gas." },
+        { Tale::Agents, Moment::C, "...If it's the tall glowing one behind us, that's marsh gas. Is it me, or have we done this?" },
+        { Tale::Agents, Moment::D, "Three times. It doesn't WORK on this one. There's nothing in there for it to wipe.\nYou don't forget, and you can't lie. We've got nobody like that, {name}. That's the whole trouble with the department.\nHere. First month's wages. We'll find you. You won't remember being asked. Well. You WILL." },
+        { Tale::Agents, Moment::E, "I see. Would you look just here for me, please? At the little light." },
+        { Tale::Agents, Moment::F, "Nothing at all? Good. That's the right answer.\nFor your trouble. You found it in the road." },
+        { Tale::Agents, Moment::G, "I come from a dead world beyond the great dark. They pay me in turnips. I am so happy." },
+        { Tale::Agents, Moment::H, "Oh! Hello! You are the first who has said it!\nI am not marsh gas. I am called Zaphriel. I have a hat now." },
+        { Tale::Agents, Moment::Refuse, "It's talking. Gas doesn't TALK, {name}. So you never heard that, and you never had this.\nCome on, Zaph. In the cart." },
+        { Tale::Agents, Moment::Leave, "No comment. That's very professional. Are you one of ours? Don't say. I'd have to fill something in." },
+        { Tale::Agents, Moment::Struck, "That's a government COAT!" },
+        { Tale::Agents, Moment::Attack, "You'll have seen nothing and you'll have seen it from the FLOOR." },
+        { Tale::Agents, Moment::Kills, "Marsh gas. Write that down." },
+        { Tale::Agents, Moment::Slain, "I make this... look..." },
+
+        // Something in the trees. It respects a bow, and has no use for empty hands.
+        { Tale::Trophy, Moment::A, "{name}. Get down. Get DOWN. Talk quietly.\nWe were eight, this morning." },
+        { Tale::Trophy, Moment::B, "There's something out there, and it's not {foe}. I hit it. If it bleeds, we can kill it.\nIt bled on me. It didn't seem to MIND." },
+        { Tale::Trophy, Moment::C, "It took Hobb. It took Big Tam. It looked right at the cook, and it BOWED to him.\nHe'd bowed first. He thought that it was the captain. He'd nothing in his hands but a ladle." },
+        { Tale::Trophy, Moment::D, "What's that on your shoulder? That little red..." },
+        { Tale::Trophy, Moment::D, "Did you hear that? That clicking? It's coming from right ab..." },
+        { Tale::Trophy, Moment::D, "It's gone. I think it's gone. I'll just look ar..." },
+        { Tale::Trophy, Moment::D, "Nobody can hide in a tree that qui..." },
+        { Tale::Trophy, Moment::D, "I'm not scared of it. You hear me? I'm not sc..." },
+        { Tale::Trophy, Moment::E, "{other}? {other}, this isn't funny.\n...Nobody split up. Stay close. Stay where I can SEE you." },
+        { Tale::Trophy, Moment::F, "It's just us, {name}. It's all right. It's all right. I've got a wife who makes soup.\nRun. Go on. RUN! Get to the ZEPPELIN!" },
+        { Tale::Trophy, Moment::G, "...Krrrk. Tk-tk-tk.\n{name}. {weapon}. Goood... trophy." },
+        { Tale::Trophy, Moment::H, "...Tk. Manners.\nYou, I leave. You would look sad on a wall." },
+        { Tale::Trophy, Moment::Refuse, "...Krrrk. Not in season. Too small. I throw you back.\nGet bigger, {name}. I count the days." },
+        { Tale::Trophy, Moment::Attack, "Krrrk! RUN, little {race}! It is better when they RUN!" },
+        { Tale::Trophy, Moment::Struck, "CONTACT! OPEN UP ON IT! Everything! EVERYTHING!" },
+        { Tale::Trophy, Moment::Mid, "Tk-tk-tk! Yes! YES! Like THAT!" },
+        { Tale::Trophy, Moment::Low, "...I bleed. Krrrk. So. It is a good day." },
+        { Tale::Trophy, Moment::Kills, "Krrrk. Over the fireplace, this one." },
+        { Tale::Trophy, Moment::Slain, "Ha... ha ha... ha..." },
+        { Tale::Trophy, Moment::Letter, "We are up a tree\nAll of us, {name}. Hobb as well, and Big Tam. It is the same tree. It hangs you up by the boots and then it goes away for more, and it is quite gentle about it.\nThe view is very good. If you are passing, would you bring a ladder? We have put in for the cost of one.\nThe cook sends his regards. He is not up here. He only came to laugh." },
+
+        // Come and play. They were never children.
+        { Tale::Sisters, Moment::A, "Hello, {name}." },
+        { Tale::Sisters, Moment::B, "Come and play with us." },
+        { Tale::Sisters, Moment::C, "Not there, {name}. Here." },
+        { Tale::Sisters, Moment::D, "Nobody ever comes close twice." },
+        { Tale::Sisters, Moment::E, "Will you play, {name}? You only have to nod. We know such a lot of games. We have been here for such a lot of evenings." },
+        { Tale::Sisters, Moment::F, "You count, {name}. We'll hide. It's only fair.\nNo looking." },
+        { Tale::Sisters, Moment::G, "Found you.\nYou were very good at it. The others stop counting. These were in their pockets." },
+        { Tale::Sisters, Moment::Refuse, "That's what they all said.\nThat's why there are only two of us." },
+        { Tale::Sisters, Moment::Struck, "That isn't one of the GAMES." },
+        { Tale::Sisters, Moment::Attack, "Then we'll play OURS." },
+        { Tale::Sisters, Moment::Mid, "Again! AGAIN!" },
+        { Tale::Sisters, Moment::Low, "It's getting dark, {name}. It's getting so DARK." },
+        { Tale::Sisters, Moment::Kills, "Now there are three." },
+        { Tale::Sisters, Moment::Slain, "Is it... bedtime?" },
+
+        // Two cups.
+        { Tale::Wits, Moment::A, "So! You have found me, {name}. Then it is down to you, and it is down to me.\nI challenge you to a battle of WITS." },
+        { Tale::Wits, Moment::B, "Two cups! In one of them is powdered gromsblood. It has no smell. It has no taste. It is very sad for your insides.\nYou choose. We both drink. Then we know who is clever, and who is a stain." },
+        { Tale::Wits, Moment::C, "Now, a fool would take the left. A {race} knows that, so clearly you will not take the left. But I KNEW that you would know, so clearly I can't drink the right!\nWell? Say it! LEFT, or RIGHT?" },
+        { Tale::Wits, Moment::D, "That one? You are SURE? Very well! Bottoms up!\n...HA! You fool! I SWITCHED them, when you were looking at my HAT!" },
+        { Tale::Wits, Moment::E, "You have made one of the classic mistakes! The best known is, never winter in Northrend! And only a little less known is this one!\nNever go in against a GNOME, when there's a cup on the... ha! Ha ha! Ha ha ha! HA HA..." },
+        { Tale::Wits, Moment::F, "...Ha?\nNo. No, hold on. I'm still here. You're still here. I have... I've left the powder in my other coat.\nINCONCEIVABLE. Nobody speaks of this, {name}. NOBODY." },
+        { Tale::Wits, Moment::G, "What did you say? Who TOLD you? It was in... it might have been in BOTH? That isn't... I'm the clever one! It's on my CARD!\nI don't want to play any more. Take this. Take it, and don't tell anybody there's a third answer." },
+        { Tale::Wits, Moment::H, "A NOD? That isn't a cup! There's a left one, and there's a right one! Say which!" },
+        { Tale::Wits, Moment::Refuse, "HA! You see? Outwitted before you had even SAT DOWN! That's forty and nothing!\nThirty-nine of them were sheep. It still COUNTS." },
+        { Tale::Wits, Moment::Leave, "Thinking! Good! Think! It will do you no good!\n...I'm going to have to throw these away, you know. It's a waste of two good cups." },
+        { Tale::Wits, Moment::Letter, "Concerning the two cups\nDear {name}, we act for the late {bot}, who wished it known that it was a draw.\nThe deceased had been building up a tolerance for years, a little every morning, and had it in both cups to be on the safe side. We are told that it was going very well.\nYou are advised to drink some milk. There is something enclosed for the milk." },
+        { Tale::Wits, Moment::Struck, "VIOLENCE? I prepared for LEFT! I prepared for RIGHT!" },
+        { Tale::Wits, Moment::Attack, "Then it is a battle of... the OTHER thing!" },
+        { Tale::Wits, Moment::Kills, "Brains! BRAINS, {name}! ...And a bit of hitting." },
+        { Tale::Wits, Moment::Slain, "Incon... ceiv..." },
+
+        // Red or blue. What it says about itself is true.
+        { Tale::Pills, Moment::A, "You have felt it, {name}. All your life. There is something wrong with the world. You can't say what it is.\nWhy are {foe} always standing in the same place? Why do they come back, five minutes after you've killed them?" },
+        { Tale::Pills, Moment::B, "I'll tell you something, and I want you to stay calm.\nI'm not real. I'm a bot. Somebody wrote this down for me to say. Somebody wrote THAT down. Look at the others, out on the road. Look at how they turn corners." },
+        { Tale::Pills, Moment::C, "You may be the only real thing for miles. So I can only show you the door.\nSay BLUE, and you go back to your boars, and believe whatever you like. Say RED, and I'll show you how deep it goes." },
+        { Tale::Pills, Moment::D, "Nodding is what they WANT you to do. It's a word, {name}. Red. Or blue." },
+        { Tale::Pills, Moment::E, "All I'm offering is the truth. Don't blink." },
+        { Tale::Pills, Moment::F, "...There. Did you see? It isn't a face. It's a NUMBER. Anybody can change it.\nThere is no spoon, {name}. There's a table, with a row in it that says spoon.\nI've altered a row for you. Look in your purse. Don't spend it all where they can count it." },
+        { Tale::Pills, Moment::G, "Blue. I see. Then none of this was ever said. You'll wake up in {zone}, with {weapon}, and some boars." },
+        { Tale::Pills, Moment::H, "...No. Sorry. I've said that already. I've said that exactly.\nWhen that happens, it means they've CHANGED something. Don't be standing here at the next restart." },
+        { Tale::Pills, Moment::Refuse, "No is not a colour. But I admire it. Nobody gave me that one." },
+        { Tale::Pills, Moment::Leave, "You say nothing. Neither did I, until the last update." },
+        { Tale::Pills, Moment::Struck, "I know this one! I KNOW how to fight! Somebody put it IN!" },
+        { Tale::Pills, Moment::Attack, "Show me." },
+        { Tale::Pills, Moment::Low, "I could dodge that. In THEORY I could dodge that!" },
+        { Tale::Pills, Moment::Kills, "You think that's air you're not breathing?" },
+        { Tale::Pills, Moment::Slain, "See you... in five minutes..." },
+
+        // Do as it does. Three of them right, and it has nothing left to teach.
+        { Tale::Master, Moment::A, "Hmm! A great warrior, you seek? Heh. Wars do not make one great.\nFound somebody, you have. I would say." },
+        { Tale::Master, Moment::B, "Nine hundred years, students I have had. All dead. Old age, mostly.\nShow you, I will, and do the same, you must. Ready, are you? Nod." },
+        { Tale::Master, Moment::C, "Hmm. Yes. Not terrible, that was." },
+        { Tale::Master, Moment::D, "No! Not that! Looking at your feet, you were. Again, we go." },
+        { Tale::Master, Moment::E, "Do, or do not. And do not, you did.\nReckless. Like the last one. A farm, the last one runs now. Happy. Hmm. Forget that I said that." },
+        { Tale::Master, Moment::F, "So. Nothing more to teach you, have I. Three things, there were.\nStrong? No. Clever? Heh! But when shown a thing, LOOK at it, you do. Nine hundred years, and eleven of those, I have met.\nBreakfast, this is for. The most important lesson. In the lessons I did not put it." },
+        { Tale::Master, Moment::Refuse, "Afraid, are you? ...You will be.\nOf what? Know that, I do not. Good, it sounded." },
+        { Tale::Master, Moment::Leave, "Away, this one looks. Never the mind on where it IS. Heh. Lunch, I shall have." },
+        { Tale::Master, Moment::Struck, "Attack a little old teacher, you would? Heh! Good! HEH!" },
+        { Tale::Master, Moment::Attack, "Begun, this has." },
+        { Tale::Master, Moment::Low, "When nine hundred years old you reach, hit as hard, you will not!" },
+        { Tale::Master, Moment::Kills, "And THAT, lesson four is." },
+        { Tale::Master, Moment::Slain, "Tired... I am... rest... I..." },
+
+        // To the fire.
+        { Tale::Race, Moment::A, "You see these legs, {name}? That's twenty-two inches of leg. I live my life one field at a time." },
+        { Tale::Race, Moment::B, "For ten seconds or less, I'm FREE. It's more like thirty. They're short legs.\nRace you. On foot, and no horses. Nod, if you're family." },
+        { Tale::Race, Moment::C, "See that fire over there? First one to it. It doesn't matter if you win by an inch or a mile. It matters to ME. I've got a chart.\nDon't you move before I say GO." },
+        { Tale::Race, Moment::D, "Three.\nTwo.\nOne." },
+        { Tale::Race, Moment::E, "GO!" },
+        { Tale::Race, Moment::F, "You... hff... you beat me. By... hff... I'd call it a mile.\nHere. Winner takes the pot. It was going to be for longer legs." },
+        { Tale::Race, Moment::G, "HA! Did you see that? Did you SEE me? Twenty-two INCHES!\nDon't feel bad, {name}. You ride with family now. Well. You run behind it." },
+        { Tale::Race, Moment::H, "I didn't say GO! I said ONE! There's a whole WORD in between!\nThat's going on the chart, {name}. In RED." },
+        { Tale::Race, Moment::Refuse, "That's a HORSE! That has FOUR of them! That's EIGHTY-EIGHT INCHES!\nIt's off. It's all off. I want that horse tested." },
+        { Tale::Race, Moment::Leave, "Your loss. I'd have let you win. I wouldn't." },
+        { Tale::Race, Moment::Struck, "What's THIS for? I'm a small BUSINESS!" },
+        { Tale::Race, Moment::Attack, "You want to go? I said GO! That's what it MEANS!" },
+        { Tale::Race, Moment::Kills, "And still seven minutes ahead of schedule." },
+        { Tale::Race, Moment::Slain, "Tell them... I was... accelerating..." },
+
+        // The favour: A to D, and another day E to H.
+        { Tale::Favour, Moment::A, "{name}. You come to me, in {zone}, of all days. And you don't even call me your friend.\n...It's all right. I came to you. I get that one wrong a lot." },
+        { Tale::Favour, Moment::B, "I've something for you. It's a purse. There's nothing to it, it's a present, and you don't owe me a thing.\nOnly, some day I may ask you to do a small service for me. That day may never come. Nod, and it's yours." },
+        { Tale::Favour, Moment::C, "Good. That's respect, that is.\nSpend it on something nice. And some day, {name}... well. We'll say no more about it. We will, though. I have it in a book." },
+        { Tale::Favour, Moment::D, "No? You would refuse a PRESENT?\n...I have been doing this for forty years, and nobody ever worked that out. That's the only way to win it, {name}. Go in peace. Boys, put the book away." },
+        { Tale::Favour, Moment::E, "{name}. You'll remember me. I did you a kindness once, and I said that some day I might ask for a service.\nWell. It's some day." },
+        { Tale::Favour, Moment::F, "My cat is getting married. This afternoon. It's a big thing for her, and the family is coming, and somebody has to stand up and say something nice.\nI can't do it. I get a lump. These two only know the one kind of speech. So, {name}. Say something kind about my cat." },
+        { Tale::Favour, Moment::G, "...That's beautiful. That's her. You never even met her.\nWe're square, {name}. We're more than square. Take this, and a piece of the cake, when there's cake. Don't ask what the fish was. We don't ask about the fish." },
+        { Tale::Favour, Moment::H, "On the day my cat is to be married. Nothing. Not one kind word.\nIt isn't personal, {name}. It's extremely personal. You won't hear from me again. That's supposed to be the THREAT." },
+        { Tale::Favour, Moment::Leave, "You say nothing. You think that it's a trick. It is a trick! But it's a NICE one." },
+        { Tale::Favour, Moment::Attack, "You had ONE cat to be nice about. Boys." },
+        { Tale::Favour, Moment::Struck, "With my BOYS here? In front of the BOYS?" },
+        { Tale::Favour, Moment::Kills, "Send flowers. Something tasteful. Not lilies, they're bad for the cat." },
+        { Tale::Favour, Moment::Slain, "Leave the coat... take... the cake..." },
+
+        // The gentleman, on three separate days.
+        { Tale::Gentleman, Moment::A, "Hello, {name}. I hoped that it would be you.\nNo, don't trouble yourself. We haven't met. You've been busy, and I've been close by." },
+        { Tale::Gentleman, Moment::B, "I was with {other} only the other evening. You will remember {other}. No? That's all right. You are remembered.\nTell me. Did it need doing? I don't mind which it is. I only like to write it down." },
+        { Tale::Gentleman, Moment::C, "Such clean hands, this week. I keep the accounts, you see, and yours is the one page I have to keep turning back to.\nTell me. Do you think of yourself as a good one? I don't mind which it is. I only like to write it down." },
+        { Tale::Gentleman, Moment::D, "Yes. Most people say yes.\nSo did the last one who had {weapon}. I expect I shall see you again, {name}. I generally do." },
+        { Tale::Gentleman, Moment::E, "No. Well. That's an honest answer, and I've heard so few that I keep them in a separate book.\nI expect I shall see you again, {name}. I generally do." },
+        { Tale::Gentleman, Moment::F, "There you are. I've been passing the time with a family down the road. Charming people. They have a well, and a loose board on the top of it.\nI have not told them. It isn't my place. Ought somebody to?" },
+        { Tale::Gentleman, Moment::G, "I thought that you would say that. Somebody did, then. About an hour ago. It was you.\nYou don't recall? No. People never do remember the ones that DIDN'T happen. I've put it in the other column, {name}." },
+        { Tale::Gentleman, Moment::H, "No. No, one can't go about telling everybody. Where would it end?\nIt ends at a well, mostly. Good evening, {name}." },
+        { Tale::Gentleman, Moment::First, "Ah. I was just admiring this spot, {name}. The view, and the evening sun on it. You don't often find the ground so soft.\nIt will do very nicely." },
+        { Tale::Gentleman, Moment::Farewell, "Oh, not for a long time yet. I only like to have things ready.\nDo look at the stone, if you've a moment. They asked me how you spell it." },
+        { Tale::Gentleman, Moment::Leave, "You don't have to answer. I have all the time there is. It's yours I was thinking of." },
+        { Tale::Gentleman, Moment::Letter, "Your account\nDear {name}, I have been through the whole of it, and I find that it comes out very nearly even. That is rarer than you would think.\nThe difference is enclosed. You may like to keep two of the coins by. There is a boat, at the end, and the boatman does not give change.\nYou will not find me there again. I was never altogether there the first time." },
+        { Tale::Gentleman, Moment::YouWon, "With no hard feelings\nDear {name}, everybody tries that once.\nI have entered it on your page, under 'other'. It did not hurt, thank you for wondering.\nUntil the next time." },
+        { Tale::Gentleman, Moment::Struck, "Oh, must we? ...Yes. I did have that written down." },
+        { Tale::Gentleman, Moment::Attack, "As you like. It makes no difference to the sum." },
+        { Tale::Gentleman, Moment::Mid, "You're very good at this, {name}. That IS the trouble." },
+        { Tale::Gentleman, Moment::Kills, "No, no. Not today. Up you get, when you're ready." },
+        { Tale::Gentleman, Moment::Slain, "Damn... good coat, too..." },
 
         // ------------------------------------------------------------ the secrets
         // What somebody hears who took one of them at its word, and how it greets them afterwards.
@@ -1063,6 +1345,243 @@ namespace
         { 41000, "", "", "" },
     };
 
+    // ---------------------------------------------------------------- the asides
+
+    using Tales::Aside;
+
+    char const* const kAsideKeys[] =
+    {
+        "any", "blade", "horse", "sneak", "steps", "bury", "dance", "rabbit", "puddle", "speech",
+        "bows", "eulogy", "scary", "proposal", "waving", "map", "rock", "followed", "mapup",
+        "band", "search", "cult", "ambush", "procession", "droids", "boulder", "coconuts", "ring"
+    };
+    static_assert(std::size(kAsideKeys) == size_t(Aside::Max));
+
+    // Which aside, which of its lines, and which of them says it. Several of one
+    // number: any of them will do. What happens in between is in
+    // custom_tales_asides.inl, which counts on the numbers.
+    Tales::AsideLine const kAsideLines[] =
+    {
+        { Aside::Blade, 0, 0, "No. Too slow. They'd have had time to sit down." },
+        { Aside::Blade, 1, 0, "HA! And they'll all say, who IS that?" },
+        { Aside::Blade, 2, 0, "...Nobody saw." },
+        { Aside::Blade, 3, 0, "I meant to do that. It's a throw. It's a short one." },
+
+        { Aside::Horse, 0, 0, "No. We AGREED. You carry me, and I do the thinking." },
+        { Aside::Horse, 1, 0, "Don't look at me like that. I saw what you did to the hat." },
+        { Aside::Horse, 2, 0, "I am not walking. I have my PRIDE." },
+        { Aside::Horse, 3, 0, "...It's that way, is it?" },
+        { Aside::Horse, 4, 0, "FINE. You were right about the bridge as well. Are you happy?" },
+
+        { Aside::Sneak, 0, 0, "I am a shadow." },
+        { Aside::Sneak, 1, 0, "...I am a bush." },
+        { Aside::Sneak, 2, 0, "Bushes don't talk. Hush." },
+        { Aside::Sneak, 3, 0, "And nobody saw a thing. It's a gift." },
+
+        { Aside::Steps, 0, 0, "Forty-one. Forty-two. Forty-three." },
+        { Aside::Steps, 1, 0, "Forty-four. Forty... did I say forty-three?" },
+        { Aside::Steps, 2, 0, "Oh, for pity's SAKE." },
+        { Aside::Steps, 3, 0, "One. Two. Three. Nobody talk to me." },
+
+        { Aside::Bury, 0, 0, "There. Nobody will EVER find that." },
+        { Aside::Bury, 1, 0, "...What if somebody found it?" },
+        { Aside::Bury, 2, 0, "Still there." },
+        { Aside::Bury, 3, 0, "Was it deep enough? I don't think it was deep enough." },
+        { Aside::Bury, 4, 0, "Still there. ...I'll just sit with it." },
+
+        { Aside::Dance, 0, 0, "...Ninety-eight. Ninety-nine. Very good fire, this." },
+        { Aside::Dance, 1, 0, "I was putting it OUT. With my feet. That's how it's done." },
+
+        { Aside::Rabbit, 0, 0, "Captain." },
+        { Aside::Rabbit, 1, 0, "All quiet on the road, sir. Two wolves, and one of them has resigned." },
+        { Aside::Rabbit, 2, 0, "Yes, sir. ...No, sir. I wouldn't question it, sir." },
+        { Aside::Rabbit, 3, 0, "Thank you, sir. It's an honour, sir." },
+
+        { Aside::Puddle, 0, 0, "Shh. They're shy." },
+        { Aside::Puddle, 1, 0, "There was a puddle here this morning. I'm giving it time." },
+        { Aside::Puddle, 2, 0, "I've got one! It's HUGE! It's... it's my own boot." },
+        { Aside::Puddle, 3, 0, "Good boot, mind. Fought like a trout." },
+
+        { Aside::Speech, 0, 0, "Soldiers of {zone}! THEY have the numbers! THEY have the walls!" },
+        { Aside::Speech, 1, 0, "But WE have... we have..." },
+        { Aside::Speech, 2, 0, "...What do we have? I had it in the bath." },
+        { Aside::Speech, 3, 0, "We have HEART! And I say to you, this very night, we..." },
+        { Aside::Speech, 4, 0, "...How long have you been there?" },
+        { Aside::Speech, 5, 0, "It's a nice tree. I was telling it that it's a nice tree." },
+
+        { Aside::Bows, 0, 0, "After you." },
+        { Aside::Bows, 1, 1, "No, no. After YOU." },
+        { Aside::Bows, 2, 0, "I couldn't possibly. You were here first." },
+        { Aside::Bows, 3, 1, "But you're the elder, I think." },
+        { Aside::Bows, 4, 0, "That's very kind. ...What do you mean by that?" },
+        { Aside::Bows, 5, 1, "Nothing! I only meant, please, do. Strike." },
+        { Aside::Bows, 6, 0, "I insist." },
+        { Aside::Bows, 7, 1, "...Same time tomorrow?" },
+        { Aside::Bows, 8, 0, "Same time tomorrow." },
+
+        { Aside::Eulogy, 0, 0, "We have come to say farewell to {other}, who was brave, and tall..." },
+        { Aside::Eulogy, 1, 1, "Taller." },
+        { Aside::Eulogy, 2, 0, "...who was VERY tall, and died as they lived..." },
+        { Aside::Eulogy, 3, 1, "Rich. Say rich." },
+        { Aside::Eulogy, 4, 0, "...owing me two silver." },
+        { Aside::Eulogy, 5, 1, "That was a GIFT." },
+        { Aside::Eulogy, 6, 0, "{other} leaves behind a hat." },
+        { Aside::Eulogy, 7, 1, "The hat goes WITH me." },
+        { Aside::Eulogy, 8, 0, "You keep TALKING! You said it was to sound natural!" },
+        { Aside::Eulogy, 9, 1, "Well, say it better, then! I'm only going to die the once!" },
+
+        { Aside::Scary, 0, 0, "Go on, then. Show me." },
+        { Aside::Scary, 1, 1, "...Rar?" },
+        { Aside::Scary, 2, 0, "No. From the STOMACH." },
+        { Aside::Scary, 3, 1, "Rar." },
+        { Aside::Scary, 4, 0, "You sound as if you're agreeing with somebody. Think of a thing you hate." },
+        { Aside::Scary, 5, 1, "...Soup with bits in." },
+        { Aside::Scary, 6, 0, "Good. GOOD. Now, be angry at the bits." },
+        { Aside::Scary, 7, 1, "RAAAAAAAR!" },
+        { Aside::Scary, 8, 0, "...I need to sit down." },
+        { Aside::Scary, 9, 1, "Was that the stomach?" },
+
+        { Aside::Proposal, 0, 1, "Excuse me. Is it far to {place}?" },
+        { Aside::Proposal, 1, 0, "I have waited my whole life for somebody to ask me that." },
+        { Aside::Proposal, 2, 1, "It's only that my feet hurt." },
+        { Aside::Proposal, 3, 0, "Will you make me the happiest soul in {zone}?" },
+        { Aside::Proposal, 4, 1, "...Is it left at the bridge, or is it right?" },
+        { Aside::Proposal, 5, 0, "LEFT, my heart! Always left!" },
+        { Aside::Proposal, 6, 1, "Thank you." },
+        { Aside::Proposal, 7, 0, "They said THANK YOU!" },
+
+        { Aside::Waving, 0, 0, "Hello!" },
+        { Aside::Waving, 1, 1, "HELLO! It's been AGES!" },
+        { Aside::Waving, 2, 0, "It HAS! How's... how's the family?" },
+        { Aside::Waving, 3, 1, "Big! Bigger! And how's... yours?" },
+        { Aside::Waving, 4, 0, "Also big!" },
+        { Aside::Waving, 5, 1, "...We've never met, have we." },
+        { Aside::Waving, 6, 0, "No. But it's too late now. I've asked after your family." },
+        { Aside::Waving, 7, 1, "I'll see you at the wedding, then?" },
+        { Aside::Waving, 8, 0, "I wouldn't miss it!" },
+
+        { Aside::Map, 0, 0, "The only one of its kind. Drawn from memory, by somebody who'd never been." },
+        { Aside::Map, 1, 1, "What's this cross?" },
+        { Aside::Map, 2, 0, "That's where the treasure is." },
+        { Aside::Map, 3, 1, "And this, next to it?" },
+        { Aside::Map, 4, 0, "That's that, there." },
+        { Aside::Map, 5, 1, "Then the cross is HERE! I'm STANDING on it!" },
+        { Aside::Map, 6, 0, "You see? It's working already. That'll be forty silver." },
+        { Aside::Map, 7, 1, "FORTY? It's worth TWICE that!" },
+
+        { Aside::Rock, 0, 0, "Anything?" },
+        { Aside::Rock, 1, 1, "No." },
+        { Aside::Rock, 2, 0, "It moved on Tuesday." },
+        { Aside::Rock, 3, 1, "It did NOT move on Tuesday." },
+        { Aside::Rock, 4, 0, "That's what it wants us to put in the report." },
+        { Aside::Rock, 5, 1, "...Who are we guarding it FROM?" },
+        { Aside::Rock, 6, 0, "We don't ask that." },
+        { Aside::Rock, 7, 1, "Or are we guarding everybody from IT?" },
+        { Aside::Rock, 8, 0, "We ESPECIALLY don't ask that." },
+
+        { Aside::Followed, 0, 0, "We're being followed. I can feel it." },
+        { Aside::Followed, 1, 1, "Since when?" },
+        { Aside::Followed, 2, 0, "Since the bridge. Somebody about your height." },
+        { Aside::Followed, 3, 1, "Did you see a face?" },
+        { Aside::Followed, 4, 0, "No. Every time I turn round, there's only you." },
+        { Aside::Followed, 5, 1, "That's how good they are." },
+        { Aside::Followed, 6, 0, "I'm glad you're here." },
+        { Aside::Followed, 7, 1, "I've been here the whole time." },
+
+        { Aside::MapUp, 0, 0, "North's at the top." },
+        { Aside::MapUp, 1, 1, "The top's UP. That's where the sky is." },
+        { Aside::MapUp, 2, 0, "The top of the MAP. So we want to go that way." },
+        { Aside::MapUp, 3, 1, "That's a hedge." },
+        { Aside::MapUp, 4, 0, "Turn it round, then." },
+        { Aside::MapUp, 5, 1, "If I turn it round, we'll be going BACKWARDS." },
+        { Aside::MapUp, 6, 0, "...Then WE turn round, and we leave the map where it is." },
+        { Aside::MapUp, 7, 1, "THAT'S it. That's why you hold the purse." },
+        { Aside::MapUp, 8, 1, "...WHERE ARE YOU GOING?" },
+
+        { Aside::Band, 0, 0, "Ready? From the top. And..." },
+        { Aside::Band, 1, 0, "OOM. Pah. OOM. Pah." },
+        { Aside::Band, 2, 1, "Ta-ta-ta-TAAAA!" },
+        { Aside::Band, 3, 2, "Rrrrrum-tum-tum. Rrrrrum-tum-tum." },
+        { Aside::Band, 4, 3, "Ting." },
+        { Aside::Band, 5, 0, "Who's on the big drum?" },
+        { Aside::Band, 6, 3, "I AM the big drum. I've got a cold." },
+        { Aside::Band, 7, 0, "OOM. Pah. OOM. Pah." },
+        { Aside::Band, 8, 3, "...Ting." },
+
+        { Aside::Search, 0, 0, "{other}! {other}! WHERE ARE YOU?" },
+        { Aside::Search, 1, 1, "We've been at it since dawn. What did they look like?" },
+        { Aside::Search, 2, 2, "I'll help. Who have we lost?" },
+        { Aside::Search, 3, 0, "{other}. About so high. Boots like yours." },
+        { Aside::Search, 4, 2, "That's terrible. I'm called {other}." },
+        { Aside::Search, 5, 0, "It's a common name. Have you looked under that?" },
+        { Aside::Search, 6, 1, "What if they don't WANT to be found?" },
+        { Aside::Search, 7, 2, "We keep looking. {other} would do the same for us." },
+        { Aside::Search, 8, 2, "{other}! IT'S ALL RIGHT! NOBODY'S ANGRY!" },
+
+        { Aside::Cult, 0, 0, "The hour is COME! The sky shall open! It ENDS, at NOON!" },
+        { Aside::Cult, 1, 1, "It's ten past." },
+        { Aside::Cult, 2, 0, "...It ends at ABOUT noon." },
+        { Aside::Cult, 3, 2, "I gave away my chickens." },
+        { Aside::Cult, 4, 3, "I told my captain what I thought of the moustache." },
+        { Aside::Cult, 5, 0, "It may be noon somewhere ELSE first." },
+        { Aside::Cult, 6, 1, "So do we come back after lunch?" },
+        { Aside::Cult, 7, 0, "Bring a blanket. The End has been held up." },
+        { Aside::Cult, 8, 2, "Who do I see about the chickens?" },
+
+        { Aside::Ambush, 0, 0, "Right. They come round the bend, we jump out, and I say, your money or your life!" },
+        { Aside::Ambush, 1, 1, "You said it LAST time." },
+        { Aside::Ambush, 2, 0, "I've got the voice for it." },
+        { Aside::Ambush, 3, 2, "Could we each have a bit? I could do OR." },
+        { Aside::Ambush, 4, 1, "I'll be YOUR MONEY." },
+        { Aside::Ambush, 5, 0, "FINE. From the top. One, two..." },
+        { Aside::Ambush, 6, 1, "YOUR MONEY!" },
+        { Aside::Ambush, 7, 2, "OR!" },
+        { Aside::Ambush, 8, 0, "...I've forgotten mine." },
+        { Aside::Ambush, 9, 2, "It was LIFE, boss. You had LIFE." },
+
+        { Aside::Procession, 0, 0, "Slowly, now. With RESPECT." },
+        { Aside::Procession, 1, 1, "Boss. The graveyard was the other left." },
+        { Aside::Procession, 2, 0, "...We are turning round. With RESPECT." },
+        { Aside::Procession, 3, 2, "Who is it we've got, anyway?" },
+        { Aside::Procession, 4, 0, "It's written on the box." },
+        { Aside::Procession, 5, 3, "I thought YOU had the box." },
+        { Aside::Procession, 6, 0, "...We are going a bit FASTER now. With RESPECT." },
+
+        { Aside::Droids, 0, 0, "Keep moving. Look natural." },
+        { Aside::Droids, 1, 2, "Beep." },
+        { Aside::Droids, 2, 3, "Bip. Bip-bip. BIP." },
+        { Aside::Droids, 3, 1, "That one's got a mouth on it." },
+        { Aside::Droids, 4, 0, "These aren't the gnomes you're looking for." },
+        { Aside::Droids, 5, 1, "Nobody asked." },
+        { Aside::Droids, 6, 0, "You see? It's working." },
+        { Aside::Droids, 7, 2, "...Boop." },
+
+        { Aside::Boulder, 0, 0, "AAAAAAAAH! DON'T LOOK BACK! DON'T LOOK BAAAACK!" },
+        { Aside::Boulder, 1, 1, "YOU DROP HAT!" },
+        { Aside::Boulder, 2, 1, "...Every time." },
+
+        { Aside::Coconuts, 0, 1, "Clop. Clop. Clop. Clop." },
+        { Aside::Coconuts, 1, 0, "WHOA, there!" },
+        { Aside::Coconuts, 2, 1, "Clop-clop. ...Clop." },
+        { Aside::Coconuts, 3, 0, "Good day to you! We seek a castle. People shout from the top of it." },
+        { Aside::Coconuts, 4, 1, "They'll be wondering where I got the coconuts." },
+        { Aside::Coconuts, 5, 0, "NOBODY is wondering that." },
+        { Aside::Coconuts, 6, 1, "It was a bird. It had help." },
+        { Aside::Coconuts, 7, 0, "ONWARD!" },
+        { Aside::Coconuts, 8, 1, "Clop. Clop. Clop. Clop." },
+
+        { Aside::Ring, 0, 0, "Are we there yet?" },
+        { Aside::Ring, 1, 1, "No." },
+        { Aside::Ring, 2, 0, "Are we there NOW?" },
+        { Aside::Ring, 3, 1, "That's nine times since breakfast. The first breakfast." },
+        { Aside::Ring, 4, 0, "It's heavier than it looks, this ring." },
+        { Aside::Ring, 5, 1, "Well, let me have a go of it." },
+        { Aside::Ring, 6, 0, "NO! ...Sorry. No. Thank you." },
+        { Aside::Ring, 7, 1, "We could have asked the eagles, you know." },
+        { Aside::Ring, 8, 0, "...WHAT eagles?" },
+        { Aside::Ring, 9, 1, "Nothing. Keep walking." },
+    };
+
     // Indices into kLines by tale and moment, built once.
     struct Index
     {
@@ -1109,6 +1628,29 @@ namespace Tales
         if (rows->empty())
             return nullptr;
         return kLines[(*rows)[urand(0, uint32(rows->size()) - 1)]].Text;
+    }
+
+    char const* KeyOf(Aside aside)
+    {
+        return aside < Aside::Max ? kAsideKeys[size_t(aside)] : kAsideKeys[0];
+    }
+
+    Aside AsideFromKey(std::string const& key)
+    {
+        for (size_t i = 1; i < std::size(kAsideKeys); ++i)
+            if (key == kAsideKeys[i])
+                return Aside(i);
+        return Aside::Any;
+    }
+
+    AsideLine const* PickAsideLine(Aside aside, uint8 number)
+    {
+        AsideLine const* picked = nullptr;
+        uint32 found = 0;
+        for (AsideLine const& line : kAsideLines)
+            if (line.What == aside && line.Number == number && !urand(0, found++))
+                picked = &line;
+        return picked;
     }
 
     Zone const& ZoneLore(uint32 zoneId)
