@@ -27,6 +27,7 @@
 #include "PlayerbotPvpClassActions.h"
 #include "PlayerbotRandomBotParticipation.h"
 #include "PlayerbotSharedStateGuard.h"
+#include "PlayerbotTravelRoutes.h"
 #include "SpellHistory.h"
 #include "BattlegroundMgr.h"
 #include "BattlegroundFence.h"
@@ -586,6 +587,7 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
     bool IssueHumanLikeFollow(Player* player, Unit* target, float desiredDistance, float destinationChangeThreshold = 6.0f, uint32 minReissueMs = 2000);
     void EmitBattlegroundGmDebug(Player* bot, std::string const& detail, uint32 throttleMs);
     bool TryWalkHealerToWard(Player* player);
+    bool DriveLedgeHop(Player* player);
 
     bool IsCrowdControlledForAction(Player const* player)
     {
@@ -1479,6 +1481,12 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         if (!motionMaster)
             return false;
 
+        // Somewhere below a ledge the battleground names, and much nearer over
+        // it than round by the ramp: hop off. The walk to the edge comes back
+        // through here with the hop already started, which starts no second one.
+        if (player->InBattleground() && playerbot::TravelRoutes::TryStartLedge(player, destination))
+            return DriveLedgeHop(player);
+
         MovementGeneratorType const currentMovement = motionMaster->GetCurrentMovementGeneratorType();
         MovementGenerator const* currentGenerator = motionMaster->GetCurrentMovementGenerator();
         bool const activePointSpline = currentMovement == POINT_MOTION_TYPE &&
@@ -1635,6 +1643,40 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         state.lastDestination = destination;
         state.lastIssueMs = nowMs;
         return true;
+    }
+
+    // Carries a started ledge hop on: the walk to the edge, the jump, the
+    // landing. Returns true while it owns the bot's movement.
+    bool DriveLedgeHop(Player* player)
+    {
+        Position edge;
+        switch (playerbot::TravelRoutes::UpdateLedge(player, edge))
+        {
+            case playerbot::TravelRoutes::LedgeState::Walking:
+                IssueMovePointThrottled(player, edge, 1.0f, 500);
+                return true;
+            case playerbot::TravelRoutes::LedgeState::Airborne:
+                return true;
+            case playerbot::TravelRoutes::LedgeState::None:
+            default:
+                return false;
+        }
+    }
+
+    // The next stretch of the way the travel map picks to a flag or a hold
+    // ground. False when the bot should walk straight there.
+    bool FollowTravelRoute(Player* player, Position const& goal)
+    {
+        if (!CanIssueBotMovement(player))
+            return false;
+
+        Position step;
+        if (!playerbot::TravelRoutes::NextStep(player, goal, step))
+            return false;
+        if (playerbot::TravelRoutes::IsTakingLedge(player))
+            return DriveLedgeHop(player);
+
+        return IssueMovePointThrottled(player, step, 3.0f, 500) || player->isMoving();
     }
 
     // `forced` is a GM saying so out loud (.playerbot pvp forcequeue), and is the
@@ -4341,6 +4383,23 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
             // trigger. Reproduce the normal client path once the carrier is
             // physically inside the trigger the battleground scores in.
             uint32 const captureTriggerId = battleground->GetFlagCaptureAreaTrigger(player->GetGUID());
+
+            // Our own flag is gone, so there is nothing to score yet. Wait for
+            // it where waiting is safest, which may be the roof.
+            playerbot::CtfBotOrders carrierOrders;
+            if (playerbot::CtfCoordinator::GetOrders(player, carrierOrders) && !carrierOrders.ownFlagAtBase)
+            {
+                Position const ground = playerbot::TravelRoutes::ChooseHoldGround(player, carrierOrders.ownFlagStand);
+                if (ground.GetExactDist(&carrierOrders.ownFlagStand) > 1.0f)
+                {
+                    if (player->GetExactDist(&ground) <= 4.0f)
+                        return true;
+                    return FollowTravelRoute(player, ground) || IssueMovePointThrottled(player, ground, 3.0f, 500) || player->isMoving();
+                }
+            }
+            else
+                playerbot::TravelRoutes::StopHolding(player);
+
             if (captureTriggerId)
             {
                 AreaTriggerEntry const* captureTrigger = sAreaTriggerStore.LookupEntry(captureTriggerId);
@@ -4353,6 +4412,11 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
             // Some objectives score by exact distance on the next battleground
             // tick. Stay inside even a five-yard radius without adding combat reach.
             else if (player->IsInDist(capturePosition, 4.0f))
+                return true;
+
+            // By the tunnel, over the top or off a ledge, whichever has the
+            // fewest enemies on it for its length.
+            if (FollowTravelRoute(player, capturePosition))
                 return true;
 
             bool const moved = IssueMovePointThrottled(player, capturePosition, 6.0f, 500);
@@ -4419,7 +4483,14 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         SpellInfo const* const lockSpell = flag->GetSpellForLock(player);
         bool const inReach = lockSpell ? flag->IsAtInteractDistance(player, lockSpell) : flag->IsAtInteractDistance(player);
         if (!inReach)
+        {
+            // The runner picks its way into the enemy base as it does out of it.
+            if (ctfOrdered && ctfOrders.isDesignatedRunner && !ctfOrders.pickupIsReturn && !isDroppedFlag &&
+                FollowTravelRoute(player, flag->GetPosition()))
+                return true;
+
             return IssueMovePointThrottled(player, flag->GetPosition(), 6.0f, 500) || player->isMoving();
+        }
 
         if (lockSpell)
         {
@@ -6137,6 +6208,14 @@ namespace playerbot
         }
 
         CombatPositioningProfile const profile = GetCombatPositioningProfile(player);
+
+        // A chase follows the navmesh, which leads a bot on a cliff away from
+        // the enemy under it. Hop down instead - unless it can shoot from here.
+        if (player->InBattleground() && !player->IsWithinMeleeRange(target) &&
+            !(profile.primarilyRanged && player->IsWithinDistInMap(target, profile.preferredMaxPressureRange) && player->IsWithinLOSInMap(target)) &&
+            CanIssueBotMovement(player) && playerbot::TravelRoutes::TryStartLedge(player, target->GetPosition()))
+            return DriveLedgeHop(player);
+
         // "Melee fallback acceptable" means a ranged profile may fight back once
         // an enemy has actually reached melee. It must not make a hunter begin
         // a melee chase from its 10-yard Mongoose weave position, because that
@@ -6685,6 +6764,11 @@ namespace playerbot
         // route the navmesh draws can leave it.
         if (Battleground* battleground = player->GetBattleground();
             battleground && battleground->GetStatus() == STATUS_IN_PROGRESS && TryLeaveDropIsland(player, battleground))
+            return true;
+
+        // On its way over a ledge: finish that before choosing anything else.
+        // Bots that kept thinking at the edge turned back and forth on it.
+        if (DriveLedgeHop(player))
             return true;
 
         // Combat does not make a nearby flag optional. Once an eligible flag

@@ -45,6 +45,7 @@
 #include "Playerbot/Pvp/PlayerbotObjectiveCoordinator.h"
 #include "Playerbot/Pvp/PlayerbotObcClone.h"
 #include "Playerbot/Pvp/PlayerbotTanarisWarDriver.h"
+#include "Playerbot/Pvp/PlayerbotTravelRoutes.h"
 #include "Playerbot/Pvp/PlayerbotVhrWaveDriver.h"
 #include "Playerbot/Pvp/PlayerbotPvpClassActions.h"
 #include "Playerbot/Pvp/PlayerbotPvpCore.h"
@@ -1641,6 +1642,7 @@ public:
                 orders.pickupIsOpportunistic ? " (standing near it)" : "",
                 orders.pickupNearby ? " (in reach)" : "",
                 orders.handoffGive ? "giving" : (orders.handoffReceive ? "receiving" : "none"));
+            handler->PSendSysMessage("%s: %s", selected->GetName().c_str(), playerbot::TravelRoutes::Describe(selected).c_str());
         }
 
         return true;

@@ -27,6 +27,7 @@
 #include "PlayerbotRandomBotParticipation.h"
 #include "Playerbot/Pve/PlayerbotPveManager.h"
 #include "PlayerbotSharedStateGuard.h"
+#include "PlayerbotTravelRoutes.h"
 
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
@@ -10582,6 +10583,10 @@ PvpValues PvpCore::CollectValues(Player const* player)
             ? (values.playerHasFlag || values.flagPickupAvailable)
             : (values.playerHasFlag || values.flagPickupNearby ||
                 (values.flagPickupAvailable && !values.nearbyEnemyActive))));
+    // So does a bot on its way off a ledge: a class action walking it back to
+    // its casting range left it turning round at the edge.
+    if (inActiveBattleground && playerbot::TravelRoutes::IsTakingLedge(player))
+        context.preserveFlagObjectiveMovement = true;
     context.preserveFlagCarrierMovement = inActiveBattleground && values.playerHasFlag;
     // A carrier waiting in its own flag room for our flag to come home still
     // must not wander off, but it is not running either: it may stop and cast.

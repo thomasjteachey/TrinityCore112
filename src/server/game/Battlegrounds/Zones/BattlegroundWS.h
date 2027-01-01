@@ -233,6 +233,7 @@ class BattlegroundWS : public Battleground
         ObjectGuid GetFlagPickupGUID(ObjectGuid playerGuid) const override;
         bool GetFlagCapturePosition(ObjectGuid carrierGuid, Position& position) const override;
         uint32 GetFlagCaptureAreaTrigger(ObjectGuid carrierGuid) const override;
+        BattlegroundTravelMap const* GetTravelMap() const override;
 
         /* Battleground Events */
         void EventPlayerDroppedFlag(Player* player) override;

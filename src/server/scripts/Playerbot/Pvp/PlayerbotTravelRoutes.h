@@ -1,0 +1,76 @@
+/*
+ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#ifndef TRINITY_PLAYERBOT_TRAVEL_ROUTES_H
+#define TRINITY_PLAYERBOT_TRAVEL_ROUTES_H
+
+#include "Define.h"
+#include "Position.h"
+
+#include <string>
+
+class Battleground;
+class Player;
+
+namespace playerbot
+{
+// The ways across a battleground that draws them (Battleground::GetTravelMap):
+// which way in and out of a base a flag carrier takes, where it waits for its
+// own flag to come home, and the ledges everybody hops off.
+//
+// Nothing here ever decides that a drop looks jumpable. A bot leaves the
+// navmesh only from a take-off point the battleground names, to the landing it
+// names, on the arc an ordinary running jump makes, and only when that is much
+// shorter than the walk. Anything cleverer was tried in May and July 2026 and
+// floated bots down the air or dove them through floors.
+//
+// This class picks; PlayerbotPvpLifecycleActions.cpp does the walking. All
+// calls for one bot come from its own map's update thread.
+class TravelRoutes
+{
+public:
+    enum class LedgeState : uint8
+    {
+        None = 0,
+        Walking,        // on its way to the take-off point, returned in walkTo
+        Airborne
+    };
+
+    // Starts a hop when one saves a good part of the walk to the destination.
+    static bool TryStartLedge(Player* bot, Position const& destination);
+    // Carries a started hop on: to the edge, off it, and the landing.
+    static LedgeState UpdateLedge(Player* bot, Position& walkTo);
+    static bool IsTakingLedge(Player const* bot);
+
+    // The next stretch of the best way to a goal that the map has a node for.
+    // False when the bot should simply walk there: no map, or nearly there.
+    // A hop on the way is started here and then belongs to UpdateLedge.
+    static bool NextStep(Player* bot, Position const& goal, Position& walkTo);
+
+    // Where a carrier waits for its own flag: the flag room, or the roof once
+    // the flag room is no place to be.
+    static Position ChooseHoldGround(Player* bot, Position const& ownFlagStand);
+    static void StopHolding(Player const* bot);
+    // Standing on the hold ground it chose, other than the flag room.
+    static bool IsOnHoldGround(Player const* bot);
+
+    // For .playerbot pvp ctf.
+    static std::string Describe(Player const* bot);
+};
+}
+
+#endif

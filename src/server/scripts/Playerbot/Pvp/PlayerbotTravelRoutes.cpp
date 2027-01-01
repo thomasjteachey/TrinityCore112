@@ -1,0 +1,843 @@
+/*
+ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "PlayerbotTravelRoutes.h"
+
+#include "Battleground.h"
+#include "GameTime.h"
+#include "Log.h"
+#include "Map.h"
+#include "ModelIgnoreFlags.h"
+#include "MotionMaster.h"
+#include "MoveSpline.h"
+#include "PathGenerator.h"
+#include "Player.h"
+#include "PlayerbotJumpTurn.h"
+#include "PlayerbotJumpTurnMath.h"
+#include "PlayerbotPvpCore.h"
+#include "PlayerbotSharedStateGuard.h"
+#include "PlayerbotTravelRouteMath.h"
+#include "SharedDefines.h"
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <sstream>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace
+{
+namespace JumpMath = playerbot::JumpTurnMath;
+namespace TravelMath = playerbot::TravelMath;
+using TravelMath::Unreachable;
+
+constexpr uint8 NoNode = 0xFF;
+
+// What an ordinary jump adds to the height it comes down from.
+constexpr float JumpRise = JumpMath::JumpSpeed * JumpMath::JumpSpeed / (2.0f * JumpMath::Gravity);
+
+// A hop has to be worth it: bots do not throw themselves off a cliff to save a
+// few steps.
+constexpr float LedgeMinSaving = 30.0f;
+constexpr float LedgeReach = 45.0f;
+constexpr float LedgeReachVertical = 10.0f;
+constexpr float LedgeMinDrop = 7.0f;
+constexpr float LedgeTakeOffReach = 1.8f;
+constexpr std::size_t LedgeCandidates = 3;
+// The ledges of one graveyard are about as good as each other. Each bot likes
+// some better than others, so a wave does not go over the same yard of edge.
+constexpr uint32 LedgeTasteYards = 14;
+constexpr uint32 LedgeRecheckMs = 1500;
+constexpr float LedgeRecheckDistance = 15.0f;
+constexpr uint32 LedgeWalkTimeoutMs = 10 * IN_MILLISECONDS;
+constexpr uint32 LedgeLandingGraceMs = 2 * IN_MILLISECONDS;
+constexpr float LedgeHealthReserve = 15.0f;
+
+constexpr uint32 RouteReplanMs = 1 * IN_MILLISECONDS;
+constexpr float RouteGoalNodeReach = 10.0f;
+constexpr float RouteArriveReach = 25.0f;
+constexpr float RouteArriveVertical = 5.0f;
+constexpr float RouteNodeReach = 8.0f;
+constexpr float RouteHopReach = 12.0f;
+constexpr float RouteApproachReach = 160.0f;
+constexpr std::size_t RouteApproaches = 6;
+// A new way has to beat the one being taken by this much: turning round costs
+// more than the yards say.
+constexpr float RouteSwitchMargin = 25.0f;
+constexpr float CarrierHealthReserve = 30.0f;
+
+constexpr float HoldGroundReach = 120.0f;
+constexpr float HoldDecideReach = 150.0f;
+constexpr uint32 HoldRecheckMs = 1500;
+constexpr float HoldArrivedReach = 12.0f;
+constexpr float HoldSwitchMargin = 40.0f;
+constexpr float HoldDangerReach = 30.0f;
+constexpr float HoldHomeReach = 45.0f;
+constexpr uint32 HoldPatienceMs = 20 * IN_MILLISECONDS;
+// Against the roughly 330 yards round and up to a Warsong Gulch roof.
+constexpr float HoldFlagRoomDislike = 320.0f;
+constexpr float HoldFlagRoomDislikeAfterRoof = 120.0f;
+
+// An enemy is known to a bot when somebody on its side can have seen it.
+constexpr float KnownEnemyReach = 70.0f;
+constexpr float KnownEnemyTeamReach = 45.0f;
+constexpr float KnownHiddenReach = 30.0f;
+constexpr float BusyEnemyReach = 20.0f;
+constexpr float BusyEnemyRelief = 0.35f;
+constexpr float BusyEnemyMinimum = 0.25f;
+
+constexpr uint32 MeasureRetryMs = MINUTE * IN_MILLISECONDS;
+constexpr uint32 StatePruneMs = MINUTE * IN_MILLISECONDS;
+constexpr uint32 StateStaleMs = 10 * MINUTE * IN_MILLISECONDS;
+
+TravelMath::Point ToPoint(Position const& position)
+{
+    return { position.GetPositionX(), position.GetPositionY(), position.GetPositionZ() };
+}
+
+JumpMath::Point ToJumpPoint(Position const& position)
+{
+    return { position.GetPositionX(), position.GetPositionY(), position.GetPositionZ() };
+}
+
+// The travel map with every stretch walked once by the pathfinder. A stretch
+// the navmesh does not join, or a hop that hits something, is left out.
+struct MeasuredMap
+{
+    std::vector<TravelMath::Link> links;
+    uint32 measuredMs = 0;
+    bool complete = true;
+};
+
+struct TravelState
+{
+    uint32 lastSeenMs = 0;
+    uint32 instanceId = 0;
+
+    playerbot::TravelRoutes::LedgeState ledge = playerbot::TravelRoutes::LedgeState::None;
+    uint8 ledgeFrom = NoNode;
+    uint8 ledgeTo = NoNode;
+    uint32 ledgeSinceMs = 0;
+    uint32 flightMs = 0;
+    float takeOffZ = 0.0f;
+    Position ledgeAskedFor;
+    uint32 ledgeAskedMs = 0;
+
+    std::vector<uint8> nodes;
+    std::size_t next = 0;
+    uint8 goal = NoNode;
+    uint32 plannedMs = 0;
+
+    uint8 holdNode = NoNode;
+    Position holdSpot;
+    bool roofWanted = false;
+    bool roofVisited = false;
+    uint32 holdDecidedMs = 0;
+    uint32 waitingSinceMs = 0;
+
+    void ClearRoute()
+    {
+        nodes.clear();
+        next = 0;
+        goal = NoNode;
+        plannedMs = 0;
+    }
+
+    void ClearHold()
+    {
+        holdNode = NoNode;
+        roofWanted = false;
+        roofVisited = false;
+        holdDecidedMs = 0;
+        waitingSinceMs = 0;
+    }
+
+    void ClearLedge()
+    {
+        ledge = playerbot::TravelRoutes::LedgeState::None;
+        ledgeFrom = NoNode;
+        ledgeTo = NoNode;
+    }
+};
+
+std::unordered_map<uint64, TravelState> g_TravelStates;
+uint32 g_LastStatePruneMs = 0;
+
+// Every clone arrives with a guid of its own, so old entries are swept. Only
+// ones nobody has used for ten minutes: another map's bot may hold a reference
+// to its own this very tick.
+TravelState& TouchState(Player const* bot)
+{
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    std::lock_guard<std::mutex> guard(playerbot::SharedBotStateStructureLock());
+    if (nowMs - g_LastStatePruneMs >= StatePruneMs)
+    {
+        g_LastStatePruneMs = nowMs;
+        for (auto itr = g_TravelStates.begin(); itr != g_TravelStates.end();)
+        {
+            if (nowMs - itr->second.lastSeenMs >= StateStaleMs)
+                itr = g_TravelStates.erase(itr);
+            else
+                ++itr;
+        }
+    }
+
+    TravelState& state = g_TravelStates[bot->GetGUID().GetRawValue()];
+    if (state.instanceId != bot->GetInstanceId())
+    {
+        state = TravelState();
+        state.instanceId = bot->GetInstanceId();
+    }
+    state.lastSeenMs = nowMs;
+    return state;
+}
+
+TravelState const* FindState(Player const* bot)
+{
+    if (!bot)
+        return nullptr;
+    TravelState const* state = playerbot::LockedFind(g_TravelStates, bot->GetGUID().GetRawValue());
+    return state && state->instanceId == bot->GetInstanceId() ? state : nullptr;
+}
+
+// Yards to walk between two places, and the way; Unreachable when the navmesh
+// does not get all the way there.
+float WalkLength(Player const* bot, Position const& from, Position const& to, std::vector<TravelMath::Point>* way = nullptr)
+{
+    PathGenerator path(bot);
+    path.CalculatePath(from.GetPositionX(), from.GetPositionY(), from.GetPositionZ(),
+        to.GetPositionX(), to.GetPositionY(), to.GetPositionZ());
+    if (path.GetPathType() & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_SHORTCUT | PATHFIND_SHORT | PATHFIND_NOT_USING_PATH))
+        return Unreachable;
+
+    std::vector<TravelMath::Point> points;
+    points.reserve(path.GetPath().size());
+    for (G3D::Vector3 const& point : path.GetPath())
+        points.push_back({ point.x, point.y, point.z });
+    if (points.size() < 2)
+        return Unreachable;
+
+    float const length = TravelMath::PolylineLength(points);
+    if (way)
+        *way = std::move(points);
+    return length;
+}
+
+float FallPercent(float drop)
+{
+    // Player::HandleFall's own arithmetic, from the top of the jump.
+    return std::max(0.0f, 1.8f * (drop + JumpRise) - 24.26f);
+}
+
+// The flight of a declared hop meets no wall, ceiling or slope on the way.
+bool IsFlightClear(Player const* bot, Position const& from, Position const& to)
+{
+    Map const* map = bot->GetMap();
+    JumpMath::Point const start = ToJumpPoint(from);
+    JumpMath::Point const end = ToJumpPoint(to);
+    float const duration = JumpMath::FlightTime(end.z - start.z);
+    if (duration <= 0.0f)
+        return false;
+
+    constexpr int Steps = 12;
+    constexpr float BodyHeight = 1.5f;
+    constexpr float SlopeTolerance = 0.75f;
+    JumpMath::Point last = start;
+    for (int i = 1; i <= Steps; ++i)
+    {
+        float const u = float(i) / Steps;
+        JumpMath::Point const at = { start.x + (end.x - start.x) * u, start.y + (end.y - start.y) * u,
+            JumpMath::ArcHeight(start, end, duration, duration * u) };
+        if (!map->isInLineOfSight(last.x, last.y, last.z + BodyHeight, at.x, at.y, at.z + BodyHeight, bot->GetPhaseMask(),
+            LINEOFSIGHT_CHECK_VMAP, VMAP::ModelIgnoreFlags::Nothing))
+            return false;
+        if (i < Steps && map->GetGridHeight(at.x, at.y) > at.z + SlopeTolerance)
+            return false;
+        last = at;
+    }
+    return true;
+}
+
+// Measured once per map: the ground is the same in every match. Map threads
+// share it, so it is built under its own lock and never changed afterwards.
+std::shared_ptr<MeasuredMap const> GetMeasuredMap(Player const* bot, BattlegroundTravelMap const& travel)
+{
+    static std::mutex lock;
+    static std::unordered_map<uint32, std::shared_ptr<MeasuredMap const>> measuredByMap;
+
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    std::lock_guard<std::mutex> guard(lock);
+    std::shared_ptr<MeasuredMap const>& known = measuredByMap[bot->GetMapId()];
+    if (known && (known->complete || nowMs - known->measuredMs < MeasureRetryMs))
+        return known;
+
+    // A swimmer or flyer gets straight lines from the pathfinder.
+    if (bot->IsFlying() || bot->IsInWater())
+        return known;
+
+    auto measured = std::make_shared<MeasuredMap>();
+    measured->measuredMs = nowMs;
+    measured->links.reserve(travel.Links.size());
+    uint32 usable = 0;
+    for (std::size_t i = 0; i < travel.Links.size(); ++i)
+    {
+        // A later try only goes over what did not work before.
+        if (known && known->links[i].usable)
+        {
+            measured->links.push_back(known->links[i]);
+            ++usable;
+            continue;
+        }
+
+        BattlegroundTravelLink const& declared = travel.Links[i];
+        TravelMath::Link link;
+        link.from = declared.From;
+        link.to = declared.To;
+        link.jump = declared.Jump;
+        if (declared.From < travel.Nodes.size() && declared.To < travel.Nodes.size())
+        {
+            Position const& from = travel.Nodes[declared.From].Spot;
+            Position const& to = travel.Nodes[declared.To].Spot;
+            if (declared.Jump)
+            {
+                link.usable = IsFlightClear(bot, from, to);
+                link.length = from.GetExactDist(&to);
+                link.fallPercent = FallPercent(from.GetPositionZ() - to.GetPositionZ());
+                link.points = { ToPoint(from), ToPoint(to) };
+            }
+            else
+            {
+                link.length = WalkLength(bot, from, to, &link.points);
+                link.usable = link.length < Unreachable;
+            }
+
+            if (!link.usable)
+            {
+                measured->complete = false;
+                TC_LOG_ERROR("playerbots.pvp.travel", "Travel map of map {}: the {} from {} to {} does not work and is left out.",
+                    bot->GetMapId(), declared.Jump ? "hop" : "walk", travel.Nodes[declared.From].Name, travel.Nodes[declared.To].Name);
+            }
+        }
+        usable += link.usable ? 1 : 0;
+        measured->links.push_back(std::move(link));
+    }
+
+    TC_LOG_INFO("playerbots.pvp.travel", "Travel map of map {} measured: {} of {} stretches usable.",
+        bot->GetMapId(), usable, uint32(travel.Links.size()));
+    known = measured;
+    return known;
+}
+
+struct TravelView
+{
+    Battleground* battleground = nullptr;
+    BattlegroundTravelMap const* travel = nullptr;
+    std::shared_ptr<MeasuredMap const> measured;
+};
+
+bool OpenTravelView(Player const* bot, TravelView& view)
+{
+    if (!bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->InBattleground() || bot->GetVehicle() || bot->GetTransport())
+        return false;
+
+    view.battleground = bot->GetBattleground();
+    if (!view.battleground || view.battleground->GetStatus() != STATUS_IN_PROGRESS)
+        return false;
+
+    view.travel = view.battleground->GetTravelMap();
+    if (!view.travel || view.travel->Nodes.size() >= NoNode)
+        return false;
+
+    view.measured = GetMeasuredMap(bot, *view.travel);
+    return view.measured != nullptr;
+}
+
+TeamId ResolveTeam(Battleground const* battleground, Player const* player)
+{
+    uint32 team = battleground->GetPlayerTeam(player->GetGUID());
+    if (!team && player->GetBattlegroundId() == battleground->GetInstanceID())
+        team = player->GetBGTeam();
+    return team == ALLIANCE ? TEAM_ALLIANCE : team == HORDE ? TEAM_HORDE : TEAM_NEUTRAL;
+}
+
+// Enemies the bot's side knows about, and how free each is to come after it.
+std::vector<TravelMath::Threat> CollectThreats(Player const* bot, Battleground const* battleground)
+{
+    std::vector<Player const*> friends;
+    std::vector<Player const*> enemies;
+    TeamId const team = ResolveTeam(battleground, bot);
+    Map::PlayerList const& players = bot->GetMap()->GetPlayers();
+    for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
+    {
+        Player const* player = itr->GetSource();
+        if (!player || player == bot || !player->IsInWorld() || !player->IsAlive() || player->IsSpectator() || player->IsGameMaster())
+            continue;
+
+        TeamId const playerTeam = ResolveTeam(battleground, player);
+        if (playerTeam == TEAM_NEUTRAL)
+            continue;
+        (playerTeam == team ? friends : enemies).push_back(player);
+    }
+
+    std::vector<TravelMath::Threat> threats;
+    threats.reserve(enemies.size());
+    for (Player const* enemy : enemies)
+    {
+        bool known = false;
+        if (enemy->HasStealthAura() || enemy->HasInvisibilityAura())
+            known = bot->IsWithinDistInMap(enemy, KnownHiddenReach) && bot->CanSeeOrDetect(enemy);
+        else
+            known = bot->IsWithinDistInMap(enemy, KnownEnemyReach) ||
+                std::any_of(friends.begin(), friends.end(), [enemy](Player const* mate) { return mate->IsWithinDistInMap(enemy, KnownEnemyTeamReach); });
+        if (!known)
+            continue;
+
+        auto const busyWith = std::count_if(friends.begin(), friends.end(),
+            [enemy](Player const* mate) { return mate->IsWithinDistInMap(enemy, BusyEnemyReach); });
+        threats.push_back({ ToPoint(*enemy), std::max(BusyEnemyMinimum, 1.0f - BusyEnemyRelief * float(busyWith)) });
+    }
+    return threats;
+}
+
+float ThreatNear(std::vector<TravelMath::Threat> const& threats, TravelMath::Point const& spot, float reach)
+{
+    float weight = 0.0f;
+    for (TravelMath::Threat const& threat : threats)
+        if (TravelMath::Distance(threat.at, spot) <= reach)
+            weight += threat.weight;
+    return weight;
+}
+
+uint8 NodeAt(BattlegroundTravelMap const& travel, Position const& spot, float reach)
+{
+    uint8 best = NoNode;
+    for (std::size_t i = 0; i < travel.Nodes.size(); ++i)
+    {
+        float const distance = travel.Nodes[i].Spot.GetExactDist(&spot);
+        if (distance <= reach)
+        {
+            reach = distance;
+            best = uint8(i);
+        }
+    }
+    return best;
+}
+
+// Ways onto the map from where the bot stands: the nearest few nodes by the
+// crow's flight, floors counted double, each walked by the pathfinder.
+std::vector<TravelMath::Approach> BuildApproaches(Player const* bot, BattlegroundTravelMap const& travel, std::vector<uint8> const& always)
+{
+    std::vector<std::pair<float, uint8>> nearest;
+    for (std::size_t i = 0; i < travel.Nodes.size(); ++i)
+    {
+        Position const& spot = travel.Nodes[i].Spot;
+        float const distance = bot->GetExactDist2d(spot.GetPositionX(), spot.GetPositionY()) +
+            2.0f * std::fabs(bot->GetPositionZ() - spot.GetPositionZ());
+        if (distance <= RouteApproachReach)
+            nearest.emplace_back(distance, uint8(i));
+    }
+    std::sort(nearest.begin(), nearest.end());
+    if (nearest.size() > RouteApproaches)
+        nearest.resize(RouteApproaches);
+    for (uint8 node : always)
+        if (node < travel.Nodes.size() &&
+            std::none_of(nearest.begin(), nearest.end(), [node](std::pair<float, uint8> const& entry) { return entry.second == node; }))
+            nearest.emplace_back(0.0f, node);
+
+    std::vector<TravelMath::Approach> approaches;
+    approaches.reserve(nearest.size());
+    for (std::pair<float, uint8> const& entry : nearest)
+    {
+        TravelMath::Approach approach;
+        approach.node = entry.second;
+        Position const& spot = travel.Nodes[entry.second].Spot;
+        if (bot->GetExactDist(&spot) <= 2.0f)
+            approach.points = { ToPoint(*bot) };
+        else
+            approach.length = WalkLength(bot, *bot, spot, &approach.points);
+        if (approach.length < Unreachable)
+            approaches.push_back(std::move(approach));
+    }
+    return approaches;
+}
+
+TravelMath::Link const* FindHop(MeasuredMap const& measured, uint8 from, uint8 to)
+{
+    for (TravelMath::Link const& link : measured.links)
+        if (link.jump && link.usable && link.from == from && link.to == to)
+            return &link;
+    return nullptr;
+}
+
+bool CanAffordFall(Player const* bot, float fallPercent)
+{
+    bool const carrying = playerbot::PvpCore::IsBattlegroundFlagCarrier(bot);
+    return bot->GetHealthPct() - fallPercent >= (carrying ? CarrierHealthReserve : LedgeHealthReserve);
+}
+
+void BeginLedge(TravelState& state, TravelMath::Link const& hop)
+{
+    state.ledge = playerbot::TravelRoutes::LedgeState::Walking;
+    state.ledgeFrom = hop.from;
+    state.ledgeTo = hop.to;
+    state.ledgeSinceMs = GameTime::GetGameTimeMS();
+}
+
+std::string NameRoute(BattlegroundTravelMap const& travel, std::vector<uint8> const& nodes, std::size_t next)
+{
+    std::ostringstream names;
+    for (std::size_t i = next; i < nodes.size(); ++i)
+        names << (i > next ? " > " : "") << travel.Nodes[nodes[i]].Name;
+    return names.str();
+}
+}
+
+namespace playerbot
+{
+bool TravelRoutes::TryStartLedge(Player* bot, Position const& destination)
+{
+    TravelView view;
+    if (!OpenTravelView(bot, view) || bot->IsFlying() || bot->IsInWater())
+        return false;
+
+    struct Candidate
+    {
+        float estimate;
+        TravelMath::Link const* hop;
+    };
+    std::vector<Candidate> candidates;
+    for (TravelMath::Link const& link : view.measured->links)
+    {
+        if (!link.jump || !link.usable)
+            continue;
+        Position const& edge = view.travel->Nodes[link.from].Spot;
+        if (destination.GetPositionZ() > edge.GetPositionZ() - LedgeMinDrop ||
+            std::fabs(bot->GetPositionZ() - edge.GetPositionZ()) > LedgeReachVertical ||
+            bot->GetExactDist2d(edge.GetPositionX(), edge.GetPositionY()) > LedgeReach || !CanAffordFall(bot, link.fallPercent))
+            continue;
+        candidates.push_back({ bot->GetExactDist(&edge) + view.travel->Nodes[link.to].Spot.GetExactDist(&destination), &link });
+    }
+    if (candidates.empty())
+        return false;
+
+    TravelState& state = TouchState(bot);
+    if (state.ledge != LedgeState::None)
+        return false;
+
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    if (state.ledgeAskedMs && nowMs - state.ledgeAskedMs < LedgeRecheckMs &&
+        state.ledgeAskedFor.GetExactDist(&destination) < LedgeRecheckDistance)
+        return false;
+    state.ledgeAskedMs = nowMs;
+    state.ledgeAskedFor = destination;
+
+    std::sort(candidates.begin(), candidates.end(), [](Candidate const& a, Candidate const& b) { return a.estimate < b.estimate; });
+    if (candidates.size() > LedgeCandidates)
+        candidates.resize(LedgeCandidates);
+
+    float const direct = WalkLength(bot, *bot, destination);
+    TravelMath::Link const* best = nullptr;
+    float bestCost = Unreachable;
+    float bestLength = Unreachable;
+    for (Candidate const& candidate : candidates)
+    {
+        TravelMath::Link const& hop = *candidate.hop;
+        Position const& edge = view.travel->Nodes[hop.from].Spot;
+        float const toEdge = bot->GetExactDist(&edge) <= LedgeTakeOffReach ? 0.0f : WalkLength(bot, *bot, edge);
+        if (toEdge >= Unreachable)
+            continue;
+        float const onward = WalkLength(bot, view.travel->Nodes[hop.to].Spot, destination);
+        if (onward >= Unreachable)
+            continue;
+
+        float const length = toEdge + hop.length + hop.fallPercent * TravelMath::FallYardsPerPercent + onward;
+        float const cost = length + float((bot->GetGUID().GetCounter() * 31u + hop.from * 17u) % LedgeTasteYards);
+        if (cost < bestCost)
+        {
+            best = &hop;
+            bestCost = cost;
+            bestLength = length;
+        }
+    }
+
+    if (!best || (direct < Unreachable && bestLength + LedgeMinSaving > direct))
+        return false;
+
+    TC_LOG_DEBUG("playerbots.pvp.travel", "Ledge picked: bot={} ({}) {} > {}, {:.0f} yards against {:.0f} on foot.",
+        bot->GetName(), bot->GetGUID().ToString(), view.travel->Nodes[best->from].Name, view.travel->Nodes[best->to].Name,
+        bestLength, direct < Unreachable ? direct : -1.0f);
+    BeginLedge(state, *best);
+    return true;
+}
+
+TravelRoutes::LedgeState TravelRoutes::UpdateLedge(Player* bot, Position& walkTo)
+{
+    if (!IsTakingLedge(bot))
+        return LedgeState::None;
+
+    TravelState& state = TouchState(bot);
+    TravelView view;
+    TravelMath::Link const* hop = OpenTravelView(bot, view) ? FindHop(*view.measured, state.ledgeFrom, state.ledgeTo) : nullptr;
+    if (!hop)
+    {
+        state.ClearLedge();
+        return LedgeState::None;
+    }
+
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    uint32 const elapsedMs = nowMs - state.ledgeSinceMs;
+    Position const& edge = view.travel->Nodes[hop->from].Spot;
+    Position const& landing = view.travel->Nodes[hop->to].Spot;
+
+    if (state.ledge == LedgeState::Airborne)
+    {
+        bool const flying = bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE ||
+            (bot->movespline->Initialized() && !bot->movespline->Finalized());
+        if (elapsedMs < state.flightMs + LedgeLandingGraceMs && (flying || elapsedMs < 250))
+            return LedgeState::Airborne;
+
+        // Down. It hurts as much as it would a player: a bot sends no fall
+        // packets, so the landing is reported for it. Not when the flight was
+        // lost track of - a bot that died on the way and stands at a graveyard.
+        if (elapsedMs < state.flightMs + LedgeLandingGraceMs && bot->GetExactDist2d(landing.GetPositionX(), landing.GetPositionY()) <= 15.0f)
+        {
+            MovementInfo info = bot->m_movementInfo;
+            info.pos.Relocate(bot->GetPosition());
+            bot->SetFallInformation(0, state.takeOffZ + JumpRise);
+            bot->HandleFall(info);
+            bot->SetFallInformation(0, bot->GetPositionZ());
+        }
+        TC_LOG_INFO("playerbots.pvp.travel", "Ledge hop landed: bot={} ({}) {} > {} at ({:.1f}, {:.1f}, {:.1f}), {:.1f} from the landing, after {} ms.",
+            bot->GetName(), bot->GetGUID().ToString(), view.travel->Nodes[hop->from].Name, view.travel->Nodes[hop->to].Name,
+            bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetExactDist(&landing), elapsedMs);
+
+        // Carry on along the route from the landing.
+        if (state.next + 1 < state.nodes.size() && state.nodes[state.next] == hop->from && state.nodes[state.next + 1] == hop->to)
+            ++state.next;
+        state.ClearLedge();
+        return LedgeState::None;
+    }
+
+    if (elapsedMs > LedgeWalkTimeoutMs || !CanAffordFall(bot, hop->fallPercent) ||
+        std::fabs(bot->GetPositionZ() - edge.GetPositionZ()) > LedgeReachVertical + 5.0f)
+    {
+        state.ClearLedge();
+        state.ledgeAskedMs = nowMs;
+        return LedgeState::None;
+    }
+
+    walkTo = edge;
+    if (bot->GetExactDist2d(edge.GetPositionX(), edge.GetPositionY()) > LedgeTakeOffReach ||
+        std::fabs(bot->GetPositionZ() - edge.GetPositionZ()) > 2.5f)
+        return LedgeState::Walking;
+
+    // At the edge, but tied up for a moment.
+    if (bot->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING) ||
+        bot->IsNonMeleeSpellCast(false) || JumpTurn::IsActive(bot))
+        return LedgeState::Walking;
+
+    // An ordinary running jump: the time it takes to come down that far under
+    // gravity sets the pace, and the hump on the spline makes the rest of the
+    // arc fall at exactly one gravity.
+    float const duration = JumpMath::FlightTime(landing.GetPositionZ() - bot->GetPositionZ());
+    if (duration <= 0.0f)
+    {
+        state.ClearLedge();
+        return LedgeState::None;
+    }
+
+    float const distance = bot->GetExactDist(&landing);
+    bot->GetMotionMaster()->Clear();
+    bot->GetMotionMaster()->MoveJump(landing, distance / duration, JumpMath::Gravity * duration / 2.0f);
+    state.ledge = LedgeState::Airborne;
+    state.ledgeSinceMs = nowMs;
+    state.flightMs = uint32(duration * float(IN_MILLISECONDS));
+    state.takeOffZ = bot->GetPositionZ();
+    return LedgeState::Airborne;
+}
+
+bool TravelRoutes::IsTakingLedge(Player const* bot)
+{
+    TravelState const* state = FindState(bot);
+    return state && state->ledge != LedgeState::None;
+}
+
+bool TravelRoutes::NextStep(Player* bot, Position const& goal, Position& walkTo)
+{
+    TravelView view;
+    if (!OpenTravelView(bot, view))
+        return false;
+
+    uint8 const goalNode = NodeAt(*view.travel, goal, RouteGoalNodeReach);
+    if (goalNode == NoNode)
+        return false;
+
+    TravelState& state = TouchState(bot);
+    if (bot->GetExactDist2d(goal.GetPositionX(), goal.GetPositionY()) <= RouteArriveReach &&
+        std::fabs(bot->GetPositionZ() - goal.GetPositionZ()) <= RouteArriveVertical)
+    {
+        state.ClearRoute();
+        return false;
+    }
+
+    if (state.goal != goalNode)
+        state.ClearRoute();
+    state.goal = goalNode;
+
+    while (state.next + 1 < state.nodes.size() && !FindHop(*view.measured, state.nodes[state.next], state.nodes[state.next + 1]) &&
+        bot->GetExactDist(&view.travel->Nodes[state.nodes[state.next]].Spot) <= RouteNodeReach)
+        ++state.next;
+
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    if (state.nodes.empty() || nowMs - state.plannedMs >= RouteReplanMs)
+    {
+        state.plannedMs = nowMs;
+        std::vector<uint8> always;
+        if (!state.nodes.empty())
+            always.push_back(state.nodes[state.next]);
+        std::vector<TravelMath::Approach> const approaches = BuildApproaches(bot, *view.travel, always);
+        TravelMath::Planner const planner(view.travel->Nodes.size(), view.measured->links, CollectThreats(bot, view.battleground),
+            bot->GetHealthPct() - CarrierHealthReserve);
+        TravelMath::Route best = planner.Best(approaches, goalNode);
+
+        float currentCost = Unreachable;
+        if (!state.nodes.empty())
+            for (TravelMath::Approach const& approach : approaches)
+                if (approach.node == state.nodes[state.next])
+                    currentCost = planner.Cost(approach, state.nodes, state.next);
+
+        if (best.Found() && (currentCost >= Unreachable || best.cost + RouteSwitchMargin < currentCost))
+        {
+            TC_LOG_INFO("playerbots.pvp.travel", "Route: bot={} ({}) health={:.0f} takes {} (cost {:.0f}) instead of {} (cost {:.0f}).",
+                bot->GetName(), bot->GetGUID().ToString(), bot->GetHealthPct(), NameRoute(*view.travel, best.nodes, 0), best.cost,
+                state.nodes.empty() ? std::string("nothing") : NameRoute(*view.travel, state.nodes, state.next),
+                currentCost < Unreachable ? currentCost : -1.0f);
+            state.nodes = std::move(best.nodes);
+            state.next = 0;
+        }
+        else if (currentCost >= Unreachable)
+            state.nodes.clear();
+    }
+
+    if (state.nodes.empty() || state.next >= state.nodes.size())
+    {
+        state.next = 0;
+        return false;
+    }
+
+    uint8 const node = state.nodes[state.next];
+    walkTo = view.travel->Nodes[node].Spot;
+    if (state.next + 1 < state.nodes.size() && state.ledge == LedgeState::None && bot->GetExactDist(&walkTo) <= RouteHopReach)
+        if (TravelMath::Link const* hop = FindHop(*view.measured, node, state.nodes[state.next + 1]))
+            BeginLedge(state, *hop);
+    return true;
+}
+
+Position TravelRoutes::ChooseHoldGround(Player* bot, Position const& ownFlagStand)
+{
+    TravelView view;
+    if (!OpenTravelView(bot, view) || bot->GetExactDist2d(ownFlagStand.GetPositionX(), ownFlagStand.GetPositionY()) > HoldDecideReach)
+        return ownFlagStand;
+
+    uint8 const room = NodeAt(*view.travel, ownFlagStand, RouteGoalNodeReach);
+    uint8 roof = NoNode;
+    for (std::size_t i = 0; i < view.travel->Nodes.size(); ++i)
+        if (view.travel->Nodes[i].HoldGround && view.travel->Nodes[i].Spot.GetExactDist(&ownFlagStand) <= HoldGroundReach)
+            roof = uint8(i);
+    if (room == NoNode || roof == NoNode)
+        return ownFlagStand;
+
+    TravelState& state = TouchState(bot);
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    Position const& roofSpot = view.travel->Nodes[roof].Spot;
+    if (state.holdNode == NoNode || nowMs - state.holdDecidedMs >= HoldRecheckMs)
+    {
+        state.holdDecidedMs = nowMs;
+        if (bot->GetExactDist(&roofSpot) <= HoldArrivedReach)
+            state.roofVisited = true;
+        if (!state.waitingSinceMs && (state.roofVisited || bot->GetExactDist(&ownFlagStand) <= RouteArriveReach))
+            state.waitingSinceMs = nowMs;
+
+        std::vector<TravelMath::Threat> const threats = CollectThreats(bot, view.battleground);
+        float const pressure = std::max(ThreatNear(threats, ToPoint(ownFlagStand), HoldHomeReach),
+            ThreatNear(threats, ToPoint(*bot), HoldDangerReach));
+        // Once the roof is called for it stays called for until our flag is
+        // home: coming back down to look would only give the spot away.
+        if (pressure >= 1.8f || (pressure >= 0.5f && bot->GetHealthPct() < 50.0f) ||
+            (state.waitingSinceMs && nowMs - state.waitingSinceMs >= HoldPatienceMs))
+            state.roofWanted = true;
+
+        uint8 chosen = room;
+        if (state.roofWanted)
+        {
+            std::vector<TravelMath::Approach> const approaches = BuildApproaches(bot, *view.travel, { room, roof });
+            TravelMath::Planner const planner(view.travel->Nodes.size(), view.measured->links, threats, bot->GetHealthPct() - CarrierHealthReserve);
+            auto const costOf = [&](uint8 node, float dislike)
+            {
+                TravelMath::Route const route = planner.Best(approaches, node);
+                return route.Found() ? route.cost + dislike + (node == state.holdNode ? 0.0f : HoldSwitchMargin) +
+                    TravelMath::DangerYardsPerEnemy * ThreatNear(threats, ToPoint(view.travel->Nodes[node].Spot), HoldDangerReach) : Unreachable;
+            };
+            if (costOf(roof, 0.0f) < costOf(room, state.roofVisited ? HoldFlagRoomDislikeAfterRoof : HoldFlagRoomDislike))
+                chosen = roof;
+        }
+
+        if (chosen != state.holdNode)
+            TC_LOG_INFO("playerbots.pvp.travel", "Hold ground: bot={} ({}) health={:.0f} pressure={:.1f} waits for its flag at {}.",
+                bot->GetName(), bot->GetGUID().ToString(), bot->GetHealthPct(), pressure, view.travel->Nodes[chosen].Name);
+        state.holdNode = chosen;
+        state.holdSpot = chosen == roof ? roofSpot : ownFlagStand;
+    }
+
+    return state.holdSpot;
+}
+
+void TravelRoutes::StopHolding(Player const* bot)
+{
+    if (!bot)
+        return;
+    if (TravelState* state = LockedFind(g_TravelStates, bot->GetGUID().GetRawValue()))
+        state->ClearHold();
+}
+
+bool TravelRoutes::IsOnHoldGround(Player const* bot)
+{
+    TravelState const* state = FindState(bot);
+    return state && state->holdNode != NoNode && state->roofVisited && state->ledge == LedgeState::None &&
+        bot->GetExactDist(&state->holdSpot) <= HoldArrivedReach;
+}
+
+std::string TravelRoutes::Describe(Player const* bot)
+{
+    TravelView view;
+    TravelState const* state = FindState(bot);
+    if (!state || !OpenTravelView(bot, view))
+        return "no route";
+
+    std::ostringstream line;
+    line << (state->nodes.empty() ? std::string("no route") : "route " + NameRoute(*view.travel, state->nodes, std::min(state->next, state->nodes.size() - 1)));
+    if (state->ledge != LedgeState::None)
+        line << (state->ledge == LedgeState::Airborne ? ", in the air off " : ", walking to ") << view.travel->Nodes[state->ledgeFrom].Name;
+    if (state->holdNode < view.travel->Nodes.size())
+        line << ", holding at " << view.travel->Nodes[state->holdNode].Name;
+    return line.str();
+}
+}

@@ -146,6 +146,32 @@ struct BattlegroundDropExit
     Position Landing;
 };
 
+// The ways across a battleground, drawn for playerbots: places worth naming and
+// the stretches between them. A walk is measured on the navmesh, both ways. A
+// hop leads one way only, from a take-off point at the lip of a ledge to where
+// an ordinary running jump comes down, for ledges whose two ends the navmesh
+// joins only by the long way round. A HoldGround node is where a flag carrier
+// can wait out its own flag when the flag room is too hot.
+struct BattlegroundTravelNode
+{
+    char const* Name = "";
+    Position Spot;
+    bool HoldGround = false;
+};
+
+struct BattlegroundTravelLink
+{
+    uint8 From = 0;
+    uint8 To = 0;
+    bool Jump = false;
+};
+
+struct BattlegroundTravelMap
+{
+    std::vector<BattlegroundTravelNode> Nodes;
+    std::vector<BattlegroundTravelLink> Links;
+};
+
 // A battleground that plays each bot itself, order by order - a MOBA's laning,
 // where the bot's place and its target come from the match (its lane, its wave,
 // the turrets) rather than from objectives. Asked every bot tick
@@ -1162,6 +1188,9 @@ class TC_GAME_API Battleground
         // Rows in `battleground_drop_exit` for this battleground type (Dalaran
         // Sewers' start pipes); a battleground with its own in code overrides.
         virtual void GetDropExits(ObjectGuid /*playerGuid*/, std::vector<BattlegroundDropExit>& exits) const { exits.insert(exits.end(), m_DropExits.begin(), m_DropExits.end()); }
+        // The ways across this battleground (see BattlegroundTravelMap), or none
+        // for bots to take whatever route the navmesh gives.
+        virtual BattlegroundTravelMap const* GetTravelMap() const { return nullptr; }
         virtual void HandleQuestComplete(uint32 /*questid*/, Player* /*player*/) { }
         virtual bool CanActivateGO(int32 /*entry*/, uint32 /*team*/) const { return true; }
         virtual bool IsSpellAllowed(uint32 /*spellId*/, Player const* /*player*/) const { return true; }

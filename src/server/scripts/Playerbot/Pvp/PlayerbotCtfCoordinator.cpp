@@ -20,6 +20,7 @@
 #include "PlayerbotPvpCore.h"
 #include "PlayerbotRandomBotParticipation.h"
 #include "PlayerbotSharedStateGuard.h"
+#include "PlayerbotTravelRoutes.h"
 #include "Battleground.h"
 #include "BattlegroundTP.h"
 #include "BattlegroundWS.h"
@@ -80,7 +81,22 @@ namespace
 
     constexpr float kHandoffStartRange = 30.0f;
     constexpr float kHandoffAbortRange = 45.0f;
-    constexpr float kHandoffEnemyClearRange = 40.0f;
+    // An enemy further off than this does not get to the flag before the
+    // receiver, who is standing on it. Forty yards, as it used to be, is a
+    // quiet moment no carrier ever has.
+    constexpr float kHandoffEnemyClearRange = 20.0f;
+    constexpr float kHandoffReceiverHealthPct = 55.0f;
+    // About to lose the flag anyway: then it goes to somebody beside the
+    // carrier who can keep it, with only the enemies already on top of them in
+    // the way.
+    constexpr float kRescueGiverHealthPct = 35.0f;
+    constexpr float kRescueReceiverHealthPct = 65.0f;
+    constexpr float kRescueWorthMargin = 0.25f;
+    constexpr float kRescueDangerRange = 30.0f;
+    constexpr float kRescueStartRange = 15.0f;
+    constexpr float kRescueAbortRange = 25.0f;
+    constexpr float kRescueEnemyClearRange = 9.0f;
+    constexpr uint32 kRescueConvergeTimeoutMs = 5 * IN_MILLISECONDS;
     constexpr float kHandoffDropRange = 5.0f;
     // A carrier this close to scoring just scores.
     constexpr float kHandoffNearCaptureRange = 35.0f;
@@ -126,6 +142,7 @@ namespace
         ObjectGuid handoffGiver;
         ObjectGuid handoffReceiver;
         ObjectGuid handoffFlagGuid;
+        bool handoffRescue = false;
         uint32 handoffPhaseStartMs = 0;
         uint32 handoffCooldownUntilMs = 0;
     };
@@ -338,6 +355,10 @@ namespace
             if (!viewer->IsWithinDistInMap(other, range) || !viewer->IsValidAttackTarget(other))
                 continue;
 
+            // Stunned, feared or sheeped: not clicking any flag.
+            if (other->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING))
+                continue;
+
             return true;
         }
 
@@ -376,44 +397,101 @@ namespace
     }
 
     // Conditions that must keep holding for the whole handoff, not just at the
-    // start: both alive, still together, and nobody hostile in sight of either.
+    // start: both alive, still together, and no enemy near enough to reach the
+    // flag on the ground before the receiver does.
     bool IsHandoffStillSafe(Battleground const* battleground, Map* map, FlagSnapshot const& flags,
-        Player const* giver, Player const* receiver)
+        Player const* giver, Player const* receiver, bool rescue)
     {
         if (!IsAliveParticipant(giver) || !IsAliveParticipant(receiver))
             return false;
-        if (!giver->IsWithinDistInMap(receiver, kHandoffAbortRange))
+        if (!giver->IsWithinDistInMap(receiver, rescue ? kRescueAbortRange : kHandoffAbortRange))
             return false;
 
-        return !HasVisibleEnemyNear(battleground, map, giver, flags.team, kHandoffEnemyClearRange) &&
-            !HasVisibleEnemyNear(battleground, map, receiver, flags.team, kHandoffEnemyClearRange);
+        float const clearRange = rescue ? kRescueEnemyClearRange : kHandoffEnemyClearRange;
+        return !HasVisibleEnemyNear(battleground, map, giver, flags.team, clearRange) &&
+            (rescue || !HasVisibleEnemyNear(battleground, map, receiver, flags.team, clearRange));
     }
 
-    bool CanStartHandoff(Battleground const* battleground, Map* map, FlagSnapshot const& flags,
-        Player const* giver, Player const* receiver, uint32 nowMs)
+    // How likely a bot is to get the flag home from here: what its class can
+    // do with one, and how much of it is left to do it with.
+    float GetCarrierWorth(Player const* player, uint32 nowMs)
     {
+        float worth = 0.0f;
+        switch (GetCachedRunnerPriority(player, nowMs))
+        {
+            case 4: worth = 1.0f; break;
+            case 3: worth = 0.95f; break;
+            case 2: worth = 0.85f; break;
+            case 1: worth = 0.75f; break;
+            default:
+                switch (player->GetClass())
+                {
+                    case CLASS_WARRIOR:
+                    case CLASS_PALADIN:
+                        worth = 0.7f;
+                        break;
+                    case CLASS_PRIEST:
+                    case CLASS_WARLOCK:
+                        worth = 0.5f;
+                        break;
+                    default:
+                        worth = 0.6f;
+                        break;
+                }
+                break;
+        }
+        return worth * (0.35f + 0.65f * player->GetHealthPct() / 100.0f);
+    }
+
+    // The teammate a carrier should hand its flag to right now, or nobody. A
+    // better runner by class takes it in any quiet moment; a carrier about to
+    // die hands it to anybody beside it with a much better chance.
+    Player* FindHandoffReceiver(Battleground const* battleground, Map* map, FlagSnapshot const& flags,
+        Player const* giver, std::vector<Player*> const& bots, uint32 nowMs, bool& rescue)
+    {
+        rescue = false;
         // Only bots are asked to give up a flag, and only a bot is handed one.
-        if (!IsBotControlled(giver) || !IsBotControlled(receiver))
-            return false;
-        if (flags.enemyFlagState != kFlagOnPlayer)
-            return false;
+        if (!IsBotControlled(giver) || flags.enemyFlagState != kFlagOnPlayer || CanCarrierScoreSoon(flags, giver))
+            return nullptr;
+        // In the air off a ledge, or walking up to one, it is going somewhere
+        // the others are not.
+        if (playerbot::TravelRoutes::IsTakingLedge(giver))
+            return nullptr;
 
-        // Only to a better runner. An equal one never comes up: holding the flag
-        // outranks holding the job, so a carrier of the runner's class already
-        // IS the runner.
-        if (GetCachedRunnerPriority(receiver, nowMs) <= GetCachedRunnerPriority(giver, nowMs))
-            return false;
+        uint8 const giverTier = GetCachedRunnerPriority(giver, nowMs);
+        float const giverWorth = GetCarrierWorth(giver, nowMs);
+        bool const dying = giver->GetHealthPct() < kRescueGiverHealthPct &&
+            HasVisibleEnemyNear(battleground, map, giver, flags.team, kRescueDangerRange);
 
-        if (!giver->IsWithinDistInMap(receiver, kHandoffStartRange) || !giver->IsWithinLOSInMap(receiver))
-            return false;
+        Player* best = nullptr;
+        float bestWorth = 0.0f;
+        bool bestRescue = false;
+        for (Player* receiver : bots)
+        {
+            if (receiver == giver || !IsAliveParticipant(receiver) || receiver->GetVehicle())
+                continue;
 
-        if (CanCarrierScoreSoon(flags, giver))
-            return false;
+            bool const better = GetCachedRunnerPriority(receiver, nowMs) > giverTier &&
+                receiver->GetHealthPct() >= kHandoffReceiverHealthPct && giver->IsWithinDistInMap(receiver, kHandoffStartRange);
+            float const worth = GetCarrierWorth(receiver, nowMs);
+            bool const rescuer = dying && receiver->GetHealthPct() >= kRescueReceiverHealthPct &&
+                worth >= giverWorth + kRescueWorthMargin && giver->IsWithinDistInMap(receiver, kRescueStartRange);
+            if ((!better && !rescuer) || (best && worth <= bestWorth) || !giver->IsWithinLOSInMap(receiver))
+                continue;
 
-        if (receiver->GetVehicle())
-            return false;
+            if (better && IsHandoffStillSafe(battleground, map, flags, giver, receiver, false))
+                bestRescue = false;
+            else if (rescuer && IsHandoffStillSafe(battleground, map, flags, giver, receiver, true))
+                bestRescue = true;
+            else
+                continue;
 
-        return IsHandoffStillSafe(battleground, map, flags, giver, receiver);
+            best = receiver;
+            bestWorth = worth;
+        }
+
+        rescue = bestRescue;
+        return best;
     }
 
     // Registers this plan as in use and, at most once a minute, drops plans of
@@ -457,6 +535,7 @@ namespace
         plan.handoffGiver.Clear();
         plan.handoffReceiver.Clear();
         plan.handoffFlagGuid.Clear();
+        plan.handoffRescue = false;
         plan.handoffPhaseStartMs = nowMs;
         plan.handoffCooldownUntilMs = nowMs + cooldownMs;
     }
@@ -589,32 +668,45 @@ namespace
         switch (plan.handoffPhase)
         {
             case HandoffPhase::None:
-                if (nowMs >= plan.handoffCooldownUntilMs && giver && runner && giver != runner &&
-                    CanStartHandoff(battleground, map, flags, giver, runner, nowMs))
+            {
+                if (nowMs < plan.handoffCooldownUntilMs || !giver || !IsAliveParticipant(giver))
+                    break;
+
+                std::vector<Player*> candidates;
+                candidates.reserve(bots.size());
+                for (Member const& member : bots)
+                    if (member.alive)
+                        candidates.push_back(member.player);
+
+                bool rescue = false;
+                if (Player* receiver = FindHandoffReceiver(battleground, map, flags, giver, candidates, nowMs, rescue))
                 {
                     plan.handoffPhase = HandoffPhase::Converging;
                     plan.handoffGiver = giver->GetGUID();
-                    plan.handoffReceiver = runner->GetGUID();
+                    plan.handoffReceiver = receiver->GetGUID();
                     plan.handoffFlagGuid.Clear();
+                    plan.handoffRescue = rescue;
                     plan.handoffPhaseStartMs = nowMs;
-                    TC_LOG_INFO("playerbots.pvp.ctf", "CTF handoff started: bg={} giver={} ({}) receiver={} ({}) distance={:.1f}.",
-                        battleground->GetInstanceID(), giver->GetName(), giver->GetGUID().ToString(),
-                        runner->GetName(), runner->GetGUID().ToString(), giver->GetDistance(runner));
+                    TC_LOG_INFO("playerbots.pvp.ctf", "CTF handoff started: bg={} giver={} ({}, {:.0f}% health) receiver={} ({}, {:.0f}% health) distance={:.1f}{}.",
+                        battleground->GetInstanceID(), giver->GetName(), giver->GetGUID().ToString(), giver->GetHealthPct(),
+                        receiver->GetName(), receiver->GetGUID().ToString(), receiver->GetHealthPct(), giver->GetDistance(receiver),
+                        rescue ? ", to save the flag" : "");
                 }
                 break;
+            }
             case HandoffPhase::Converging:
             {
                 Player* receiver = ObjectAccessor::GetPlayer(map, plan.handoffReceiver);
                 if (!giver || giver->GetGUID() != plan.handoffGiver)
                     EndHandoff(plan, nowMs, kHandoffAbortCooldownMs, "giver-no-longer-carrying");
-                else if (!receiver || plan.handoffReceiver != runnerGuid)
-                    EndHandoff(plan, nowMs, kHandoffAbortCooldownMs, "receiver-no-longer-runner");
-                else if (nowMs - plan.handoffPhaseStartMs >= kHandoffConvergeTimeoutMs)
+                else if (!receiver)
+                    EndHandoff(plan, nowMs, kHandoffAbortCooldownMs, "receiver-lost");
+                else if (nowMs - plan.handoffPhaseStartMs >= (plan.handoffRescue ? kRescueConvergeTimeoutMs : kHandoffConvergeTimeoutMs))
                     EndHandoff(plan, nowMs, kHandoffAbortCooldownMs, "timed-out");
                 else if (CanCarrierScoreSoon(flags, giver))
                     EndHandoff(plan, nowMs, kHandoffDoneCooldownMs, "carrier-can-score");
-                else if (!IsHandoffStillSafe(battleground, map, flags, giver, receiver))
-                    EndHandoff(plan, nowMs, kHandoffAbortCooldownMs, "unsafe");
+                else if (!IsHandoffStillSafe(battleground, map, flags, giver, receiver, plan.handoffRescue))
+                    EndHandoff(plan, nowMs, plan.handoffRescue ? kHandoffDoneCooldownMs : kHandoffAbortCooldownMs, "unsafe");
                 break;
             }
             case HandoffPhase::Dropped:
@@ -672,7 +764,8 @@ namespace
         if (enemyFlag)
         {
             enemyFlagDistance = bot->GetDistance(enemyFlag);
-            if (orders.isDesignatedRunner)
+            // The runner, and whoever the flag was just put down for.
+            if (orders.isDesignatedRunner || (enemyFlagOnGround && plan.handoffPhase == HandoffPhase::Dropped && plan.handoffReceiver == botGuid))
                 enemyPickupAllowed = true;
             else
             {
@@ -690,7 +783,7 @@ namespace
                 }
             }
 
-            // A flag just put down for the runner belongs to the runner.
+            // A flag just put down for somebody is theirs.
             if (enemyPickupAllowed && enemyFlagOnGround && plan.handoffPhase == HandoffPhase::Dropped &&
                 plan.handoffReceiver != botGuid)
                 enemyPickupAllowed = false;
@@ -806,7 +899,8 @@ bool CtfCoordinator::GetOrders(Player const* bot, CtfBotOrders& orders)
     if (!flags.teamCarrierGuid.IsEmpty() && flags.teamCarrierGuid == botGuid)
     {
         orders.role = CtfRole::Carrier;
-        orders.carrierHolding = !orders.ownFlagAtBase && bot->GetExactDist(flags.ownFlagStand) <= kCarrierHoldRange;
+        orders.carrierHolding = !orders.ownFlagAtBase &&
+            (bot->GetExactDist(flags.ownFlagStand) <= kCarrierHoldRange || TravelRoutes::IsOnHoldGround(bot));
         if (plan.handoffPhase == HandoffPhase::Converging && plan.handoffGiver == botGuid)
         {
             orders.handoffGive = true;
@@ -818,16 +912,17 @@ bool CtfCoordinator::GetOrders(Player const* bot, CtfBotOrders& orders)
     if (orders.isDesignatedRunner)
     {
         orders.role = CtfRole::Runner;
-        if (plan.handoffPhase != HandoffPhase::None && plan.handoffReceiver == botGuid)
-        {
-            orders.handoffReceive = true;
-            orders.handoffPartnerGuid = plan.handoffGiver;
-        }
     }
     else
     {
         auto const roleItr = plan.roles.find(botGuid);
         orders.role = roleItr != plan.roles.end() ? roleItr->second : CtfRole::Midfield;
+    }
+
+    if (plan.handoffPhase != HandoffPhase::None && plan.handoffReceiver == botGuid)
+    {
+        orders.handoffReceive = true;
+        orders.handoffPartnerGuid = plan.handoffGiver;
     }
 
     ResolvePickup(battleground, map, flags, plan, bot, orders);
@@ -871,9 +966,8 @@ bool CtfCoordinator::DropFlagForHandoff(Player* giver)
     }
 
     Player* receiver = ObjectAccessor::GetPlayer(map, plan.handoffReceiver);
-    if (!receiver || plan.handoffReceiver != plan.runnerGuid ||
-        !giver->IsWithinDistInMap(receiver, kHandoffDropRange) ||
-        !IsHandoffStillSafe(battleground, map, flags, giver, receiver))
+    if (!receiver || !giver->IsWithinDistInMap(receiver, kHandoffDropRange) ||
+        !IsHandoffStillSafe(battleground, map, flags, giver, receiver, plan.handoffRescue))
         return false;
 
     battleground->EventPlayerDroppedFlag(giver);
