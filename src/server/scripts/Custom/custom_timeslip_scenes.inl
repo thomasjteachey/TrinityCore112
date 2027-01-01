@@ -330,7 +330,7 @@ namespace Hillsbrad
             { 927002, -388.0f, -654.0f, 3.5f },         // the cage
             { 927003, -398.0f, -628.0f, 1.9f },         // the wagon
             { 927004, -391.0f, -637.0f, 0.0f },         // their fire
-            { 927005, -403.5f, -662.0f, 3.5f },         // and the banners of a kingdom that was there
+            { 927005, -401.0f, -671.0f, 3.5f },         // and the banners of a kingdom that was there
             { 927005, -414.0f, -633.0f, 3.5f },
         };
         scene.Cast =
