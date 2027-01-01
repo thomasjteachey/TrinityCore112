@@ -1,0 +1,12 @@
+# Testing the tales without a client
+
+Runs on the server, next to a private realm (`tc-talestest`, databases `talestest_*`) that players cannot see. Installed in
+`~/wow/tools/tales-setup/`; the worldserver comes from `tools/tanaris/realm/rts.sh build <commit>` (kept in `tanaris-setup/build/kept`).
+Only one test realm runs at a time.
+
+- `testrealm.sh create|world|chars|start|stop|status|cmd|sql`: the realm.
+- `drive.py [tale | tale.variant ...]`: plays the strangers to bot stand-ins, answers, strikes, and checks lines, costume and the clean-up.
+- `aside.py near|far [name | name! ...]`: the same for the background scenes. `far` lands the cast the way live does.
+- `r2.sh`, `last.sh <build>`: start the realm, play, always stop it.
+
+Stand-ins are strong and held in place, so a fight against them may never end: not a fault of the tale.
