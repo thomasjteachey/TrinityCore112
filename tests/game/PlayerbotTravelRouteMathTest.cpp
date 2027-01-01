@@ -113,6 +113,20 @@ TEST_CASE("Playerbot travel: a full tunnel sends the carrier over the top", "[Pl
     }
 }
 
+TEST_CASE("Playerbot travel: a toll is charged one way, to those who mind it", "[Playerbot]")
+{
+    std::vector<Link> links = Base();
+    links[0].toll = 200.0f;
+    REQUIRE(Planner(NodeCount, links, {}, 70.0f).Best({ AtFlag }, Field).nodes == Nodes{ Flag, Mouth, Field });
+    REQUIRE(Planner(NodeCount, links, {}, 70.0f, 1.0f).Best({ AtFlag }, Field).nodes == Nodes{ Flag, Plateau, Edge, Landing, Field });
+
+    Planner const minds(NodeCount, links, {}, 70.0f, 1.0f);
+    Route const home = minds.Best({ AtField }, Flag);
+    REQUIRE(home.nodes == Nodes{ Field, Mouth, Flag });
+    REQUIRE(home.cost == Approx(300.0f));
+    REQUIRE(minds.Cost(AtFlag, { Flag, Mouth, Field }, 0) == Approx(500.0f));
+}
+
 TEST_CASE("Playerbot travel: people overhead are not in the tunnel", "[Playerbot]")
 {
     std::vector<Link> const links = Base();

@@ -34,9 +34,9 @@ namespace playerbot
 //
 // Nothing here ever decides that a drop looks jumpable. A bot leaves the
 // navmesh only from a take-off point the battleground names, to the landing it
-// names, on the arc an ordinary running jump makes, and only when that is much
-// shorter than the walk. Anything cleverer was tried in May and July 2026 and
-// floated bots down the air or dove them through floors.
+// names, on the arc an ordinary running jump makes, and only on the way out of
+// its base or when that is shorter than the walk. Anything cleverer was tried in
+// May and July 2026 and floated bots down the air or dove them through floors.
 //
 // This class picks; PlayerbotPvpLifecycleActions.cpp does the walking. All
 // calls for one bot come from its own map's update thread.
@@ -50,7 +50,7 @@ public:
         Airborne
     };
 
-    // Starts a hop when one saves a good part of the walk to the destination.
+    // Starts a hop when one is the shorter way to the destination.
     static bool TryStartLedge(Player* bot, Position const& destination);
     // Carries a started hop on: to the edge, off it, and the landing.
     static LedgeState UpdateLedge(Player* bot, Position& walkTo);
@@ -60,6 +60,18 @@ public:
     // False when the bot should simply walk there: no map, or nearly there.
     // A hop on the way is started here and then belongs to UpdateLedge.
     static bool NextStep(Player* bot, Position const& goal, Position& walkTo);
+
+    // The way out of its own base: over the top, where it can mount, and off the
+    // graveyard. A bot at the flag room, up on top or at the graveyard can start
+    // on it, towards a place out in the field or just out.
+    static bool IsAtWayOut(Player* bot);
+    static bool StartWayOut(Player* bot, Position const* destination = nullptr);
+    // The next stretch of it. False once it is out, or has somebody to fight.
+    static bool NextStepOut(Player* bot, Position& walkTo);
+    static bool IsLeavingBase(Player const* bot);
+    static void StopLeaving(Player const* bot);
+    // Somewhere on that way, feet on the ground: time to get on a mount.
+    static bool MayMountOnTheWay(Player const* bot);
 
     // Where a carrier waits for its own flag: the flag room, or the roof once
     // the flag room is no place to be.

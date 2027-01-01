@@ -54,12 +54,15 @@ constexpr uint8 NoNode = 0xFF;
 // What an ordinary jump adds to the height it comes down from.
 constexpr float JumpRise = JumpMath::JumpSpeed * JumpMath::JumpSpeed / (2.0f * JumpMath::Gravity);
 
-// A hop has to be worth it: bots do not throw themselves off a cliff to save a
-// few steps.
-constexpr float LedgeMinSaving = 30.0f;
+// What the landing hurts is part of the sum already, so near enough any saving
+// is worth the hop.
+constexpr float LedgeMinSaving = 5.0f;
 constexpr float LedgeReach = 45.0f;
 constexpr float LedgeReachVertical = 10.0f;
 constexpr float LedgeMinDrop = 7.0f;
+// A place as high as the ledge can still be over the other side of the field;
+// this near it is on the same piece of ground.
+constexpr float LedgeSameGround = 90.0f;
 constexpr float LedgeTakeOffReach = 1.8f;
 constexpr std::size_t LedgeCandidates = 3;
 // The ledges of one graveyard are about as good as each other. Each bot likes
@@ -83,6 +86,19 @@ constexpr std::size_t RouteApproaches = 6;
 // more than the yards say.
 constexpr float RouteSwitchMargin = 25.0f;
 constexpr float CarrierHealthReserve = 30.0f;
+
+constexpr float WayOutRoomReach = 45.0f;
+constexpr float WayOutTopReach = 35.0f;
+constexpr float WayOutStartVertical = 9.0f;
+constexpr float WayOutNodeReach = 12.0f;
+// Past the graveyard by this much, measured from the flag room, is the field.
+constexpr float WayOutFieldMargin = 25.0f;
+constexpr float WayOutEnemyReach = 40.0f;
+constexpr float WayOutEnemyVertical = 9.0f;
+constexpr float WayOutFallenOff = 12.0f;
+constexpr float WayOutMinHealth = 35.0f;
+constexpr uint32 WayOutTimeoutMs = 75 * IN_MILLISECONDS;
+constexpr uint32 WayOutRetryMs = 6 * IN_MILLISECONDS;
 
 constexpr float HoldGroundReach = 120.0f;
 constexpr float HoldDecideReach = 150.0f;
@@ -145,6 +161,12 @@ struct TravelState
     std::size_t next = 0;
     uint8 goal = NoNode;
     uint32 plannedMs = 0;
+
+    // Leaving the base: the next of the way out's nodes, 0 when it is not.
+    std::size_t wayOutNext = 0;
+    uint32 wayOutSinceMs = 0;
+    uint32 wayOutNotBeforeMs = 0;
+    Position wayOutGoal;
 
     uint8 holdNode = NoNode;
     Position holdSpot;
@@ -312,6 +334,7 @@ std::shared_ptr<MeasuredMap const> GetMeasuredMap(Player const* bot, Battlegroun
         link.from = declared.From;
         link.to = declared.To;
         link.jump = declared.Jump;
+        link.toll = declared.Toll;
         if (declared.From < travel.Nodes.size() && declared.To < travel.Nodes.size())
         {
             Position const& from = travel.Nodes[declared.From].Spot;
@@ -426,6 +449,60 @@ float ThreatNear(std::vector<TravelMath::Threat> const& threats, TravelMath::Poi
     return weight;
 }
 
+// The stops of a team's way out, the field it leads to last.
+struct WayOutView
+{
+    BattlegroundTravelMap const& travel;
+    std::vector<uint8> const& way;
+
+    Position const& Spot(std::size_t i) const { return travel.Nodes[way[i]].Spot; }
+    std::size_t Graveyard() const { return way.size() - 2; }
+    float FromRoom(Position const& spot) const { return spot.GetExactDist2d(Spot(0).GetPositionX(), Spot(0).GetPositionY()); }
+    bool IsField(Position const& spot) const { return FromRoom(spot) > FromRoom(Spot(Graveyard())) + WayOutFieldMargin; }
+
+    // The stop the bot stands at, the furthest along; way.size() for none.
+    std::size_t StopAt(Player const* bot) const
+    {
+        for (std::size_t i = Graveyard() + 1; i-- > 0;)
+            if (bot->GetExactDist2d(Spot(i).GetPositionX(), Spot(i).GetPositionY()) <= (i ? WayOutTopReach : WayOutRoomReach) &&
+                std::fabs(bot->GetPositionZ() - Spot(i).GetPositionZ()) <= WayOutStartVertical)
+                return i;
+        return way.size();
+    }
+
+    bool HasFallenOff(Player const* bot) const
+    {
+        float lowest = Spot(0).GetPositionZ();
+        for (std::size_t i = 1; i <= Graveyard(); ++i)
+            lowest = std::min(lowest, Spot(i).GetPositionZ());
+        return bot->GetPositionZ() < lowest - WayOutFallenOff;
+    }
+};
+
+std::optional<WayOutView> GetWayOut(TravelView const& view, Player const* bot)
+{
+    TeamId const team = ResolveTeam(view.battleground, bot);
+    if ((team != TEAM_ALLIANCE && team != TEAM_HORDE) || view.travel->WayOut[team].size() < 3)
+        return std::nullopt;
+    return WayOutView{ *view.travel, view.travel->WayOut[team] };
+}
+
+// Somebody to fight up here. People down in the field are where the bot is
+// going anyway.
+bool HasCompanyOnTop(Player const* bot, Battleground const* battleground)
+{
+    for (TravelMath::Threat const& threat : CollectThreats(bot, battleground))
+        if (std::fabs(threat.at.z - bot->GetPositionZ()) <= WayOutEnemyVertical && bot->GetExactDist2d(threat.at.x, threat.at.y) <= WayOutEnemyReach)
+            return true;
+    return false;
+}
+
+// Some bots like the tunnel, some the top; each keeps its taste for a match.
+float TollShare(Player const* bot)
+{
+    return float((bot->GetGUID().GetCounter() * 37u + bot->GetInstanceId() * 53u) % 100u) / 100.0f;
+}
+
 uint8 NodeAt(BattlegroundTravelMap const& travel, Position const& spot, float reach)
 {
     uint8 best = NoNode;
@@ -493,30 +570,13 @@ bool CanAffordFall(Player const* bot, float fallPercent)
     return bot->GetHealthPct() - fallPercent >= (carrying ? CarrierHealthReserve : LedgeHealthReserve);
 }
 
-void BeginLedge(TravelState& state, TravelMath::Link const& hop)
+// The hop that costs least on the way to a place, if the bot has one in reach.
+// Always: it is going over the edge in any case. Otherwise only when that beats
+// walking there.
+TravelMath::Link const* PickLedge(Player const* bot, TravelView const& view, TravelState& state, Position const& destination, bool always)
 {
-    state.ledge = playerbot::TravelRoutes::LedgeState::Walking;
-    state.ledgeFrom = hop.from;
-    state.ledgeTo = hop.to;
-    state.ledgeSinceMs = GameTime::GetGameTimeMS();
-}
-
-std::string NameRoute(BattlegroundTravelMap const& travel, std::vector<uint8> const& nodes, std::size_t next)
-{
-    std::ostringstream names;
-    for (std::size_t i = next; i < nodes.size(); ++i)
-        names << (i > next ? " > " : "") << travel.Nodes[nodes[i]].Name;
-    return names.str();
-}
-}
-
-namespace playerbot
-{
-bool TravelRoutes::TryStartLedge(Player* bot, Position const& destination)
-{
-    TravelView view;
-    if (!OpenTravelView(bot, view) || bot->IsFlying() || bot->IsInWater())
-        return false;
+    if (bot->IsFlying() || bot->IsInWater())
+        return nullptr;
 
     struct Candidate
     {
@@ -529,23 +589,19 @@ bool TravelRoutes::TryStartLedge(Player* bot, Position const& destination)
         if (!link.jump || !link.usable)
             continue;
         Position const& edge = view.travel->Nodes[link.from].Spot;
-        if (destination.GetPositionZ() > edge.GetPositionZ() - LedgeMinDrop ||
+        if ((destination.GetPositionZ() > edge.GetPositionZ() - LedgeMinDrop && bot->GetExactDist2d(destination.GetPositionX(), destination.GetPositionY()) < LedgeSameGround) ||
             std::fabs(bot->GetPositionZ() - edge.GetPositionZ()) > LedgeReachVertical ||
             bot->GetExactDist2d(edge.GetPositionX(), edge.GetPositionY()) > LedgeReach || !CanAffordFall(bot, link.fallPercent))
             continue;
         candidates.push_back({ bot->GetExactDist(&edge) + view.travel->Nodes[link.to].Spot.GetExactDist(&destination), &link });
     }
     if (candidates.empty())
-        return false;
-
-    TravelState& state = TouchState(bot);
-    if (state.ledge != LedgeState::None)
-        return false;
+        return nullptr;
 
     uint32 const nowMs = GameTime::GetGameTimeMS();
-    if (state.ledgeAskedMs && nowMs - state.ledgeAskedMs < LedgeRecheckMs &&
+    if (!always && state.ledgeAskedMs && nowMs - state.ledgeAskedMs < LedgeRecheckMs &&
         state.ledgeAskedFor.GetExactDist(&destination) < LedgeRecheckDistance)
-        return false;
+        return nullptr;
     state.ledgeAskedMs = nowMs;
     state.ledgeAskedFor = destination;
 
@@ -553,7 +609,7 @@ bool TravelRoutes::TryStartLedge(Player* bot, Position const& destination)
     if (candidates.size() > LedgeCandidates)
         candidates.resize(LedgeCandidates);
 
-    float const direct = WalkLength(bot, *bot, destination);
+    float const direct = always ? Unreachable : WalkLength(bot, *bot, destination);
     TravelMath::Link const* best = nullptr;
     float bestCost = Unreachable;
     float bestLength = Unreachable;
@@ -579,12 +635,47 @@ bool TravelRoutes::TryStartLedge(Player* bot, Position const& destination)
     }
 
     if (!best || (direct < Unreachable && bestLength + LedgeMinSaving > direct))
-        return false;
+        return nullptr;
 
     TC_LOG_DEBUG("playerbots.pvp.travel", "Ledge picked: bot={} ({}) {} > {}, {:.0f} yards against {:.0f} on foot.",
         bot->GetName(), bot->GetGUID().ToString(), view.travel->Nodes[best->from].Name, view.travel->Nodes[best->to].Name,
         bestLength, direct < Unreachable ? direct : -1.0f);
-    BeginLedge(state, *best);
+    return best;
+}
+
+void BeginLedge(TravelState& state, TravelMath::Link const& hop)
+{
+    state.ledge = playerbot::TravelRoutes::LedgeState::Walking;
+    state.ledgeFrom = hop.from;
+    state.ledgeTo = hop.to;
+    state.ledgeSinceMs = GameTime::GetGameTimeMS();
+}
+
+std::string NameRoute(BattlegroundTravelMap const& travel, std::vector<uint8> const& nodes, std::size_t next)
+{
+    std::ostringstream names;
+    for (std::size_t i = next; i < nodes.size(); ++i)
+        names << (i > next ? " > " : "") << travel.Nodes[nodes[i]].Name;
+    return names.str();
+}
+}
+
+namespace playerbot
+{
+bool TravelRoutes::TryStartLedge(Player* bot, Position const& destination)
+{
+    TravelView view;
+    if (!OpenTravelView(bot, view))
+        return false;
+
+    TravelState& state = TouchState(bot);
+    if (state.ledge != LedgeState::None)
+        return false;
+
+    TravelMath::Link const* hop = PickLedge(bot, view, state, destination, false);
+    if (!hop)
+        return false;
+    BeginLedge(state, *hop);
     return true;
 }
 
@@ -636,7 +727,11 @@ TravelRoutes::LedgeState TravelRoutes::UpdateLedge(Player* bot, Position& walkTo
         return LedgeState::None;
     }
 
-    if (elapsedMs > LedgeWalkTimeoutMs || !CanAffordFall(bot, hop->fallPercent) ||
+    // Getting on its mount, or calling its demon, before it jumps.
+    if (bot->IsNonMeleeSpellCast(false))
+        state.ledgeSinceMs = nowMs;
+
+    if (nowMs - state.ledgeSinceMs > LedgeWalkTimeoutMs || !CanAffordFall(bot, hop->fallPercent) ||
         std::fabs(bot->GetPositionZ() - edge.GetPositionZ()) > LedgeReachVertical + 5.0f)
     {
         state.ClearLedge();
@@ -715,7 +810,7 @@ bool TravelRoutes::NextStep(Player* bot, Position const& goal, Position& walkTo)
             always.push_back(state.nodes[state.next]);
         std::vector<TravelMath::Approach> const approaches = BuildApproaches(bot, *view.travel, always);
         TravelMath::Planner const planner(view.travel->Nodes.size(), view.measured->links, CollectThreats(bot, view.battleground),
-            bot->GetHealthPct() - CarrierHealthReserve);
+            bot->GetHealthPct() - CarrierHealthReserve, TollShare(bot));
         TravelMath::Route best = planner.Best(approaches, goalNode);
 
         float currentCost = Unreachable;
@@ -749,6 +844,106 @@ bool TravelRoutes::NextStep(Player* bot, Position const& goal, Position& walkTo)
         if (TravelMath::Link const* hop = FindHop(*view.measured, node, state.nodes[state.next + 1]))
             BeginLedge(state, *hop);
     return true;
+}
+
+bool TravelRoutes::IsAtWayOut(Player* bot)
+{
+    TravelView view;
+    if (!OpenTravelView(bot, view))
+        return false;
+    std::optional<WayOutView> const out = GetWayOut(view, bot);
+    return out && out->StopAt(bot) < out->way.size();
+}
+
+bool TravelRoutes::StartWayOut(Player* bot, Position const* destination)
+{
+    TravelView view;
+    if (!OpenTravelView(bot, view) || bot->GetHealthPct() < WayOutMinHealth)
+        return false;
+
+    std::optional<WayOutView> const out = GetWayOut(view, bot);
+    if (!out || (destination && !out->IsField(*destination)))
+        return false;
+    std::size_t const stop = out->StopAt(bot);
+    if (stop >= out->way.size())
+        return false;
+
+    TravelState& state = TouchState(bot);
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    if (state.wayOutNext || state.ledge != LedgeState::None || (state.wayOutNotBeforeMs && int32(state.wayOutNotBeforeMs - nowMs) > 0))
+        return false;
+    if (HasCompanyOnTop(bot, view.battleground))
+    {
+        state.wayOutNotBeforeMs = nowMs + WayOutRetryMs / 3;
+        return false;
+    }
+
+    state.wayOutNext = stop + 1;
+    state.wayOutSinceMs = nowMs;
+    state.wayOutGoal = destination ? *destination : out->Spot(out->way.size() - 1);
+    TC_LOG_DEBUG("playerbots.pvp.travel", "Way out: bot={} ({}) leaves its base from the {}.",
+        bot->GetName(), bot->GetGUID().ToString(), view.travel->Nodes[out->way[stop]].Name);
+    return true;
+}
+
+bool TravelRoutes::NextStepOut(Player* bot, Position& walkTo)
+{
+    if (!IsLeavingBase(bot))
+        return false;
+
+    TravelState& state = TouchState(bot);
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    TravelView view;
+    std::optional<WayOutView> const out = OpenTravelView(bot, view) ? GetWayOut(view, bot) : std::nullopt;
+    if (!out || state.wayOutNext >= out->way.size() || nowMs - state.wayOutSinceMs > WayOutTimeoutMs ||
+        out->HasFallenOff(bot) || HasCompanyOnTop(bot, view.battleground))
+    {
+        state.wayOutNext = 0;
+        state.wayOutNotBeforeMs = nowMs + WayOutRetryMs;
+        return false;
+    }
+
+    while (state.wayOutNext <= out->Graveyard() && bot->GetExactDist(&out->Spot(state.wayOutNext)) <= WayOutNodeReach)
+        ++state.wayOutNext;
+    if (state.wayOutNext <= out->Graveyard())
+    {
+        walkTo = out->Spot(state.wayOutNext);
+        return true;
+    }
+
+    // Up at the ledges. Whichever this bot likes takes it down. Too hurt to
+    // jump, it is on its own from here.
+    state.wayOutNext = 0;
+    TravelMath::Link const* hop = state.ledge == LedgeState::None ? PickLedge(bot, view, state, state.wayOutGoal, true) : nullptr;
+    if (!hop)
+    {
+        state.wayOutNotBeforeMs = nowMs + WayOutRetryMs;
+        return false;
+    }
+    BeginLedge(state, *hop);
+    walkTo = view.travel->Nodes[hop->from].Spot;
+    return true;
+}
+
+bool TravelRoutes::IsLeavingBase(Player const* bot)
+{
+    TravelState const* state = FindState(bot);
+    return state && state->wayOutNext;
+}
+
+void TravelRoutes::StopLeaving(Player const* bot)
+{
+    if (!IsLeavingBase(bot))
+        return;
+    TravelState& state = TouchState(bot);
+    state.wayOutNext = 0;
+    state.wayOutNotBeforeMs = GameTime::GetGameTimeMS() + WayOutRetryMs;
+}
+
+bool TravelRoutes::MayMountOnTheWay(Player const* bot)
+{
+    TravelState const* state = FindState(bot);
+    return state && (state->wayOutNext || state->ledge == LedgeState::Walking);
 }
 
 Position TravelRoutes::ChooseHoldGround(Player* bot, Position const& ownFlagStand)
@@ -836,6 +1031,8 @@ std::string TravelRoutes::Describe(Player const* bot)
     line << (state->nodes.empty() ? std::string("no route") : "route " + NameRoute(*view.travel, state->nodes, std::min(state->next, state->nodes.size() - 1)));
     if (state->ledge != LedgeState::None)
         line << (state->ledge == LedgeState::Airborne ? ", in the air off " : ", walking to ") << view.travel->Nodes[state->ledgeFrom].Name;
+    if (state->wayOutNext)
+        line << ", leaving the base";
     if (state->holdNode < view.travel->Nodes.size())
         line << ", holding at " << view.travel->Nodes[state->holdNode].Name;
     return line.str();

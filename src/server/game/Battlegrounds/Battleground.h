@@ -164,12 +164,19 @@ struct BattlegroundTravelLink
     uint8 From = 0;
     uint8 To = 0;
     bool Jump = false;
+    // Yards a carrier's route is charged on top for going From > To, up to this
+    // much, more for some bots than for others: what keeps them from all
+    // leaving the same way every time.
+    float Toll = 0.0f;
 };
 
 struct BattlegroundTravelMap
 {
     std::vector<BattlegroundTravelNode> Nodes;
     std::vector<BattlegroundTravelLink> Links;
+    // How a team leaves its base, by TeamId: from the flag room, along these
+    // nodes, and off a ledge towards the last of them.
+    std::vector<uint8> WayOut[PVP_TEAMS_COUNT];
 };
 
 // A battleground that plays each bot itself, order by order - a MOBA's laning,

@@ -71,6 +71,7 @@ struct Link
     bool usable = false;
     float length = 0.0f;
     float fallPercent = 0.0f;       // health the hop costs, 0-100
+    float toll = 0.0f;              // extra yards charged for going from > to, never back
     std::vector<Point> points;
 };
 
@@ -132,8 +133,9 @@ inline bool IsNear(Point const& who, std::vector<Point> const& line, bool jump)
 class Planner
 {
 public:
-    Planner(std::size_t nodeCount, std::vector<Link> const& links, std::vector<Threat> const& threats, float maxFallPercent)
-        : _nodeCount(nodeCount), _links(links), _threats(threats), _maxFallPercent(maxFallPercent)
+    // tollShare is how much of a link's toll this bot minds, 0 to 1.
+    Planner(std::size_t nodeCount, std::vector<Link> const& links, std::vector<Threat> const& threats, float maxFallPercent, float tollShare = 0.0f)
+        : _nodeCount(nodeCount), _links(links), _threats(threats), _maxFallPercent(maxFallPercent), _tollShare(tollShare)
     {
         if (_threats.size() > MaxThreats)
             _threats.resize(MaxThreats);
@@ -175,9 +177,9 @@ public:
             float step = Unreachable;
             uint64_t stepMask = 0;
             for (std::size_t j = 0; j < _links.size(); ++j)
-                if (uint8_t to = 0; IsOpen(_links[j]) && Leads(_links[j], nodes[i - 1], to) && to == nodes[i] && LengthOf(_links[j]) < step)
+                if (uint8_t to = 0; IsOpen(_links[j]) && Leads(_links[j], nodes[i - 1], to) && to == nodes[i] && LengthOf(_links[j], nodes[i - 1]) < step)
                 {
-                    step = LengthOf(_links[j]);
+                    step = LengthOf(_links[j], nodes[i - 1]);
                     stepMask = _masks[j];
                 }
             if (step >= Unreachable)
@@ -198,7 +200,10 @@ private:
         return link.usable && link.from < _nodeCount && link.to < _nodeCount && (!link.jump || link.fallPercent <= _maxFallPercent);
     }
 
-    static float LengthOf(Link const& link) { return link.length + link.fallPercent * FallYardsPerPercent; }
+    float LengthOf(Link const& link, uint8_t from) const
+    {
+        return link.length + link.fallPercent * FallYardsPerPercent + (from == link.from ? link.toll * _tollShare : 0.0f);
+    }
 
     // Walks lead both ways, hops only down.
     static bool Leads(Link const& link, uint8_t from, uint8_t& to)
@@ -245,15 +250,16 @@ private:
             {
                 if (!IsOpen(link))
                     continue;
-                float const length = LengthOf(link);
-                if (distance[link.to] < Unreachable && distance[link.to] + length < distance[link.from])
+                float const there = LengthOf(link, link.from);
+                float const back = LengthOf(link, link.to);
+                if (distance[link.to] < Unreachable && distance[link.to] + there < distance[link.from])
                 {
-                    distance[link.from] = distance[link.to] + length;
+                    distance[link.from] = distance[link.to] + there;
                     changed = true;
                 }
-                if (!link.jump && distance[link.from] < Unreachable && distance[link.from] + length < distance[link.to])
+                if (!link.jump && distance[link.from] < Unreachable && distance[link.from] + back < distance[link.to])
                 {
-                    distance[link.to] = distance[link.from] + length;
+                    distance[link.to] = distance[link.from] + back;
                     changed = true;
                 }
             }
@@ -292,7 +298,7 @@ private:
             uint8_t to = 0;
             if (!IsOpen(_links[i]) || !Leads(_links[i], at, to) || visited[to] || remaining[to] >= Unreachable)
                 continue;
-            float const next = length + LengthOf(_links[i]);
+            float const next = length + LengthOf(_links[i], at);
             uint64_t const nextMask = mask | _masks[i];
             steps.push_back({ next + Danger(nextMask) + remaining[to], next, nextMask, to });
         }
@@ -313,6 +319,7 @@ private:
     std::vector<Threat> _threats;
     std::vector<uint64_t> _masks;
     float _maxFallPercent;
+    float _tollShare;
 };
 }
 

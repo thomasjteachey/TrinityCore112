@@ -21,6 +21,7 @@
 #include "PlayerbotPvpLifecycleActions.h"
 #include "PlayerbotNodeCoordinator.h"
 #include "PlayerbotSharedStateGuard.h"
+#include "PlayerbotTravelRoutes.h"
 #include "Playerbot/Pve/PlayerbotPveManager.h"
 #include "Chat.h"
 #include "CharacterCache.h"
@@ -6686,7 +6687,14 @@ bool PvpClassActions::Execute(Player* player, PvpClassSpellContext const& contex
             bool const holdingCarrierCast = context.flagCarrierHolding && spellInfo && !repositionsCaster &&
                 !breaksCarry && !stopsForRecovery &&
                 IsSpellReadyAtCurrentPosition(player, target, spellInfo, context.targetMode);
-            allowInstantSpell = flagRunManeuver || holdingCarrierCast ||
+            // On the way out of its base it stops to get on its mount, and to
+            // call the demon or beast it would ride off without.
+            bool const getsReadyToGo = spellInfo && target == player && !context.preserveFlagCarrierMovement &&
+                (spellInfo->HasAura(SPELL_AURA_MOUNTED) || spellInfo->HasEffect(SPELL_EFFECT_SUMMON_PET) ||
+                    spellInfo->HasEffect(SPELL_EFFECT_RESURRECT_PET)) &&
+                TravelRoutes::MayMountOnTheWay(player) &&
+                IsSpellReadyAtCurrentPosition(player, target, spellInfo, context.targetMode);
+            allowInstantSpell = flagRunManeuver || holdingCarrierCast || getsReadyToGo ||
                 (instant && !spellInfo->IsChanneled() &&
                 !spellInfo->IsAutoRepeatRangedSpell() && !stopsForHunterShot && !stopsForRecovery && !repositionsCaster &&
                 resolvedSpellId != kRacialNightElfShadowmeldSpellId &&

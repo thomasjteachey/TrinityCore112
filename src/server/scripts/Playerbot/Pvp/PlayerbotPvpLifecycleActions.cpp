@@ -588,6 +588,8 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
     void EmitBattlegroundGmDebug(Player* bot, std::string const& detail, uint32 throttleMs);
     bool TryWalkHealerToWard(Player* player);
     bool DriveLedgeHop(Player* player);
+    bool DriveWayOut(Player* player);
+    bool IsHeldBehindGate(Battleground const* battleground, Player const* player);
 
     bool IsCrowdControlledForAction(Player const* player)
     {
@@ -1481,9 +1483,15 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         if (!motionMaster)
             return false;
 
-        // Somewhere below a ledge the battleground names, and much nearer over
-        // it than round by the ramp: hop off. The walk to the edge comes back
-        // through here with the hop already started, which starts no second one.
+        // Out into the field from its own base: over the top and off the
+        // graveyard. The walk there comes back through here with that already
+        // begun, which begins no second one. Carriers pick their own way.
+        if (player->InBattleground() && !playerbot::PvpCore::IsBattlegroundFlagCarrier(player) &&
+            playerbot::TravelRoutes::StartWayOut(player, &destination) && DriveWayOut(player))
+            return true;
+
+        // Somewhere below a ledge the battleground names, and nearer over it
+        // than round by the ramp: hop off.
         if (player->InBattleground() && playerbot::TravelRoutes::TryStartLedge(player, destination))
             return DriveLedgeHop(player);
 
@@ -1653,7 +1661,8 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         switch (playerbot::TravelRoutes::UpdateLedge(player, edge))
         {
             case playerbot::TravelRoutes::LedgeState::Walking:
-                IssueMovePointThrottled(player, edge, 1.0f, 500);
+                if (player->IsInCombat() || !player->HasUnitState(UNIT_STATE_CASTING))
+                    IssueMovePointThrottled(player, edge, 1.0f, 500);
                 return true;
             case playerbot::TravelRoutes::LedgeState::Airborne:
                 return true;
@@ -1661,6 +1670,86 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
             default:
                 return false;
         }
+    }
+
+    // Carries the way out of the base on. Returns true while it owns the bot's
+    // movement.
+    bool DriveWayOut(Player* player)
+    {
+        Position step;
+        if (!playerbot::TravelRoutes::NextStepOut(player, step))
+            return false;
+        if (playerbot::TravelRoutes::IsTakingLedge(player))
+            return DriveLedgeHop(player);
+
+        // Getting on its mount, most likely.
+        if (!CanIssueBotMovement(player) || (!player->IsInCombat() && player->HasUnitState(UNIT_STATE_CASTING)))
+            return true;
+
+        IssueMovePointThrottled(player, step, 3.0f, 500);
+        return true;
+    }
+
+    // Something at home keeps this bot from heading out. One already on its way
+    // over the top turns back only for what it alone is there for.
+    bool IsNeededAtHome(Player* player, Battleground* battleground, bool leaving)
+    {
+        constexpr float HomeReach = 130.0f;
+        constexpr float FlagRoomReach = 45.0f;
+
+        playerbot::CtfBotOrders orders;
+        if (!playerbot::CtfCoordinator::GetOrders(player, orders) || orders.role == playerbot::CtfRole::None ||
+            orders.role == playerbot::CtfRole::Carrier || orders.handoffGive || orders.handoffReceive ||
+            orders.pickupIsReturn || orders.pickupIsOpportunistic)
+            return true;
+
+        Map const* map = player->GetMap();
+        auto const isAtHome = [&](ObjectGuid const& guid)
+        {
+            Player const* who = guid.IsEmpty() ? nullptr : ObjectAccessor::GetPlayer(map, guid);
+            return who && who->GetExactDist(&orders.ownFlagStand) <= HomeReach;
+        };
+
+        // Our flag on the run is everybody's business, a defender's too. Without
+        // that a defender stays.
+        if (orders.role == playerbot::CtfRole::Defender && orders.enemyCarrierGuid.IsEmpty())
+            return true;
+        if (isAtHome(orders.enemyCarrierGuid))
+            return true;
+        if (leaving)
+            return false;
+        if (isAtHome(orders.teamCarrierGuid))
+            return true;
+
+        uint32 const team = battleground->GetPlayerTeam(player->GetGUID());
+        for (MapReference const& ref : map->GetPlayers())
+            if (Player const* other = ref.GetSource(); other && other->IsAlive() && !other->IsGameMaster() &&
+                battleground->GetPlayerTeam(other->GetGUID()) != team && battleground->IsPlayerInBattleground(other->GetGUID()) &&
+                other->GetExactDist(&orders.ownFlagStand) <= FlagRoomReach)
+                return true;
+        return false;
+    }
+
+    // Out of the base the way people go: over the top, mounting up as soon as
+    // there is sky overhead, and off the graveyard. When the gates open, after
+    // getting up at the graveyard, and any time a bot is done at home.
+    bool LeaveBaseOverTheTop(Player* player)
+    {
+        Battleground* battleground = player->GetBattleground();
+        if (!battleground || battleground->GetStatus() != STATUS_IN_PROGRESS || playerbot::PvpCore::IsBattlegroundFlagCarrier(player))
+            return false;
+
+        bool const leaving = playerbot::TravelRoutes::IsLeavingBase(player);
+        if (!leaving && (!playerbot::TravelRoutes::IsAtWayOut(player) || IsHeldBehindGate(battleground, player)))
+            return false;
+        if (IsNeededAtHome(player, battleground, leaving))
+        {
+            playerbot::TravelRoutes::StopLeaving(player);
+            return false;
+        }
+        if (!leaving && !playerbot::TravelRoutes::StartWayOut(player))
+            return false;
+        return DriveWayOut(player);
     }
 
     // The next stretch of the way the travel map picks to a flag or a hold
@@ -6213,8 +6302,14 @@ namespace playerbot
         // the enemy under it. Hop down instead - unless it can shoot from here.
         if (player->InBattleground() && !player->IsWithinMeleeRange(target) &&
             !(profile.primarilyRanged && player->IsWithinDistInMap(target, profile.preferredMaxPressureRange) && player->IsWithinLOSInMap(target)) &&
-            CanIssueBotMovement(player) && playerbot::TravelRoutes::TryStartLedge(player, target->GetPosition()))
-            return DriveLedgeHop(player);
+            CanIssueBotMovement(player))
+        {
+            Position const where = target->GetPosition();
+            if (playerbot::TravelRoutes::StartWayOut(player, &where) && DriveWayOut(player))
+                return true;
+            if (playerbot::TravelRoutes::TryStartLedge(player, where))
+                return DriveLedgeHop(player);
+        }
 
         // "Melee fallback acceptable" means a ranged profile may fight back once
         // an enemy has actually reached melee. It must not make a hunter begin
@@ -6824,12 +6919,22 @@ namespace playerbot
 
         ClearStaleWaitingForResurrectAura(player);
 
+        // A carrier that sat down to wait for our flag gets up the moment it is
+        // home: there is a capture to make.
+        if (IsRecoveringByEatingOrDrinking(player) && playerbot::PvpCore::IsBattlegroundFlagCarrier(player))
+            if (playerbot::CtfBotOrders orders; playerbot::CtfCoordinator::GetOrders(player, orders) && orders.ownFlagAtBase &&
+                player->GetExactDist(&orders.ownFlagStand) <= 130.0f)
+                ClearEatDrinkAurasForMovement(player);
+
         if (IsRecoveringByEatingOrDrinking(player))
         {
             if (player->isMoving())
                 player->StopMoving();
             return true;
         }
+
+        if (LeaveBaseOverTheTop(player))
+            return true;
 
         // Out of mana: every order below is a fight or a walk into one.
         if (context.drinkRetreat && !IsHeldBehindGate(player->GetBattleground(), player) && TryRetreatToDrink(player))

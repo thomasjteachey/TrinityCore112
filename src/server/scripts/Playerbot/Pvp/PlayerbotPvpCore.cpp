@@ -3020,6 +3020,62 @@ bool MeetsCasterAuraStateRequirements(Player const* player, uint32 spellId)
         return decision;
     }
 
+    // In a running match whose ways between the bases are drawn
+    // (Battleground::GetTravelMap).
+    bool IsCrossingBattleground(Player const* player)
+    {
+        Battleground const* battleground = player->GetBattleground();
+        return battleground && battleground->GetStatus() == STATUS_IN_PROGRESS && battleground->GetTravelMap();
+    }
+
+    // Far enough behind a flag carrier that it will not be caught on foot, and
+    // it is not coming this way.
+    bool IsOutrunByFlagCarrier(Player const* player, ObjectGuid const& carrierGuid)
+    {
+        constexpr float OnFootReach = 45.0f;
+        constexpr float ComingThisWay = float(M_PI) / 2.0f;
+
+        Player const* carrier = carrierGuid.IsEmpty() ? nullptr : ObjectAccessor::GetPlayer(player->GetMap(), carrierGuid);
+        return carrier && carrier->IsAlive() && !player->IsWithinDistInMap(carrier, OnFootReach) &&
+            (!carrier->isMoving() || !carrier->HasInArc(ComingThisWay, player));
+    }
+
+    // Why a bot gets on its mount although there are enemies about, which
+    // otherwise keeps it on foot for a hundred yards around: it is on its way out
+    // of its base, or our flag is getting away. Null when neither is so, or
+    // somebody is close enough to knock it off again.
+    char const* GetReasonToRideNow(Player const* player)
+    {
+        constexpr float ElbowRoom = 40.0f;
+        constexpr float ElbowRoomVertical = 12.0f;
+
+        if (player->IsMounted() || player->IsInCombat() || player->HasStealthAura() || player->IsInDisallowedMountForm() || IsHardControlled(player))
+            return nullptr;
+
+        playerbot::CtfBotOrders orders;
+        if (!playerbot::CtfCoordinator::GetOrders(player, orders) || orders.role == playerbot::CtfRole::Carrier || orders.pickupNearby ||
+            orders.handoffGive || orders.handoffReceive)
+            return nullptr;
+
+        char const* reason = nullptr;
+        if (playerbot::TravelRoutes::MayMountOnTheWay(player))
+            reason = "over the top and out";
+        else if ((orders.role != playerbot::CtfRole::Escort || orders.teamCarrierGuid.IsEmpty()) &&
+            IsOutrunByFlagCarrier(player, orders.enemyCarrierGuid))
+            reason = "ride the flag carrier down";
+        if (!reason)
+            return nullptr;
+
+        for (MapReference const& ref : player->GetMap()->GetPlayers())
+        {
+            Player const* other = ref.GetSource();
+            if (other && std::fabs(other->GetPositionZ() - player->GetPositionZ()) <= ElbowRoomVertical &&
+                player->IsWithinDistInMap(other, ElbowRoom) && HasHostileTarget(player, other))
+                return nullptr;
+        }
+        return reason;
+    }
+
     SpellDecision SelectOutOfCombatEatDrinkOrMountSpell(Player const* player)
     {
         SpellDecision decision;
@@ -3048,12 +3104,16 @@ bool MeetsCasterAuraStateRequirements(Player const* player, uint32 spellId)
     bool const refreshmentRefused = playerbot::PvpClassActions::IsRefreshmentRefused(player);
     bool const usesMana = player->GetMaxPower(POWER_MANA) > 0;
     float const manaPct = usesMana ? player->GetPowerPct(POWER_MANA) : 100.0f;
-    bool const needsDrink = !refreshmentRefused && usesMana && manaPct < 100.0f;
-    bool const keepDrinkingFloor = usesMana && manaPct < 50.0f;
-    bool const urgentlyNeedsDrink = needsDrink && (player->GetPowerPct(POWER_MANA) < 35.0f || IsLowOrOutOfManaForFallback(player));
-    bool const needsFood = !refreshmentRefused && player->GetHealthPct() < 100.0f;
     bool const hasEatAura = player->HasAura(SPELL_PLAYERBOT_OUT_OF_COMBAT_EAT);
     bool const hasDrinkAura = player->HasAura(SPELL_PLAYERBOT_OUT_OF_COMBAT_DRINK);
+    // In a match with ground to cover nobody sits down over a scratch, least of
+    // all over what the hop off the graveyard cost. Once down, it eats up.
+    bool const hasGroundToCover = IsCrossingBattleground(player) && !hasEatAura && !hasDrinkAura;
+    float const contentPct = hasGroundToCover ? 75.0f : 100.0f;
+    bool const needsDrink = !refreshmentRefused && usesMana && manaPct < contentPct;
+    bool const keepDrinkingFloor = usesMana && manaPct < 50.0f;
+    bool const urgentlyNeedsDrink = needsDrink && (player->GetPowerPct(POWER_MANA) < 35.0f || IsLowOrOutOfManaForFallback(player));
+    bool const needsFood = !refreshmentRefused && player->GetHealthPct() < contentPct;
 
         // Keep a single nearby-enemy boundary for "switch to combat posture".
         // Inside this range we should avoid out-of-combat utility behaviors
@@ -8859,6 +8919,11 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
     // to end and the ordinary selector never sees it.
     constexpr float kFlagRunRecoveryClearRadius = 100.0f;
     constexpr float kFlagRunRecoveryStartPct = 50.0f;
+    // A carrier waiting at home for its own flag has nothing better to do: it
+    // tops up whenever nobody is close, and gets up when somebody comes.
+    constexpr float kCarrierWaitRecoveryClearRadius = 50.0f;
+    constexpr float kCarrierWaitRecoveryStartPct = 95.0f;
+    constexpr float kCarrierWaitGetUpRadius = 25.0f;
 
     bool IsRecoveringOnFlagRun(Player const* player)
     {
@@ -8866,7 +8931,7 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
             player->HasAura(SPELL_PLAYERBOT_OUT_OF_COMBAT_DRINK));
     }
 
-    bool WantsFlagRunRecovery(Player const* player)
+    bool WantsFlagRunRecovery(Player const* player, bool carrierWaiting)
     {
         if (!player || !player->IsAlive() || player->IsInCombat() || IsHardControlled(player))
             return false;
@@ -8882,15 +8947,18 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
             return false;
 
         float const manaPct = player->GetMaxPower(POWER_MANA) > 0 ? player->GetPowerPct(POWER_MANA) : 100.0f;
-        if (manaPct >= kFlagRunRecoveryStartPct && player->GetHealthPct() >= kFlagRunRecoveryStartPct)
+        float const startPct = carrierWaiting ? kCarrierWaitRecoveryStartPct : kFlagRunRecoveryStartPct;
+        if (manaPct >= startPct && player->GetHealthPct() >= startPct)
             return false;
 
-        return !HasNearbyAttackableEnemyPlayer(player, kFlagRunRecoveryClearRadius);
+        return !HasNearbyAttackableEnemyPlayer(player, carrierWaiting ? kCarrierWaitRecoveryClearRadius : kFlagRunRecoveryClearRadius);
     }
 
-    bool CanContinueFlagRunRecovery(Player const* player)
+    bool CanContinueFlagRunRecovery(Player const* player, bool carrierWaiting)
     {
         if (!player || !player->IsAlive() || player->IsInCombat())
+            return false;
+        if (carrierWaiting && HasNearbyAttackableEnemyPlayer(player, kCarrierWaitGetUpRadius))
             return false;
 
         bool const needsDrink = player->GetMaxPower(POWER_MANA) > 0 && player->GetPowerPct(POWER_MANA) < 100.0f;
@@ -10584,8 +10652,10 @@ PvpValues PvpCore::CollectValues(Player const* player)
             : (values.playerHasFlag || values.flagPickupNearby ||
                 (values.flagPickupAvailable && !values.nearbyEnemyActive))));
     // So does a bot on its way off a ledge: a class action walking it back to
-    // its casting range left it turning round at the edge.
-    if (inActiveBattleground && playerbot::TravelRoutes::IsTakingLedge(player))
+    // its casting range left it turning round at the edge. And one leaving its
+    // base, or a caster's class pass walks it down the tunnel to an enemy at
+    // the far end of the map.
+    if (inActiveBattleground && (playerbot::TravelRoutes::IsTakingLedge(player) || playerbot::TravelRoutes::IsLeavingBase(player)))
         context.preserveFlagObjectiveMovement = true;
     context.preserveFlagCarrierMovement = inActiveBattleground && values.playerHasFlag;
     // A carrier waiting in its own flag room for our flag to come home still
@@ -10736,7 +10806,9 @@ PvpValues PvpCore::CollectValues(Player const* player)
     // Form for every Mark of the Wild and shift straight back.
     bool const onFlagRun = values.playerHasFlag ||
         (values.ctfDesignatedRunner && values.flagPickupAvailable && !values.ctfPickupIsReturn);
-    if (!player->IsInCombat() && !inPveEngagement && !onFlagRun)
+    // Nor does anybody get off its mount for it.
+    bool const ridingInMatch = player->IsMounted() && IsCrossingBattleground(player);
+    if (!player->IsInCombat() && !inPveEngagement && !onFlagRun && !ridingInMatch)
     {
         SpellDecision const raidBuffDecision = SelectMissingBattlegroundRaidBuff(player);
         if (raidBuffDecision.spellId)
@@ -10751,6 +10823,20 @@ PvpValues PvpCore::CollectValues(Player const* player)
             return context;
         }
     }
+
+    if (inActiveBattleground && values.ctfRole != 0)
+        if (char const* whyRide = GetReasonToRideNow(player))
+            if (SpellDecision const mount = SelectMountSpell(player, whyRide); mount.spellId)
+            {
+                context.actionName = mount.actionName;
+                context.reason = mount.reason;
+                context.spellId = mount.spellId;
+                context.targetMode = mount.targetMode;
+                context.targetGuid = mount.targetGuid;
+                context.selfCast = true;
+                context.shouldExecute = true;
+                return context;
+            }
 
     ClassicProfileSelection const profileSelection = DetectClassicClassProfile(player);
     Unit const* combatVictim = player->GetVictim();
@@ -10877,14 +10963,18 @@ PvpValues PvpCore::CollectValues(Player const* player)
         if (flagRouteAllowsRecovery)
         {
             bool const recovering = IsRecoveringOnFlagRun(player);
-            if (recovering && !CanContinueFlagRunRecovery(player))
+            if (recovering && !CanContinueFlagRunRecovery(player, values.ctfCarrierHolding))
             {
                 // Hit, or both bars back. Drop the auras here rather than leave
                 // them holding the bot still, and let the run resume this tick.
                 ClearFlagRunRecovery(player);
             }
-            else if (recovering || WantsFlagRunRecovery(player))
+            else if (recovering || WantsFlagRunRecovery(player, values.ctfCarrierHolding))
             {
+                // It sits down here, so the route has no say: held to it, the
+                // class pass refused the food, the drink and the way out of a
+                // form, every time.
+                context.preserveFlagObjectiveMovement = false;
                 // Nothing is eaten or drunk in a form, so the form comes off
                 // first - the same order a player has to do it in.
                 if (player->GetShapeshiftForm() != FORM_NONE)
