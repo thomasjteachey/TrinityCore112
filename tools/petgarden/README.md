@@ -67,3 +67,6 @@ Both refuse when the live tables or packs are no longer those it was made from: 
 5. Realm: `server-dbc/*.dbc` into `data/dbc` (replace the files, do not write into them: some are hard links), `world.sql`, a worldserver
    with this branch, and in `worldserver.conf` `Centurion.PetGarden.Enable = 1`, `925700` in `Centurion.Tournament.AllowedCreatures`,
    `1700` in `Centurion.Tournament.OpenDungeons`. The character tables `pet_garden` and `pet_garden_pet` make themselves.
+
+New rows in `gameobject` need spawn numbers at or below the `MAX(guid)` the **running** realm started with: a worldserver gives the numbers above it to outdoor PvP's
+objects and deletes those rows when it stops (12-31: four of the fifteen fruits were gone after the restart). See `tools/arenas/aoa_pillars/README.md`. Count the rows after the restart.
