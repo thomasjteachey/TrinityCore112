@@ -11,7 +11,7 @@ import sys
 from lupa.lua51 import LuaRuntime
 
 
-def exercise(root, wow):
+def exercise(root, wow, only=None, keep=None):
     ui = root / "WoW/Source/Ui/Centurion"
     tests = wow / "clientedits/framexml/editmode_test"
     editor = ui / "Gameplay/Realm/Modules/CenturionEditMode.lua"
@@ -40,8 +40,11 @@ def exercise(root, wow):
         lua = LuaRuntime()
 
         def load(path):
+            if isinstance(path, str):
+                return lua.execute(path)
             lua.execute(path.read_text(encoding="utf-8-sig"), name="@" + str(path))
 
+        lua.globals().KEEP = keep
         lua.execute("table.unpack = unpack; math.type = function() return 'number' end")
         load(tests / "mock_wow.lua")
         for script in [*scripts, switches]:
@@ -101,6 +104,10 @@ def exercise(root, wow):
         for file in files:
             load(file)
 
+    if only:            # another test with the same frames: lists of files, or Lua as text, each in a fresh client
+        for files in only:
+            run(*files)
+        return
     run(editor, tests / "test_editmode.lua")
     run(editor, tests / "test_relog.lua")
     run(tests / "module_frames.lua", editor, tests / "test_modules.lua")

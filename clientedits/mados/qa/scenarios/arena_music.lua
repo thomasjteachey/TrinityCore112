@@ -37,6 +37,7 @@ local function Tell(ok, text) Check(ok, ("%s (music %.2f, video %s)"):format(tex
 local script = coroutine.create(function()
     wait(4)
     Log("START")
+    SetCVar("contextWindow", 1)             -- off for everybody until it is turned on
     Check(Until(25, function() return (Look()) end), "the realm told where the screen is")
     local sound = {}
     for name, value in pairs({ Sound_EnableAllSound = 1, Sound_EnableMusic = 1, Sound_MusicVolume = 0.6 }) do
@@ -73,7 +74,7 @@ local script = coroutine.create(function()
     Tell(Until(3, function() return State() == "idle" and Full() end), "turned off: no video, and the music is back")
     Check(GetCVar("arenaScreen") == "0", "it is remembered")
     wait(0.3)
-    Check(not CenturionArenaScreenBar:IsShown(), "the bar is gone too")
+    Check(not CenturionContextWindow:IsShown(), "the bar is gone too")
     InterfaceOptionsFrame:Hide()
     Shot("turned off")
     InterfaceOptionsFrame_OpenToCategory(CenturionMatchOptionsPanel)
@@ -81,7 +82,7 @@ local script = coroutine.create(function()
     check:Click()
     InterfaceOptionsFrame:Hide()
     Tell(Until(15, function() return State() == "playing" and Music() == 0 end), "turned on again: the video runs, the music is quiet")
-    Check(CenturionArenaScreenBar:IsShown(), "the bar is back")
+    Check(CenturionContextWindow:IsShown(), "the bar is back")
     Tell(Until(50, function() return select(2, Look()) == 0 end), "the queue is empty")
     Tell(Until(4, Full), "the music is back after the last video")
     for name, value in pairs(sound) do SetCVar(name, value) end

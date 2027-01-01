@@ -636,7 +636,7 @@ public:
         if (_queue.empty() && Enabled() && !ArenaLive::Title().empty())
             handler->SendSysMessage(("On now: " + ArenaLive::Title()).c_str());
         else if (_queue.empty())
-            handler->SendSysMessage(Enabled() ? "Nothing is on the arena screen." : "The arena screen is off (Centurion.ArenaScreen.Enable).");
+            handler->SendSysMessage(Enabled() ? "Nothing is on the big screen." : "The big screen is off (Centurion.ArenaScreen.Enable).");
 
         uint32 n = 0;
         for (Video const& video : _queue)
