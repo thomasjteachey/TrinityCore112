@@ -67,6 +67,7 @@
 #include "Miscellaneous/Hirelings.h"
 #include "Miscellaneous/PairStance.h"
 #include "Miscellaneous/TournamentMode.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
@@ -699,6 +700,7 @@ namespace
         Put(text, "{foe}", lore.Foe);
         Put(text, "{place}", lore.Place);
         Put(text, "{price}", Money(PriceFor(person)));
+        Put(text, "{level}", std::to_string(person->GetLevel()));
         return text;
     }
 
@@ -911,6 +913,91 @@ namespace
         bot->RemoveAurasByType(SPELL_AURA_PERIODIC_LEECH);
     }
 
+    // ---------------------------------------------------------------- in costume
+
+    // What a bot looks like while it plays somebody. Only its model and its size:
+    // it is itself to everything else. World thread.
+    struct Look
+    {
+        uint32 Display = 0;
+        float Scale = 1.0f;
+        bool Hidden = false;
+        uint32 ShedAt = 0;              // its part is over: off with it once nobody is looking
+    };
+    std::unordered_map<uint64, Look> g_looks;
+
+    void PutOn(Player* bot, Look const& look)
+    {
+        if (look.Hidden == bot->IsVisible())
+            bot->SetVisible(!look.Hidden);
+        // A sheep is a sheep, whatever it came as; and so is a wolf. The field
+        // alone: SetDisplayId would change the bot's gender along with it.
+        if (look.Display && bot->GetDisplayId() != look.Display && bot->GetAuraEffectsByType(SPELL_AURA_TRANSFORM).empty() &&
+            !bot->GetModelForForm(bot->GetShapeshiftForm(), 0))
+            bot->SetUInt32Value(UNIT_FIELD_DISPLAYID, look.Display);
+        if (look.Display && std::fabs(bot->GetObjectScale() - look.Scale) > 0.01f)
+            bot->SetObjectScale(look.Scale);
+    }
+
+    void TakeOff(Player* bot)
+    {
+        bot->RestoreDisplayId();
+        bot->RecalculateObjectScale();
+        if (!bot->IsVisible())
+            bot->SetVisible(true);
+    }
+
+    void Wear(Scene const& scene, size_t who, uint32 display, float scale = 1.0f, bool hidden = false)
+    {
+        if (who >= scene.Cast.size() || scene.Cast[who].Gone)
+            return;
+        Look& look = g_looks[scene.Cast[who].Guid.GetRawValue()];
+        look = Look();
+        look.Display = display;
+        look.Scale = scale;
+        look.Hidden = hidden;
+        if (Player* bot = BotOf(scene, who))
+            PutOn(bot, look);
+    }
+
+    void Hide(Scene const& scene, size_t who, bool hidden)
+    {
+        if (who >= scene.Cast.size() || scene.Cast[who].Gone)
+            return;
+        Look& look = g_looks[scene.Cast[who].Guid.GetRawValue()];
+        look.Hidden = hidden;
+        if (Player* bot = BotOf(scene, who))
+            PutOn(bot, look);
+    }
+
+    void TickLooks()
+    {
+        for (auto itr = g_looks.begin(); itr != g_looks.end(); )
+        {
+            ObjectGuid const guid(itr->first);
+            Look const& look = itr->second;
+            Player* bot = Find(guid);
+            if (!bot)
+            {
+                // Between maps, or gone; and whoever logs in again is themselves.
+                itr = ObjectAccessor::FindConnectedPlayer(guid) ? std::next(itr) : g_looks.erase(itr);
+                continue;
+            }
+            // A body keeps what it died in.
+            bool const keeps = !look.ShedAt || !bot->IsAlive() || (On() && InOpenWorld(bot) &&
+                Now() - look.ShedAt < 4 * MINUTE * IN_MILLISECONDS && PveManager::AnyPersonWithin(bot, look.Hidden ? 60.0f : 110.0f));
+            if (keeps)
+            {
+                if (bot->IsAlive())
+                    PutOn(bot, look);
+                ++itr;
+                continue;
+            }
+            TakeOff(bot);
+            itr = g_looks.erase(itr);
+        }
+    }
+
     // ---------------------------------------------------------------- letting go
 
     void Release(Scene& scene, Actor& actor, bool linger)
@@ -922,6 +1009,9 @@ namespace
         for (Actor const& other : scene.Cast)
             if (other.Guid != actor.Guid)
                 PairStance::Clear(actor.Guid, other.Guid);
+
+        if (auto const look = g_looks.find(actor.Guid.GetRawValue()); look != g_looks.end())
+            look->second.ShedAt = std::max<uint32>(1, Now());
 
         PveManager::ClearNoticeErrand(actor.Guid);
         PveManager::SetNoticeHeld(actor.Guid, false);
@@ -1087,6 +1177,7 @@ namespace
         {
             case Tale::Duelist:
             case Tale::Blade:
+            case Tale::Flesh:       // it does not call it that
                 return 100;
             case Tale::Apprentice:
             case Tale::Toll:
@@ -1157,6 +1248,8 @@ namespace
         });
     }
 
+    void PictureFight(Scene& scene);
+
     // One side of the cast against the person.
     void StartFight(Scene& scene, Player* person, uint8 side, Moment cry, size_t crier)
     {
@@ -1169,6 +1262,7 @@ namespace
         if (scene.What == Tale::Camp || scene.What == Tale::Grave)
             scene.Flag = true;
         scene.Watching = scene.What == Tale::Camp;
+        PictureFight(scene);
         Enter(scene, Phase::Fight);
         TC_LOG_INFO("scripts.tales", "Tale {} ({}): {} and {} are fighting.", scene.Id, Tales::KeyOf(scene.What),
             scene.Cast[crier].Name, scene.PersonName);
@@ -1257,7 +1351,13 @@ namespace
     // The small strange ones.
     bool IsOdd(Tale tale)
     {
-        return tale >= Tale::Marked && tale <= Tale::Challenge;
+        return tale >= Tale::Marked && tale <= Tale::Gentleman;
+    }
+
+    // And those of them that come in costume.
+    bool IsPicture(Tale tale)
+    {
+        return tale >= Tale::Crate && tale <= Tale::Gentleman;
     }
 
     // The tales whose first bot is there to walk along.
@@ -2816,8 +2916,12 @@ namespace
         End(scene, true, "off to a match");
     }
 
+#include "custom_tales_pictures.inl"
+
     void PlayOdd(Scene& scene)
     {
+        if (IsPicture(scene.What))
+            return PlayPicture(scene);
         switch (scene.What)
         {
             case Tale::Marked:
@@ -3256,6 +3360,11 @@ namespace
             case Tale::Grave:     return 28.0f;
             case Tale::Traveller: return 20.0f;
             case Tale::Tavern:    return 6.0f;
+            case Tale::Crate:     return 11.0f;
+            case Tale::Wiseguys:  return 13.0f;
+            case Tale::Standoff:
+            case Tale::Sisters:   return 26.0f;
+            case Tale::Gentleman: return scene.Story >= 2 ? 14.0f : 0.0f;
             default:              return 0.0f;
         }
     }
@@ -3264,6 +3373,8 @@ namespace
     {
         float const facing = FromPerson(scene, person);
         size_t const count = scene.Cast.size();
+        if (PicturePlaces(scene, facing))
+            return;
         switch (scene.What)
         {
             case Tale::Duel:
@@ -3320,6 +3431,8 @@ namespace
                     near = 38.0f;
                 else if (scene.What == Tale::Deserter)
                     near = i ? 14.0f + 2.0f * float(i) : 5.0f;
+                else if (float const own = PictureNear(scene, i))
+                    near = own;
                 StandNear(scene, i, near);
             }
             return;
@@ -3519,7 +3632,8 @@ namespace
                 }
             }
 
-        if (!scene.Cast[0].Here() && !scene.Cast[0].Dead)
+        // Something takes them one by one, the lead as well.
+        if (!scene.Cast[0].Here() && !scene.Cast[0].Dead && (scene.What != Tale::Trophy || !scene.Cast[Voice(scene)].Here()))
             return End(scene, true, "its lead is gone");
 
         // Nobody left to see it. Closing time.
@@ -3537,6 +3651,8 @@ namespace
 
         // How they stand, or what they have put away, can be the answer.
         TrySecret(scene, person, 0, "", false, false);
+        if (IsPicture(scene.What) && (scene.Now == Phase::Play || scene.Now == Phase::Ask))
+            TickPicture(scene, person);
 
         switch (scene.Now)
         {
@@ -3560,6 +3676,7 @@ namespace
                 if (landing == PveManager::SceneLanding::Done)
                 {
                     Enter(scene, Phase::Approach);
+                    DressUp(scene);
                     scene.Tries = 0;
                     scene.NextAim = now + 1000;
                     // On their way at once: with nothing to do they would go
@@ -3611,7 +3728,7 @@ namespace
                     scene.Until = now + 15 * IN_MILLISECONDS;
                 if (ready && (all || now >= scene.Until))
                 {
-                    if ((scene.What == Tale::Grave || scene.What == Tale::Funeral) && s_cfg.GraveObject)
+                    if ((scene.What == Tale::Grave || scene.What == Tale::Funeral || (scene.What == Tale::Gentleman && scene.AtSpot)) && s_cfg.GraveObject)
                         lead->SummonGameObject(s_cfg.GraveObject, scene.X, scene.Y, scene.Z, FromPerson(scene, person) + float(M_PI),
                             QuaternionData::fromEulerAnglesZYX(FromPerson(scene, person) + float(M_PI), 0.0f, 0.0f), 240s, GO_SUMMON_TIMED_DESPAWN);
                     Play(scene, person);
@@ -3619,7 +3736,7 @@ namespace
                 break;
             }
             case Phase::Play:
-                if (IsOdd(scene.What))
+                if (IsOdd(scene.What) && !IsPicture(scene.What))
                     TickOdd(scene, person);
                 if (scene.Now != Phase::Play)
                     break;
@@ -3872,6 +3989,8 @@ namespace
         TC_LOG_INFO("scripts.tales", "Tale {} ({}): {} dies.", scene.Id, Tales::KeyOf(scene.What), actor.Name);
         ErrandDeath(scene, who, theirs);
         HuntDeath(scene, who, theirs);
+        if (theirs && IsPicture(scene.What))
+            PictureDeath(scene, who);
 
         if (IsRescue(scene.What) && scene.Flag)
         {
@@ -3914,7 +4033,7 @@ namespace
         // champion fights on in silence.
         if (scene.What == Tale::Twins || scene.What == Tale::BloodDebt || scene.What == Tale::Duel ||
             scene.What == Tale::Camp || scene.What == Tale::Tavern || scene.What == Tale::Hunters ||
-            scene.What == Tale::Statue || scene.What == Tale::Funeral || scene.What == Tale::Verdict)
+            scene.What == Tale::Statue || scene.What == Tale::Funeral || scene.What == Tale::Verdict || IsPicture(scene.What))
         {
             ClearBeats(scene);
             Say(scene, who, Moment::Slain);
@@ -4217,6 +4336,8 @@ namespace
 
         if (TrySecret(*scene, person, textEmote, said, loud, atPet))
             return;
+        if (IsPicture(scene->What) && PictureAnswered(*scene, person, who, answer == Answer::Threat, textEmote, said))
+            return;
 
         // Looking at the one who hides, but it is the others who asked.
         if (scene->What == Tale::Marked && answer != Answer::Threat)
@@ -4386,7 +4507,8 @@ namespace
                     break;
                 case NoteKind::Yielded:
                     if (Scene* scene = SceneOf(note.Who, who); scene && scene->Now == Phase::Fight)
-                        KneelDown(*scene, who, PersonOf(*scene));
+                        if (!FleshWound(*scene, who))
+                            KneelDown(*scene, who, PersonOf(*scene));
                     break;
                 case NoteKind::Healed:
                     if (Scene* scene = SceneOf(note.Who, who); scene && scene->What == Tale::Traveller && scene->Now == Phase::Ask)
@@ -4595,7 +4717,13 @@ namespace
             case Tale::Duelist:
             case Tale::Blade:       return mask({ CLASS_WARRIOR, CLASS_PALADIN, CLASS_ROGUE });
             case Tale::Herald:      return who == 1 ? mask({ CLASS_WARRIOR, CLASS_PALADIN }) : 0;
-            default:                return 0;
+            case Tale::Flesh:       return mask({ CLASS_WARRIOR, CLASS_PALADIN, CLASS_DEATH_KNIGHT, CLASS_ROGUE });
+            case Tale::Crate:       // no pet beside somebody who is not there
+            case Tale::Protector:
+            case Tale::Trophy:
+            case Tale::Sisters:
+            case Tale::Gentleman:   return ~mask({ CLASS_DRUID, CLASS_HUNTER, CLASS_WARLOCK });
+            default:                return IsPicture(tale) ? ~mask({ CLASS_DRUID }) : 0;    // who would change out of it
         }
     }
 
@@ -4609,10 +4737,17 @@ namespace
             case Tale::Statue:
             case Tale::Funeral:
             case Tale::Verdict:
+            case Tale::Kingpin:
+            case Tale::Sisters:
             case Tale::Tavern:    return 2;
             case Tale::Captive:
             case Tale::Challenge:
+            case Tale::Standoff:
+            case Tale::Wiseguys:
+            case Tale::Agents:
+            case Tale::Favour:
             case Tale::Deserter:  return 3;
+            case Tale::Trophy:
             case Tale::LastStand: return 4;
             case Tale::Camp:      return urand(2, 3);
             case Tale::BloodDebt:
@@ -4627,7 +4762,7 @@ namespace
             bot->InBattleground() || bot->InBattlegroundQueue() || bot->GetGroup() || bot->duel || bot->IsBeingTeleported() ||
             !InOpenWorld(bot) || bot->GetVehicle())
             return false;
-        return !Tales::IsInTale(bot->GetGUID()) && !PveManager::IsPvpOnlyBot(bot) && !PveManager::IsSpokenFor(bot) &&
+        return !Tales::IsInTale(bot->GetGUID()) && !g_looks.count(bot->GetGUID().GetRawValue()) && !PveManager::IsPvpOnlyBot(bot) && !PveManager::IsSpokenFor(bot) &&
             !Hirelings::IsHireling(bot) && !Nemesis::IsHunting(bot->GetGUID()) && !Nemesis::IsWarchief(bot->GetGUID());
     }
 
@@ -4651,6 +4786,10 @@ namespace
             case Tale::Apprentice:
             case Tale::Blade:
             case Tale::Toll:
+            case Tale::Kingpin:
+            case Tale::Flesh:
+            case Tale::Trophy:
+            case Tale::Favour:
             case Tale::Challenge:   return false;
             default:                return IsOdd(tale);
         }
@@ -4698,9 +4837,28 @@ namespace
         if (IsForFollowing(tale) && !HasRoom(person))
             return false;
 
+        // The rest of a story is told by whoever began it.
+        uint8 story = 0;
+        if (IsSerial(tale))
+            if (Chapter const* chapter = ChapterOf(person, tale); chapter && chapter->Number < ChaptersOf(tale))
+            {
+                Player* teller = Find(ObjectGuid::Create<HighGuid::Player>(chapter->Bot));
+                if (teller && teller != person && IsFree(teller) && Unwatched(teller, person) &&
+                    std::abs(int32(teller->GetLevel()) - int32(person->GetLevel())) <= 6 &&
+                    (near || teller->GetMapId() != person->GetMapId() || teller->GetExactDist2d(person) > 130.0f))
+                {
+                    lead = teller;
+                    story = chapter->Number;
+                }
+                else if (!IsGivenUp(*chapter))
+                    return false;
+            }
+
         std::vector<Player*> free;
         for (auto const& pair : ObjectAccessor::GetPlayers())
             if (Player* bot = pair.second; bot != lead && bot != person && IsFree(bot) && Unwatched(bot, person) &&
+                // Nobody is seen getting into a costume.
+                (!IsPicture(tale) || near || bot->GetMapId() != person->GetMapId() || bot->GetExactDist2d(person) > 130.0f) &&
                 (InBand(bot, person) || (IsHarmless(tale) && std::abs(int32(bot->GetLevel()) - int32(person->GetLevel())) <= 6)))
                 free.push_back(bot);
         Trinity::Containers::RandomShuffle(free);
@@ -4745,6 +4903,7 @@ namespace
         scene.Testing = IsTestPerson(person);
         scene.Forced = forced;
         scene.Near = near;
+        scene.Story = story;
         uint32 const id = scene.Id;
         for (size_t i = 0; i < cast.size(); ++i)
         {
@@ -4752,7 +4911,8 @@ namespace
             actor.Guid = cast[i]->GetGUID();
             actor.Name = cast[i]->GetName();
             actor.Side = IsRescue(tale) && i ? 1 : 0;
-            actor.Fights = !(tale == Tale::Herald && i == 0) && !(tale == Tale::Captive && i == 0);
+            actor.Fights = !(tale == Tale::Herald && i == 0) && !(tale == Tale::Captive && i == 0) &&
+                !(tale == Tale::Trophy && i == 3) && !(tale == Tale::Agents && i == 2) && !(tale == Tale::Favour && i == 0);
             scene.Cast.push_back(actor);
             EditCast(actor.Guid, [id](CastInfo& info) { info = CastInfo(); info.Scene = id; });
             PveManager::SetNoticeHeld(actor.Guid, true);
@@ -4865,6 +5025,14 @@ namespace
             playerbot::ResourceGovernor::GetPressureLevel() == playerbot::ResourcePressureLevel::Hard ||
             std::any_of(g_errands.begin(), g_errands.end(), [person](Errand const& errand) { return errand.Person == person->GetGUID(); })))
             return 0;
+        if (Chapter const* chapter = IsSerial(tale) ? ChapterOf(person, tale) : nullptr)
+        {
+            if (chapter->Number >= ChaptersOf(tale))
+                return GameTime::GetGameTime() - chapter->At > 30 * DAY ? 60 : 0;       // told to the end
+            // Whoever it is may have something on, or be past all sense of their level.
+            Player* teller = Find(ObjectGuid::Create<HighGuid::Player>(chapter->Bot));
+            return IsGivenUp(*chapter) ? 60 : teller && IsFree(teller) ? 200 : 0;
+        }
         switch (tale)
         {
             case Tale::Rhymer:      return 130;
@@ -5240,12 +5408,21 @@ public:
             "at INT UNSIGNED NOT NULL DEFAULT 0,"
             "PRIMARY KEY (account, tale)"
             ") ENGINE=InnoDB");
+        CharacterDatabase.DirectExecute(
+            "CREATE TABLE IF NOT EXISTS character_tales_chapter ("
+            "person INT UNSIGNED NOT NULL,"
+            "tale VARCHAR(20) NOT NULL,"
+            "bot INT UNSIGNED NOT NULL,"
+            "chapter TINYINT UNSIGNED NOT NULL DEFAULT 0,"
+            "at INT UNSIGNED NOT NULL DEFAULT 0,"
+            "PRIMARY KEY (person, tale)"
+            ") ENGINE=InnoDB");
         QueryResult const tables = CharacterDatabase.Query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() "
-            "AND TABLE_NAME IN ('character_tales_bond', 'character_tales_seen')");
-        s_tablesReady = tables && tables->Fetch()[0].GetUInt64() == 2;
+            "AND TABLE_NAME IN ('character_tales_bond', 'character_tales_seen', 'character_tales_chapter')");
+        s_tablesReady = tables && tables->Fetch()[0].GetUInt64() == 3;
         if (!s_tablesReady)
         {
-            TC_LOG_ERROR("scripts.tales", "Tales: character_tales_bond or character_tales_seen is missing and could not be created; the tales are OFF.");
+            TC_LOG_ERROR("scripts.tales", "Tales: character_tales_bond, character_tales_seen or character_tales_chapter is missing and could not be created; the tales are OFF.");
             return;
         }
 
@@ -5257,6 +5434,14 @@ public:
                 Field* fields = result->Fetch();
                 if (Tale const tale = Tales::FromKey(fields[1].GetString()); tale != Tale::Any)
                     g_seen[fields[0].GetUInt32()][tale] = time_t(fields[2].GetUInt32());
+            } while (result->NextRow());
+
+        if (QueryResult result = CharacterDatabase.Query("SELECT person, tale, bot, chapter, at FROM character_tales_chapter"))
+            do
+            {
+                Field* fields = result->Fetch();
+                if (Tale const tale = Tales::FromKey(fields[1].GetString()); IsSerial(tale))
+                    g_chapters[fields[0].GetUInt32()][tale] = { fields[2].GetUInt32(), fields[3].GetUInt8(), time_t(fields[4].GetUInt32()) };
             } while (result->NextRow());
 
         uint32 count = 0;
@@ -5316,6 +5501,7 @@ public:
 
         TickRecruits();
         TickLingering();
+        TickLooks();
         TickBodies();
         TickErrands();
         TickSitters();

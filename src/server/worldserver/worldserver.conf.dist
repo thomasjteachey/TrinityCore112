@@ -5314,7 +5314,9 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #                     laststand, captive, deserter, blooddebt, debtrepaid, lastwords, camp, grave,
 #                     tavern, stranger, traveller, grudge, marked, homeward, census, statue, house,
 #                     double, funeral, auction, countdown, tomorrow, egg, unseen, apprentice, blade,
-#                     toll, verdict, challenge.
+#                     toll, verdict, challenge; and the strangers in costume: crate, kingpin, standoff,
+#                     quickdraw, wiseguys, father, protector, flesh, agents, trophy, sisters, wits,
+#                     pills, master, race, favour, gentleman.
 #        Default:     ""
 #
 #    Centurion.Tales.FirstMinutes

@@ -43,6 +43,10 @@ class Player;
 // starts nothing unannounced - and it can be cut down at any moment, which is
 // something the tale notices.
 //
+// Some are out of other people's stories: a gunslinger at noon, somebody with two
+// cups, something up a tree. Those wear a costume, which a bot may do while it has
+// a part to play and until nobody is near enough to see it taken off.
+//
 // Nothing happens where nobody is. A tale is staged around one person, in the
 // zone they are standing in, and is over when the last person leaves it.
 //
@@ -109,6 +113,26 @@ namespace Tales
         Toll,               // for a bridge that is not there
         Verdict,            // is a murloc a fish?
         Challenge,          // three of them, a booked arena, and nobody to fight in it
+
+        // The pictures: strangers out of somebody else's story, in costume
+        // (custom_tales_pictures.inl).
+        Crate,              // nobody has told it that the war is over
+        Kingpin,            // wants somebody to say hello to its little friend
+        Standoff,           // three of them, and nobody can blink
+        Quickdraw,          // this zone is not big enough
+        Wiseguys,           // funny how?
+        Father,             // somebody's, it says
+        Protector,          // come with it, if you want to live
+        Flesh,              // it is only a wound
+        Agents,             // there was nothing to see
+        Trophy,             // something in the trees, and it is taking them
+        Sisters,            // come and play
+        Wits,               // two cups
+        Pills,              // red or blue, and what it knows about itself
+        Master,             // do as it does
+        Race,               // to the fire and no further
+        Favour,             // some day it will ask for one
+        Gentleman,          // knows them, though they have not met
 
         // Whoever is at the other end of one. Never set out by themselves.
         Rival,
