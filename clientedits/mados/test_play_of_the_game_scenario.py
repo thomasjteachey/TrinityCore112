@@ -77,12 +77,12 @@ function CenturionPlayOfTheGame(command)
     return "playing", up < 0.3 and up / 0.3 or up < 1.8 and 1 or up < 7 and math.max(0, 1 - (up - 1.8) / 0.3) or math.min(1, (up - 7) / 0.3)
 end
 TARGET = nil
-function UnitExists() return TARGET end  function UnitName() return TARGET end
+function UnitExists() return TARGET end  function UnitName() return TARGET end  function UnitGUID() end
 function MadosQAPlayOfTheGame(command)
     if command then LATE = command == "late" end
     local up, off = PLAYING and T - PLAYING or 0, BAD == "camera" and 40 or 6
     if not PLAYING then return LATE and "came too late" or "over", 0, 0, 0, BAD == "leftover" and 900 or 0, 0, 0, 0, BAD == "leftover" and 5 or 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, CV.playOfTheGame == "1" and 1 or 0, 300 end
-    return "playing", up * 1000, 2000, 7000, 9000, 50, up > 6 and BAD ~= "packets" and 50 or 10, 5, 5, 400, BAD == "missing" and 2 or 0, off, 0, 0, 0, 0, 0, 3, 0, 0, 1, BAD == "slow" and 1400 or 300
+    return "playing", up * 1000, 2000, 7000, 9000, 50, up > 6 and BAD ~= "packets" and 50 or 10, 5, (BAD == "missing" or BAD == "summoned" and up < 4) and 3 or 5, 400, (BAD == "missing" or BAD == "summoned") and 2 or 0, off, 0, 0, 0, 0, 0, 3, 0, 0, 1, BAD == "slow" and 1400 or 300
 end
 function ForceQuit() QUITS = QUITS + 1 end
 '''
@@ -101,6 +101,7 @@ for i = 1, 60000 do
         if AGAIN then PODIUM, AGAIN = AGAIN ~= 0 and BAD ~= "podiumlost" and AGAIN or nil, nil end
         PLAYING, UI, OVERAT = nil, not PODIUM or BAD == "podiumflash" or BAD == "podiumcovers", nil
     end
+    if PLAYING and AGAIN and BAD == "arena" then for _, f in ipairs(EV) do f(nil, "ARENA_OPPONENT_UPDATE", "arenapet1", "unseen") end end
     if PODIUM and T > PODIUM + 10 then UI = BAD ~= "podiumstays" elseif PODIUM and BAD == "podiumflash" and T > PODIUM + 0.3 then UI = false end
     for _, f in ipairs(UPD) do f(nil, 0.05) end
     if QUITS > 0 then break end
@@ -109,7 +110,7 @@ end
 BAD = {     # what is wrong with the client, and what the scenario has to say about it
     "": None, "noplay": "a play came", "notoff": "nothing plays", "noscores": "the final scores", "menu": "no game menu", "nobuttons": "both buttons",
     "tab": "can be targeted", "slow": "the clip was whole", "waits": "only the card",
-    "missing": "stand-ins were there", "camera": "the camera stayed", "packets": "packets were played", "falls": "the player stood still",
+    "missing": "stand-ins came", "summoned": None, "arena": "nor the arena frames", "camera": "the camera stayed", "packets": "packets were played", "falls": "the player stood still",
     "log": "combat log", "leftover": "nothing of it is left", "uilost": "the interface is there", "endlessplay": "it ended",
     "keyignored": "FAIL keyoff: nothing plays", "tooearly": "still under way when we left",
     "noreplay": "is on the scoreboard", "outofit": "inside the scoreboard", "podiumhovers": "stands on the podium", "podiumlost": "what was there before",
