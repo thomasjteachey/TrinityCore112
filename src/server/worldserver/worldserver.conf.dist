@@ -7616,14 +7616,14 @@ Centurion.Sprays.BoxItem = 35721
 #        Seconds an hour takes on the players' fields: crops need 6 to 168 on wet soil, a watering lasts 24.
 #        Default:     3600
 #
-#    Centurion.PetGarden.FarmGoldPercent
-#        What Poppy pays for a harvest, in percent of the usual price (0-1000). A full field tended well
-#        earns three to six gold a day at 100. 0: she buys nothing.
+#    Centurion.PetGarden.GoldPercent
+#        What the garden pays, in percent of the usual (0-1000): harvests, cups, games and expeditions.
+#        A full field tended well earns about a gold a day at 100. 0: no money, and Poppy buys nothing.
 #        Default:     100
 #
 #    Centurion.PetGarden.FarmGoldenPercent
 #        How often a crop is golden, in percent of the usual chance (0-10000). Poppy gives a depleted
-#        Centurion Mark for one a day and account. 0: never.
+#        Centurion Mark for one; an account gets one a day in the whole garden. 0: never.
 #        Default:     100
 #
 
@@ -7636,7 +7636,7 @@ Centurion.PetGarden.WakesADay = 1
 Centurion.PetGarden.ExpeditionHour = 60
 Centurion.PetGarden.PrizeItem = 204200
 Centurion.PetGarden.FarmHourSeconds = 3600
-Centurion.PetGarden.FarmGoldPercent = 100
+Centurion.PetGarden.GoldPercent = 100
 Centurion.PetGarden.FarmGoldenPercent = 100
 
 #

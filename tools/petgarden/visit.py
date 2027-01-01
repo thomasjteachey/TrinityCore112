@@ -337,7 +337,7 @@ def score(host, game, points, seconds, wanted):
 
 def games(host, guest):
     """hide and seek for both, the barrels, and what the realm believes of the games in the client's window"""
-    menu = play(host, 'Hide and seek'); check(len(menu) == 7 and sum('3 fruit to win' in t for t in menu) == 6, 'six games: %s' % menu)
+    menu = play(host, 'Hide and seek'); check(len(menu) == 7 and sum('3 fruit and 9 silver to win' in t for t in menu) == 6, 'six games: %s' % menu)
     host.pump(1.5); guest.pump(1); said = len(host.said), len(guest.said); start = time.time(); find = lambda: next((m[1] for m in (re.search(r'Find ([^!]+)!', t) for t in reversed(host.said)) if m), None)
     old = None; found = 0; wrong = False
     while time.time() - start < 100 and not host.heard('You found them all!', said[0]):
@@ -365,7 +365,7 @@ def games(host, guest):
     n = len(host.lines); host.ask('SCORE:5^6'); host.pump(0.5); check(not host.told('^SCORED', n), 'nothing for a game that was never begun')
     score(host, 5, 6, 1, None); score(host, 5, 60, 5, None); score(host, 5, 151, 4, None); score(host, 5, 6, 4, r'5\^6\^6\^1 .+'); n = len(host.lines); host.ask('SCORE:5^7'); host.pump(0.5); check(not host.told('^SCORED', n), 'a game is over once')
     score(host, 5, 5, 4, r'5\^5\^6\^'); score(host, 5, 15, 6, r'5\^15\^15\^1 .+'); score(host, 3, 24, 9, None); score(host, 3, 16, 9, r'3\^16\^16\^(3|2 .+, 1|1 .+, 2|1 .+, 1 .+, 1) .+'); score(host, 6, 0, 2, r'6\^0\^0\^')
-    menu = play(host, 'Memory'); check(any('Your best: 16.' in t and 'to win' not in t for t in menu) and any('Your best: 15.' in t and '(1 fruit to win)' in t for t in menu), 'the menu knows: %s' % menu)
+    menu = play(host, 'Memory'); check(any('Your best: 16.' in t and 'to win' not in t for t in menu) and any('Your best: 15.' in t and '(1 fruit and 3 silver to win)' in t for t in menu), 'the menu knows: %s' % menu)
 
 
 def relog(player, port, key, guid):
@@ -480,8 +480,8 @@ def farm(port, keys, one, two, host, guest):
     for t in range(3): work(host, t)
     planted = time.time(); check([look(host, t) for t in range(4)] == [[WET, WHEAT]] * 3 + [[DRY, WHEAT]], 'three are watered: %s' % [look(host, t) for t in range(4)])
     said = work(host, 0); check(host.heard('The wheat will be ripe in [1-6] hour', said), 'it takes some hours')
-    was = money(); menu = poppy(host); check(len(menu) == 6 and '4 sunflower seeds for 40 silver: ripe in 24 hours' in menu and any('4 moon lily seeds for 4 gold: ripe in 7 days' in t for t in menu), 'the seeds: %s' % menu)
-    host.pick('4 sunflower seeds'); check(was - money() == 4000, 'four sunflower seeds cost 40 silver'); said = len(host.said); host.pick('That is all')
+    was = money(); menu = poppy(host); check(len(menu) == 6 and '4 sunflower seeds for 20 silver: ripe in 24 hours' in menu and any('4 moon lily seeds for 1 gold 20 silver: ripe in 7 days' in t for t in menu), 'the seeds: %s' % menu)
+    host.pick('4 sunflower seeds'); check(was - money() == 2000, 'four sunflower seeds cost 20 silver'); said = len(host.said); host.pick('That is all')
     for t in range(4, 8): work(host, t); work(host, t)
     sown = time.time(); check([look(host, t) for t in range(4, 8)] == [[WET, SUN]] * 4, 'four sunflowers, watered')
     # planting took the last of them without asking; with two kinds it asks
@@ -503,8 +503,23 @@ def farm(port, keys, one, two, host, guest):
     sql('UPDATE pet_garden_mark SET day = day - 1 WHERE account = 990001'); host = relog(host, port, keys[0], one); poppy(host); host.pick('Look, a golden crop'); check(marks() == was + 2, 'the next day another')
     if wheat:
         menu = host.talk(MURLOC, mine=True); check('Feed it something from your field.' in menu and len(menu) == 12, 'the pet smells it'); said = len(host.said); host.pick('from your field'); host.pick('Some wheat: Stamina 0'); check(host.heard('eats some wheat: Stamina 0 -> [12]', said), 'fed')
-        if wheat > 1: was = money(); menu = poppy(host); host.pick('Sell %d wheat for %d silver' % (wheat - 1, 15 * (wheat - 1))); check(money() - was == 1500 * (wheat - 1), 'sold'); check(not any(t.startswith('Sell') for _, t in host.menu[1]), 'the barn is empty')
+        if wheat > 1: was = money(); menu = poppy(host); host.pick('Sell %d wheat for %s' % (wheat - 1, ('', '4 silver 50 copper', '9 silver')[wheat - 1])); check(money() - was == 450 * (wheat - 1), 'sold'); check(not any(t.startswith('Sell') for _, t in host.menu[1]), 'the barn is empty')
     else: log('host', 'all the wheat was golden: nothing to feed or sell')
+    earnings(port, keys, one, host, money, marks)
+
+
+def earnings(port, keys, one, host, money, marks):
+    """what cups, games and expeditions pay, and that the day's mark is one for all of them"""
+    sql('UPDATE pet_garden_mark SET day = day - 1 WHERE account = 990001'); host = relog(host, port, keys[0], one); cup = 'The cup of rank A: '; was, had = money(), marks()
+    for go in range(4):
+        said = len(host.said); host.talk(CAT, mine=True); host.pick('Race'); line = next((t for _, t in host.menu[1] if t.startswith(cup)), None) if host.menu else None; check(go or line and '(25 silver and a Depleted Mark)' in line, 'the prize: %s' % line)
+        host.pick('The cup of rank A'); host.wait(lambda: host.heard('wins the race cup|did not win this one|wins the .* cup of rank', said), 150, 'the cup is over')
+        if host.heard('The prize money is 25 silver', said): break
+        host.pump(9)
+    check(money() == was + 2500 and marks() == had + 1, 'a cup of rank A: 25 silver and the mark of the day, %d and %d' % (money() - was, marks() - had)); host.pump(9)
+    host.talk(CAT, mine=True); host.pick('Race'); line = next((t for _, t in host.menu[1] if t.startswith('The cup of rank')), ''); check('(30 silver)' in line, 'no second mark: %s' % line)
+    was = money(); n = len(host.lines); score(host, 3, 16, 9, r'3\^16\^16\^.+ and 9 silver'); check(money() == was + 900, 'a game: 9 silver'); was = money(); send(host, MURLOC, 'The cloud isles')
+    host.wait(lambda: cards(host, n), 40, 'back from the isles'); got = cards(host, n)[0]; pays = {'1': 800, '2': 1600, '3': 2400}[got['day']]; check(money() == was + pays and '%d silver' % (pays // 100) in got['brings'] and 'Mark' not in got['brings'], 'an expedition: %s' % got['brings'])
     host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again')
 
 
@@ -512,7 +527,7 @@ def main():
     port, one, two = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); keys = [l.split() for l in sys.stdin.read().strip().split('\n')]
     host = Player('host', port, *keys[0], one); PLAYERS.append(host); guest = Player('guest', port, *keys[1], two); PLAYERS.append(guest)
     home = (guest.map, *guest.pos[:2]); host.pump(2); guest.pump(1)
-    if WHAT == 'farm': sql("REPLACE INTO pet_garden_pet (guid, pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank) VALUES (%d, 15186, 100, 100, 100, 100, 0, 0, 0, 0, 0, 0), (%d, 7385, 100, 100, 100, 100, 0, 0, 0, 0, 0, 0)" % (one, one))
+    if WHAT == 'farm': sql("REPLACE INTO pet_garden_pet (guid, pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank) VALUES (%d, 15186, 100, 100, 100, 100, 0, 0, 0, 0, 0, 0), (%d, 7385, 100, 100, 100, 100, 100, 0, 0, 0, 4, 0)" % (one, one))
     check(host.talk(KEEPER) is not None, 'the keeper outside talks'); host.pick('Take me to the Pet Garden')
     host.wait(lambda: host.map == 1700, 15, 'in the garden'); host.pump(3)
     if WHAT == 'logout': return logouts(port, keys, one, two, host, guest)

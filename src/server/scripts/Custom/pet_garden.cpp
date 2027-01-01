@@ -17,7 +17,7 @@
  *   pet_garden_shrine  the realm's addon pets: what each addon turned out to be, and who woke it first
  *   pet_garden_farm  per character and tile of their field: what grows there, how far it is and how long it stays wet; no row: weeds
  *   pet_garden_barn  per character: seeds, harvest and golden crops
- *   pet_garden_mark  per account: the day of the last mark for a golden crop
+ *   pet_garden_mark  per account: the day of the last depleted mark, and how many cups have paid on which day
  *
  * The five skills are Run, Swim, Fly, Power and Stamina, 0-100. Each fruit raises one. A kind of pet is
  * gifted in two of them (world table pet_garden_species) and gains more from those fruits. A race has a
@@ -27,9 +27,10 @@
  * time and pays for moves. Cups of rank E to S are the ladder in both; friendly ones cost and give nothing.
  *
  * The addon shrine (Shrine) wakes the player's addons as pets. An expedition (PLACES) takes a pet away for hours. Every prize of these is
- * fruit, an ornament for the garden or a Random Pet: nothing that helps anybody in an arena or a battleground.
+ * fruit, a little silver, an ornament for the garden or a Random Pet: nothing that helps anybody in an arena or a battleground.
  *
- * The field (CROPS, FIELD) is the one place that earns something for the world outside: gold, and a depleted mark a day at most.
+ * The garden is for fun. What it earns for the world outside stays well below quests and battlegrounds: a full field (CROPS, FIELD)
+ * about a gold a day, cups, games and expeditions some silver, and all of it together one depleted mark a day for an account (GiveMark).
  * Everybody has a field of their own on the same ground. Its objects are put up for one player and seen by nobody else
  * (GameObjectAI::IsSeenBy), and a click on a tile does what comes next there (Work). Plants grow only while the soil is wet.
  *
@@ -277,6 +278,10 @@ namespace
     enum Kind : uint8 { RACES, BATTLES };
     constexpr char const* KIND_NAMES[2] = { "race", "battle" };
     constexpr uint8 RANKS = 6;
+    constexpr uint32 CUP_SILVER = 5;                    // for rank E, twice that for D and so on,
+    constexpr uint32 CUPS_A_DAY = 3;                    // for so many cups a day of an account
+    constexpr uint8 RANK_OF_MARKS = 4;                  // A and S bring a depleted mark, if the day has had none
+    constexpr uint32 GAME_SILVER = 3;                   // with each fruit that a game brings
     constexpr char const* RANK_NAMES[RANKS] = { "E", "D", "C", "B", "A", "S" };
     constexpr int32 RANK_LEVEL[RANKS] = { 4, 20, 36, 54, 72, 90 };
     constexpr uint8 RANK_COURSE[RANKS] = { 0, 1, 2, 3, 4, 4 };
@@ -365,7 +370,7 @@ namespace
     uint32 WakesADay() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.WakesADay", 1, true), 0, 1000)); }
     uint32 HourSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.ExpeditionHour", 60, true), 0, 10080)) * MINUTE; }
     uint32 FarmHour() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.FarmHourSeconds", int32(HOUR), true), 1, int32(DAY))); }
-    uint32 FarmGold() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.FarmGoldPercent", 100, true), 0, 1000)); }
+    uint32 GoldPercent() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.GoldPercent", 100, true), 0, 1000)); }
     uint32 GoldenChance() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.FarmGoldenPercent", 100, true), 0, 10000)); }
     uint32 PrizeItem() { return uint32(std::max(sConfigMgr->GetIntDefault("Centurion.PetGarden.PrizeItem", 204200, true), 0)); }
 
@@ -610,11 +615,12 @@ namespace
 
     // ------------------------------------------------------------------------------------------------ expeditions
 
+    constexpr uint32 PLACE_SILVER_AN_HOUR = 2;          // on a good day
+    constexpr int32 PLACE_MARK_CHANCE = 15;             // on a great one
     constexpr size_t STORIES = 7;
     constexpr size_t ORNAMENTS_EACH = 4;
 
-    // A pet goes there for hours and brings back what it finds: fruit, something for the garden, now and then a Random Pet. Nothing
-    // that is of use outside the garden, least of all in an arena or a battleground.
+    // A pet goes there for hours and brings back what it finds: fruit, a few coins, something for the garden, now and then a Random Pet.
     struct Place
     {
         char const* name;
@@ -753,14 +759,14 @@ namespace
 
     constexpr size_t CROPS_COUNT = 5;
 
-    // A full field tended well earns three to six gold a day, and about every other day a golden crop, whatever grows on it.
+    // A full field tended well earns about a gold a day, and about every other day a golden crop, whatever grows on it.
     constexpr std::array<Crop, CROPS_COUNT> CROPS =
     {{
-        { "wheat",       "wheat",        "some wheat",  STAMINA, 1,  2,  6,   500,   1500,  1 },
-        { "sunflower",   "sunflowers",   "a sunflower", FLY,     2,  3,  24,  1000,  3500,  4 },
-        { "redberries",  "redberries",   "redberries",  RUN,     4,  6,  48,  2000,  8500,  8 },
-        { "pumpkin",     "pumpkins",     "a pumpkin",   POWER,   6,  9,  96,  4000,  20000, 16 },
-        { "moon lily",   "moon lilies",  "a moon lily", SWIM,    10, 15, 168, 10000, 45000, 30 }
+        { "wheat",       "wheat",        "some wheat",  STAMINA, 1,  2,  6,   200,   450,   1 },
+        { "sunflower",   "sunflowers",   "a sunflower", FLY,     2,  3,  24,  500,   1300,  4 },
+        { "redberries",  "redberries",   "redberries",  RUN,     4,  6,  48,  1000,  2800,  8 },
+        { "pumpkin",     "pumpkins",     "a pumpkin",   POWER,   6,  9,  96,  2000,  5600,  16 },
+        { "moon lily",   "moon lilies",  "a moon lily", SWIM,    10, 15, 168, 3000,  9000,  30 }
     }};
 
     constexpr uint32 SEEDS_AT_ONCE = 4;
@@ -812,6 +818,8 @@ namespace
         std::array<uint32, CROPS_COUNT> barn = {};
         uint32 golden = 0;
         uint32 markDay = 0;                             // the account's last mark
+        uint32 cupDay = 0;                              // and its last day with a cup that paid,
+        uint32 cups = 0;                                // with so many of them
         size_t sowing = CROPS_COUNT;                    // the seed they chose last,
         uint32 sowingUntil = 0;                         // which the next tiles get too until then
         uint32 help = 25 * IN_MILLISECONDS;             // until a pet looks for a dry tile
@@ -1646,7 +1654,7 @@ namespace
             _queries.AddCallback(CharacterDatabase.AsyncQuery(Trinity::StringFormat(
                 "SELECT 0, tile, crop, grown, counted, wet, 0, 0, 0, 0, 0, 0 FROM pet_garden_farm WHERE guid = {0} "
                 "UNION ALL SELECT 1, seed0, seed1, seed2, seed3, seed4, crop0, crop1, crop2, crop3, crop4, golden FROM pet_garden_barn WHERE guid = {0} "
-                "UNION ALL SELECT 2, day, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 FROM pet_garden_mark WHERE account = {1}",
+                "UNION ALL SELECT 2, day, cup_day, cups, 0, 0, 0, 0, 0, 0, 0, 0 FROM pet_garden_mark WHERE account = {1}",
                 player->GetGUID().GetCounter(), player->GetSession()->GetAccountId()).c_str()).WithCallback([this, guid = player->GetGUID()](QueryResult result) { OpenFarm(guid, result); }));
 
             // One question for both tables: the character's own row comes as pet 0.
@@ -2119,6 +2127,8 @@ namespace
                             break;
                         default:
                             farm.markDay = number(1);
+                            farm.cupDay = number(2);
+                            farm.cups = number(3);
                             break;
                     }
                 } while (result->NextRow());
@@ -2179,14 +2189,14 @@ namespace
                 if (uint32 const look = !tile.tilled ? GO_WEEDS : tile.wet > now ? GO_WET_SOIL : GO_DRY_SOIL; look != tile.look)
                 {
                     TakeDown(tile.soil);
-                    tile.soil = PutDown(farmer, number, look, look == GO_DRY_SOIL ? -0.1f : 0.0f);
+                    tile.soil = PutDown(farmer, number, look, look == GO_DRY_SOIL ? -0.8f : look == GO_WET_SOIL ? -0.76f : 0.0f);      // just the top shows
                     tile.look = look;
                 }
 
                 if (!tile.crop)
                     TakeDown(tile.plant);
                 else if (!tile.plant)
-                    tile.plant = PutDown(farmer, number, GO_FIRST_CROP + tile.crop - 1, 0.33f);
+                    tile.plant = PutDown(farmer, number, GO_FIRST_CROP + tile.crop - 1, 0.1f);
                 if (GameObject* plant = tile.plant ? instance->GetGameObject(tile.plant) : nullptr)
                 {
                     float const size = plant->GetGOInfo()->size * (tile.Ripe() ? 1.0f : 0.2f + 0.65f * tile.Share());
@@ -2371,7 +2381,7 @@ namespace
             }
         }
 
-        static uint32 PriceOf(size_t crop) { return CROPS[crop].price * FarmGold() / 100; }
+        static uint32 PriceOf(size_t crop) { return CROPS[crop].price * GoldPercent() / 100; }
 
         void SellHarvest(Player* player, size_t crop)
         {
@@ -2392,21 +2402,45 @@ namespace
             ChatHandler(player->GetSession()).PSendSysMessage("Poppy pays you %s for %u %s.", Money(pays).c_str(), sold, sold == 1 ? CROPS[crop].name : CROPS[crop].names);
         }
 
-        // One a day for all characters of an account together.
+        // Silver for something done in the garden; what it says about it, or nothing when it pays nothing.
+        static std::string Pay(Player* player, uint32 silver)
+        {
+            uint32 const copper = silver * SILVER * GoldPercent() / 100;
+            if (!copper || !player->ModifyMoney(int32(copper)))
+                return {};
+
+            TC_LOG_INFO("scripts", "Pet Garden: {} gets {} copper.", player->GetGUID().ToString(), copper);
+            return Money(copper);
+        }
+
+        static void SaveMark(Player* player, Farm const& farm)
+        {
+            CharacterDatabase.Execute(Trinity::StringFormat("REPLACE INTO pet_garden_mark (account, day, cup_day, cups) VALUES ({}, {}, {}, {})",
+                player->GetSession()->GetAccountId(), farm.markDay, farm.cupDay, farm.cups).c_str());
+        }
+
+        // One a day for all characters of an account together, whatever it is for.
+        bool GiveMark(Player* player, Farm& farm, char const* what)
+        {
+            uint32 const mark = Trinity::Custom::GetDepletedMarkEntryForPlayer(player);
+            if (!farm.known || farm.markDay == Today() || !mark)
+                return false;
+
+            farm.markDay = Today();
+            SaveMark(player, farm);
+            TC_LOG_INFO("scripts", "Pet Garden: {} gets depleted mark {} for {}.", player->GetGUID().ToString(), mark, what);
+            Give(player, mark, "From the garden", "Your bags were full, so here is your mark by mail. You have earned it!", "Your bags are full: the mark is in your mailbox.");
+            return true;
+        }
+
         void SwapGolden(Player* player)
         {
             Visitor* visitor = Find(player);
-            uint32 const mark = Trinity::Custom::GetDepletedMarkEntryForPlayer(player);
-            if (!visitor || !visitor->farm.known || !visitor->farm.golden || visitor->farm.markDay == Today() || !mark)
+            if (!visitor || !visitor->farm.golden || !GiveMark(player, visitor->farm, "a golden crop"))
                 return;
 
-            Farm& farm = visitor->farm;
-            --farm.golden;
-            farm.markDay = Today();
-            CharacterDatabase.Execute(Trinity::StringFormat("REPLACE INTO pet_garden_mark (account, day) VALUES ({}, {})", player->GetSession()->GetAccountId(), farm.markDay).c_str());
-            SaveFarm(player, farm);
-            TC_LOG_INFO("scripts", "Pet Garden: {} gets depleted mark {} for a golden crop.", player->GetGUID().ToString(), mark);
-            Give(player, mark, "A golden crop", "Your bags were full, so here is your mark by mail. What a beauty that was!", "Your bags are full: the mark is in your mailbox.");
+            --visitor->farm.golden;
+            SaveFarm(player, visitor->farm);
         }
 
         void FeedCrop(Player* player, Creature* pet, GardenPetAI& ai, size_t which)
@@ -2770,6 +2804,11 @@ namespace
             bool const friends = PrizeItem() && sObjectMgr->GetItemTemplate(PrizeItem()) && roll_chance_i(place.friends + (great ? place.friends : 0));
             if (friends)
                 brings.push_back("a new friend");
+            uint32 const silver = place.hours * PLACE_SILVER_AN_HOUR;
+            if (std::string const coins = Pay(player, great ? silver * 3 / 2 : poor ? silver / 2 : silver); !coins.empty())
+                brings.push_back(coins);
+            if (great && roll_chance_i(PLACE_MARK_CHANCE) && GiveMark(player, visitor.farm, "an expedition"))
+                brings.push_back("a Depleted Mark");
 
             SavePet(player, key, record);
             SaveVisitor(player, visitor);
@@ -2878,10 +2917,18 @@ namespace
             }
 
             std::string brings;
+            uint32 silver = 0;
             for (auto const& [kind, number] : found)
+            {
+                silver += number * GAME_SILVER;
                 brings += Trinity::StringFormat("{}{} {}", brings.empty() ? "" : ", ", number, number == 1 ? FRUIT_NAMES[kind] : FRUITS_NAMES[kind]);
+            }
             if (!found.empty())
+            {
+                if (std::string const coins = Pay(player, silver); !coins.empty())
+                    brings += " and " + coins;
                 SaveVisitor(player, visitor);
+            }
             CharacterDatabase.Execute(Trinity::StringFormat("REPLACE INTO pet_garden_game (guid, game, best, day, paid) VALUES ({}, {}, {}, {}, {})",
                 player->GetGUID().GetCounter(), uint32(game), record.best, record.day, record.paid).c_str());
 
@@ -2906,7 +2953,11 @@ namespace
             if (record.best)
                 line += Trinity::StringFormat(" Your best: {}.", record.best);
             if (paid < GAME[game].levels.size())
-                line += Trinity::StringFormat(" |cff1a7a1a({} fruit to win)|r", GAME[game].levels.size() - paid);
+            {
+                uint32 const fruit = GAME[game].levels.size() - paid;
+                uint32 const copper = fruit * GAME_SILVER * SILVER * GoldPercent() / 100;
+                line += Trinity::StringFormat(" |cff1a7a1a({} fruit{}{} to win)|r", fruit, copper ? " and " : "", copper ? Money(copper) : "");
+            }
             return line;
         }
 
@@ -3567,6 +3618,7 @@ namespace
             ChatHandler chat(player->GetSession());
             PetRecord& record = visitor->pets[KeyOf(pet)];
             uint8& rank = record.rank[kind];
+            uint8 const cup = std::min<uint8>(rank, RANKS - 1);
             ++record.races;
             if (won)
             {
@@ -3583,11 +3635,42 @@ namespace
                     chat.PSendSysMessage("%s wins the %s cup of rank %s! %s%s", pet->GetName().c_str(), KIND_NAMES[kind], RANK_NAMES[rank - 1], next.c_str(),
                         fruit ? Trinity::StringFormat(" It brings you {} {}.", fruit, fruit == 1 ? FRUIT_NAMES[taste] : FRUITS_NAMES[taste]).c_str() : "");
                 }
+                PayCup(player, visitor->farm, cup);
                 Reward(player, *visitor);
             }
             else
                 chat.PSendSysMessage("%s did not win this one. Fruit raises its skills, and you can try again right away.", pet->GetName().c_str());
             SavePet(player, KeyOf(pet), record);
+        }
+
+        void PayCup(Player* player, Farm& farm, uint8 cup)
+        {
+            if (!farm.known)
+                return;
+
+            ChatHandler chat(player->GetSession());
+            if (uint32 const left = CupsLeft(farm))
+                if (std::string const coins = Pay(player, (cup + 1) * CUP_SILVER); !coins.empty())
+                {
+                    farm.cupDay = Today();
+                    farm.cups = CUPS_A_DAY - left + 1;
+                    SaveMark(player, farm);
+                    chat.PSendSysMessage("The prize money is %s.", coins.c_str());
+                }
+            if (cup >= RANK_OF_MARKS && GiveMark(player, farm, "a cup"))
+                chat.SendSysMessage("And a Depleted Mark, for winning with the best!");
+        }
+
+        static uint32 CupsLeft(Farm const& farm) { return farm.cupDay == Today() ? CUPS_A_DAY - std::min(farm.cups, CUPS_A_DAY) : CUPS_A_DAY; }
+
+        // What the cup of that rank would pay now, for the menu.
+        static std::string CupPrize(Farm const& farm, uint8 cup)
+        {
+            uint32 const copper = CupsLeft(farm) ? (cup + 1) * CUP_SILVER * SILVER * GoldPercent() / 100 : 0;
+            bool const mark = cup >= RANK_OF_MARKS && farm.markDay != Today();
+            if (!farm.known || (!copper && !mark))
+                return {};
+            return Trinity::StringFormat(" |cff1a7a1a({}{}{})|r", copper ? Money(copper) : "", copper && mark ? " and " : "", mark ? "a Depleted Mark" : "");
         }
 
         // The first cup won each day is worth a random pet.
@@ -4295,7 +4378,7 @@ namespace
             AddGossipItemFor(player, GOSSIP_ICON_BATTLE, Trinity::StringFormat("Join the {}!", Garden->CourseName()), GOSSIP_SENDER_MAIN, ACTION_JOIN_RACE);
         else if (Garden->CanStartRace())
         {
-            AddGossipItemFor(player, GOSSIP_ICON_BATTLE, Trinity::StringFormat("The cup of rank {}: {}", RANK_NAMES[rank], COURSES[RANK_COURSE[rank]].name), GOSSIP_SENDER_MAIN, ACTION_RACE_CUP);
+            AddGossipItemFor(player, GOSSIP_ICON_BATTLE, Trinity::StringFormat("The cup of rank {}: {}{}", RANK_NAMES[rank], COURSES[RANK_COURSE[rank]].name, Garden->CupPrize(visitor.farm, rank)), GOSSIP_SENDER_MAIN, ACTION_RACE_CUP);
             for (uint32 course = 0; course < COURSES.size(); ++course)
                 AddGossipItemFor(player, GOSSIP_ICON_CHAT, Trinity::StringFormat("A friendly race: {}", COURSES[course].name), GOSSIP_SENDER_MAIN, ACTION_COURSE + course);
         }
@@ -4314,7 +4397,7 @@ namespace
             AddGossipItemFor(player, GOSSIP_ICON_BATTLE, "Step into the ring against " + Garden->Challenger() + "!", GOSSIP_SENDER_MAIN, ACTION_RING);
         else if (Garden->CanStartBout())
         {
-            AddGossipItemFor(player, GOSSIP_ICON_BATTLE, Trinity::StringFormat("The cup of rank {}", RANK_NAMES[rank]), GOSSIP_SENDER_MAIN, ACTION_BATTLE_CUP);
+            AddGossipItemFor(player, GOSSIP_ICON_BATTLE, Trinity::StringFormat("The cup of rank {}{}", RANK_NAMES[rank], Garden->CupPrize(visitor.farm, rank)), GOSSIP_SENDER_MAIN, ACTION_BATTLE_CUP);
             AddGossipItemFor(player, GOSSIP_ICON_CHAT, "A friendly battle", GOSSIP_SENDER_MAIN, ACTION_RING);
         }
         else
@@ -4711,7 +4794,7 @@ namespace
             ClearGossipMenuFor(player);
             Farm const& farm = visitor->farm;
             if (farm.golden)
-                AddGossipItemFor(player, GOSSIP_ICON_MONEY_BAG, farm.markDay == Today() ? Trinity::StringFormat("Look, a golden crop! (one a day, come back tomorrow; you have {})", farm.golden)
+                AddGossipItemFor(player, GOSSIP_ICON_MONEY_BAG, farm.markDay == Today() ? Trinity::StringFormat("Look, a golden crop! (one mark a day, come back tomorrow; you have {})", farm.golden)
                     : Trinity::StringFormat("Look, a golden crop! (one Depleted Mark, you have {})", farm.golden), GOSSIP_SENDER_MAIN, GOLDEN);
             for (size_t crop = 0; crop < CROPS.size(); ++crop)
                 if (uint32 const price = instance_pet_garden::PriceOf(crop); price && farm.barn[crop])
@@ -4974,7 +5057,8 @@ namespace
                 "crop0 INT UNSIGNED NOT NULL, crop1 INT UNSIGNED NOT NULL, crop2 INT UNSIGNED NOT NULL, crop3 INT UNSIGNED NOT NULL, crop4 INT UNSIGNED NOT NULL, "
                 "golden INT UNSIGNED NOT NULL) ENGINE=InnoDB");
             CharacterDatabase.DirectExecute("CREATE TABLE IF NOT EXISTS pet_garden_mark ("
-                "account INT UNSIGNED NOT NULL PRIMARY KEY, day INT UNSIGNED NOT NULL COMMENT 'unix time / 86400 of the last mark for a golden crop') ENGINE=InnoDB");
+                "account INT UNSIGNED NOT NULL PRIMARY KEY, day INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'unix time / 86400 of the last depleted mark', "
+                "cup_day INT UNSIGNED NOT NULL DEFAULT 0, cups INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'cups that paid on cup_day') ENGINE=InnoDB");
             // The first release had no drills, no shrine and no expeditions.
             AddColumn("pet_garden_pet", "rested", "COMMENT 'unix time at which it is rested again'");
             AddColumn("pet_garden_pet", "since", "COMMENT 'unix time at which the shrine woke it'");
