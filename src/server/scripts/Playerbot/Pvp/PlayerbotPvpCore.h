@@ -78,6 +78,9 @@ struct HunterAutoShotRangeInfo
     float meleeRange = 0.0f;
     float minRange = 0.0f;
     float maxRange = 0.0f;
+    // The part of maxRange that is only there while both are running. It is
+    // gone the moment the hunter stops, and it has to stop to shoot.
+    float movingAllowance = 0.0f;
 };
 
 struct PvpValues

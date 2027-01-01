@@ -5284,7 +5284,20 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
         {
             // If we cannot pay for the selected enemy spell, immediately
             // transition to melee pressure so bots do not idle while OOM.
-            if (castMayMoveBot && context.targetMode == playerbot::PvpClassSpellContext::TargetMode::Enemy && target && CanIssueFollowCommands(player))
+            // Not a hunter: Auto Shot costs nothing. In a battleground the kite
+            // loop (DriveHunterKiteLoop) places it, and this order sent it a
+            // step at the target every pass, which that loop then took back.
+            bool hunterKeepsShooting = false;
+            if (player->GetClass() == CLASS_HUNTER && target && player->GetWeaponForAttack(RANGED_ATTACK, true))
+            {
+                playerbot::HunterAutoShotRangeInfo rangeInfo;
+                hunterKeepsShooting = playerbot::PvpCore::GetHunterAutoShotRange(player, target, rangeInfo) &&
+                    (player->InBattleground() || (rangeInfo.exactDistance > rangeInfo.minRange &&
+                        rangeInfo.exactDistance <= rangeInfo.maxRange - rangeInfo.movingAllowance));
+            }
+
+            if (!hunterKeepsShooting && castMayMoveBot && context.targetMode == playerbot::PvpClassSpellContext::TargetMode::Enemy &&
+                target && CanIssueFollowCommands(player))
             {
                 IssueMeleeApproachMovement(player, target);
                 // Close, but never swing, from stealth. A rogue waiting on the
@@ -5438,10 +5451,10 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
     // the server shoots out of its back. A bot on a flag route turns too, in a
     // jump along the route, and never stops for it.
     bool const seenInFront = context.targetMode != playerbot::PvpClassSpellContext::TargetMode::Enemy || itemTarget ||
-        playerbot::JumpTurn::IsSeenInFront(player, target);
+        playerbot::JumpTurn::IsSeenInFront(player, target, spellInfo);
     if (context.targetMode == playerbot::PvpClassSpellContext::TargetMode::Enemy &&
         !sideDispelKeepsFacing &&
-        (!seenInFront || !player->isInFront(target)))
+        (!seenInFront || !player->isInFront(target, playerbot::JumpTurn::FacingArc(spellInfo))))
     {
         bool const hasActiveMovementSpline = !player->IsStopped() ||
             (player->movespline && !player->movespline->Finalized());
@@ -5477,7 +5490,9 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
                     playerbot::PvpClassActions::RegisterCasterSpellCooldown(player, kPlayerbotTurnWaitToken, kPlayerbotTurnWait);
                     playerbot::PvpClassActions::RegisterCasterSpellCooldown(player, kPlayerbotTurnWaitStartedToken, kPlayerbotTurnWaitMemory);
                 }
-                if (!mayStop || playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotTurnWaitToken))
+                // An interrupt (Wyrm's Shadow) is no use a second from now.
+                bool const urgent = spellInfo->HasEffect(SPELL_EFFECT_INTERRUPT_CAST);
+                if (!mayStop || (!urgent && playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotTurnWaitToken)))
                 {
                     failureReason = "waiting_for_room_to_turn";
                     return false;
@@ -6752,7 +6767,7 @@ bool PvpClassActions::Execute(Player* player, PvpClassSpellContext const& contex
                 // jump along that route, or not at all.
                 (!context.preserveFlagObjectiveMovement ||
                     context.targetMode != PvpClassSpellContext::TargetMode::Enemy ||
-                    (target && (JumpTurn::IsSeenInFront(player, target) ||
+                    (target && (JumpTurn::IsSeenInFront(player, target, spellInfo) ||
                         JumpTurn::HasRoom(player, target, context, spellInfo)))) &&
                 IsSpellReadyAtCurrentPosition(player, target, spellInfo, context.targetMode));
         }

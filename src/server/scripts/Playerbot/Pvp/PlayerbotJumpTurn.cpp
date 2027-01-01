@@ -511,11 +511,28 @@ JumpTurnMovementGenerator const* CurrentJump(Player const* player)
     return dynamic_cast<JumpTurnMovementGenerator const*>(motionMaster->GetCurrentMovementGenerator());
 }
 
+// How far a cone in front of the caster reaches, 0 for any other spell. The
+// shortest one: Wyrm's Shadow does damage at 13 yards and interrupts at 10.
+float ConeReach(SpellInfo const* spellInfo)
+{
+    if (!spellInfo || spellInfo->HasAttribute(SPELL_ATTR0_CU_CONE_BACK))
+        return 0.0f;
+
+    float reach = 0.0f;
+    for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+        if (effect.IsEffect() && (effect.TargetA.GetSelectionCategory() == TARGET_SELECT_CATEGORY_CONE ||
+            effect.TargetB.GetSelectionCategory() == TARGET_SELECT_CATEGORY_CONE))
+            if (float const radius = effect.CalcRadius(); radius > 0.0f && (reach <= 0.0f || radius < reach))
+                reach = radius;
+    return reach;
+}
+
 // Hunter's Mark, curses and most dots go out whichever way the caster looks, so
 // nobody turns round for them.
 bool NeedsTargetInFront(SpellInfo const* spellInfo)
 {
-    if (spellInfo->FacingCasterFlags & SPELL_FACING_FLAG_INFRONT)
+    // A cone's data asks for no facing either: it just misses.
+    if ((spellInfo->FacingCasterFlags & SPELL_FACING_FLAG_INFRONT) || ConeReach(spellInfo) > 0.0f)
         return true;
 
     // Holy Shock heals too, so its data asks for no facing and its script does
@@ -529,12 +546,15 @@ bool IsJumpTurnSpell(Player const* player, playerbot::PvpClassSpellContext const
     if (!NeedsTargetInFront(spellInfo))
         return false;
 
-    // Melee range is gone before the bot has turned round.
-    if (maxRange <= 10.0f || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell() || spellInfo->IsNextMeleeSwingSpell())
+    // Melee range is gone before the bot has turned round. A cone is short too,
+    // but it is for whoever is right behind.
+    bool const cone = ConeReach(spellInfo) > 0.0f;
+    if ((maxRange <= 10.0f && !cone) || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell() || spellInfo->IsNextMeleeSwingSpell())
         return false;
 
-    // A quarter of a second is the whole point of a kick.
-    if (spellInfo->HasEffect(SPELL_EFFECT_INTERRUPT_CAST) || playerbot::PvpCore::IsInterruptPressDecision(player, context))
+    // A quarter of a second is the whole point of a kick. A cone has no choice:
+    // cast without turning, it stops nothing.
+    if (!cone && (spellInfo->HasEffect(SPELL_EFFECT_INTERRUPT_CAST) || playerbot::PvpCore::IsInterruptPressDecision(player, context)))
         return false;
 
     for (SpellEffectInfo const& effect : spellInfo->GetEffects())
@@ -570,7 +590,9 @@ playerbot::JumpTurn::Outcome CheckJump(Player const* player, Unit const* target,
         return Outcome::NotApplicable;
 
     float const minRange = spellInfo->GetMinRange(false);
-    float const maxRange = playerbot::PvpCore::SpellMaxRange(player, spellInfo);
+    // A cone reaches as far as its radius and the target's own size.
+    float const coneReach = ConeReach(spellInfo);
+    float const maxRange = coneReach > 0.0f ? coneReach + target->GetCombatReach() : playerbot::PvpCore::SpellMaxRange(player, spellInfo);
     if (!IsJumpTurnSpell(player, context, spellInfo, maxRange))
         return Outcome::NotApplicable;
 
@@ -623,7 +645,13 @@ bool IsCastPending(Player const* player)
     return jump && jump->IsCastPending();
 }
 
-bool IsSeenInFront(Player const* player, Unit const* target)
+float FacingArc(SpellInfo const* spellInfo)
+{
+    // The server's cone is 90 degrees wide. Ten less, for a target on the move.
+    return ConeReach(spellInfo) > 0.0f ? 80.0f * float(M_PI) / 180.0f : float(M_PI);
+}
+
+bool IsSeenInFront(Player const* player, Unit const* target, SpellInfo const* spellInfo)
 {
     Position seen = player->GetPosition();
     Movement::MoveSpline const& spline = *player->movespline;
@@ -635,7 +663,7 @@ bool IsSeenInFront(Player const* player, Unit const* target)
         if (std::hypot(destination.x - now.x, destination.y - now.y) > 0.05f)
             seen.SetOrientation(now.orientation);
     }
-    return seen.HasInArc(float(M_PI), target);
+    return seen.HasInArc(FacingArc(spellInfo), target);
 }
 
 bool HasRoom(Player const* player, Unit const* target, PvpClassSpellContext const& context, SpellInfo const* spellInfo)
@@ -647,7 +675,7 @@ bool HasRoom(Player const* player, Unit const* target, PvpClassSpellContext cons
 bool MustWaitToTurn(Player const* player, Unit const* target, PvpClassSpellContext const& context, SpellInfo const* spellInfo)
 {
     Flight flight;
-    return !player->movespline->Finalized() && !IsSeenInFront(player, target) &&
+    return !player->movespline->Finalized() && !IsSeenInFront(player, target, spellInfo) &&
         CheckJump(player, target, context, spellInfo, flight) == Outcome::NoRoom;
 }
 

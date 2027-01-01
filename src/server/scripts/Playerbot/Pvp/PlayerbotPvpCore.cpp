@@ -6639,8 +6639,10 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
     if (devouringCurseTarget && (HasBreakableCrowdControl(player, devouringCurseTarget) ||
         HasAuraFromSpellChain(devouringCurseTarget, kPriestDevouringCurseSpellId)))
         devouringCurseTarget = nullptr;
+    // The cone hurts at 13 yards but interrupts at 10. This range is measured
+    // from edge to edge, the cone's from the priest's middle.
     Unit const* wyrmsShadowTarget = (isUndeadPriest && IsSpellReady(player, kPriestWyrmsShadowSpellId)) ?
-        SelectEnemyCastingTarget(player, 13.0f, target) : nullptr;
+        SelectEnemyCastingTarget(player, 8.5f, target) : nullptr;
     Unit const* wispFormThreat = isNightElfPriest ? SelectNearbyMeleeTarget(player, target, 8.0f) : nullptr;
     Unit const* elunesGraceTarget = (isNightElfPriest && IsSpellReady(player, kPriestElunesGraceSpellId)) ?
         SelectFriendlyMeleePressureTarget(player, 30.0f, 60.0f) : nullptr;
@@ -10077,7 +10079,8 @@ bool PvpCore::GetHunterAutoShotRange(Player const* player, Unit const* target, H
 
     float maxRangeMod = player->GetCombatReach() + target->GetCombatReach();
     if (player->isMoving() && target->isMoving() && !player->IsWalking() && !target->IsWalking() && target->GetTypeId() == TYPEID_PLAYER)
-        maxRangeMod += 8.0f / 3.0f;
+        rangeInfo.movingAllowance = 8.0f / 3.0f;
+    maxRangeMod += rangeInfo.movingAllowance;
     rangeInfo.maxRange += maxRangeMod;
 
     return rangeInfo.minRange > 0.0f && rangeInfo.maxRange > rangeInfo.minRange;
