@@ -54,6 +54,7 @@
 #include "Playerbot/Pvp/PlayerbotResourceGovernor.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "World.h"
 #include "WorldSession.h"
 #include "Spell.h"
 #include "SpellAuras.h"
@@ -66,6 +67,7 @@
 #include <initializer_list>
 #include <mutex>
 #include <sstream>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 #include <cmath>
@@ -97,6 +99,31 @@ bool SharesMatch(Player const* sender, Player const* receiver)
 
     Battleground const* battleground = sender->GetBattleground();
     return battleground && receiver->GetBattleground() == battleground;
+}
+
+// A chat line as an order: no surrounding blanks, lower case.
+std::string NormalizeChatOrder(std::string_view text)
+{
+    auto const isSpace = [](unsigned char character) { return std::isspace(character) != 0; };
+    while (!text.empty() && isSpace(text.front()))
+        text.remove_prefix(1);
+    while (!text.empty() && isSpace(text.back()))
+        text.remove_suffix(1);
+
+    std::string order(text);
+    std::transform(order.begin(), order.end(), order.begin(), [](unsigned char character)
+    {
+        return static_cast<char>(std::tolower(character));
+    });
+    return order;
+}
+
+// Lets go of the flag on a teammate's order, and keeps the bot off it long
+// enough for that teammate to take it.
+void DropFlagOnOrder(Battleground* battleground, Player* bot)
+{
+    battleground->EventPlayerDroppedFlag(bot);
+    playerbot::BattlegroundTacticalActions::DelayFlagPickup(bot, 5 * IN_MILLISECONDS);
 }
 
 char const* ToString(playerbot::BattlegroundState state)
@@ -1310,6 +1337,58 @@ public:
         challenger->SendDuelCountdown(3000);
     }
 
+    // "drop" said or yelled inside a match: every bot of the speaker's own side
+    // that is carrying a flag and is close enough to hear it lets go. Nobody is
+    // addressed by name, so unlike the whispered order below there is no reply
+    // to a line that reaches no carrier.
+    void OnChat(Player* sender, uint32 type, uint32 lang, std::string& msg) override
+    {
+        if (!sender || lang == LANG_ADDON || (type != CHAT_MSG_SAY && type != CHAT_MSG_YELL))
+            return;
+
+        Battleground* battleground = sender->GetBattleground();
+        if (!battleground)
+            return;
+
+        // People shout it with an exclamation mark.
+        std::string order = NormalizeChatOrder(msg);
+        while (!order.empty() && (order.back() == '!' || order.back() == '.'))
+            order.pop_back();
+        if (order != "drop")
+            return;
+
+        // Bots take orders from people, never from each other's chatter.
+        if (playerbot::IsManagedRandomBot(sender) || playerbot::PlayerbotObcCloneManager::IsActiveClone(sender))
+            return;
+
+        uint32 const senderTeam = battleground->GetPlayerTeam(sender->GetGUID());
+        if (!senderTeam)
+            return;
+
+        float const range = sWorld->getFloatConfig(type == CHAT_MSG_YELL ? CONFIG_LISTEN_RANGE_YELL : CONFIG_LISTEN_RANGE_SAY);
+
+        // Collected first: a drop runs battleground code.
+        std::vector<Player*> carriers;
+        for (auto const& entry : battleground->GetPlayers())
+        {
+            if (battleground->GetPlayerTeam(entry.first) != senderTeam)
+                continue;
+
+            Player* bot = ObjectAccessor::GetPlayer(*sender, entry.first);
+            if (!bot || bot == sender || !sender->IsWithinDistInMap(bot, range))
+                continue;
+
+            if (!playerbot::IsManagedRandomBot(bot) && !playerbot::PlayerbotObcCloneManager::IsActiveClone(bot))
+                continue;
+
+            if (playerbot::PvpCore::IsBattlegroundFlagCarrier(bot))
+                carriers.push_back(bot);
+        }
+
+        for (Player* bot : carriers)
+            DropFlagOnOrder(battleground, bot);
+    }
+
     void OnChat(Player* sender, uint32 type, uint32 lang, std::string& msg, Player* receiver) override
     {
         if (!sender || !receiver)
@@ -1348,19 +1427,7 @@ public:
             !SharesMatch(sender, receiver))
             return;
 
-        std::string command = msg;
-        command.erase(command.begin(), std::find_if(command.begin(), command.end(), [](unsigned char character)
-        {
-            return !std::isspace(character);
-        }));
-        command.erase(std::find_if(command.rbegin(), command.rend(), [](unsigned char character)
-        {
-            return !std::isspace(character);
-        }).base(), command.end());
-        std::transform(command.begin(), command.end(), command.begin(), [](unsigned char character)
-        {
-            return static_cast<char>(std::tolower(character));
-        });
+        std::string const command = NormalizeChatOrder(msg);
 
         // A battleground order, and it comes before the companion orders below:
         // "drop" is given inside a match by whoever is playing it, while the PvE
@@ -1399,9 +1466,7 @@ public:
                 return;
             }
 
-            battleground->EventPlayerDroppedFlag(receiver);
-            playerbot::BattlegroundTacticalActions::DelayFlagPickup(receiver, 5 * IN_MILLISECONDS);
-
+            DropFlagOnOrder(battleground, receiver);
             receiver->Whisper("Flag dropped.", LANG_UNIVERSAL, sender);
             return;
         }
