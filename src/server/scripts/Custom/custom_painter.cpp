@@ -520,7 +520,7 @@ namespace
                 spot = spotOf(oldest);
                 TakeDown(oldest);
             }
-            if (own >= _config.PerPerson && ownOldest != oldest)
+            if (own >= _config.PerPerson && !(free.empty() && ownOldest == oldest))     // that one is down already
                 TakeDown(ownOldest);
             auto const itr = std::find_if(_pictures.begin(), _pictures.end(), [id](Picture const& one) { return one.Id == id; });
             itr->Spot = spot;
