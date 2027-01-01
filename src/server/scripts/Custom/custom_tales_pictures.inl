@@ -319,8 +319,8 @@
     void QuickdrawBegins(Scene& scene)
     {
         Enter(scene, Phase::Play);
+        scene.Story = QUICKDRAW_STEADY;         // from here on, a finger is a shot
         Say(scene, 0, Moment::C);
-        After(scene, 0, [](Scene& s) { s.Story = QUICKDRAW_STEADY; });
         After(scene, urand(1500, 4500), [](Scene& s)
         {
             // Nobody said that it would play fair.

@@ -484,6 +484,8 @@ namespace
         { Tale::Trophy, Moment::C, "It took Hobb. It took Big Tam. It looked right at the cook, and it BOWED to him.\nHe'd bowed first. He thought that it was the captain. He'd nothing in his hands but a ladle." },
         { Tale::Trophy, Moment::D, "What's that on your shoulder? That little red..." },
         { Tale::Trophy, Moment::D, "Did you hear that? That clicking? It's coming from right ab..." },
+        { Tale::Trophy, Moment::D, "It's gone. I think it's gone. I'll just look ar..." },
+        { Tale::Trophy, Moment::D, "Nobody can hide in a tree that qui..." },
         { Tale::Trophy, Moment::D, "I'm not scared of it. You hear me? I'm not sc..." },
         { Tale::Trophy, Moment::E, "{other}? {other}, this isn't funny.\n...Nobody split up. Stay close. Stay where I can SEE you." },
         { Tale::Trophy, Moment::F, "It's just us, {name}. It's all right. It's all right. I've got a wife who makes soup.\nRun. Go on. RUN! Get to the ZEPPELIN!" },

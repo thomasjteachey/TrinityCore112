@@ -758,7 +758,7 @@ namespace
         Actor const& actor = scene.Cast[who];
         std::string text;
         // Nobody at one fire tells the same story twice.
-        for (uint32 tries = 0; tries < 6 && (text.empty() || scene.Said.count(text)); ++tries)
+        for (uint32 tries = 0; tries < 12 && (text.empty() || scene.Said.count(text)); ++tries)
         {
             char const* line = Tales::PickLine(words == Tale::Any ? scene.What : words, moment);
             if (!line)
@@ -5831,6 +5831,16 @@ public:
         return true;
     }
 
+    static void KeepThere(Player* person, float x, float y, float z)
+    {
+        PveManager::SceneOrder order;
+        order.X = x;
+        order.Y = y;
+        order.Z = z;
+        order.O = person->GetOrientation();
+        PveManager::SetSceneErrand(person->GetGUID(), order);
+    }
+
     // .tales person <bot> - a bot stands in for a person (up to eight do),
     // until the realm restarts or this is called with nobody.
     static bool HandlePerson(ChatHandler* handler, Optional<std::string> who)
@@ -5839,7 +5849,11 @@ public:
         {
             EndEverything("the stand-ins go home");
             for (std::atomic<uint64>& one : g_testPeople)
-                one.store(0);
+                if (uint64 const raw = one.exchange(0))
+                {
+                    PveManager::ClearNoticeErrand(ObjectGuid(raw));
+                    PveManager::SetNoticeHeld(ObjectGuid(raw), false);
+                }
             handler->SendSysMessage("Nobody stands in for a person now.");
             return true;
         }
@@ -5851,6 +5865,9 @@ public:
             return true;
         }
         free->store(bot->GetGUID().GetRawValue());
+        // It has work of its own, and would wander off in the middle of a sentence.
+        PveManager::SetNoticeHeld(bot->GetGUID(), true);
+        KeepThere(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
         handler->PSendSysMessage("%s stands in for a person.", bot->GetName().c_str());
         return true;
     }
@@ -5916,7 +5933,10 @@ public:
                 bot->GetPosition(x, y, z);
             }
             if (where != "mount")
+            {
                 person->NearTeleportTo(x, y, z + 0.3f, person->GetOrientation());
+                KeepThere(person, x, y, z);
+            }
             handler->PSendSysMessage("%s: %s.", person->GetName().c_str(), where.c_str());
             return true;
         }
