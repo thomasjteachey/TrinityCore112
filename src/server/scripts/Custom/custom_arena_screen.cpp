@@ -465,7 +465,8 @@ private:
             for (auto& [guid, listener] : _listeners)
             {
                 Player* player = ObjectAccessor::FindConnectedPlayer(guid);
-                if (player && IsNear(player, 0.0f))
+                // Twice as far: from there the picture is small, but it is seen (ArenaScreen.cpp, Render).
+                if (player && IsNear(player, SeenFrom()))
                     watchers.emplace_back(player, &listener);
                 else
                     listener.Watches = false;

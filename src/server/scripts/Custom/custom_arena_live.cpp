@@ -326,7 +326,7 @@ namespace
         for (size_t i = units.size(); i--;)
             for (auto const& [guid, reference] : units[i].first->GetCombatManager().GetPvECombatRefs())
                 if (Creature* creature = reference->GetOther(units[i].first)->ToCreature())
-                    if (!creature->IsPet() && creature->IsWithinDist2d(_scene.X, _scene.Y, FIGHT_YARDS * 1.5f)
+                    if (!creature->GetCharmerOrOwnerPlayerOrPlayerItself() && creature->IsWithinDist2d(_scene.X, _scene.Y, FIGHT_YARDS * 1.5f)
                         && std::none_of(units.begin(), units.end(), [creature](auto const& one) { return one.first == creature; }))
                         units.emplace_back(creature, SIDE_CREATURE);
 
