@@ -3314,6 +3314,8 @@ void GameObject::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player co
                 fieldBuffer << uint16(dynFlags);
                 fieldBuffer << int16(pathProgress);
             }
+            else if (index == OBJECT_FIELD_SCALE_X && AI())
+                fieldBuffer << float(AI()->GetScaleFor(target));
             else if (index == GAMEOBJECT_FLAGS)
             {
                 uint32 goFlags = m_uint32Values[GAMEOBJECT_FLAGS];
