@@ -635,6 +635,106 @@ parts[8] = function()
     end
 end
 
+-- The field. An hour takes two seconds there, sunflowers always turn out golden and wheat one time in four (qa_realm.sh); the pets are trained (qa_farm.sh).
+parts[10] = function()
+    Arrive()
+    Check(Heard("Poppy has a field for you", 1), "told about the field")
+    SetCVar("softTargetInteract", 3) SetCVar("SoftTargetInteractArc", 0)
+    for _, name in ipairs({ "softTargetNameplateInteract", "SoftTargetIconInteract" }) do pcall(SetCVar, name, 0) end
+    local function Stand(tile)                                      -- 0..11, as in PlaceOf(): in front of it
+        local x, y = -26 + (tile % 4 - 1.5) * 2.8, -34 + (math.floor(tile / 4) - 1) * 2.4
+        SendChatMessage((".go xyz %.2f %.2f 1.7 1700 -1.571"):format(CENTRE + x, CENTRE + y + 1.1), "SAY") Wait(0.9)
+    end
+    local function There() return tostring(UnitName("softinteract")) end
+    local function Click() Secure("RunBinding('INTERACTTARGET')") Wait(0.6) end
+    local function Field(label) Go(-25, -25.5, 5, -1.571) Look(0, 11) Shot(label) Look(0, 16) Shot(label .. ", from further away") end
+    Field("the field with weeds")
+
+    GM(".modify money 1000000")
+    local money = GetMoney()
+    local farm = "about my field"
+    Pick(Talk(KEEPER), farm) for _, text in ipairs(Options()) do Log("  farm: " .. text) end
+    Shot("the farm menu")
+    for _, kind in ipairs({ "4 sunflower seeds", "4 redberries seeds", "4 pumpkin seeds", "4 moon lily seeds" }) do Pick(Options(), kind) end
+    Check(money - GetMoney() == 4 * (1000 + 2000 + 4000 + 10000), "paid " .. (money - GetMoney()) .. " copper for 16 seeds")
+    Check(table.concat(Options(), "\n"):find("pumpkin seeds.-you have 4"), "four pumpkin seeds in the barn")
+    CloseGossip()
+
+    local tilled = 0
+    for tile = 0, 11 do
+        Stand(tile)
+        local before = There() Click()
+        if before == "Weeds" and Until(2, function() return There() == "Dry Soil" end) then tilled = tilled + 1 else Log(("tile %d: %s, then %s"):format(tile, before, There())) end
+        if tile == 5 then Field("half of it is tilled") end
+    end
+    Check(tilled == 12, tilled .. " of 12 tiles are tilled")
+
+    local plan = { { "Wheat", 0, 3 }, { "Sunflowers", 4, 5 }, { "Redberries", 6, 7 }, { "Pumpkins", 8, 9 }, { "Moon lilies", 10, 11 } }
+    local lastPlanted = 0
+    for _, what in ipairs(plan) do
+        while GetTime() < lastPlanted + 16 do Wait(0.2) end         -- the next tiles get the same for 15 seconds
+        for tile = what[2], what[3] do
+            Stand(tile)
+            local from = #system + 1
+            Click()
+            if tile == what[2] then
+                Until(3, function() return GossipFrame:IsShown() end)
+                if what[1] == "Wheat" then for _, text in ipairs(Options()) do Log("  plant: " .. text) end Shot("which seed?") end
+                Check(Pick(Options(), what[1] .. ":"), "asked for " .. what[1])
+            end
+            Check(Heard("You plant", 3, from), "planted tile " .. tile)
+        end
+        lastPlanted = GetTime()
+        if what[1] == "Wheat" then Field("seeds in the dry soil") end
+        for tile = what[2], what[3] do
+            if tile ~= 11 then Stand(tile) Click() end
+        end
+    end
+    local from = #system + 1
+    Stand(10) Click() Check(Heard("will be ripe in", 3, from), "says how long it takes")
+    Field("all kinds, and one that is dry")
+
+    local function Reap(first, last, words)
+        for tile = first, last do
+            Stand(tile)
+            local from = #system + 1
+            Click()
+            Check(Heard("You harvest " .. words, 3, from), "harvested tile " .. tile)
+        end
+    end
+    Reap(0, 3, "some wheat")
+    Field("the wheat is gone")
+    Stand(4) Until(60, function() Click() return Heard("You harvest a sunflower, and it is made of gold", 0.5) end)
+    Shot("gold!")
+    Reap(5, 5, "a sunflower, and it is made of gold")
+
+    -- a pet, then Poppy
+    local pet = TwoOut()
+    from = #system + 1
+    Pick(Talk(pet), "from your field") for _, text in ipairs(Options()) do Log("  feed: " .. text) end
+    Shot("feeding the harvest")
+    Pick(Options(), "Some wheat")
+    Check(Heard("eats some wheat", 3, from), "a pet ate the wheat")
+    CloseGossip()
+    Pick(Talk(KEEPER), farm) for _, text in ipairs(Options()) do Log("  farm: " .. text) end
+    from = #system + 1
+    Pick(Options(), "Look, a golden crop")
+    Check(Heard("[Dd]epleted", 4, from), "a mark for a golden crop")
+    for _, text in ipairs(Options()) do Log("  farm: " .. text) end
+    Check(table.concat(Options(), "\n"):find("come back tomorrow"), "one a day")
+    from = #system + 1
+    Pick(Options(), "Look, a golden crop")
+    Check(not Heard("[Dd]epleted", 2, from), "no second one")
+    money = GetMoney()
+    if Pick(Options(), "Sell ") then Check(Until(3, function() return GetMoney() > money end), "sold for " .. (GetMoney() - money)) end
+    CloseGossip()
+    Check(Until(150, function() return Heard("waters your", 0.1) end), "a pet watered a tile")
+    Field("later")
+    from = #system + 1
+    Stand(6) if Until(70, function() Click() return Heard("You harvest", 0.4, from) end) then Log("redberries harvested") end
+    Field("at the end")
+end
+
 local thread, wakeAt = nil, 0
 local driver = CreateFrame("Frame")
 driver:SetScript("OnUpdate", function()

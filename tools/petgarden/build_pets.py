@@ -30,7 +30,7 @@ U = lambda v: int(v) & 0xffffffff
 MAP, AREA, AREA_BIT, KEEPER, FRUIT, BOX, GAMBOT = 1700, 30640, 3839, 925700, 925701, 204200, 920023
 KEEPER_GUIDS, FRUIT_GUIDS = (925700, 925701), 5925701                             # fixed, clear of every spawn of ours
 CENTRE = -266.67
-BARREL, SHRINE, ORNAMENT, SHRINE_AT = 925711, 925706, 925710, (-34.0, -17.0)                       # as in pet_garden.cpp
+BARREL, SHRINE, ORNAMENT, TILE, SHRINE_AT = 925711, 925706, 925710, 925730, (-34.0, -17.0)                       # as in pet_garden.cpp
 LEGEND, LEGEND_END = 925800, 926299                                                # the addon shrine's pets, as in pet_garden.cpp
 PET_LIKE = 11327                                                                  # Zergling: a stock ground companion
 SPELL_LIKE, ITEM_LIKE = 35239, 29364                                              # Brown Rabbit: a companion of the 3.3.5 form
@@ -373,6 +373,10 @@ class Build:
                 'INSERT INTO gameobject (guid, id, map, spawnMask, phaseMask, position_x, position_y, position_z, orientation, rotation2, rotation3, spawntimesecs, animprogress, state) '
                 'VALUES (%d, %d, %d, 1, 1, %.3f, %.3f, %.3f, 1.1, %.5f, %.5f, 60, 100, 1);' % (FRUIT_GUIDS + 5, SHRINE, MAP, CENTRE + x, CENTRE + y, garden.height(x, y), math.sin(.55), math.cos(.55)),
                 'INSERT INTO gameobject_template (entry, type, displayId, name, size) VALUES %s;' % ', '.join('(%d, 5, %d, %s, %g)' % (ORNAMENT + k, d, q(n), z) for k, (n, d, z) in enumerate(ORNAMENTS))]
+        # the fields: pet_garden.cpp puts these up for each player (Tile, CROPS there)
+        FIELD = [('Weeds', 7886, .5), ('Dry Soil', 20, .72), ('Wet Soil', 49, .5), ('Wheat', 2315, 1.5), ('Sunflower', 8426, 1), ('Redberries', 28, .45), ('Pumpkin', 60, .62), ('Moon Lily', 3253, 1.1)]
+        sql += ['DELETE FROM gameobject_template WHERE entry BETWEEN %d AND %d;' % (TILE, TILE + 9),
+                "INSERT INTO gameobject_template (entry, type, displayId, name, IconName, size, ScriptName) VALUES %s;" % ', '.join("(%d, 10, %d, %s, 'Interact', %g, 'go_pet_garden_tile')" % (TILE + k, d, q(n), z) for k, (n, d, z) in enumerate(FIELD))]
         # the barrels of the game with three of them
         sql += ['DELETE FROM creature_template WHERE entry = %d;' % BARREL, 'DROP TEMPORARY TABLE IF EXISTS pg_npc;', 'CREATE TEMPORARY TABLE pg_npc AS SELECT * FROM creature_template WHERE entry = %d;' % PET_LIKE,
                 "UPDATE pg_npc SET entry = %d, name = 'Barrel', subname = '', modelid1 = 29775, scale = .8, npcflag = 0, type = 10, ScriptName = 'npc_pet_garden_barrel';" % BARREL,
