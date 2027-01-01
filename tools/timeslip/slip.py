@@ -17,8 +17,9 @@ def tail():
 threading.Thread(target=tail,daemon=True).start()
 def begin(who):
     # a stand-in that came from another map takes a while to arrive, and may have wandered off since
-    for n in range(6):
+    for n in range(12):
         got=cmd('timeslip start hillsbrad '+who)
+        if 'Not now' in got: time.sleep(5); continue           # the one before still has somebody standing about
         if 'Be within' not in got: return got or '(begun)'
         cmd('tele name %s slipspot'%who); time.sleep(4)
     return who+' never got there'
