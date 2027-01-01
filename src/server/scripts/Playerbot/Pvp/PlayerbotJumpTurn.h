@@ -33,11 +33,27 @@ struct PvpClassSpellContext;
 // keep running. One movement generator owns all of it (see the .cpp).
 namespace JumpTurn
 {
+    enum class Outcome : uint8
+    {
+        Started,        // the bot is jumping and casts `context` in the air
+        NoRoom,         // a spell to jump for, but not from here: wait, or stop and turn
+        NotApplicable   // nothing to jump for: cast it the ordinary way
+    };
+
     // Call with a spell that has passed every other check and only lacks
-    // facing. True: the bot is jumping and casts `context` in the air. False:
-    // no room or no reason to jump, cast it the ordinary way.
-    bool TryStart(Player* player, Unit* target, PvpClassSpellContext const& context, SpellInfo const* spellInfo,
-        float minRange, float maxRange);
+    // facing.
+    Outcome TryStart(Player* player, Unit* target, PvpClassSpellContext const& context, SpellInfo const* spellInfo);
+
+    // Would TryStart jump right now? Starts nothing.
+    bool HasRoom(Player const* player, Unit const* target, PvpClassSpellContext const& context, SpellInfo const* spellInfo);
+
+    // Running, the target behind it, and a spell to jump for, but no room now.
+    bool MustWaitToTurn(Player const* player, Unit const* target, PvpClassSpellContext const& context, SpellInfo const* spellInfo);
+
+    // Is the target in front of the bot as other players see it? A running bot
+    // is drawn facing the way it runs; SetInFront turns it on the server only,
+    // so isInFront can be true for a bot that everyone sees from behind.
+    bool IsSeenInFront(Player const* player, Unit const* target);
 
     // In the air (or dropping back down after being stopped there). Whatever
     // stops, plants or steers a bot has to wait for this to end.
