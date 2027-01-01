@@ -647,13 +647,14 @@ parts[10] = function()
     end
     local function There() return tostring(UnitName("softinteract")) end
     local function Click() Secure("RunBinding('INTERACTTARGET')") Wait(0.6) end
-    local function Field(label) Go(-25, -25.5, 5, -1.571) Look(0, 11) Shot(label) Look(0, 16) Shot(label .. ", from further away") end
+    local function Field(label) Go(-23.5, -27.5, 2, -1.571) Look(0, 6) Shot(label) Go(-13.5, -38, 13, 3.05) Look(0, 9) Shot(label .. ", from the ledge") end
+    local function Poppy() Go(-43, 14.5, 2.5, -0.64) return Talk(KEEPER) end
     Field("the field with weeds")
 
     GM(".modify money 1000000")
     local money = GetMoney()
     local farm = "about my field"
-    Pick(Talk(KEEPER), farm) for _, text in ipairs(Options()) do Log("  farm: " .. text) end
+    Pick(Poppy(), farm) for _, text in ipairs(Options()) do Log("  farm: " .. text) end
     Shot("the farm menu")
     for _, kind in ipairs({ "4 sunflower seeds", "4 redberries seeds", "4 pumpkin seeds", "4 moon lily seeds" }) do Pick(Options(), kind) end
     Check(money - GetMoney() == 4 * (1000 + 2000 + 4000 + 10000), "paid " .. (money - GetMoney()) .. " copper for 16 seeds")
@@ -704,11 +705,13 @@ parts[10] = function()
     end
     Reap(0, 3, "some wheat")
     Field("the wheat is gone")
-    Stand(4) Until(60, function() Click() return Heard("You harvest a sunflower, and it is made of gold", 0.5) end)
+    Field("the sunflowers are still growing")
+    Stand(4) Check(Until(50, function() Click() return Heard("You harvest a sunflower, and it is made of gold", 0.5) end), "the first golden sunflower")
     Shot("gold!")
     Reap(5, 5, "a sunflower, and it is made of gold")
 
     -- a pet, then Poppy
+    Go(-43, 14.5, 2.5, -0.64)
     local pet = TwoOut()
     from = #system + 1
     Pick(Talk(pet), "from your field") for _, text in ipairs(Options()) do Log("  feed: " .. text) end
@@ -716,7 +719,7 @@ parts[10] = function()
     Pick(Options(), "Some wheat")
     Check(Heard("eats some wheat", 3, from), "a pet ate the wheat")
     CloseGossip()
-    Pick(Talk(KEEPER), farm) for _, text in ipairs(Options()) do Log("  farm: " .. text) end
+    Pick(Poppy(), farm) for _, text in ipairs(Options()) do Log("  farm: " .. text) end
     from = #system + 1
     Pick(Options(), "Look, a golden crop")
     Check(Heard("[Dd]epleted", 4, from), "a mark for a golden crop")

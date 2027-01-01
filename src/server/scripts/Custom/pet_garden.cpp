@@ -2193,7 +2193,8 @@ namespace
                     if (std::abs(plant->GetObjectScale() - size) > 0.005f)
                     {
                         plant->SetObjectScale(size);
-                        plant->ForceValuesUpdateAtIndex(GAMEOBJECT_DYNAMIC);
+                        if (GameObject* soil = tile.Ripe() ? instance->GetGameObject(tile.soil) : nullptr)
+                            soil->ForceValuesUpdateAtIndex(GAMEOBJECT_DYNAMIC);
                     }
                 }
             }
@@ -4873,9 +4874,10 @@ namespace
 
         bool IsSeenBy(Player const* viewer) const override { return viewer->GetGUID() == Farmer; }
 
+        // The soil does it for the crop: the sparkles are as far above an object as it is scaled up.
         bool SparklesFor(Player const* /*viewer*/) const override
         {
-            instance_pet_garden* garden = me->GetEntry() >= GO_FIRST_CROP ? GardenOf(me) : nullptr;
+            instance_pet_garden* garden = me->GetEntry() < GO_FIRST_CROP ? GardenOf(me) : nullptr;
             return garden && garden->IsRipe(Farmer, Number);
         }
 
