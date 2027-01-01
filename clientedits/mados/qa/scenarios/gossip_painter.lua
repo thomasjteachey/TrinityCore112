@@ -74,6 +74,7 @@ local script = coroutine.create(function()
     ME = "Madosprobe"       -- what the client shows is another name
     Log("START")
     GM(".revive") GM(".gm off") GM(".cheat god on")
+    ResetView(2) SetView(2)                     -- level, from behind
     GM(".go xyz -9462.66 13.2 57.05 0 1.5708", 3)
 
     -- 1. Gossip, for somebody who is in the inn.
@@ -97,7 +98,7 @@ local script = coroutine.create(function()
 
     -- 2. The painter, for somebody in a field.
     wipe(said)
-    GM(".go xyz -9560 -180 57.6 0 0", 3)
+    GM(".go xyz -9682.4 113.5 47.5 0 0", 3)
     GM(".painter now " .. ME)
     Check(Until(100, function() return #said > 0 end), "the painter comes and speaks")
     wait(3)
@@ -127,11 +128,12 @@ local script = coroutine.create(function()
     Check(Until(30, function() local hang, ready = MadosQAPictures() return hang > 0 and ready == hang end), "a picture hangs in the inn and is painted")
     Log(select(3, MadosQAPictures()))
     CameraZoomIn(50)
+    wait(1)
     for _, spot in ipairs(SPOTS) do GM(".go xyz " .. spot, 1) Shot("the wall") end
 
     -- 4. What really happens is remembered: a fall, and the picture itself.
     GM(".cheat god off")
-    GM(".go xyz -9560 -180 150 0 0", 1)
+    GM(".go xyz -9682.4 113.5 150 0 0", 1)
     Check(Until(15, function() return UnitIsDeadOrGhost("player") end), "fell to death")
     wait(1.5)
     GM(".gossip status", 1)
