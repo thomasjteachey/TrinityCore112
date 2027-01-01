@@ -387,3 +387,8 @@ The YouTube screen over the Gurubashi Arena: client `WorldClient/ArenaScreen.cpp
 - `../test_arena_screen.py` compares the price the window shows with the one the realm takes.
 - `scenarios/arena_screen.lua` with `-Drive scenarios/arena_screen_drive.sh` (the command is at its top, two minutes) queues, pays,
   watches, hides, leaves and removes on the private test realm. The drive script turns the screen on there and puts the settings back.
+- `scenarios/arena_screen_look.lua` with the same drive script photographs it from eight places.
+- `../test_arena_live.py <client checkout>` draws the live fights (client `ArenaLive.cpp`, server `custom_arena_live.cpp`) without the game:
+  four pictures in half a minute, and what they cost.
+- `scenarios/arena_live.lua` with `-Drive scenarios/arena_live_drive.sh` shows them in the game: sixty bots, a duel and a match, and the
+  frames a second with the screen on and off.
