@@ -5938,17 +5938,23 @@ public:
             handler->SendSysMessage("Only a stand-in strikes on command.");
             return true;
         }
+        auto const strike = [&](Player* bot)
+        {
+            if (!bot || bot->GetMap() != person->GetMap())
+                return false;
+            bool const may = person->IsValidAttackTarget(bot);
+            if (may)
+                Unit::DealDamage(person, bot, bot->CountPctFromMaxHealth(int32(std::min<uint32>(percent, 200))));
+            handler->PSendSysMessage("%s %s %s: %.0f%% health left.", person->GetName().c_str(),
+                may ? "strikes" : "MAY NOT STRIKE", bot->GetName().c_str(), bot->GetHealthPct());
+            return true;
+        };
         for (Scene const& scene : g_scenes)
-            if (scene.Person == person->GetGUID() && scene.Now != Phase::Done)
-                if (Player* bot = BotOf(scene, Voice(scene)); bot && bot->GetMap() == person->GetMap())
-                {
-                    bool const may = person->IsValidAttackTarget(bot);
-                    if (may)
-                        Unit::DealDamage(person, bot, bot->CountPctFromMaxHealth(int32(std::min<uint32>(percent, 200))));
-                    handler->PSendSysMessage("%s %s %s: %.0f%% health left.", person->GetName().c_str(),
-                        may ? "strikes" : "MAY NOT STRIKE", bot->GetName().c_str(), bot->GetHealthPct());
-                    return true;
-                }
+            if (scene.Person == person->GetGUID() && scene.Now != Phase::Done && strike(BotOf(scene, Voice(scene))))
+                return true;
+        for (Sketch const& sketch : g_sketches)
+            if (sketch.Person == person->GetGUID() && sketch.Now != Sketch::Stage::Done && strike(On(sketch, 0)))
+                return true;
         handler->SendSysMessage("Nobody is playing to them.");
         return true;
     }
