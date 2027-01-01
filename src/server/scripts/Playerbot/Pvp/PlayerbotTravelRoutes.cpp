@@ -102,7 +102,9 @@ constexpr uint32 WayOutRetryMs = 6 * IN_MILLISECONDS;
 
 constexpr float CutOffTopReach = 45.0f;
 constexpr float CutOffTopVertical = 12.0f;
-constexpr float CutOffLedgeReach = 70.0f;
+// From the door of the flag room: a Warsong Gulch plateau is 80 yards from its
+// graveyard ledges.
+constexpr float CutOffLedgeReach = 110.0f;
 constexpr uint32 CutOffRecheckMs = 1 * IN_MILLISECONDS;
 constexpr uint32 CutOffPatienceMs = 20 * IN_MILLISECONDS;
 
