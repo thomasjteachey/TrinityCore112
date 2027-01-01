@@ -77,11 +77,6 @@ public:
         bool Plays = false;         // else an animal or a totem
         bool There = false;
         std::vector<uint32> Values;
-        Position From;
-        Position To;
-        uint32 Left = 0;
-        uint32 Arrives = 0;
-        uint32 Moves = 0;           // movement flags
         Cast Casts;
         std::map<uint8, Aura> Auras;
 
@@ -91,7 +86,17 @@ public:
         float Scale() const;
         bool OnStage() const;       // neither gone nor a ghost
         bool Alive() const;
-        Position At(uint32 ms) const;
+    };
+
+    // A place somebody is known to have been at.
+    struct Step
+    {
+        uint32 Ms = 0;
+        Position At;
+        uint32 Moves = 0;           // movement flags
+        float Up = 0.0f;            // yards a second, while he falls
+        bool Leaps = false;         // he did not walk here: a blink, another round
+        bool Led = false;           // from here he is moved along a path of the realm's: a charge, an animal
     };
 
     struct Event
@@ -119,11 +124,25 @@ public:
     std::unordered_map<ObjectGuid, Somebody> const& Everybody() const { return _everybody; }
     Somebody const* Find(ObjectGuid guid) const;
     Somebody const* OwnerOf(Somebody const& animal) const;          // nullptr: not one that fights beside somebody
+    Step Where(ObjectGuid guid) const;                              // now, between the two places that are known
 
     bool InView(Position const& from, Position const& to) const;
     float Height(float x, float y, float z) const;
 
 private:
+    struct Track
+    {
+        std::vector<Step> Steps;
+        int64 Late = 0;             // the realm's clock less the one in his packets
+        uint32 Stamp = 0;
+        bool Timed = false;
+    };
+
+    void Scout();
+    void Assemble();
+    void Put(ObjectGuid guid, Step step);
+    static Step Between(Track const& track, uint32 ms);
+    void Moved(WorldPacket& packet);
     void Play(WorldPacket& packet);
     void Update(ByteBuffer& data);
     void Movement(ByteBuffer& data, Somebody* who);
@@ -145,6 +164,8 @@ private:
     size_t _frame = 0;
     size_t _change = 0;
     std::unordered_map<ObjectGuid, Somebody> _everybody;
+    std::unordered_map<ObjectGuid, Track> _tracks;                  // of the whole match, found before it is shown
+    bool _scouts = false;
     std::unordered_map<ObjectGuid, ObjectGuid> _lastHurt;           // by whom
     std::vector<Event> _events;
     std::unique_ptr<VMAP::VMapManager2> _walls;

@@ -32,6 +32,9 @@
  *
  * Saved arena replays (custom_arena_film.cpp) go the same way: those that were paid for, and now and then one between two
  * live scenes. There whoever sneaks is shown, it is long over.
+ *
+ * When players fight each other right under the screen that is what is on it, and everything else waits until they are done,
+ * except for what was paid for.
  */
 
 #include "custom_arena_film.h"
@@ -112,6 +115,9 @@ namespace
     constexpr uint32 CALM_MS = 6 * IN_MILLISECONDS;             // without combat a fight is over
     constexpr float DUEL_YARDS = 60.0f;
     constexpr float FIGHT_YARDS = 70.0f;
+    constexpr float BELOW_YARDS = 50.0f;                        // from the screen: the sand and its edge, not the stands
+    constexpr uint32 BELOW_MS = 1 * IN_MILLISECONDS;            // between two looks for a fight there
+    constexpr uint32 AHEAD_MS = 600;                            // somebody runs on for so long without news of him
 
     struct Actor
     {
@@ -145,6 +151,7 @@ namespace
         bool Alive = false;
         bool Fights = false;
         bool Flag = false;
+        uint32 Moves = 0;           // movement flags
         ObjectGuid Victim;
     };
 
@@ -189,6 +196,7 @@ namespace
         uint32 Calm = 0;            // since when nobody fights
         uint32 Over = 0;            // since when the result is known
         bool Wished = false;        // staff wanted to see First: he need not fight
+        bool Here = false;          // right under the screen
         bool Scored = false;
         uint32 Score[2] = { };
         std::vector<Actor> Actors;
@@ -217,6 +225,7 @@ namespace
     Scene _scene;
     uint32 _nextId = 1;
     uint32 _searched = 0;
+    uint32 _below = 0;              // when it was last looked for a fight under the screen
     bool _skip = false;
     ObjectGuid _wanted;             // staff wants to see this one next
     uint64 _last = 0;               // what was shown before, so that it does not come twice in a row
@@ -272,15 +281,24 @@ namespace
         return name && *name ? name : "the wilds";
     }
 
-    // What somebody in the open world fights with that is worth a look, or nullptr.
-    Unit* Opponent(Player const* player)
+    // The player he fights in the open world, or nullptr.
+    Player* Enemy(Player const* player)
     {
         for (auto const& [guid, reference] : player->GetCombatManager().GetPvPCombatRefs())
         {
             Unit* other = reference->GetOther(player);
             if (other->IsAlive() && other->GetTypeId() == TYPEID_PLAYER && other->IsWithinDistInMap(player, FIGHT_YARDS) && CanBeSeen(other->ToPlayer()))
-                return other;
+                return other->ToPlayer();
         }
+
+        return nullptr;
+    }
+
+    // What somebody in the open world fights with that is worth a look, or nullptr.
+    Unit* Opponent(Player const* player)
+    {
+        if (Player* enemy = Enemy(player))
+            return enemy;
 
         for (auto const& [guid, reference] : player->GetCombatManager().GetPvECombatRefs())
         {
@@ -359,6 +377,43 @@ namespace
         }
 
         return choice;
+    }
+
+    // Players who fight each other under the screen: the middle of most of it, or nothing.
+    std::vector<Candidate> Below(uint32 screenMap, Position const& screen)
+    {
+        std::vector<Player*> fighters;
+        {
+            std::shared_lock<std::shared_mutex> lock(*HashMapHolder<Player>::GetLock());
+            for (auto const& [guid, player] : ObjectAccessor::GetPlayers())
+            {
+                if (!player->IsInWorld() || player->GetMapId() != screenMap || player->GetExactDist2d(screen) > BELOW_YARDS || !player->IsAlive() || !CanBeSeen(player))
+                    continue;
+
+                bool const duels = player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS;
+                Player const* enemy = duels ? player->duel->Opponent : Enemy(player);
+                if (enemy && enemy->GetExactDist2d(screen) <= BELOW_YARDS)
+                    fighters.push_back(player);
+            }
+        }
+
+        Player* best = nullptr;
+        size_t most = 0;
+        for (Player* player : fighters)
+        {
+            size_t const near = std::count_if(fighters.begin(), fighters.end(), [player](Player const* other) { return other->GetExactDist(player) < CLUSTER_YARDS; });
+            if (near > most)
+            {
+                most = near;
+                best = player;
+            }
+        }
+        if (!best)
+            return {};
+        if (best->duel && best->duel->State == DUEL_STATE_IN_PROGRESS && fighters.size() <= 2)
+            return { { KIND_DUEL, nullptr, best, best->duel->Opponent } };
+
+        return { { KIND_FIGHT, nullptr, best } };
     }
 
     // What the one staff wants to see is in, or he alone. Nothing if he is gone.
@@ -466,13 +521,72 @@ namespace
         return Trinity::StringFormat("LOOK:{}:{}:{}", _scene.Id, number, _scene.Actors[number].Looks);
     }
 
+    // A player's own client says where he is when he turns, starts and stops, and else twice a second: in between he goes on as
+    // he did. Everybody else is moved by the realm itself.
+    Position PlaceOf(Unit const* unit)
+    {
+        constexpr float GRAVITY = 19.29110527f;
+        Position at = unit->GetPosition();
+        Player const* player = unit->ToPlayer();
+        if (!player || player->GetSession()->IsVirtualSession() || !player->movespline->Finalized() || player->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED)
+            || player->GetTransport() || player->GetVehicle())
+            return at;
+
+        MovementInfo const& info = player->m_movementInfo;
+        int32 const passed = int32(getMSTime() - info.time);
+        if (passed <= 20 || passed > 3 * IN_MILLISECONDS)
+            return at;
+
+        float const t = float(std::min<uint32>(uint32(passed), AHEAD_MS)) / IN_MILLISECONDS;
+        uint32 const flags = info.GetMovementFlags();
+        float x = 0.0f;
+        float y = 0.0f;
+        bool const falls = flags & MOVEMENTFLAG_FALLING;
+        if (falls)
+        {
+            x = info.jump.cosAngle * info.jump.xyspeed;
+            y = info.jump.sinAngle * info.jump.xyspeed;
+        }
+        else
+        {
+            float const ahead = (flags & MOVEMENTFLAG_FORWARD ? 1.0f : 0.0f) - (flags & MOVEMENTFLAG_BACKWARD ? 1.0f : 0.0f);
+            float const left = (flags & MOVEMENTFLAG_STRAFE_LEFT ? 1.0f : 0.0f) - (flags & MOVEMENTFLAG_STRAFE_RIGHT ? 1.0f : 0.0f);
+            if (ahead == 0.0f && left == 0.0f)
+                return at;
+
+            bool const swims = flags & (MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_FLYING);
+            float const speed = player->GetSpeed(swims ? (ahead < 0.0f ? MOVE_SWIM_BACK : MOVE_SWIM) : flags & MOVEMENTFLAG_WALKING ? MOVE_WALK
+                : ahead < 0.0f ? MOVE_RUN_BACK : MOVE_RUN) / std::hypot(ahead, left);
+            float const c = std::cos(at.GetOrientation());
+            float const s = std::sin(at.GetOrientation());
+            x = (ahead * c - left * s) * speed;
+            y = (ahead * s + left * c) * speed;
+        }
+
+        Position to(at.GetPositionX() + x * t, at.GetPositionY() + y * t, at.GetPositionZ(), at.GetOrientation());
+        if (falls)
+            to.m_positionZ += (-info.jump.zspeed - GRAVITY * std::min<uint32>(info.fallTime, 5000) / IN_MILLISECONDS) * t - GRAVITY * t * t / 2.0f;
+        if (!(flags & (MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_FLYING)))
+        {
+            float const ground = player->GetMap()->GetHeight(player->GetPhaseMask(), to.GetPositionX(), to.GetPositionY(), std::max(at.GetPositionZ(), to.GetPositionZ()) + 1.5f);
+            if (ground > INVALID_HEIGHT && (falls ? to.GetPositionZ() < ground : std::fabs(ground - at.GetPositionZ()) < 3.0f))
+                to.m_positionZ = ground;
+        }
+        // Not through a wall.
+        if (!player->GetMap()->isInLineOfSight(at.GetPositionX(), at.GetPositionY(), at.GetPositionZ() + 1.5f, to.GetPositionX(), to.GetPositionY(), to.GetPositionZ() + 1.5f,
+            player->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
+            return at;
+        return to;
+    }
+
     Body BodyOf(Unit* unit, Side side)
     {
         Body body;
         body.Guid = unit->GetGUID();
         body.Team = side;
         body.Living = unit;
-        body.At = unit->GetPosition();
+        body.At = PlaceOf(unit);
+        body.Moves = unit->GetUnitMovementFlags();
         body.Plays = unit->GetTypeId() == TYPEID_PLAYER;
         body.Alive = unit->IsAlive();
         body.Fights = unit->IsInCombat();
@@ -495,7 +609,9 @@ namespace
             body.Guid = guid;
             body.Team = owner->Is.Team == ALLIANCE ? SIDE_LEFT : SIDE_RIGHT;
             body.Filmed = &who;
-            body.At = who.At(_scene.Film->Now());
+            ArenaFilm::Step const step = _scene.Film->Where(guid);
+            body.At = step.At;
+            body.Moves = step.Moves;
             body.Plays = who.Plays;
             body.Alive = who.Alive();
             body.Fights = who.Value(UNIT_FIELD_FLAGS) & UNIT_FLAG_IN_COMBAT;
@@ -788,7 +904,7 @@ namespace
         if (old && old->Alive && now - _scene.StarSince < STAR_MS)
             return old;
 
-        if (_scene.What == KIND_DUEL || _scene.What == KIND_FIGHT)
+        if (_scene.What == KIND_DUEL || (_scene.What == KIND_FIGHT && !_scene.Here))
             for (Body const& one : bodies)
                 if (one.Guid == _scene.First)
                     return &one;
@@ -1070,7 +1186,7 @@ namespace
     {
         if (body.Filmed)
             return body.Filmed->Value(UNIT_FIELD_FLAGS) & UNIT_FLAG_STUNNED ? DOING_STUNNED : body.Filmed->Byte(UNIT_FIELD_BYTES_1, 0) == UNIT_STAND_STATE_SIT ? DOING_SIT
-                : body.Filmed->Moves & MOVEMENTFLAG_SWIMMING ? DOING_SWIM : body.Filmed->Moves & MOVEMENTFLAG_FALLING ? DOING_FALL : DOING_NOTHING;
+                : body.Moves & MOVEMENTFLAG_SWIMMING ? DOING_SWIM : body.Moves & MOVEMENTFLAG_FALLING ? DOING_FALL : DOING_NOTHING;
 
         Unit const* unit = body.Living;
         return unit->HasUnitState(UNIT_STATE_STUNNED) ? DOING_STUNNED : unit->IsSitState() ? DOING_SIT : unit->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) ? DOING_SWIM
@@ -1350,6 +1466,25 @@ std::vector<std::string> ArenaLive::Look(bool wanted, uint32 screenMap, Position
     Stock();
     uint32 const now = getMSTime();
     bool replay = _asked && _shelf.Film() && _shelf.Replay() == _asked;
+    std::vector<Candidate> below;
+    if (_wanted.IsEmpty() && !(_scene.Id && (_scene.Here || _scene.Wished)) && now - _below >= BELOW_MS)
+    {
+        _below = now;
+        below = Below(screenMap, screen);
+    }
+    if (!below.empty())
+    {
+        _skip = false;
+        _searched = 0;
+        Cut(lines);
+        Begin(below.front());
+        _scene.Here = true;
+        _scene.Title = "Gurubashi Arena";
+        Opening(lines);
+        Move(lines, nullptr);
+        return lines;
+    }
+
     if (_scene.Id)
     {
         bool gone = _skip || replay;
@@ -1395,7 +1530,7 @@ std::vector<std::string> ArenaLive::Look(bool wanted, uint32 screenMap, Position
         if (_scene.Over && now - _scene.Over > LAST_LOOK_MS)
             gone = true;
 
-        if (!gone && (_scene.Over || _scene.What == KIND_DUEL || now - _scene.Since < (_scene.What == KIND_FIGHT && !_scene.Wished ? FIGHT_MS : SCENE_MS)))
+        if (!gone && (_scene.Over || _scene.Here || _scene.What == KIND_DUEL || now - _scene.Since < (_scene.What == KIND_FIGHT && !_scene.Wished ? FIGHT_MS : SCENE_MS)))
             return lines;
 
         if (!gone)

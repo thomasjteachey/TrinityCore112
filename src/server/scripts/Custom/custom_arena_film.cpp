@@ -33,6 +33,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <zlib.h>
 
 bool (*ArenaTape::Read)(std::string const& contents, ArenaTape::Tape& tape) = nullptr;
@@ -136,14 +137,159 @@ bool ArenaFilm::Somebody::Alive() const
     return Value(UNIT_FIELD_HEALTH) > 0;
 }
 
-Position ArenaFilm::Somebody::At(uint32 ms) const
-{
-    if (ms >= Arrives || Arrives <= Left)
-        return To;
+// ---------------------------------------------------------------- where everybody goes
 
-    float const part = float(ms - Left) / float(Arrives - Left);
-    return Position(From.GetPositionX() + (To.GetPositionX() - From.GetPositionX()) * part, From.GetPositionY() + (To.GetPositionY() - From.GetPositionY()) * part,
-        From.GetPositionZ() + (To.GetPositionZ() - From.GetPositionZ()) * part, From.GetAbsoluteAngle(&To));
+namespace
+{
+    constexpr uint32 WALKS = MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD | MOVEMENTFLAG_STRAFE_LEFT | MOVEMENTFLAG_STRAFE_RIGHT | MOVEMENTFLAG_FALLING;
+    constexpr float GRAVITY = 19.29110527f;
+    constexpr uint32 LOST_MS = 1500;                        // without news for longer: he was out of sight
+    constexpr float FASTEST = 60.0f;                        // yards a second
+
+    float TurnTo(float from, float to, float part)
+    {
+        float way = Position::NormalizeOrientation(to - from);
+        if (way > float(M_PI))
+            way -= 2.0f * float(M_PI);
+        return Position::NormalizeOrientation(from + way * part);
+    }
+}
+
+// A client tells where it is when it starts, turns and stops, and twice a second in between. All of it is known here, so
+// nobody has to wait for the next news: he is on his way to where he will be.
+ArenaFilm::Step ArenaFilm::Between(Track const& track, uint32 ms)
+{
+    auto const& steps = track.Steps;
+    auto const next = std::upper_bound(steps.begin(), steps.end(), ms, [](uint32 value, Step const& step) { return value < step.Ms; });
+    if (next == steps.begin())
+        return steps.front();
+
+    Step step = *std::prev(next);
+    if (next == steps.end() || next->Leaps)
+        return step;
+
+    uint32 const all = next->Ms - step.Ms;
+    float const away = step.At.GetExactDist(next->At);
+    bool const goes = step.Led || (step.Moves & WALKS);
+    // Who stood still and is elsewhere left late rather than slowly.
+    uint32 const takes = goes && all <= LOST_MS ? all : std::min<uint32>(all, uint32(away / 7.0f * IN_MILLISECONDS) + 1);
+    if (away > 9.0f && away * IN_MILLISECONDS > FASTEST * takes)
+        return step;
+
+    uint32 const left = next->Ms - ms;
+    float const facing = step.Led ? step.At.GetOrientation()
+        : TurnTo(step.At.GetOrientation(), next->At.GetOrientation(), left >= std::min<uint32>(all, 500) ? 0.0f : 1.0f - float(left) / std::min<uint32>(all, 500));
+    float const part = left >= takes ? 0.0f : 1.0f - float(left) / takes;
+    float z = step.At.GetPositionZ() + (next->At.GetPositionZ() - step.At.GetPositionZ()) * part;
+    if ((step.Moves & MOVEMENTFLAG_FALLING) && !step.Led && all <= LOST_MS)
+    {
+        // The way of a jump; what it misses the next place by is spread over it.
+        auto const flight = [&step](uint32 time)
+        {
+            float const t = float(time) / IN_MILLISECONDS;
+            return step.At.GetPositionZ() + step.Up * t - GRAVITY * t * t / 2.0f;
+        };
+        z = flight(ms - step.Ms) + (next->At.GetPositionZ() - flight(all)) * part;
+    }
+    step.At.Relocate(step.At.GetPositionX() + (next->At.GetPositionX() - step.At.GetPositionX()) * part,
+        step.At.GetPositionY() + (next->At.GetPositionY() - step.At.GetPositionY()) * part, z, facing);
+    return step;
+}
+
+ArenaFilm::Step ArenaFilm::Where(ObjectGuid guid) const
+{
+    auto const track = _tracks.find(guid);
+    return track != _tracks.end() && !track->second.Steps.empty() ? Between(track->second, _now) : Step();
+}
+
+// What was to come on a path is no longer so when there is news.
+void ArenaFilm::Put(ObjectGuid guid, Step step)
+{
+    Track& track = _tracks[guid];
+    auto& steps = track.Steps;
+    if (!steps.empty() && steps.back().Ms >= step.Ms)
+    {
+        Step now = Between(track, step.Ms);
+        while (!steps.empty() && steps.back().Ms >= step.Ms)
+            steps.pop_back();
+        if (!step.Leaps && step.Ms && (steps.empty() || steps.back().Ms < step.Ms - 1))
+        {
+            now.Ms = step.Ms - 1;
+            now.Led = false;
+            steps.push_back(now);
+        }
+    }
+    steps.push_back(step);
+}
+
+// Object::BuildMovementPacket, and what players' clients say of themselves.
+void ArenaFilm::Moved(WorldPacket& packet)
+{
+    ObjectGuid const guid = ReadGuid(packet);
+    if (!_scouts || !Known(guid))
+        return;
+
+    Step step;
+    packet >> step.Moves;
+    uint16 const more = packet.read<uint16>();
+    uint32 const stamp = packet.read<uint32>();
+    step.At = ReadPlace(packet);
+    step.At.SetOrientation(packet.read<float>());
+    step.Ms = _now;
+    step.Leaps = packet.GetOpcode() == MSG_MOVE_TELEPORT;
+    Track& track = _tracks[guid];
+    switch (packet.GetOpcode())
+    {
+        // The realm says these, with the last place it knows: that is an old one while he runs.
+        case MSG_MOVE_SET_RUN_SPEED:
+        case MSG_MOVE_SET_RUN_BACK_SPEED:
+        case MSG_MOVE_SET_WALK_SPEED:
+        case MSG_MOVE_SET_SWIM_SPEED:
+        case MSG_MOVE_SET_SWIM_BACK_SPEED:
+        case MSG_MOVE_SET_TURN_RATE:
+        case MSG_MOVE_ROOT:
+        case MSG_MOVE_UNROOT:
+        case MSG_MOVE_FEATHER_FALL:
+        case MSG_MOVE_WATER_WALK:
+        case MSG_MOVE_HOVER:
+            if (!track.Steps.empty())
+                return;
+            break;
+        case MSG_MOVE_TELEPORT:
+            track.Timed = false;
+            break;
+        default:
+        {
+            // Both of those who were recorded were told.
+            if (track.Timed && track.Stamp == stamp && !track.Steps.empty() && track.Steps.back().Moves == step.Moves && track.Steps.back().At.GetExactDist(step.At) < 0.01f)
+                return;
+
+            // His own clock knows better than the network when it was.
+            int64 const late = int64(_now) - int64(stamp);
+            track.Late = track.Timed && std::abs(late - track.Late) < 400 ? track.Late + (late - track.Late) / 8 : late;
+            track.Timed = true;
+            track.Stamp = stamp;
+            step.Ms = uint32(std::max<int64>(int64(stamp) + track.Late, 0));
+            // Two of his own do not change places.
+            if (!track.Steps.empty() && !track.Steps.back().Led && track.Steps.back().Ms >= step.Ms && track.Steps.back().Ms < step.Ms + 400)
+                step.Ms = track.Steps.back().Ms + 1;
+            break;
+        }
+    }
+
+    if (step.Moves & MOVEMENTFLAG_ONTRANSPORT)
+    {
+        ReadGuid(packet);
+        packet.read_skip(4 * 4 + 4 + 1);
+        if (more & MOVEMENTFLAG2_INTERPOLATED_MOVEMENT)
+            packet.read_skip<uint32>();
+    }
+    if ((step.Moves & (MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_FLYING)) || (more & MOVEMENTFLAG2_ALWAYS_ALLOW_PITCHING))
+        packet.read_skip<float>();
+    uint32 const fell = packet.read<uint32>();
+    if (step.Moves & MOVEMENTFLAG_FALLING)
+        step.Up = -packet.read<float>() - GRAVITY * std::min<uint32>(fell, 5000) / IN_MILLISECONDS;
+    Put(guid, step);
 }
 
 // ---------------------------------------------------------------- the film
@@ -156,16 +302,7 @@ ArenaFilm::ArenaFilm(ArenaTape::Tape&& tape, uint32 mapId, std::vector<uint64> c
     if (seconds && _length + LAST_LOOK_MS > seconds * IN_MILLISECONDS)
         _begins = _length + LAST_LOOK_MS - seconds * IN_MILLISECONDS;
 
-    for (ArenaTape::Who const& who : _tape.People)
-    {
-        Somebody& one = _everybody[who.Guid];
-        one.Guid = who.Guid;
-        one.Is = who;
-        one.Plays = true;
-    }
-    for (; _change < _tape.Changes.size() && !_tape.Changes[_change].Ms; ++_change)
-        if (Somebody* one = Known(_tape.Changes[_change].Guid))
-            one->Is = _tape.Changes[_change];
+    Assemble();
 
     std::string sides[2];
     for (ArenaTape::Who const& who : _tape.People)
@@ -188,8 +325,38 @@ ArenaFilm::ArenaFilm(ArenaTape::Tape&& tape, uint32 mapId, std::vector<uint64> c
         _names = sides[0] + " vs " + sides[1];
 
     LoadArena(dataPath);
+    Scout();
     Run(_begins);
     _events.clear();
+}
+
+// Everybody as he was when the gates opened.
+void ArenaFilm::Assemble()
+{
+    _everybody.clear();
+    _lastHurt.clear();
+    _events.clear();
+    _frame = _change = 0;
+    _now = 0;
+    for (ArenaTape::Who const& who : _tape.People)
+    {
+        Somebody& one = _everybody[who.Guid];
+        one.Guid = who.Guid;
+        one.Is = who;
+        one.Plays = true;
+    }
+    for (; _change < _tape.Changes.size() && !_tape.Changes[_change].Ms; ++_change)
+        if (Somebody* one = Known(_tape.Changes[_change].Guid))
+            one->Is = _tape.Changes[_change];
+}
+
+// Goes through all of it once to learn the ways of everybody, and back to the beginning.
+void ArenaFilm::Scout()
+{
+    _scouts = true;
+    Run(std::numeric_limits<uint32>::max());
+    _scouts = false;
+    Assemble();
 }
 
 ArenaFilm::~ArenaFilm() = default;
@@ -300,7 +467,8 @@ void ArenaFilm::Run(uint32 ms)
         {
         }
     }
-    _now = std::max(_now, ms);
+    if (!_scouts)
+        _now = std::max(_now, ms);
 }
 
 void ArenaFilm::Play(WorldPacket& packet)
@@ -308,14 +476,7 @@ void ArenaFilm::Play(WorldPacket& packet)
     uint16 const opcode = packet.GetOpcode();
     if (IsMovement(opcode))
     {
-        if (Somebody* who = Known(ReadGuid(packet)))
-        {
-            packet >> who->Moves;
-            packet.read_skip(2 + 4);
-            who->To = ReadPlace(packet);
-            who->To.SetOrientation(packet.read<float>());
-            who->Left = who->Arrives = 0;
-        }
+        Moved(packet);
         return;
     }
 
@@ -525,13 +686,29 @@ void ArenaFilm::Movement(ByteBuffer& data, Somebody* who)
             to = ReadPlace(data);
             to.SetOrientation(at.GetAbsoluteAngle(&to));
         }
-        if (who)
+        if (who && _scouts)
         {
-            who->Moves = moves;
-            who->From = at;
-            who->To = left > 0 ? to : at;
-            who->Left = _now;
-            who->Arrives = _now + uint32(std::max(left, 0));
+            // Of somebody whose own client tells where he is this is only the last of it, unless he comes from elsewhere.
+            Track const& track = _tracks[who->Guid];
+            Step step;
+            step.Ms = _now;
+            step.At = at;
+            step.Leaps = true;
+            if (left > 0)
+            {
+                step.Led = true;
+                step.At.SetOrientation(at.GetAbsoluteAngle(&to));
+                Put(who->Guid, step);
+                step.Ms = _now + uint32(left);
+                step.At = to;
+                step.Led = step.Leaps = false;
+                Put(who->Guid, step);
+            }
+            else if (!who->Plays || track.Steps.empty() || _now > track.Steps.back().Ms + LOST_MS || Between(track, _now).At.GetExactDist(at) > 15.0f)
+            {
+                step.Moves = moves & ~WALKS;
+                Put(who->Guid, step);
+            }
         }
     }
     else if (flags & UPDATEFLAG_POSITION)
@@ -586,23 +763,24 @@ void ArenaFilm::Values(ByteBuffer& data, Somebody* who)
     }
 }
 
-// PacketBuilder::WriteMonsterMove. Corners are cut: it is known where it ends and when.
+// PacketBuilder::WriteMonsterMove.
 void ArenaFilm::Walk(WorldPacket& packet)
 {
-    Somebody* who = Known(ReadGuid(packet));
-    if (!who)
+    Somebody const* who = Known(ReadGuid(packet));
+    if (!who || !_scouts)
         return;
 
     packet.read_skip<uint8>();
-    Position const from = ReadPlace(packet);
+    Step step;
+    step.Ms = _now;
+    step.At = ReadPlace(packet);
     packet.read_skip<uint32>();
     uint8 const kind = packet.read<uint8>();
     if (kind == 1)
     {
-        float const facing = who->To.GetOrientation();
-        who->To = from;
-        who->To.SetOrientation(facing);
-        who->Left = who->Arrives = 0;
+        Track const& track = _tracks[who->Guid];
+        step.At.SetOrientation(track.Steps.empty() ? 0.0f : Between(track, _now).At.GetOrientation());
+        Put(who->Guid, step);
         return;
     }
 
@@ -624,14 +802,44 @@ void ArenaFilm::Walk(WorldPacket& packet)
     uint32 const points = packet.read<uint32>();
     if (!points || points > 1000)
         return;
-    if (flags & Movement::MoveSplineFlag::Mask_CatmullRom)
-        packet.read_skip(size_t(points - 1) * 3 * 4);
 
-    who->From = from;
-    who->To = ReadPlace(packet);
-    who->To.SetOrientation(facing ? *facing : kind == 2 ? who->To.GetAbsoluteAngle(&spot) : from.GetAbsoluteAngle(&who->To));
-    who->Left = _now;
-    who->Arrives = _now + duration;
+    std::vector<Position> path = { step.At };
+    if (flags & Movement::MoveSplineFlag::Mask_CatmullRom)
+        for (uint32 i = 0; i < points; ++i)
+            path.push_back(ReadPlace(packet));
+    else
+    {
+        // The last one first, the others as what they are away from the middle, in quarters of a yard.
+        Position const to = ReadPlace(packet);
+        for (uint32 i = 1; i < points; ++i)
+        {
+            uint32 const packed = packet.read<uint32>();
+            auto const part = [packed](uint32 from, uint32 bits) { return float(int32(packed << (32 - from - bits)) >> (32 - bits)) * 0.25f; };
+            path.emplace_back((step.At.GetPositionX() + to.GetPositionX()) / 2.0f - part(0, 11), (step.At.GetPositionY() + to.GetPositionY()) / 2.0f - part(11, 11),
+                (step.At.GetPositionZ() + to.GetPositionZ()) / 2.0f - part(22, 10));
+        }
+        path.push_back(to);
+    }
+
+    float all = 0.0f;
+    for (size_t i = 1; i < path.size(); ++i)
+        all += path[i].GetExactDist(path[i - 1]);
+
+    float gone = 0.0f;
+    for (size_t i = 0; i < path.size(); ++i)
+    {
+        gone += i ? path[i].GetExactDist(path[i - 1]) : 0.0f;
+        bool const last = i + 1 == path.size();
+        step.Ms = _now + (last ? std::max<uint32>(duration, 1) : all > 0.0f ? uint32(duration * (gone / all)) : 0);
+        step.At = path[i];
+        step.Led = !last;
+        step.At.SetOrientation(!last ? path[i].GetAbsoluteAngle(&path[i + 1]) : facing ? *facing : kind == 2 ? path[i].GetAbsoluteAngle(&spot)
+            : path[i - 1].GetAbsoluteAngle(&path[i]));
+        if (!i)
+            Put(who->Guid, step);
+        else if (auto& steps = _tracks[who->Guid].Steps; step.Ms > steps.back().Ms)
+            steps.push_back(step);
+    }
 }
 
 // WorldPackets::Spells::SpellCastData.
