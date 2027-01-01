@@ -9,5 +9,5 @@ VALUES (925710, 7168, 'Flicks Reelspinner', 'Arena Screen', 0, 60, 60, 0, 35, 1,
     2000, 2000, 1, 768, 2048, 7, 1, 1, 1, 1, 1, 2, 'npc_arena_screen', 12340);
 INSERT INTO creature (guid, id, map, phaseMask, position_x, position_y, position_z, orientation, spawntimesecs, curhealth, MovementType)
 VALUES (925710, 925710, 0, 327681, -13216.6, 232.4, 33.45, 4.35, 30, 1, 0);
--- The middle of the ring, for arena_motion_drive.sh.
-REPLACE INTO game_tele (id, position_x, position_y, position_z, orientation, map, name) VALUES (999001, -13203, 274, 22.5, 0, 0, 'ScreenRing');
+-- The sand below the side that faces the Warchief, for arena_motion_drive.sh.
+REPLACE INTO game_tele (id, position_x, position_y, position_z, orientation, map, name) VALUES (999001, -13212, 256, 22.6, 1.13, 0, 'ScreenRing');
