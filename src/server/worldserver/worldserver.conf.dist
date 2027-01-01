@@ -5293,6 +5293,86 @@ Centurion.BountyBoard.Writs.TellTarget = 1
 Centurion.BountyBoard.Writs.Gossip.Enable = 1
 
 ###################################################################################################
+# CENTURION TAVERN GOSSIP (custom_gossip.cpp, custom_gossip_lines.cpp)
+#
+#    Two world bots in an inn talk about what real players did lately (kills, deaths, duels, matches,
+#    pictures, how a tale ended) and get some of it wrong. Each thing that happened is told to an
+#    account once. A place is never named while the player it is about is in it, and nothing is kept
+#    of what staff does with .gm on. Every key below is read on .reload config.
+#
+#    Needs Centurion.BountyBoard.Notices.Stances.Enable, like the tales.
+#
+#    Centurion.Gossip.Enable
+#        Description: The whole feature. Off, nothing is recorded, told or written.
+#        Default:     0
+#
+#    Centurion.Gossip.FirstMinutes
+#    Centurion.Gossip.MinMinutes
+#    Centurion.Gossip.MaxMinutes
+#        Description: How long after logging in the first conversation may come to somebody who is in
+#                     an inn or rides up to one, and how long between one and the next.
+#        Default:     4, 25, 50
+#
+#    Centurion.Gossip.OldMinutes
+#        Description: How old a story is before anybody tells it. Never under 15.
+#        Default:     20
+#
+#    Centurion.Gossip.MaxAtOnce
+#        Description: Conversations at the same time on the whole realm.
+#        Default:     3
+#
+
+Centurion.Gossip.Enable = 0
+Centurion.Gossip.FirstMinutes = 4
+Centurion.Gossip.MinMinutes = 25
+Centurion.Gossip.MaxMinutes = 50
+Centurion.Gossip.OldMinutes = 20
+Centurion.Gossip.MaxAtOnce = 3
+
+###################################################################################################
+# CENTURION PAINTER (custom_painter.cpp)
+#
+#    A world bot sets up an easel near a player who fights out in the world and draws the next fight.
+#    Later the picture hangs in an inn with the player's name under it. Only the Mados client shows
+#    the pictures. Every key below is read on .reload config.
+#
+#    Needs Centurion.BountyBoard.Notices.Stances.Enable, like the tales.
+#
+#    Centurion.Painter.Enable
+#        Description: The whole feature. Off, nobody paints and the walls are bare; the pictures are
+#                     kept and are back when it is switched on again.
+#        Default:     0
+#
+#    Centurion.Painter.FirstMinutes
+#    Centurion.Painter.MinMinutes
+#    Centurion.Painter.MaxMinutes
+#        Description: How long after logging in the painter may come to somebody, and how long between
+#                     one visit and the next.
+#        Default:     12, 45, 100
+#
+#    Centurion.Painter.MaxAtOnce
+#        Description: Painters at work at the same time on the whole realm.
+#        Default:     2
+#
+#    Centurion.Painter.DriesMinutes
+#        Description: How long a picture is not shown to anybody, and up to ten minutes more. Never
+#                     under 15: what is behind it gives away where somebody was.
+#        Default:     15
+#
+#    Centurion.Painter.PerPerson
+#        Description: Pictures of one character that hang at the same time, over all inns.
+#        Default:     3
+#
+
+Centurion.Painter.Enable = 0
+Centurion.Painter.FirstMinutes = 12
+Centurion.Painter.MinMinutes = 45
+Centurion.Painter.MaxMinutes = 100
+Centurion.Painter.MaxAtOnce = 2
+Centurion.Painter.DriesMinutes = 15
+Centurion.Painter.PerPerson = 3
+
+###################################################################################################
 # CENTURION TALES (custom_tales.cpp, custom_tales_lines.cpp)
 #
 #    Small things that happen to people on the road: characters who remember them (one hunts them
