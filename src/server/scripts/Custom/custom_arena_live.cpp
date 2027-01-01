@@ -31,7 +31,7 @@
  * Nobody is shown who could not be seen there: who sneaks, is invisible or watches the match.
  *
  * Saved arena replays (custom_arena_film.cpp) go the same way: those that were paid for, and now and then one between two
- * live scenes. There whoever sneaks is shown, it is long over.
+ * live scenes. There whoever sneaks is shown, half to be seen through: it is long over.
  *
  * When players fight each other right under the screen that is what is on it, and everything else waits until they are done,
  * except for what was paid for.
@@ -61,6 +61,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "StringFormat.h"
 #include "Timer.h"
 #include "WorldSession.h"
@@ -268,6 +269,16 @@ namespace
     }
 
     constexpr uint32 FLAGS[] = { 23333, 23335, 34976 };
+
+    // What is told of however long it lasts: who carries the flag, and who sneaks on a film.
+    bool Endless(uint32 spell)
+    {
+        if (std::find(std::begin(FLAGS), std::end(FLAGS), spell) != std::end(FLAGS))
+            return true;
+
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spell);
+        return info && (info->HasAura(SPELL_AURA_MOD_STEALTH) || info->HasAura(SPELL_AURA_MOD_INVISIBILITY));
+    }
 
     bool HasFlag(Player const* player)
     {
@@ -664,7 +675,7 @@ namespace
         // Their animals fight too.
         for (size_t i = bodies.size(); i--;)
             if (Player* player = bodies[i].Living->ToPlayer())
-                if (Guardian* pet = player->GetGuardianPet(); pet && pet->IsInWorld() && pet->IsAlive() && pet->GetMap() == bodies[i].Living->GetMap() && pet->IsVisible()
+                if (Guardian* pet = player->GetGuardianPet(); pet && pet->IsInWorld() && pet->IsAlive() && pet->GetMap() == bodies[i].Living->GetMap() && pet->IsVisible() && !pet->HasStealthAura()
                     && std::none_of(bodies.begin(), bodies.end(), [pet](Body const& one) { return one.Living == pet; }))
                     bodies.push_back(BodyOf(pet, bodies[i].Team));
 
@@ -1164,8 +1175,8 @@ namespace
         std::vector<uint32> auras;
         for (Act::Aura const& aura : act.Auras)
         {
-            bool const flag = std::find(std::begin(FLAGS), std::end(FLAGS), aura.Spell) != std::end(FLAGS);
-            if (auras.size() >= 24 || (!flag && (!aura.Longest || aura.Longest > uint32(LONGEST_AURA_MS))))
+            bool const lasts = !aura.Longest || aura.Longest > uint32(LONGEST_AURA_MS);
+            if (auras.size() >= 24 || (lasts && !Endless(aura.Spell)))
                 continue;
 
             if (std::find(auras.begin(), auras.end(), aura.Spell) != auras.end())
@@ -1173,7 +1184,7 @@ namespace
 
             auras.push_back(aura.Spell);
             if (std::find(actor.Auras.begin(), actor.Auras.end(), aura.Spell) == actor.Auras.end())
-                deeds += Trinity::StringFormat("a,{},{},{};", number, aura.Spell, flag ? 0 : aura.Left);
+                deeds += Trinity::StringFormat("a,{},{},{};", number, aura.Spell, lasts ? 0 : aura.Left);
         }
         for (uint32 id : actor.Auras)
             if (std::find(auras.begin(), auras.end(), id) == auras.end())
@@ -1607,7 +1618,7 @@ std::vector<std::string> ArenaLive::Everything()
         if (actor.Display || actor.Mount || actor.Percent != 100)
             deeds += ShapeDeed(i);
         for (uint32 spell : actor.Auras)
-            deeds += Trinity::StringFormat("a,{},{},{};", i, spell, std::find(std::begin(FLAGS), std::end(FLAGS), spell) != std::end(FLAGS) ? 0 : LONGEST_AURA_MS / 4);
+            deeds += Trinity::StringFormat("a,{},{},{};", i, spell, Endless(spell) ? 0 : LONGEST_AURA_MS / 4);
     }
     Tell(lines, deeds);
     if (_scene.Scored)
