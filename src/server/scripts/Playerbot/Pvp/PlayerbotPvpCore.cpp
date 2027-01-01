@@ -8288,7 +8288,15 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
     // failure in CastDirectSpell is what walks the rogue round. Everything that
     // does not care about facing - Kick, Kidney Shot, Eviscerate, Blind - still
     // goes first.
-    if (flankForBackstab)
+    //
+    // The same once it IS behind: Backstab costs 60 energy and Sinister Strike
+    // 45 (Hemorrhage 35), and the pick below takes the best strike the energy
+    // pays for, so the cheap one went off at 45 and the 60 was never reached -
+    // eight Sinister Strikes to one Backstab from behind. The cat's Claw is
+    // held back behind the target in the same way (shredViable).
+    bool const saveForBackstab = holdsDagger && !holdStealthForOpener && behindTarget &&
+        player->IsWithinMeleeRange(target) && IsSpellReady(player, 53);
+    if (flankForBackstab || saveForBackstab)
         candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
             [](PrioritizedSpellDecision const& candidate)
             {
