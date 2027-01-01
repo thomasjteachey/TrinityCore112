@@ -588,7 +588,7 @@ namespace
         _scene.Names[0] = "Gold";
         _scene.Names[1] = "Green";
         if (ArenaFilms::Saved const* saved = ArenaFilms::Find(replay))
-            _scene.Title = Clean(saved->Arena + ", " + saved->Day);
+            _scene.Title = Clean(saved->Arena) + ", " + Clean(saved->Day);
         Clear();
     }
 
