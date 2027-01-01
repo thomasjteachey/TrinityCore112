@@ -137,6 +137,7 @@ namespace
         ObjectGuid runnerGuid;
         std::unordered_map<ObjectGuid, CtfRole> roles;
         std::vector<ObjectGuid> returnDuty;
+        std::vector<ObjectGuid> fighters;
 
         HandoffPhase handoffPhase = HandoffPhase::None;
         ObjectGuid handoffGiver;
@@ -635,6 +636,14 @@ namespace
         for (std::size_t i = 0; i < remaining.size(); ++i)
             plan.roles[remaining[i]->GetGUID()] = i < defenderCount ? CtfRole::Defender : CtfRole::Midfield;
 
+        // Most of the team goes after the enemy carrier. Two midfielders, or
+        // one of a short team, hold up the enemies coming the other way.
+        std::size_t const midfieldCount = remaining.size() - std::min(defenderCount, remaining.size());
+        std::size_t const fighterCount = midfieldCount >= 4 ? 2 : midfieldCount >= 2 ? 1 : 0;
+        plan.fighters.clear();
+        for (std::size_t i = 0; i < fighterCount; ++i)
+            plan.fighters.push_back(remaining[remaining.size() - 1 - i]->GetGUID());
+
         // The bots closest to our dropped flag go back for it.
         plan.returnDuty.clear();
         if (flags.ownFlagState == kFlagOnGround && !flags.ownDroppedFlagGuid.IsEmpty())
@@ -924,6 +933,8 @@ bool CtfCoordinator::GetOrders(Player const* bot, CtfBotOrders& orders)
         orders.handoffReceive = true;
         orders.handoffPartnerGuid = plan.handoffGiver;
     }
+
+    orders.staysToFight = std::find(plan.fighters.begin(), plan.fighters.end(), botGuid) != plan.fighters.end();
 
     ResolvePickup(battleground, map, flags, plan, bot, orders);
     return true;
