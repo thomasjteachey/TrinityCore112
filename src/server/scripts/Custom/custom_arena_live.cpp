@@ -116,7 +116,6 @@ namespace
     constexpr uint32 CALM_MS = 6 * IN_MILLISECONDS;             // without combat a fight is over
     constexpr float DUEL_YARDS = 60.0f;
     constexpr float FIGHT_YARDS = 70.0f;
-    constexpr float BELOW_YARDS = 50.0f;                        // from the screen: the sand and its edge, not the stands
     constexpr uint32 BELOW_MS = 1 * IN_MILLISECONDS;            // between two looks for a fight there
     constexpr uint32 AHEAD_MS = 600;                            // somebody runs on for so long without news of him
 
@@ -380,20 +379,19 @@ namespace
         return choice;
     }
 
-    // Players who fight each other under the screen: the middle of most of it, or nothing.
-    std::vector<Candidate> Below(uint32 screenMap, Position const& screen)
+    // Players who fight in the Battle Ring, which is under the screen: the middle of most of it, or nothing.
+    std::vector<Candidate> Below()
     {
         std::vector<Player*> fighters;
         {
             std::shared_lock<std::shared_mutex> lock(*HashMapHolder<Player>::GetLock());
             for (auto const& [guid, player] : ObjectAccessor::GetPlayers())
             {
-                if (!player->IsInWorld() || player->GetMapId() != screenMap || player->GetExactDist2d(screen) > BELOW_YARDS || !player->IsAlive() || !CanBeSeen(player))
+                if (!player->IsInWorld() || !player->IsInGurubashiBattleRing() || !player->IsAlive() || !CanBeSeen(player))
                     continue;
 
                 bool const duels = player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS;
-                Player const* enemy = duels ? player->duel->Opponent : Enemy(player);
-                if (enemy && enemy->GetExactDist2d(screen) <= BELOW_YARDS)
+                if (duels || Enemy(player))
                     fighters.push_back(player);
             }
         }
@@ -1471,7 +1469,7 @@ std::vector<std::string> ArenaLive::Look(bool wanted, uint32 screenMap, Position
     if (_wanted.IsEmpty() && !(_scene.Id && (_scene.Here || _scene.Wished)) && now - _below >= BELOW_MS)
     {
         _below = now;
-        below = Below(screenMap, screen);
+        below = Below();
     }
     if (!below.empty())
     {
