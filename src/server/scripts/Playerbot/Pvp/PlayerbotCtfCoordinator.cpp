@@ -74,12 +74,6 @@ namespace
     constexpr float kReturnAnyoneRange = 30.0f;
     constexpr float kReturnClosestRange = 90.0f;
     constexpr std::size_t kReturnClosestCount = 2;
-    // The enemy carrier is hunted by this many of the bots closest to him, and
-    // by anybody this close. A bot already on him gives up its place only to
-    // one that is nearer by a good margin.
-    constexpr std::size_t kChaseClosestCount = 2;
-    constexpr float kChaseAnyoneRange = 60.0f;
-    constexpr float kChaseKeepMargin = 20.0f;
     // A runner on its way to the enemy flag only detours for a close return.
     constexpr float kRunnerDetourForReturnRange = 40.0f;
 
@@ -143,7 +137,6 @@ namespace
         ObjectGuid runnerGuid;
         std::unordered_map<ObjectGuid, CtfRole> roles;
         std::vector<ObjectGuid> returnDuty;
-        std::vector<ObjectGuid> chaseDuty;
 
         HandoffPhase handoffPhase = HandoffPhase::None;
         ObjectGuid handoffGiver;
@@ -670,28 +663,6 @@ namespace
             }
         }
 
-        // The bots closest to the enemy carrier hunt him.
-        std::vector<ObjectGuid> const hunting = std::move(plan.chaseDuty);
-        plan.chaseDuty.clear();
-        if (Player* carrier = flags.enemyCarrierGuid.IsEmpty() ? nullptr : ObjectAccessor::GetPlayer(map, flags.enemyCarrierGuid))
-        {
-            std::vector<std::pair<float, ObjectGuid>> byDistance;
-            for (Member const& member : bots)
-            {
-                ObjectGuid const guid = member.player->GetGUID();
-                if (!member.alive || guid == flags.teamCarrierGuid)
-                    continue;
-
-                bool const onHim = std::find(hunting.begin(), hunting.end(), guid) != hunting.end();
-                byDistance.emplace_back(member.player->GetDistance(carrier) - (onHim ? kChaseKeepMargin : 0.0f), guid);
-            }
-
-            std::sort(byDistance.begin(), byDistance.end());
-            for (std::size_t i = 0; i < byDistance.size(); ++i)
-                if (i < kChaseClosestCount || byDistance[i].first <= kChaseAnyoneRange)
-                    plan.chaseDuty.push_back(byDistance[i].second);
-        }
-
         // Handoff state machine.
         Player* giver = flags.teamCarrierGuid.IsEmpty() ? nullptr : ObjectAccessor::GetPlayer(map, flags.teamCarrierGuid);
         switch (plan.handoffPhase)
@@ -953,8 +924,6 @@ bool CtfCoordinator::GetOrders(Player const* bot, CtfBotOrders& orders)
         orders.handoffReceive = true;
         orders.handoffPartnerGuid = plan.handoffGiver;
     }
-
-    orders.chaseCarrier = std::find(plan.chaseDuty.begin(), plan.chaseDuty.end(), botGuid) != plan.chaseDuty.end();
 
     ResolvePickup(battleground, map, flags, plan, bot, orders);
     return true;
