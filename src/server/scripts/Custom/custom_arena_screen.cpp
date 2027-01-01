@@ -12,22 +12,31 @@
  * The queue is in arena_screen_queue in the characters database, so what was paid for is still there after a restart
  * (the video that was on starts over). arena_screen_block has the videos nobody may show any more.
  *
+ * A saved arena replay can be queued instead of a video (custom_arena_film.cpp has them). It is in the queue and in the table
+ * as a video whose letters are # and its number. It costs the same, and of a long match the last minutes are shown.
+ *
  * What travels on the addon channel (seconds, copper; angles in radians):
  *   CCGAMEREQ  SCREEN:HI:<protocol>                              near the arena, until HERE answers
  *              SCREEN:ADD:<video>:<seconds>:<copper agreed to>:<title>
+ *              SCREEN:REPLAYS                                  which there are
+ *              SCREEN:REPLAY:<its number>:<copper agreed to>   into the queue with it
  *   CCGAME     SCREEN:HERE:<x>:<y>:<z>:<facing>:<width>:<seen from>
  *              SCREEN:RULES:<longest>:<most in the queue>:<copper base>:<copper a minute>:<percent more for each in front>
  *              SCREEN:LIST:<count>:<ms the first has been on; under 0: it starts in as many>
  *              SCREEN:ITEM:<n, from 1>:<id>:<mine>:<video>:<seconds>:<who>:<title>      <count> of these follow
  *              SCREEN:OK:<copper paid>:<videos in front>
  *              SCREEN:OPEN                                     the player talks to the goblin
- *              SCREEN:NO:<far|npc|muted|full|long|video|price|gold>
+ *              SCREEN:SAVED:<count>
+ *              SCREEN:MATCH:<n, from 1>:<its number>:<seconds it is on>:<day>:<arena>:<who>     <count> of these follow
+ *              SCREEN:NO:<far|npc|muted|full|long|video|replay|price|gold>
  *              SCREEN:OFF
- * While no video is on, the lines of custom_arena_live.cpp travel the same way: live fights from all over the realm.
+ * While no video is on, the lines of custom_arena_live.cpp travel the same way: live fights from all over the realm, and the
+ * replay whose turn it is. Protocol 1 knows no replays in the queue and is told of a video that does not exist.
  *
  * Everything runs on the world thread. Off unless Centurion.ArenaScreen.Enable = 1.
  */
 
+#include "custom_arena_film.h"
 #include "custom_arena_live.h"
 #include "Chat.h"
 #include "ChatCommand.h"
@@ -79,6 +88,12 @@ namespace
         std::string Title;
         ObjectGuid::LowType Owner = 0;
         std::string OwnerName;
+
+        // The number of the replay it is, or 0.
+        uint32 Replay() const
+        {
+            return Code.front() == '#' ? Trinity::StringTo<uint32>(std::string_view(Code).substr(1)).value_or(0) : 0;
+        }
     };
 
     struct Listener
@@ -86,6 +101,8 @@ namespace
         uint32 Hello = 0;           // when it last said HI
         uint32 Revision = 0;        // of the queue it was told
         bool Watches = false;       // knows the live fight that is on
+        uint32 Protocol = 1;
+        uint32 Listed = 0;          // when it last asked for the replays
     };
 
     std::deque<Video> _queue;       // the first one is on the screen
@@ -107,6 +124,7 @@ namespace
     }
 
     uint32 MaxLength() { return Number("Centurion.ArenaScreen.MaxLength", 300, 10, 3600); }
+    uint32 MaxReplay() { return Number("Centurion.ArenaScreen.Replay.MaxLength", 300, 30, 3600); }
     uint32 MaxQueue() { return Number("Centurion.ArenaScreen.MaxQueue", 20, 1, 50); }
     uint32 PriceBase() { return Number("Centurion.ArenaScreen.Price.Base", 20000, 0, 10000000); }
     uint32 PriceMinute() { return Number("Centurion.ArenaScreen.Price.PerMinute", 20000, 0, 10000000); }
@@ -202,7 +220,8 @@ namespace
         uint32 n = 0;
         for (Video const& video : _queue)
             SendLine(player, Trinity::StringFormat("SCREEN:ITEM:{}:{}:{}:{}:{}:{}:{}", ++n, video.Id,
-                video.Owner == player->GetGUID().GetCounter() ? 1 : 0, video.Code, video.Length, video.OwnerName, video.Title));
+                video.Owner == player->GetGUID().GetCounter() ? 1 : 0, video.Replay() && listener.Protocol < 2 ? "___________" : video.Code, video.Length,
+                video.OwnerName, video.Title));
     }
 
     // Takes a video out, whether it has been shown or not. The first: the next one comes on.
@@ -216,7 +235,7 @@ namespace
         ++_revision;
     }
 
-    void Hello(Player* player)
+    void Hello(Player* player, std::string_view protocol)
     {
         Listener& listener = _listeners[player->GetGUID()];
         if (listener.Hello && GetMSTimeDiffToNow(listener.Hello) < 1 * IN_MILLISECONDS)
@@ -225,11 +244,12 @@ namespace
         listener.Hello = std::max<uint32>(getMSTime(), 1);
         listener.Revision = 0;      // the queue follows as soon as they are near
         listener.Watches = false;
+        listener.Protocol = Trinity::StringTo<uint32>(protocol).value_or(1);
         SendRules(player);
     }
 
     // Why this player cannot show this video, or nullptr.
-    char const* Refusal(Player* player, std::string_view code, uint32 seconds, uint32 agreed, uint32 price)
+    char const* Refusal(Player* player, std::string_view code, uint32 seconds, uint32 agreed, uint32 price, bool replay)
     {
         if (!IsNear(player, 0.0f))
             return "far";
@@ -243,10 +263,13 @@ namespace
         if (_queue.size() >= MaxQueue())
             return "full";
 
-        if (!IsCode(code) || !seconds || _blocked.count(std::string(code)))
+        if (replay && (!seconds || _blocked.count(std::string(code))))
+            return "replay";
+
+        if (!replay && (!IsCode(code) || !seconds || _blocked.count(std::string(code))))
             return "video";
 
-        if (seconds > MaxLength())
+        if (!replay && seconds > MaxLength())
             return "long";
 
         // Somebody was quicker, and it costs more than the window said.
@@ -259,28 +282,11 @@ namespace
         return nullptr;
     }
 
-    void Add(Player* player, std::string_view argument)
+    void Enqueue(Player* player, std::string const& code, uint32 seconds, uint32 agreed, std::string const& called, bool replay)
     {
-        // The title comes last and may have colons.
-        std::array<std::string_view, 3> parts;
-        for (std::string_view& part : parts)
-        {
-            size_t const colon = argument.find(':');
-            if (colon == std::string_view::npos)
-                return;
-
-            part = argument.substr(0, colon);
-            argument.remove_prefix(colon + 1);
-        }
-
-        Optional<uint32> const seconds = Trinity::StringTo<uint32>(parts[1]);
-        Optional<uint32> const agreed = Trinity::StringTo<uint32>(parts[2]);
-        if (!seconds || !agreed)
-            return;
-
         size_t const inFront = _queue.size();
-        uint32 const price = Price(*seconds, inFront);
-        if (char const* why = Refusal(player, parts[0], *seconds, *agreed, price))
+        uint32 const price = Price(seconds, inFront);
+        if (char const* why = Refusal(player, code, seconds, agreed, price, replay))
         {
             SendLine(player, Trinity::StringFormat("SCREEN:NO:{}", why));
             return;
@@ -288,9 +294,9 @@ namespace
 
         Video video;
         video.Id = _nextId++;
-        video.Code = parts[0];
-        video.Length = *seconds;
-        video.Title = CleanTitle(argument);
+        video.Code = code;
+        video.Length = seconds;
+        video.Title = called;
         video.Owner = player->GetGUID().GetCounter();
         video.OwnerName = player->GetName();
 
@@ -317,6 +323,68 @@ namespace
         SendLine(player, Trinity::StringFormat("SCREEN:OK:{}:{}", price, inFront));
     }
 
+    void Add(Player* player, std::string_view argument)
+    {
+        // The title comes last and may have colons.
+        std::array<std::string_view, 3> parts;
+        for (std::string_view& part : parts)
+        {
+            size_t const colon = argument.find(':');
+            if (colon == std::string_view::npos)
+                return;
+
+            part = argument.substr(0, colon);
+            argument.remove_prefix(colon + 1);
+        }
+
+        Optional<uint32> const seconds = Trinity::StringTo<uint32>(parts[1]);
+        Optional<uint32> const agreed = Trinity::StringTo<uint32>(parts[2]);
+        if (!seconds || !agreed)
+            return;
+
+        Enqueue(player, std::string(parts[0]), *seconds, *agreed, CleanTitle(argument), false);
+    }
+
+    void AddReplay(Player* player, std::string_view argument)
+    {
+        size_t const colon = argument.find(':');
+        if (colon == std::string_view::npos)
+            return;
+
+        Optional<uint32> const id = Trinity::StringTo<uint32>(argument.substr(0, colon));
+        Optional<uint32> const agreed = Trinity::StringTo<uint32>(argument.substr(colon + 1));
+        if (!id || !agreed)
+            return;
+
+        ArenaFilms::Saved const* saved = ArenaFilms::Find(*id);
+        Enqueue(player, Trinity::StringFormat("#{:010}", *id), saved ? ArenaFilms::Seconds(*saved, MaxReplay()) : 0, *agreed,
+            saved ? CleanTitle(saved->Names) : std::string(), true);
+    }
+
+    void SendReplays(Player* player)
+    {
+        Listener& listener = _listeners[player->GetGUID()];
+        if (listener.Listed && GetMSTimeDiffToNow(listener.Listed) < 1 * IN_MILLISECONDS)
+            return;
+
+        listener.Listed = std::max<uint32>(getMSTime(), 1);
+        std::vector<std::string> lines;
+        for (ArenaFilms::Saved const& saved : ArenaFilms::List())
+        {
+            if (_blocked.count(Trinity::StringFormat("#{:010}", saved.Id)))
+                continue;
+
+            std::string arena = saved.Arena;
+            std::replace(arena.begin(), arena.end(), ':', ' ');
+            lines.push_back(Trinity::StringFormat("SCREEN:MATCH:{}:{}:{}:{}:{}:{}", lines.size() + 1, saved.Id, ArenaFilms::Seconds(saved, MaxReplay()), saved.Day,
+                arena, CleanTitle(saved.Names)));
+        }
+
+        SendLine(player, Trinity::StringFormat("SCREEN:SAVED:{}", lines.size()));
+        for (std::string const& line : lines)
+            SendLine(player, line);
+    }
+
     void HandleRequest(Player* player, std::string_view argument)
     {
         if (!player || !player->GetSession() || !Enabled())
@@ -325,7 +393,11 @@ namespace
         size_t const colon = argument.find(':');
         std::string_view const verb = argument.substr(0, colon);
         if (verb == "HI")
-            Hello(player);
+            Hello(player, colon != std::string_view::npos ? argument.substr(colon + 1) : std::string_view());
+        else if (verb == "REPLAYS")
+            SendReplays(player);
+        else if (verb == "REPLAY" && colon != std::string_view::npos)
+            AddReplay(player, argument.substr(colon + 1));
         else if (verb == "ADD" && colon != std::string_view::npos)
             Add(player, argument.substr(colon + 1));
     }
@@ -364,6 +436,7 @@ namespace
             } while (result->NextRow());
         }
 
+        ArenaFilms::Load();
         _firstStarts = getMSTime() + BREAK_MS;
         _loaded = true;
     }
@@ -452,8 +525,14 @@ public:
         if (!Enabled())
             return;
 
+        ArenaFilms::Update();
         if (!_queue.empty() && Elapsed() >= int32(_queue.front().Length) * IN_MILLISECONDS + TAIL_MS)
             Remove(0);
+        else if (ArenaLive::Unplayable())
+        {
+            TC_LOG_ERROR("entities.player", "Arena screen: replay {} that {} paid for cannot be shown", _queue.front().Code, _queue.front().OwnerName);
+            Remove(0);
+        }
 
         for (auto& [guid, listener] : _listeners)
             if (listener.Revision != _revision)
@@ -466,8 +545,14 @@ private:
     // Live fights cost something only while there is no video and somebody is there to see them.
     static void ShowLive()
     {
+        ArenaLive::Paid paid;
+        if (!_queue.empty())
+            if (uint32 const replay = _queue.front().Replay())
+                paid = { replay, _queue.front().Length, _firstStarts };
+        ArenaLive::Play(paid);
+
         std::vector<std::pair<Player*, Listener*>> watchers;
-        if (_queue.empty() && sConfigMgr->GetBoolDefault("Centurion.ArenaScreen.Live", true, true))
+        if (paid.Replay || (_queue.empty() && sConfigMgr->GetBoolDefault("Centurion.ArenaScreen.Live", true, true)))
         {
             for (auto& [guid, listener] : _listeners)
             {
@@ -520,6 +605,7 @@ public:
 // .arenascreen unblock <video>  the 11 letters of its address
 // .arenascreen next             another live fight, while no video is on
 // .arenascreen show <player>    what he is in, or he alone, for a minute and a half
+// .arenascreen replay <number>  the end of a saved arena match, while no video is on; without a number which there are
 // No gold goes back by itself.
 class custom_arena_screen_commandscript : public CommandScript
 {
@@ -535,6 +621,7 @@ public:
             { "unblock", HandleUnblock, rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
             { "next",    HandleNext,    rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
             { "show",    HandlePerson,  rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
+            { "replay",  HandleReplay,  rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
             { "",        HandleShow,    rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
         };
         static ChatCommandTable commandTable =
@@ -547,7 +634,7 @@ public:
     static bool HandleShow(ChatHandler* handler)
     {
         if (_queue.empty() && Enabled() && !ArenaLive::Title().empty())
-            handler->SendSysMessage(("Live: " + ArenaLive::Title()).c_str());
+            handler->SendSysMessage(("On now: " + ArenaLive::Title()).c_str());
         else if (_queue.empty())
             handler->SendSysMessage(Enabled() ? "Nothing is on the arena screen." : "The arena screen is off (Centurion.ArenaScreen.Enable).");
 
@@ -573,6 +660,23 @@ public:
             return Refuse(handler, "Nobody can see that player.");
 
         handler->SendSysMessage(("The screen goes to " + who.GetName() + ", if no video is on and somebody watches.").c_str());
+        return true;
+    }
+
+    static bool HandleReplay(ChatHandler* handler, Optional<uint32> replay)
+    {
+        if (!replay)
+        {
+            handler->SendSysMessage(Trinity::StringFormat("{} saved matches can be shown.", ArenaFilms::List().size()).c_str());
+            for (ArenaFilms::Saved const& saved : ArenaFilms::List())
+                handler->SendSysMessage(Trinity::StringFormat("{}: {} ({}), {}, {}", saved.Id, saved.Names, Clock(saved.Length / IN_MILLISECONDS), saved.Arena, saved.Day).c_str());
+            return true;
+        }
+
+        if (!ArenaLive::ShowReplay(*replay))
+            return Refuse(handler, "There is no such replay, see .arenascreen replay.");
+
+        handler->SendSysMessage("It comes on next, if no video is on and somebody watches.");
         return true;
     }
 

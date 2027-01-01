@@ -7597,7 +7597,7 @@ Centurion.Sprays.BoxItem = 35721
 #        client watches the same YouTube video on it. Players pay gold to put one in the queue.
 #        What was paid for survives a restart (arena_screen_queue in the characters database,
 #        made at the start when it is missing). Staff: .arenascreen, .arenascreen remove <n>,
-#        .arenascreen block <n>, .arenascreen show <player>.
+#        .arenascreen block <n>, .arenascreen show <player>, .arenascreen replay <number>.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
 #
@@ -7635,6 +7635,21 @@ Centurion.Sprays.BoxItem = 35721
 #        Default:     1
 #                     0 (only videos)
 #
+#    Centurion.ArenaScreen.Replay.MaxLength
+#        A saved arena match can be queued like a video. Of a longer one this many seconds are
+#        shown, the last ones (30-3600).
+#        Default:     300
+#
+#    Centurion.ArenaScreen.Replay.Percent
+#        How often, of a hundred times that the screen goes on to another live fight, it shows a
+#        saved arena match instead. When nobody fights anywhere one is always shown. 0: never by
+#        itself.
+#        Default:     30
+#
+#    Centurion.ArenaScreen.Replay.AutoLength
+#        How many seconds of such a match are shown, the last ones (10-3600).
+#        Default:     120
+#
 #    Centurion.ArenaScreen.SeenFrom
 #        How far from its middle the screen is seen and heard and videos can be queued, in
 #        yards (20-400).
@@ -7655,6 +7670,9 @@ Centurion.ArenaScreen.Facing = 4.239
 Centurion.ArenaScreen.Width = 26
 Centurion.ArenaScreen.SeenFrom = 130
 Centurion.ArenaScreen.Live = 1
+Centurion.ArenaScreen.Replay.MaxLength = 300
+Centurion.ArenaScreen.Replay.Percent = 30
+Centurion.ArenaScreen.Replay.AutoLength = 120
 
 #
 #    Centurion.PetGarden.Enable

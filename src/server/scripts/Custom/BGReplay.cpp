@@ -30,6 +30,7 @@
 
 #include "ArenaTeamMgr.h"
 #include "Base32.h"
+#include "custom_arena_film.h"
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "CharacterCache.h"
@@ -7566,8 +7567,29 @@ public:
 
 
 
+namespace
+{
+    // For the screen over the Gurubashi Arena (custom_arena_film.cpp). Any thread.
+    bool ReadTape(std::string const& contents, ArenaTape::Tape& tape)
+    {
+        Optional<std::vector<uint8>> const data = Trinity::Encoding::Base32::Decode(contents);
+        MatchRecord record;
+        if (!data || !DeserializeMatchDataFromBytes(record, 0, 0, 0, *data))
+            return false;
+
+        for (ReplayActor const& actor : record.Actors)
+            tape.People.push_back({ 0, actor.OriginalGuid, actor.Name, actor.Race, actor.Class, actor.Gender, actor.Team });
+        for (ReplayRosterEvent const& event : record.RosterEvents)
+            tape.Changes.push_back({ event.TimestampMs, ObjectGuid(event.Guid), event.Name, event.Race, event.Class, event.Gender, event.Team });
+        for (PacketRecord& frame : record.Packets)
+            tape.Frames.push_back({ frame.TimestampMs, std::move(frame.Packet) });
+        return true;
+    }
+}
+
 void AddBGReplayScripts()
 {
+    ArenaTape::Read = &ReadTape;
     new BGReplayServerScript();
     new BGReplayWorldScript();
     new BGReplayPlayerScript();
