@@ -420,3 +420,13 @@ Server `scripts/Custom/custom_gossip*.cpp`, `custom_painter.cpp` and what they s
 - `.painter walls <part of the innkeeper's name>` prints candidates for `custom_painter_walls.inl`. It only knows what collides, so
   look at each in the client. The scenario can hang a picture anywhere by itself: `MadosQAPicture("HANG:...")`.
 - The bots need their accounts (76 to 78) in the realm's login database, or nobody is in the world.
+
+## Choosing the monitor (2027-01-01)
+
+Two runs, one after the other, on a PC with two monitors: `monitor_select.lua`, then the same with `-KeepConfig
+-GlueScript scenarios\monitor_select_login.lua`. Start `watch_window.ps1` before each: it writes down where Windows has
+the client's window, which the client cannot tell. The first run picks the second monitor in Video > Resolution, goes to
+windowed fullscreen there, comes back to the primary one and quits with the second saved; the second run has to start on
+the second monitor and uses the login screen's copy of the drop-down. Real fullscreen is not in it: it would hold the
+mouse of whoever is using the PC. The headless half is `..\test_monitor_option.py <centurion-mados checkout>`: the real
+script against the stock options and drop-down code, over three pretend monitors.
