@@ -7599,11 +7599,12 @@ Centurion.Sprays.BoxItem = 35721
 #    Centurion.ArenaScreen.Width
 #        The middle of the lower edge on map 0, where the first of the four sides faces, and how
 #        wide one side is, in yards (4-80).
-#        Default:     over the middle of the sand, 26 yards wide
+#        Default:     over the middle of the sand, the first side straight at the
+#                     Warchief (Morgle Brokilo), 26 yards wide
 #
 #    Centurion.ArenaScreen.Live
 #        While no video is on, the screen shows a battleground, an arena match, a duel or a fight
-#        in the world from above, live. Who sneaks or is invisible is not shown.
+#        in the world, live. Who sneaks or is invisible is not shown.
 #        Default:     1
 #                     0 (only videos)
 #
@@ -7623,7 +7624,7 @@ Centurion.ArenaScreen.Price.QueuePercent = 50
 Centurion.ArenaScreen.X = -13205.9
 Centurion.ArenaScreen.Y = 271.8
 Centurion.ArenaScreen.Z = 38
-Centurion.ArenaScreen.Facing = 0
+Centurion.ArenaScreen.Facing = 4.239
 Centurion.ArenaScreen.Width = 26
 Centurion.ArenaScreen.SeenFrom = 130
 Centurion.ArenaScreen.Live = 1
