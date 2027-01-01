@@ -433,6 +433,15 @@ public:
 
     void OnUpdate(uint32 diff) override
     {
+        if (_untilLive > diff)
+            _untilLive -= diff;
+        else
+        {
+            _untilLive = 200;
+            if (Enabled())
+                ShowLive();
+        }
+
         if (_untilLook > diff)
         {
             _untilLook -= diff;
@@ -451,8 +460,6 @@ public:
                 if (Player* player = ObjectAccessor::FindConnectedPlayer(guid))
                     if (IsNear(player, TELL_MARGIN))
                         SendQueue(player, listener);
-
-        ShowLive();
     }
 
 private:
@@ -493,6 +500,7 @@ private:
     }
 
     uint32 _untilLook = 0;
+    uint32 _untilLive = 0;
 };
 
 class custom_arena_screen_player : public PlayerScript

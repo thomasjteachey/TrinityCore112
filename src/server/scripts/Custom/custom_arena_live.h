@@ -8,11 +8,11 @@
 struct Position;
 
 // What the screen over the Gurubashi Arena shows while nobody has a video on: a battleground, an arena match, a duel or a
-// fight somewhere in the world, live and from above. The realm only tells who stands where; the Mados client draws the
-// picture (WorldClient/ArenaLive.cpp). Everything but the kills happens on the world thread, after the maps.
+// fight somewhere in the world, live. The realm tells who is in the picture, what they look like and do; the Mados client draws the
+// picture (WorldClient/ArenaLive.cpp). Everything but the kills and spells happens on the world thread, after the maps.
 namespace ArenaLive
 {
-    // Twice a second. Lines for everybody who already watches; nothing while `wanted` is false.
+    // Five times a second. Lines for everybody who already watches; nothing while `wanted` is false.
     std::vector<std::string> Look(bool wanted, uint32 screenMap, Position const& screen, float screenSeenFrom);
     // The same scene from its beginning, for somebody who comes to watch. Empty while nothing is on.
     std::vector<std::string> Everything();
