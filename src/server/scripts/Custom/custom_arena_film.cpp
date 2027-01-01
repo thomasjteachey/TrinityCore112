@@ -174,7 +174,18 @@ ArenaFilm::ArenaFilm(ArenaTape::Tape&& tape, uint32 mapId, std::vector<uint64> c
         std::string& side = sides[is.Team == ALLIANCE ? 0 : 1];
         side += (side.empty() ? "" : ", ") + FirstName(is.Name);
     }
-    _names = sides[0].empty() ? sides[1] : sides[1].empty() ? sides[0] : sides[0] + " vs " + sides[1];
+    // In a solo shuffle everybody is on another side in the next round.
+    bool const shuffled = std::any_of(_tape.Changes.begin() + _change, _tape.Changes.end(), [this](ArenaTape::Who const& later)
+    {
+        Somebody const* one = Find(later.Guid);
+        return one && one->Plays && one->Is.Team != later.Team;
+    });
+    if (sides[0].empty() || sides[1].empty())
+        _names = sides[0] + sides[1];
+    else if (shuffled)
+        _names = "Shuffle: " + sides[0] + ", " + sides[1];
+    else
+        _names = sides[0] + " vs " + sides[1];
 
     LoadArena(dataPath);
     Run(_begins);

@@ -31,7 +31,7 @@ local function GM(text, seconds) SendChatMessage(text, "SAY") wait(seconds or 0.
 
 local Live = CenturionArenaScreen_GetLive
 local function Saved() return select(3, Live()) end
-local function Front() GM(".go xyz -13219.5 245.1 43 0 1.0974", 2) end        -- of the side that faces the Warchief
+local function Front() GM(".go xyz -13225 234.4 43 0 1.0974", 2) end         -- all of the side that faces the Warchief
 
 local said
 local listener = CreateFrame("Frame")
@@ -65,6 +65,7 @@ local script = coroutine.create(function()
     Shot("the list")
     GameTooltip:Hide()
     window:Hide()
+    GM(".arenascreen replay")
     GM(".gm fly on")
     SetCVar("cameraDistanceMaxFactor", "1")
     Front()
