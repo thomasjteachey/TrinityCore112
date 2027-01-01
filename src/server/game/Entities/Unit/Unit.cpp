@@ -5500,7 +5500,6 @@ void Unit::RemoveAurasDueToSpellByDispel(uint32 spellId, uint32 dispellerSpellId
         if (aura->GetCasterGUID() == casterGUID)
         {
             DispelInfo dispelInfo(dispeller, dispellerSpellId, chargesRemoved);
-            ObjectGuid const owner = DispelMemory::OwnerOf(aura);
 
             // Call OnDispel hook on AuraScript
             aura->CallScriptDispel(&dispelInfo);
@@ -5513,7 +5512,8 @@ void Unit::RemoveAurasDueToSpellByDispel(uint32 spellId, uint32 dispellerSpellId
             // Call AfterDispel hook on AuraScript
             aura->CallScriptAfterDispel(&dispelInfo);
 
-            DispelMemory::Note(this, owner, spellId, aura->IsRemoved());
+            if (aura->IsRemoved())
+                DispelMemory::Note(this, casterGUID, spellId);
             return;
         }
         else
@@ -5593,13 +5593,13 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, W
                 }
             }
 
-            ObjectGuid const owner = DispelMemory::OwnerOf(aura);
             if (stealCharge)
                 aura->ModCharges(-1, AURA_REMOVE_BY_ENEMY_SPELL);
             else
                 aura->ModStackAmount(-1, AURA_REMOVE_BY_ENEMY_SPELL);
 
-            DispelMemory::Note(this, owner, spellId, aura->IsRemoved());
+            if (aura->IsRemoved())
+                DispelMemory::Note(this, casterGUID, spellId);
             return;
         }
         else

@@ -130,10 +130,9 @@ constexpr uint32 kWarlockOpenWorldSummonRetryToken = 900009;
 constexpr uint32 kPlayerbotChargePathRefusedToken = 900010;
 constexpr uint32 kWandShootSpellId = 5019;
 constexpr uint32 kPlayerbotDispelCooldownToken = 900004;
-// A bot caster and a bot dispeller answering each other (DispelMemory.h). The
-// dispeller is ready again first, so what comes back does not stay on.
-constexpr std::chrono::seconds kDispelledAuraRecastHold(12);
-constexpr std::chrono::seconds kDispelledAuraDispelHold(8);
+// How long a bot leaves a spell off somebody it was just dispelled off, so that
+// it and the dispeller do not answer each other all fight (DispelMemory.h).
+constexpr std::chrono::seconds kDispelledAuraRecastHold(6);
 constexpr uint32 kPlayerbotHandOfSacrificeCooldownToken = 900005;
 constexpr uint32 kPaladinSacrificialAuraSpellId = 83256;
 constexpr uint32 kDruidCasterFaerieFireSpellId = 9907;
@@ -5487,9 +5486,7 @@ Unit const* SelectFriendlyCasterTarget(Player const* player, float maxDistance, 
         return best ? best : selfCandidate;
     }
 
-    // restAfterDispel: an effect dispelled off somebody a moment ago and back
-    // already does not count, unless it takes control of them away.
-    Unit const* SelectFriendlyDebuffedTarget(Player const* player, DispelType dispelType, float maxDistance, bool humansOnly = false, bool restAfterDispel = false)
+    Unit const* SelectFriendlyDebuffedTarget(Player const* player, DispelType dispelType, float maxDistance, bool humansOnly = false)
     {
         if (!player || !player->FindMap())
             return nullptr;
@@ -5501,22 +5498,7 @@ Unit const* SelectFriendlyCasterTarget(Player const* player, float maxDistance, 
 
             DispelChargesList dispelList;
             target->GetDispellableAuraList(player, (1 << dispelType), dispelList);
-            if (!restAfterDispel || dispelList.empty())
-                return !dispelList.empty();
-
-            std::vector<DispelMemory::Removal> const recent = DispelMemory::Recent(target, kDispelledAuraDispelHold);
-            return recent.empty() || std::any_of(dispelList.begin(), dispelList.end(), [&recent](DispelableAura const& dispelable)
-            {
-                Aura const* aura = dispelable.GetAura();
-                if (TakesAwayControl(aura->GetSpellInfo()))
-                    return true;
-
-                uint64 const owner = DispelMemory::OwnerOf(aura).GetRawValue();
-                return std::none_of(recent.begin(), recent.end(), [aura, owner](DispelMemory::Removal const& removal)
-                {
-                    return removal.Owner == owner && removal.SpellId == aura->GetId();
-                });
-            });
+            return !dispelList.empty();
         };
 
         Unit const* best = nullptr;
@@ -5552,7 +5534,7 @@ Unit const* SelectFriendlyCasterTarget(Player const* player, float maxDistance, 
     {
         // Skip throttled recipients before ranking so a closer bot cannot hide a human.
         bool const humansOnly = playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotDispelCooldownToken);
-        return SelectFriendlyDebuffedTarget(player, dispelType, maxDistance, humansOnly, true);
+        return SelectFriendlyDebuffedTarget(player, dispelType, maxDistance, humansOnly);
     }
 
     Unit const* SelectEnemyNonBreakableCrowdControlTarget(Player const* player, float maxDistance)
@@ -10264,7 +10246,7 @@ bool PvpCore::IsRecastHeldAfterDispel(Player const* player, uint32 spellId, Unit
 
     return std::any_of(recent.begin(), recent.end(), [player, spellInfo](DispelMemory::Removal const& removal)
     {
-        return removal.Owner == player->GetGUID().GetRawValue() && Forever::IsRankOf(removal.SpellId, spellInfo->Id);
+        return removal.Caster == player->GetGUID().GetRawValue() && Forever::IsRankOf(removal.SpellId, spellInfo->Id);
     });
 }
 

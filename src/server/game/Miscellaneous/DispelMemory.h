@@ -26,24 +26,22 @@
 #include <unordered_map>
 #include <vector>
 
-class Aura;
 class Unit;
 
 // What was dispelled off whom a moment ago.
 //
 // A bot hunter marks a rogue, a bot paladin cleanses the mark, the hunter marks
 // again: each answers the other on every global cooldown and neither does
-// anything else for the rest of the fight. Both read this to let the exchange
-// rest - the caster before putting the same spell back on the same target, the
-// dispeller before taking the same spell of the same caster off again.
+// anything else for the rest of the fight. A bot reads this before putting a
+// spell back on somebody it was just dispelled off, and lets it rest a while.
+// Dispellers do not wait: whatever comes back is taken off at once.
 //
-// Only effects players put on players are remembered. What a creature casts is
-// an encounter's business, and bots go on dispelling it as fast as they can.
+// Only effects players put on players are remembered.
 namespace DispelMemory
 {
     struct Removal
     {
-        uint64 Owner = 0;   // the player behind the effect, a totem's or a pet's included
+        uint64 Caster = 0;
         uint32 SpellId = 0;
     };
 
@@ -51,15 +49,10 @@ namespace DispelMemory
     class Ledger
     {
     public:
-        // A stacking effect comes off a stack at a time. That counts once the
-        // last stack is gone, or after a whole stack's worth in one go: a rogue
-        // who poisons as fast as a paladin cleanses never runs out of stacks.
-        static constexpr uint32 STACKS_IN_ONE_GO = 5;
-        static constexpr uint64 ONE_GO_MS = 10000;
         // Longer than any window a reader asks for.
         static constexpr uint64 KEEP_MS = 60000;
 
-        void Note(uint64 recipient, uint64 owner, uint32 spellId, bool gone, uint64 nowMs)
+        void Note(uint64 recipient, uint64 caster, uint32 spellId, uint64 nowMs)
         {
             if (nowMs >= _lastPruneMs + KEEP_MS)
                 Prune(nowMs);
@@ -67,20 +60,11 @@ namespace DispelMemory
             std::vector<Entry>& entries = _entries[recipient];
             auto itr = std::find_if(entries.begin(), entries.end(), [&](Entry const& entry)
             {
-                return entry.What.Owner == owner && entry.What.SpellId == spellId;
+                return entry.What.Caster == caster && entry.What.SpellId == spellId;
             });
             if (itr == entries.end())
-                itr = entries.insert(entries.end(), Entry{ Removal{ owner, spellId } });
+                itr = entries.insert(entries.end(), Entry{ Removal{ caster, spellId } });
 
-            if (nowMs > itr->LastTouchedMs + ONE_GO_MS)
-                itr->Stacks = 0;
-            itr->LastTouchedMs = nowMs;
-
-            if (++itr->Stacks < STACKS_IN_ONE_GO && !gone)
-                return;
-
-            itr->Stacks = 0;
-            itr->Dispelled = true;
             itr->DispelledMs = nowMs;
         }
 
@@ -91,7 +75,7 @@ namespace DispelMemory
             auto const found = _entries.find(recipient);
             if (found != _entries.end())
                 for (Entry const& entry : found->second)
-                    if (entry.Dispelled && nowMs < entry.DispelledMs + windowMs)
+                    if (nowMs < entry.DispelledMs + windowMs)
                         recent.push_back(entry.What);
             return recent;
         }
@@ -102,9 +86,6 @@ namespace DispelMemory
         struct Entry
         {
             Removal What;
-            uint32 Stacks = 0;
-            bool Dispelled = false;
-            uint64 LastTouchedMs = 0;
             uint64 DispelledMs = 0;
         };
 
@@ -116,7 +97,7 @@ namespace DispelMemory
                 std::vector<Entry>& entries = itr->second;
                 entries.erase(std::remove_if(entries.begin(), entries.end(), [nowMs](Entry const& entry)
                 {
-                    return nowMs >= entry.LastTouchedMs + KEEP_MS;
+                    return nowMs >= entry.DispelledMs + KEEP_MS;
                 }), entries.end());
 
                 if (entries.empty())
@@ -130,14 +111,9 @@ namespace DispelMemory
         uint64 _lastPruneMs = 0;
     };
 
-    // The player an effect belongs to: its caster, or whoever owns the totem or
-    // pet that cast it. Empty for a creature's.
-    TC_GAME_API ObjectGuid OwnerOf(Aura const* aura);
-
-    // Called by the core for every charge or stack a dispel or a steal takes
-    // off a unit. Ask OwnerOf before the removal; gone: nothing of the effect
-    // was left. Thread-safe, as is Recent: maps update side by side.
-    TC_GAME_API void Note(Unit const* recipient, ObjectGuid owner, uint32 spellId, bool gone);
+    // Called by the core when a dispel or a steal has taken the last of an
+    // effect off a unit. Thread-safe, as is Recent: maps update side by side.
+    TC_GAME_API void Note(Unit const* recipient, ObjectGuid caster, uint32 spellId);
 
     TC_GAME_API std::vector<Removal> Recent(Unit const* recipient, Milliseconds window);
 }

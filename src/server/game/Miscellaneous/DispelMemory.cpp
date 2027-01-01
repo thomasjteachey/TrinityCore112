@@ -18,8 +18,6 @@
 #include "DispelMemory.h"
 
 #include "GameTime.h"
-#include "Player.h"
-#include "SpellAuras.h"
 #include "Unit.h"
 
 #include <mutex>
@@ -37,27 +35,13 @@ namespace
 
 namespace DispelMemory
 {
-    ObjectGuid OwnerOf(Aura const* aura)
+    void Note(Unit const* recipient, ObjectGuid caster, uint32 spellId)
     {
-        if (!aura)
-            return ObjectGuid::Empty;
-
-        // Logged out or on another map: the guid still names a player.
-        if (aura->GetCasterGUID().IsPlayer())
-            return aura->GetCasterGUID();
-
-        Unit const* caster = aura->GetCaster();
-        Player const* owner = caster ? caster->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-        return owner ? owner->GetGUID() : ObjectGuid::Empty;
-    }
-
-    void Note(Unit const* recipient, ObjectGuid owner, uint32 spellId, bool gone)
-    {
-        if (!recipient || recipient->GetTypeId() != TYPEID_PLAYER || owner.IsEmpty())
+        if (!recipient || recipient->GetTypeId() != TYPEID_PLAYER || !caster.IsPlayer())
             return;
 
         std::lock_guard<std::mutex> guard(g_Lock);
-        g_Ledger.Note(recipient->GetGUID().GetRawValue(), owner.GetRawValue(), spellId, gone, NowMs());
+        g_Ledger.Note(recipient->GetGUID().GetRawValue(), caster.GetRawValue(), spellId, NowMs());
     }
 
     std::vector<Removal> Recent(Unit const* recipient, Milliseconds window)
