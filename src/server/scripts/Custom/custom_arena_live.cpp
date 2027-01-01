@@ -50,6 +50,7 @@
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Map.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
@@ -401,10 +402,10 @@ namespace
         size_t most = 0;
         for (Player* player : fighters)
         {
-            size_t const near = std::count_if(fighters.begin(), fighters.end(), [player](Player const* other) { return other->GetExactDist(player) < CLUSTER_YARDS; });
-            if (near > most)
+            size_t const around = std::count_if(fighters.begin(), fighters.end(), [player](Player const* other) { return other->GetExactDist(player) < CLUSTER_YARDS; });
+            if (around > most)
             {
-                most = near;
+                most = around;
                 best = player;
             }
         }
