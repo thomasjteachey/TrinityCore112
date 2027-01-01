@@ -135,7 +135,7 @@ namespace
         // ------------------------------------------------------------ in oil
         { Kind::Painted, "There's a statue of {name} in {inn}. Solid gold.", "It's a picture. On the wall. About so wide.", "Who's got the gold, then?", true },
         { Kind::Painted, "I've seen that picture of {name} in {inn}. The eyes follow you.", "You walked into the wall looking at it.", "And the eyes saw that." },
-        { Kind::Painted, "{name} paid to hang in {inn}.", "Nobody pays. Somebody drew {him} while {he} was fighting, and {he} never noticed.", "Hm.\nWhich side do you suppose is my better one?", true },
+        { Kind::Painted, "{name} paid to hang in {inn}.", "Nobody pays. Somebody drew {him} while {he} was fighting. I've seen the mud.", "Hm.\nWhich side do you suppose is my better one?", true },
     };
 
     struct Words
