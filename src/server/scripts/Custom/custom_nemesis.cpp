@@ -1469,7 +1469,7 @@ namespace
                 Player* slayer = ObjectAccessor::FindPlayer(record.Hunting);
                 auto const had = g_chills.find(raw);
                 if (!bot || !slayer || !bot->IsAlive() || !slayer->IsAlive() || bot->GetMap() != slayer->GetMap() ||
-                    bot->GetDistance(slayer) > (had == g_chills.end() ? 120.0f : 170.0f))
+                    !bot->InSamePhase(slayer) || bot->GetDistance(slayer) > (had == g_chills.end() ? 120.0f : 170.0f))
                     continue;
                 Chill& chill = g_chills[raw];
                 chill.Wanted = true;
@@ -1547,7 +1547,8 @@ namespace
                     EndHuntLocked(record, bot);
                     continue;
                 }
-                if (!bot->IsAlive() || !slayer->IsAlive() || bot->GetMap() != slayer->GetMap())
+                // Nor while the slayer is somewhen else (custom_timeslip.h).
+                if (!bot->IsAlive() || !slayer->IsAlive() || bot->GetMap() != slayer->GetMap() || !bot->InSamePhase(slayer))
                     continue;
 
                 float const distance = bot->GetDistance(slayer);
