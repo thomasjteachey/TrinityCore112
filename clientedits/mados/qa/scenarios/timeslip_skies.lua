@@ -7,5 +7,13 @@ for _, light in ipairs({ 455, 747, 745, 784, 584, 596, 643, 519, 1243, 1239 }) d
     table.insert(steps, {"wait", 4})
     table.insert(steps, {"shot", "light " .. light})
 end
-for _, step in ipairs({ say(".mood off Madosprobe"), {"wait", 4}, {"shot", "plain again"}, {"quit"} }) do table.insert(steps, step) end
+for _, step in ipairs({ say(".mood off Madosprobe"), {"wait", 4}, {"shot", "plain again"}, {"zoom", -50}, {"wait", 1}, {"zoom", 4} }) do table.insert(steps, step) end
+for _, look in ipairs({ 22650, 17327, 44816, 44823 }) do      -- on themselves, with nobody targeted
+    table.insert(steps, say(".mood look " .. look .. " 4"))
+    table.insert(steps, {"wait", 2.5})
+    table.insert(steps, {"shot", "look " .. look})
+    table.insert(steps, {"wait", 3})
+end
+table.insert(steps, {"shot", "themselves again"})
+table.insert(steps, {"quit"})
 MadosSelfTestScenario = steps

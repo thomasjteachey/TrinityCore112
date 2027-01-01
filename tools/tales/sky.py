@@ -19,7 +19,7 @@ def tail():
 # tale: light and music it should have (None: none at all), and what is done to it: after so many seconds, this command
 V={
  'whisperer':((584,5174),[(40,'tales answer %s threat')]), 'sisters':((584,5037),[(25,'tales answer %s no')]),
- 'trophy':((0,6074),[(60,'tales answer %s 17')]), 'cultist':((643,6075),[(3,'tales strike %s 30')]),
+ 'trophy':((0,6074),[(70,'tales answer %s 17'),(80,'tales answer %s 17'),(95,'tales strike %s 200')]), 'cultist':((643,6075),[(3,'tales strike %s 30')]),
  'laststand':((0,6262),[]), 'grave':((0,9781),[(12,'tales answer %s yes')]), 'funeral':((0,9780),[(30,'tales answer %s yes')]),
  'pills':((519,0),[(32,'tales answer %s red'),(38,'tales answer %s red'),(44,'tales answer %s red'),(50,'tales answer %s red')]),
  'camp':(None,[]), 'seer':(None,[(5,'tales strike %s 30')]), 'tomorrow':(None,[(20,'tales answer %s yes')]),
