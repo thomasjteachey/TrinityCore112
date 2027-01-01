@@ -43,6 +43,7 @@
 #include "custom_barracks_hardcore.h"
 #include "custom_bounty_board.h"
 #include "custom_challenge.h"
+#include "custom_gossip.h"
 #include "custom_hirelings.h"
 #include "custom_nemesis.h"
 #include "Playerbot/Pve/PlayerbotPveManager.h"
@@ -1159,6 +1160,9 @@ namespace
                 bond.How = how.substr(0, 90);
         }
         SaveBond(bond, scene.Testing);
+        // Something to talk about in the taverns (custom_gossip.cpp).
+        if (outcome == Last::Spared || outcome == Last::Mocked || outcome == Last::YouFled)
+            Gossip::TaleEnded(person, scene.Cast[who].Name, outcome == Last::Spared ? Gossip::Kind::Spared : outcome == Last::Mocked ? Gossip::Kind::Mocked : Gossip::Kind::Fled);
     }
 
     Moment Greeting(Scene const& scene, Player const* person)
@@ -5211,7 +5215,7 @@ namespace
             state.NextAt = now + urand(s_cfg.MinMinutes, s_cfg.MaxMinutes) * MINUTE * IN_MILLISECONDS;
             bool begun = false;
             if (person->HasRestFlag(REST_FLAG_IN_TAVERN))
-                begun = !s_cfg.Off.count(Tale::Tavern) && !person->isMoving() && !SeenLately(person, Tale::Tavern) && Begin(person, Tale::Tavern, nullptr, false, false);
+                begun = !s_cfg.Off.count(Tale::Tavern) && !person->isMoving() && !Gossip::IsTalkingTo(person) && !SeenLately(person, Tale::Tavern) && Begin(person, Tale::Tavern, nullptr, false, false);
             else if (!person->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_RESTING))
             {
                 begun = roll_chance_i(int32(s_cfg.RivalChance)) && BringBack(person);

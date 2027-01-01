@@ -6,6 +6,7 @@
 #include <vector>
 
 class Player;
+class Unit;
 struct Position;
 
 // What the screen over the Gurubashi Arena shows while nobody has a video on: a battleground, an arena match, a duel or a
@@ -36,6 +37,19 @@ namespace ArenaLive
     bool ShowReplay(uint32 replay);
     std::string Title();
     void Register();
+
+    // One moment of a fight as the client can set it up again: the lines of LOOK, MOVE and DO (custom_arena_live.cpp) without
+    // the number of a scene. For the painter in the inns (custom_painter.cpp), and nothing to do with the screen.
+    struct Still
+    {
+        std::vector<std::string> Looks;     // the first is the one it is a picture of
+        std::string Stand;
+        std::string Deeds;                  // what lasts
+        std::string Moment;                 // what begins when everybody stands
+        uint32 After = 0;                   // ms into that
+    };
+    // As somebody sees it who stands there. False: nothing good to see from that side just now.
+    bool Draw(Player* star, Unit* foe, Position const& from, Still& still);
 }
 
 #endif
