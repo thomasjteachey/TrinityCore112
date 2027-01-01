@@ -2409,6 +2409,9 @@ namespace
             if (!copper || !player->ModifyMoney(int32(copper)))
                 return {};
 
+            CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();      // what it was for counts from now on too
+            player->SaveInventoryAndGoldToDB(trans);
+            CharacterDatabase.CommitTransaction(trans);
             TC_LOG_INFO("scripts", "Pet Garden: {} gets {} copper.", player->GetGUID().ToString(), copper);
             return Money(copper);
         }
