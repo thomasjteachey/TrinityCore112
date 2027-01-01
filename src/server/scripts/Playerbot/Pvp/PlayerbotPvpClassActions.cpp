@@ -4720,6 +4720,14 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
         return false;
     }
 
+    // The selectors leave these out already; buffs and companion casts come
+    // here without one.
+    if (!castFromPet && playerbot::PvpCore::IsRecastHeldAfterDispel(player, resolvedSpellId, target))
+    {
+        failureReason = "recast_held_after_dispel";
+        return false;
+    }
+
     if (context.targetMode == playerbot::PvpClassSpellContext::TargetMode::Enemy &&
         playerbot::PvpCore::HasBreakableCrowdControlFor(player, target) &&
         SpellAppliesBreakableByDamageCrowdControl(spellInfo))

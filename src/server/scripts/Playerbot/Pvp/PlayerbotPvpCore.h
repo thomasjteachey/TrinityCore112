@@ -337,6 +337,11 @@ public:
     static bool HasBreakableCrowdControlFor(Player const* observer, Unit const* target);
     // Dispels on human allies and enhancement Purge neither wait on nor start the shared bot cooldown.
     static bool IsDispelThrottleExempt(Player const* player, uint32 spellId, PvpClassSpellContext::TargetMode mode, Unit const* target);
+    // The bot's own curse, sting, mark or buff was dispelled off this target a
+    // moment ago: putting it straight back only trades global cooldowns with
+    // the dispeller. Never true of a spell that does something besides the
+    // aura, of crowd control, or of healing, absorbs and seals.
+    static bool IsRecastHeldAfterDispel(Player const* player, uint32 spellId, Unit const* target);
     // True when this decision is the interrupt (or stun/silence/incapacitate)
     // the reaction model released this tick, at the caster it released it for.
     // The battleground fast tick delivers it at once instead of waiting for the

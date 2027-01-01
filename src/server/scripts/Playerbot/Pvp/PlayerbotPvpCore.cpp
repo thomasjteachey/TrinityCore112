@@ -38,6 +38,7 @@
 #include "Bag.h"
 #include "Creature.h"
 #include "CreatureData.h"
+#include "Miscellaneous/DispelMemory.h"
 #include "DoubleJump.h"
 #include "GameObject.h"
 #include "Group.h"
@@ -129,6 +130,10 @@ constexpr uint32 kWarlockOpenWorldSummonRetryToken = 900009;
 constexpr uint32 kPlayerbotChargePathRefusedToken = 900010;
 constexpr uint32 kWandShootSpellId = 5019;
 constexpr uint32 kPlayerbotDispelCooldownToken = 900004;
+// A bot caster and a bot dispeller answering each other (DispelMemory.h). The
+// dispeller is ready again first, so what comes back does not stay on.
+constexpr std::chrono::seconds kDispelledAuraRecastHold(12);
+constexpr std::chrono::seconds kDispelledAuraDispelHold(8);
 constexpr uint32 kPlayerbotHandOfSacrificeCooldownToken = 900005;
 constexpr uint32 kPaladinSacrificialAuraSpellId = 83256;
 constexpr uint32 kDruidCasterFaerieFireSpellId = 9907;
@@ -924,6 +929,66 @@ bool HasCastTimeSpellTargetingPlayer(Unit const* caster, Player const* target)
         return payload;
     }
 
+    bool TakesAwayControl(SpellInfo const* spellInfo)
+    {
+        for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+        {
+            switch (effect.IsAura() ? effect.ApplyAuraName : SPELL_AURA_NONE)
+            {
+                case SPELL_AURA_MOD_POSSESS:
+                case SPELL_AURA_MOD_CONFUSE:
+                case SPELL_AURA_MOD_CHARM:
+                case SPELL_AURA_AOE_CHARM:
+                case SPELL_AURA_MOD_FEAR:
+                case SPELL_AURA_MOD_STUN:
+                case SPELL_AURA_MOD_ROOT:
+                case SPELL_AURA_MOD_SILENCE:
+                case SPELL_AURA_MOD_PACIFY:
+                case SPELL_AURA_MOD_PACIFY_SILENCE:
+                    return true;
+                default:
+                    break;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether a cast is wasted once its aura is dispelled, so that repeating it
+    // into a dispeller is a loop: Hunter's Mark, Faerie Fire, curses, stings,
+    // Corruption, Inner Fire. Frostbolt, Immolate and Moonfire are not - they
+    // hit whatever becomes of the aura. Crowd control has its diminishing
+    // returns, a heal or a shield is worth any global it lasts, and a paladin
+    // without a seal has no attack.
+    bool IsOnlyWorthItsAura(SpellInfo const* spellInfo)
+    {
+        if (spellInfo->GetSpellSpecific() == SPELL_SPECIFIC_SEAL || TakesAwayControl(spellInfo))
+            return false;
+
+        bool appliesAura = false;
+        for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+        {
+            if (!effect.IsEffect() || effect.Effect == SPELL_EFFECT_DUMMY || effect.Effect == SPELL_EFFECT_SCRIPT_EFFECT)
+                continue;
+            if (!effect.IsAura())
+                return false;
+
+            switch (effect.ApplyAuraName)
+            {
+                case SPELL_AURA_PERIODIC_HEAL:
+                case SPELL_AURA_OBS_MOD_HEALTH:
+                case SPELL_AURA_SCHOOL_ABSORB:
+                case SPELL_AURA_MANA_SHIELD:
+                    return false;
+                default:
+                    appliesAura = true;
+                    break;
+            }
+        }
+
+        return appliesAura;
+    }
+
     // Both Purge chains: the stock 370/8012 and the T2 wrappers 81324/81325
     // that trigger it. The bot's shaman table reaches for either one.
     bool IsPurgeFamilySpell(uint32 spellId)
@@ -1700,6 +1765,26 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
 
                     Unit const* aimedAt = ObjectAccessor::GetUnit(*player, decision.targetGuid);
                     return !aimedAt || aimedAt->GetCharmerOrOwnerPlayerOrPlayerItself() != duelOpponent;
+                }), candidates.end());
+
+        // Erased for the same reason: a Hunter's Mark that merely failed here
+        // would still be the fallback, and the hunter would stand on it.
+        if (player)
+            candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+                [player, defaultEnemyTarget, defaultAllyTarget](PrioritizedSpellDecision const& candidate)
+                {
+                    SpellDecision const& decision = candidate.decision;
+                    Unit const* aimedAt = nullptr;
+                    if (!decision.targetGuid.IsEmpty())
+                        aimedAt = ObjectAccessor::GetUnit(*player, decision.targetGuid);
+                    else if (decision.targetMode == playerbot::PvpClassSpellContext::TargetMode::Self)
+                        aimedAt = player;
+                    else if (decision.targetMode == playerbot::PvpClassSpellContext::TargetMode::Enemy)
+                        aimedAt = defaultEnemyTarget;
+                    else if (decision.targetMode == playerbot::PvpClassSpellContext::TargetMode::Ally)
+                        aimedAt = defaultAllyTarget;
+
+                    return playerbot::PvpCore::IsRecastHeldAfterDispel(player, decision.spellId, aimedAt);
                 }), candidates.end());
 
         if (candidates.empty())
@@ -5402,7 +5487,9 @@ Unit const* SelectFriendlyCasterTarget(Player const* player, float maxDistance, 
         return best ? best : selfCandidate;
     }
 
-    Unit const* SelectFriendlyDebuffedTarget(Player const* player, DispelType dispelType, float maxDistance, bool humansOnly = false)
+    // restAfterDispel: an effect dispelled off somebody a moment ago and back
+    // already does not count, unless it takes control of them away.
+    Unit const* SelectFriendlyDebuffedTarget(Player const* player, DispelType dispelType, float maxDistance, bool humansOnly = false, bool restAfterDispel = false)
     {
         if (!player || !player->FindMap())
             return nullptr;
@@ -5414,7 +5501,22 @@ Unit const* SelectFriendlyCasterTarget(Player const* player, float maxDistance, 
 
             DispelChargesList dispelList;
             target->GetDispellableAuraList(player, (1 << dispelType), dispelList);
-            return !dispelList.empty();
+            if (!restAfterDispel || dispelList.empty())
+                return !dispelList.empty();
+
+            std::vector<DispelMemory::Removal> const recent = DispelMemory::Recent(target, kDispelledAuraDispelHold);
+            return recent.empty() || std::any_of(dispelList.begin(), dispelList.end(), [&recent](DispelableAura const& dispelable)
+            {
+                Aura const* aura = dispelable.GetAura();
+                if (TakesAwayControl(aura->GetSpellInfo()))
+                    return true;
+
+                uint64 const owner = DispelMemory::OwnerOf(aura).GetRawValue();
+                return std::none_of(recent.begin(), recent.end(), [aura, owner](DispelMemory::Removal const& removal)
+                {
+                    return removal.Owner == owner && removal.SpellId == aura->GetId();
+                });
+            });
         };
 
         Unit const* best = nullptr;
@@ -5450,7 +5552,7 @@ Unit const* SelectFriendlyCasterTarget(Player const* player, float maxDistance, 
     {
         // Skip throttled recipients before ranking so a closer bot cannot hide a human.
         bool const humansOnly = playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kPlayerbotDispelCooldownToken);
-        return SelectFriendlyDebuffedTarget(player, dispelType, maxDistance, humansOnly);
+        return SelectFriendlyDebuffedTarget(player, dispelType, maxDistance, humansOnly, true);
     }
 
     Unit const* SelectEnemyNonBreakableCrowdControlTarget(Player const* player, float maxDistance)
@@ -10143,6 +10245,27 @@ bool PvpCore::IsDispelThrottleExempt(Player const* player, uint32 spellId, PvpCl
         return false;
 
     return DetectClassicClassProfile(player).profile == ClassicClassProfile::SecondaryClassic;
+}
+
+bool PvpCore::IsRecastHeldAfterDispel(Player const* player, uint32 spellId, Unit const* target)
+{
+    if (!player || !spellId || !target)
+        return false;
+
+    std::vector<DispelMemory::Removal> const recent = DispelMemory::Recent(target, kDispelledAuraRecastHold);
+    if (recent.empty())
+        return false;
+
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+    if (SpellInfo const* payload = GetPureTriggerPayload(spellInfo))
+        spellInfo = payload;
+    if (!spellInfo || !IsOnlyWorthItsAura(spellInfo))
+        return false;
+
+    return std::any_of(recent.begin(), recent.end(), [player, spellInfo](DispelMemory::Removal const& removal)
+    {
+        return removal.Owner == player->GetGUID().GetRawValue() && Forever::IsRankOf(removal.SpellId, spellInfo->Id);
+    });
 }
 
 bool PvpCore::UsesMeleeSpacing(Player const* player)
