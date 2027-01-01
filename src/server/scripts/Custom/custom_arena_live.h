@@ -9,10 +9,21 @@ class Player;
 struct Position;
 
 // What the screen over the Gurubashi Arena shows while nobody has a video on: a battleground, an arena match, a duel or a
-// fight somewhere in the world, live. The realm tells who is in the picture, what they look like and do; the Mados client draws the
+// fight somewhere in the world, live, and now and then a saved arena replay; or the replay somebody paid for. The realm tells who is in the picture, what they look like and do; the Mados client draws the
 // picture (WorldClient/ArenaLive.cpp). Everything but the kills and spells happens on the world thread, after the maps.
 namespace ArenaLive
 {
+    // The replay whose turn it is in the queue, its last seconds, from that getMSTime() on; 0: none is.
+    struct Paid
+    {
+        uint32 Replay = 0;
+        uint32 Seconds = 0;
+        uint32 Starts = 0;
+    };
+    void Play(Paid const& paid);
+    // It is gone or cannot be read.
+    bool Unplayable();
+
     // Five times a second. Lines for everybody who already watches; nothing while `wanted` is false.
     std::vector<std::string> Look(bool wanted, uint32 screenMap, Position const& screen, float screenSeenFrom);
     // The same scene from its beginning, for somebody who comes to watch. Empty while nothing is on.
@@ -21,6 +32,8 @@ namespace ArenaLive
     void Next();
     // That one: the match or the duel he is in, or what he does. False: he is not to be seen.
     bool Show(Player const* player);
+    // That replay next, by itself. False: there is no such one.
+    bool ShowReplay(uint32 replay);
     std::string Title();
     void Register();
 }

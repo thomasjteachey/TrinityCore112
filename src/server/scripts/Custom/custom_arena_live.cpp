@@ -21,6 +21,7 @@
  *   SCORE:<scene>:<left>:<right>
  *   KILL:<scene>:<n of the killer>:<n of the dead>
  *   SAY:<scene>:<text>
+ *   REPLAY:<scene>                      behind SHOW: it is a saved one
  *   CUT:<scene>                         it is over and nothing follows yet
  *
  * A target of -1 is nobody in the picture. The eleven letters are digits to the base of 85, '#' for 0: who (two), x, y and z
@@ -28,13 +29,18 @@
  * more with a flag in his hands, 42 more in combat) and what he does (enum Doing).
  *
  * Nobody is shown who could not be seen there: who sneaks, is invisible or watches the match.
+ *
+ * Saved arena replays (custom_arena_film.cpp) go the same way: those that were paid for, and now and then one between two
+ * live scenes. There whoever sneaks is shown, it is long over.
  */
 
+#include "custom_arena_film.h"
 #include "custom_arena_live.h"
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "BodyShape.h"
 #include "CombatManager.h"
+#include "Config.h"
 #include "Creature.h"
 #include "DBCStores.h"
 #include "EyeColor.h"
@@ -127,6 +133,35 @@ namespace
         bool Seen = false;
     };
 
+    // Somebody on the stage at this moment, in the world or on a film.
+    struct Body
+    {
+        ObjectGuid Guid;
+        Side Team = SIDE_LEFT;
+        Unit* Living = nullptr;
+        ArenaFilm::Somebody const* Filmed = nullptr;
+        Position At;
+        bool Plays = false;         // no creature
+        bool Alive = false;
+        bool Fights = false;
+        bool Flag = false;
+        ObjectGuid Victim;
+    };
+
+    // What he looks like he does.
+    struct Act
+    {
+        uint32 Display = 0;
+        uint32 Mount = 0;
+        uint32 Percent = 100;
+        uint32 Casts = 0;
+        bool Channels = false;
+        uint32 Ends = 0;            // getMSTime()
+        ObjectGuid Target;
+        struct Aura { uint32 Spell; uint32 Longest; uint32 Left; };
+        std::vector<Aura> Auras;
+    };
+
     struct Scene
     {
         uint32 Id = 0;              // 0: nothing is on
@@ -158,6 +193,8 @@ namespace
         uint32 Score[2] = { };
         std::vector<Actor> Actors;
         std::unordered_map<ObjectGuid, uint16> Numbers;
+        std::shared_ptr<ArenaFilm> Film;    // a saved match
+        uint32 Rolled = 0;          // getMSTime() at which the part of it that is shown began
     };
 
     struct Candidate
@@ -170,10 +207,11 @@ namespace
 
     struct Event
     {
-        enum What { KILL, DUEL, SPELL } Type;
+        enum What { KILL, DUEL, SPELL, SWING } Type;
         ObjectGuid First;           // killer, winner or caster
         ObjectGuid Second;
         uint32 Spell = 0;
+        bool Left = false;          // the hand
     };
 
     Scene _scene;
@@ -182,6 +220,12 @@ namespace
     bool _skip = false;
     ObjectGuid _wanted;             // staff wants to see this one next
     uint64 _last = 0;               // what was shown before, so that it does not come twice in a row
+
+    ArenaLive::Paid _paid;
+    ArenaProjector _booth;          // with the replay that was paid for
+    ArenaProjector _shelf;          // with the one that comes on by itself next
+    std::vector<uint32> _shown;     // those that did
+    uint32 _asked = 0;              // staff wants to see this replay next
 
     // The map threads say who died. They look at _watched first and take the lock only when it is the scene's map.
     std::atomic<uint64> _watched = 0;
@@ -356,6 +400,40 @@ namespace
             items += Trinity::StringFormat("{}{}.{}.{}.{}", items.empty() ? "" : ",", slot, uint32(item->InventoryType), item->DisplayInfoID, visual);
     }
 
+    uint32 ShineOf(uint16 first, uint16 second)
+    {
+        for (uint16 half : { first, second })
+            if (SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(half); enchant && enchant->ItemVisual)
+                return enchant->ItemVisual;
+
+        return 0;
+    }
+
+    std::string LooksOf(Actor const& actor, ArenaFilm::Somebody const& who)
+    {
+        std::string items;
+        if (!who.Plays)
+        {
+            for (uint32 slot = 0; slot < 3; ++slot)
+                Put(items, EQUIPMENT_SLOT_MAINHAND + slot, who.Value(UNIT_VIRTUAL_ITEM_SLOT_ID + slot), 0);
+
+            return Trinity::StringFormat("{}:0:0:0:0:0:0:0:0:0:0:4:0:{}:{}:{}", uint32(actor.Team), who.Value(UNIT_FIELD_DISPLAYID), items, actor.Name);
+        }
+
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        {
+            uint32 const enchants = who.Value(PLAYER_VISIBLE_ITEM_1_ENCHANTMENT + slot * 2);
+            Put(items, slot, who.Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + slot * 2), ShineOf(uint16(enchants), uint16(enchants >> 16)));
+        }
+
+        uint32 const flags = (who.Value(PLAYER_FLAGS) & PLAYER_FLAGS_HIDE_HELM ? 1 : 0) | (who.Value(PLAYER_FLAGS) & PLAYER_FLAGS_HIDE_CLOAK ? 2 : 0);
+        ObjectGuid::LowType const guid = who.Guid.GetCounter();
+        return Trinity::StringFormat("{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:0:{}:{}", uint32(actor.Team), uint32(actor.Class), uint32(who.Byte(UNIT_FIELD_BYTES_0, 0)),
+            uint32(who.Byte(PLAYER_BYTES_3, 0) & 1), uint32(who.Byte(PLAYER_BYTES, 0)), uint32(who.Byte(PLAYER_BYTES, 1)), uint32(who.Byte(PLAYER_BYTES, 2)),
+            uint32(who.Byte(PLAYER_BYTES, 3)), uint32(who.Byte(PLAYER_BYTES_2, 0)), uint32(BodyShape::Get(guid)), uint32(EyeColor::Get(guid)), flags,
+            who.Value(PLAYER_GUILDID), items, actor.Name);
+    }
+
     // As others see him: with the looks his gear was given, and what shines on the weapons.
     std::string LooksOf(Actor const& actor, Unit const* unit)
     {
@@ -372,12 +450,8 @@ namespace
 
         for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
         {
-            uint32 visual = 0;
-            for (uint8 half = 0; half < 2 && !visual; ++half)
-                if (SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(player->GetUInt16Value(PLAYER_VISIBLE_ITEM_1_ENCHANTMENT + slot * 2, half)))
-                    visual = enchant->ItemVisual;
-
-            Put(items, slot, player->GetVisibleItemEntryFor(player, slot), visual);
+            uint16 const field = PLAYER_VISIBLE_ITEM_1_ENCHANTMENT + slot * 2;
+            Put(items, slot, player->GetVisibleItemEntryFor(player, slot), ShineOf(player->GetUInt16Value(field, 0), player->GetUInt16Value(field, 1)));
         }
 
         uint32 const flags = (player->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_HIDE_HELM) ? 1 : 0) | (player->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_HIDE_CLOAK) ? 2 : 0);
@@ -392,49 +466,94 @@ namespace
         return Trinity::StringFormat("LOOK:{}:{}:{}", _scene.Id, number, _scene.Actors[number].Looks);
     }
 
-    // Everybody on the stage now, with the side he is on.
-    std::vector<std::pair<Unit*, Side>> Stage(Battleground* match)
+    Body BodyOf(Unit* unit, Side side)
     {
-        std::vector<std::pair<Unit*, Side>> units;
+        Body body;
+        body.Guid = unit->GetGUID();
+        body.Team = side;
+        body.Living = unit;
+        body.At = unit->GetPosition();
+        body.Plays = unit->GetTypeId() == TYPEID_PLAYER;
+        body.Alive = unit->IsAlive();
+        body.Fights = unit->IsInCombat();
+        body.Flag = body.Plays && HasFlag(unit->ToPlayer());
+        if (Unit const* victim = unit->GetVictim())
+            body.Victim = victim->GetGUID();
+        return body;
+    }
+
+    std::vector<Body> OnFilm()
+    {
+        std::vector<Body> bodies;
+        for (auto const& [guid, who] : _scene.Film->Everybody())
+        {
+            ArenaFilm::Somebody const* owner = who.Plays ? &who : _scene.Film->OwnerOf(who);
+            if (!owner || !who.OnStage() || (!who.Plays && !who.Alive()))
+                continue;
+
+            Body body;
+            body.Guid = guid;
+            body.Team = owner->Is.Team == ALLIANCE ? SIDE_LEFT : SIDE_RIGHT;
+            body.Filmed = &who;
+            body.At = who.At(_scene.Film->Now());
+            body.Plays = who.Plays;
+            body.Alive = who.Alive();
+            body.Fights = who.Value(UNIT_FIELD_FLAGS) & UNIT_FLAG_IN_COMBAT;
+            body.Victim = who.GuidAt(UNIT_FIELD_TARGET);
+            bodies.push_back(std::move(body));
+        }
+        return bodies;
+    }
+
+    // Everybody on the stage now, with the side he is on.
+    std::vector<Body> Stage(Battleground* match)
+    {
+        std::vector<Body> bodies;
+        if (_scene.Film)
+            return OnFilm();
+
         if (match)
         {
             for (auto const& [guid, entry] : match->GetPlayers())
                 if (Player* player = ObjectAccessor::FindPlayer(guid))
                     if (player->GetMapId() == _scene.MapId && player->GetInstanceId() == _scene.Instance && CanBeSeen(player))
-                        units.emplace_back(player, player->GetBGTeam() == ALLIANCE ? SIDE_LEFT : SIDE_RIGHT);
-
-            return units;
+                        bodies.push_back(BodyOf(player, player->GetBGTeam() == ALLIANCE ? SIDE_LEFT : SIDE_RIGHT));
         }
-
-        if (_scene.What == KIND_DUEL)
+        else if (_scene.What == KIND_DUEL)
         {
             for (ObjectGuid guid : { _scene.First, _scene.Second })
                 if (Player* player = ObjectAccessor::FindPlayer(guid))
                     if (player->GetMapId() == _scene.MapId && CanBeSeen(player))
-                        units.emplace_back(player, guid == _scene.First ? SIDE_LEFT : SIDE_RIGHT);
+                        bodies.push_back(BodyOf(player, guid == _scene.First ? SIDE_LEFT : SIDE_RIGHT));
+        }
+        else if (Player* middle = ObjectAccessor::FindPlayer(_scene.First); middle && middle->GetMapId() == _scene.MapId)
+        {
+            bodies.push_back(BodyOf(middle, SIDE_LEFT));
+            for (MapReference const& reference : middle->GetMap()->GetPlayers())
+                if (Player* player = reference.GetSource())
+                    if (player != middle && player->IsWithinDist2d(_scene.X, _scene.Y, FIGHT_YARDS * 1.5f) && CanBeSeen(player))
+                        bodies.push_back(BodyOf(player, middle->IsValidAttackTarget(player) ? SIDE_RIGHT : SIDE_LEFT));
 
-            return units;
+            // The creatures that fight one of them.
+            for (size_t i = bodies.size(); i--;)
+            {
+                Unit* const one = bodies[i].Living;
+                for (auto const& [guid, reference] : one->GetCombatManager().GetPvECombatRefs())
+                    if (Creature* creature = reference->GetOther(one)->ToCreature())
+                        if (!creature->GetCharmerOrOwnerPlayerOrPlayerItself() && creature->IsWithinDist2d(_scene.X, _scene.Y, FIGHT_YARDS * 1.5f)
+                            && std::none_of(bodies.begin(), bodies.end(), [creature](Body const& other) { return other.Living == creature; }))
+                            bodies.push_back(BodyOf(creature, SIDE_CREATURE));
+            }
         }
 
-        Player* middle = ObjectAccessor::FindPlayer(_scene.First);
-        if (!middle || middle->GetMapId() != _scene.MapId)
-            return units;
+        // Their animals fight too.
+        for (size_t i = bodies.size(); i--;)
+            if (Player* player = bodies[i].Living->ToPlayer())
+                if (Guardian* pet = player->GetGuardianPet(); pet && pet->IsInWorld() && pet->IsAlive() && pet->GetMap() == bodies[i].Living->GetMap() && pet->IsVisible()
+                    && std::none_of(bodies.begin(), bodies.end(), [pet](Body const& one) { return one.Living == pet; }))
+                    bodies.push_back(BodyOf(pet, bodies[i].Team));
 
-        units.emplace_back(middle, SIDE_LEFT);
-        for (MapReference const& reference : middle->GetMap()->GetPlayers())
-            if (Player* player = reference.GetSource())
-                if (player != middle && player->IsWithinDist2d(_scene.X, _scene.Y, FIGHT_YARDS * 1.5f) && CanBeSeen(player))
-                    units.emplace_back(player, middle->IsValidAttackTarget(player) ? SIDE_RIGHT : SIDE_LEFT);
-
-        // The creatures that fight one of them.
-        for (size_t i = units.size(); i--;)
-            for (auto const& [guid, reference] : units[i].first->GetCombatManager().GetPvECombatRefs())
-                if (Creature* creature = reference->GetOther(units[i].first)->ToCreature())
-                    if (!creature->GetCharmerOrOwnerPlayerOrPlayerItself() && creature->IsWithinDist2d(_scene.X, _scene.Y, FIGHT_YARDS * 1.5f)
-                        && std::none_of(units.begin(), units.end(), [creature](auto const& one) { return one.first == creature; }))
-                        units.emplace_back(creature, SIDE_CREATURE);
-
-        return units;
+        return bodies;
     }
 
     void Cut(std::vector<std::string>& lines)
@@ -445,6 +564,32 @@ namespace
         lines.push_back(Trinity::StringFormat("CUT:{}", _scene.Id));
         _watched = 0;
         _scene = Scene();
+    }
+
+    void Clear()
+    {
+        {
+            std::lock_guard<std::mutex> lock(_eventLock);
+            _events.clear();
+        }
+        _watched = _scene.Film ? 0 : Place(_scene.MapId, _scene.Instance);
+    }
+
+    // `rolled`: getMSTime() at which the part of it that is shown began.
+    void Begin(std::shared_ptr<ArenaFilm> const& film, uint32 replay, uint32 rolled)
+    {
+        _scene = Scene();
+        _scene.Id = _nextId++;
+        _scene.What = KIND_ARENA;
+        _scene.Film = film;
+        _scene.Rolled = rolled;
+        _scene.Since = _scene.Calm = getMSTime();
+        _scene.MapId = film->MapId();
+        _scene.Names[0] = "Gold";
+        _scene.Names[1] = "Green";
+        if (ArenaFilms::Saved const* saved = ArenaFilms::Find(replay))
+            _scene.Title = Clean(saved->Arena) + ", " + Clean(saved->Day);
+        Clear();
     }
 
     void Begin(Candidate const& one)
@@ -486,11 +631,7 @@ namespace
             }
         }
 
-        {
-            std::lock_guard<std::mutex> lock(_eventLock);
-            _events.clear();
-        }
-        _watched = Place(_scene.MapId, _scene.Instance);
+        Clear();
     }
 
     // His number while he is in the picture, or -1.
@@ -532,6 +673,13 @@ namespace
             std::lock_guard<std::mutex> lock(_eventLock);
             events.swap(_events);
         }
+        if (_scene.Film)
+        {
+            events.clear();
+            for (ArenaFilm::Event const& one : _scene.Film->TakeEvents())
+                events.push_back({ one.Type == ArenaFilm::Event::KILL ? Event::KILL : one.Type == ArenaFilm::Event::SWING ? Event::SWING : Event::SPELL,
+                    one.First, one.Second, one.Spell, one.Left });
+        }
 
         std::string deeds;
         for (Event const& event : events)
@@ -544,6 +692,13 @@ namespace
                     if (!_scene.Actors[caster].Channels)
                         _scene.Actors[caster].Casts = 0;
                 }
+                continue;
+            }
+
+            if (event.Type == Event::SWING)
+            {
+                if (int32 const attacker = Seen(event.First); attacker >= 0)
+                    deeds += Trinity::StringFormat("s,{},{},{};", attacker, Seen(event.Second), event.Left ? 1 : 0);
                 continue;
             }
 
@@ -570,9 +725,16 @@ namespace
 
     void Count(std::vector<std::string>& lines, Battleground* match)
     {
-        uint32 score[2];
-        for (uint8 side = 0; side < 2; ++side)
-            score[side] = match->isArena() ? match->GetAlivePlayersCountByTeam(side ? HORDE : ALLIANCE) : match->GetTeamScore(side);
+        uint32 score[2] = { };
+        if (_scene.Film)
+        {
+            for (auto const& [guid, who] : _scene.Film->Everybody())
+                if (who.Plays && who.OnStage() && who.Alive())
+                    ++score[who.Is.Team == ALLIANCE ? 0 : 1];
+        }
+        else
+            for (uint8 side = 0; side < 2; ++side)
+                score[side] = match->isArena() ? match->GetAlivePlayersCountByTeam(side ? HORDE : ALLIANCE) : match->GetTeamScore(side);
 
         if (_scene.Scored && score[0] == _scene.Score[0] && score[1] == _scene.Score[1])
             return;
@@ -595,77 +757,90 @@ namespace
         return Trinity::StringFormat("t,{},{},{},{};", number, actor.Display, actor.Mount, actor.Percent);
     }
 
-    bool InView(Map const* map, Position const& from, Position const& to, uint32 phase)
+    bool InView(Body const& star, Position const& from, Position const& to)
     {
-        return map->isInLineOfSight(from.GetPositionX(), from.GetPositionY(), from.GetPositionZ(), to.GetPositionX(), to.GetPositionY(), to.GetPositionZ(), phase,
-            LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+        if (star.Filmed)
+            return _scene.Film->InView(from, to);
+
+        return star.Living->GetMap()->isInLineOfSight(from.GetPositionX(), from.GetPositionY(), from.GetPositionZ(), to.GetPositionX(), to.GetPositionY(), to.GetPositionZ(),
+            star.Living->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+    }
+
+    // Not under the ground.
+    void Lift(Body const& star, Position& spot, float above)
+    {
+        float const z = spot.GetPositionZ() + above;
+        float const ground = star.Filmed ? _scene.Film->Height(spot.GetPositionX(), spot.GetPositionY(), z)
+            : star.Living->GetMap()->GetHeight(star.Living->GetPhaseMask(), spot.GetPositionX(), spot.GetPositionY(), z);
+        if (ground > INVALID_HEIGHT && spot.GetPositionZ() < ground + 1.5f)
+            spot.m_positionZ = ground + 1.5f;
     }
 
     // The one most is going on around. Who is there already stays a while, or the picture would never come to rest.
-    Unit* Star(std::vector<std::pair<Unit*, Side>> const& units)
+    Body const* Star(std::vector<Body> const& bodies)
     {
         uint32 const now = getMSTime();
-        Unit* old = nullptr;
-        for (auto const& [unit, side] : units)
-            if (unit->GetGUID() == _scene.Star)
-                old = unit;
+        Body const* old = nullptr;
+        for (Body const& one : bodies)
+            if (one.Guid == _scene.Star)
+                old = &one;
 
-        if (old && old->IsAlive() && now - _scene.StarSince < STAR_MS)
+        if (old && old->Alive && now - _scene.StarSince < STAR_MS)
             return old;
 
         if (_scene.What == KIND_DUEL || _scene.What == KIND_FIGHT)
-            for (auto const& [unit, side] : units)
-                if (unit->GetGUID() == _scene.First)
-                    return unit;
+            for (Body const& one : bodies)
+                if (one.Guid == _scene.First)
+                    return &one;
 
-        Unit* best = nullptr;
+        Body const* best = nullptr;
         float most = -1.0f;
-        for (auto const& [unit, side] : units)
+        for (Body const& one : bodies)
         {
-            if (!unit->IsAlive() || unit->GetTypeId() != TYPEID_PLAYER)
+            if (!one.Alive || !one.Plays)
                 continue;
 
-            float worth = HasFlag(unit->ToPlayer()) ? 3.0f : 0.0f;
+            float worth = one.Flag ? 3.0f : 0.0f;
             bool enemies = false;
-            for (auto const& [other, otherSide] : units)
-                if (other->IsAlive() && other->IsInCombat() && other->GetExactDist(unit) < CLUSTER_YARDS)
+            for (Body const& other : bodies)
+                if (other.Alive && other.Fights && other.At.GetExactDist(one.At) < CLUSTER_YARDS)
                 {
                     worth += 1.0f;
-                    enemies |= side != otherSide;
+                    enemies |= one.Team != other.Team;
                 }
 
             if (enemies)
                 worth *= 2.0f;
-            if (unit == old)
+            if (&one == old)
                 worth = worth * 1.5f + 0.5f;
             if (worth > most)
             {
                 most = worth;
-                best = unit;
+                best = &one;
             }
         }
 
         // Nobody is alive: then who was there.
         if (!best)
-            best = old ? old : units.empty() ? nullptr : units.front().first;
+            best = old ? old : bodies.empty() ? nullptr : &bodies.front();
         return best;
     }
 
     // Between those who fight around the star.
-    Position Middle(Unit const* star, std::vector<std::pair<Unit*, Side>> const& units)
+    Position Middle(Body const& star, std::vector<Body> const& bodies)
     {
-        float x = star->GetPositionX() * 2.0f;
-        float y = star->GetPositionY() * 2.0f;
-        float z = star->GetPositionZ() * 2.0f;
+        float x = star.At.GetPositionX() * 2.0f;
+        float y = star.At.GetPositionY() * 2.0f;
+        float z = star.At.GetPositionZ() * 2.0f;
         float all = 2.0f;
-        for (auto const& [unit, side] : units)
-            if (unit != star && (unit->IsInCombat() || _scene.What == KIND_DUEL) && unit->GetExactDist(star) < CLUSTER_YARDS * (_scene.What == KIND_DUEL ? 2.0f : 1.0f))
+        for (Body const& one : bodies)
+            if (one.Guid != star.Guid && (one.Fights || _scene.What == KIND_DUEL) && one.At.GetExactDist(star.At) < CLUSTER_YARDS * (_scene.What == KIND_DUEL ? 2.0f : 1.0f))
             {
                 // The opponent counts as much as he does.
-                float const weight = _scene.What == KIND_DUEL || star->GetVictim() == unit ? 2.0f : 0.5f;
-                x += unit->GetPositionX() * weight;
-                y += unit->GetPositionY() * weight;
-                z += unit->GetPositionZ() * weight;
+                float const weight = _scene.What == KIND_DUEL || star.Victim == one.Guid ? 2.0f : 0.5f;
+                x += one.At.GetPositionX() * weight;
+                y += one.At.GetPositionY() * weight;
+                z += one.At.GetPositionZ() * weight;
                 all += weight;
             }
 
@@ -673,21 +848,19 @@ namespace
     }
 
     // A place from which the middle and most of those around it can be seen.
-    void PlaceCamera(Unit const* star, std::vector<std::pair<Unit*, Side>> const& units)
+    void PlaceCamera(Body const& star, std::vector<Body> const& bodies)
     {
-        Map const* map = star->GetMap();
-        uint32 const phase = star->GetPhaseMask();
         Position const& focus = _scene.Focus;
         float spread = 4.0f;
-        float axis = star->GetOrientation();
+        float axis = star.At.GetOrientation();
         std::vector<Position> others;
-        for (auto const& [unit, side] : units)
-            if (unit != star && unit->IsAlive() && unit->GetExactDist(star) < CLUSTER_YARDS && others.size() < 5)
+        for (Body const& one : bodies)
+            if (one.Guid != star.Guid && one.Alive && one.At.GetExactDist(star.At) < CLUSTER_YARDS && others.size() < 5)
             {
-                others.emplace_back(unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ() + 1.5f);
-                spread = std::max(spread, unit->GetExactDist(star));
-                if (star->GetVictim() == unit || _scene.What == KIND_DUEL)
-                    axis = star->GetAbsoluteAngle(unit);
+                others.emplace_back(one.At.GetPositionX(), one.At.GetPositionY(), one.At.GetPositionZ() + 1.5f);
+                spread = std::max(spread, one.At.GetExactDist(star.At));
+                if (star.Victim == one.Guid || _scene.What == KIND_DUEL)
+                    axis = star.At.GetAbsoluteAngle(&one.At);
             }
 
         float const wanted = std::clamp(7.0f + spread * 0.55f, 9.0f, 17.0f);
@@ -704,15 +877,13 @@ namespace
                     float const away = wanted * part;
                     float const towards = axis + angle + turn;
                     Position spot(focus.GetPositionX() + std::cos(towards) * away, focus.GetPositionY() + std::sin(towards) * away, focus.GetPositionZ() + away * high);
-                    float const ground = map->GetHeight(phase, spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ() + 2.0f);
-                    if (ground > INVALID_HEIGHT && spot.GetPositionZ() < ground + 1.5f)
-                        spot.m_positionZ = ground + 1.5f;
-                    if (!InView(map, spot, focus, phase))
+                    Lift(star, spot, 2.0f);
+                    if (!InView(star, spot, focus))
                         continue;
 
                     float seen = 1.0f;
                     for (Position const& other : others)
-                        seen += InView(map, spot, other, phase) ? 1.0f / others.size() : 0.0f;
+                        seen += InView(star, spot, other) ? 1.0f / others.size() : 0.0f;
                     if (seen > best + 0.05f)
                     {
                         best = seen;
@@ -733,7 +904,7 @@ namespace
         // Between walls on all sides: right over the shoulder.
         if (best < 0.0f)
         {
-            _scene.Camera = Position(focus.GetPositionX() - std::cos(star->GetOrientation()) * 3.0f, focus.GetPositionY() - std::sin(star->GetOrientation()) * 3.0f,
+            _scene.Camera = Position(focus.GetPositionX() - std::cos(star.At.GetOrientation()) * 3.0f, focus.GetPositionY() - std::sin(star.At.GetOrientation()) * 3.0f,
                 focus.GetPositionZ() + 1.2f);
             _scene.Away = 3.0f;
             _scene.High = 1.2f;
@@ -745,7 +916,7 @@ namespace
     }
 
     // It is drawn along as if on a rope, and never quite stands still when they do not.
-    void FollowCamera(Unit const* star)
+    void FollowCamera(Body const& star)
     {
         float const dx = _scene.Camera.GetPositionX() - _scene.Focus.GetPositionX();
         float const dy = _scene.Camera.GetPositionY() - _scene.Focus.GetPositionY();
@@ -754,27 +925,81 @@ namespace
         if (wanted == away && std::fabs(_scene.Camera.GetPositionZ() - _scene.Focus.GetPositionZ() - _scene.High) < 2.0f)
             return;
 
-        Map const* map = star->GetMap();
         Position spot(_scene.Focus.GetPositionX() + dx * wanted / away, _scene.Focus.GetPositionY() + dy * wanted / away, 0.0f);
         float const height = _scene.Focus.GetPositionZ() + _scene.High;
         spot.m_positionZ = _scene.Camera.GetPositionZ() + (height - _scene.Camera.GetPositionZ()) * 0.2f;
-        float const ground = map->GetHeight(star->GetPhaseMask(), spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ() + 3.0f);
-        if (ground > INVALID_HEIGHT && spot.GetPositionZ() < ground + 1.5f)
-            spot.m_positionZ = ground + 1.5f;
+        Lift(star, spot, 3.0f);
         _scene.Camera = spot;
     }
 
+    Act ActOf(Unit const* unit)
+    {
+        Act act;
+        act.Display = unit->GetTypeId() == TYPEID_PLAYER && unit->GetDisplayId() != unit->GetNativeDisplayId() ? unit->GetDisplayId() : 0;
+        act.Mount = unit->GetMountDisplayId();
+        act.Percent = uint32(std::clamp(std::lround(unit->GetObjectScale() * 100.0f), 10l, 1000l));
+
+        Spell const* spell = unit->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+        act.Channels = spell != nullptr;
+        if (!spell)
+            spell = unit->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        if (spell && ((!act.Channels && (spell->getState() != SPELL_STATE_PREPARING || spell->GetCastTime() <= 0)) || (act.Channels && spell->getState() != SPELL_STATE_CASTING)))
+            spell = nullptr;
+        if (spell)
+        {
+            act.Casts = spell->GetSpellInfo()->Id;
+            act.Ends = getMSTime() + uint32(std::max(0, spell->GetRemainingCastTime()));
+            act.Target = spell->m_targets.GetUnitTargetGUID();
+        }
+
+        for (auto const& [slot, application] : unit->GetVisibleAuras())
+        {
+            Aura const* aura = application->GetBase();
+            act.Auras.push_back({ aura->GetId(), uint32(std::max(0, aura->GetMaxDuration())), uint32(std::max(0, aura->GetDuration())) });
+        }
+        return act;
+    }
+
+    Act ActOf(ArenaFilm::Somebody const& who)
+    {
+        Act act;
+        act.Display = who.Plays && who.Value(UNIT_FIELD_DISPLAYID) != who.Value(UNIT_FIELD_NATIVEDISPLAYID) ? who.Value(UNIT_FIELD_DISPLAYID) : 0;
+        act.Mount = who.Value(UNIT_FIELD_MOUNTDISPLAYID);
+        act.Percent = uint32(std::clamp(std::lround(who.Scale() * 100.0f), 10l, 1000l));
+        uint32 const now = _scene.Film->Now();
+        // Not every end of one is on the film.
+        if (who.Casts.Spell && who.Casts.Ends + 300 > now)
+        {
+            act.Casts = who.Casts.Spell;
+            act.Channels = who.Casts.Channels;
+            act.Ends = getMSTime() + (who.Casts.Ends > now ? who.Casts.Ends - now : 0);
+            act.Target = who.Casts.Target;
+        }
+        for (auto const& [slot, aura] : who.Auras)
+            if (!aura.Longest || aura.Ends > now)
+                act.Auras.push_back({ aura.Spell, aura.Longest, aura.Longest ? aura.Ends - now : 0 });
+        return act;
+    }
+
     // What he does, from one look to the next: the realm's own map threads need not tell it.
-    void Watch(std::string& deeds, std::vector<std::string>& lines, size_t number, Unit* unit, uint32 passed)
+    void Watch(std::string& deeds, std::vector<std::string>& lines, size_t number, Body const& body, uint32 passed)
     {
         Actor& actor = _scene.Actors[number];
         uint32 const now = getMSTime();
         bool const fresh = !actor.Seen;
         actor.Seen = true;
-        if (fresh || now - actor.Looked > LOOKS_MS)
+        // On a film he may be on the other side in the next round, and somebody else in his next life.
+        bool const other = body.Filmed && body.Plays && (actor.Team != body.Team || actor.Class != body.Filmed->Is.Class || actor.Name != Clean(body.Filmed->Is.Name));
+        if (other)
+        {
+            actor.Team = body.Team;
+            actor.Class = body.Filmed->Is.Class;
+            actor.Name = Clean(body.Filmed->Is.Name);
+        }
+        if (fresh || other || now - actor.Looked > LOOKS_MS)
         {
             actor.Looked = now;
-            std::string looks = LooksOf(actor, unit);
+            std::string looks = body.Filmed ? LooksOf(actor, *body.Filmed) : LooksOf(actor, body.Living);
             if (looks != actor.Looks)
             {
                 actor.Looks = std::move(looks);
@@ -782,45 +1007,37 @@ namespace
             }
         }
 
-        uint32 const display = unit->GetTypeId() == TYPEID_PLAYER && unit->GetDisplayId() != unit->GetNativeDisplayId() ? unit->GetDisplayId() : 0;
-        uint32 const percent = uint32(std::clamp(std::lround(unit->GetObjectScale() * 100.0f), 10l, 1000l));
-        if (display != actor.Display || unit->GetMountDisplayId() != actor.Mount || percent != actor.Percent)
+        Act const act = body.Filmed ? ActOf(*body.Filmed) : ActOf(body.Living);
+        if (act.Display != actor.Display || act.Mount != actor.Mount || act.Percent != actor.Percent)
         {
-            actor.Display = display;
-            actor.Mount = unit->GetMountDisplayId();
-            actor.Percent = percent;
+            actor.Display = act.Display;
+            actor.Mount = act.Mount;
+            actor.Percent = act.Percent;
             deeds += ShapeDeed(number);
         }
 
-        Spell const* spell = unit->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
-        bool const channels = spell != nullptr;
-        if (!spell)
-            spell = unit->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        if (spell && ((!channels && (spell->getState() != SPELL_STATE_PREPARING || spell->GetCastTime() <= 0)) || (channels && spell->getState() != SPELL_STATE_CASTING)))
-            spell = nullptr;
-
-        uint32 const casts = spell ? spell->GetSpellInfo()->Id : 0;
-        uint32 const ends = spell ? now + uint32(std::max(0, spell->GetRemainingCastTime())) : 0;
-        if (spell && (casts != actor.Casts || channels != actor.Channels || ends > actor.CastEnds + 1000))
+        if (act.Casts && (act.Casts != actor.Casts || act.Channels != actor.Channels || act.Ends > actor.CastEnds + 1000))
         {
-            deeds += Trinity::StringFormat("{},{},{},{},{};", channels ? 'h' : 'c', number, casts, ends - now, Seen(spell->m_targets.GetUnitTargetGUID()));
-            actor.Casts = casts;
-            actor.Channels = channels;
+            deeds += Trinity::StringFormat("{},{},{},{},{};", act.Channels ? 'h' : 'c', number, act.Casts, act.Ends - now, Seen(act.Target));
+            actor.Casts = act.Casts;
+            actor.Channels = act.Channels;
         }
-        else if (!spell && actor.Casts)
+        else if (!act.Casts && actor.Casts)
         {
-            // Of a player's spell that went off a line comes of its own; of a creature's only the time tells.
-            if (!actor.Channels && unit->GetTypeId() != TYPEID_PLAYER && int32(now - actor.CastEnds) > -200)
-                deeds += Trinity::StringFormat("g,{},{},{};", number, actor.Casts, unit->GetVictim() ? Seen(unit->GetVictim()->GetGUID()) : -1);
+            // Of a player's spell that went off a line comes of its own, and of everybody's on a film; of a creature's only the
+            // time tells.
+            if (!actor.Channels && body.Living && !body.Plays && int32(now - actor.CastEnds) > -200)
+                deeds += Trinity::StringFormat("g,{},{},{};", number, actor.Casts, body.Victim ? Seen(body.Victim) : -1);
             else
                 deeds += Trinity::StringFormat("x,{};", number);
             actor.Casts = 0;
             actor.Channels = false;
         }
-        actor.CastEnds = ends;
+        actor.CastEnds = act.Ends;
 
-        for (uint8 hand = 0; hand < 2; ++hand)
+        for (uint8 hand = 0; hand < 2 && body.Living; ++hand)
         {
+            Unit const* unit = body.Living;
             uint32 const left = unit->getAttackTimer(hand ? OFF_ATTACK : BASE_ATTACK);
             // The time until the next swing has grown: there was one.
             if (!fresh && left > actor.Swing[hand] + 100 && left + passed + 400 > unit->GetAttackTime(hand ? OFF_ATTACK : BASE_ATTACK) && unit->GetVictim()
@@ -830,24 +1047,46 @@ namespace
         }
 
         std::vector<uint32> auras;
-        for (auto const& [slot, application] : unit->GetVisibleAuras())
+        for (Act::Aura const& aura : act.Auras)
         {
-            Aura const* aura = application->GetBase();
-            bool const flag = std::find(std::begin(FLAGS), std::end(FLAGS), aura->GetId()) != std::end(FLAGS);
-            if (auras.size() >= 24 || (!flag && (aura->GetMaxDuration() <= 0 || aura->GetMaxDuration() > LONGEST_AURA_MS)))
+            bool const flag = std::find(std::begin(FLAGS), std::end(FLAGS), aura.Spell) != std::end(FLAGS);
+            if (auras.size() >= 24 || (!flag && (!aura.Longest || aura.Longest > uint32(LONGEST_AURA_MS))))
                 continue;
 
-            if (std::find(auras.begin(), auras.end(), aura->GetId()) != auras.end())
+            if (std::find(auras.begin(), auras.end(), aura.Spell) != auras.end())
                 continue;
 
-            auras.push_back(aura->GetId());
-            if (std::find(actor.Auras.begin(), actor.Auras.end(), aura->GetId()) == actor.Auras.end())
-                deeds += Trinity::StringFormat("a,{},{},{};", number, aura->GetId(), flag ? 0 : aura->GetDuration());
+            auras.push_back(aura.Spell);
+            if (std::find(actor.Auras.begin(), actor.Auras.end(), aura.Spell) == actor.Auras.end())
+                deeds += Trinity::StringFormat("a,{},{},{};", number, aura.Spell, flag ? 0 : aura.Left);
         }
         for (uint32 id : actor.Auras)
             if (std::find(auras.begin(), auras.end(), id) == auras.end())
                 deeds += Trinity::StringFormat("z,{},{};", number, id);
         actor.Auras = std::move(auras);
+    }
+
+    Doing DoingOf(Body const& body)
+    {
+        if (body.Filmed)
+            return body.Filmed->Value(UNIT_FIELD_FLAGS) & UNIT_FLAG_STUNNED ? DOING_STUNNED : body.Filmed->Byte(UNIT_FIELD_BYTES_1, 0) == UNIT_STAND_STATE_SIT ? DOING_SIT
+                : body.Filmed->Moves & MOVEMENTFLAG_SWIMMING ? DOING_SWIM : body.Filmed->Moves & MOVEMENTFLAG_FALLING ? DOING_FALL : DOING_NOTHING;
+
+        Unit const* unit = body.Living;
+        return unit->HasUnitState(UNIT_STATE_STUNNED) ? DOING_STUNNED : unit->IsSitState() ? DOING_SIT : unit->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) ? DOING_SWIM
+            : unit->HasUnitMovementFlag(MOVEMENTFLAG_FALLING) ? DOING_FALL : DOING_NOTHING;
+    }
+
+    // From 0 for the dead to 1.
+    float HealthOf(Body const& body)
+    {
+        if (!body.Alive)
+            return 0.0f;
+        if (body.Living)
+            return body.Living->HasAuraType(SPELL_AURA_FEIGN_DEATH) ? 0.0f : body.Living->GetHealthPct() / 100.0f;
+
+        return body.Filmed->Value(UNIT_FIELD_FLAGS_2) & UNIT_FLAG2_FEIGN_DEATH ? 0.0f
+            : std::min(1.0f, float(body.Filmed->Value(UNIT_FIELD_HEALTH)) / std::max<uint32>(body.Filmed->Value(UNIT_FIELD_MAXHEALTH), 1));
     }
 
     void PutPlace(std::string& moves, float value, float middle)
@@ -863,29 +1102,22 @@ namespace
         uint32 const now = getMSTime();
         uint32 const passed = _scene.Moved ? now - _scene.Moved : 0;
         _scene.Moved = now;
-        std::vector<std::pair<Unit*, Side>> units = Stage(match);
-        if (std::any_of(units.begin(), units.end(), [](auto const& one) { return one.first->IsInCombat() && one.first->IsAlive(); }))
+        std::vector<Body> bodies = Stage(match);
+        if (std::any_of(bodies.begin(), bodies.end(), [](Body const& one) { return one.Fights && one.Alive; }))
             _scene.Calm = now;
 
-        Unit* star = Star(units);
-        if (!star)
+        Body const* const found = Star(bodies);
+        if (!found)
             return false;
 
-        // Their animals fight too.
-        for (size_t i = units.size(); i--;)
-            if (Player* player = units[i].first->ToPlayer())
-                if (Guardian* pet = player->GetGuardianPet(); pet && pet->IsInWorld() && pet->IsAlive() && pet->GetMap() == star->GetMap() && pet->IsVisible()
-                    && std::none_of(units.begin(), units.end(), [pet](auto const& one) { return one.first == pet; }))
-                    units.emplace_back(pet, units[i].second);
-
-        bool const other = star->GetGUID() != _scene.Star;
-        if (other)
+        Body const star = *found;
+        if (star.Guid != _scene.Star)
         {
-            _scene.Star = star->GetGUID();
+            _scene.Star = star.Guid;
             _scene.StarSince = now;
         }
 
-        Position const middle = Middle(star, units);
+        Position const middle = Middle(star, bodies);
         // Somebody near the old one is still in the picture: the camera only turns to him.
         bool const jump = !_scene.Shot || _scene.Focus.GetExactDist(middle) > 25.0f;
         if (jump)
@@ -896,28 +1128,28 @@ namespace
                 _scene.Focus.GetPositionZ() + (middle.GetPositionZ() - _scene.Focus.GetPositionZ()) * 0.35f);
 
         if (jump)
-            PlaceCamera(star, units);
+            PlaceCamera(star, bodies);
         else
         {
             FollowCamera(star);
-            if (InView(star->GetMap(), _scene.Camera, _scene.Focus, star->GetPhaseMask()))
+            if (InView(star, _scene.Camera, _scene.Focus))
                 _scene.Blind = 0;
             else if (!_scene.Blind)
                 _scene.Blind = std::max<uint32>(now, 1);
             if (_scene.Blind && now - _scene.Blind > BLIND_MS && now - _scene.ShotSince > 2 * IN_MILLISECONDS)
-                PlaceCamera(star, units);
+                PlaceCamera(star, bodies);
         }
 
         // The nearest, so that nobody in the middle is missing when it is crowded.
-        std::erase_if(units, [](auto const& one) { return one.first->GetExactDist(_scene.Focus) > SEEN_YARDS; });
-        std::sort(units.begin(), units.end(), [](auto const& a, auto const& b) { return a.first->GetExactDistSq(_scene.Focus) < b.first->GetExactDistSq(_scene.Focus); });
-        if (units.size() > MAX_SEEN)
-            units.resize(MAX_SEEN);
+        std::erase_if(bodies, [](Body const& one) { return one.At.GetExactDist(_scene.Focus) > SEEN_YARDS; });
+        std::sort(bodies.begin(), bodies.end(), [](Body const& a, Body const& b) { return a.At.GetExactDistSq(_scene.Focus) < b.At.GetExactDistSq(_scene.Focus); });
+        if (bodies.size() > MAX_SEEN)
+            bodies.resize(MAX_SEEN);
 
-        std::vector<std::pair<size_t, Unit*>> seen;
-        for (auto const& [unit, side] : units)
+        std::vector<std::pair<size_t, Body const*>> seen;
+        for (Body const& body : bodies)
         {
-            auto const [number, fresh] = _scene.Numbers.try_emplace(unit->GetGUID(), uint16(_scene.Actors.size()));
+            auto const [number, fresh] = _scene.Numbers.try_emplace(body.Guid, uint16(_scene.Actors.size()));
             if (fresh)
             {
                 if (_scene.Actors.size() >= MAX_ACTORS)
@@ -926,13 +1158,23 @@ namespace
                     continue;
                 }
                 Actor actor;
-                actor.Guid = unit->GetGUID();
-                actor.Team = side;
-                actor.Class = uint8(unit->GetTypeId() == TYPEID_PLAYER ? unit->GetClass() : 0);
-                actor.Name = Clean(unit->GetName());
+                actor.Guid = body.Guid;
+                actor.Team = body.Team;
+                if (body.Living)
+                {
+                    actor.Class = uint8(body.Plays ? body.Living->GetClass() : 0);
+                    actor.Name = Clean(body.Living->GetName());
+                }
+                else if (body.Plays)
+                {
+                    actor.Class = body.Filmed->Is.Class;
+                    actor.Name = Clean(body.Filmed->Is.Name);
+                }
+                else if (CreatureTemplate const* animal = sObjectMgr->GetCreatureTemplate(body.Filmed->Value(OBJECT_FIELD_ENTRY)))
+                    actor.Name = Clean(animal->Name);
                 _scene.Actors.push_back(std::move(actor));
             }
-            seen.emplace_back(number->second, unit);
+            seen.emplace_back(number->second, &body);
         }
 
         // Who left the picture is told anew when he comes back.
@@ -950,34 +1192,24 @@ namespace
 
         std::string moves;
         std::string deeds;
-        for (auto const& [number, unit] : seen)
+        for (auto const& [number, body] : seen)
         {
-            Watch(deeds, lines, number, unit, passed);
-            bool const alive = unit->IsAlive() && !unit->HasAuraType(SPELL_AURA_FEIGN_DEATH);
-            uint32 how = alive ? std::clamp<uint32>(uint32(std::ceil(unit->GetHealthPct() / 5.0f)), 1, 20) : 0;
-            if (Player* player = unit->ToPlayer(); player && match && HasFlag(player))
+            Watch(deeds, lines, number, *body, passed);
+            float const health = HealthOf(*body);
+            uint32 how = health > 0.0f ? std::clamp<uint32>(uint32(std::ceil(health * 20.0f)), 1, 20) : 0;
+            if (match && body->Flag)
                 how += 21;
-            if (unit->IsInCombat())
+            if (body->Fights)
                 how += 42;
-
-            Doing doing = DOING_NOTHING;
-            if (unit->HasUnitState(UNIT_STATE_STUNNED))
-                doing = DOING_STUNNED;
-            else if (unit->IsSitState())
-                doing = DOING_SIT;
-            else if (unit->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING))
-                doing = DOING_SWIM;
-            else if (unit->HasUnitMovementFlag(MOVEMENTFLAG_FALLING))
-                doing = DOING_FALL;
 
             moves += Digit(number / BASE);
             moves += Digit(number % BASE);
-            PutPlace(moves, unit->GetPositionX(), _scene.Focus.GetPositionX());
-            PutPlace(moves, unit->GetPositionY(), _scene.Focus.GetPositionY());
-            PutPlace(moves, unit->GetPositionZ(), _scene.Focus.GetPositionZ());
-            moves += Digit(uint32(Position::NormalizeOrientation(unit->GetOrientation()) / (2.0f * float(M_PI)) * BASE));
+            PutPlace(moves, body->At.GetPositionX(), _scene.Focus.GetPositionX());
+            PutPlace(moves, body->At.GetPositionY(), _scene.Focus.GetPositionY());
+            PutPlace(moves, body->At.GetPositionZ(), _scene.Focus.GetPositionZ());
+            moves += Digit(uint32(Position::NormalizeOrientation(body->At.GetOrientation()) / (2.0f * float(M_PI)) * BASE));
             moves += Digit(how);
-            moves += Digit(doing);
+            moves += Digit(DoingOf(*body));
         }
 
         lines.push_back(Trinity::StringFormat("MOVE:{}:{}:{:.2f} {:.2f} {:.2f}:{:.2f} {:.2f} {:.2f}:{}", _scene.Id, _scene.Shot, _scene.Camera.GetPositionX(),
@@ -987,20 +1219,150 @@ namespace
     }
 }
 
+namespace
+{
+    uint32 Setting(char const* key, int32 fallback, int32 highest)
+    {
+        return uint32(std::clamp(sConfigMgr->GetIntDefault(key, fallback, true), 0, highest));
+    }
+
+    void Opening(std::vector<std::string>& lines)
+    {
+        lines.push_back(ShowLine());
+        if (_scene.Film)
+            lines.push_back(Trinity::StringFormat("REPLAY:{}", _scene.Id));
+    }
+
+    // False when it is over.
+    bool Roll(std::vector<std::string>& lines)
+    {
+        ArenaFilm& film = *_scene.Film;
+        uint32 const at = film.Begins() + (getMSTime() - _scene.Rolled);
+        film.Run(at);
+        Move(lines, nullptr);
+        Happened(lines);
+        Count(lines, nullptr);
+        if (at >= film.Length() && !_scene.Over)
+        {
+            _scene.Over = std::max<uint32>(getMSTime(), 1);
+            if (std::string const winners = film.Winners(); !winners.empty())
+                Say(lines, winners);
+        }
+        return at < film.Length() + ArenaFilm::LAST_LOOK_MS;
+    }
+
+    // The next replay that comes on by itself is fetched while something else is on. Each has its turn before one comes again.
+    void Stock()
+    {
+        _shelf.Update();
+        if (_shelf.Busy() || _shelf.Film())
+            return;
+
+        uint32 const seconds = std::max<uint32>(Setting("Centurion.ArenaScreen.Replay.AutoLength", 120, 3600), 10);
+        if (_asked && _shelf.Replay() == _asked && _shelf.Failed())
+            _asked = 0;
+        if (_asked)
+        {
+            _shelf.Ask(_asked, seconds);
+            return;
+        }
+
+        if (!Setting("Centurion.ArenaScreen.Replay.Percent", 30, 100))
+            return;
+
+        std::vector<uint32> fresh;
+        for (ArenaFilms::Saved const& saved : ArenaFilms::List())
+            if (std::find(_shown.begin(), _shown.end(), saved.Id) == _shown.end())
+                fresh.push_back(saved.Id);
+        if (fresh.empty())
+            _shown.clear();
+        else if (uint32 const replay = fresh[urand(0, fresh.size() - 1)]; replay != _shelf.Replay())
+            _shelf.Ask(replay, seconds);
+        else
+            _shown.push_back(replay);       // it could not be read
+    }
+
+    void FromTheShelf(std::vector<std::string>& lines)
+    {
+        _shown.push_back(_shelf.Replay());
+        _asked = 0;
+        _last = 0;
+        Begin(_shelf.Film(), _shelf.Replay(), getMSTime());
+        _shelf.Drop();
+        Opening(lines);
+        Roll(lines);
+    }
+
+    // Somebody's gold is in it: it is on when its time has come, whatever else there is.
+    void ShowPaid(std::vector<std::string>& lines)
+    {
+        _booth.Update();
+        _booth.Ask(_paid.Replay, _paid.Seconds);
+        if (_scene.Id && (!_scene.Film || _scene.Film != _booth.Film()))
+            Cut(lines);
+        if (!_booth.Film() || _booth.Replay() != _paid.Replay || int32(getMSTime() - _paid.Starts) < 0)
+            return;
+
+        if (!_scene.Id)
+        {
+            Begin(_booth.Film(), _paid.Replay, _paid.Starts);
+            Opening(lines);
+        }
+        // Over, it stays until the next one's time has come.
+        Roll(lines);
+    }
+}
+
+void ArenaLive::Play(Paid const& paid)
+{
+    // The same one twice in a row begins anew too.
+    if (paid.Replay != _paid.Replay || paid.Starts != _paid.Starts)
+        _booth.Drop();
+    _paid = paid;
+}
+
+bool ArenaLive::Unplayable()
+{
+    return _paid.Replay && _booth.Replay() == _paid.Replay && _booth.Failed();
+}
+
 std::vector<std::string> ArenaLive::Look(bool wanted, uint32 screenMap, Position const& screen, float screenSeenFrom)
 {
     std::vector<std::string> lines;
     if (!wanted)
     {
         Cut(lines);
+        // So that one nobody can show is known, and the next one is there when somebody comes.
+        if (_paid.Replay)
+        {
+            _booth.Update();
+            _booth.Ask(_paid.Replay, _paid.Seconds);
+        }
         return lines;
     }
 
+    if (_paid.Replay)
+    {
+        ShowPaid(lines);
+        return lines;
+    }
+
+    Stock();
     uint32 const now = getMSTime();
+    bool replay = _asked && _shelf.Film() && _shelf.Replay() == _asked;
     if (_scene.Id)
     {
-        Battleground* match = _scene.What <= KIND_ARENA ? Match() : nullptr;
-        bool gone = _skip || (_scene.What <= KIND_ARENA && !match);
+        bool gone = _skip || replay;
+        if (_scene.Film)
+        {
+            // Of one that was paid for nothing is left when it is out of the queue.
+            gone = gone || !Roll(lines);
+            if (!gone)
+                return lines;
+        }
+
+        Battleground* match = _scene.What <= KIND_ARENA && !_scene.Film ? Match() : nullptr;
+        gone = gone || (_scene.What <= KIND_ARENA && !match);
         if (!gone)
         {
             gone = !Move(lines, match) && !match;
@@ -1038,14 +1400,17 @@ std::vector<std::string> ArenaLive::Look(bool wanted, uint32 screenMap, Position
 
         if (!gone)
         {
+            replay = _shelf.Film() && urand(1, 100) <= Setting("Centurion.ArenaScreen.Replay.Percent", 30, 100);
             // Long enough, but better than nothing.
             std::vector<Candidate> const next = Search(screenMap, screen, screenSeenFrom);
-            if (next.empty() || Key(next.front()) == _last)
+            if (!replay && (next.empty() || Key(next.front()) == _last))
             {
                 _scene.Since = now;
                 return lines;
             }
         }
+        else if (!_scene.Film && !_skip)
+            replay = replay || (_shelf.Film() && urand(1, 100) <= Setting("Centurion.ArenaScreen.Replay.Percent", 30, 100));
 
         _skip = false;
         _searched = 0;
@@ -1054,13 +1419,24 @@ std::vector<std::string> ArenaLive::Look(bool wanted, uint32 screenMap, Position
 
     _skip = false;
     bool const wished = !_wanted.IsEmpty();
+    if (replay && !wished)
+    {
+        FromTheShelf(lines);
+        return lines;
+    }
+
     if (!wished && _searched && now - _searched < SEARCH_MS)
         return lines;
 
     _searched = std::max<uint32>(now, 1);
     std::vector<Candidate> const next = wished ? Wish() : Search(screenMap, screen, screenSeenFrom);
     if (next.empty())
+    {
+        // Nobody fights anywhere.
+        if (!wished && _shelf.Film())
+            FromTheShelf(lines);
         return lines;
+    }
 
     Begin(next.front());
     if (wished)
@@ -1071,7 +1447,7 @@ std::vector<std::string> ArenaLive::Look(bool wanted, uint32 screenMap, Position
         if (next.front().What == KIND_FIGHT)
             _scene.Title = Clean(next.front().First->GetName()) + " in " + Clean(ZoneName(next.front().First->GetZoneId()));
     }
-    lines.push_back(ShowLine());
+    Opening(lines);
     Move(lines, next.front().Match);
     if (next.front().Match)
         Count(lines, next.front().Match);
@@ -1085,7 +1461,7 @@ std::vector<std::string> ArenaLive::Everything()
     if (!_scene.Id)
         return lines;
 
-    lines.push_back(ShowLine());
+    Opening(lines);
     std::string deeds;
     for (size_t i = 0; i < _scene.Actors.size(); ++i)
     {
@@ -1121,9 +1497,20 @@ bool ArenaLive::Show(Player const* player)
     return true;
 }
 
+bool ArenaLive::ShowReplay(uint32 replay)
+{
+    if (!ArenaFilms::Find(replay))
+        return false;
+
+    _asked = replay;
+    if (_shelf.Replay() != replay)
+        _shelf.Drop();
+    return true;
+}
+
 std::string ArenaLive::Title()
 {
-    return _scene.Title;
+    return _scene.Film ? "Replay: " + _scene.Title : _scene.Title;
 }
 
 class custom_arena_live_player : public PlayerScript
