@@ -157,6 +157,7 @@ def play(P,v):
     return ('FAIL '+'; '.join(bad)) if bad else 'ok','',trace
 def main():
     want=sys.argv[1:]; q=[v for v in V if not want or v[0] in want or v[0]+'.'+v[1] in want]
+    if want==['gentleman.last']: q=q*8      # the right bot is free for one of them
     q.sort(key=lambda v:-(v[1] in('serial','unkind')))
     threading.Thread(target=tail,daemon=True).start(); threading.Thread(target=poll,daemon=True).start()
     cmd('tales person')

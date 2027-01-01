@@ -33,7 +33,7 @@ def play(P,k):
             if i and 'Aside %s ('%i in l:
                 if ' begins ' in l: began=t
                 if ' is over' in l: over=(t,l.split('is over: ')[1])
-        if hit and began and not hitdone and time.time()-began>6: hitdone=cmd('tales strike %s 15'%P)
+        if hit and began and not hitdone and time.time()-began>6: hitat=time.time(); hitdone=cmd('tales strike %s 15'%P)
         time.sleep(0.2)
     if not over: return 'never over',[]
     time.sleep(1.5); bad=[]; said=[]; tr=[]
@@ -41,9 +41,10 @@ def play(P,k):
         for w,c in enumerate(cast):
             if re.search(r'(^|\s)%s: '%c,l): said.append((w,l.split(c+': ',1)[1])); tr.append('%5.1f  %d: %s'%(t-(began or t0),w,said[-1][1]))
     if hit and hitdone:
-        x=cmd('tales look '+cast[0]); tr+=['STRUCK '+hitdone,'OVER %s %.1f s after'%(over[1],over[0]-began-6),'LOOK '+x]
+        x=cmd('tales look '+cast[0]); tr+=['STRUCK '+hitdone,'OVER %s %.1f s after'%(over[1],over[0]-hitat),'LOOK '+x]
         good='strikes' in hitdone and 'blows' in over[1] and ('alive' not in x or (x.endswith('itself') and 'emote 0' in x and 'MISSING' not in x))
-        time.sleep(6); tr.append('THEN '+cmd('tales look '+cast[0])); return ('ok struck' if good else 'FAIL struck'),tr
+        time.sleep(4); y=cmd('tales look '+cast[0]); tr.append('THEN '+y); good=good and 'fighting' in x+y
+        return ('ok struck' if good else 'FAIL struck'),tr
     if not over[1].startswith('played out'):
         return ('NOLAND ' if not began else 'CUT ')+over[1],tr
     for n,(w,text) in sorted(WORDS[k].items()):
