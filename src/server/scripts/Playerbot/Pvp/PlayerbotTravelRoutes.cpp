@@ -110,15 +110,37 @@ constexpr uint32 CutOffPatienceMs = 20 * IN_MILLISECONDS;
 
 constexpr float HoldGroundReach = 120.0f;
 constexpr float HoldDecideReach = 150.0f;
-constexpr uint32 HoldRecheckMs = 1500;
+constexpr uint32 HoldRecheckMs = 1000;
 constexpr float HoldArrivedReach = 12.0f;
+constexpr float HoldSameFloor = 5.0f;
 constexpr float HoldSwitchMargin = 40.0f;
 constexpr float HoldDangerReach = 30.0f;
-constexpr float HoldHomeReach = 45.0f;
-constexpr uint32 HoldPatienceMs = 20 * IN_MILLISECONDS;
-// Against the roughly 330 yards round and up to a Warsong Gulch roof.
+// A floor up or down is a long way round for anyone who does not jump.
+constexpr float HoldFloorYards = 3.0f;
+// How much more an enemy close by counts for a carrier that is nearly dead.
+constexpr float HoldHurtAlarm = 1.5f;
+// Against the roughly 300 yards from the flag round and up to the roof.
 constexpr float HoldFlagRoomDislike = 320.0f;
-constexpr float HoldFlagRoomDislikeAfterRoof = 120.0f;
+// Chased off the high ground it stays down a moment before it climbs again.
+constexpr float HoldFlagRoomDislikeAfterDrop = 40.0f;
+constexpr uint32 HoldStayDownMs = 8 * IN_MILLISECONDS;
+
+// Chased: an enemy this close with less than two of our side on him. The
+// carrier moves on from wherever it stands while there is anywhere else to go.
+constexpr float HoldChasedReach = 35.0f;
+constexpr float HoldChasedWeight = 0.6f;
+constexpr float HoldMoveOnYards = 400.0f;
+// From the roof the balcony is a step down. Some drops go past it to the floor.
+constexpr float HoldStepDownReach = 30.0f;
+constexpr float HoldBalconyDislike = 30.0f;
+constexpr uint32 HoldFloorFirstPercent = 35;
+constexpr float HoldFloorFirstYards = 100.0f;
+// From the floor it is the short way round, by the stairs: half the laps take
+// it and half go all the way up.
+constexpr float HoldStairsDislike = 50.0f;
+constexpr float HoldStairsLapYards = 170.0f;
+
+constexpr float TrapRoomReach = 45.0f;
 
 // An enemy is known to a bot when somebody on its side can have seen it.
 constexpr float KnownEnemyReach = 70.0f;
@@ -185,10 +207,10 @@ struct TravelState
 
     uint8 holdNode = NoNode;
     Position holdSpot;
-    bool roofWanted = false;
-    bool roofVisited = false;
+    bool holdAway = false;          // somewhere other than the flag room
+    uint32 holdMoves = 0;
+    uint32 droppedMs = 0;
     uint32 holdDecidedMs = 0;
-    uint32 waitingSinceMs = 0;
 
     void ClearRoute()
     {
@@ -201,10 +223,9 @@ struct TravelState
     void ClearHold()
     {
         holdNode = NoNode;
-        roofWanted = false;
-        roofVisited = false;
+        holdAway = false;
+        droppedMs = 0;
         holdDecidedMs = 0;
-        waitingSinceMs = 0;
     }
 
     void ClearLedge()
@@ -281,7 +302,8 @@ float WalkLength(Player const* bot, Position const& from, Position const& to, st
 float FallPercent(float drop)
 {
     // Player::HandleFall's own arithmetic, from the top of the jump.
-    return std::max(0.0f, 1.8f * (drop + JumpRise) - 24.26f);
+    constexpr float HarmlessFall = 14.57f;
+    return drop + JumpRise < HarmlessFall ? 0.0f : std::max(0.0f, 1.8f * (drop + JumpRise) - 24.26f);
 }
 
 // The flight of a declared hop meets no wall, ceiling or slope on the way.
@@ -455,13 +477,60 @@ std::vector<TravelMath::Threat> CollectThreats(Player const* bot, Battleground c
     return threats;
 }
 
-float ThreatNear(std::vector<TravelMath::Threat> const& threats, TravelMath::Point const& spot, float reach)
+// How many enemies are near a spot, where the people on the floor above or
+// below are far away.
+float ThreatOnFloor(std::vector<TravelMath::Threat> const& threats, TravelMath::Point const& spot, float reach)
 {
     float weight = 0.0f;
     for (TravelMath::Threat const& threat : threats)
-        if (TravelMath::Distance(threat.at, spot) <= reach)
+        if (std::hypot(threat.at.x - spot.x, threat.at.y - spot.y) + HoldFloorYards * std::fabs(threat.at.z - spot.z) <= reach)
             weight += threat.weight;
     return weight;
+}
+
+bool IsAtHoldSpot(Player const* bot, Position const& spot)
+{
+    return bot->GetExactDist2d(spot.GetPositionX(), spot.GetPositionY()) <= HoldArrivedReach &&
+        std::fabs(bot->GetPositionZ() - spot.GetPositionZ()) <= HoldSameFloor;
+}
+
+uint8 NodeAt(BattlegroundTravelMap const& travel, Position const& spot, float reach)
+{
+    uint8 best = NoNode;
+    for (std::size_t i = 0; i < travel.Nodes.size(); ++i)
+    {
+        float const distance = travel.Nodes[i].Spot.GetExactDist(&spot);
+        if (distance <= reach)
+        {
+            reach = distance;
+            best = uint8(i);
+        }
+    }
+    return best;
+}
+
+// The flag room a stand is in and the hold grounds round it.
+struct HoldGrounds
+{
+    uint8 room = NoNode;
+    uint8 top = NoNode;             // the highest of them
+    std::vector<uint8> high;        // all of them, the flag room left out
+};
+
+HoldGrounds FindHoldGrounds(BattlegroundTravelMap const& travel, Position const& flagStand)
+{
+    HoldGrounds grounds;
+    grounds.room = NodeAt(travel, flagStand, RouteGoalNodeReach);
+    for (std::size_t i = 0; i < travel.Nodes.size(); ++i)
+    {
+        BattlegroundTravelNode const& node = travel.Nodes[i];
+        if (!node.HoldGround || node.Spot.GetExactDist(&flagStand) > HoldGroundReach)
+            continue;
+        grounds.high.push_back(uint8(i));
+        if (grounds.top == NoNode || node.Spot.GetPositionZ() > travel.Nodes[grounds.top].Spot.GetPositionZ())
+            grounds.top = uint8(i);
+    }
+    return grounds;
 }
 
 // The stops of a team's way out, the field it leads to last.
@@ -518,21 +587,6 @@ float TollShare(Player const* bot)
     return float((bot->GetGUID().GetCounter() * 37u + bot->GetInstanceId() * 53u) % 100u) / 100.0f;
 }
 
-uint8 NodeAt(BattlegroundTravelMap const& travel, Position const& spot, float reach)
-{
-    uint8 best = NoNode;
-    for (std::size_t i = 0; i < travel.Nodes.size(); ++i)
-    {
-        float const distance = travel.Nodes[i].Spot.GetExactDist(&spot);
-        if (distance <= reach)
-        {
-            reach = distance;
-            best = uint8(i);
-        }
-    }
-    return best;
-}
-
 // Ways onto the map from where the bot stands: the nearest few nodes by the
 // crow's flight, floors counted double, each walked by the pathfinder.
 std::vector<TravelMath::Approach> BuildApproaches(Player const* bot, BattlegroundTravelMap const& travel, std::vector<uint8> const& always)
@@ -581,6 +635,8 @@ TravelMath::Link const* FindHop(MeasuredMap const& measured, uint8 from, uint8 t
 
 bool CanAffordFall(Player const* bot, float fallPercent)
 {
+    if (fallPercent <= 0.0f)
+        return true;
     bool const carrying = playerbot::PvpCore::IsBattlegroundFlagCarrier(bot);
     return bot->GetHealthPct() - fallPercent >= (carrying ? CarrierHealthReserve : LedgeHealthReserve);
 }
@@ -685,6 +741,12 @@ bool TravelRoutes::TryStartLedge(Player* bot, Position const& destination)
 
     TravelState& state = TouchState(bot);
     if (state.ledge != LedgeState::None)
+        return false;
+
+    // A carrier that waits at home jumps only to where it means to wait. On the
+    // roof it went over the edge after whatever it was fighting below.
+    if (state.holdNode != NoNode && state.holdSpot.GetExactDist(&destination) > RouteHopReach &&
+        playerbot::PvpCore::IsBattlegroundFlagCarrier(bot))
         return false;
 
     TravelMath::Link const* hop = PickLedge(bot, view, state, destination, false);
@@ -1000,7 +1062,9 @@ bool TravelRoutes::CutOffUnderLedge(Player* bot, Player const* carrier, Position
         float nearestDistance = CutOffLedgeReach;
         for (TravelMath::Link const& link : view.measured->links)
         {
-            if (!link.jump || !link.usable)
+            // Only the ones that lead out: nobody leaves by jumping back down
+            // into the flag room.
+            if (!link.jump || !link.usable || out->FromRoom(view.travel->Nodes[link.to].Spot) < out->FromRoom(view.travel->Nodes[link.from].Spot))
                 continue;
             Position const& edge = view.travel->Nodes[link.from].Spot;
             float const distance = carrier->GetExactDist2d(edge.GetPositionX(), edge.GetPositionY());
@@ -1043,63 +1107,138 @@ bool TravelRoutes::IsCuttingOff(Player const* bot)
     return state && state->cutOff && GameTime::GetGameTimeMS() - state->cutOffLastMs <= StillMs;
 }
 
-Position TravelRoutes::ChooseHoldGround(Player* bot, Position const& ownFlagStand)
+Position TravelRoutes::ChooseHoldGround(Player* bot, Position const& ownFlagStand, bool stalemate)
 {
     TravelView view;
     if (!OpenTravelView(bot, view) || bot->GetExactDist2d(ownFlagStand.GetPositionX(), ownFlagStand.GetPositionY()) > HoldDecideReach)
+    {
+        StopHolding(bot);
         return ownFlagStand;
+    }
 
-    uint8 const room = NodeAt(*view.travel, ownFlagStand, RouteGoalNodeReach);
-    uint8 roof = NoNode;
-    for (std::size_t i = 0; i < view.travel->Nodes.size(); ++i)
-        if (view.travel->Nodes[i].HoldGround && view.travel->Nodes[i].Spot.GetExactDist(&ownFlagStand) <= HoldGroundReach)
-            roof = uint8(i);
-    if (room == NoNode || roof == NoNode)
+    HoldGrounds const base = FindHoldGrounds(*view.travel, ownFlagStand);
+    uint8 const room = base.room;
+    uint8 const top = base.top;
+    if (room == NoNode || top == NoNode)
         return ownFlagStand;
 
     TravelState& state = TouchState(bot);
     uint32 const nowMs = GameTime::GetGameTimeMS();
-    Position const& roofSpot = view.travel->Nodes[roof].Spot;
     if (state.holdNode == NoNode || nowMs - state.holdDecidedMs >= HoldRecheckMs)
     {
         state.holdDecidedMs = nowMs;
-        if (bot->GetExactDist(&roofSpot) <= HoldArrivedReach)
-            state.roofVisited = true;
-        if (!state.waitingSinceMs && (state.roofVisited || bot->GetExactDist(&ownFlagStand) <= RouteArriveReach))
-            state.waitingSinceMs = nowMs;
+        bool const arrived = state.holdNode != NoNode && IsAtHoldSpot(bot, state.holdSpot);
+        bool const onHighGround = arrived && state.holdAway;
+        bool const stayDown = state.droppedMs && nowMs - state.droppedMs < HoldStayDownMs;
+        auto const share = [bot, &state](uint32 salt) { return (bot->GetGUID().GetCounter() * 41u + bot->GetInstanceId() * 59u + state.holdMoves * 37u + salt) % 100u; };
 
+        // The roof, by default: the safest place there is, and the flag is one
+        // jump away. Chased, the carrier fights nobody it can lead round the
+        // base: off the roof to the balcony or the floor, off the balcony, and
+        // up again by the stairs or the hill.
         std::vector<TravelMath::Threat> const threats = CollectThreats(bot, view.battleground);
-        float const pressure = std::max(ThreatNear(threats, ToPoint(ownFlagStand), HoldHomeReach),
-            ThreatNear(threats, ToPoint(*bot), HoldDangerReach));
-        // Once the roof is called for it stays called for until our flag is
-        // home: coming back down to look would only give the spot away.
-        if (pressure >= 1.8f || (pressure >= 0.5f && bot->GetHealthPct() < 50.0f) ||
-            (state.waitingSinceMs && nowMs - state.waitingSinceMs >= HoldPatienceMs))
-            state.roofWanted = true;
+        bool const chased = ThreatOnFloor(threats, ToPoint(*bot), HoldChasedReach) >= HoldChasedWeight;
+        float const alarm = TravelMath::DangerYardsPerEnemy * (1.0f + HoldHurtAlarm * (1.0f - bot->GetHealthPct() / 100.0f));
 
-        uint8 chosen = room;
-        if (state.roofWanted)
+        std::vector<uint8> grounds = base.high;
+        grounds.push_back(room);
+        std::vector<TravelMath::Approach> const approaches = BuildApproaches(bot, *view.travel, grounds);
+        TravelMath::Planner const planner(view.travel->Nodes.size(), view.measured->links, threats, bot->GetHealthPct() - CarrierHealthReserve);
+
+        uint8 chosen = NoNode;
+        float chosenCost = Unreachable;
+        for (uint8 node : grounds)
         {
-            std::vector<TravelMath::Approach> const approaches = BuildApproaches(bot, *view.travel, { room, roof });
-            TravelMath::Planner const planner(view.travel->Nodes.size(), view.measured->links, threats, bot->GetHealthPct() - CarrierHealthReserve);
-            auto const costOf = [&](uint8 node, float dislike)
+            TravelMath::Route const route = planner.Best(approaches, node);
+            if (!route.Found())
+                continue;
+
+            Position const& spot = view.travel->Nodes[node].Spot;
+            bool const current = node == state.holdNode;
+            float cost = route.cost + (current ? 0.0f : HoldSwitchMargin) + alarm * ThreatOnFloor(threats, ToPoint(spot), HoldDangerReach);
+            if (current && arrived && chased)
+                cost += HoldMoveOnYards;
+
+            if (node == room)
             {
-                TravelMath::Route const route = planner.Best(approaches, node);
-                return route.Found() ? route.cost + dislike + (node == state.holdNode ? 0.0f : HoldSwitchMargin) +
-                    TravelMath::DangerYardsPerEnemy * ThreatNear(threats, ToPoint(view.travel->Nodes[node].Spot), HoldDangerReach) : Unreachable;
-            };
-            if (costOf(roof, 0.0f) < costOf(room, state.roofVisited ? HoldFlagRoomDislikeAfterRoof : HoldFlagRoomDislike))
-                chosen = roof;
+                // Our flag lies somewhere in the field: it may be home before
+                // the carrier is, so there is no call to go up.
+                if (stalemate)
+                    cost += onHighGround || stayDown ? HoldFlagRoomDislikeAfterDrop : HoldFlagRoomDislike;
+            }
+            else if (node != top && !current)
+            {
+                bool const stepDown = bot->GetPositionZ() >= spot.GetPositionZ() - HoldSameFloor &&
+                    bot->GetExactDist2d(spot.GetPositionX(), spot.GetPositionY()) <= HoldStepDownReach;
+                if (stepDown)
+                    cost += HoldBalconyDislike + (share(0) < HoldFloorFirstPercent ? HoldFloorFirstYards : 0.0f);
+                else if (chased && arrived)
+                    cost += HoldStairsDislike + (share(0) < 50 ? HoldStairsLapYards : 0.0f);
+                else
+                    continue;
+            }
+
+            if (cost < chosenCost)
+            {
+                chosen = node;
+                chosenCost = cost;
+            }
         }
+        if (chosen == NoNode)
+            chosen = room;
 
         if (chosen != state.holdNode)
-            TC_LOG_INFO("playerbots.pvp.travel", "Hold ground: bot={} ({}) health={:.0f} pressure={:.1f} waits for its flag at {}.",
-                bot->GetName(), bot->GetGUID().ToString(), bot->GetHealthPct(), pressure, view.travel->Nodes[chosen].Name);
+        {
+            TC_LOG_INFO("playerbots.pvp.travel", "Hold ground: bot={} ({}) health={:.0f}{}{} goes to {} instead of {}.",
+                bot->GetName(), bot->GetGUID().ToString(), bot->GetHealthPct(), chased ? " chased" : "", stalemate ? "" : " flag dropped",
+                view.travel->Nodes[chosen].Name, state.holdNode == NoNode ? "nowhere" : view.travel->Nodes[state.holdNode].Name);
+            if (onHighGround && view.travel->Nodes[chosen].Spot.GetPositionZ() < state.holdSpot.GetPositionZ())
+                state.droppedMs = nowMs;
+            ++state.holdMoves;
+        }
         state.holdNode = chosen;
-        state.holdSpot = chosen == roof ? roofSpot : ownFlagStand;
+        state.holdAway = chosen != room;
+        state.holdSpot = chosen == room ? ownFlagStand : view.travel->Nodes[chosen].Spot;
     }
 
     return state.holdSpot;
+}
+
+std::vector<Position> TravelRoutes::FindTrapPosts(Player const* viewer, Player const* carrier, Position const& carrierStand)
+{
+    TravelView view;
+    if (!carrier || !OpenTravelView(viewer, view) ||
+        carrier->GetExactDist2d(carrierStand.GetPositionX(), carrierStand.GetPositionY()) > HoldDecideReach)
+        return {};
+
+    HoldGrounds const base = FindHoldGrounds(*view.travel, carrierStand);
+    if (base.room == NoNode || base.top == NoNode)
+        return {};
+
+    // Up to the roof there is one way on foot; the first stop on it is where a
+    // carrier that runs from the flag room comes by.
+    TravelMath::Approach fromRoom;
+    fromRoom.node = base.room;
+    fromRoom.points = { ToPoint(carrierStand) };
+    TravelMath::Planner const planner(view.travel->Nodes.size(), view.measured->links, std::vector<TravelMath::Threat>(), 0.0f);
+    TravelMath::Route const up = planner.Best({ fromRoom }, base.top);
+    if (up.nodes.size() < 2)
+        return {};
+
+    Position const& foot = view.travel->Nodes[up.nodes[1]].Spot;
+    bool const inFlagRoom = std::fabs(carrier->GetPositionZ() - carrierStand.GetPositionZ()) <= HoldSameFloor &&
+        carrier->GetExactDist2d(carrierStand.GetPositionX(), carrierStand.GetPositionY()) <= TrapRoomReach;
+    if (inFlagRoom)
+        return { foot, carrierStand };
+    return { carrierStand, foot };
+}
+
+void TravelRoutes::WaitInAmbush(Player const* bot, Position const& post)
+{
+    TravelState& state = TouchState(bot);
+    state.cutOff = true;
+    state.cutOffSpot = post;
+    state.cutOffLastMs = GameTime::GetGameTimeMS();
 }
 
 void TravelRoutes::StopHolding(Player const* bot)
@@ -1113,8 +1252,13 @@ void TravelRoutes::StopHolding(Player const* bot)
 bool TravelRoutes::IsOnHoldGround(Player const* bot)
 {
     TravelState const* state = FindState(bot);
-    return state && state->holdNode != NoNode && state->roofVisited && state->ledge == LedgeState::None &&
-        bot->GetExactDist(&state->holdSpot) <= HoldArrivedReach;
+    return state && state->holdNode != NoNode && state->ledge == LedgeState::None && IsAtHoldSpot(bot, state->holdSpot);
+}
+
+bool TravelRoutes::IsChangingHoldGround(Player const* bot)
+{
+    TravelState const* state = FindState(bot);
+    return state && state->holdAway && !IsOnHoldGround(bot);
 }
 
 std::string TravelRoutes::Describe(Player const* bot)

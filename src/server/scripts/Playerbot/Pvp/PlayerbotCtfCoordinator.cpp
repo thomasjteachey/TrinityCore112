@@ -105,6 +105,40 @@ namespace
     constexpr uint32 kHandoffAbortCooldownMs = 15 * IN_MILLISECONDS;
     constexpr uint32 kHandoffDoneCooldownMs = 5 * IN_MILLISECONDS;
 
+    // The runner goes into the enemy base with company. Between these distances
+    // from their flag it is at the foot of the base, out in the field.
+    constexpr float kGroupUpNear = 185.0f;
+    constexpr float kGroupUpFar = 245.0f;
+    constexpr float kGroupUpWithRunner = 30.0f;
+    constexpr float kGroupUpOnTheWay = 140.0f;
+    constexpr std::size_t kGroupUpEscorts = 2;
+    constexpr float kGroupUpEnemyRange = 45.0f;
+    constexpr uint32 kGroupUpPatienceMs = 10 * IN_MILLISECONDS;
+
+    // Hunters after a carrier in its own base: with this many one waits where it
+    // comes by next, with that many two do.
+    constexpr std::size_t kTrapHuntersForOne = 2;
+    constexpr std::size_t kTrapHuntersForTwo = 5;
+    constexpr float kTrapHunterRange = 200.0f;
+    constexpr float kTrapHumanHunterRange = 80.0f;
+    // One close on the carrier's heels stays there.
+    constexpr float kTrapOnHisHeels = 15.0f;
+    constexpr float kTrapOnHisHeelsYards = 60.0f;
+    constexpr float kTrapKeepsPostYards = 25.0f;
+
+    constexpr uint32 kPowerUpRefreshMs = 1 * IN_MILLISECONDS;
+    constexpr uint32 kPowerUpTimeoutMs = 10 * IN_MILLISECONDS;
+    constexpr uint32 kPowerUpBarMs = 30 * IN_MILLISECONDS;
+    // Somebody at the keyboard this close to one gets to take it.
+    constexpr float kPowerUpHumanCourtesyRange = 15.0f;
+    // A bot on its way is not called back for having been pushed a little.
+    constexpr float kPowerUpKeepYards = 15.0f;
+    constexpr uint32 kSpeedAuraId = 23451;
+    constexpr uint32 kBerserkingAuraId = 23505;
+
+    // A floor up or down is a long way round.
+    constexpr float kFloorYards = 3.0f;
+
     // Where each flag stands, from BattlegroundWS/BattlegroundTP::SetupBattleground.
     // Used only when the stand object itself cannot be found.
     Position const kWsgAllianceFlagStand(1540.423f, 1481.325f, 351.8284f, 0.0f);
@@ -130,6 +164,13 @@ namespace
         }
     }
 
+    struct PowerUpDuty
+    {
+        ObjectGuid object;
+        Position spot;
+        uint32 sinceMs = 0;
+    };
+
     struct TeamPlan
     {
         uint32 lastRefreshMs = 0;
@@ -138,6 +179,12 @@ namespace
         std::unordered_map<ObjectGuid, CtfRole> roles;
         std::vector<ObjectGuid> returnDuty;
         std::vector<ObjectGuid> fighters;
+        std::unordered_map<ObjectGuid, Position> trappers;
+        std::unordered_map<ObjectGuid, PowerUpDuty> powerUps;
+        std::unordered_map<ObjectGuid, uint32> powerUpsBarredUntilMs;
+        uint32 powerUpsPlannedMs = 0;
+        bool runnerWaits = false;
+        uint32 runnerWaitedMs = 0;
 
         HandoffPhase handoffPhase = HandoffPhase::None;
         ObjectGuid handoffGiver;
@@ -541,8 +588,245 @@ namespace
         plan.handoffCooldownUntilMs = nowMs + cooldownMs;
     }
 
+    float FloorDistance(Position const& from, Position const& to)
+    {
+        return from.GetExactDist2d(to.GetPositionX(), to.GetPositionY()) + kFloorYards * std::fabs(from.GetPositionZ() - to.GetPositionZ());
+    }
+
+    CtfRole RoleOf(TeamPlan const& plan, Player const* bot)
+    {
+        auto const itr = plan.roles.find(bot->GetGUID());
+        return itr != plan.roles.end() ? itr->second : CtfRole::Midfield;
+    }
+
+    bool IsEnemyFlagPickable(FlagSnapshot const& flags)
+    {
+        return flags.enemyFlagState == kFlagOnBase || flags.enemyFlagState == kFlagOnGround;
+    }
+
+    // People on this side near a place, at the keyboard.
+    std::size_t CountHumansNear(Battleground const* battleground, Map* map, TeamId team, Position const& spot, float range)
+    {
+        std::size_t count = 0;
+        for (MapReference const& ref : map->GetPlayers())
+            if (Player const* member = ref.GetSource(); member && IsAliveParticipant(member) && !IsBotControlled(member) &&
+                ResolveTeam(battleground, member) == team && member->GetExactDist(&spot) <= range)
+                ++count;
+        return count;
+    }
+
+    // A carrier at home leads whoever is after it round its base, off the roof
+    // and up again. Everybody behind it in a line never gets it: one or two wait
+    // where it comes by next.
+    void PlanTrap(Battleground const* battleground, Map* map, FlagSnapshot const& flags, TeamPlan& plan, std::vector<Player*> const& bots)
+    {
+        std::unordered_map<ObjectGuid, Position> const before = std::move(plan.trappers);
+        plan.trappers.clear();
+
+        Player const* carrier = flags.enemyCarrierGuid.IsEmpty() ? nullptr : ObjectAccessor::GetPlayer(map, flags.enemyCarrierGuid);
+        if (!carrier || !carrier->IsAlive() || bots.empty())
+            return;
+
+        // Its home is where our runner takes the flag from.
+        Position const& home = flags.enemyFlagStand;
+        std::vector<Player*> hunters;
+        for (Player* bot : bots)
+        {
+            ObjectGuid const guid = bot->GetGUID();
+            if (guid == flags.teamCarrierGuid || (guid == plan.runnerGuid && IsEnemyFlagPickable(flags)) ||
+                (RoleOf(plan, bot) == CtfRole::Escort && !flags.teamCarrierGuid.IsEmpty()) ||
+                std::find(plan.fighters.begin(), plan.fighters.end(), guid) != plan.fighters.end() ||
+                bot->GetExactDist(&home) > kTrapHunterRange)
+                continue;
+            hunters.push_back(bot);
+        }
+
+        std::size_t const humans = CountHumansNear(battleground, map, flags.team, carrier->GetPosition(), kTrapHumanHunterRange);
+        std::size_t const all = hunters.size() + humans;
+        std::size_t wanted = all >= kTrapHuntersForTwo ? 2 : all >= kTrapHuntersForOne ? 1 : 0;
+        // Somebody has to do the chasing.
+        if (!humans && !hunters.empty())
+            wanted = std::min(wanted, hunters.size() - 1);
+        if (!wanted || hunters.empty())
+            return;
+
+        std::vector<Position> const posts = playerbot::TravelRoutes::FindTrapPosts(hunters.front(), carrier, home);
+        for (std::size_t i = 0; i < posts.size() && i < wanted; ++i)
+        {
+            Player* best = nullptr;
+            float bestDistance = std::numeric_limits<float>::max();
+            for (Player* hunter : hunters)
+            {
+                if (plan.trappers.count(hunter->GetGUID()))
+                    continue;
+                float distance = FloorDistance(hunter->GetPosition(), posts[i]);
+                if (FloorDistance(hunter->GetPosition(), carrier->GetPosition()) <= kTrapOnHisHeels)
+                    distance += kTrapOnHisHeelsYards;
+                if (before.count(hunter->GetGUID()))
+                    distance -= kTrapKeepsPostYards;
+                if (distance < bestDistance)
+                {
+                    best = hunter;
+                    bestDistance = distance;
+                }
+            }
+            if (!best)
+                break;
+
+            plan.trappers[best->GetGUID()] = posts[i];
+            auto const was = before.find(best->GetGUID());
+            if (was == before.end() || was->second.GetExactDist(&posts[i]) > 5.0f)
+                TC_LOG_INFO("playerbots.pvp.ctf", "CTF trap: bg={} bot={} ({}) waits for {} at ({:.0f}, {:.0f}, {:.0f}), {} hunters.",
+                    battleground->GetInstanceID(), best->GetName(), best->GetGUID().ToString(), carrier->GetName(),
+                    posts[i].GetPositionX(), posts[i].GetPositionY(), posts[i].GetPositionZ(), all);
+        }
+    }
+
+    // How far this bot goes out of its way for a power-up: not at all unless it
+    // has a use for it.
+    float GetPowerUpReach(Battleground const* battleground, Map* map, FlagSnapshot const& flags, TeamPlan const& plan, Player const* bot, uint32 entry)
+    {
+        bool const carrying = bot->GetGUID() == flags.teamCarrierGuid;
+        bool const running = !carrying && bot->GetGUID() == plan.runnerGuid && IsEnemyFlagPickable(flags);
+        switch (entry)
+        {
+            case BG_OBJECTID_SPEEDBUFF_ENTRY:
+                if (bot->IsMounted() || bot->HasAura(kSpeedAuraId))
+                    return 0.0f;
+                return carrying || running ? 20.0f : 10.0f;
+            case BG_OBJECTID_REGENBUFF_ENTRY:
+            {
+                // The first hit ends it.
+                bool const needsHealth = bot->GetHealthPct() < 60.0f;
+                bool const needsMana = bot->GetMaxPower(POWER_MANA) && bot->GetPowerPct(POWER_MANA) < 25.0f;
+                if ((!needsHealth && !needsMana) || HasVisibleEnemyNear(battleground, map, bot, flags.team, 30.0f))
+                    return 0.0f;
+                return carrying ? 60.0f : 50.0f;
+            }
+            case BG_OBJECTID_BERSERKERBUFF_ENTRY:
+                // More damage done and more taken: for whoever is about to fight.
+                if (carrying || running || RoleOf(plan, bot) == CtfRole::Escort || bot->HasAura(kBerserkingAuraId) ||
+                    bot->GetHealthPct() < 50.0f || HasVisibleEnemyNear(battleground, map, bot, flags.team, 12.0f) ||
+                    !HasVisibleEnemyNear(battleground, map, bot, flags.team, 90.0f))
+                    return 0.0f;
+                return 35.0f;
+            default:
+                return 0.0f;
+        }
+    }
+
+    // One bot to a power-up, the one that is closest and has a use for it.
+    void PlanPowerUps(Battleground const* battleground, Map* map, FlagSnapshot const& flags, TeamPlan& plan, std::vector<Player*> const& bots, uint32 nowMs)
+    {
+        if (plan.powerUpsPlannedMs && nowMs - plan.powerUpsPlannedMs < kPowerUpRefreshMs)
+            return;
+        plan.powerUpsPlannedMs = nowMs;
+
+        std::unordered_map<ObjectGuid, PowerUpDuty> const before = std::move(plan.powerUps);
+        plan.powerUps.clear();
+        for (ObjectGuid const& objectGuid : battleground->BgObjects)
+        {
+            GameObject const* object = objectGuid.IsEmpty() ? nullptr : map->GetGameObject(objectGuid);
+            if (!object || !object->isSpawned() || (object->GetEntry() != BG_OBJECTID_SPEEDBUFF_ENTRY &&
+                object->GetEntry() != BG_OBJECTID_REGENBUFF_ENTRY && object->GetEntry() != BG_OBJECTID_BERSERKERBUFF_ENTRY))
+                continue;
+            if (CountHumansNear(battleground, map, flags.team, object->GetPosition(), kPowerUpHumanCourtesyRange))
+                continue;
+
+            Player* best = nullptr;
+            float bestDistance = std::numeric_limits<float>::max();
+            for (Player* bot : bots)
+            {
+                ObjectGuid const guid = bot->GetGUID();
+                auto const barred = plan.powerUpsBarredUntilMs.find(guid);
+                if (plan.powerUps.count(guid) || (barred != plan.powerUpsBarredUntilMs.end() && nowMs < barred->second))
+                    continue;
+
+                auto const was = before.find(guid);
+                bool const onItsWay = was != before.end() && was->second.object == objectGuid;
+                if (onItsWay && nowMs - was->second.sinceMs > kPowerUpTimeoutMs)
+                {
+                    plan.powerUpsBarredUntilMs[guid] = nowMs + kPowerUpBarMs;
+                    continue;
+                }
+
+                float distance = FloorDistance(bot->GetPosition(), object->GetPosition());
+                float const reach = GetPowerUpReach(battleground, map, flags, plan, bot, object->GetEntry());
+                if (reach <= 0.0f || distance > reach + (onItsWay ? kPowerUpKeepYards : 0.0f))
+                    continue;
+                if (guid == flags.teamCarrierGuid)
+                    distance -= 30.0f;
+                else if (guid == plan.runnerGuid)
+                    distance -= 15.0f;
+                if (onItsWay)
+                    distance -= kPowerUpKeepYards;
+                if (distance < bestDistance)
+                {
+                    best = bot;
+                    bestDistance = distance;
+                }
+            }
+            if (!best)
+                continue;
+
+            auto const was = before.find(best->GetGUID());
+            bool const onItsWay = was != before.end() && was->second.object == objectGuid;
+            plan.powerUps[best->GetGUID()] = { objectGuid, object->GetPosition(), onItsWay ? was->second.sinceMs : nowMs };
+            if (!onItsWay)
+                TC_LOG_INFO("playerbots.pvp.ctf", "CTF power-up: bg={} bot={} ({}) health={:.0f} goes for {} {:.0f} yards away{}.",
+                    battleground->GetInstanceID(), best->GetName(), best->GetGUID().ToString(), best->GetHealthPct(), object->GetName(),
+                    best->GetExactDist(object), best->GetGUID() == flags.teamCarrierGuid ? ", carrying" : "");
+        }
+    }
+
+    // The runner on its own in their flag room is a dead runner. It waits a
+    // moment at the foot of their base for escorts that are nearly there.
+    void PlanGroupUp(Battleground const* battleground, Map* map, FlagSnapshot const& flags, TeamPlan& plan, std::vector<Player*> const& bots, uint32 sinceLastMs)
+    {
+        bool const waited = plan.runnerWaits;
+        plan.runnerWaits = false;
+        Player const* runner = nullptr;
+        for (Player const* bot : bots)
+            if (bot->GetGUID() == plan.runnerGuid)
+                runner = bot;
+        if (!runner || !flags.teamCarrierGuid.IsEmpty() || flags.enemyFlagState != kFlagOnBase)
+        {
+            plan.runnerWaitedMs = 0;
+            return;
+        }
+
+        float const toFlag = runner->GetExactDist(&flags.enemyFlagStand);
+        if (toFlag > kGroupUpFar)
+            plan.runnerWaitedMs = 0;
+        if (toFlag > kGroupUpFar || toFlag < kGroupUpNear || plan.runnerWaitedMs >= kGroupUpPatienceMs ||
+            HasVisibleEnemyNear(battleground, map, runner, flags.team, kGroupUpEnemyRange))
+            return;
+
+        std::size_t here = 0;
+        std::size_t coming = 0;
+        for (Player const* bot : bots)
+        {
+            if (bot == runner || RoleOf(plan, bot) != CtfRole::Escort)
+                continue;
+            float const distance = bot->GetExactDist(runner);
+            if (distance <= kGroupUpWithRunner)
+                ++here;
+            else if (distance <= kGroupUpOnTheWay)
+                ++coming;
+        }
+        if (!coming || here >= kGroupUpEscorts)
+            return;
+
+        plan.runnerWaits = true;
+        plan.runnerWaitedMs += std::min<uint32>(sinceLastMs, IN_MILLISECONDS);
+        if (!waited)
+            TC_LOG_INFO("playerbots.pvp.ctf", "CTF group: bg={} runner={} ({}) waits for its escorts, {} here and {} on the way.",
+                battleground->GetInstanceID(), runner->GetName(), runner->GetGUID().ToString(), here, coming);
+    }
+
     void RefreshTeamPlan(Battleground* battleground, Map* map, FlagSnapshot const& flags, TeamPlan& plan, uint32 nowMs)
     {
+        uint32 const sinceLastMs = plan.lastRefreshMs ? nowMs - plan.lastRefreshMs : 0;
         plan.lastRefreshMs = nowMs;
 
         struct Member
@@ -671,6 +955,15 @@ namespace
                     plan.returnDuty.push_back(byDistance[i].second);
             }
         }
+
+        std::vector<Player*> alive;
+        alive.reserve(bots.size());
+        for (Member const& member : bots)
+            if (member.alive)
+                alive.push_back(member.player);
+        PlanTrap(battleground, map, flags, plan, alive);
+        PlanPowerUps(battleground, map, flags, plan, alive, nowMs);
+        PlanGroupUp(battleground, map, flags, plan, alive, sinceLastMs);
 
         // Handoff state machine.
         Player* giver = flags.teamCarrierGuid.IsEmpty() ? nullptr : ObjectAccessor::GetPlayer(map, flags.teamCarrierGuid);
@@ -901,14 +1194,21 @@ bool CtfCoordinator::GetOrders(Player const* bot, CtfBotOrders& orders)
     orders.enemyCarrierGuid = flags.enemyCarrierGuid;
     orders.enemyFlagPickable = flags.enemyFlagState == kFlagOnBase || flags.enemyFlagState == kFlagOnGround;
     orders.ownFlagAtBase = flags.ownFlagState == kFlagOnBase;
+    orders.ownFlagTaken = flags.ownFlagState == kFlagOnPlayer;
     orders.ownFlagStand = flags.ownFlagStand;
     orders.enemyFlagStand = flags.enemyFlagStand;
     orders.isDesignatedRunner = !plan.runnerGuid.IsEmpty() && plan.runnerGuid == botGuid;
 
+    if (auto const powerUp = plan.powerUps.find(botGuid); powerUp != plan.powerUps.end())
+    {
+        orders.powerUp = true;
+        orders.powerUpSpot = powerUp->second.spot;
+    }
+
     if (!flags.teamCarrierGuid.IsEmpty() && flags.teamCarrierGuid == botGuid)
     {
         orders.role = CtfRole::Carrier;
-        orders.carrierHolding = !orders.ownFlagAtBase &&
+        orders.carrierHolding = !orders.ownFlagAtBase && !TravelRoutes::IsChangingHoldGround(bot) &&
             (bot->GetExactDist(flags.ownFlagStand) <= kCarrierHoldRange || TravelRoutes::IsOnHoldGround(bot));
         if (plan.handoffPhase == HandoffPhase::Converging && plan.handoffGiver == botGuid)
         {
@@ -933,6 +1233,13 @@ bool CtfCoordinator::GetOrders(Player const* bot, CtfBotOrders& orders)
         orders.handoffReceive = true;
         orders.handoffPartnerGuid = plan.handoffGiver;
     }
+
+    if (auto const trapper = plan.trappers.find(botGuid); trapper != plan.trappers.end())
+    {
+        orders.trapping = true;
+        orders.trapPost = trapper->second;
+    }
+    orders.waitForEscorts = orders.isDesignatedRunner && plan.runnerWaits;
 
     orders.staysToFight = std::find(plan.fighters.begin(), plan.fighters.end(), botGuid) != plan.fighters.end();
 
@@ -1080,6 +1387,12 @@ std::vector<std::string> CtfCoordinator::DescribeTeams(Player const* observer)
         }
 
         line << " | escorts [" << escorts.str() << "] defenders [" << defenders.str() << "] midfield " << midfield;
+        for (auto const& trapper : plan->trappers)
+            line << " | " << describePlayer(trapper.first) << " waits in ambush";
+        for (auto const& powerUp : plan->powerUps)
+            line << " | " << describePlayer(powerUp.first) << " goes for a power-up";
+        if (plan->runnerWaits)
+            line << " | runner waits for its escorts";
         if (!plan->returnDuty.empty())
         {
             line << " | returning our flag:";

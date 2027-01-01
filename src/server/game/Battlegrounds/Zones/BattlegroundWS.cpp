@@ -135,6 +135,10 @@ uint32 BattlegroundWS::GetFlagCaptureAreaTrigger(ObjectGuid carrierGuid) const
 // stand on a cliff the navmesh leads down only by the far side of the base -
 // 317 yards to midfield for the Alliance and 383 for the Horde, against 226
 // and 243 over the edge.
+// The roof is open over the flag room: a running jump from the lip comes down
+// on the balcony that looks over the flag, 11 yards below and free, or on the
+// floor beside the flag, 22 below for a fifth of one's health. The front of both
+// roofs has a parapet no jump clears.
 enum BattlegroundWSTravelNodes : uint8
 {
     WS_TRAVEL_A_FLAG,
@@ -157,6 +161,13 @@ enum BattlegroundWSTravelNodes : uint8
     WS_TRAVEL_A_PLATEAU_LANDING,
     WS_TRAVEL_A_ROOF_HOLE,
     WS_TRAVEL_A_ROOF_HOLE_LANDING,
+    WS_TRAVEL_A_ROOF_WATCH,
+    WS_TRAVEL_A_ROOF_BALCONY_EDGE,
+    WS_TRAVEL_A_FLAG_BALCONY,
+    WS_TRAVEL_A_ROOF_FLAG_EDGE,
+    WS_TRAVEL_A_ROOF_FLAG_LANDING,
+    WS_TRAVEL_A_FLAG_BALCONY_EDGE,
+    WS_TRAVEL_A_FLAG_BALCONY_LANDING,
     WS_TRAVEL_MID,
     WS_TRAVEL_MID_NORTH,
     WS_TRAVEL_MID_SOUTH,
@@ -179,7 +190,14 @@ enum BattlegroundWSTravelNodes : uint8
     WS_TRAVEL_H_RAMP_EDGE,
     WS_TRAVEL_H_RAMP_LANDING,
     WS_TRAVEL_H_ROOF_HOLE,
-    WS_TRAVEL_H_ROOF_HOLE_LANDING
+    WS_TRAVEL_H_ROOF_HOLE_LANDING,
+    WS_TRAVEL_H_ROOF_WATCH,
+    WS_TRAVEL_H_ROOF_BALCONY_EDGE,
+    WS_TRAVEL_H_FLAG_BALCONY,
+    WS_TRAVEL_H_ROOF_FLAG_EDGE,
+    WS_TRAVEL_H_ROOF_FLAG_LANDING,
+    WS_TRAVEL_H_FLAG_BALCONY_EDGE,
+    WS_TRAVEL_H_FLAG_BALCONY_LANDING
 };
 
 BattlegroundTravelMap const BG_WS_TravelMap =
@@ -193,7 +211,7 @@ BattlegroundTravelMap const BG_WS_TravelMap =
         { "alliance ramp foot", Position(1374.0f, 1483.0f, 327.0f), false },
         { "alliance hill", Position(1477.0f, 1424.0f, 342.9f), false },
         { "alliance roof path", Position(1511.0f, 1408.0f, 371.5f), false },
-        { "alliance roof", Position(1480.0f, 1490.0f, 373.8f), true },
+        { "alliance roof", Position(1480.0f, 1490.0f, 373.8f), false },
         { "alliance graveyard", Position(1415.0f, 1545.0f, 343.0f), false },
         { "alliance graveyard ledge", Position(1398.1f, 1560.8f, 342.4f), false },
         { "field under the alliance graveyard", Position(1384.3f, 1555.1f, 320.9f), false },
@@ -205,6 +223,13 @@ BattlegroundTravelMap const BG_WS_TravelMap =
         { "field under the alliance plateau", Position(1394.8f, 1517.6f, 324.5f), false },
         { "alliance roof opening", Position(1503.7f, 1482.7f, 373.8f), false },
         { "alliance flag room hall", Position(1509.5f, 1468.8f, 352.2f), false },
+        { "alliance roof by the opening", Position(1515.0f, 1459.0f, 373.8f), true },
+        { "alliance roof opening over the balcony", Position(1522.6f, 1463.7f, 373.8f), false },
+        { "alliance balcony over the flag", Position(1526.4f, 1454.5f, 362.9f), true },
+        { "alliance roof opening over the flag", Position(1518.7f, 1467.5f, 373.8f), false },
+        { "alliance flag room floor", Position(1527.9f, 1476.7f, 352.1f), false },
+        { "alliance balcony rail", Position(1529.5f, 1467.9f, 362.9f), false },
+        { "floor under the alliance balcony", Position(1529.5f, 1477.9f, 352.0f), false },
         { "midfield", Position(1227.0f, 1476.0f, 307.5f), false },
         { "midfield north", Position(1230.0f, 1556.0f, 307.4f), false },
         { "midfield south", Position(1227.0f, 1390.0f, 310.6f), false },
@@ -216,7 +241,7 @@ BattlegroundTravelMap const BG_WS_TravelMap =
         { "horde ramp foot", Position(1081.0f, 1544.0f, 318.1f), false },
         { "horde hill", Position(981.0f, 1493.0f, 339.0f), false },
         { "horde roof path", Position(944.0f, 1514.0f, 361.5f), false },
-        { "horde roof", Position(952.0f, 1432.0f, 367.5f), true },
+        { "horde roof", Position(952.0f, 1432.0f, 367.5f), false },
         { "horde graveyard", Position(1035.0f, 1390.0f, 341.0f), false },
         { "horde graveyard ledge", Position(1058.4f, 1391.6f, 339.6f), false },
         { "field under the horde graveyard", Position(1070.4f, 1396.6f, 324.5f), false },
@@ -227,7 +252,14 @@ BattlegroundTravelMap const BG_WS_TravelMap =
         { "horde ramp ledge", Position(1070.5f, 1520.4f, 338.5f), false },
         { "field under the horde ramp", Position(1084.4f, 1526.1f, 317.8f), false },
         { "horde roof opening", Position(944.8f, 1449.3f, 367.8f), false },
-        { "horde flag room hall", Position(940.6f, 1439.2f, 345.6f), false }
+        { "horde flag room hall", Position(940.6f, 1439.2f, 345.6f), false },
+        { "horde roof by the opening", Position(938.0f, 1457.0f, 367.8f), true },
+        { "horde roof opening over the balcony", Position(932.0f, 1450.0f, 368.2f), false },
+        { "horde balcony over the flag", Position(928.2f, 1459.2f, 356.3f), true },
+        { "horde roof opening over the flag", Position(937.0f, 1449.3f, 367.8f), false },
+        { "horde flag room floor", Position(932.0f, 1437.3f, 345.8f), false },
+        { "horde balcony rail", Position(926.0f, 1452.0f, 356.0f), false },
+        { "floor under the horde balcony", Position(929.8f, 1442.8f, 345.8f), false }
     },
     {
         // Alliance base
@@ -274,6 +306,21 @@ BattlegroundTravelMap const BG_WS_TravelMap =
         { WS_TRAVEL_A_GY_NORTH_EDGE, WS_TRAVEL_A_GY_NORTH_LANDING, true },
         { WS_TRAVEL_A_PLATEAU_EDGE, WS_TRAVEL_A_PLATEAU_LANDING, true },
         { WS_TRAVEL_A_ROOF_HOLE, WS_TRAVEL_A_ROOF_HOLE_LANDING, true },
+        { WS_TRAVEL_A_ROOF_BACK, WS_TRAVEL_A_ROOF_WATCH, false },
+        { WS_TRAVEL_A_ROOF, WS_TRAVEL_A_ROOF_WATCH, false },
+        { WS_TRAVEL_A_ROOF_WATCH, WS_TRAVEL_A_ROOF_HOLE, false },
+        { WS_TRAVEL_A_ROOF_WATCH, WS_TRAVEL_A_ROOF_BALCONY_EDGE, false },
+        { WS_TRAVEL_A_ROOF_WATCH, WS_TRAVEL_A_ROOF_FLAG_EDGE, false },
+        { WS_TRAVEL_A_BALCONY, WS_TRAVEL_A_FLAG_BALCONY, false },
+        { WS_TRAVEL_A_FLAG, WS_TRAVEL_A_FLAG_BALCONY, false },
+        { WS_TRAVEL_A_FLAG_BALCONY, WS_TRAVEL_A_FLAG_BALCONY_EDGE, false },
+        { WS_TRAVEL_A_ROOF_FLAG_LANDING, WS_TRAVEL_A_FLAG, false },
+        { WS_TRAVEL_A_ROOF_FLAG_LANDING, WS_TRAVEL_A_TUNNEL, false },
+        { WS_TRAVEL_A_FLAG_BALCONY_LANDING, WS_TRAVEL_A_FLAG, false },
+        { WS_TRAVEL_A_FLAG_BALCONY_LANDING, WS_TRAVEL_A_TUNNEL, false },
+        { WS_TRAVEL_A_ROOF_BALCONY_EDGE, WS_TRAVEL_A_FLAG_BALCONY, true },
+        { WS_TRAVEL_A_ROOF_FLAG_EDGE, WS_TRAVEL_A_ROOF_FLAG_LANDING, true },
+        { WS_TRAVEL_A_FLAG_BALCONY_EDGE, WS_TRAVEL_A_FLAG_BALCONY_LANDING, true },
         // Horde base
         { WS_TRAVEL_H_FLAG, WS_TRAVEL_H_TUNNEL, false },
         { WS_TRAVEL_H_TUNNEL, WS_TRAVEL_H_TUNNEL_MOUTH, false, 120.0f },
@@ -318,6 +365,21 @@ BattlegroundTravelMap const BG_WS_TravelMap =
         { WS_TRAVEL_H_GY_SOUTH_EDGE, WS_TRAVEL_H_GY_SOUTH_LANDING, true },
         { WS_TRAVEL_H_RAMP_EDGE, WS_TRAVEL_H_RAMP_LANDING, true },
         { WS_TRAVEL_H_ROOF_HOLE, WS_TRAVEL_H_ROOF_HOLE_LANDING, true },
+        { WS_TRAVEL_H_ROOF_BACK, WS_TRAVEL_H_ROOF_WATCH, false },
+        { WS_TRAVEL_H_ROOF, WS_TRAVEL_H_ROOF_WATCH, false },
+        { WS_TRAVEL_H_ROOF_WATCH, WS_TRAVEL_H_ROOF_HOLE, false },
+        { WS_TRAVEL_H_ROOF_WATCH, WS_TRAVEL_H_ROOF_BALCONY_EDGE, false },
+        { WS_TRAVEL_H_ROOF_WATCH, WS_TRAVEL_H_ROOF_FLAG_EDGE, false },
+        { WS_TRAVEL_H_BALCONY, WS_TRAVEL_H_FLAG_BALCONY, false },
+        { WS_TRAVEL_H_FLAG, WS_TRAVEL_H_FLAG_BALCONY, false },
+        { WS_TRAVEL_H_FLAG_BALCONY, WS_TRAVEL_H_FLAG_BALCONY_EDGE, false },
+        { WS_TRAVEL_H_ROOF_FLAG_LANDING, WS_TRAVEL_H_FLAG, false },
+        { WS_TRAVEL_H_ROOF_FLAG_LANDING, WS_TRAVEL_H_TUNNEL, false },
+        { WS_TRAVEL_H_FLAG_BALCONY_LANDING, WS_TRAVEL_H_FLAG, false },
+        { WS_TRAVEL_H_FLAG_BALCONY_LANDING, WS_TRAVEL_H_TUNNEL, false },
+        { WS_TRAVEL_H_ROOF_BALCONY_EDGE, WS_TRAVEL_H_FLAG_BALCONY, true },
+        { WS_TRAVEL_H_ROOF_FLAG_EDGE, WS_TRAVEL_H_ROOF_FLAG_LANDING, true },
+        { WS_TRAVEL_H_FLAG_BALCONY_EDGE, WS_TRAVEL_H_FLAG_BALCONY_LANDING, true },
         // Midfield
         { WS_TRAVEL_MID, WS_TRAVEL_MID_NORTH, false },
         { WS_TRAVEL_MID, WS_TRAVEL_MID_SOUTH, false }
