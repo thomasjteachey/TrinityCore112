@@ -1087,6 +1087,9 @@
         bool present = true;
         for (ObjectGuid const& guid : s.Cast)
         {
+            // Somebody struck one of them: nobody goes on bowing after that, in combat yet or not.
+            if (std::any_of(g_lingering.begin(), g_lingering.end(), [&guid](Lingering const& one) { return one.Bot == guid && one.Fighting; }))
+                return Finish(s, "it has come to blows");
             Player* bot = Find(guid);
             if (!bot || bot->IsBeingTeleported() || bot->GetMapId() != person->GetMapId())
             {
