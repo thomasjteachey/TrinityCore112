@@ -5330,6 +5330,12 @@ Centurion.BountyBoard.Writs.Gossip.Enable = 1
 #                     stands beside them counts as having been told it as well. 0 for no such rule.
 #        Default:     3
 #
+#    Centurion.Tales.QuietPlaces
+#        Description: Places where no tale begins for anybody, separated by commas, each as
+#                     "map x y z yards". For gathering places that only count as open world because
+#                     of the map they are on. "" for none.
+#        Default:     "571 4010 7328 179 60" (the mall under the Nexus)
+#
 #    Centurion.Tales.MaxAtOnce
 #        Description: Tales running at the same time on the whole realm.
 #        Default:     6
@@ -5417,6 +5423,7 @@ Centurion.Tales.FirstMinutes = 3
 Centurion.Tales.MinMinutes = 8
 Centurion.Tales.MaxMinutes = 18
 Centurion.Tales.RepeatHours = 3
+Centurion.Tales.QuietPlaces = "571 4010 7328 179 60"
 Centurion.Tales.MaxAtOnce = 6
 Centurion.Tales.RivalChance = 50
 Centurion.Tales.LevelsBelow = 2

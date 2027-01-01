@@ -390,7 +390,10 @@ uint32 PickGift(Player const* player)
 
 int32 NewSeed(uint32 entry)
 {
-    return IsRolled(entry) ? int32(urand(1, MAX_SEED)) : 0;
+    if (!IsRolled(entry))
+        return 0;
+    Dice dice((uint64(rand32()) << 32) | rand32());
+    return NewSeedFor(entry, dice);
 }
 
 bool CanReroll(Player const* player, Item const* item)

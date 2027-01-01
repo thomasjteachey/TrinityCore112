@@ -21,6 +21,7 @@
 #include "Define.h"
 #include "ObjectGuid.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -463,10 +464,20 @@ public:
         Retry   = 1,                // out of path budget this second: ask again
         Refused = 2,
     };
+    // Why a cast could not be landed, added up over every try: what was wrong,
+    // and how often. For the log line of a tale that found no way in.
+    struct SceneRefusals
+    {
+        std::map<std::string, uint32> Counts;
+        std::string LastSpot;       // the last landing spot turned down, and why
+
+        void Add(std::string const& reason) { ++Counts[reason]; }
+    };
     // Bring a tale's cast to one spot 210 yards from the person it is for: out
     // of everybody's sight, on ground that connects to them on foot. A bot that
     // is near enough to walk is left where it is. All of them or none.
-    static SceneLanding LandSceneCast(std::vector<Player*> const& cast, Player* person);
+    static SceneLanding LandSceneCast(std::vector<Player*> const& cast, Player* person,
+        SceneRefusals* refusals = nullptr);
     // Put one of a cast down somewhere of its own. Refused when anybody would see it arrive.
     static SceneLanding LandAt(Player* bot, Map* map, float x, float y, float z);
     // Dry ground about this far from the person, near this direction, that they
@@ -474,7 +485,7 @@ public:
     static SceneLanding FindSceneSpot(Player* person, float yards, float angle, float& x, float& y, float& z);
 
     // Somebody else's already: a companion, a notice's bot, in a fight, on its
-    // way to a summons.
+    // way to a summons, sent or raised to hunt a bounty. World thread.
     static bool IsSpokenFor(Player const* bot);
 
     // --- hired fighters (scripts/Custom/custom_hirelings.cpp) ---------------

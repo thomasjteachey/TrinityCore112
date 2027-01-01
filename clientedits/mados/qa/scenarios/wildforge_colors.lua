@@ -102,6 +102,7 @@ end
 local function Script()
     wait(4)
     Clean()
+    if UnitIsDeadOrGhost("player") then GM(".revive", 1.5) end      -- a test before this one may have died
     GM(".gm on")
     for rarity = 0, 4 do
         local r, g, b, hex = GetWildforgedColor(302460 + rarity)
@@ -146,6 +147,8 @@ local function Script()
     Secure("CloseAllBags()")
 
     -- The character
+    local pane = CENTURION_FOREVER_PANE_ENABLED
+    CENTURION_FOREVER_PANE_ENABLED = true           -- the window that has borders
     Secure("EquipItemByName(302463)")
     wait(1.2)
     Secure('ToggleCharacter("PaperDollFrame")')
@@ -157,6 +160,7 @@ local function Script()
     Check(border == SHADES[3], "character: the border of the helm is " .. tostring(border))
     Shot("character")
     Secure('ToggleCharacter("PaperDollFrame")')
+    CENTURION_FOREVER_PANE_ENABLED = pane
 
     -- Group loot and the master looter's question, with made-up loot: they need other people
     local link = line[3]
@@ -226,7 +230,7 @@ local function Script()
         AuctionFrameTab1:Click()
         wait(0.5)
         local mine = GetAuctionItemInfo("owner", 1)
-        QueryAuctionItems(mine, nil, nil, 0, 0, 0, 0, 0, 0)
+        QueryAuctionItems(mine, nil, nil, 0, 0, 0, 0, 0, nil)
         wait(2)
         AuctionFrameBrowse_Update()
         Check(Rows("list", "BrowseButton", NUM_BROWSE_TO_DISPLAY) >= 1, "found in the house: " .. tostring(mine))
@@ -248,6 +252,8 @@ local function Script()
     end
     for index = 1, LOOTFRAME_NUMBUTTONS do Watch(_G["LootButton" .. index .. "Text"]) end
     GM(".gm off")
+    SetCVar("autoLootDefault", "0")                 -- or the window is empty before anybody looks
+    if not UnitExists("target") then Secure("TargetLastTarget()") end
     GM(".damage " .. UnitHealth("target"), 0.8)
     for _ = 1, 5 do
         if not UnitExists("target") then Secure("TargetLastTarget()") end

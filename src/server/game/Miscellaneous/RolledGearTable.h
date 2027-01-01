@@ -11,7 +11,8 @@
  *   its random property id   1..32767, the seed; or, once a modifier was rerolled, all 32 bits: the modifiers themselves
  * Both sides work out the same modifiers from them, so nothing else is stored or sent. For the same reason a change of
  * the ORDER or NUMBER of rows below, or of Roll(), changes the items people already own. Changing a value does too, on
- * purpose: that is how the system is balanced.
+ * purpose: that is how the system is balanced. What may be DRAWN for a new piece (Helps() and below) changes nothing anybody
+ * owns: Roll() reads every number as it always did.
  */
 
 #ifndef CENTURION_ROLLED_GEAR_TABLE_H
@@ -259,6 +260,93 @@ namespace RolledGear
         }
     }
 
+    // ---- what never helps ----
+    //
+    // The owner, 2026-12-31: a modifier that will never help anyone who wears such an item never rolls, like Holy damage on mail:
+    // paladins wear plate and priests cloth. Each class counts for the armor it is meant to wear, not for all it could put on;
+    // before level 40, where there is no plate, warriors and paladins wear mail and hunters and shamans leather.
+
+    enum Class : uint32_t
+    {
+        WARRIOR = 1, PALADIN = 2, HUNTER = 4, ROGUE = 8, PRIEST = 16, SHAMAN = 32, MAGE = 64, WARLOCK = 128, DRUID = 256,
+        EVERYBODY = 511, FIGHTERS = WARRIOR | PALADIN | HUNTER | ROGUE | SHAMAN | DRUID, WAND_USERS = PRIEST | MAGE | WARLOCK
+    };
+
+    inline uint32_t WearersOf(uint32_t entry)
+    {
+        Kind const& kind = KindAt(KindOf(entry));
+        bool const noPlateYet = BandOf(entry) < 8;
+        if (kind.itemClass == 4)
+        {
+            if (kind.inventoryType == 16)
+                return EVERYBODY;                           // cloaks are cloth
+            switch (kind.subClass)
+            {
+                case 1:  return WAND_USERS;
+                case 2:  return ROGUE | DRUID | (noPlateYet ? HUNTER | SHAMAN : 0u);
+                case 3:  return HUNTER | SHAMAN | (noPlateYet ? WARRIOR | PALADIN : 0u);
+                case 4:  return WARRIOR | PALADIN;
+                case 6:  return WARRIOR | PALADIN | SHAMAN;
+                default: return EVERYBODY;                  // necklaces, rings, trinkets, orbs
+            }
+        }
+        switch (kind.subClass)
+        {
+            case 0:                                                                                     // axes
+            case 1:  return WARRIOR | PALADIN | HUNTER | SHAMAN;
+            case 2: case 3: case 18: return WARRIOR | HUNTER | ROGUE;                                   // bows, guns, crossbows
+            case 4:  return WARRIOR | PALADIN | ROGUE | PRIEST | SHAMAN | DRUID;                        // maces
+            case 5:  return WARRIOR | PALADIN | SHAMAN | DRUID;
+            case 6:                                                                                     // polearms, two-handed swords
+            case 8:  return WARRIOR | PALADIN | HUNTER;
+            case 7:  return WARRIOR | PALADIN | HUNTER | ROGUE | MAGE | WARLOCK;                        // swords
+            case 10: return WARRIOR | HUNTER | PRIEST | SHAMAN | MAGE | WARLOCK | DRUID;                // staves
+            case 13: return WARRIOR | HUNTER | ROGUE | SHAMAN | DRUID;                                  // fist weapons
+            case 15: return EVERYBODY & ~uint32_t(PALADIN);                                             // daggers
+            case 19: return WAND_USERS;
+            default: return EVERYBODY;
+        }
+    }
+
+    // Who has a use for a stat, by the spells of this realm (its Spell.dbc and spell_bonus_data).
+    inline uint32_t UsersOf(uint8_t stat)
+    {
+        switch (stat)
+        {
+            case STR:
+            case MELEE_CRIT: case MELEE_HASTE: case MELEE_DAMAGE:
+                return FIGHTERS;
+            case RANGED_CRIT: case RANGED_DAMAGE:
+                return HUNTER;                              // a wand's shots are spells to the game
+            case RANGED_HASTE:
+                return HUNTER | WAND_USERS;                 // but they do come faster
+            case FIRE:   return HUNTER | SHAMAN | MAGE | WARLOCK;       // hunters: traps
+            case HOLY:   return PALADIN | PRIEST;
+            case FROST:  return SHAMAN | MAGE;
+            case SHADOW: return PRIEST | WARLOCK;
+            case NATURE: return HUNTER | ROGUE | SHAMAN | DRUID;        // hunters: stings; rogues: poisons
+            case HEALING: return PALADIN | HUNTER | PRIEST | SHAMAN | DRUID;    // hunters: Mend Pet
+            case SPELL_POWER:                                           // hunters: Arcane Shot; rogues: poisons
+            case SPELL_CRIT: case SPELL_DAMAGE:                         // hunters: traps; rogues: poisons
+                return EVERYBODY & ~uint32_t(WARRIOR);
+            case CAST_HASTE:
+                return PALADIN | PRIEST | SHAMAN | MAGE | WARLOCK | DRUID;
+            default:
+                return EVERYBODY;
+        }
+    }
+
+    inline bool Helps(uint32_t entry, uint8_t stat)      { return (WearersOf(entry) & UsersOf(stat)) != 0; }
+    inline bool PrefixHelps(uint32_t entry, uint32_t row) { return Helps(entry, PrefixAt(row).stat); }
+    inline bool SuffixHelps(uint32_t entry, uint32_t row)
+    {
+        Suffix const& suffix = SuffixAt(row);
+        for (uint32_t i = 0; i < suffix.count; ++i)
+            if (Helps(entry, suffix.stats[i]))
+                return true;                                // one of "the Gorilla"'s two is enough
+        return false;
+    }
+
     struct Rolled
     {
         uint8_t prefixCount = 0;
@@ -277,13 +365,14 @@ namespace RolledGear
     };
 
     // One more prefix. Every row that fits and is not on the item yet has the same chance; a weapon has Nick's four extra
-    // rows, each of them any row of the general table at 300%.
-    inline void DrawPrefix(Dice& dice, uint8_t hold, Taken& taken)
+    // rows, each of them any row of the general table at 300%. A new modifier has to help on this entry; without one, as Roll()
+    // reads a seed, every row counts.
+    inline void DrawPrefix(Dice& dice, uint8_t hold, Taken& taken, uint32_t entry = 0)
     {
         uint8_t rows[PREFIX_COUNT];
         uint32_t count = 0;
         for (uint32_t row = 0; row < PREFIX_COUNT; ++row)
-            if (!taken.prefix[row] && Fits(PrefixAt(row).needs, hold))
+            if (!taken.prefix[row] && Fits(PrefixAt(row).needs, hold) && (!entry || PrefixHelps(entry, row)))
                 rows[count++] = uint8_t(row);
 
         uint32_t const pick = dice.Below(count + (Fits(NEEDS_WEAPON, hold) ? uint32_t(TRIPLE_ROWS) : 0u));
@@ -294,21 +383,22 @@ namespace RolledGear
         }
         count = 0;
         for (uint32_t row = HELD_PREFIXES; row < PREFIX_COUNT; ++row)
-            if (!taken.prefix[row] && PrefixAt(row).needs == ANY)
+            if (!taken.prefix[row] && PrefixAt(row).needs == ANY && (!entry || PrefixHelps(entry, row)))
                 rows[count++] = uint8_t(row);
         uint8_t const row = rows[dice.Below(count)];
         taken.prefix[row] = taken.triple[row] = true;
     }
 
-    // One more suffix, every one that is not on the item yet with the same chance.
-    inline void DrawSuffix(Dice& dice, Taken& taken)
+    // One more suffix, every one that is not on the item yet with the same chance. The entry as for a prefix.
+    inline void DrawSuffix(Dice& dice, Taken& taken, uint32_t entry = 0)
     {
+        auto can = [&](uint32_t row) { return !taken.suffix[row] && (!entry || SuffixHelps(entry, row)); };
         uint32_t left = 0;
-        for (bool has : taken.suffix)
-            left += !has;
+        for (uint32_t row = 0; row < SUFFIX_COUNT; ++row)
+            left += can(row);
         uint32_t pick = dice.Below(left);
         for (uint32_t row = 0; row < SUFFIX_COUNT; ++row)
-            if (!taken.suffix[row] && pick-- == 0)
+            if (can(row) && pick-- == 0)
             {
                 taken.suffix[row] = true;
                 return;
@@ -499,6 +589,34 @@ namespace RolledGear
         return InOrder(taken);
     }
 
+    inline bool AllHelp(uint32_t entry, Rolled const& rolled)
+    {
+        for (uint32_t i = 0; i < rolled.prefixCount; ++i)
+            if (!PrefixHelps(entry, rolled.prefixes[i]))
+                return false;
+        for (uint32_t i = 0; i < rolled.suffixCount; ++i)
+            if (!SuffixHelps(entry, rolled.suffixes[i]))
+                return false;
+        return true;
+    }
+
+    // The seed of a piece that was just found: one whose modifiers all help. The first draw says how many prefixes and suffixes
+    // it has, or a piece with fewer of them, which passes more often, would become more common than Nick's table has it.
+    inline int32_t NewSeedFor(uint32_t entry, Dice& dice)
+    {
+        int32_t const first = int32_t(1 + dice.Below(MAX_SEED));
+        Rolled const wanted = Roll(entry, first);
+        int32_t seed = first;
+        for (uint32_t tries = 0; tries < 20000; ++tries)
+        {
+            Rolled const rolled = Roll(entry, seed);
+            if (rolled.prefixCount == wanted.prefixCount && rolled.suffixCount == wanted.suffixCount && AllHelp(entry, rolled))
+                return seed;
+            seed = int32_t(1 + dice.Below(MAX_SEED));
+        }
+        return first;
+    }
+
     // Is this a number such an item can have? What a link says is up to whoever wrote it.
     inline bool IsSeed(uint32_t entry, int32_t seed)
     {
@@ -530,9 +648,9 @@ namespace RolledGear
         {
             Taken taken = rest;
             if (prefix)
-                DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken);
+                DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken, entry);
             else
-                DrawSuffix(dice, taken);
+                DrawSuffix(dice, taken, entry);
             if (prefix ? !taken.prefix[old] || taken.triple[old] != from.triple[which] : !taken.suffix[old])
                 return InOrder(taken);
         }
@@ -570,9 +688,9 @@ namespace RolledGear
             Taken taken = TakenOf(from, !prefixes, prefixes);
             for (uint32_t i = 0; i < count; ++i)
                 if (prefixes)
-                    DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken);
+                    DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken, entry);
                 else
-                    DrawSuffix(dice, taken);
+                    DrawSuffix(dice, taken, entry);
             Rolled const out = InOrder(taken);
             if (!count || !SameModifiers(out, from))
                 return out;
@@ -593,9 +711,9 @@ namespace RolledGear
         if (add && (!remove || dice.Below(2)))
         {
             if (prefixes)
-                DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken);
+                DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken, entry);
             else
-                DrawSuffix(dice, taken);
+                DrawSuffix(dice, taken, entry);
         }
         else if (prefixes)
         {
@@ -615,9 +733,9 @@ namespace RolledGear
             return from;
         Taken taken = TakenOf(from, true, true);
         if (prefix && (!suffix || dice.Below(2)))
-            DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken);
+            DrawPrefix(dice, KindAt(KindOf(entry)).hold, taken, entry);
         else
-            DrawSuffix(dice, taken);
+            DrawSuffix(dice, taken, entry);
         return InOrder(taken);
     }
 
@@ -725,7 +843,7 @@ namespace RolledGear
     inline void Change(Orb orb, uint32_t& entry, int32_t& seed, Dice& dice)
     {
         Rolled const old = Roll(entry, seed);
-        auto anew = [&] { seed = int32_t(1 + dice.Below(MAX_SEED)); };      // as a piece that was just found
+        auto anew = [&] { seed = NewSeedFor(entry, dice); };
         auto other = [&] { do anew(); while (SameModifiers(Roll(entry, seed), old)); };
         auto one = [&] { seed = Pack(entry, Reroll(entry, old, dice.Below(old.prefixCount + old.suffixCount), dice)); };
 

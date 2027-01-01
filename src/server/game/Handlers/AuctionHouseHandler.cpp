@@ -772,13 +772,17 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
 
     recvData >> getAll;
 
-    // this block looks like it uses some lame byte packing or similar...
-    uint8 unkCnt;
-    recvData >> unkCnt;
-    for (uint8 i = 0; i < unkCnt; i++)
+    // What to sort by, a column and its direction each. The Mados client asks for Wildforged gear only with a column of its own.
+    constexpr uint8 WILDFORGED_COLUMN = 0x57;
+    bool wildforged = false;
+    uint8 columns;
+    recvData >> columns;
+    for (uint8 i = 0; i < columns; i++)
     {
-        recvData.read_skip<uint8>();
-        recvData.read_skip<uint8>();
+        uint8 column, value;
+        recvData >> column >> value;
+        if (column == WILDFORGED_COLUMN && value)
+            wildforged = true;
     }
 
     Creature* creature = GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_AUCTIONEER);
@@ -810,7 +814,7 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
     wstrToLower(wsearchedname);
 
     auctionHouse->BuildListAuctionItems(data, _player,
-        wsearchedname, listfrom, levelmin, levelmax, usable,
+        wsearchedname, listfrom, levelmin, levelmax, usable, wildforged,
         auctionSlotID, auctionMainCategory, auctionSubCategory, quality,
         count, totalcount, (getAll != 0 && sWorld->getIntConfig(CONFIG_AUCTION_GETALL_DELAY) != 0));
 
