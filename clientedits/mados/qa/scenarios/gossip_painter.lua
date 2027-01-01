@@ -85,6 +85,7 @@ local script = coroutine.create(function()
     Check(Until(120, function() return #said > 0 end), "two come in and talk")
     for i = 1, 3 do Shot("gossip " .. i) wait(3) end
     local x, y, z = Where(".gossip status")
+    Log("they sit or stand:" .. table.concat(heard, ""):gsub(".-, (%a+)", " %1"):sub(1, 60))
     if x then
         for i = 0, 2 do LookAt(x, y, z, i * 2.1, 3.5) Shot("gossip, at the table " .. i) end
     end
@@ -104,8 +105,10 @@ local script = coroutine.create(function()
     wait(3)
     x, y, z = Where(".painter status")
     if x then
-        for i = 0, 1 do LookAt(x, y, z, i * 1.6 + 1.2, 7, 4)     -- down onto whatever slope there is
+        CameraZoomIn(50)
+        for i = 0, 3 do LookAt(x, y, z, i * 1.57 + 0.6, 5, 2)     -- down onto whatever slope there is
             Shot("at the easel " .. i) end
+        CameraZoomOut(8)
     end
     GM(".npc add temp noloot 7459", 1)
     for i = 1, 8 do

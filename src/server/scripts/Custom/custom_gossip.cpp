@@ -881,11 +881,18 @@ namespace
     void SitDown(Talk& talk, uint8 who)
     {
         Player* bot = Troupe::Find(talk.Cast[who]);
-        if (!bot || !talk.Seats[who].Chair)
+        if (!bot || !talk.Seats[who].Chair || bot->isMoving())
             return;
-        if (GameObject* chair = bot->FindNearestGameObject(talk.Seats[who].Chair, 5.0f))
-            chair->Use(bot);
-        talk.Sits[who] = true;
+        // Their own chair: the nearest may be the one the other sits on.
+        std::list<GameObject*> chairs;
+        bot->GetGameObjectListWithEntryInGrid(chairs, talk.Seats[who].Chair, 8.0f);
+        for (GameObject* chair : chairs)
+            if (chair->GetExactDist(talk.Seats[who].At) < 0.5f)
+            {
+                chair->Use(bot);
+                talk.Sits[who] = bot->IsSitState();
+                return;
+            }
     }
 
     // Somebody near enough to hear it, and with nothing better to do.
@@ -1128,6 +1135,9 @@ namespace
             }
             case Stage::Waiting:
             {
+                for (uint8 i = 0; i < 2; ++i)
+                    if (!talk.Sits[i])
+                        SitDown(talk, i);
                 if (passed < 2500)
                     break;
                 Player* listener = Listener(talk);
@@ -1613,7 +1623,8 @@ public:
             handler->PSendSysMessage("  %s and %s: %s for %u s", talk.Names[0].c_str(), talk.Names[1].c_str(), STAGES[size_t(talk.Now)], (getMSTime() - talk.Since) / IN_MILLISECONDS);
             for (ObjectGuid const& guid : talk.Cast)
                 if (Player const* bot = Troupe::Find(guid))
-                    handler->PSendSysMessage("    at %.1f %.1f %.1f %u %.2f", bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId(), bot->GetOrientation());
+                    handler->PSendSysMessage("    at %.1f %.1f %.1f %u %.2f, %s", bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId(), bot->GetOrientation(),
+                        bot->IsSitState() ? "sits" : "stands");
         }
         size_t shown = 0;
         for (auto itr = _stories.rbegin(); itr != _stories.rend() && shown < 12; ++itr, ++shown)
