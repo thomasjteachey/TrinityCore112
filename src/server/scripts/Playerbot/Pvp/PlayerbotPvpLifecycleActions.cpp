@@ -89,6 +89,7 @@
 
 namespace playerbot
 {
+    bool IsHeldBehindGate(Battleground const* battleground, Player const* player);
     uint64 BuildBattlegroundInstanceKey(Battleground const* battleground);
     Player* FindNearestEnemyBattlegroundPlayer(Player* player, float maxDistance, uint32* scannedPlayers = nullptr, uint32* attackableEnemies = nullptr);
     bool EngageNearestEnemyPlayer(Player* player, float scanDistance);
@@ -589,7 +590,6 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
     bool TryWalkHealerToWard(Player* player);
     bool DriveLedgeHop(Player* player);
     bool DriveWayOut(Player* player);
-    bool IsHeldBehindGate(Battleground const* battleground, Player const* player);
 
     bool IsCrowdControlledForAction(Player const* player)
     {
@@ -1740,7 +1740,7 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
             return false;
 
         bool const leaving = playerbot::TravelRoutes::IsLeavingBase(player);
-        if (!leaving && (!playerbot::TravelRoutes::IsAtWayOut(player) || IsHeldBehindGate(battleground, player)))
+        if (!leaving && (!playerbot::TravelRoutes::IsAtWayOut(player) || playerbot::IsHeldBehindGate(battleground, player)))
             return false;
         if (IsNeededAtHome(player, battleground, leaving))
         {
