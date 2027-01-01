@@ -193,6 +193,7 @@ end
 local function Script()
     wait(4)
     Clean()
+    if UnitIsDeadOrGhost("player") then GM(".revive", 1.5) end      -- a test before this one may have died
     GM(".gm on")
     -- Others test with this character too, and its bags are full of their things: bags of our own, gone again at the end
     local mine = {}

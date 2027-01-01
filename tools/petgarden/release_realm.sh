@@ -9,7 +9,7 @@ P=plink; command -v plink > /dev/null || P="/c/Program Files/PuTTY/plink.exe"; H
 cd_here=$(cd "$(dirname "$0")" && pwd)
 case $1 in
 stage)
-  S=$(mktemp -d); mkdir -p $S/dbc $S/data; cp "$2"/server-dbc/*.dbc $S/dbc/; cp "$2/world.sql" $S/; sed -n '/^DELETE FROM gameobject_template WHERE entry BETWEEN 925706/,/^-- what each kind/p' "$2/world.sql" > $S/update.sql; cp -r "$3"/{maps,vmaps,mmaps} $S/data/
+  S=$(mktemp -d); mkdir -p $S/dbc $S/data; cp "$2"/server-dbc/*.dbc $S/dbc/; cp "$2/world.sql" $S/; sed -n '/^DELETE FROM gameobject_template WHERE entry BETWEEN 925701/,/^-- what each kind/p' "$2/world.sql" > $S/update.sql; cp -r "$3"/{maps,vmaps,mmaps} $S/data/
   if [ -e "$4/live.md5" ]; then cp "$4/live.md5" $S/base.md5; else (cd "$4"; md5sum $(cd $S/dbc; ls)) > $S/base.md5; fi      # live.md5: from unmix.py, whose own tables lack our rows
   tar czf - -C $S . | "$P" -agent -batch $H 'mkdir -p ~/petgarden-release; rm -rf ~/petgarden-release/realm; mkdir ~/petgarden-release/realm; tar xzf - -C ~/petgarden-release/realm; cd ~/petgarden-release/realm; ls dbc; find data -type f | wc -l; wc -l world.sql'
   rm -rf $S;;
