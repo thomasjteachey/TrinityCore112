@@ -2985,12 +2985,57 @@ bool MeetsCasterAuraStateRequirements(Player const* player, uint32 spellId)
         return false;
     }
 
+    // In a running match whose ways between the bases are drawn
+    // (Battleground::GetTravelMap).
+    bool IsCrossingBattleground(Player const* player)
+    {
+        Battleground const* battleground = player->GetBattleground();
+        return battleground && battleground->GetStatus() == STATUS_IN_PROGRESS && battleground->GetTravelMap();
+    }
+
+    // The way the bot is running goes under a roof before a ride pays: three
+    // seconds to get on the mount, and off it again at the tunnel door. A short
+    // covered stretch is ridden through (ShouldForceIndoorDismount).
+    bool LeadsIndoorsSoon(Player const* player)
+    {
+        constexpr float LookAhead = 60.0f;
+        constexpr float StepYards = 6.0f;
+        constexpr float CoveredYards = 18.0f;
+
+        Movement::MoveSpline const* run = player->movespline;
+        if (!run || !run->Initialized() || run->Finalized())
+            return false;
+
+        Map const* map = player->GetMap();
+        G3D::Vector3 at(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
+        float seen = 0.0f;
+        float covered = 0.0f;
+        for (int32 i = run->_currentSplineIdx() + 1; i <= run->_Spline().last() && seen < LookAhead; ++i)
+        {
+            G3D::Vector3 const leg = run->_Spline().getPoint(i) - at;
+            float const length = leg.length();
+            int32 const steps = std::max<int32>(1, int32(std::ceil(length / StepYards)));
+            for (int32 step = 1; step <= steps && seen < LookAhead; ++step)
+            {
+                G3D::Vector3 const spot = at + leg * (float(step) / float(steps));
+                PositionFullTerrainStatus terrain;
+                map->GetFullTerrainStatusForPosition(player->GetPhaseMask(), spot.x, spot.y, spot.z + 0.5f, terrain, MAP_ALL_LIQUIDS, player->GetCollisionHeight());
+                seen += length / float(steps);
+                covered = terrain.outdoors ? 0.0f : covered + length / float(steps);
+                if (covered >= CoveredYards)
+                    return true;
+            }
+            at = run->_Spline().getPoint(i);
+        }
+        return false;
+    }
+
     SpellDecision SelectMountSpellIgnoringRemountHold(Player const* player, char const* reason);
 
     SpellDecision SelectMountSpell(Player const* player, char const* reason)
     {
         SpellDecision decision = SelectMountSpellIgnoringRemountHold(player, reason);
-        if (decision.spellId && IsRemountHeldBack(player))
+        if (decision.spellId && ((IsCrossingBattleground(player) && LeadsIndoorsSoon(player)) || IsRemountHeldBack(player)))
             return {};
         return decision;
     }
@@ -3018,14 +3063,6 @@ bool MeetsCasterAuraStateRequirements(Player const* player, uint32 spellId)
             return { "mount", reason, knownMountSpellId, playerbot::PvpClassSpellContext::TargetMode::Self, player->GetGUID() };
 
         return decision;
-    }
-
-    // In a running match whose ways between the bases are drawn
-    // (Battleground::GetTravelMap).
-    bool IsCrossingBattleground(Player const* player)
-    {
-        Battleground const* battleground = player->GetBattleground();
-        return battleground && battleground->GetStatus() == STATUS_IN_PROGRESS && battleground->GetTravelMap();
     }
 
     // Far enough behind a flag carrier that it will not be caught on foot, and
