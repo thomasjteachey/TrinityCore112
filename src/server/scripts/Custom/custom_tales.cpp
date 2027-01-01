@@ -40,6 +40,7 @@
 
 #include "custom_tales.h"
 
+#include "custom_atmosphere.h"
 #include "custom_barracks_hardcore.h"
 #include "custom_bounty_board.h"
 #include "custom_challenge.h"
@@ -523,6 +524,9 @@ namespace
         WorldLocation Goal;             // where somebody wants to be walked
         uint32 Place = 0;               // the battleground a crew has booked
         bool Quarry = false;            // waits where it is, however long that takes
+        Atmosphere::Owner Sky = 0;      // what is over those who are in it
+        bool OwnSky = false;            // a beat put it there, not the phase
+        uint32 Looks = 0;               // and on the cast
         std::set<std::string> Said;
     };
 
@@ -1017,6 +1021,8 @@ namespace
         }
     }
 
+    #include "custom_tales_moods.inl"
+
     // ---------------------------------------------------------------- letting go
 
     void Release(Scene& scene, Actor& actor, bool linger)
@@ -1076,6 +1082,7 @@ namespace
                 if (!state->second.Recent.empty())
                     state->second.Recent.pop_front();
             }
+        ClearSky(scene);
         for (Actor& actor : scene.Cast)
             Release(scene, actor, linger);
         scene.Beats.clear();
@@ -3668,6 +3675,8 @@ namespace
             KeepThePeace(scene);
 
         RunBeats(scene);
+
+        TickSky(scene, person);
 
         // How they stand, or what they have put away, can be the answer.
         TrySecret(scene, person, 0, "", false, false);

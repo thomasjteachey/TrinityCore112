@@ -67,6 +67,7 @@
 #include "TemporarySummon.h"
 #include "WorldSession.h"
 
+#include <G3D/Vector3.h>
 #include <algorithm>
 #include <atomic>
 #include <cmath>

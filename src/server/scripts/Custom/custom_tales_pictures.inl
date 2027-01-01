@@ -320,6 +320,8 @@
     {
         Enter(scene, Phase::Play);
         scene.Story = QUICKDRAW_STEADY;         // from here on, a finger is a shot
+        if (Player* person = PersonOf(scene))
+            ForAudience(person, [](Player* one) { Atmosphere::Play(one, 6594); });      // noon, by somebody's clock
         Say(scene, 0, Moment::C);
         After(scene, urand(1500, 4500), [](Scene& s)
         {
@@ -776,6 +778,7 @@
         static constexpr uint32 kFaces[] = { 7167, 1054, 252, 19675, 17557, 384, 11225, 25118, 26154, 2490 };
         Close(scene);
         Say(scene, 0, Moment::E);
+        After(scene, 0, PillsSky);
         for (uint32 i = 0; i < std::size(kFaces); ++i)
             After(scene, 420, [i](Scene& s)
             {
@@ -786,6 +789,7 @@
         After(scene, 600, [](Scene& s)
         {
             Wear(s, 0, Face::Hood, 0.8f);
+            ClearSky(s);
             Finish(s, 0, Moment::F, true);
         });
     }

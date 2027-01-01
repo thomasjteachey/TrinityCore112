@@ -42,7 +42,10 @@
 #include "SpellMgr.h"
 #include "Weather.h"
 
+#include <algorithm>
+#include <atomic>
 #include <unordered_map>
+#include <vector>
 
 namespace
 {
@@ -65,7 +68,7 @@ namespace
         uint32 OutMs = 0;
     };
 
-    bool s_enabled = true;
+    std::atomic<bool> s_enabled{ true };
     Owner g_nextOwner = 0;
     std::unordered_map<ObjectGuid, Worn> g_worn;
 
@@ -250,6 +253,11 @@ void Atmosphere::TakeOff(Unit* who, Look look)
 {
     if (who)
         who->RemoveAurasDueToSpell(look, who->GetGUID());
+}
+
+bool Atmosphere::IsOn()
+{
+    return s_enabled;
 }
 
 void Atmosphere::Play(Player* person, uint32 soundId)

@@ -5725,6 +5725,12 @@ Centurion.BountyBoard.Hirelings.Gossip.Enable = 1
 #                     the slayer hears when it rises, and the sound around it when it arrives.
 #        Default:     35847, 5174, 4795
 #
+#    Centurion.Nemesis.Return.Sky
+#    Centurion.Nemesis.Return.Sky.Music
+#        Description: The light (Light.dbc) over the slayer while it is near them, and the music
+#                     (SoundEntries.dbc). 0 as the light for neither.
+#        Default:     584, 6075
+#
 #    Centurion.Nemesis.Struggles.Enable
 #    Centurion.Nemesis.Struggles.CheckMinutes
 #    Centurion.Nemesis.Struggles.Chance
@@ -5811,6 +5817,8 @@ Centurion.Nemesis.Return.AllyYards = 40
 Centurion.Nemesis.Return.VisualSpell = 35847
 Centurion.Nemesis.Return.Sound.Rise = 5174
 Centurion.Nemesis.Return.Sound.Arrive = 4795
+Centurion.Nemesis.Return.Sky = 584
+Centurion.Nemesis.Return.Sky.Music = 6075
 Centurion.Nemesis.Struggles.Enable = 1
 Centurion.Nemesis.Struggles.CheckMinutes = 60
 Centurion.Nemesis.Struggles.Chance = 25

@@ -83,6 +83,9 @@ namespace Atmosphere
     void Wear(Unit* who, Look look, uint32 seconds);
     void TakeOff(Unit* who, Look look);
 
+    // The switch. Any thread.
+    bool IsOn();
+
     // A sound, for one person only.
     void Play(Player* person, uint32 soundId);
 }
