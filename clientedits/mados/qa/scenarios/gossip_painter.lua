@@ -56,9 +56,9 @@ local function Where(command)
     end
 end
 -- Beside it, looking at it.
-local function LookAt(x, y, z, from, yards)
+local function LookAt(x, y, z, from, yards, drop)
     local ax, ay = x + math.cos(from) * yards, y + math.sin(from) * yards
-    GM((".go xyz %.2f %.2f %.2f 0 %.3f"):format(ax, ay, z + 0.3, (from + math.pi) % (2 * math.pi)), 1.2)
+    GM((".go xyz %.2f %.2f %.2f 0 %.3f"):format(ax, ay, z + (drop or 0.3), (from + math.pi) % (2 * math.pi)), drop and 2 or 1.2)
 end
 
 -- In front of every nail in that inn (custom_painter_walls.inl).
@@ -104,7 +104,8 @@ local script = coroutine.create(function()
     wait(3)
     x, y, z = Where(".painter status")
     if x then
-        for i = 0, 1 do LookAt(x, y, z, i * 3.1, 7) Shot("at the easel " .. i) end
+        for i = 0, 1 do LookAt(x, y, z, i * 1.6 + 1.2, 7, 4)     -- down onto whatever slope there is
+            Shot("at the easel " .. i) end
     end
     GM(".npc add temp noloot 7459", 1)
     for i = 1, 8 do
@@ -138,8 +139,8 @@ local script = coroutine.create(function()
     wait(1.5)
     GM(".gossip status", 1)
     local all = table.concat(heard, "\n")
-    Check(all:find(", fell,", 1, true), "the fall is a story")
-    Check(all:find(", painted,", 1, true), "the picture is a story")
+    Check(all:find(ME .. ", fell,", 1, true), "the fall is a story")
+    Check(all:find(ME .. ", painted,", 1, true), "the picture is a story")
     GM(".revive")
     Log("DONE")
     ForceQuit()
