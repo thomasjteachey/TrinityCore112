@@ -590,12 +590,12 @@ namespace
 
     bool Raise(Slip& slip)      // the past
     {
+        for (Member& member : slip.Members)
+            GoOver(slip, member);
         Player* lead = Lead(slip);
         if (!lead)
             return false;
         slip.LeadRace = lead->GetRace();
-        for (Member& member : slip.Members)
-            GoOver(slip, member);
 
         Creature* first = nullptr;
         for (Role const& role : slip.What->Cast)
@@ -1018,6 +1018,11 @@ public:
                 }
                 if (!IsPerson(person))
                     g_standIns.insert(person->GetGUID());
+                if (std::any_of(g_slips.begin(), g_slips.end(), [&scene](Slip const& slip) { return slip.What == &scene && slip.At < Stage::After; }))
+                {
+                    handler->SendSysMessage("One is running there: they are in it as soon as they can be.");
+                    return true;
+                }
                 if (!MayGo(person) || !Begin(scene, person))
                 {
                     handler->SendSysMessage("Not now: a fight, a flight, GM mode, or one is running there.");

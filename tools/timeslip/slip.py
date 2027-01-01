@@ -37,7 +37,7 @@ def bring(ns,n):
     return got
 people=bring(orcs,1)+bring(dead,1)+bring(names,2); print('stand-ins',people)
 a,b,c,d=(people+people)[:4]
-run('silence, and one walks out of it',a,125,[(8,'timeslip status'),(30,'tele name %s stormwind'%d)])
+run('silence, and one of two is sent out of it',a,125,[(6,'timeslip start hillsbrad '+d),(9,'timeslip status'),(30,'tele name %s stormwind'%d)])
 run('an answer',b,125,[(30,'timeslip answer %s I am looking for the inn.'%b)])
 run('struck',c,45,[(15,'timeslip strike '+c)])
 run('stopped',a,12,[(8,'timeslip stop')])
