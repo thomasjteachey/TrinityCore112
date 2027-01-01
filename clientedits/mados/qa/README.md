@@ -399,3 +399,5 @@ The YouTube screen over the Gurubashi Arena: client `WorldClient/ArenaScreen.cpp
   eight places as pictures, and how long each took.
 - `scenarios/arena_live.lua` with `-Drive scenarios/arena_live_drive.sh` shows the live fights in the game (client `ArenaLive.cpp`,
   `ArenaStage.cpp`, server `custom_arena_live.cpp`): sixty bots, eight of them put on the screen in turn with `.arenascreen show`, and what each picture costs in milliseconds.
+- `scenarios/arena_replay.lua` with `-Drive scenarios/arena_replay_drive.sh` (the command is at its top, five minutes): saved arena
+  matches (server `custom_arena_film.cpp`). One comes on by itself, one is queued at the goblin with a video behind it, then a live fight.
