@@ -1227,7 +1227,7 @@ namespace
                 state.NextAt = now + _config.FirstMinutes * MINUTE * IN_MILLISECONDS + urand(1, 60) * IN_MILLISECONDS;
             if (int32(now - state.NextAt) < 0 || _talks.size() >= _config.MaxAtOnce)
                 continue;
-            if (std::any_of(_talks.begin(), _talks.end(), [person](Talk const& talk) { return talk.Person == person->GetGUID(); }))
+            if (std::any_of(_talks.begin(), _talks.end(), [&who = guid](Talk const& talk) { return talk.Person == who; }))
                 continue;
 
             bool begun = false;

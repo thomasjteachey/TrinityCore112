@@ -1003,7 +1003,7 @@ namespace
             if (!state.Fought || now - state.Fought > 75 * IN_MILLISECONDS || person->IsMounted() || !person->IsOutdoors() || person->IsInWater() || !Troupe::IsSeen(person)
                 || person->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_RESTING) || Troupe::TaleNear(person, 120.0f))
                 continue;
-            if (std::any_of(_sittings.begin(), _sittings.end(), [person](Sitting const& one) { Player const* other = Troupe::Find(one.Person); return other && other->IsInMap(person) && other->GetExactDist2d(person) < 250.0f; }))
+            if (std::any_of(_sittings.begin(), _sittings.end(), [me = person](Sitting const& one) { Player const* other = Troupe::Find(one.Person); return other && other->IsInMap(me) && other->GetExactDist2d(me) < 250.0f; }))
                 continue;
             state.NextAt = now + (Arrange(person) ? urand(_config.MinMinutes, _config.MaxMinutes) : 5) * MINUTE * IN_MILLISECONDS;
         }
