@@ -47,6 +47,7 @@ local script = coroutine.create(function()
         for what, sum in pairs(ever) do ever[what] = sum + tonumber(report:match(what .. " (%d+)") or 0) end
         Check(tonumber(report:match("spells (%d+)")) > 100 and report:find("falls 0,", 1, true), ("field %d: it is a real fight, and nobody falls"):format(field))
         Check(report:find("crossed 0,", 1, true), ("field %d: nobody through a wall (%s)"):format(field, report:match("crossed %d+") or "?"))
+        Check(report:find("backwards 0,", 1, true), ("field %d: nobody casts, shoots or strikes backwards (%s), %s turned in the air"):format(field, report:match("backwards %d+") or "?", report:match("turned in the air (%d+)") or "?"))
         Check((tonumber(report:match("(%d+) stand")) or 0) >= 4, ("field %d: they all stand"):format(field))
     end
     Check(tonumber(report0:match("held (%d+)")) > 20, "states are held once they have begun: " .. report0:match("held %d+"))
