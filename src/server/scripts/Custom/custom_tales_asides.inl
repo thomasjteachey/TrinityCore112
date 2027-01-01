@@ -959,6 +959,42 @@
         }
     }
 
+    // Nothing that lives here joins in: a wolf does not wait for the end of a
+    // eulogy. People can strike them as they like, and that ends the scene.
+    void LeaveAlone(Player* bot, bool apply)
+    {
+        if (bot->IsImmuneToNPC() != apply)
+            bot->SetImmuneToNPC(apply);
+        for (Unit* controlled : bot->m_Controlled)
+            if (controlled && controlled->IsImmuneToNPC() != apply)
+                controlled->SetImmuneToNPC(apply);
+    }
+
+    // Done with while they were between two places: told when they are back.
+    std::vector<ObjectGuid> g_stillLeftAlone;
+
+    void TickLeftAlone()
+    {
+        for (size_t i = 0; i < g_stillLeftAlone.size(); )
+        {
+            ObjectGuid const guid = g_stillLeftAlone[i];
+            Player* bot = Find(guid);
+            if (!bot && ObjectAccessor::FindConnectedPlayer(guid))
+            {
+                ++i;
+                continue;
+            }
+            bool const again = std::any_of(g_sketches.begin(), g_sketches.end(), [&guid](Sketch const& s)
+            {
+                return s.Now != Sketch::Stage::Done && std::find(s.Cast.begin(), s.Cast.end(), guid) != s.Cast.end();
+            });
+            if (bot && !again)
+                LeaveAlone(bot, false);
+            g_stillLeftAlone[i] = g_stillLeftAlone.back();
+            g_stillLeftAlone.pop_back();
+        }
+    }
+
     void Finish(Sketch& s, char const* why)
     {
         if (s.Now == Sketch::Stage::Done)
@@ -972,7 +1008,11 @@
                 look->second.ShedAt = std::max<uint32>(1, Now());
             Player* bot = Find(guid);
             if (!bot)
+            {
+                g_stillLeftAlone.push_back(guid);
                 continue;
+            }
+            LeaveAlone(bot, false);
             bot->SetUInt32Value(UNIT_NPC_EMOTESTATE, 0);
             if (s.What == Aside::Sneak)
                 bot->RemoveVisFlag(UNIT_VIS_FLAGS_CREEP);
@@ -1030,6 +1070,7 @@
             names += (names.empty() ? "" : ", ") + bot->GetName();
             PveManager::SetNoticeHeld(bot->GetGUID(), true);
             Halt(s, s.Cast.size() - 1);
+            LeaveAlone(bot, true);
         }
         KeepPeace(s);
         TC_LOG_INFO("scripts.tales", "Aside {} ({}) sets out for {}: {}.", s.Id, Tales::KeyOf(what), s.PersonName, names);
@@ -1056,7 +1097,11 @@
                 continue;
             }
             if (!bot->IsAlive() || (bot->IsInCombat() && s.Now != Sketch::Stage::Landing))
+            {
+                if (Unit* other = bot->GetCombatManager().GetAnyTarget())
+                    TC_LOG_INFO("scripts.tales", "Aside {}: {} is in a fight with {}.", s.Id, bot->GetName(), other->GetName());
                 return Finish(s, bot->IsAlive() ? "it has come to blows" : "one of them died");
+            }
         }
 
         switch (s.Now)
@@ -1283,7 +1328,13 @@
             else
                 RunSketch(s);
             if (peace && s.Now != Sketch::Stage::Done)
+            {
                 KeepPeace(s);
+                for (ObjectGuid const& guid : s.Cast)
+                    if (Player* bot = Find(guid))
+                        LeaveAlone(bot, true);      // and a pet called in the meantime
+            }
         }
+        TickLeftAlone();
         g_sketches.remove_if([](Sketch const& s) { return s.Now == Sketch::Stage::Done; });
     }
