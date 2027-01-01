@@ -1724,7 +1724,8 @@ bool ArenaLive::Draw(Player* star, Unit* foe, Position const& from, Still& still
     Position const focus((at[0].GetPositionX() + at[1].GetPositionX()) / 2, (at[0].GetPositionY() + at[1].GetPositionY()) / 2,
         (at[0].GetPositionZ() + at[1].GetPositionZ()) / 2 + 1.3f);
 
-    // From the side he stands on, but always across the two, or one hides the other.
+    // From the side he stands on, across the two, or one hides the other, and a little round to where the face of the one it is a
+    // picture of can be seen: farther round when they stand apart, which brings them together, and hardly past something huge.
     Map const* map = star->GetMap();
     auto const open = [map, star](Position const& a, Position const& b)
     {
@@ -1733,11 +1734,13 @@ bool ArenaLive::Draw(Player* star, Unit* foe, Position const& from, Still& still
     };
     float const gap = at[0].GetExactDist2d(&at[1]);
     float const axis = gap > 0.3f ? at[0].GetAbsoluteAngle(&at[1]) : star->GetOrientation();
-    float const side = std::sin(from.GetExactDist2d(&focus) > 0.5f ? focus.GetAbsoluteAngle(&from) - axis : 1.0f) < 0.0f ? -float(M_PI_2) : float(M_PI_2);
+    float const side = std::sin(from.GetExactDist2d(&focus) > 0.5f ? focus.GetAbsoluteAngle(&from) - axis : 1.0f) < 0.0f ? -1.0f : 1.0f;
+    float const lean = gap > 5.0f ? 0.75f : foe->GetCombatReach() > 3.0f ? 0.2f : 0.45f;
+    float const across = float(M_PI_2);
     float const away = std::clamp(9.0f + gap * 0.9f, 10.0f, 26.0f);
     Position eye;
     bool found = false;
-    for (float const turn : { side - 0.3f, side + 0.3f, side - 0.7f, side + 0.7f, side + float(M_PI) - 0.3f, side + float(M_PI) + 0.3f })
+    for (float const turn : { side * (across - lean), -side * (across - lean), side * across, -side * across, side * (across + 0.4f), -side * (across + 0.4f) })
     {
         for (float const high : { 0.16f, 0.32f })
         {
