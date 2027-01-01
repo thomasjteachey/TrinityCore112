@@ -33,6 +33,11 @@ drive() {
       play "$(wanted "${MATCHES[n]}")"
     fi
     before=${MATCHES[n]}
+    case ${MATCHES[n]} in
+      escape | cancel)      # an arena: its bots come a little after the player, and without them it is over at once
+        until out=$(gm "pinfo $WHO"); [[ $out == *"Map: "* && $out != *"Map: Kalimdor"* ]]; do sleep 2; done
+        sleep 10 ;;
+    esac
     until out=$(gm "bgstart $WHO"); [[ $out == *"Skipped"* ]]; do sleep 2; done
     note "${MATCHES[n]}: $out"
     case ${MATCHES[n]} in

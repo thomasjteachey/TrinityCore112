@@ -11,7 +11,8 @@
 --   cancel   a 3v3 arena skirmish, left while it is under way: the realm breaks it off (EndNow)
 --   empty    Arathi Basin, left while it is under way: nobody but bots is in it any more, so the realm ends it
 -- The victory podium is on in watch, where it follows the play without the scores between them, and in escape, where it must not
--- come by itself; off in the others, which are about the scores.
+-- come by itself; off in the others, which are about the scores. In both the play is seen a second time by Replay Play of the
+-- Game on the scoreboard, with the podium beside it and without. The winners on the podium have to stand, not to hover.
 -- It starts beside the arena battlemaster in Orgrimmar, where every match puts it back. The realm needs
 -- Centurion.PlayOfTheGame.Enable = 1 and, as its matches here are all bots, MinScore = 1.
 -- "CHECK ok/FAIL" lines are the verdict.
@@ -52,6 +53,26 @@ local function Inside() return select(2, IsInInstance()) ~= "none" end
 local function PodiumUp() return CenturionVictoryPodium ~= nil and CenturionVictoryPodium:IsVisible() and true or false end
 local function PodiumFollows() return CenturionAfterPlayOfTheGame ~= nil and GetCVar("victoryPodium") == "1" and CenturionPodium_GetNumPlaces() > 0 end
 
+-- Which animations the winners play, frame by frame (Types.h in the client: 0 stands, 193 hovers), and for how many frames.
+local function LookAtWinners(seen)
+    if not (MadosQAPodiumAnimation and PodiumUp()) then return end
+    for place = 1, 3 do
+        local anim = MadosQAPodiumAnimation(place)
+        if anim then
+            seen.anims[place] = seen.anims[place] or {}
+            seen.anims[place][anim] = (seen.anims[place][anim] or 0) + 1
+        end
+    end
+end
+local function TheyStand(seen)
+    for place = 1, 3 do
+        local words = {}
+        for anim, frames in pairs(seen.anims[place] or {}) do table.insert(words, ("%d for %d frames"):format(anim, frames)) end
+        L(("winner %d played animation %s"):format(place, table.concat(words, ", ")))
+        Check(seen.anims[place] and seen.anims[place][0] and not seen.anims[place][193], ("winner %d stands on the podium"):format(place))
+    end
+end
+
 -- What the play must not cause: the interface hearing of its stand-ins, whose GUIDs begin with F000.
 local heard = { log = 0, arena = 0 }
 local events = CreateFrame("Frame")
@@ -69,7 +90,7 @@ end)
 
 -- The end of a match, frame by frame.
 local seen, burstNext, burstUntil = nil, 0, 0
-local function Forget() seen = { frames = 0, longest = 0, nearest = 1e9, farthest = 0, moved = 0, most = 0, maxDark = 0 } end
+local function Forget() seen = { frames = 0, longest = 0, nearest = 1e9, farthest = 0, moved = 0, most = 0, maxDark = 0, anims = {} } end
 Forget()
 local watch = CreateFrame("Frame")
 watch:SetScript("OnUpdate", function(_, elapsed)
@@ -91,6 +112,7 @@ watch:SetScript("OnUpdate", function(_, elapsed)
         end
     end
     if not Inside() then return end
+    LookAtWinners(seen)
     local state, dark = CenturionPlayOfTheGame("state")
     if WorldStateScoreFrame:IsVisible() and (seen.over or not seen.began) and not seen.scores then seen.scores = now end
     if state == "playing" then
@@ -106,6 +128,7 @@ watch:SetScript("OnUpdate", function(_, elapsed)
             seen.picture = now
             local q = QA()
             seen.missing, seen.actors, seen.arrived = q.missing, q.actors, q.arrived
+            seen.place = { q.sx, q.sy, q.sz }
             L("the picture begins: " .. Describe(q))
         end
         if seen.picture and not seen.over then
@@ -186,6 +209,18 @@ local function JoinArathi()
     HideUIPanel(PVPParentFrame)
 end
 
+-- The arena battlemaster's window: the Arena Master's (CENTURION_ArenaMaster.lua), which puts the stock one away, or that one.
+local function ArenaWindow() return ArenaFrame:IsShown() or CenturionArenaMaster ~= nil and CenturionArenaMaster:IsShown() end
+local function JoinSkirmish()
+    if CenturionArenaMaster and CenturionArenaMaster:IsShown() then
+        SendAddonMessage("CCGAMEREQ", "ARENAMASTER:JOIN:S:3:0", "WHISPER", UnitName("player"))      -- as its Join button does: 3v3, alone
+        CenturionArenaMaster:Hide()
+    else
+        MadosQASecure("JoinBattlefield(2)")         -- the second practice row: a 3v3 skirmish
+        HideUIPanel(ArenaFrame)
+    end
+end
+
 -- As in victory_podium.lua: the battlemaster opens the arena window by gossip or at once, asked in three ways.
 local function JoinArena()
     SetCVar("autointeract", "1")
@@ -196,15 +231,14 @@ local function JoinArena()
     for _, way in ipairs({ "RunBinding('INTERACTTARGET')", 'TargetUnit("Zeggon Botsnap") InteractUnit("target")', "RunBinding('INTERACTTARGET')" }) do
         MadosQASecure(way)
         Sleep(2)
-        if GetGossipOptions() and not ArenaFrame:IsShown() then
+        if GetGossipOptions() and not ArenaWindow() then
             SelectGossipOption(1)
             Sleep(2)
         end
-        if ArenaFrame:IsShown() then break end
+        if ArenaWindow() then break end
     end
-    if not ArenaFrame:IsShown() then return Quit("the arena window never opened") end
-    MadosQASecure("JoinBattlefield(2)")             -- the second practice row: a 3v3 skirmish
-    HideUIPanel(ArenaFrame)
+    if not ArenaWindow() then return Quit("the arena window never opened") end
+    JoinSkirmish()
 end
 
 local function WaitFor(seconds, condition)
@@ -216,10 +250,45 @@ local function WaitFor(seconds, condition)
     return condition()
 end
 
--- Wherever it ended: nothing of it is left, the interface is as it was.
+-- Wherever it ended: nothing of it is left, the interface is as it was. The clip itself is kept until the match is left.
 local function Clean(where)
     local q = QA()
-    Check(not Showing() and UIParent:IsShown() and q.here == 0 and q.size == 0, where .. ": nothing of it is left, the interface is there")
+    Check(not Showing() and UIParent:IsShown() and q.here == 0 and (q.size == 0 or where ~= "outside"), where .. ": nothing of it is left, the interface is there")
+end
+
+-- Replay Play of the Game on the final scoreboard: the same once more, then what was there before.
+local function Again()
+    local first, podium, button = seen, PodiumUp(), CenturionPlayOfTheGameAgain
+    local there = button ~= nil and button:IsVisible()
+    Check(there, "Replay Play of the Game is on the scoreboard")
+    if not there then return end
+    L(("the button: %.0f to %.0f, %.0f to %.0f high; the scoreboard ends at %.0f; its words are %.0f of %.0f wide"):format(button:GetLeft(), button:GetRight(), button:GetBottom(), button:GetTop(),
+        WorldStateScoreFrame:GetRight() - 117, button:GetFontString():GetStringWidth(), button:GetWidth()))
+    Check(button:GetRight() <= WorldStateScoreFrame:GetRight() - 117 and button:GetFontString():GetStringWidth() < button:GetWidth() - 12, "it is inside the scoreboard, and its words inside it")
+    local mode = MODE
+    MODE = mode .. " again"
+    Forget()
+    burstNext, burstUntil = GetTime(), GetTime() + 25
+    button:Click()
+    Check(Showing() and not UIParent:IsShown() and select(2, CenturionPlayOfTheGame("state")) == 1, "black at once, with the interface away")
+    WaitFor(25, function() return seen.over end)
+    Check(seen.over and seen.picture, "the play is seen again, to its end")
+    if seen.over and seen.picture then
+        Check(seen.handled == seen.packets and seen.packets == (first.packets or seen.packets), ("%d of %d packets were played again"):format(seen.handled, seen.packets))
+        Check(seen.missing == 0 and seen.actors == first.actors, ("all %d stand-ins were there again"):format(seen.actors))
+        local off = 0
+        for axis = 1, 3 do off = math.max(off, math.abs(seen.place[axis] - first.place[axis])) end
+        Check(off < 1, ("the star begins where it did (%.2f yd off)"):format(off))
+        Check(seen.nearest > 0.5 and seen.farthest < 16, "the camera stayed behind the star")
+        Check(heard.log == 0 and heard.arena == 0, "nobody heard of it")
+    end
+    Sleep(5)
+    Check(PodiumUp() == podium and UIParent:IsShown() and WorldStateScoreFrame:IsVisible() and button:IsVisible(), "then what was there before: " .. (podium and "the podium beside the scores" or "the scores"))
+    Clean("in the match")
+    if podium then TheyStand(seen) end
+    burstUntil = 0
+    Shot("after the second time")
+    MODE = mode
 end
 
 local function Verdict()
@@ -297,7 +366,9 @@ local function Verdict()
     Clean("in the match")
     Check(WorldStateScoreFrame:IsVisible() and WorldStateScoreFrameLeaveButton:IsVisible(), "the final scores and their button are up")
     L("the podium is " .. tostring(PodiumUp()))
+    if MODE == "watch" and PodiumFollows() then TheyStand(seen) end
     Shot("after it")
+    if MODE == "watch" or MODE == "escape" then Again() end
 end
 
 local function Match(mode)

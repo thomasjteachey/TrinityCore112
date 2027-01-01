@@ -6,6 +6,7 @@ test_play_of_the_game_ui.py and a stand-in for the client's CenturionPodium func
   * by itself once a match, after the play or at once when there is none, and the scores open beside it,
   * never over scores the player asked for, not when the match is about to close, and not with the option off,
   * Show Podium on the final scoreboard brings it at any time, and is there only when it can,
+  * Replay Play of the Game beside it shows that again, and then what was there before,
   * the interface is always back afterwards, and nothing is left outside,
   * what earned a place is in words, and a reason only a newer server knows leaves the name alone.
 """
@@ -27,7 +28,8 @@ local more = {
     HookScript = function(self, name, f) local old = self.scripts[name]; self.scripts[name] = function(...) if old then old(...) end f(...) end end,
     GetWidth = function() return 1365 end, GetHeight = function() return 24 end,
     GetPoint = function(self) return self.point or "TOP", UIParent, "TOP", 0, -100 end,
-    SetPoint = function(self, point) self.point = point end,
+    SetPoint = function(self, point, to) self.point, self.to = point, to end,
+    GetRight = function(self) return self.right end,
     SetText = function(self, text) TEXTS[self] = text or ""; get(self, "SetText")(self, text) end,
 }
 frameMeta.__index = function(self, key) return more[key] or get(self, key) end
@@ -58,7 +60,7 @@ function Decided(play, places, left)
     EXPIRES, PLACES = left or 60000, places or 3
     WINNER = 0
     STOPS, LEFT, MENU, CLOCK, CLOSING, MISMATCH = 0, 0, nil, 0, nil, 0
-    if play then PLAY, STATE, DARK = { "Star", 1, false, 1, 3, "Victim", 0 }, "playing", 0 end
+    if play then PLAY, STATE, DARK, KEPT = { "Star", 1, false, 1, 3, "Victim", 0 }, "playing", 0, not LATE end
     WorldStateScoreFrame_Update()
     Tick()
 end
@@ -71,6 +73,9 @@ function See()
     return UIParent:IsShown() and (WorldStateScoreFrame:IsVisible() and "scores" or "game") or "away"
 end
 function Offered() return visible("CenturionVictoryPodiumAgain") end
+function Replays() return visible("CenturionPlayOfTheGameAgain") end
+-- where that button is: after which one, in the row ("LEFT") or above it
+function Row() local b = CenturionPlayOfTheGameAgain; return b.to == WorldStateScoreFrameLeaveButton and "leave" or b.to == CenturionVictoryPodiumAgain and "podium", b.point end
 function Says(words) for _, text in pairs(TEXTS) do if text:gsub("^|c.-|r  ", "") == words then return true end end return false end
 """
 
@@ -143,6 +148,45 @@ for kind in ("pvp", "arena"):
     check(kind + ": outside", see(lua, "Outside()"), ("game", False))
     lua.execute(f'Enter("{kind}"); Decided(false); Wait(1)')
     check(kind + ": the next match has its own", see(lua), ("alone", False))
+
+# the play once more, from the scores
+for order in (("CenturionPlayOfTheGame", "CenturionVictoryPodium"), ("CenturionVictoryPodium", "CenturionPlayOfTheGame")):
+    tag = " (podium loaded first)" if order[0] == "CenturionVictoryPodium" else ""
+    lua = client(order=order)
+    lua.execute("Decided(true); Until(99); Wait(1)")
+    check("again: not while the podium is alone" + tag, (see(lua), lua.eval("Replays()")), (("alone", False), False))
+    check("again: with the scores beside it, after Show Podium" + tag, (see(lua, "Wait(10)"), lua.eval("Replays()"), lua.eval("(Row())"), lua.eval("(select(2, Row()))")), (("beside", True), True, "podium", "LEFT"))
+    for turn in ("", " a second time"):
+        lua.execute('Press("CenturionPlayOfTheGameAgain")')
+        check("again: the play has the screen at once" + turn + tag, (lua.eval("STATE"), see(lua), lua.eval("CenturionPlayOfTheGameFrame:IsVisible()")), ("playing", ("away", False), True))
+        lua.execute("Wait(3)")
+        check("again: and keeps it" + turn + tag, (lua.eval("STATE"), see(lua), lua.eval("Replays()")), ("playing", ("away", False), False))
+        lua.execute("Until(99); Wait(1)")
+        check("again: then the podium beside the scores, as before" + turn + tag, (see(lua), lua.eval("Replays()"), lua.eval("LEFT_EDGE > 0.3"), lua.eval("CenturionPlayOfTheGameFrame:IsVisible()")), (("beside", True), True, True, False))
+    lua.execute('Press("CenturionPlayOfTheGameAgain"); Wait(3); Press("CenturionPlayOfTheGameSkip"); Wait(5)')
+    check("again: skipped, the scores alone" + tag, (see(lua), lua.eval("Replays()"), lua.eval("VISIBLE")), (("scores", True), True, True))
+    lua.execute('Press("CenturionPlayOfTheGameAgain"); Until(99); Wait(5)')
+    check("again: from the scores alone back to them" + tag, (see(lua), lua.eval("Replays()"), lua.eval("VISIBLE")), (("scores", True), True, True))
+    lua.execute('Press("CenturionVictoryPodiumAgain"); Wait(12); Press("CenturionPlayOfTheGameAgain"); Wait(3); Press("CenturionPlayOfTheGameLeave")')
+    check("again: leaving from it" + tag, lua.eval("LEFT"), 1)
+    check("again: nothing is left outside" + tag, (see(lua, "Outside()"), lua.eval("VISIBLE")), (("game", False), True))
+    lua.execute('Enter("pvp"); Decided(false); Wait(12)')
+    check("again: none in the next match, which had no play" + tag, (see(lua), lua.eval("Replays()")), (("beside", True), False))
+
+lua = client()
+lua.execute('CVARS.victoryPodium = "0"; Decided(true); Until(99); Wait(1)')
+check("again without a podium: beside Leave Battleground", (see(lua), lua.eval("Replays()"), lua.eval("(Row())"), lua.eval("(select(2, Row()))")), (("scores", False), True, "leave", "LEFT"))
+check("... and back to the scores", see(lua, 'Press("CenturionPlayOfTheGameAgain"); Until(99); Wait(1)'), ("scores", False))
+lua = client()
+lua.execute("LATE = true; Decided(true); Until(99); Wait(12)")
+check("too late for its card: no button yet", (see(lua), lua.eval("Replays()")), (("beside", True), False))
+lua.execute("LATE = nil; KEPT = true; Wait(0.1)")
+check("... but as soon as it is here", lua.eval("Replays()"))
+lua = client("arena")
+lua.execute("WorldStateScoreFrame.right = 672; WorldStateScoreFrameLeaveButton.right = 380; Decided(true); Until(99); Wait(12); CenturionVictoryPodiumAgain.right = 506; Wait(0.1)")
+check("a narrow scoreboard: above the row", (lua.eval("(Row())"), lua.eval("(select(2, Row()))")), ("podium", "BOTTOMRIGHT"))
+lua.execute("WorldStateScoreFrame.right = 1040; CenturionVictoryPodiumAgain.right = 700; Wait(0.1)")
+check("a wide one: in it", lua.eval("(select(2, Row()))"), "LEFT")
 
 for reason, says in ((0, "12 Killing Blows"), (9, "12 seconds of Hard CC"), (10, "12 Clutch Heals"), (11, "12 Interrupts"), (12, "12 Kills in a Row"),
                      (13, "12 Teammates Avenged"), (14, "Never Died"), (99, "")):

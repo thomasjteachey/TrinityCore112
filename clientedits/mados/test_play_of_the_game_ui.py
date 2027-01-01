@@ -80,6 +80,7 @@ function ToggleUI() if UIParent:IsShown() then UIParent:Hide(); SetUIVisibility(
 
 -- the client: 0.3 s to black, 1.5 s of card, 5 s of play, 0.3 s to black, half a second to load the player's own place
 STATE, STOPS, DARK, CLOCK, CLOSING, MOVED, ZOOMED = "idle", 0, 0, 0, nil, false, 0
+KEPT = false            -- the clip is here: it can be seen again
 PLAY = { "Star", 1, false, 1, 3, "Victim", 0 }
 function CenturionPlayOfTheGame(command)
     if command == "stop" then
@@ -90,8 +91,10 @@ function CenturionPlayOfTheGame(command)
     elseif command == "play" then
         if STATE ~= "playing" then return end
         return unpack(PLAY)
+    elseif command == "replay" and STATE == "idle" and KEPT then
+        STATE, DARK, CLOCK, CLOSING = "playing", 1, 0.3, nil
     end
-    return STATE, DARK, MOVED
+    return STATE, DARK, MOVED, STATE == "idle" and KEPT
 end
 function SCRIPT()
     CLOCK = CLOCK + 0.02
@@ -115,11 +118,11 @@ CenturionMatchOptionsPanel = "match page"
 CenturionOptions = { home = "home", Section = function(page, key) return { CVarCheck = function(_, name, cvar) BOX = { page = page, key = key, name = name, cvar = cvar } end } end }
 
 function Enter(kind) KIND, WINNER, ARENA = kind, nil, kind == "arena"; WorldStateScoreFrame:Hide(); Fire("PLAYER_ENTERING_WORLD"); Tick(3) end
-function Leave() Fire("PLAYER_LEAVING_WORLD"); STATE, DARK = "idle", 0; KIND, WINNER = "none", nil; WorldStateScoreFrame:Hide(); Fire("PLAYER_ENTERING_WORLD"); Tick(3) end
+function Leave() Fire("PLAYER_LEAVING_WORLD"); STATE, DARK, KEPT = "idle", 0, false; KIND, WINNER = "none", nil; WorldStateScoreFrame:Hide(); Fire("PLAYER_ENTERING_WORLD"); Tick(3) end
 function Over(play)
     WINNER = 0; WorldStateScoreFrame:Show()
     STOPS, LEFT, MENU, CLOCK, CLOSING, MISMATCH = 0, 0, nil, 0, nil, 0
-    if play then PLAY, STATE, DARK = play, "playing", 0 end
+    if play then PLAY, STATE, DARK, KEPT = play, "playing", 0, not LATE end
     Tick()
 end
 function Until(clock) while STATE == "playing" and CLOCK < clock do Tick() end end
@@ -304,6 +307,24 @@ def main(root):
     run("Until(99); Tick(20)")
     back("arena")
     run("Leave()")
+
+    # Once more, from the scores.
+    run("Enter('pvp'); Over({ 'Star', 1, false, 1, 3, 'Victim', 0 }); Until(4.0)")
+    check("again: not while it is still seen", (ev("CenturionReplayPlayOfTheGame()"), ev("CLOCK > 3.9")), (False, True))
+    run("Until(99); Tick(20)")
+    for way, end in (("to its end", "Until(99); Tick(20)"), ("skipped", "Until(4.0); Press('CenturionPlayOfTheGameSkip'); Tick(80)"), ("Escape on the card", "Until(1.0); ToggleGameMenu(); Tick(80)")):
+        check(f"again, {way}: it begins", ev("CenturionReplayPlayOfTheGame()"), True)
+        check(f"again, {way}: black in the same frame, with its card, its buttons and no interface",
+              (ev(here), ev("UIParent.shown"), ev("VISIBLE"), ev("(select(2, Line(1, 2)))"), ev("(select(2, Line(2, 2)))"), ev("CenturionPlayOfTheGameSkip:IsVisible()")), (True, False, False, 1, 0, True))
+        run("Tick(3)")
+        check(f"again, {way}: and it stays so", (ev("(select(2, Line(1, 2)))"), ev("(select(2, Line(2, 2)))")), (1, 0))
+        if "card" not in way:
+            run("Until(3.9)")
+            check(f"again, {way}: then the play with its caption", (ev("(select(2, Line(1, 2)))"), ev("(select(2, Line(2, 2)))"), ev(mouse)), (0, 1, False))
+        run(end)
+        back(f"again, {way}")
+    run("Leave()")
+    check("again: not outside", (ev("CenturionReplayPlayOfTheGame()"), ev(here), ev("UIParent.shown")), (False, False, True))
 
     # The words.
     for play, want in (

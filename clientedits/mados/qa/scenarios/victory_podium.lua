@@ -52,9 +52,14 @@ end
 -- When the match ended, when the picture went black and when the podium was there, frame by frame.
 -- The Play of the Game, where the realm has that on, comes first: everything counts from its end then.
 local playing, ended, played, begun, shown, buttonless
+local animations            -- of each winner, frame by frame (Types.h in the client: 0 stands, 193 hovers)
 local watch = CreateFrame("Frame")
 watch:SetScript("OnUpdate", function()
     local now = GetTime()
+    for place = 1, shown and MadosQAPodiumAnimation and 3 or 0 do
+        local animation = MadosQAPodiumAnimation(place)
+        if animation then animations[place] = animations[place] or {} animations[place][animation] = true end
+    end
     if now < burstUntil and now >= burstNext then
         burstNext = math.max(burstNext + 1 / 12, now)
         shotCount = shotCount + 1
@@ -163,6 +168,9 @@ local function LookAtPodium()
     Check(WorldStateScoreFrame:IsVisible() and WorldStateScoreFrameLeaveButton:IsVisible() and WorldStateScoreFrameLeaveButton:IsEnabled() == 1, "the scores open by themselves, with their leave button")
     L(("the scores end at %.3f of the screen"):format(ScoresEdge()))
     Check(select(1, Rect(WorldStateScoreFrame, 13)) >= 0 and Between(Anchors("beside the scores"), ScoresEdge(), 1), "the podium is right of them")
+    for place = 1, MadosQAPodiumAnimation and count or 0 do
+        Check(animations[place] and animations[place][0] and not animations[place][193], ("winner %d stands, and does not hover"):format(place))
+    end
     return true
 end
 
@@ -184,6 +192,18 @@ local function JoinBattleground(wanted)
     HideUIPanel(PVPParentFrame)
 end
 
+-- The arena battlemaster's window: the Arena Master's (CENTURION_ArenaMaster.lua), which puts the stock one away, or that one.
+local function ArenaWindow() return ArenaFrame:IsShown() or CenturionArenaMaster ~= nil and CenturionArenaMaster:IsShown() end
+local function JoinSkirmish()
+    if CenturionArenaMaster and CenturionArenaMaster:IsShown() then
+        SendAddonMessage("CCGAMEREQ", "ARENAMASTER:JOIN:S:3:0", "WHISPER", UnitName("player"))      -- as its Join button does: 3v3, alone
+        CenturionArenaMaster:Hide()
+    else
+        MadosQASecure("JoinBattlefield(2)")         -- the second practice row: a 3v3 skirmish
+        HideUIPanel(ArenaFrame)
+    end
+end
+
 -- The battlemaster opens the arena window by gossip or at once; three ways to talk to him, one after the other.
 local function JoinArena()
     SetCVar("autointeract", "1")
@@ -196,17 +216,16 @@ local function JoinArena()
         MadosQASecure(way)
         Sleep(2)
         local options = { GetGossipOptions() }
-        if #options > 0 and not ArenaFrame:IsShown() then
+        if #options > 0 and not ArenaWindow() then
             L("gossip: " .. table.concat({ tostringall(unpack(options)) }, "; "))
             SelectGossipOption(1)
             Sleep(2)
         end
-        if ArenaFrame:IsShown() then break end
+        if ArenaWindow() then break end
     end
-    L("arena window " .. tostring(ArenaFrame:IsShown()))
+    L("arena window " .. tostring(ArenaWindow()))
     Shot("battlemaster")
-    MadosQASecure("JoinBattlefield(2)")             -- the second practice row: a 3v3 skirmish
-    HideUIPanel(ArenaFrame)
+    JoinSkirmish()
 end
 
 local function Outside()
@@ -238,7 +257,7 @@ local function KeyOff()
 end
 
 local function Match(full, off)
-    playing, ended, played, begun, shown, buttonless = false, nil, nil, nil, nil, nil
+    playing, ended, played, begun, shown, buttonless, animations = false, nil, nil, nil, nil, nil, {}
     L("where " .. where .. ", podium functions " .. tostring(CenturionPodium_Show ~= nil) .. ", option " .. tostring(GetCVar("victoryPodium")))
     if where == "arena" then JoinArena() else JoinBattleground(where) end
     local invited

@@ -290,6 +290,8 @@ starts and ends each match itself (`.bgstart`, `.bgend`, said by the GM test acc
 needs those commands of `cs_bgqueue.cpp`. `full` first ends a short match with `Centurion.VictoryPodium.Enable = 0`, which has to
 look as ever, and does the longer checks in the next. Exit code 0 = all passed. `../test_victory_podium_ui.py <Mados source root>`
 checks without a client when the podium comes and when it does not.
+`MadosQAPodiumAnimation(place)` (automation builds) tells which animation a winner plays: the winners are sent without gravity, which
+the client shows as hovering (193) wherever it does not ask whether they are the podium's. They have to stand (0) between two emotes.
 `make_podium_gif.py <run folder> <out.gif> [crop] [width] [seconds]` turns the pictures around the last match's end into a GIF.
 
 The podium stands at one spot of each map, `SpotOf()` in the server's `BattlegroundPodium.cpp`. `podium_spots.py <mmaps folder> <map> <x>
@@ -303,7 +305,8 @@ camera (`MadosQAVictoryPodium`, test builds only), and puts them on one sheet, `
 CenturionDev in one login of Madosprobe, about ten minutes, and looks at the end of each: the realm's key off, a play far away seen to
 its end (filmed), Escape in the middle of one in an arena, the option off, an arena broken off because we leave it, and a battleground
 that everybody leaves. The victory podium is on in the second, where it follows the play under the same black, and in the third, where
-the skip keeps it away. "leave late" are two more: Leave Battleground in the middle of a play, and a card whose clip never arrives. The
+the skip keeps it away. In both the play is then seen once more by Replay Play of the Game on the scoreboard: the same packets, the
+star in the same place, and behind it what was there before. "leave late" are two more: Leave Battleground in the middle of a play, and a card whose clip never arrives. The
 matches start and end over the realm's console (`.bgstart`, `.bgend`). The script sets `Centurion.PlayOfTheGame.Enable`, `MinScore = 1`
 (everybody but Madosprobe is a bot there, and bots count for less) and `Measure = 1` on the realm and puts back what was there. It prints
 the verdict of the client and, from the realm's log, of `play_of_the_game_realm.py`: what recording cost, and that every recording was

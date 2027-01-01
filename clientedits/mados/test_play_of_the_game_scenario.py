@@ -23,6 +23,7 @@ function SetCVar(k, v) CV[k] = v end  function GetCVar(k) return CV[k] end  func
 function Screenshot() SHOTS = SHOTS + 1 end
 function CreateFrame() return { RegisterEvent = function() end, SetScript = function(_, k, f) if k == "OnUpdate" then table.insert(UPD, f) else table.insert(EV, f) end end } end
 local function Frame(up) return { IsShown = up, IsVisible = up, Click = function() end } end
+ONCE, AGAIN = nil, nil
 KIND, WINNER, QUEUED, SINCE, OVERAT, ACTED, UI, SCORES, MENU, ARENA = "none", nil, nil, 0, nil, nil, true, false, false, false
 UIParent = Frame(function() return UI end)
 GameMenuFrame = Frame(function() return MENU end)
@@ -33,7 +34,7 @@ PVPParentFrameTab2 = Frame(function() return true end)
 CenturionPlayOfTheGameCheck = { GetChecked = function() return CV.playOfTheGame == "1" end, IsVisible = function() return PAGE ~= nil end }
 function CenturionPlayOfTheGameCheck.GetParent() return { GetParent = function() return BAD ~= "nopage" and { name = "Display", GetParent = UIParent } or nil end } end
 CenturionOptions = { Open = function(page) PAGE = page end }
-function Out() if BAD == "stuck" then return end PODIUM = nil KIND, WINNER, QUEUED, PLAYING, SCORES, UI = "none", nil, nil, nil, false, BAD ~= "uilost" end
+function Out() if BAD == "stuck" then return end PODIUM, ONCE, AGAIN = nil, nil, nil KIND, WINNER, QUEUED, PLAYING, SCORES, UI = "none", nil, nil, nil, false, BAD ~= "uilost" end
 WorldStateScoreFrameLeaveButton.Click = Out
 function IsInInstance() return KIND ~= "none" and 1 or nil, KIND end
 function GetInstanceInfo() return "Somewhere" end
@@ -56,7 +57,15 @@ if BAD:find("^podium") then
     function CenturionAfterPlayOfTheGame() end
     function CenturionPodium_GetNumPlaces() return BAD == "podiumnone" and 0 or 3 end
     CenturionVictoryPodium = Frame(function() return PODIUM ~= nil end)
+    function MadosQAPodiumAnimation() return PODIUM and (BAD == "podiumhovers" and 193 or 0) or nil end
 end
+-- Once there has been a play: black at once, then the same again, then what was there before.
+local function Edge(name, at) return function() return at end end
+WorldStateScoreFrame.GetRight = Edge("right", 900)
+CenturionPlayOfTheGameAgain = Frame(function() return SCORES and UI and ONCE and BAD ~= "noreplay" and true or false end)
+for name, at in pairs({ GetLeft = 500, GetRight = BAD == "outofit" and 800 or 680, GetBottom = 100, GetTop = 122, GetWidth = 180 }) do CenturionPlayOfTheGameAgain[name] = Edge(name, at) end
+function CenturionPlayOfTheGameAgain.GetFontString() return { GetStringWidth = function() return 150 end } end
+function CenturionPlayOfTheGameAgain.Click() AGAIN, PODIUM = PODIUM or 0, nil PLAYING, UI = T - 0.31, false end
 CenturionPlayOfTheGameFrame = Frame(function() return PLAYING ~= nil end)
 CenturionPlayOfTheGameSkip = Frame(function() return PLAYING ~= nil and BAD ~= "nobuttons" end)
 CenturionPlayOfTheGameLeave = Frame(function() return PLAYING ~= nil end)
@@ -88,6 +97,8 @@ for i = 1, 60000 do
     end
     if PLAYING and (OVERAT and T > OVERAT or T > PLAYING + 7.8 or LATE and BAD ~= "waits" and T > PLAYING + 1.5) and BAD ~= "endlessplay" then
         if CenturionAfterPlayOfTheGame and BAD ~= "podiumnone" and CV.victoryPodium == "1" and (not OVERAT or BAD == "podiumcovers") then PODIUM = T end
+        ONCE = true
+        if AGAIN then PODIUM, AGAIN = AGAIN ~= 0 and BAD ~= "podiumlost" and AGAIN or nil, nil end
         PLAYING, UI, OVERAT = nil, not PODIUM or BAD == "podiumflash" or BAD == "podiumcovers", nil
     end
     if PODIUM and T > PODIUM + 10 then UI = BAD ~= "podiumstays" elseif PODIUM and BAD == "podiumflash" and T > PODIUM + 0.3 then UI = false end
@@ -101,6 +112,7 @@ BAD = {     # what is wrong with the client, and what the scenario has to say ab
     "missing": "stand-ins were there", "camera": "the camera stayed", "packets": "packets were played", "falls": "the player stood still",
     "log": "combat log", "leftover": "nothing of it is left", "uilost": "the interface is there", "endlessplay": "it ended",
     "keyignored": "FAIL keyoff: nothing plays", "tooearly": "still under way when we left",
+    "noreplay": "is on the scoreboard", "outofit": "inside the scoreboard", "podiumhovers": "stands on the podium", "podiumlost": "what was there before",
     "podium": None, "podiumnone": None, "podiumflash": "nothing between them", "podiumcovers": "no podium over the scores",
     "podiumstays": "then the final scores", "nopage": "on the page that opened", "noqueue": "quit: never invited", "endless": "quit: the match never ended", "stuck": "quit: never got out",
 }
