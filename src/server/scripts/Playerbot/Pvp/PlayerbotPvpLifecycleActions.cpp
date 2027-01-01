@@ -4461,8 +4461,14 @@ constexpr uint32 kEnvironmentalMagmaDamageAuraId = 57634;
         float const distanceToTarget = player->GetDistance(target);
         if (player->InBattleground() && distanceToTarget > desiredDistance)
         {
+            // How far the target may move before the bot turns after it: a
+            // little way when it is close. At a flat thirty yards, two riders
+            // who meant to fight each other both held their line to where the
+            // other had been, and rode past.
+            constexpr float kHeadingTolerance = 0.15f;
+            float const destinationTolerance = std::clamp(distanceToTarget * kHeadingTolerance, 3.0f, 30.0f);
             Position destination = target->GetPosition();
-            bool const moved = IssueMovePointThrottled(player, destination, 30.0f, 2000);
+            bool const moved = IssueMovePointThrottled(player, destination, destinationTolerance, 500);
             EmitBattlegroundGmDebug(player,
                 "move-toward-unit mode=battleground-segmented target=" + target->GetName() +
                 " dist=" + std::to_string(int32(distanceToTarget)) +
