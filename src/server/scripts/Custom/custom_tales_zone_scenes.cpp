@@ -24,11 +24,14 @@ namespace Tales
 {
 std::vector<ZoneText> const& ZoneTextsEast1();
 std::vector<ZoneText> const& ZoneTextsEast2();
+std::vector<ZoneText> const& ZoneTextsNorth1();
+std::vector<ZoneText> const& ZoneTextsNorth2();
+std::vector<ZoneText> const& ZoneTextsKalimdor1();
 
 std::vector<ZoneText> ZoneTexts()
 {
     std::vector<ZoneText> all;
-    for (std::vector<ZoneText> const* part : { &ZoneTextsEast1(), &ZoneTextsEast2() })
+    for (std::vector<ZoneText> const* part : { &ZoneTextsEast1(), &ZoneTextsEast2(), &ZoneTextsNorth1(), &ZoneTextsNorth2(), &ZoneTextsKalimdor1() })
         all.insert(all.end(), part->begin(), part->end());
     return all;
 }
