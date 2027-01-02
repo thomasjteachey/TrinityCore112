@@ -170,6 +170,7 @@ namespace
     Position const HOME(-13225.6f, 222.3f, 33.24f, 4.26f);    // beside the keeper in front of the Gurubashi Arena
     constexpr uint32 HOME_MAP = 0;
     constexpr uint32 VISITORS_MAX = 10;                       // MapDifficulty.dbc says the same
+    constexpr size_t PETS_ALWAYS = 12;                        // of each visitor find room, however many the others have brought
     G3D::Vector2 const RING(-14.0f, -6.0f);
     constexpr float RING_RADIUS = 8.0f;
     G3D::Vector2 const SHRINE(-34.0f, -17.0f);
@@ -363,7 +364,10 @@ namespace
     std::map<uint32 /*entry*/, Legend> _legends;
 
     bool Enabled() { return sConfigMgr->GetBoolDefault("Centurion.PetGarden.Enable", false, true); }
-    uint32 MaxPets() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.MaxPets", 12, true), 1, 30)); }
+    // Of one player; 0 is as many as they have. Everybody's together stop at GardenMax(): each pet looks at all those around it when it
+    // moves, so ten visitors with every pet there is would cost a hundred times what one of them does.
+    uint32 MaxPets() { return uint32(std::max(sConfigMgr->GetIntDefault("Centurion.PetGarden.MaxPets", 0, true), 0)); }
+    uint32 GardenMax() { return uint32(std::max(sConfigMgr->GetIntDefault("Centurion.PetGarden.MaxPetsTogether", 500, true), 0)); }
     uint32 FruitSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.FruitMinutes", 120, true), 1, 10080)) * MINUTE; }
     uint32 FruitMax() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.FruitPerTree", 3, true), 1, 20)); }
     uint32 RestSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.RestMinutes", 240, true), 1, 10080)) * MINUTE; }
@@ -1676,6 +1680,20 @@ namespace
             return found;
         }
 
+        // For one more pet of this visitor.
+        bool HasRoom(Visitor const& visitor) const
+        {
+            if (uint32 const most = MaxPets(); most && visitor.out.size() >= most)
+                return false;
+            if (visitor.out.size() < PETS_ALWAYS)
+                return true;
+
+            size_t together = 0;
+            for (auto const& [guid, other] : _visitors)
+                together += other.out.size();
+            return together < GardenMax();
+        }
+
         // A box opened in here: the new friend comes out at once.
         void NewFriends(Player* player, Visitor& visitor)
         {
@@ -1683,7 +1701,7 @@ namespace
                 return;
 
             for (uint32 key : FindOwned(player, visitor))
-                if (visitor.out.size() < MaxPets() && visitor.pets[key].wish != 2 && !visitor.pets[key].place)
+                if (HasRoom(visitor) && visitor.pets[key].wish != 2 && !visitor.pets[key].place)
                     if (Creature* pet = PutOut(player, visitor, key, SpotNear(player)))
                         pet->CastSpell(pet, SPELL_HEARTS, true);
         }
@@ -1836,10 +1854,12 @@ namespace
                 PetRecord const& b = visitor.pets[right];
                 return std::make_pair(a.wish, Total(a.skills)) > std::make_pair(b.wish, Total(b.skills));
             });
-            if (order.size() > MaxPets())
-                order.resize(MaxPets());
             for (uint32 entry : order)
+            {
+                if (!HasRoom(visitor))
+                    break;
                 BringOut(player, visitor, entry);
+            }
             if (_gardens.HostOf(instance->GetInstanceId()) == guid)
                 for (size_t number = 0; number < ORNAMENTS.size(); ++number)
                     if (visitor.ornaments >> number & 1)
@@ -2671,7 +2691,7 @@ namespace
             SavePet(player, key, record);
 
             // Somebody makes room for it when the garden is full.
-            if (visitor->out.size() >= MaxPets())
+            if (!HasRoom(*visitor))
             {
                 std::vector<uint32> out;
                 for (auto const& [other, guid] : visitor->out)
@@ -2973,11 +2993,15 @@ namespace
                 return;
             }
 
+            // Those nobody has here come first: with somebody's whole collection out there are none, and the others have to do.
             std::vector<uint32> kinds;
             for (auto const& [entry, spell] : _spellOf)
-                if (std::none_of(_visitors.begin(), _visitors.end(), [entry = entry](auto const& visitor) { return visitor.second.out.count(entry) != 0; }))
-                    kinds.push_back(entry);
+                kinds.push_back(entry);
             Trinity::Containers::RandomShuffle(kinds);
+            std::stable_partition(kinds.begin(), kinds.end(), [&](uint32 entry)
+            {
+                return std::none_of(_visitors.begin(), _visitors.end(), [entry](auto const& visitor) { return visitor.second.out.count(entry) != 0; });
+            });
 
             _hunt = Hunt();
             std::vector<std::string> names;
@@ -4139,12 +4163,18 @@ namespace
             if (!visitor)
                 return;
 
-            uint32 number = 0;
+            // Five in the first row, and each row behind it as many more as it is longer.
+            uint32 number = 0, row = 0, wide = 5;
             for (auto const& [entry, guid] : visitor->out)
                 if (Creature* pet = instance->GetCreature(guid))
                 {
-                    float const angle = player->GetOrientation() + (float(number % 5) - 2.0f) * 0.5f;
-                    float const away = 2.8f + 1.5f * float(number / 5);
+                    if (number == wide)
+                    {
+                        number = 0;
+                        wide = 5 + 2 * ++row;
+                    }
+                    float const angle = player->GetOrientation() + (float(number) / float(wide - 1) - 0.5f) * 2.0f;
+                    float const away = 2.8f + 1.5f * float(row);
                     G3D::Vector2 at(player->GetPositionX() - CENTRE + away * std::cos(angle), player->GetPositionY() - CENTRE + away * std::sin(angle));
                     for (uint32 tries = 0; tries < 20 && !OnLawn(at.x, at.y); ++tries)
                         at = at.lerp(LAWN, 0.15f);
@@ -4880,8 +4910,8 @@ namespace
                     garden->SavePet(player, entry, record);
                 }
             }
-            else if (visitor->out.size() >= MaxPets())
-                player->GetSession()->SendAreaTriggerMessage("No more than %u of your pets fit in the garden. Send one home first.", MaxPets());
+            else if (!garden->HasRoom(*visitor))
+                player->GetSession()->SendAreaTriggerMessage("The garden is full. Send one of your pets home first.");
             else
             {
                 garden->BringOut(player, *visitor, entry);

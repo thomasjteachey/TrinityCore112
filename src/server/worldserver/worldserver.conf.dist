@@ -7824,8 +7824,12 @@ Centurion.ArenaScreen.Replay.AutoLength = 120
 #                     1 - (Enabled)
 #
 #    Centurion.PetGarden.MaxPets
-#        How many pets of one player are out at a time (1-30).
-#        Default:     12
+#        How many pets of one player are out at a time.
+#        Default:     0 - (All they have)
+#
+#    Centurion.PetGarden.MaxPetsTogether
+#        How many pets are out in one garden, those of all its visitors together. Twelve of each find room anyway.
+#        Default:     500
 #
 #    Centurion.PetGarden.FruitMinutes
 #        Minutes one fruit takes to ripen on a tree. Each player has their own.
@@ -7869,7 +7873,8 @@ Centurion.ArenaScreen.Replay.AutoLength = 120
 #
 
 Centurion.PetGarden.Enable = 0
-Centurion.PetGarden.MaxPets = 12
+Centurion.PetGarden.MaxPets = 0
+Centurion.PetGarden.MaxPetsTogether = 500
 Centurion.PetGarden.FruitMinutes = 120
 Centurion.PetGarden.FruitPerTree = 3
 Centurion.PetGarden.RestMinutes = 240
