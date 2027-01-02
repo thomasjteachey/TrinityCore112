@@ -6854,7 +6854,12 @@ public:
                     DropQuest(a);
             g_adventures.remove_if([low](Adventure const& a) { return a.Person == low; });
             if (IsTestPerson(person))
+            {
                 g_chapters.erase(low);
+                // And nothing was given for it, or the next one to be tried would give nothing.
+                for (uint32 const piece : { OddGear::FACE, OddGear::RING, OddGear::OAR, OddGear::OAR_FOLDED, OddGear::HAND, OddGear::CHEESE, OddGear::CHEESE_END })
+                    person->DestroyItemCount(piece, 10, true);
+            }
             else
                 CharacterDatabase.PExecute("DELETE FROM character_tales_adventure WHERE person = {}", low);
             handler->SendSysMessage("None of it happened.");

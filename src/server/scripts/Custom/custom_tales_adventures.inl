@@ -512,11 +512,10 @@
     {
         uint32 const no = (1u << CLASS_DRUID) | (1u << CLASS_HUNTER) | (1u << CLASS_WARLOCK);
         auto const isOff = [&](Player* bot) { return near || bot->GetMapId() != person->GetMapId() || bot->GetExactDist2d(person) > 130.0f; };
-        auto const fits = [&](Player* bot, int32 levels, bool anywhere)
+        auto const fits = [&](Player* bot, int32 above, int32 below, bool anywhere)
         {
             return bot && bot != person && !taken.count(bot->GetGUID()) && IsFree(bot, true) && Unwatched(bot, person) && (anywhere || isOff(bot)) &&
-                int32(bot->GetLevel()) - int32(person->GetLevel()) <= (part.Fights ? 1 : levels) &&
-                int32(person->GetLevel()) - int32(bot->GetLevel()) <= levels;
+                int32(bot->GetLevel()) - int32(person->GetLevel()) <= above && int32(person->GetLevel()) - int32(bot->GetLevel()) <= below;
         };
         if (Player* own = part.Role < a.Bots.size() && a.Bots[part.Role] ? Find(ObjectGuid::Create<HighGuid::Player>(a.Bots[part.Role])) : nullptr)
         {
@@ -525,7 +524,7 @@
             bool const off = visits || isOff(own);
             if (off)
                 CutShort(own, person);
-            if (fits(own, 8, visits))
+            if (fits(own, part.Fights ? 2 : 14, 10, visits))
                 return own;
             if (!a.Since)
                 a.Since = std::max<uint32>(1, Now());
@@ -537,6 +536,7 @@
         // Everybody is somebody from then on. And somebody who heals for a living neither beats anybody nor is ever
         // beaten: not for whoever they fight, nor for one of three who may have done it.
         bool const foe = (part.Fights && part.Side == 1) || (a.What == Tale::Witness && part.Role != 0);
+        // No higher than they are, as far as that can be had: somebody who only talks today may have to be beaten next week.
         for (int32 const levels : { 2, 5, 9, 14 })
         {
             bool const last = levels == 14;
@@ -544,7 +544,7 @@
                 break;
             std::vector<Player*> free;
             for (auto const& pair : ObjectAccessor::GetPlayers())
-                if (Player* bot = pair.second; fits(bot, levels, false) && (last || !IsPromised(bot, &a)) && !(foe && PvpCore::IsHealerSpec(bot)) && (!part.Follows || bot->GetLevel() <= person->GetLevel()) &&
+                if (Player* bot = pair.second; fits(bot, last ? levels : 1, levels, false) && (last || !IsPromised(bot, &a)) && !(foe && PvpCore::IsHealerSpec(bot)) && (!part.Follows || bot->GetLevel() <= person->GetLevel()) &&
                     (part.Classes && a.Short < 4 ? (part.Classes & (1u << bot->GetClass())) != 0 : !(no & (1u << bot->GetClass()))) &&
                     std::find(a.Bots.begin(), a.Bots.end(), bot->GetGUID().GetCounter()) == a.Bots.end())
                     free.push_back(bot);
