@@ -494,6 +494,7 @@
         bool Fights = true;
         bool Hidden = false;
         uint32 Classes = 0;             // 0: anybody but those with an animal, or another shape
+        bool Follows = false;           // may walk along with them afterwards, so no higher than they are
     };
 
     Player* CastFor(Adventure& a, Player* person, Part const& part, std::set<ObjectGuid> const& taken, bool near)
@@ -514,7 +515,7 @@
         {
             std::vector<Player*> free;
             for (auto const& pair : ObjectAccessor::GetPlayers())
-                if (Player* bot = pair.second; fits(bot, levels) &&
+                if (Player* bot = pair.second; fits(bot, levels) && (!part.Follows || bot->GetLevel() <= person->GetLevel()) &&
                     (part.Classes ? (part.Classes & (1u << bot->GetClass())) != 0 : !(no & (1u << bot->GetClass()))) &&
                     std::find(a.Bots.begin(), a.Bots.end(), bot->GetGUID().GetCounter()) == a.Bots.end())
                     free.push_back(bot);
@@ -570,6 +571,7 @@
         scene.Person = person->GetGUID();
         scene.PersonName = person->GetName();
         scene.Testing = a.Testing;
+        scene.Near = a.Testing && g_testHurry;
         scene.Story = a.Stage;
         scene.AtSite = site != nullptr;
         scene.Gifted = true;
@@ -1191,7 +1193,12 @@
             {
                 Player* bot = Find(actor.Guid);
                 if (bot && !bot->InBattleground())
+                {
+                    // A wolf on the way is no reason to be late.
+                    if (scene.Now != Phase::Gather || actor.Landed)
+                        LeaveAlone(bot, true);
                     continue;
+                }
                 if (ObjectAccessor::FindConnectedPlayer(actor.Guid) && !(bot && bot->InBattleground()))
                     continue;       // through a door
                 Release(scene, actor, false);
@@ -1259,6 +1266,17 @@
                         scene.Dressed = true;
                         StorySet(scene);
                     }
+                    // They are standing there, and nobody has come.
+                    if (!scene.Dressed && yards < 130.0f && now - scene.PhaseSince > 45 * IN_MILLISECONDS)
+                    {
+                        if (++scene.Landings > 3)
+                            return EndStory(scene, "they could not get there", 30);
+                        for (Actor& actor : scene.Cast)
+                            actor.Landed = false;
+                        Enter(scene, Phase::Gather);
+                        scene.Tries = 0;
+                        break;
+                    }
                     if (!scene.Dressed || yards > 27.0f || person->IsInCombat() || !person->IsAlive() || person->IsInFlight() ||
                         std::fabs(person->GetPositionZ() - scene.Z) > 14.0f || (!all && now - scene.PhaseSince < 25 * IN_MILLISECONDS))
                         break;
@@ -1304,7 +1322,7 @@
                 for (size_t i = 0; i < scene.Cast.size(); ++i)
                     if (scene.Cast[i].Here())
                         gone = gone && Arrived(scene, i);
-                if (gone || now >= scene.Until)
+                if (gone || now >= scene.Until || (scene.Testing && g_testHurry && now - scene.PhaseSince > 3 * IN_MILLISECONDS))
                     End(scene, true, "told, as far as it goes");
                 break;
             }

@@ -46,6 +46,7 @@
         if (it >= scene.Cast.size() || !person)
             return;
         scene.Walker = Machine::WALKING;
+        EditCast(scene.Cast[it].Guid, [](CastInfo& info) { info.GraceUntil = 0; });
         for (Player* one : Fighters(scene))
             FeudWith(scene.Cast[it], one);
         Unkillable(scene, Machine::IT);
@@ -123,7 +124,8 @@
         if (!bot)
             return;
         MakePeace(scene, scene.Cast[it]);
-        EditCast(scene.Cast[it].Guid, [](CastInfo& info) { info.GraceUntil = Now() + 1500; });
+        // Nobody can do more to it than that, as long as it lies there.
+        EditCast(scene.Cast[it].Guid, [ms](CastInfo& info) { info.GraceUntil = Now() + std::max<uint32>(ms, 5500); });
         bot->CombatStop(true);
         Cleanse(bot);
         HoldHere(scene, it, true, ObjectGuid::Empty);
@@ -516,7 +518,7 @@
             StopAsking(s);
             s.Closing = true;
             bool const comes = MayFollow(BotBy(s, Machine::PROTECTOR), PersonOf(s));
-            Tell(s, Machine::PROTECTOR, comes ? "machine.last.no" : "machine.last.goes");
+            Tell(s, Machine::PROTECTOR, comes ? "machine.last.no" : "machine.last.alone");
             After(s, 300, [comes](Scene& t)
             {
                 MachineEnds(t);
@@ -599,13 +601,13 @@
                     return nullptr;
                 std::vector<Part> parts{ { Machine::IT, MachineGuise(a.Choices & 3), 1.0f, 15.0f, 0.0f, 1, true, false, blades } };
                 if (a.Stage == Machine::SECOND)
-                    parts.push_back({ Machine::PROTECTOR, 5528, 1.0f, 30.0f, 0.0f, 0, false, true });
+                    parts.push_back({ Machine::PROTECTOR, 5528, 1.0f, 30.0f, 0.0f, 0, false, true, 0, true });
                 return StageStory(a, person, parts, nullptr);
             }
             case Machine::FORGE:
                 if (a.Sites.empty() || !NearSite(a, person, a.Sites[0]))
                     return nullptr;
-                return StageStory(a, person, { { Machine::PROTECTOR, 5528, 1.0f, 4.0f, 6.0f }, { Machine::IT, Face::Metal, 0.45f, 20.0f, -10.0f, 1, true, true, blades } }, &a.Sites[0]);
+                return StageStory(a, person, { { Machine::PROTECTOR, 5528, 1.0f, 4.0f, 6.0f, 0, true, false, 0, true }, { Machine::IT, Face::Metal, 0.45f, 20.0f, -10.0f, 1, true, true, blades } }, &a.Sites[0]);
             default:
                 return nullptr;
         }

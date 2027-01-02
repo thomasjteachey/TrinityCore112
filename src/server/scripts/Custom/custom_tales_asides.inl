@@ -1008,20 +1008,6 @@
         }
     }
 
-    // Nothing that lives here joins in: a wolf does not wait for the end of a
-    // eulogy. People can strike them as they like, and that ends the scene.
-    void LeaveAlone(Player* bot, bool apply)
-    {
-        if (bot->IsImmuneToNPC() != apply)
-            bot->SetImmuneToNPC(apply);
-        for (Unit* controlled : bot->m_Controlled)
-            if (controlled && controlled->IsImmuneToNPC() != apply)
-                controlled->SetImmuneToNPC(apply);
-    }
-
-    // Done with while they were between two places: told when they are back.
-    std::vector<ObjectGuid> g_stillLeftAlone;
-
     void TickLeftAlone()
     {
         for (size_t i = 0; i < g_stillLeftAlone.size(); )
@@ -1037,6 +1023,7 @@
             {
                 return s.Now != Sketch::Stage::Done && std::find(s.Cast.begin(), s.Cast.end(), guid) != s.Cast.end();
             });
+            // An adventure sees to its own, every tick of it.
             if (bot && !again)
                 LeaveAlone(bot, false);
             g_stillLeftAlone[i] = g_stillLeftAlone.back();

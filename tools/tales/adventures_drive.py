@@ -40,7 +40,7 @@ for m in re.finditer(r'\{\s*"((?:hunt|family|machine|witness)\.[^"]+)",\s*"((?:[
     SAID.setdefault(m[1], []).extend(re.compile('^' + re.sub(r'\\?\{(\w+)\\?\}', lambda x: '.+' if x[1] == 'where' else r"\w[\w' ]*", re.escape(p)) + '$', re.I) for p in text if p)
 heard = set()
 
-log, story, scenes, sitting = [], {}, {}, {}
+log, story, scenes, sitting, waits = [], {}, {}, {}, {}
 
 
 def tail():
@@ -59,15 +59,17 @@ def tail():
 def poll():
     while True:
         try:
-            a, b, c = {}, {}, {}
+            a, b, c, w = {}, {}, {}, {}
             for l in cmd('.tales status').split('\n'):
                 if m := re.match(r'\s*(\d+) (\w+) for (\w+), (\w+(?: in)?): (.*)', l):
                     b[m[3]] = dict(id=m[1], tale=m[2], phase=m[4], cast=[re.sub(r' \(.*', '', x).strip() for x in re.split(r'\), ', m[5])], raw=m[5])
+                elif m := re.match(r'\s*(\w+) waits: (.*)', l):
+                    w[m[1]] = m[2]
                 elif m := re.match(r'\s*scene of (\w+): sitting (\d+), (\d+) things(, closing)?', l):
                     c[m[1]] = (int(m[2]), int(m[3]), bool(m[4]))
                 elif m := re.match(r'\s*story of (\w+): (\w+), stage (\d+), quest (\d+) \((\d+)\), choices (\d+), (\w+)', l):
                     a.setdefault(m[1], {})[m[2]] = dict(stage=int(m[3]), quest=int(m[4]), status=int(m[5]), choices=int(m[6]), when=m[7])
-            for old, new in ((story, a), (scenes, b), (sitting, c)):
+            for old, new in ((story, a), (scenes, b), (sitting, c), (waits, w)):
                 old.update(new)
                 for k in [k for k in old if k not in new]:
                     old.pop(k, None)
@@ -151,10 +153,16 @@ class Run:
         self.listen()
         a = story.get(self.P, {}).get(self.what)
         s = self.scene
+        if self.what == 'family' and 'struck' in self.how and 'family.struck.enough' in self.keys:
+            self.once('enough', 'story %s abandon' % self.P, 3)
         phase = s['phase'] if s else None
         sit, things, closing = sitting.get(self.P, (0, 0, False))
         if a and a['when'] == 'over' and not s:
             return True
+        if phase == 'walking in' and self.once('slow %s' % s['id'], None, 15) or s and self.did('slow %s' % s['id']) and phase == 'walking in':
+            if time.time() - self.last.get('said slow', 0) > 15:
+                self.last['said slow'] = time.time()
+                self.note('  waiting: %s | %s' % (waits.get(self.P), s['raw'][:150]))
         if a and not s and a['when'] == 'later':
             # The days in between.
             self.every('next', 2, 'story %s next' % self.P, False)
@@ -181,7 +189,8 @@ class Run:
     def travel(self, site, s, phase):
         """To where it happens: from a distance, so that they are set down there, and then up to it."""
         if not s:
-            self.every('travel', 40, 'story %s go %d' % (self.P, site), False)
+            if self.every('travel', 40, 'story %s go %d' % (self.P, site), False):
+                self.do('story %s next' % self.P, True)
         elif phase == 'walking in' and self.once('at %s' % s['id'], None, 3):
             self.do('story %s go %d' % (self.P, 10 + site))
 
@@ -259,7 +268,7 @@ class Run:
                 self.done.add('later')
         elif st == 3:
             if 'struck' in how:
-                return self.every('hit', 3, 'strike %s 5' % P, False)
+                return self.every('hit', 3, 'strike %s 5' % P, False)       # until they have had enough of it (step)
             if sit == 1 and 'mute' not in how:
                 self.once('regards', 'answer %s regards' % P, 0.5)
             elif sit == 2 and 'mute' not in how:

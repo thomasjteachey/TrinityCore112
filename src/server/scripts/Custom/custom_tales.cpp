@@ -597,6 +597,7 @@ namespace
         uint8 Pass = 0;                 // how far this sitting has got
         uint8 Walker = 0;               // what comes after them is doing
         uint8 Strikes = 0;              // at somebody who meant no harm
+        uint8 Landings = 0;             // how often it was brought here again, for not getting there
         uint32 Count = 0;
         uint32 Mark = 0;
         uint32 Next = 0;
@@ -1095,7 +1096,7 @@ namespace
                 continue;
             }
             // A body keeps what it died in.
-            bool const keeps = !look.ShedAt || !bot->IsAlive() || (On() && InOpenWorld(bot) &&
+            bool const keeps = !look.ShedAt || !bot->IsAlive() || (On() && InOpenWorld(bot) && !g_testHurry &&
                 Now() - look.ShedAt < 4 * MINUTE * IN_MILLISECONDS && PveManager::AnyPersonWithin(bot, look.Hidden ? 60.0f : 110.0f));
             if (keeps)
             {
@@ -1112,6 +1113,22 @@ namespace
     #include "custom_tales_moods.inl"
 
     // ---------------------------------------------------------------- letting go
+
+    // Nothing that lives here joins in: a wolf does not wait for the end of a
+    // eulogy. People can strike them as they like, and that ends the scene.
+    void LeaveAlone(Player* bot, bool apply)
+    {
+        if (bot->IsImmuneToNPC() != apply)
+            bot->SetImmuneToNPC(apply);
+        for (Unit* controlled : bot->m_Controlled)
+            if (controlled && controlled->IsImmuneToNPC() != apply)
+                controlled->SetImmuneToNPC(apply);
+    }
+
+    // Done with while they were between two places: told when they are back.
+    std::vector<ObjectGuid> g_stillLeftAlone;
+
+    bool IsAdventure(Tale tale);
 
     void Release(Scene& scene, Actor& actor, bool linger)
     {
@@ -1130,6 +1147,13 @@ namespace
         PveManager::SetNoticeHeld(actor.Guid, false);
 
         Player* bot = Find(actor.Guid);
+        if (IsAdventure(scene.What))
+        {
+            if (bot)
+                LeaveAlone(bot, false);
+            else
+                g_stillLeftAlone.push_back(actor.Guid);
+        }
         if (bot)
         {
             BarracksHardcore::SetDeathChestSuppressed(bot, false);
@@ -4121,7 +4145,7 @@ namespace
                 for (size_t i = 0; i < scene.Cast.size(); ++i)
                     if (scene.Cast[i].Here())
                         gone = gone && Arrived(scene, i);
-                if (gone || now >= scene.Until)
+                if (gone || now >= scene.Until || (scene.Testing && g_testHurry && now - scene.PhaseSince > 3 * IN_MILLISECONDS))
                     End(scene, true, "told");
                 break;
             }
@@ -6290,9 +6314,19 @@ public:
             }
             handler->PSendSysMessage("  %u %s for %s, %s: %s", scene.Id, Tales::KeyOf(scene.What), scene.PersonName.c_str(),
                 kPhases[size_t(scene.Now)], cast.c_str());
-            if (IsAdventure(scene.What))
-                handler->PSendSysMessage("  scene of %s: sitting %u, %u things%s", scene.PersonName.c_str(), uint32(scene.Pass),
-                    uint32(scene.Props.size()), scene.Closing ? ", closing" : "");
+            if (!IsAdventure(scene.What))
+                continue;
+            handler->PSendSysMessage("  scene of %s: sitting %u, %u things%s", scene.PersonName.c_str(), uint32(scene.Pass),
+                uint32(scene.Props.size()), scene.Closing ? ", closing" : "");
+            if (scene.Now != Phase::Approach)
+                continue;
+            // What it is waiting for.
+            auto const busy = [](Player* one) { return !one ? std::string("not here") : !one->IsAlive() ? std::string("dead") : !one->IsInCombat() ? std::string("free")
+                : "fighting " + (one->GetVictim() ? one->GetVictim()->GetName() : std::string("something")); };
+            std::string waits = busy(person);
+            for (size_t i = 0; i < scene.Cast.size(); ++i)
+                waits += Trinity::StringFormat("; {} {}{}", scene.Cast[i].Name, busy(BotOf(scene, i)), Arrived(scene, i) ? ", there" : "");
+            handler->PSendSysMessage("  %s waits: %s", scene.PersonName.c_str(), waits.c_str());
         }
         for (Adventure const& a : g_adventures)
             if (Player* person = a.Testing ? Find(ObjectGuid::Create<HighGuid::Player>(a.Person)) : nullptr)
@@ -6509,6 +6543,8 @@ public:
                 {
                     PveManager::ClearNoticeErrand(ObjectGuid(raw));
                     PveManager::SetNoticeHeld(ObjectGuid(raw), false);
+                    if (Player* bot = Find(ObjectGuid(raw)))
+                        LeaveAlone(bot, false);
                 }
             handler->SendSysMessage("Nobody stands in for a person now.");
             return true;
@@ -6521,8 +6557,10 @@ public:
             return true;
         }
         free->store(bot->GetGUID().GetRawValue());
-        // It has work of its own, and would wander off in the middle of a sentence.
+        // It has work of its own, and would wander off in the middle of a sentence. It never strikes
+        // back either, and whoever is in a fight is not spoken to.
         PveManager::SetNoticeHeld(bot->GetGUID(), true);
+        LeaveAlone(bot, true);
         KeepThere(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
         handler->PSendSysMessage("%s stands in for a person.", bot->GetName().c_str());
         return true;
