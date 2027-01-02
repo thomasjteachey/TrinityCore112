@@ -160,12 +160,14 @@ class Run:
         self.listen()
         a = story.get(self.P, {}).get(self.what)
         s = self.scene
-        if self.what == 'family' and 'struck' in self.how and 'family.struck.enough' in self.keys:
+        if self.what != 'hunt' and 'struck' in self.how and self.what + '.struck.enough' in self.keys:
             self.once('enough', 'story %s abandon' % self.P, 3)
         phase = s['phase'] if s else None
         sit, things, closing = sitting.get(self.P, (0, 0, False))
         if a and a['when'] == 'over' and not s:
             return True
+        if self.did('died') and self.once('on their feet', None, 9):
+            self.do('wear %s health 100' % self.P) if 'dead' not in cmd('.tales look ' + self.P) else self.note('> revive -> ' + cmd('.revive ' + self.P)[:120])
         if phase == 'walking in' and self.once('slow %s' % s['id'], None, 15) or s and self.did('slow %s' % s['id']) and phase == 'walking in':
             if time.time() - self.last.get('said slow', 0) > 15:
                 self.last['said slow'] = time.time()
@@ -186,6 +188,14 @@ class Run:
             self.do('story %s go 0' % self.P)
             return
         if self.did('fled') and not self.did('back'):
+            return
+        if 'dies' in self.how and not self.did('died'):
+            if any('is dead' in e for e in self.events):
+                self.done.add('died')
+            elif self.once('fight seen', None, 4) or self.did('fight seen'):
+                self.every('weak', 0.8, 'wear %s health 0' % self.P)
+            return
+        if self.did('died') and not self.did('on their feet'):
             return
         if self.what == 'hunt' or (self.what == 'machine' and a['stage'] == 4):
             middle = not ('beside' in self.how and 'machine.beside' not in self.keys)
@@ -319,6 +329,8 @@ class Run:
             return self.travel(0, s, phase)
         if not s or closing:
             return
+        if 'struck' in how:
+            return self.every('hit', 3, 'strike %s 5' % P, False)
         if st == 1 and sit == 2:
             if 'shot' in how and 'machine.it.hello' in self.keys and 'machine.it.rises' not in self.keys:
                 self.every('shot', 1.5, 'strike %s 40' % P, False)
@@ -351,6 +363,8 @@ class Run:
             return
         ch = a['choices']
         guilty = ch & 3
+        if 'struck' in how and s and phase != 'walking in':
+            return self.every('hit', 3, 'strike %s 5' % P, False)
         if a['stage'] == 1:
             if not s or phase == 'walking in':
                 left = [r for r in (1, 2, 3) if not ch & (1 << (3 + r))]
@@ -371,7 +385,7 @@ class Run:
             return self.travel(3, s, phase)
         if closing:
             return
-        if 'right' in how and 'witness.which' not in self.keys:
+        if 'right' in how and 'witness.which' not in self.keys or 'silent' in how and 'witness.waits' not in self.keys:
             return          # all of it is listened to
         other = [r for r in (1, 2, 3) if r != guilty][0]
         wrong = 'wrong' in how
@@ -442,7 +456,7 @@ class Run:
                 self.bad.append(bot + ' kept the costume')
             if 'hidden' in look and not any(bot in v['all'] for v in scenes.values()):
                 self.bad.append(bot + ' stays hidden')
-        missing = [m for m in must if not (m in self.keys if re.match(r'^(hunt|family|machine|witness)\.[\w.]+$', m) else re.search(m, '\n'.join(self.events)))]
+        missing = [m for m in must if not (any(k in self.keys for k in m.split('|')) if re.match(r'^(hunt|family|machine|witness)\.[\w.|]+$', m) else re.search(m, '\n'.join(self.events)))]
         if missing:
             self.bad.append('missing: ' + ', '.join(missing))
         return 'FAIL ' + '; '.join(self.bad) if self.bad else 'ok'
@@ -460,6 +474,8 @@ V = [
     ('hunt', 'no', '', ['hunt.ask']),
     ('hunt', 'struck abandon', '', ['given up', 'hunt.yes']),
     ('hunt', 'struck', '', 'hunt.struck hunt.struck.enough hunt.end'.split()),
+    ('hunt', 'dies', 'hunt 2', ['hunt.3.kills', 'is~dead', 'hunt.beaten', 'hunt.end']),
+    ('family', 'dies', 'family 5', ['family.4.kills|family.5.kills|family.0.kills', 'is~dead', 'finished the quest 306506']),
     ('family', 'word', '', 'family.ask family.debt.job family.debtor.pays family.heard.paid family.regards.job family.solly.regards family.solly.loyal family.fetch family.table.6 family.table.salt '
      'family.table.under family.solly.beaten family.chair.don family.chair.take family.chair.boss'.split() + [RING, 'finished the quest 306503', 'finished the quest 306504', 'finished the quest 306505', 'finished the quest 306506', 'writes to']),
     ('family', 'free later sold sits burn', 'family 1', 'family.debtor.free family.heard.free family.regards.no family.solly.sold family.table.betrayed family.don.beaten family.chair.solly family.chair.burn.solly family.chair.free writes~to'.split() + ['with the ' + OAR]),
@@ -470,12 +486,16 @@ V = [
     ('machine', 'early chased', '', 'machine.ask machine.yes machine.it.hello machine.there machine.powder machine.notyet machine.it.boom machine.after machine.guise.out machine.it.apart machine.heat machine.forge machine.it.forge machine.it.melts machine.last machine.last.yes'.split()
      + [HAND, 'writes to', 'finished the quest 306507', 'finished the quest 306508', 'finished the quest 306509']),
     ('machine', 'shot late rude spare', 'machine 1', 'machine.powder machine.it.boom machine.it.apart machine.last.no'.split()),
+    ('machine', 'late', '', 'machine.hurry machine.ahead machine.powder machine.it.boom machine.last.yes'.split()),
+    ('machine', 'struck', 'machine 1', 'machine.struck machine.struck.enough'.split()),
     ('machine', 'beside mute', 'machine 4', 'machine.beside machine.it.rises machine.last.goes'.split()),
     ('machine', 'shot', '', 'machine.it.falls machine.it.rises machine.it.boom machine.last.yes'.split()),
     ('witness', 'right', '', 'witness.ask witness.story witness.ropes witness.ropes.other witness.tree witness.which witness.sure witness.beaten witness.justice witness.led.away'.split()
      + [CHEESE, 'finished the quest 306510', 'finished the quest 306511']),
     ('witness', 'wrong word scared', 'witness 1', 'witness.scared witness.whistles witness.never.said witness.bolts witness.cornered witness.beaten witness.late'.split() + [CHEESE, 'hangs for it']),
     ('witness', 'wrong escape shy', 'witness 1', 'witness.what.then witness.gone writes~to'.split()),
+    ('witness', 'struck', 'witness 1', 'witness.struck witness.struck.enough'.split()),
+    ('witness', 'silent', 'witness 2', 'witness.which witness.waits witness.beaten'.split()),
     ('witness', 'unsure word', 'witness 2', 'witness.not.sure witness.beaten'.split()),
 ]
 
