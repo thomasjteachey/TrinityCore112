@@ -23,6 +23,7 @@
 
 #include "custom_barracks_hardcore.h"
 #include "custom_loot_chest_helper.h"
+#include "Playerbot/Pve/PlayerbotPveManager.h"
 #include "Miscellaneous/TournamentMode.h"
 
 #include "CombatManager.h"
@@ -701,6 +702,22 @@ namespace
         return participants;
     }
 
+    // Everybody real who had a hand in this bot's death, as themselves: unlike
+    // the bounty, which one name may carry for a whole group.
+    void GiveBreather(Player* victim, Unit* killer)
+    {
+        auto const give = [victim](Unit* unit)
+        {
+            Player* person = unit ? unit->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+            if (person && person != victim && person->IsInWorld())
+                playerbot::PveManager::NoteBotSlainBy(person);
+        };
+
+        for (auto const& reference : victim->GetCombatManager().GetPvPCombatRefs())
+            give(reference.second->GetOther(victim));
+        give(killer);
+    }
+
     // What this death costs, worked out while the victim still has the aura.
     //
     // Bots pay the multiplier on top: the share that reaches the chest is the
@@ -1178,6 +1195,11 @@ public:
     {
         if (!s_enabled || !victim)
             return;
+
+        // A bot put down out in the world buys whoever did it a moment's peace,
+        // every one of them and whoever carries the bounty for it.
+        if (BarracksHardcore::IsPlayerbot(victim) && !victim->InBattleground() && !victim->InArena())
+            GiveBreather(victim, killer);
 
         // Whoever helped put them down is now worth putting down. Read the
         // participants before anything else touches the victim.
