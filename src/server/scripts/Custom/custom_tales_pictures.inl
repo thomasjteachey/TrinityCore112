@@ -443,6 +443,8 @@
         Wait(scene, 35, Finishing(0, Moment::F));
     }
 
+    void MachineOffers(Scene& scene);           // custom_tales_adventures_machine.inl
+
     void ProtectorWasRight(Scene& scene, Player* person)
     {
         Close(scene);
@@ -461,13 +463,19 @@
             After(s, 500, [](Scene& t)
             {
                 Puff(t, 0, Kit::Lightning);
-                Wear(t, 0, Face::Metal, 0.45f);
-                Gesture(t, 0, EMOTE_ONESHOT_SALUTE);
-                Say(t, 0, Moment::E);
-                Pay(t);
-                GoAway(t);
+                MachineOffers(t);               // that was only the barrel
             });
         });
+    }
+
+    void ProtectorGoesHome(Scene& scene)
+    {
+        Close(scene);
+        Wear(scene, 0, Face::Metal, 0.45f);
+        Gesture(scene, 0, EMOTE_ONESHOT_SALUTE);
+        Say(scene, 0, Moment::E);
+        Pay(scene);
+        GoAway(scene);
     }
 
     // --- it is only a flesh wound --------------------------------------------------
@@ -610,11 +618,20 @@
         });
     }
 
+    void HuntOffers(Scene& scene);              // custom_tales_adventures_hunt.inl
+
     void PlayTrophy(Scene& scene)
     {
         Say(scene, 0, Moment::A);
         Say(scene, 1, Moment::B);
         Say(scene, 2, Moment::C);
+        After(scene, 200, HuntOffers);
+    }
+
+    // Nobody walks anywhere: it takes them where they stand.
+    void TrophyGoesOn(Scene& scene)
+    {
+        StopAsking(scene);
         After(scene, 3500, [](Scene& s) { Taken(s, 2); });
         After(scene, 2500, [](Scene& s)
         {
@@ -931,13 +948,23 @@
 
     // --- the favour ---------------------------------------------------------------------------------------
 
+    bool FamilyOffers(Scene& scene);            // custom_tales_adventures_family.inl
+
     void FavourDone(Scene& scene)
     {
         TurnPage(scene);
         Close(scene);
         Gesture(scene, 1, EMOTE_ONESHOT_APPLAUD);
         Gesture(scene, 2, EMOTE_ONESHOT_CRY);
-        Finish(scene, 0, Moment::G, true);
+        scene.Watching = true;
+        Say(scene, 0, Moment::G);
+        Pay(scene);
+        // Somebody who talks like that could be useful.
+        After(scene, 1500, [](Scene& s)
+        {
+            if (!FamilyOffers(s))
+                After(s, 300, [](Scene& t) { WalkOff(t); });
+        });
     }
 
     void FavourRefused(Scene& scene)

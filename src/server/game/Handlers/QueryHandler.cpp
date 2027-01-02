@@ -30,6 +30,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "QueryPackets.h"
+#include "StoryQuests.h"
 #include "UpdateMask.h"
 #include "World.h"
 
@@ -367,10 +368,19 @@ void WorldSession::HandleQuestPOIQuery(WorldPackets::Query::QuestPOIQuery& query
         questIds.insert(query.MissingQuestPOIs[i]); // quest id
 
     WorldPacket data(SMSG_QUEST_POI_QUERY_RESPONSE, 4 + (4 + 4 + 40) * questIds.size());
-    data << uint32(questIds.size()); // count
+    uint32 count = uint32(questIds.size());
+    data << uint32(count); // count
 
     for (uint32 questId : questIds)
     {
+        // Somewhere else for everybody. Not known yet: no word of it, and the client asks again.
+        if (StoryQuests::Is(questId))
+        {
+            if (!StoryQuests::Append(_player->GetGUID(), questId, data))
+                --count;
+            continue;
+        }
+
         uint16 const questSlot = _player->FindQuestSlot(questId);
         if (questSlot != MAX_QUEST_LOG_SIZE && _player->GetQuestSlotQuestId(questSlot) == questId)
         {
@@ -397,5 +407,6 @@ void WorldSession::HandleQuestPOIQuery(WorldPackets::Query::QuestPOIQuery& query
         }
     }
 
+    data.put<uint32>(0, count);
     SendPacket(&data);
 }

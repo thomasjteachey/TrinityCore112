@@ -136,6 +136,13 @@ namespace Tales
         Favour,             // some day it will ask for one
         Gentleman,          // knows them, though they have not met
 
+        // What four of those go on with, over days, with a quest in the log
+        // (custom_tales_adventures.inl). Each begins as the small one.
+        Hunt,               // Trophy: out after it, and it after them
+        Family,             // Favour: the Don has work
+        Machine,            // Protector: it does not stop
+        Witness,            // Captive: a miller, and what he was hit with
+
         // Whoever is at the other end of one. Never set out by themselves.
         Rival,
         Hunters,
@@ -289,6 +296,9 @@ namespace Tales
     // break in it is a pause in the speech.
     char const* PickLine(Tale tale, Moment moment);
     Zone const& ZoneLore(uint32 zoneId);
+    // One of the adventures' lines of that name ("hunt.bait"), or null
+    // (custom_tales_adventures_lines.cpp).
+    char const* StoryLine(std::string const& key);
 
     char const* KeyOf(Aside aside);                  // "blade"
     Aside AsideFromKey(std::string const& key);      // Any when there is no such aside

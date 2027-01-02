@@ -5579,6 +5579,21 @@ Centurion.Painter.PerPerson = 3
 #                     often, in percent, nobody is under it and the rest of them are behind it.
 #        Default:     67
 #
+#    Centurion.Tales.Adventures.Enable
+#        Description: Four of the tales go on with a quest, for whoever nods: the hunter in the
+#                     trees, the Don, the protector and the prisoner. Their quests, objects and
+#                     items come from tools/tales/adventures.py; without those none of them is offered.
+#        Default:     1
+#
+#    Centurion.Tales.Adventures.Hours
+#    Centurion.Tales.Adventures.Minutes
+#    Centurion.Tales.Adventures.AgainDays
+#        Description: How long the Don waits between two jobs, give or take half; how long the other
+#                     adventures rest between two chapters; and when one that is over may begin again.
+#        Default:     3
+#                     30
+#                     30
+#
 #    Centurion.Tales.CampfireObject
 #    Centurion.Tales.GraveObject
 #    Centurion.Tales.WagonObject
@@ -5623,6 +5638,10 @@ Centurion.Tales.Challenge.Battlegrounds = "100,101,102,106"
 Centurion.Tales.Challenge.ArenaChance = 50
 Centurion.Tales.Challenge.Reward = 2
 Centurion.Tales.Wagon.TrapChance = 67
+Centurion.Tales.Adventures.Enable = 1
+Centurion.Tales.Adventures.Hours = 3
+Centurion.Tales.Adventures.Minutes = 30
+Centurion.Tales.Adventures.AgainDays = 30
 Centurion.Tales.CampfireObject = 29784
 Centurion.Tales.GraveObject = 192256
 Centurion.Tales.WagonObject = 186807

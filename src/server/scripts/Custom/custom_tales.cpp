@@ -59,6 +59,7 @@
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "GameObject.h"
+#include "GameObjectAI.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "Item.h"
@@ -70,11 +71,13 @@
 #include "Miscellaneous/RolledGear.h"
 #include "Miscellaneous/Hirelings.h"
 #include "Miscellaneous/PairStance.h"
+#include "Miscellaneous/StoryQuests.h"
 #include "Miscellaneous/TournamentMode.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "PassiveAI.h"
+#include "QuestDef.h"
 #include "Pet.h"
 #include "Player.h"
 #include "Random.h"
@@ -133,6 +136,10 @@ namespace
         uint32 LevelsAbove = 2;
         bool Attack = true;
         bool Keepsakes = true;          // the odd things they leave behind
+        bool Adventures = true;         // four of them go on, for whoever nods
+        uint32 AdventureHours = 3;      // between the Don's jobs
+        uint32 AdventureMinutes = 30;   // between the rest of it
+        uint32 AdventureDays = 30;      // before one that is over can begin again
         bool LootNeedsWarMode = true;
         uint32 LastWordsChance = 15;
         uint32 BloodDebtChance = 25;
@@ -212,6 +219,10 @@ namespace
         c.LevelsAbove = number("Centurion.Tales.LevelsAbove", 2, 0, 80);
         c.Attack = sConfigMgr->GetBoolDefault("Centurion.Tales.Attack", true);
         c.Keepsakes = sConfigMgr->GetBoolDefault("Centurion.Tales.Keepsakes", true);
+        c.Adventures = sConfigMgr->GetBoolDefault("Centurion.Tales.Adventures.Enable", true);
+        c.AdventureHours = number("Centurion.Tales.Adventures.Hours", 3, 0, 168);
+        c.AdventureMinutes = number("Centurion.Tales.Adventures.Minutes", 30, 0, 1440);
+        c.AdventureDays = number("Centurion.Tales.Adventures.AgainDays", 30, 1, 3650);
         c.LootNeedsWarMode = sConfigMgr->GetBoolDefault("Centurion.Tales.LootNeedsWarMode", true);
         c.LastWordsChance = number("Centurion.Tales.LastWordsChance", 15, 0, 100);
         c.BloodDebtChance = number("Centurion.Tales.BloodDebtChance", 25, 0, 100);
@@ -460,7 +471,7 @@ namespace
         return itr != g_cast.end() ? itr->second.How : std::string();
     }
 
-    enum class NoteKind : uint8 { Hit, Beaten, Yielded, Death, Healed, Emote, Speech, Fire };
+    enum class NoteKind : uint8 { Hit, Beaten, Yielded, Death, Healed, Emote, Speech, Fire, Click };
 
     struct Note
     {
@@ -502,6 +513,13 @@ namespace
         bool SaidLow = false;
         std::set<uint64> Touched;       // people it holds a stance with
         ObjectGuid Target;              // who it is fighting
+        // In an adventure (custom_tales_adventures.inl).
+        uint8 Role = 0;                 // which of them it is, whoever else is there
+        uint32 Display = 0;
+        float Scale = 1.0f;
+        bool Veiled = false;            // not to be seen yet, or any more
+        bool Landed = false;
+        float F = 0.0f, R = 0.0f;       // where it stands
 
         bool Here() const { return !Dead && !Gone; }
     };
@@ -567,6 +585,20 @@ namespace
         uint32 WaitSince = 0;           // for them to catch up
         float Yards = 0.0f;             // how far it was
         std::set<std::string> Said;
+        // An adventure's (custom_tales_adventures.inl).
+        bool AtSite = false;            // it is played at a place, and waits there
+        bool Dressed = false;           // and the place looks like it
+        bool Hot = false;               // it does not wait for them to finish some other fight
+        bool Closing = false;           // the last of this sitting: nothing they do changes it
+        uint8 Pass = 0;                 // how far this sitting has got
+        uint8 Walker = 0;               // what comes after them is doing
+        uint8 Strikes = 0;              // at somebody who meant no harm
+        uint32 Count = 0;
+        uint32 Mark = 0;
+        uint32 Next = 0;
+        std::vector<Beat> Timers;       // beside the speech, not after it
+        std::vector<ObjectGuid> Props;
+        std::map<std::string, std::string> Words;
     };
 
     std::list<Scene> g_scenes;
@@ -1113,10 +1145,32 @@ namespace
         DropCast(actor.Guid);
     }
 
+    // What an adventure has put down goes with it.
+    void ClearProps(Scene& scene)
+    {
+        for (ObjectGuid const guid : scene.Props)
+        {
+            Map* map = nullptr;
+            for (ObjectGuid const one : { scene.Person, scene.Cast.empty() ? ObjectGuid::Empty : scene.Cast[0].Guid, scene.Cast.empty() ? ObjectGuid::Empty : scene.Cast.back().Guid })
+                if (Player* player = map ? nullptr : Find(one))
+                    if (player->GetMap()->GetGameObject(guid) || player->GetMap()->GetCreature(guid))
+                        map = player->GetMap();
+            if (!map)
+                continue;
+            if (GameObject* prop = map->GetGameObject(guid))
+                prop->Delete();
+            else if (Creature* animal = map->GetCreature(guid))
+                animal->DespawnOrUnsummon();
+        }
+        scene.Props.clear();
+        scene.Timers.clear();
+    }
+
     void End(Scene& scene, bool linger, char const* why)
     {
         if (scene.Now == Phase::Done)
             return;
+        ClearProps(scene);
         TC_LOG_INFO("scripts.tales", "Tale {} ({}) for {} is over: {}.", scene.Id, Tales::KeyOf(scene.What),
             scene.PersonName, why);
         // Nobody saw it: that was not their tale for the next quarter of an hour.
@@ -1434,6 +1488,12 @@ namespace
     bool IsPicture(Tale tale)
     {
         return tale >= Tale::Crate && tale <= Tale::Gentleman;
+    }
+
+    // What four of them go on with, for whoever has nodded.
+    bool IsAdventure(Tale tale)
+    {
+        return tale >= Tale::Hunt && tale <= Tale::Witness;
     }
 
     // The tales whose first bot is there to walk along.
@@ -2547,6 +2607,9 @@ namespace
         scene.NextTarget = Now() + 2000;
     }
 
+    void WitnessOffers(Scene& scene);       // custom_tales_adventures_witness.inl
+    void RescueThanks(Scene& scene);
+
     void RescueWon(Scene& scene)
     {
         ClearBeats(scene);
@@ -2559,6 +2622,18 @@ namespace
         scene.Cast[0].Fights = true;
         Enter(scene, Phase::Play);
         After(scene, 1000, [](Scene& s) { LeaveSomething(s, 0, true); });
+        if (scene.What == Tale::Captive)
+            return WitnessOffers(scene);        // it was not about a horse
+        RescueThanks(scene);
+    }
+
+    // As it always went.
+    void RescueThanks(Scene& scene)
+    {
+        Player* person = PersonOf(scene);
+        if (!person)
+            return End(scene, true, "nobody is here");
+        Enter(scene, Phase::Play);
         if (!MayFollow(BotOf(scene, 0), person))
         {
             Remember(scene, 0, Last::Helped);
@@ -3013,6 +3088,11 @@ namespace
 
 #include "custom_tales_pictures.inl"
 #include "custom_tales_wagon.inl"
+#include "custom_tales_adventures.inl"
+#include "custom_tales_adventures_hunt.inl"
+#include "custom_tales_adventures_family.inl"
+#include "custom_tales_adventures_machine.inl"
+#include "custom_tales_adventures_witness.inl"
 
     void PlayOdd(Scene& scene)
     {
@@ -3761,6 +3841,9 @@ namespace
 
     void RunScene(Scene& scene)
     {
+        if (IsAdventure(scene.What))
+            return RunStory(scene);
+
         uint32 const now = Now();
         uint32 const passed = scene.Ticked ? now - scene.Ticked : 0;
         scene.Ticked = now;
@@ -4062,6 +4145,8 @@ namespace
             Actor& actor = scene->Cast[who];
             if (!actor.Here())
                 return;
+            if (IsAdventure(scene->What))
+                return StoryHit(*scene, who, person);
             switch (scene->Now)
             {
                 case Phase::Kneel:      // an execution
@@ -4142,6 +4227,8 @@ namespace
     void OnCastDied(Scene& scene, size_t who, bool theirs)
     {
         Actor& actor = scene.Cast[who];
+        if (IsAdventure(scene.What))
+            return StoryDied(scene, who, theirs);
         if (actor.Dead)
             return;     // the tale did it itself
         actor.Dead = true;
@@ -4247,6 +4334,11 @@ namespace
         {
             if (scene.Person != person || scene.Now != Phase::Fight)
                 continue;
+            if (IsAdventure(scene.What))
+            {
+                StoryLost(scene, false);
+                continue;
+            }
             uint8 const side = IsRescue(scene.What) && scene.Flag ? 1 : 0;
             size_t const voice = Voice(scene, side);
             if (!scene.Cast[voice].Here())
@@ -4507,6 +4599,12 @@ namespace
         if (!bot || scene->Now == Phase::Done || bot->GetMap() != person->GetMap() || bot->GetDistance(person) > earshot)
             return;
 
+        if (IsAdventure(scene->What))
+        {
+            int8 const meant = answer == Answer::Yes ? 1 : answer == Answer::Threat ? 2 : answer == Answer::None ? 0 : -1;
+            StoryAnswered(*scene, person, who, !target.IsEmpty(), meant, textEmote, said);
+            return;
+        }
         if (TrySecret(*scene, person, textEmote, said, loud, atPet))
             return;
         if (IsPicture(scene->What) && PictureAnswered(*scene, person, who, answer == Answer::Threat, textEmote, said))
@@ -4662,7 +4760,9 @@ namespace
                         OnHit(note.Who, person);
                     break;
                 case NoteKind::Beaten:
-                    if (Scene* scene = SceneOf(note.Who, who))
+                    if (Scene* scene = SceneOf(note.Who, who); scene && IsAdventure(scene->What))
+                        StoryBeaten(*scene, who);
+                    else if (scene)
                     {
                         if (scene->Now == Phase::Spar && (scene->What == Tale::Duel || scene->What == Tale::Verdict))
                             DuelDecided(*scene, who);
@@ -4704,7 +4804,9 @@ namespace
                     }
                     break;
                 case NoteKind::Yielded:
-                    if (Scene* scene = SceneOf(note.Who, who); scene && scene->Now == Phase::Fight)
+                    if (Scene* scene = SceneOf(note.Who, who); scene && IsAdventure(scene->What))
+                        StoryYielded(*scene, who);
+                    else if (scene && scene->Now == Phase::Fight)
                         if (!FleshWound(*scene, who))
                             KneelDown(*scene, who, PersonOf(*scene));
                     break;
@@ -4728,6 +4830,12 @@ namespace
                 case NoteKind::Speech:
                     if (Player* person = Find(note.Who))
                         OnSpeech(person, note.Text, note.Loud);
+                    break;
+                case NoteKind::Click:
+                    if (Player* person = Find(note.Who))
+                        for (Scene& scene : g_scenes)
+                            if (Adventure const* a = IsAdventure(scene.What) && scene.Now != Phase::Done ? StoryOf(scene) : nullptr; a && IsCompany(*a, note.Who))
+                                StoryClicked(scene, person, note.Value, note.By);
                     break;
                 case NoteKind::Fire:
                     OnFire(note.Who, note.MapId, note.X, note.Y, note.Z);
@@ -5135,6 +5243,7 @@ namespace
             actor.Guid = cast[i]->GetGUID();
             actor.Name = cast[i]->GetName();
             actor.Side = IsRescue(tale) && i ? 1 : 0;
+            actor.Role = uint8(i);
             actor.Fights = !(tale == Tale::Herald && i == 0) && !(tale == Tale::Captive && i == 0) &&
                 !(tale == Tale::Trophy && i == 3) && !(tale == Tale::Agents && i == 2) && !(tale == Tale::Favour && i == 0) &&
                 !(tale == Tale::Wagon && !trap && i == 1);      // it is under a wagon
@@ -5318,7 +5427,7 @@ namespace
     uint32 Weight(Tale tale, Player* person, PersonState const& state)
     {
         if (s_cfg.Off.count(tale) || tale == Tale::LastWords || tale == Tale::DebtRepaid || tale == Tale::Tavern ||
-            tale == Tale::Rival || tale == Tale::Hunters)
+            tale == Tale::Rival || tale == Tale::Hunters || IsAdventure(tale))
             return 0;       // off; not staged; or it comes about some other way
         if (SeenLately(person, tale))
             return 0;
@@ -5572,6 +5681,7 @@ namespace
             linger.Until = 0, linger.Fighting = false;
         TickLingering();
         g_sitters.clear();
+        g_adventures.remove_if([](Adventure const& a) { return a.Testing; });
     }
 
     // ---------------------------------------------------------------- the blow, on a map thread
@@ -5768,12 +5878,27 @@ public:
             "at INT UNSIGNED NOT NULL DEFAULT 0,"
             "PRIMARY KEY (person, tale)"
             ") ENGINE=InnoDB");
+        CharacterDatabase.DirectExecute(
+            "CREATE TABLE IF NOT EXISTS character_tales_adventure ("
+            "person INT UNSIGNED NOT NULL,"
+            "tale VARCHAR(20) NOT NULL,"
+            "stage TINYINT UNSIGNED NOT NULL DEFAULT 0,"
+            "quest INT UNSIGNED NOT NULL DEFAULT 0,"
+            "map SMALLINT UNSIGNED NOT NULL DEFAULT 0,"
+            "choices INT UNSIGNED NOT NULL DEFAULT 0,"
+            "bots VARCHAR(160) NOT NULL DEFAULT '',"
+            "sites VARCHAR(400) NOT NULL DEFAULT '',"
+            "notBefore INT UNSIGNED NOT NULL DEFAULT 0,"
+            "at INT UNSIGNED NOT NULL DEFAULT 0,"
+            "over TINYINT UNSIGNED NOT NULL DEFAULT 0,"
+            "PRIMARY KEY (person, tale)"
+            ") ENGINE=InnoDB");
         QueryResult const tables = CharacterDatabase.Query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() "
-            "AND TABLE_NAME IN ('character_tales_bond', 'character_tales_seen', 'character_tales_chapter')");
-        s_tablesReady = tables && tables->Fetch()[0].GetUInt64() == 3;
+            "AND TABLE_NAME IN ('character_tales_bond', 'character_tales_seen', 'character_tales_chapter', 'character_tales_adventure')");
+        s_tablesReady = tables && tables->Fetch()[0].GetUInt64() == 4;
         if (!s_tablesReady)
         {
-            TC_LOG_ERROR("scripts.tales", "Tales: character_tales_bond, character_tales_seen or character_tales_chapter is missing and could not be created; the tales are OFF.");
+            TC_LOG_ERROR("scripts.tales", "Tales: character_tales_bond, _seen, _chapter or _adventure is missing and could not be created; the tales are OFF.");
             return;
         }
 
@@ -5799,6 +5924,7 @@ public:
                     g_chapters[fields[0].GetUInt32()][tale] = { fields[2].GetUInt32(), fields[3].GetUInt8(), time_t(fields[4].GetUInt32()) };
             } while (result->NextRow());
 
+        LoadStories();
         uint32 const keepsakes = LoadKeepsakes();
         uint32 count = 0;
         if (QueryResult result = CharacterDatabase.Query("SELECT person, bot, persona, met, youKilled, itKilled, spared, helped, "
@@ -5863,6 +5989,8 @@ public:
         TickKeepsakes();
         TickErrands();
         TickSitters();
+        if (++_ticks % 4 == 0)
+            TickStories();
         Challenge::Update();
         PairStance::Update();
 
@@ -5878,6 +6006,7 @@ public:
     }
 
 private:
+    uint32 _ticks = 0;
     uint32 _sinceTick = 0;
     uint32 _sinceDirector = 0;
 };
@@ -5986,8 +6115,22 @@ public:
 
     void OnLogin(Player* player, bool /*firstLogin*/) override
     {
-        if (IsPerson(player))
-            g_people[player->GetGUID().GetRawValue()].NextAt = 0;
+        if (!IsPerson(player))
+            return;
+        g_people[player->GetGUID().GetRawValue()].NextAt = 0;
+        // Somebody else's adventure, which went on without them; or one that is no more.
+        for (uint32 quest = StoryQuests::FIRST; quest <= QUEST_WITNESS_TREE; ++quest)
+            if (player->GetQuestStatus(quest) != QUEST_STATUS_NONE)
+            {
+                auto const itr = std::find_if(g_adventures.begin(), g_adventures.end(), [&](Adventure const& a)
+                {
+                    return a.Quest == quest && !a.Over && IsCompany(a, player->GetGUID());
+                });
+                if (itr == g_adventures.end())
+                    TakeQuest(player, quest);
+                else
+                    StoryQuests::Set(player->GetGUID(), quest, MarksOf(*itr));
+            }
     }
 };
 
@@ -6031,6 +6174,25 @@ public:
     {
         NoteHow(target, attacker, spellInfo ? spellInfo->SpellName[LOCALE_enUS] : nullptr,
             spellInfo && (spellInfo->GetSchoolMask() & SPELL_SCHOOL_MASK_FIRE));
+    }
+};
+
+// Something in an adventure that has to be picked up, or lit. Map thread.
+struct go_tale_prop : public GameObjectAI
+{
+    go_tale_prop(GameObject* object) : GameObjectAI(object) { }
+
+    bool OnGossipHello(Player* player) override
+    {
+        if (!IsPerson(player) || !player->IsAlive())
+            return true;
+        Note note;
+        note.Kind = NoteKind::Click;
+        note.Who = player->GetGUID();
+        note.By = me->GetGUID();
+        note.Value = me->GetEntry();
+        Leave(std::move(note));
+        return true;
     }
 };
 
@@ -6082,6 +6244,7 @@ public:
             { "step",   HandleStep,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "look",   HandleLook,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "gift",   HandleGift,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "story",  HandleStory,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "stop",   HandleStop,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
@@ -6163,7 +6326,7 @@ public:
     {
         Tale const tale = Tales::FromKey(key);
         Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
-        if (tale == Tale::Any || tale == Tale::LastWords || tale == Tale::Rival || tale == Tale::Hunters || !person || !IsPerson(person) || !InOpenWorld(person) || !person->IsAlive())
+        if (tale == Tale::Any || tale == Tale::LastWords || tale == Tale::Rival || tale == Tale::Hunters || IsAdventure(tale) || !person || !IsPerson(person) || !InOpenWorld(person) || !person->IsAlive())
         {
             handler->SendSysMessage("No such tale, or that is not a living person in the open world (GM mode does not count as one).");
             return true;
@@ -6438,6 +6601,151 @@ public:
         return true;
     }
 
+    // .tales story <person>                       - how far they are with the adventures
+    // .tales story <person> next                  - whatever comes next comes now
+    // .tales story <person> forget                - as if there had never been one
+    // .tales story <person> click [object]        - a stand-in uses what is lying about
+    // .tales story <person> down                  - a stand-in lies down, or gets up
+    // .tales story <person> go [which]            - a stand-in is suddenly 240 yards from where it happens, or there
+    // .tales story <person> choices <bits>        - what they have done so far
+    // .tales story <person> <adventure> <stage>   - straight to that chapter
+    static bool HandleStory(ChatHandler* handler, std::string who, Optional<std::string> what, Optional<uint32> number)
+    {
+        Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
+        if (!person || !IsPerson(person))
+        {
+            handler->SendSysMessage("No such person.");
+            return true;
+        }
+        uint32 const low = person->GetGUID().GetCounter();
+        Adventure* current = nullptr;
+        for (Adventure& a : g_adventures)
+            if (a.Person == low && !a.Over)
+                current = &a;
+        if (!what)
+        {
+            for (Adventure const& a : g_adventures)
+                if (a.Person == low)
+                    handler->PSendSysMessage("  %s: stage %u, quest %u (%s), choices %u, %s%s", Tales::KeyOf(a.What), uint32(a.Stage), a.Quest,
+                        !a.Quest ? "-" : person->GetQuestStatus(a.Quest) == QUEST_STATUS_COMPLETE ? "complete" : person->GetQuestStatus(a.Quest) == QUEST_STATUS_INCOMPLETE ? "in the log" : "NOT in the log",
+                        a.Choices, a.Over ? "over" : a.NotBefore > GameTime::GetGameTime() ? Trinity::StringFormat("goes on in {} min", (a.NotBefore - GameTime::GetGameTime()) / MINUTE + 1).c_str() : "due",
+                        a.With.empty() ? "" : ", with company");
+            for (Scene const& scene : g_scenes)
+                if (scene.Person == person->GetGUID() && IsAdventure(scene.What))
+                    handler->PSendSysMessage("  tale %u: phase %u, sitting at %u, %u things lying about%s.", scene.Id, uint32(scene.Now), uint32(scene.Pass), uint32(scene.Props.size()), scene.Closing ? ", nearly over" : "");
+            return true;
+        }
+        if (*what == "forget")
+        {
+            for (Scene& scene : g_scenes)
+                if (scene.Person == person->GetGUID() && IsAdventure(scene.What))
+                    End(scene, true, "forgotten");
+            for (Adventure& a : g_adventures)
+                if (a.Person == low)
+                    DropQuest(a);
+            g_adventures.remove_if([low](Adventure const& a) { return a.Person == low; });
+            if (!IsTestPerson(person))
+                CharacterDatabase.PExecute("DELETE FROM character_tales_adventure WHERE person = {}", low);
+            handler->SendSysMessage("None of it happened.");
+            return true;
+        }
+        if (Tale const tale = Tales::FromKey(*what); IsAdventure(tale))
+        {
+            for (Scene& scene : g_scenes)
+                if (scene.Person == person->GetGUID() && IsAdventure(scene.What))
+                    End(scene, true, "another chapter");
+            Adventure* a = AdventureOf(person->GetGUID(), tale);
+            if (!a)
+            {
+                a = &g_adventures.emplace_back();
+                a->Person = low;
+                a->What = tale;
+                a->Testing = IsTestPerson(person);
+                if (tale == Tale::Witness)
+                    a->Choices = urand(1, 3);
+            }
+            DropQuest(*a);
+            a->Over = false;
+            a->MapId = person->GetMapId();
+            a->Sites.clear();
+            if (!FindSites(person, 4, 230.0f, 600.0f, 120.0f, a->Sites))
+                handler->PSendSysMessage("Only %u places here.", uint32(a->Sites.size()));
+            if (a->Sites.empty())
+                return true;
+            if (tale != Tale::Witness)
+                a->Sites.resize(4, a->Sites[0]);
+            a->Stage = uint8(number.value_or(1));
+            a->NotBefore = 0;
+            a->NextTry = 0;
+            if (uint32 const quest = QuestAt(*a))
+                GiveQuest(*a, quest, MarksFor(*a, quest));
+            SaveStory(*a);
+            handler->PSendSysMessage("%s: stage %u of %s.", person->GetName().c_str(), uint32(a->Stage), Tales::KeyOf(tale));
+            return true;
+        }
+        if (!current)
+        {
+            handler->SendSysMessage("They are in the middle of none.");
+            return true;
+        }
+        if (*what == "next")
+        {
+            current->NotBefore = 0;
+            current->NextTry = 0;
+            handler->SendSysMessage("It is due.");
+            return true;
+        }
+        if (*what == "choices")
+        {
+            current->Choices = number.value_or(current->Choices);
+            handler->PSendSysMessage("Choices: %u.", current->Choices);
+            return true;
+        }
+        if (!IsTestPerson(person))
+        {
+            handler->SendSysMessage("Only a stand-in does that on command.");
+            return true;
+        }
+        if (*what == "down")
+        {
+            person->SetStandState(person->IsStandState() ? UNIT_STAND_STATE_SIT : UNIT_STAND_STATE_STAND);
+            handler->SendSysMessage(person->IsStandState() ? "Up." : "Down.");
+            return true;
+        }
+        if (*what == "go")
+        {
+            size_t const which = number ? *number % 10 : 0;
+            bool const near = number && *number >= 10;
+            if (which >= current->Sites.size())
+                return false;
+            Site const& site = current->Sites[which];
+            float const from = std::atan2(person->GetPositionY() - site.Y, person->GetPositionX() - site.X), yards = near ? 11.0f : 255.0f;
+            float x = site.X + yards * std::cos(from), y = site.Y + yards * std::sin(from);
+            float z = person->GetMap()->GetHeight(PHASEMASK_NORMAL, x, y, site.Z + (near ? 4.0f : 60.0f), true, 200.0f);
+            if (z <= INVALID_HEIGHT)
+                z = site.Z;
+            person->NearTeleportTo(x, y, z + 0.3f, person->GetOrientation());
+            KeepThere(person, x, y, z);
+            handler->PSendSysMessage("%s is %.0f yards from it.", person->GetName().c_str(), yards);
+            return true;
+        }
+        if (*what == "click")
+        {
+            for (Scene& scene : g_scenes)
+                if (scene.Person == person->GetGUID() && IsAdventure(scene.What) && scene.Now != Phase::Done)
+                    for (ObjectGuid const guid : scene.Props)
+                        if (guid.GetEntry() < Prop::Rowboat && (!number || guid.GetEntry() == *number))
+                        {
+                            handler->PSendSysMessage("%s uses %u.", person->GetName().c_str(), guid.GetEntry());
+                            StoryClicked(scene, person, guid.GetEntry(), guid);
+                            return true;
+                        }
+            handler->SendSysMessage("Nothing there to use.");
+            return true;
+        }
+        return false;
+    }
+
     // .tales look <bot> - what it looks like, and whether that is its own face.
     static bool HandleLook(ChatHandler* handler, std::string who)
     {
@@ -6469,4 +6777,5 @@ void AddSC_custom_tales()
     new custom_tales_unit();
     new custom_tales_commands();
     new item_tale_keepsake();
+    RegisterGameObjectAI(go_tale_prop);
 }

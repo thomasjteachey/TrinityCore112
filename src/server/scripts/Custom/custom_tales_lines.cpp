@@ -54,7 +54,7 @@ namespace
         "grudge", "marked", "homeward", "census", "statue", "house", "double", "funeral", "auction", "countdown",
         "tomorrow", "egg", "unseen", "apprentice", "blade", "toll", "verdict", "challenge", "wagon",
         "crate", "kingpin", "standoff", "quickdraw", "wiseguys", "father", "protector", "flesh", "agents", "trophy", "sisters",
-        "wits", "pills", "master", "race", "favour", "gentleman", "rival", "hunters"
+        "wits", "pills", "master", "race", "favour", "gentleman", "hunt", "family", "machine", "witness", "rival", "hunters"
     };
     static_assert(std::size(kKeys) == size_t(Tale::Max));
 

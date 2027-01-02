@@ -40,6 +40,10 @@
             { Tale::Sisters,    THROUGHOUT, 584, 5037, 5000, -1, Atmosphere::LOOK_GHOST },
             // Something in the trees is taking them.
             { Tale::Trophy,     THROUGHOUT, 0, 6074, 0 },
+            // And still is, when they have gone after it.
+            { Tale::Hunt,       THROUGHOUT, 0, 6074, 0 },
+            // Three people under a gallows, and the sun going down behind it.
+            { Tale::Witness,    THROUGHOUT, 455, 9781, 7000, 2 },
             // "The hour of twilight is NOW!"
             { Tale::Cultist,    BLOWS, 643, 6075, 1500 },
             // One against three.
