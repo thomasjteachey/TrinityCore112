@@ -3,7 +3,7 @@
 #   zone_scenes.py [scene | zone ...]       reads zone_scenes.json, made on the PC with zones.py --json
 # Checks that every line was said by the one it belongs to, answers the questions (once yes, once no), and looks the cast over after.
 import sys,re,time,subprocess,os,threading,json
-H=os.path.expanduser('~'); T=H+'/wow/servers/tc-talestest'; D=os.path.dirname(os.path.abspath(__file__)); RS=D+'/testrealm.sh'; LOG=T+'/logs/Server.log'
+H=os.path.expanduser('~'); T=H+'/wow/servers/'+os.environ.get('TALES_TREE','tc-talestest'); D=os.path.dirname(os.path.abspath(__file__)); RS=D+'/testrealm.sh'; LOG=T+'/logs/Server.log'
 SC={s['key']:s for s in json.load(open(D+'/zone_scenes.json'))}
 AT_ONCE=int(os.environ.get('AT_ONCE','24'))
 lock=threading.Semaphore(4)
@@ -25,7 +25,7 @@ def play(P,k,answer):
     if 'set out' not in a: return 'NOLAND '+a[:60],[]
     t0=time.time(); i=None; over=None; began=None; cast=[]; seen=pos; asked=None; answered=None; said=[]; tr=[]; whys=[]
     last=next((l for l in reversed(S['lines']) if l[3]==''),None)
-    while time.time()-t0<330 and not over:
+    while time.time()-t0<(330 if i else 15) and not over:
         new=lines[seen:]; seen+=len(new)
         for t,l in new:
             m=re.search(r'Aside (\d+) \(([\w.]+)\) sets out for (\w+): (.*?)\.?$',l)
@@ -46,6 +46,7 @@ def play(P,k,answer):
             if any(w==q[0] and same(q[2],x) for w,x in said):
                 time.sleep(2.5); answered=cmd('tales answer %s %s'%(P,S['ask'] if answer=='yes' else '66'))
         time.sleep(0.25)
+    if not i: return 'FAIL never seen in '+LOG,tr
     if not over: return 'FAIL never over '+str(whys[-2:]),tr
     time.sleep(2.0)
     if not over[1].startswith('played out'): return ('NOLAND ' if not began else 'CUT ')+over[1],tr
