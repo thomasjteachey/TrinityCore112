@@ -40,7 +40,8 @@
         switch (moment)
         {
             case Moment::Struck:
-            case Moment::Attack: return Moment::Wounded;
+            case Moment::Attack:
+            case Moment::Robbed: return Moment::Wounded;
             case Moment::Slain:  return Moment::Wronged;
             case Moment::Kills:  return Moment::Sorrow;
             case Moment::Chase:  return Moment::Ditched;
@@ -301,7 +302,7 @@
         {
             Player* them = PersonOf(s);
             if (them && them->IsAlive() && MayAttack(them, BotOf(s, 1)))
-                return StartFight(s, them, 0, Moment::Attack, 1);
+                return StartFight(s, them, 0, Moment::Robbed, 1);
             WagonDemands(s);
         });
     }
@@ -542,13 +543,14 @@
             HoldHere(scene, 0, true, scene.Person);
         scene.Stage = WAGON_SPRUNG;
         // Three against one is a robbery, not a fight: these have seen better days.
+        // All in all a little less than the two who come about a blood debt.
         bool const alone = !Hirelings::SharedGroup(person);
-        for (size_t i = 1; i < scene.Cast.size(); ++i)
+        for (size_t i = 0; i < scene.Cast.size(); ++i)
         {
             if (i >= 2)
                 Hide(scene, i, false);
             if (Player* bot = BotOf(scene, i); bot && bot->IsAlive() && alone)
-                bot->SetHealth(std::min<uint32>(bot->GetHealth(), bot->CountPctFromMaxHealth(i == 1 ? 70 : 50)));
+                bot->SetHealth(std::min<uint32>(bot->GetHealth(), bot->CountPctFromMaxHealth(i == 1 ? 60 : i ? 40 : 50)));
         }
     }
 

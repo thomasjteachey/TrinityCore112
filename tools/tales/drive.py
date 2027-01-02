@@ -11,6 +11,7 @@ BOW,SAL,KNE,ROAR,FLEX,CHEER,WAVE,POINT=17,78,59,75,41,21,101,72
 MOVES={'Bow. So.':BOW,'Salute. Yes':SAL,'Kneel. Hurts':KNE,'Roar! From':ROAR,'Flex. Small':FLEX,'Cheer. For':CHEER,'Wave. To':WAVE}
 def a(x): return ('answer',x)
 def st(x): return ('step',x)
+PLEA='RUN!|Will you come|Would you\\?'; GO=(PLEA,a('yes'),1); FOLLOW=('Keep up|come ON',('follow',0),0)
 # tale, name, [(snippet, action, needs asking)], [snippets that must be said], looks
 V=[
 ('crate','nod',[('Nod if',a('yes'),1)],['I KNEW it']),
@@ -56,27 +57,26 @@ V=[
 ('favour','no',[('it.s yours',a('no'),1)],['worked that out']),
 ('gentleman','serial',[('write it down',a('yes'),1),('Ought somebody',a('no'),1)],['generally do','ends at a well','very nicely','spell it','writes to']),
 ('gentleman','last',[],['very nicely','spell it','writes to']),
-('wagon','trap.hit',[('carry|Accept|Keep up|come ON',('follow',0),0),('are fighting',('strike',200),0),('dies',('strike',200),0),('dies',('strike',200),0)],['Hurry|this way!|FAR|LOOKING|wait for you','under here|leave me here','ants|miracle','are fighting','only do the running','has the purse']),
-('wagon','trap.caught',[('like a twig|Seven years|apples',a('liar'),0)],['write it down|BOTHER','are fighting']),
-('wagon','trap.doubt',[('unlucky with|glad to see|the arm I',a('373'),0)],['write it down|BOTHER','are fighting']),
-('wagon','trap.struck',[('like a twig|Seven years|apples',('strike',30),0),('are fighting',('wait',18),0)],['GUESSED','are fighting']),
-('wagon','trap.threat',[('RUN!|will you come|Please\\?',a('threat'),1)],['write it down|BOTHER','are fighting']),
-('wagon','trap.left',[],['LOOKING|this way!|FAR|wait for you','You SAID']),
-('wagon','trap.no',[('RUN!|will you come|Please\\?',a('no'),1)],['Somebody else, then']),
-('wagon','honest.lift',[('Keep up|come ON',('follow',0),0),('got hold of it',a('yes'),1)],['looked at|Buttercup|Forty stone','stitch|breath|a minute','HEAVE','my FOOT|came back','Nine']),
-('wagon','honest.alone',[('Keep up|come ON',('follow',0),0),('got hold of it',a('no'),1)],['do it myself']),
-('wagon','honest.accused',[('looked at|Buttercup|Forty stone',a('liar'),0),('make it UP',a('trap'),0)],['make it UP','You SAID']),
-('wagon','honest.killed',[('looked at|Buttercup|Forty stone',('strike',200),0)],['somebody under','will remember','writes to']),
-('wagon','honest.near',[('Keep up|come ON',('follow',0),0),('got hold of it',('strike',200),1)],['somebody under','will remember','What have you DONE']),
+('wagon','trap.hit',[GO,FOLLOW,('are fighting',('strike',200),0),('dies',('strike',200),0),('dies',('strike',200),0)],['Hurry|this way!|FAR|LOOKING|wait for you','under here|leave me here','ants|miracle','are fighting','only do the running','has the purse']),
+('wagon','trap.caught',[GO,FOLLOW,('like a twig|Seven years|apples',a('liar'),0)],['write it down|BOTHER','are fighting']),
+('wagon','trap.doubt',[GO,FOLLOW,('unlucky with|glad to see|the arm I',a('373'),0)],['write it down|BOTHER','are fighting']),
+('wagon','trap.struck',[GO,FOLLOW,('like a twig|Seven years|apples',('strike',30),0),('are fighting',('wait',18),0)],['GUESSED','are fighting']),
+('wagon','trap.threat',[(PLEA,a('threat'),1)],['write it down|BOTHER','are fighting']),
+('wagon','trap.left',[GO],['LOOKING|this way!|FAR|wait for you','You SAID']),
+('wagon','trap.no',[(PLEA,a('no'),1)],['Somebody else, then']),
+('wagon','honest.lift',[GO,FOLLOW,('got hold of it',a('yes'),1)],['wanted looking|Buttercup|Forty stone','stitch|breath|a minute','HEAVE','my FOOT|came back','Nine']),
+('wagon','honest.alone',[GO,FOLLOW,('got hold of it',a('no'),1)],['do it myself']),
+('wagon','honest.accused',[GO,FOLLOW,('wanted looking|Buttercup|Forty stone',a('liar'),0),('make it UP',a('trap'),0)],['make it UP','You SAID']),
+('wagon','honest.killed',[GO,FOLLOW,('wanted looking|Buttercup|Forty stone',('strike',200),0)],['somebody under','will remember','writes to']),
+('wagon','honest.near',[GO,FOLLOW,('got hold of it',('strike',200),1)],['somebody under','will remember','What have you DONE']),
 ('blooddebt','after',[],['I was UNDER it']),
-('wagon','trap.pays',[('Keep up|come ON',('follow',0),0),('hand it over',a('yes'),1)],['hand it over','pays them|MY BOOT|my boot']),
-('wagon','trap.refuses',[('Keep up|come ON',('follow',0),0),('hand it over',a('no'),1)],['Leg it']),
-('wagon','trap.bolts',[('like a twig|Seven years|apples',a('liar'),0)],['have the PURSE|Have the PURSE','has the purse']),
-('wagon','trap.fair',[('Keep up|come ON',('follow',0),0)],['are fighting']),
+('wagon','trap.pays',[GO,FOLLOW,('hand it over',a('yes'),1)],['hand it over','pays them|MY BOOT|my boot']),
+('wagon','trap.refuses',[GO,FOLLOW,('hand it over',a('no'),1)],['Leg it']),
+('wagon','trap.bolts',[GO,FOLLOW,('like a twig|Seven years|apples',a('liar'),0)],['have the PURSE|Have the PURSE','has the purse']),
 ('gentleman','killed',[('write it down',('strike',200),1)],['dies|are fighting','writes to']),
 ]
 PEACE={'trap.pays','trap.refuses','trap.bolts'}     # played only when asked for by name, with their War Mode off
-ALONE=PEACE|{'trap.fair','after'}                   # and these: a fair fight; a debt, for somebody honest.killed was played to
+ALONE=PEACE|{'after'}                               # and a debt, for somebody honest.killed was played to
 REP={'favour':2,'gentleman':3}
 lines=[]   # (time,text)
 def tail():
@@ -183,7 +183,6 @@ def play(P,v):
     return ('FAIL '+'; '.join(bad)) if bad else 'ok','',trace
 def main():
     want=sys.argv[1:]; q=[v for v in V if v[0]+'.'+v[1] in want or ((not want or v[0] in want) and v[1] not in ALONE)]
-    reps=int(os.environ.get('TIMES','1')); q=q*reps
     if want==['gentleman.last']: q=q*8      # the right bot is free for one of them
     q.sort(key=lambda v:-(v[1] in('serial','unkind')))
     threading.Thread(target=tail,daemon=True).start(); threading.Thread(target=poll,daemon=True).start()
@@ -193,8 +192,8 @@ def main():
     for n in names:
         if len(people)==8: break
         if 'stands in' in cmd('tales person '+n): people.append(n)
-    fair=any(v[1]=='trap.fair' for v in q); peace=any(v[1] in PEACE for v in q)
-    if ('win now' in cmd('tales strong'))==fair: cmd('tales strong')
+    peace=any(v[1] in PEACE for v in q)
+    if 'win now' not in cmd('tales strong'): cmd('tales strong')
     if ('not at war' in cmd('tales peaceful'))!=peace: cmd('tales peaceful')
     say('stand-ins',people,'scenes',len(q)); ql=threading.Lock()
     def work(P):

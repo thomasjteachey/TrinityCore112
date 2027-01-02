@@ -193,6 +193,7 @@ namespace Tales
         Calls,              // from under the wagon
         Sprung,             // which it gets up from
         Sorry,              // says the one who fetched you
+        Robbed,             // and blades
         Demand,             // you are not at war, so they ask
         Paid,               // nobody ever has
         Broke,              // you have less than they do
