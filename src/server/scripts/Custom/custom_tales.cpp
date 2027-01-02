@@ -51,6 +51,7 @@
 #include "Playerbot/Pve/PlayerbotPveManager.h"
 #include "Playerbot/Pvp/PlayerbotResourceGovernor.h"
 
+#include "CharacterCache.h"
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "Containers.h"
@@ -79,7 +80,10 @@
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
+#include "SpellAuras.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "StringFormat.h"
 #include "Unit.h"
 #include "Util.h"
@@ -1510,6 +1514,8 @@ namespace
     }
 
     // ---------------------------------------------------------------- mercy
+
+    void LeaveSomething(Scene& scene, size_t who, bool orPurse);        // custom_tales_gifts.inl
 
     void Spare(Scene& scene, bool mocked)
     {

@@ -174,7 +174,7 @@
     std::mutex g_useLock;
     std::vector<Use> g_uses;                    // left by the map threads
 
-    struct Turn
+    struct Utterance
     {
         ObjectGuid Person;
         uint32 At = 0;
@@ -182,7 +182,7 @@
         uint32 Spell = 0;
         uint32 Seconds = 0;
     };
-    std::vector<Turn> g_turns;                  // what they have still to say
+    std::vector<Utterance> g_turns;                  // what they have still to say
 
     struct Disguise
     {
@@ -247,7 +247,7 @@
             CastOnThemselves(person, thing.Spell, thing.Seconds);
 
         // Whatever they were still saying, this is instead.
-        g_turns.erase(std::remove_if(g_turns.begin(), g_turns.end(), [&use](Turn const& turn) { return turn.Person == use.Person; }), g_turns.end());
+        g_turns.erase(std::remove_if(g_turns.begin(), g_turns.end(), [&use](Utterance const& turn) { return turn.Person == use.Person; }), g_turns.end());
         uint32 at = Now();
         if (!thing.Lines.empty())
         {
@@ -278,7 +278,7 @@
 
         for (size_t i = 0; i < g_turns.size(); )
         {
-            Turn const turn = g_turns[i];
+            Utterance const turn = g_turns[i];
             Player* person = Find(turn.Person);
             if (person && turn.At > Now())
             {
