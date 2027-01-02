@@ -299,7 +299,6 @@ keep 1 none
 wait 1500
 
 @bloodelf 1 at=1438,73,2517,72
-beast a 17689 0 3 left
 0: I dug here for the Alliance. Then the man who paid us left, and the digging didn't.
 0: You get the sand out of a hole, and the next morning there's a hoof in it. It's the size of a door. It isn't a horse.
 0 you: You want to know what's down there? So did I. Put your ear on the ground. Kneel, and listen.
@@ -314,7 +313,6 @@ coins 110
 no
 0: That's wise. I wish I'd had my ears full of wax that day. I'd be a baker.
 then
-gone a
 wait 1800
 
 @scorpok 2
@@ -374,8 +372,6 @@ keep 0 ready
 wait 2000
 
 @imp 1
-beast a 14527 -2 3 left
-gone a
 beast b 416 0 2.5 left
 look 0 b
 0: I summoned him when I was nineteen. I thought it would be a big one.
@@ -658,8 +654,6 @@ a cheer: TROGG KNOW GROUND!
 wait 5500
 
 @gnomemech 1
-beast a 7553 0 2 front 0.5
-gone a
 prop crate 0.5 1.5
 go 0 0 0
 0: It's a boot-warmer. You put it in your boot, and it warms your boot.

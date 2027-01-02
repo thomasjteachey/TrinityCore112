@@ -27,11 +27,14 @@ std::vector<ZoneText> const& ZoneTextsEast2();
 std::vector<ZoneText> const& ZoneTextsNorth1();
 std::vector<ZoneText> const& ZoneTextsNorth2();
 std::vector<ZoneText> const& ZoneTextsKalimdor1();
+std::vector<ZoneText> const& ZoneTextsKalimdor2();
+std::vector<ZoneText> const& ZoneTextsKalimdor3();
 
 std::vector<ZoneText> ZoneTexts()
 {
     std::vector<ZoneText> all;
-    for (std::vector<ZoneText> const* part : { &ZoneTextsEast1(), &ZoneTextsEast2(), &ZoneTextsNorth1(), &ZoneTextsNorth2(), &ZoneTextsKalimdor1() })
+    for (std::vector<ZoneText> const* part : { &ZoneTextsEast1(), &ZoneTextsEast2(), &ZoneTextsNorth1(), &ZoneTextsNorth2(),
+        &ZoneTextsKalimdor1(), &ZoneTextsKalimdor2(), &ZoneTextsKalimdor3() })
         all.insert(all.end(), part->begin(), part->end());
     return all;
 }

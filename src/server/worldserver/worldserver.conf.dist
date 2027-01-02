@@ -5478,8 +5478,16 @@ Centurion.Painter.PerPerson = 3
 #                     at once on the whole realm, and which are never played: blade, horse, sneak,
 #                     steps, bury, dance, rabbit, puddle, speech, bows, eulogy, scary, proposal,
 #                     waving, map, rock, followed, mapup, band, search, cult, ambush, procession,
-#                     droids, boulder, coconuts, ring.
+#                     droids, boulder, coconuts, ring. A scene that belongs to one zone is named
+#                     with its zone, westfall.scarecrow; the names are in
+#                     src/server/scripts/Custom/custom_tales_zone_scenes_*.cpp.
 #        Default:     1, "", 3, 7, 5
+#
+#    Centurion.Tales.Asides.ZoneChance
+#    Centurion.Tales.Asides.ZoneRepeatHours
+#        Description: Chance (%) that a small scene is one of the ten that only happen in the zone the
+#                     person is in, and how many hours before an account sees the same one again.
+#        Default:     75, 20
 #
 #    Centurion.Tales.RivalChance
 #        Description: Chance (%) that somebody the person has met before comes back, when one is free.
@@ -5571,6 +5579,8 @@ Centurion.Tales.Asides.Off = ""
 Centurion.Tales.Asides.MinMinutes = 3
 Centurion.Tales.Asides.MaxMinutes = 7
 Centurion.Tales.Asides.MaxAtOnce = 5
+Centurion.Tales.Asides.ZoneChance = 75
+Centurion.Tales.Asides.ZoneRepeatHours = 20
 Centurion.Tales.RivalChance = 50
 Centurion.Tales.LevelsBelow = 2
 Centurion.Tales.LevelsAbove = 2

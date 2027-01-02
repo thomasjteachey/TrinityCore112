@@ -30,6 +30,8 @@ std::vector<ZoneText> const& ZoneTextsKalimdor1()
 
 { 141, "teldrassil", R"ZONE(
 @immortal 2 a
+as 0 3571
+as 1 4262
 go 0 0 -1.5
 go 1 0 1.5
 0: I miss being immortal.
@@ -91,6 +93,7 @@ b cheer: Hee hee hee!
 wait 2500
 
 @newsaber 1 a
+as 0 3571
 beast a 2031 -0.5 2.2 left
 pose 0 kneel
 look 0 a
@@ -137,6 +140,7 @@ pose 1 sit
 wait 2000
 
 @acorn 2
+as 0 12160
 beast a 2022 0 2 left 0.5
 go 0 0 -2 right
 go 1 1.5 3 left
@@ -220,8 +224,7 @@ run 0 2 -28
 wait 4000
 
 @wisp 1 a
-beast a 3681 0.5 2 left
-gone a
+as 0 3571
 ghost 0
 0: Don't be afraid. I've only just gone, and I've not got the hang of it. I keep forgetting to be a wisp.
 0: I was a sentinel. I had eleven thousand nights on the same branch. I used to grumble about it, can you believe that?
@@ -444,6 +447,7 @@ wait 4500
 
 { 331, "ashenvale", R"ZONE(
 @lumberwar 2
+as 0 8015
 as 1 11656
 prop tree -1 0
 go 0 0 -1.5 right
@@ -464,12 +468,15 @@ go 1 -4 24
 wait 4000
 
 @sentinels 3 at=415,426,413,420,2360,3319
+as 0 8015
+as 1 8015
+as 2 8015
 go 0 0 0
 go 1 -1 -3
 go 2 -1 3
 hide 1
 hide 2
-0: You are alone in the forest, orc. Or so you THINK. Sentinels! Show yourselves!
+0: You are alone in the forest, {race}. Or so you THINK. Sentinels! Show yourselves!
 wait 800
 show 1
 fx 1 smoke
@@ -648,6 +655,7 @@ keep * dance
 wait 5000
 
 @moonwisps 2
+as 1 8015
 go 0 0 -1.5
 go 1 0 1.5
 0: Archimonde himself climbed the World Tree, and it was wisps that killed him. Thousands of them. They all went up at once.

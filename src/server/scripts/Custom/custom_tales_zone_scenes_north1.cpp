@@ -438,6 +438,7 @@ go 1 -6 12
 wait 4500
 
 @archer 2 at=350,356,349
+as 0 2694
 go 0 0 -6 right
 go 1 0 5 left
 prop tree 0 7.5
@@ -508,6 +509,8 @@ run 0 -4 28
 wait 4000
 
 @zealot 3
+as 1 19178
+as 2 19178
 as 0 1537
 go 0 -1 0 front
 go 1 1.5 -2 away
@@ -555,6 +558,8 @@ hide 0
 wait 1500
 
 @pumpkins 2
+as 0 19178
+as 1 19178
 go 0 0 -2.5 right
 go 1 0 2.5 left
 prop pumpkin 0 -1
@@ -577,6 +582,7 @@ then
 wait 1500
 
 @partswap 2
+as 1 19178
 as 0 1525
 go 0 0 -1.5 right
 go 1 0 1.5 left
@@ -594,6 +600,7 @@ go 1 0 1.5 left
 wait 1500
 
 @graverob 2
+as 1 19178
 as 0 1941
 prop earth 0 0
 prop grave -1.5 0
@@ -656,6 +663,7 @@ pose 1 stand
 wait 1500
 
 @fetch 1
+as 0 19178
 beast a 1548 1 3 left
 go 0 0 0
 0: Who's a good boy? Who's a good, rotten, horrible boy? Do you want the stick?

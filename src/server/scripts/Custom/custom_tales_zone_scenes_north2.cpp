@@ -295,8 +295,6 @@ wait 1800
 wait 1500
 
 @shyrock 1
-beast a 2735 0 2.2 left 0.5
-gone a
 prop rock 0 2.2
 go 0 0 0
 0: I sit next to this rock every day to have my lunch. He's very good company. He's a listener.
@@ -304,7 +302,7 @@ go 0 0 0
 0 you: Go on, give him a pat. He's warm on top, from the sun. He's just a rock, he won't mind.
 ask 18 pat
 yes
-size a 0.9
+beast a 2735 0 2.2 left 0.5
 fx a smoke
 a: ...Left a bit.
 0! : HE TALKS!
