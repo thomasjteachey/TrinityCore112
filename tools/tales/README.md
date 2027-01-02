@@ -12,6 +12,12 @@ Only one test realm runs at a time.
   waits for the test-realm slot, plays them and stops the realm.
 - `zones.py facts.json.gz items.txt`: checks their text and data on the PC; `facts.py` makes the facts file on the server.
 - `sky.py [tale ...]`, `skies.sh`: whether each tale's sky, music and look comes on when it should, and off again.
+- `adventures.py [--check]`: writes the SQL of the four adventures and the odd gear (quests 306500-306511, what they count, what stands
+  about, and the things to wear). Without it in the world database the adventures stay switched off.
+- `adventures_drive.py [slow] [hunt | hunt.mud | ...]`: plays the adventures to every ending, ten stand-ins at once (`AT_ONCE`), and says
+  at the end which lines nobody ever said. `PEACE=1`: with their War Mode off. Speech is three times as fast without `slow`.
+- `odd_gear.py [minutes]`: dresses world bots in the odd gear and counts what it does while they go about their day. Needs
+  `Logger.scripts.oddgear = 2,Console Server`.
 - `r2.sh`, `last.sh <build>`: start the realm, play, always stop it.
 
 Stand-ins are strong and held in place, so a fight against them may never end: not a fault of the tale.
