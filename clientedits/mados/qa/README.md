@@ -431,6 +431,16 @@ the second monitor and uses the login screen's copy of the drop-down. Real fulls
 mouse of whoever is using the PC. The headless half is `..\test_monitor_option.py <centurion-mados checkout>`: the real
 script against the stock options and drop-down code, over three pretend monitors.
 
+## HD creatures switched off (2027-01-01)
+
+Both need `-Profile <folder>` from `make_own_packs_profile.ps1`: the usual profiles share the installed client's graphics choice.
+
+- `hd_creatures_switch.lua` (a minute and a half): the switch off and on, without and with lasting spell effects on four creatures
+  and the player. It froze for good, which shows as a TIMEOUT. In the pictures the shields have to glow as in "settled".
+- `eternity_hd_off_looks.lua` with `run_eternity_qa.ps1` (40 seconds, the steps are at its top): eight looks on Eternity without
+  the HD pack, which were cubes. White people in it are the preview window's: it gives no skin to NPCs made like a player.
+  `-Archive` has to be the published pack; with an older one the client crashes if Madosprobe stands on a map it does not have.
+
 ## The 16-bit float world and HDR (2027-01-01)
 
 Client settings `hdHDRWorld` (the world in 16-bit float, tone mapped), `hdHDR` (0 off, 1 on a monitor Windows runs in
