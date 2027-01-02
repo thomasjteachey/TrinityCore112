@@ -100,6 +100,7 @@ void AddSC_custom_sprays();
 void AddSC_custom_arena_screen();
 void AddSC_custom_fart_cloud();
 void AddSC_pet_garden();
+void AddSC_kings_menagerie();
 void AddSC_custom_rolled_gear();
 void AddSC_custom_gear_paint();
 void AddSC_custom_tactical_mastery();
@@ -195,6 +196,7 @@ void AddCustomScripts()
     AddSC_custom_arena_screen();
     AddSC_custom_fart_cloud();
     AddSC_pet_garden();
+    AddSC_kings_menagerie();
     AddSC_custom_rolled_gear();
     AddSC_custom_gear_paint();
     AddSC_custom_tactical_mastery();
