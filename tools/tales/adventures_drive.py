@@ -217,7 +217,7 @@ class Run:
     def travel(self, site, s, phase):
         """To where it happens: from a distance, so that they are set down there, and then up to it."""
         if not s:
-            if self.every('travel', 40, 'story %s go %d' % (self.P, site), False):
+            if self.every('travel', 20, 'story %s go %d' % (self.P, site), False):
                 self.do('story %s next' % self.P, True)
         elif phase == 'walking in' and self.once('at %s %s' % (site, s['id']), None, 3):
             self.do('story %s go %d' % (self.P, 10 + site))
@@ -469,7 +469,8 @@ class Run:
             if 'hidden' in look and not any(bot in v['all'] for v in scenes.values()):
                 self.bad.append(bot + ' stays hidden')
         for e in self.events:
-            if 'who has something on' in e:
+            # Dead, or taken up with another person: that happens. That it is free, or only hunting, must not.
+            if re.search(r'who has something on: level \d+ to \d+, (free|busy, (hunting|\d+ yards|spoken))', e):
                 self.bad.append(e)
         missing = [m for m in must if not (any(k in self.keys for k in m.split('|')) if re.match(r'^(hunt|family|machine|witness)\.[\w.|]+$', m) else re.search(m, '\n'.join(self.events)))]
         if missing:

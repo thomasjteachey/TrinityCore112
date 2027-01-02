@@ -527,6 +527,8 @@ namespace
         bool Veiled = false;            // not to be seen yet, or any more
         bool Landed = false;
         float F = 0.0f, R = 0.0f;       // where it stands
+        float StillX = 0.0f, StillY = 0.0f;
+        uint32 StillSince = 0;          // it has not moved a yard since
 
         bool Here() const { return !Dead && !Gone; }
     };
@@ -5272,6 +5274,8 @@ namespace
                 (InBand(bot, person) || (IsHarmless(tale) && std::abs(int32(bot->GetLevel()) - int32(person->GetLevel())) <= 6)))
                 free.push_back(bot);
         Trinity::Containers::RandomShuffle(free);
+        // Whoever has a part in somebody's adventure is asked last: it may go on any minute.
+        std::stable_partition(free.begin(), free.end(), [](Player* bot) { return !IsPromised(bot, nullptr); });
 
         // Whoever is walking with them on business has their attention.
         if (!forced && IsErrand(tale))
@@ -6934,7 +6938,9 @@ public:
             if (which >= current->Sites.size())
                 return false;
             Site const& site = current->Sites[which];
-            float const from = std::atan2(person->GetPositionY() - site.Y, person->GetPositionX() - site.X), yards = near ? 11.0f : how == 2 ? 70.0f : 255.0f;
+            float const yards = near ? 11.0f : how == 2 ? 70.0f : 255.0f, now = person->GetExactDist2d(site.X, site.Y);
+            // Again: they have been walking about meanwhile, and are somewhere else by now.
+            float const from = std::atan2(person->GetPositionY() - site.Y, person->GetPositionX() - site.X) + (!near && std::fabs(now - yards) < 15.0f ? frand(1.0f, 5.0f) : 0.0f);
             // On about the same level: nobody walks there over a mountain top.
             float x = site.X, y = site.Y, z = site.Z, best = 9999.0f;
             for (uint8 i = 0; i < (near ? 1 : 24) && best > 12.0f; ++i)

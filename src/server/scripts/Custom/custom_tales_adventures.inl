@@ -110,6 +110,14 @@
     };
     std::list<Adventure> g_adventures;  // world thread
 
+    // Whether somebody else's adventure has a part for it, and is not over.
+    bool IsPromised(Player const* bot, Adventure const* but)
+    {
+        uint32 const low = bot->GetGUID().GetCounter();
+        return std::any_of(g_adventures.begin(), g_adventures.end(), [&](Adventure const& a)
+            { return &a != but && !a.Over && std::find(a.Bots.begin(), a.Bots.end(), low) != a.Bots.end(); });
+    }
+
     Adventure* AdventureOf(ObjectGuid person, Tale tale)
     {
         for (Adventure& a : g_adventures)
@@ -526,11 +534,6 @@
                 return nullptr;
             TC_LOG_INFO("scripts.tales", "The adventure {} goes on for {} without {}, who has something on: {}.", Tales::KeyOf(a.What), person->GetName(), own->GetName(), WhatKeeps(own, person));
         }
-        auto const promised = [&a](Player const* bot)
-        {
-            return std::any_of(g_adventures.begin(), g_adventures.end(), [&](Adventure const& other)
-                { return &other != &a && !other.Over && std::find(other.Bots.begin(), other.Bots.end(), bot->GetGUID().GetCounter()) != other.Bots.end(); });
-        };
         // Everybody is somebody from then on. And somebody who heals for a living neither beats anybody nor is ever
         // beaten: not for whoever they fight, nor for one of three who may have done it.
         bool const foe = (part.Fights && part.Side == 1) || (a.What == Tale::Witness && part.Role != 0);
@@ -541,7 +544,7 @@
                 break;
             std::vector<Player*> free;
             for (auto const& pair : ObjectAccessor::GetPlayers())
-                if (Player* bot = pair.second; fits(bot, levels, false) && (last || !promised(bot)) && !(foe && PvpCore::IsHealerSpec(bot)) && (!part.Follows || bot->GetLevel() <= person->GetLevel()) &&
+                if (Player* bot = pair.second; fits(bot, levels, false) && (last || !IsPromised(bot, &a)) && !(foe && PvpCore::IsHealerSpec(bot)) && (!part.Follows || bot->GetLevel() <= person->GetLevel()) &&
                     (part.Classes && a.Short < 4 ? (part.Classes & (1u << bot->GetClass())) != 0 : !(no & (1u << bot->GetClass()))) &&
                     std::find(a.Bots.begin(), a.Bots.end(), bot->GetGUID().GetCounter()) == a.Bots.end())
                     free.push_back(bot);
@@ -975,6 +978,44 @@
         TC_LOG_INFO("scripts.tales", "Tale {} ({}): {} against {}, and {} beside them.", scene.Id, Tales::KeyOf(scene.What), sides[1].size(), scene.PersonName, sides[0].size());
     }
 
+    // Kept up to date every tick (RunStory).
+    void WatchSteps(Scene& scene)
+    {
+        for (Actor& actor : scene.Cast)
+        {
+            Player* bot = actor.Here() ? Find(actor.Guid) : nullptr;
+            if (!bot || (actor.StillSince && bot->GetExactDist2d(actor.StillX, actor.StillY) < 1.0f))
+                continue;
+            actor.StillX = bot ? bot->GetPositionX() : 0.0f;
+            actor.StillY = bot ? bot->GetPositionY() : 0.0f;
+            actor.StillSince = Now();
+        }
+    }
+
+    // It has somewhere to be, and has stood there all this time: in a hole that no path leads out of.
+    bool IsStuck(Scene const& scene, size_t who, uint32 seconds)
+    {
+        Player* bot = BotOf(scene, who);
+        return bot && scene.Cast[who].StillSince && Now() - scene.Cast[who].StillSince > seconds * IN_MILLISECONDS &&
+            bot->GetStandState() == UNIT_STAND_STATE_STAND && !bot->HasUnitState(UNIT_STATE_CONTROLLED) && !bot->IsNonMeleeSpellCast(false);
+    }
+
+    // Out of it, to somewhere this far from whoever it wants to get to.
+    bool PullOut(Scene& scene, size_t who, Player* to, float yards, float turn)
+    {
+        Player* bot = BotOf(scene, who);
+        float x, y, z;
+        if (!bot || !to || bot->GetMap() != to->GetMap() || !BesideThem(to, yards, turn, x, y, z))
+            return false;
+        TC_LOG_INFO("scripts.tales", "Tale {} ({}): {} could not get away from {:.1f} {:.1f} {:.1f}, and is put down {:.0f} yards from {}.", scene.Id, Tales::KeyOf(scene.What),
+            bot->GetName(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), yards, to->GetName());
+        bot->GetMotionMaster()->Clear();
+        bot->StopMoving();
+        bot->NearTeleportTo(x, y, z, Position(x, y, z).GetAbsoluteAngle(to));
+        scene.Cast[who].StillSince = 0;
+        return true;
+    }
+
     // No more of it, for everybody, and the blades already in the air count for nothing.
     void Peace(Scene& scene)
     {
@@ -1118,7 +1159,11 @@
                 Player* target = Find(actor.Target);
                 // Busy, as long as whoever it is after is still in it.
                 if (target && target->IsAlive() && (IsPerson(target) || (SceneOf(actor.Target, whoElse) == &scene && scene.Cast[whoElse].Here() && scene.Cast[whoElse].Fights)))
+                {
+                    if (Player* bot = BotOf(scene, i); bot && !bot->GetVictim() && bot->GetDistance(target) > 7.0f && IsStuck(scene, i, 9))
+                        PullOut(scene, i, target, 7.0f, frand(-0.6f, 0.6f));
                     continue;
+                }
                 target = nullptr;
                 for (size_t j = 0; j < scene.Cast.size() && !target; ++j)
                     if (scene.Cast[j].Here() && scene.Cast[j].Fights && scene.Cast[j].Side == 1 - actor.Side)
@@ -1255,6 +1300,7 @@
 
         if (scene.Now != Phase::Gather)
             KeepThePeace(scene);
+        WatchSteps(scene);
         if (StoryWaits(scene, person, passed))
             return;
         RunBeats(scene);
@@ -1339,7 +1385,11 @@
                         scene.Tries = 0;
                         break;
                     }
-                    if (person->IsInCombat() || !person->IsAlive() || !Arrived(scene, 0) || (!all && now - scene.PhaseSince < 60 * IN_MILLISECONDS))
+                    for (size_t i = 0; i < scene.Cast.size(); ++i)
+                        if (Player* bot = BotOf(scene, i); bot && !Arrived(scene, i) && !bot->IsInCombat() && bot->GetDistance(person) < 110.0f && IsStuck(scene, i, 9))
+                            PullOut(scene, i, person, 24.0f, float(M_PI) + frand(-1.0f, 1.0f));
+                    if (person->IsInCombat() || !person->IsAlive() || (!Arrived(scene, 0) && (yards > 30.0f || now - scene.PhaseSince < 60 * IN_MILLISECONDS)) ||
+                        (!all && now - scene.PhaseSince < 60 * IN_MILLISECONDS))
                         break;
                 }
                 Enter(scene, Phase::Play);

@@ -105,7 +105,7 @@
             return MachineWalks(scene);
         }
         float const apart = bot->GetMap() == person->GetMap() ? bot->GetDistance(person) : 999.0f;
-        if (apart > 46.0f && now > scene.NextAim && person->IsAlive())
+        if ((apart > 46.0f || (apart > 6.0f && IsStuck(scene, it, 7))) && now > scene.NextAim && person->IsAlive())
         {
             // It did not run. It is just there already.
             scene.NextAim = now + 9 * IN_MILLISECONDS;

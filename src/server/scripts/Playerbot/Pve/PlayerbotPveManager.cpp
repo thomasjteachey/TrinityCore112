@@ -20503,7 +20503,8 @@ namespace
             bot->RemoveAurasByType(SPELL_AURA_MOUNTED);
 
         if (follow)
-            WalkTowardsForNotice(bot, state, follow, distance, std::max(1.0f, order.Near - 2.0f));
+            // Near enough and still not there: something stands between the two, and no closer is where it can be seen round.
+            WalkTowardsForNotice(bot, state, follow, distance, distance <= reach ? 1.5f : std::max(1.0f, order.Near - 2.0f));
         else
             WalkToSpotForScene(bot, state, x, y, z, distance);
         return true;
