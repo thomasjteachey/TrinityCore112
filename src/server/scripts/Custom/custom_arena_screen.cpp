@@ -16,7 +16,8 @@
  * as a video whose letters are # and its number. It costs the same, and of a long match the last minutes are shown.
  *
  * Staff (whoever may use .arenascreen) with .gm on pay nothing, need no goblin, and may show what is too long, blocked or more than the
- * queue holds. They also change the order and take things out, in the same window.
+ * queue holds. They also change the order and take things out, in the same window. Who paid for what staff take out gets
+ * the gold back, by mail while they are away.
  *
  * What travels on the addon channel (seconds, copper; angles in radians):
  *   CCGAMEREQ  SCREEN:HI:<protocol>                              near the arena, until HERE answers
@@ -44,12 +45,14 @@
 
 #include "custom_arena_film.h"
 #include "custom_arena_live.h"
+#include "CharacterCache.h"
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "Config.h"
 #include "Creature.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
+#include "Mail.h"
 #include "Miscellaneous/AddonRequestRoutes.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
@@ -97,6 +100,7 @@ namespace
         std::string Title;
         ObjectGuid::LowType Owner = 0;
         std::string OwnerName;
+        uint32 Paid = 0;            // copper
 
         // The number of the replay it is, or 0.
         uint32 Replay() const
@@ -251,10 +255,44 @@ namespace
                 video.OwnerName, video.Title));
     }
 
-    // Takes a video out, whether it has been shown or not. The first: the next one comes on.
-    void Remove(size_t index)
+    std::string Coins(uint32 copper)
     {
-        CharacterDatabase.Execute(Trinity::StringFormat("DELETE FROM arena_screen_queue WHERE id = {}", _queue[index].Id).c_str());
+        return Trinity::StringFormat("{}g {}s {}c", copper / GOLD, copper % GOLD / SILVER, copper % SILVER);
+    }
+
+    void GiveBack(Video const& video, CharacterDatabaseTransaction trans)
+    {
+        if (!video.Paid)
+            return;
+
+        std::string const text = Trinity::StringFormat("\"{}\" was taken out of the big screen's queue by a GM. You get your {} back.", video.Title, Coins(video.Paid));
+        ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(video.Owner);
+        Player* owner = ObjectAccessor::FindConnectedPlayer(guid);
+        bool const inHand = owner && owner->ModifyMoney(int32(video.Paid), false);
+        if (inHand)
+        {
+            owner->SaveInventoryAndGoldToDB(trans);
+            ChatHandler(owner->GetSession()).SendSysMessage(text.c_str());
+        }
+        else if (sCharacterCache->HasCharacterCacheEntry(guid))
+            MailDraft("Your gold from the big screen", text).AddMoney(video.Paid).SendMailTo(trans, MailReceiver(owner, video.Owner), MailSender(MAIL_CREATURE, NPC_OPERATOR));
+        else
+            return;
+
+        TC_LOG_INFO("entities.player", "Arena screen: {} ({}) got {} copper back for {} '{}'{}", video.OwnerName, guid.ToString(), video.Paid, video.Code,
+            video.Title, inHand ? "" : ", by mail");
+    }
+
+    // Takes a video out, whether it has been shown or not. The first: the next one comes on.
+    void Remove(size_t index, bool giveBack = false)
+    {
+        // The gold comes and the video goes together.
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        trans->Append(Trinity::StringFormat("DELETE FROM arena_screen_queue WHERE id = {}", _queue[index].Id).c_str());
+        if (giveBack)
+            GiveBack(_queue[index], trans);
+        CharacterDatabase.CommitTransaction(trans);
+
         _queue.erase(_queue.begin() + index);
         if (!index)
             _firstStarts = getMSTime() + BREAK_MS;
@@ -311,7 +349,7 @@ namespace
         TC_LOG_INFO("entities.player", "Arena screen: {} ({}) {} {} '{}' of {}, place {}{}", player->GetName(), player->GetGUID().ToString(),
             remove ? "removed" : "moved", itr->Code, itr->Title, itr->OwnerName, index + 1, remove ? std::string() : Trinity::StringFormat(" to {}", to + 1));
         if (remove)
-            Remove(index);
+            Remove(index, true);
         else
             Move(index, to);
     }
@@ -391,6 +429,7 @@ namespace
         video.Title = called;
         video.Owner = player->GetGUID().GetCounter();
         video.OwnerName = player->GetName();
+        video.Paid = price;
 
         // The gold goes and the video comes together, whatever happens to the server next.
         player->ModifyMoney(-int32(price));
@@ -513,7 +552,7 @@ namespace
             while (result->NextRow());
         }
 
-        if (QueryResult result = CharacterDatabase.Query("SELECT id, video, length, title, owner, owner_name FROM arena_screen_queue ORDER BY id"))
+        if (QueryResult result = CharacterDatabase.Query("SELECT id, video, length, title, owner, owner_name, paid FROM arena_screen_queue ORDER BY id"))
         {
             do
             {
@@ -525,6 +564,7 @@ namespace
                 video.Title = fields[3].GetString();
                 video.Owner = fields[4].GetUInt32();
                 video.OwnerName = fields[5].GetString();
+                video.Paid = fields[6].GetUInt32();
                 _nextId = video.Id + 1;
                 _queue.push_back(std::move(video));
             } while (result->NextRow());
@@ -709,7 +749,7 @@ public:
 // .arenascreen next             another live fight, while no video is on
 // .arenascreen show <player>    what he is in, or he alone, for a minute and a half
 // .arenascreen replay <number>  the end of a saved arena match, while no video is on; without a number which there are
-// No gold goes back by itself.
+// Who paid for what remove and block take out gets the gold back.
 class custom_arena_screen_commandscript : public CommandScript
 {
 public:
@@ -830,19 +870,20 @@ private:
             return Refuse(handler, "There is no such video, see .arenascreen.");
 
         Video const video = _queue[n - 1];
-        Remove(n - 1);
+        Remove(n - 1, true);
         if (block)
         {
             // Every other copy in the queue goes too.
             for (size_t i = _queue.size(); i--;)
                 if (_queue[i].Code == video.Code)
-                    Remove(i);
+                    Remove(i, true);
 
             _blocked.insert(video.Code);
             CharacterDatabase.Execute(Trinity::StringFormat("INSERT IGNORE INTO arena_screen_block (video) VALUES ('{}')", video.Code).c_str());
         }
 
-        handler->SendSysMessage(Trinity::StringFormat("{} {} by {}.", block ? "Blocked" : "Removed", video.Title, video.OwnerName).c_str());
+        handler->SendSysMessage(Trinity::StringFormat("{} {} by {}.{}", block ? "Blocked" : "Removed", video.Title, video.OwnerName,
+            video.Paid ? " They get " + Coins(video.Paid) + " back." : "").c_str());
         return true;
     }
 };

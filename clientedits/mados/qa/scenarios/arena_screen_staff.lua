@@ -1,4 +1,5 @@
--- Staff with .gm on at the screen over the Gurubashi Arena: free, of any length, without the goblin, and the order of the queue. On the
+-- Staff with .gm on at the screen over the Gurubashi Arena: free, of any length, without the goblin, the order of the queue,
+-- and the gold that goes back for what they take out. On the
 -- private test realm, where the test character is staff; it plays real videos from YouTube, about a minute:
 --   pwsh -NoProfile -File tools\tanaris\realm\rts-qa.ps1 -Exe <exe> -Server <commit> -Map 0 -Place '-13249,238,33.5,0.665'
 --        -Scenario clientedits\mados\qa\scenarios\arena_screen_staff.lua -Drive clientedits\mados\qa\scenarios\arena_screen_staff_drive.sh
@@ -81,6 +82,23 @@ local script = coroutine.create(function()
         CenturionArenaScreen_Remove(select(6, Item(1)))
         if not Until(4, function() return select(2, Look()) < count end) then break end
     end
+    -- a player's video, paid for at the goblin: staff take it out, and the gold comes back. One whose owner is away was there
+    -- from the start (arena_screen_staff_drive.sh); its gold goes by mail.
+    GM(".gm off")
+    GM(".modify money 1000000")
+    GM(".go xyz -13217.9 229 33.5 0 1.2", 3)
+    Check(Until(12, function() return (Look()) and not CenturionArenaScreen_IsStaff() end), "a player beside the goblin")
+    local rich = GetMoney()
+    CenturionArenaScreen_Add(SHORT, 60, 99999999, "Paid")
+    Check(Until(4, function() return GetMoney() == rich - 40000 end), "a player pays: " .. rich - GetMoney())
+    GM(".gm on")
+    Until(3, function() return CenturionArenaScreen_IsStaff() and select(2, Look()) == 1 end)
+    CenturionArenaScreen_Remove(select(6, Item(1)))
+    Check(Until(4, function() return GetMoney() == rich end), "the gold is back: " .. GetMoney() - rich)
+    Check(Until(4, function() return select(2, Look()) == 0 end), "and the video gone")
+    GM(".go xyz -13249 238 33.5 0 0.665", 3)
+    Until(12, function() return CenturionArenaScreen_IsStaff() end)
+    if not window:IsShown() then CenturionArenaScreen_Toggle() end
     local gold = GetMoney()
 
     wait(0.5)
@@ -171,4 +189,4 @@ CreateFrame("Frame"):SetScript("OnUpdate", function()
         if coroutine.status(script) == "dead" then script = nil else wake = at end
     end
 end)
-MadosSelfTestScenario = { {"wait", 150}, {"quit"} }
+MadosSelfTestScenario = { {"wait", 200}, {"quit"} }
