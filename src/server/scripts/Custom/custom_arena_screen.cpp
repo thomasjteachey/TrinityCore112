@@ -15,7 +15,7 @@
  * A saved arena replay can be queued instead of a video (custom_arena_film.cpp has them). It is in the queue and in the table
  * as a video whose letters are # and its number. It costs the same, and of a long match the last minutes are shown.
  *
- * Staff (whoever may use .arenascreen) pay nothing, need no goblin, and may show what is too long, blocked or more than the
+ * Staff (whoever may use .arenascreen) with .gm on pay nothing, need no goblin, and may show what is too long, blocked or more than the
  * queue holds. They also change the order and take things out, in the same window.
  *
  * What travels on the addon channel (seconds, copper; angles in radians):
@@ -112,6 +112,7 @@ namespace
         bool Watches = false;       // knows the live fight that is on
         uint32 Protocol = 1;
         uint32 Listed = 0;          // when it last asked for the replays
+        bool Staff = false;         // what it was told
     };
 
     std::deque<Video> _queue;       // the first one is on the screen
@@ -155,9 +156,10 @@ namespace
         return uint32(std::min<uint64>(price, MAX_MONEY_AMOUNT));
     }
 
+    // With .gm off they are players like everybody.
     bool IsStaff(Player const* player)
     {
-        return player->GetSession()->HasPermission(rbac::RBAC_PERM_COMMAND_MUTE) && sConfigMgr->GetBoolDefault("Centurion.ArenaScreen.Staff", true, true);
+        return player->IsGameMaster() && player->GetSession()->HasPermission(rbac::RBAC_PERM_COMMAND_MUTE);
     }
 
     uint32 MaxReplay(Player const* player)
@@ -230,6 +232,7 @@ namespace
             place.GetPositionY(), place.GetPositionZ(), place.GetOrientation(),
             std::clamp(sConfigMgr->GetFloatDefault("Centurion.ArenaScreen.Width", 26.0f, true), 4.0f, 80.0f), SeenFrom()));
         bool const staff = IsStaff(player);
+        _listeners[player->GetGUID()].Staff = staff;
         SendLine(player, Trinity::StringFormat("SCREEN:STAFF:{}", staff ? 1 : 0));
         if (staff)
             SendLine(player, Trinity::StringFormat("SCREEN:RULES:{}:{}:0:0:0", STAFF_LENGTH, STAFF_QUEUE));
@@ -626,10 +629,18 @@ public:
         }
 
         for (auto& [guid, listener] : _listeners)
+        {
+            Player* player = ObjectAccessor::FindConnectedPlayer(guid);
+            if (!player || !IsNear(player, TELL_MARGIN))
+                continue;
+
+            // .gm on or off
+            if (listener.Staff != IsStaff(player))
+                SendRules(player);
+
             if (listener.Revision != _revision)
-                if (Player* player = ObjectAccessor::FindConnectedPlayer(guid))
-                    if (IsNear(player, TELL_MARGIN))
-                        SendQueue(player, listener);
+                SendQueue(player, listener);
+        }
     }
 
 private:
@@ -691,7 +702,7 @@ public:
 };
 
 // .arenascreen                  what is on and what comes, with who paid for it
-// .arenascreen move <n> <to>    the n-th to another place; to 1: at once
+// .arenascreen move <n> <to>    the n-th to another place; to 1: at once. With .gm on
 // .arenascreen remove <n>       takes the n-th out; 1 is the one on the screen
 // .arenascreen block <n>        the same, and nobody can show that video again
 // .arenascreen unblock <video>  the 11 letters of its address
@@ -775,6 +786,9 @@ public:
 
     static bool HandleMove(ChatHandler* handler, uint32 n, uint32 to)
     {
+        if (handler->GetSession() && !handler->GetSession()->GetPlayer()->IsGameMaster())
+            return Refuse(handler, "Only with .gm on.");
+
         if (!n || n > _queue.size() || !to || to > _queue.size())
             return Refuse(handler, "There is no such place, see .arenascreen.");
 

@@ -1,4 +1,4 @@
--- Staff at the screen over the Gurubashi Arena: free, of any length, without the goblin, and the order of the queue. On the
+-- Staff with .gm on at the screen over the Gurubashi Arena: free, of any length, without the goblin, and the order of the queue. On the
 -- private test realm, where the test character is staff; it plays real videos from YouTube, about a minute:
 --   pwsh -NoProfile -File tools\tanaris\realm\rts-qa.ps1 -Exe <exe> -Server <commit> -Map 0 -Place '-13249,238,33.5,0.665'
 --        -Scenario clientedits\mados\qa\scenarios\arena_screen_staff.lua -Drive clientedits\mados\qa\scenarios\arena_screen_staff_drive.sh
@@ -63,11 +63,19 @@ local script = coroutine.create(function()
     wait(4)
     Log("START")
     Check(Until(25, function() return (Look()) end), "the realm told where the screen is")
-    Check(CenturionArenaScreen_IsStaff(), "it knows staff")
+    GM(".revive")
+    GM(".gm off", 1.5)
+    CenturionArenaScreen_Toggle()
+    wait(0.5)
+    local window = CenturionArenaScreenFrame
+    Check(not CenturionArenaScreen_IsStaff() and CenturionArenaScreen_GetRules() == 300 and not window.address:IsShown(), "with .gm off: a player's rules, and the goblin is needed")
+    said = nil
+    CenturionArenaScreen_Add(SHORT, 19, 99999999, "From afar")
+    Check(Until(3, function() return said end) and said == "NO:npc", "with .gm off the realm wants the goblin too: " .. tostring(said))
+    GM(".gm on")
+    Check(Until(3, function() return CenturionArenaScreen_IsStaff() end), ".gm on is noticed")
     local longest, most, base, minute, percent = CenturionArenaScreen_GetRules()
     Check(longest == 86400 and most == 90 and base == 0 and minute == 0 and percent == 0, "a day long, 90 of them, free")
-    GM(".revive")
-    GM(".gm off")
     while select(2, Look()) > 0 do                  -- left by another test
         local count = select(2, Look())
         CenturionArenaScreen_Remove(select(6, Item(1)))
@@ -75,13 +83,11 @@ local script = coroutine.create(function()
     end
     local gold = GetMoney()
 
-    CenturionArenaScreen_Toggle()
     wait(0.5)
-    local window = CenturionArenaScreenFrame
     Check(window.address:IsShown() and not window.where:IsShown(), "no goblin needed")
     window.address:SetText("https://www.youtube.com/watch?v=" .. LONG)
     Check(Until(18, function() return window.queue:IsEnabled() == 1 end), "a long one may be queued: " .. tostring(window.result:GetText()))
-    Check(window.note:GetText() == "Nothing in front of it. Free for staff." and not window.cost:IsShown(), "the window says: " .. tostring(window.note:GetText()))
+    Check(window.note:GetText() == "Nothing in front of it. Free in GM mode." and not window.cost:IsShown(), "the window says: " .. tostring(window.note:GetText()))
     Shot("a long one, free")
     window.queue:Click()
     Check(Until(4, function() return select(2, Look()) == 1 end) and Item(1) > 600, "it is in the queue with all its seconds: " .. tostring(Item(1)))
@@ -145,6 +151,15 @@ local script = coroutine.create(function()
         CenturionArenaScreen_Remove(select(6, Item(1)))
         if not Check(Until(4, function() return select(2, Look()) == count - 1 end), "one less") then break end
     end
+    Add(19, "Left alone")
+    GM(".gm off")                                   -- it is saved with the character: never leave it on
+    Check(Until(3, function() return not CenturionArenaScreen_IsStaff() end) and CenturionArenaScreen_GetRules() == 300, ".gm off is noticed")
+    wait(0.5)
+    Check(not rows[1].staff[1]:IsShown() and not window.address:IsShown(), "the buttons and the address are gone")
+    CenturionArenaScreen_Remove(select(6, Item(1)))
+    wait(1)
+    Check(select(2, Look()) == 1, "and the realm lets nobody remove anything")
+    GM(".arenascreen remove 1")
     Log("DONE")
     ForceQuit()
 end)

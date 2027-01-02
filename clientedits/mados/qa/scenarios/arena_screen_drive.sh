@@ -3,7 +3,7 @@
 # test realm only, and leaves its settings file as it was.
 LOG=$1; H=${QA_HOST:-brokilodeluxe@192.168.1.226}
 {
-  "/c/Program Files/PuTTY/plink.exe" -agent -batch "$H" 'f=~/wow/servers/tc-rtstest/etc/worldserver.conf; cp -p $f $f.before-screen; printf "\nCenturion.ArenaScreen.Enable = 1\nCenturion.ArenaScreen.Staff = 0\nCenturion.ArenaScreen.Z = 38\n" >> $f'
+  "/c/Program Files/PuTTY/plink.exe" -agent -batch "$H" 'f=~/wow/servers/tc-rtstest/etc/worldserver.conf; cp -p $f $f.before-screen; printf "\nCenturion.ArenaScreen.Enable = 1\nCenturion.ArenaScreen.Z = 38\n" >> $f'
   $RTS_CMD '.reload config'; sleep 2
   $RTS_CMD '.arenascreen'
   "/c/Program Files/PuTTY/plink.exe" -agent -batch "$H" 'f=~/wow/servers/tc-rtstest/etc/worldserver.conf; mv $f.before-screen $f; grep -c "^Centurion.ArenaScreen" $f'
