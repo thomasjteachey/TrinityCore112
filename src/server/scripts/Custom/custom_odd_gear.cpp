@@ -732,6 +732,13 @@ namespace
 
     // ------------------------------------------------------------------- blows
 
+    // A person, or something a person brought along.
+    bool IsPersons(Unit const* unit)
+    {
+        Player const* whose = unit ? unit->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        return whose && !IsBot(whose);
+    }
+
     // They were hit. What of it they feel.
     void IsHit(State& state, Player* person, Unit* attacker, uint32& damage, bool blow)
     {
@@ -742,8 +749,7 @@ namespace
             return;
         }
         // None of it is for people to beat other people with.
-        bool const person2 = attacker && attacker != person && attacker->GetCharmerOrOwnerPlayerOrPlayerItself() && !IsBot(attacker->GetCharmerOrOwnerPlayerOrPlayerItself());
-        if (person2 || !damage)
+        if (!damage || (attacker != person && IsPersons(attacker)))
             return;
 
         if (blow && state.Has(IS_TANKARD) && person->GetDrunkValue() >= 45 && roll_chance_i(13))
@@ -830,9 +836,9 @@ namespace
     }
 
     // The less there is of them, the harder it is.
-    float Temper(Unit const* attacker)
+    float Temper(Unit const* attacker, Unit const* target)
     {
-        Player const* person = attacker ? attacker->ToPlayer() : nullptr;
+        Player const* person = attacker && !IsPersons(target) ? attacker->ToPlayer() : nullptr;
         State const* state = person ? StateOf(person) : nullptr;
         return state && state->Has(IS_GAUNTLET) ? 1.0f + 0.25f * (1.0f - person->GetHealthPct() / 100.0f) : 1.0f;
     }
@@ -975,20 +981,20 @@ public:
     void ModifyMeleeDamage(Unit* target, Unit* attacker, uint32& damage) override
     {
         if (g_wearers.load(std::memory_order_relaxed))
-            damage = uint32(float(damage) * Temper(attacker) * Shelter(target));
+            damage = uint32(float(damage) * Temper(attacker, target) * Shelter(target, attacker));
     }
 
     void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage) override
     {
         if (g_wearers.load(std::memory_order_relaxed) && damage > 0)
-            damage = int32(float(damage) * Temper(attacker) * Shelter(target));
+            damage = int32(float(damage) * Temper(attacker, target) * Shelter(target, attacker));
     }
 
 private:
     // With something sitting on them, they hardly notice.
-    static float Shelter(Unit const* target)
+    static float Shelter(Unit const* target, Unit const* attacker)
     {
-        Player const* person = target ? target->ToPlayer() : nullptr;
+        Player const* person = target && !IsPersons(attacker) ? target->ToPlayer() : nullptr;
         State const* state = person ? StateOf(person) : nullptr;
         return state && state->Has(IS_BELT) && state->Bird ? 0.85f : 1.0f;
     }
