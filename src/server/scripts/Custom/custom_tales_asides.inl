@@ -384,10 +384,10 @@
         Then(s, 0, [](Sketch& t) { Halt(t, 0); });
         Then(s, 1200, nullptr);
         Line(s, 2, EMOTE_ONESHOT_CRY);
-        Then(s, 800, [](Sketch& t) { Go(t, 0, 0.0f, -10.0f, RIGHT); });
-        Then(s, 7500, [](Sketch& t) { Go(t, 0, 0.0f, 12.0f); });
+        Then(s, 800, [](Sketch& t) { Go(t, 0, 0.0f, -30.0f); });       // all the way back
+        Then(s, 600, nullptr);
         Line(s, 3);
-        Then(s, 5000, nullptr);
+        Then(s, 7000, nullptr);
     }
 
     void PlayBury(Sketch& s)
@@ -500,7 +500,19 @@
 
     void PlayBows(Sketch& s)
     {
+        // Swords out, so that it is seen to be a duel, and away again when it is off.
+        auto const arms = [](SheathState state)
+        {
+            return [state](Sketch& t)
+            {
+                for (size_t i = 0; i < t.Cast.size(); ++i)
+                    if (Player* bot = On(t, i))
+                        bot->SetSheath(state);
+            };
+        };
         Opposite(s, 6.0f);
+        Then(s, 300, arms(SHEATH_STATE_MELEE));
+        Then(s, 900, nullptr);
         for (uint8 i = 0; i < 7; ++i)
         {
             Line(s, i, i == 4 ? EMOTE_ONESHOT_NONE : EMOTE_ONESHOT_BOW);
@@ -511,7 +523,8 @@
             Act(t, 0, EMOTE_ONESHOT_BOW);
             Act(t, 1, EMOTE_ONESHOT_BOW);
         });
-        Then(s, 2200, nullptr);
+        Then(s, 2200, arms(SHEATH_STATE_UNARMED));
+        Then(s, 600, nullptr);
         Line(s, 7);
         Line(s, 8, EMOTE_ONESHOT_BOW);
         Then(s, 1200, nullptr);

@@ -106,7 +106,7 @@ namespace Tales
         Auction,            // one hole, never been fallen in
         Countdown,          // to what, it does not say
         Tomorrow,           // has met you already, from the other end
-        Egg,                // somebody has to sit on it
+        Egg,                // somebody has to sit on it; anybody may take it
         Unseen,             // wants to know whether it is dead
         Apprentice,         // is to stab you, and has only got the book
         Blade,              // it is the sword that wants to
@@ -182,6 +182,7 @@ namespace Tales
         Secret,             // somebody took it at its word: who it is, and why it said that
         Letter,             // the same from one who died of it, by post
         YouFound,           // meeting whoever did
+        NotYou,             // it was asking somebody else
         Max
     };
 

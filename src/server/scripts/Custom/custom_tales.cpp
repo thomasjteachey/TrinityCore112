@@ -512,6 +512,8 @@ namespace
         std::deque<Beat> Beats;
         uint32 Cursor = 0;              // when the last thing said so far is over
         Step OnYes, OnNo, OnQuiet;
+        ObjectGuid Answerer;            // whose answer that was
+        bool ToldOff = false;           // somebody it had not asked has been told so
         std::string Other, Killer;      // {other} and {killer}
         ObjectGuid KillerGuid;
         uint32 FarSince = 0;
@@ -3089,27 +3091,36 @@ namespace
                 Pose(scene, 0, UNIT_STAND_STATE_SIT);
                 Say(scene, 0, Moment::A);
                 Say(scene, 0, Moment::B);
-                After(scene, 2000, [](Scene& s)
+                Say(scene, 0, Moment::C);
                 {
-                    Say(s, 0, Moment::C);
-                    auto const stays = [](Moment moment)
+                    // Whoever nods has it, from its first word until it gets up.
+                    auto const taken = [](Scene& s)
                     {
-                        return [moment](Scene& t)
+                        Pose(s, 0, UNIT_STAND_STATE_STAND);
+                        if (Player* taker = Find(s.Answerer))
+                            if (!taker->AddItem(11110, 1))      // Chicken Egg: there is a companion in it
+                                Give(taker, PurseFor(taker));
+                        Finish(s, 0, Moment::Accept, false, true);
+                    };
+                    auto const stays = [taken](Moment moment)
+                    {
+                        return [taken, moment](Scene& s)
                         {
-                            Enter(t, Phase::Play);
-                            t.Watching = true;
-                            Say(t, 0, moment);
-                            After(t, 45000, [](Scene& u) { WalkOff(u); });
+                            Enter(s, Phase::Play);
+                            s.Watching = true;
+                            s.OnYes = taken;
+                            Say(s, 0, moment);
+                            After(s, 45000, [](Scene& t)
+                            {
+                                t.OnYes = nullptr;
+                                Pose(t, 0, UNIT_STAND_STATE_STAND);
+                                Say(t, 0, Moment::D);
+                                After(t, 300, [](Scene& u) { WalkOff(u); });
+                            });
                         };
                     };
-                    Ask(s, 45, [](Scene& t)
-                    {
-                        Pose(t, 0, UNIT_STAND_STATE_STAND);
-                        if (Player* person = PersonOf(t))
-                            person->AddItem(6889, 1);       // Small Egg
-                        Finish(t, 0, Moment::Accept, false, true);
-                    }, stays(Moment::Refuse), stays(Moment::Leave));
-                });
+                    Ask(scene, 45, taken, stays(Moment::Refuse), stays(Moment::Leave));
+                }
                 return;
 
             case Tale::Unseen:
@@ -4404,8 +4415,20 @@ namespace
             return;
         // Only the one it is about has a say: a bystander's nod must not spend
         // somebody else's gold. Picking a fight is anybody's business.
-        if (answer != Answer::Threat && person->GetGUID() != scene->Person)
+        // The egg is anybody's.
+        bool const anybodys = scene->What == Tale::Egg && (textEmote == TEXT_EMOTE_NOD || textEmote == TEXT_EMOTE_AGREE);
+        if (answer != Answer::Threat && person->GetGUID() != scene->Person && !anybodys)
+        {
+            // Once, so that nobody is left nodding at a wall.
+            Player* asked = PersonOf(*scene);
+            if (scene->Now == Phase::Ask && !target.IsEmpty() && !scene->ToldOff && asked && bot->IsAlive())
+                if (char const* line = Tales::PickLine(scene->What, Moment::NotYou))
+                {
+                    scene->ToldOff = true;
+                    Speak(bot, person, Fill(line, asked, bot->GetGUID(), bot->GetName(), scene->Other, ""), false, false);
+                }
             return;
+        }
 
         switch (scene->Now)
         {
@@ -4418,6 +4441,7 @@ namespace
                 if (answer == Answer::Threat && !IsRescue(scene->What))
                     return StartFight(*scene, person, 0, Moment::Attack, who);
                 Step const step = answer == Answer::Yes ? scene->OnYes : scene->OnNo;
+                scene->Answerer = person->GetGUID();
                 ClearBeats(*scene);
                 scene->OnYes = scene->OnNo = scene->OnQuiet = nullptr;
                 if (step)
@@ -4425,6 +4449,16 @@ namespace
                 return;
             }
             case Phase::Play:
+                // It has given up asking, and would still be glad of a yes.
+                if (scene->What == Tale::Egg && answer == Answer::Yes && scene->OnYes)
+                {
+                    Step const step = scene->OnYes;
+                    scene->Answerer = person->GetGUID();
+                    ClearBeats(*scene);
+                    scene->OnYes = nullptr;
+                    step(*scene);
+                    return;
+                }
                 // Picking a fight is consent to one, War Mode or not.
                 if (answer == Answer::Threat)
                 {
