@@ -78,7 +78,7 @@ def poll():
         time.sleep(0.4)
 
 
-out = open(os.path.dirname(RS) + '/adventures.txt', 'w')
+out = open(os.path.dirname(RS) + '/adventures%s.txt' % os.environ.get('ADV_OUT', ''), 'w')
 plock = threading.Lock()
 
 
@@ -496,7 +496,7 @@ def main():
                 t = time.time()
                 r = Run(P, guid, v[0], v[1].split(' '))
                 try:
-                    res = r.play(v[2], v[3], 600)
+                    res = r.play(v[2], v[3], 1500 if 'slow' in sys.argv else 600)
                 except Exception as e:
                     res = 'EXC %r' % e
                 if res.startswith('NO'):
