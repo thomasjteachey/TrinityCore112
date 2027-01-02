@@ -79,7 +79,8 @@ local function Fetch()
             GM(".summon " .. name, 3)
             Secure(('ClearTarget() TargetUnit("%s")'):format(name))
             wait(0.4)
-            if Same(UnitName("target"), name) and not UnitIsDead("target") then return name end
+            if Same(UnitName("target"), name) and UnitIsDeadOrGhost("target") then GM(".revive", 2) end
+            if Same(UnitName("target"), name) and not UnitIsDeadOrGhost("target") then return name end
             Log(("not %s: target %s, dead %s"):format(name, tostring(UnitName("target")), tostring(UnitIsDead("target"))))
         end
         wait(3)
@@ -118,6 +119,7 @@ local function Script()
     for _, name in ipairs({ "nameplateShowFriends", "nameplateShowEnemies", "UnitNameFriendlyPlayerName", "UnitNameEnemyPlayerName" }) do SetCVar(name, 1) end
     GM(".gm off") GM(".cheat god on")
     local bot = Fetch()
+    for _, name in ipairs(bots) do GM(".unfreeze " .. name, 0.5) end            -- gear_paint.lua leaves them frozen
     if not Check(bot, "a world bot is here") then return end
 
     Look("target", "as logged in")
