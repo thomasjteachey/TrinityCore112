@@ -3720,6 +3720,8 @@ namespace
         scene.PhaseSince += passed;
         if (scene.Until)
             scene.Until += passed;
+        if (scene.WaitSince)
+            scene.WaitSince += passed;
         return true;
     }
 
