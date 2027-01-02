@@ -5901,7 +5901,7 @@ public:
             "sites VARCHAR(400) NOT NULL DEFAULT '',"
             "notBefore INT UNSIGNED NOT NULL DEFAULT 0,"
             "at INT UNSIGNED NOT NULL DEFAULT 0,"
-            "over TINYINT UNSIGNED NOT NULL DEFAULT 0,"
+            "finished TINYINT UNSIGNED NOT NULL DEFAULT 0,"
             "PRIMARY KEY (person, tale)"
             ") ENGINE=InnoDB");
         QueryResult const tables = CharacterDatabase.Query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() "

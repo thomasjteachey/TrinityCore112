@@ -130,7 +130,7 @@
             bots += (bots.empty() ? "" : " ") + std::to_string(bot);
         for (Site const& site : a.Sites)
             sites += Trinity::StringFormat("{}{:.2f} {:.2f} {:.2f}", sites.empty() ? "" : " ", site.X, site.Y, site.Z);
-        CharacterDatabase.PExecute("REPLACE INTO character_tales_adventure (person, tale, stage, quest, map, choices, bots, sites, notBefore, at, over) "
+        CharacterDatabase.PExecute("REPLACE INTO character_tales_adventure (person, tale, stage, quest, map, choices, bots, sites, notBefore, at, finished) "
             "VALUES ({}, '{}', {}, {}, {}, {}, '{}', '{}', {}, {}, {})", a.Person, Tales::KeyOf(a.What), uint32(a.Stage), a.Quest, a.MapId,
             a.Choices, bots, sites, uint32(a.NotBefore), uint32(a.At), a.Over ? 1 : 0);
     }
@@ -1406,7 +1406,7 @@
     void LoadStories()
     {
         uint32 count = 0;
-        if (QueryResult result = CharacterDatabase.Query("SELECT person, tale, stage, quest, map, choices, bots, sites, notBefore, at, over FROM character_tales_adventure"))
+        if (QueryResult result = CharacterDatabase.Query("SELECT person, tale, stage, quest, map, choices, bots, sites, notBefore, at, finished FROM character_tales_adventure"))
             do
             {
                 Field* fields = result->Fetch();
