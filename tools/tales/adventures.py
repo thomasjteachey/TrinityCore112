@@ -74,22 +74,22 @@ KINDS = {
 
 # id: kind, name, the yellow line, display id, material; and whatever is different
 GEAR = {
-    43483: ("head", "Its Spare Face", "It only sees what is warm. Sit down in the mud, and there is nobody there.", 41731, 0, {}),
+    43483: ("head", "Its Spare Face", "It only sees what is warm. Sit down in the mud, and there is nobody there.", 41731, -1, {}),
     24535: ("ring", "The Ring They Kiss", "People kneel. Nobody has ever found out how to make them stop.", 26537, 5, {}),
-    26602: ("mace2", "The Other Oar", "Whoever is hit with it only goes in circles. It is a great help in the water.", 33299, 2, dict(ScalingStatDistribution=351, delay=3400)),
+    26602: ("mace2", "The Other Oar", "Whoever is hit with it only goes in circles. It is a great help in the water.", 33299, 2, dict(ScalingStatDistribution=351, delay=3400, sheath=0)),
     25798: ("trinket", "The Other Oar, Folded", "Nobody knows how it was done. People still go in circles, and it still helps in the water.", 35442, 4, {}),
     25801: ("trinket", "Half of a Metal Hand", "It has come apart before, and it got up again. It would like to show you how.", 35445, 4, {}),
     29455: ("mace2", "The Miller's Cheese, on a Stick", "It has laid better people than you flat on their backs. You could have a bite, now and then.", 67223, 1, dict(delay=3800)),
     18438: ("trinket", "The Small End of the Miller's Cheese", "It weighs next to nothing. That is not what the miller found.", 23521, 1, {}),
-    33799: ("head", "Very Dark Glasses", "You cannot see what goes on behind you. That is what they are for.", 45840, 0, {}),
+    33799: ("head", "Very Dark Glasses", "You cannot see what goes on behind you. That is what they are for.", 45840, -1, {}),
     24566: ("gloves", "The Undefeated Glove", "The less there is left of you, the harder it hits. It has been down to one finger.", 29800, 7, {}),
     38693: ("sword", "The Sword That Wants To", "It says that it is sorry. It says so every time.", 29677, 1, {}),
     13472: ("cloak", "Somebody Else's Cloak", "Nobody knows whose. It depends on what hit you last.", 24174, 7, {}),
     38738: ("belt", "Belt of Not Moving", "Stand quite still, and wait. Something will land on you, and you will feel a great deal better.", 51312, 7, {}),
     35485: ("trinket", "Its Little Friend", "It says hello by itself. It says it to squirrels as well.", 40556, 8, dict(ScalingStatDistribution=251)),
-    21759: ("trinket", "The Hen Came First", "Do not ask where she was before. You will see where she comes out.", 34374, 0, {}),
+    21759: ("trinket", "The Hen Came First", "Do not ask where she was before. You will see where she comes out.", 34374, -1, {}),
     33162: ("held", "Tankard That Helps Itself", "It only wants somebody to hold it. You will sway. That can be an advantage.", 46260, 2, dict(ScalingStatDistribution=223)),
-    32191: ("held", "Last Words, Collected", "Everybody has some. Most of them are about bread.", 42092, 7, {}),
+    32191: ("held", "Last Words, Collected", "Everybody has some. Most of them are about bread.", 42092, 7, dict(sheath=7)),
     3896: ("boots", "Boots That Have Already Left", "They have never lost a fight. They have never stayed to the end of one.", 3749, 7, {}),
     21036: ("bow", "The Fiddler's Bow", "Somebody misread the order. Whoever it hits seems to know the tune.", 28827, 2, {}),
 }
