@@ -17016,13 +17016,39 @@ bool Unit::IsHighestExclusiveAura(Aura const* aura, bool removeOtherAuraApplicat
 {
     for (uint32 i = 0 ; i < MAX_SPELL_EFFECTS; ++i)
         if (AuraEffect const* aurEff = aura->GetEffect(i))
-            if (!IsHighestExclusiveAuraEffect(aura->GetSpellInfo(), aurEff->GetAuraType(), aurEff->GetAmount(), aura->GetEffectMask(), removeOtherAuraApplications))
+            if (!IsHighestExclusiveAuraEffect(aura->GetSpellInfo(), aurEff->GetAuraType(), aurEff->GetAmount(), aura->GetEffectMask(), removeOtherAuraApplications, int32(i)))
                 return false;
 
     return true;
 }
 
-bool Unit::IsHighestExclusiveAuraEffect(SpellInfo const* spellInfo, AuraType auraType, int32 effectAmount, uint8 auraEffectMask, bool removeOtherAuraApplications /*= false*/)
+// A buff can hold two bonuses of one aura type: Mark of the Wild's armor and resistances, the two halves of Seal of
+// Righteousness. Each is measured against its own counterpart in the buff already there; measured against the other
+// one, the smaller bonus always loses and the buff can neither be renewed nor replaced.
+static bool HasOtherCounterpart(SpellInfo const* spellInfo, int32 effectIndex, AuraEffect const* existing)
+{
+    if (effectIndex < 0 || effectIndex >= MAX_SPELL_EFFECTS)
+        return false;
+
+    SpellEffectInfo const& wanted = spellInfo->GetEffect(SpellEffIndex(effectIndex));
+    auto isCounterpart = [&wanted](SpellEffectInfo const& effect)
+    {
+        return effect.IsEffect() && effect.ApplyAuraName == wanted.ApplyAuraName && effect.MiscValue == wanted.MiscValue;
+    };
+
+    // the same place in the spell first, then the first of its kind
+    SpellInfo const* other = existing->GetSpellInfo();
+    if (isCounterpart(other->GetEffect(SpellEffIndex(effectIndex))))
+        return existing->GetEffIndex() != uint32(effectIndex);
+
+    for (SpellEffectInfo const& effect : other->GetEffects())
+        if (isCounterpart(effect))
+            return uint32(existing->GetEffIndex()) != uint32(effect.EffectIndex);
+
+    return false;
+}
+
+bool Unit::IsHighestExclusiveAuraEffect(SpellInfo const* spellInfo, AuraType auraType, int32 effectAmount, uint8 auraEffectMask, bool removeOtherAuraApplications /*= false*/, int32 effectIndex /*= -1*/)
 {
     AuraEffectList const& auras = GetAuraEffectsByType(auraType);
     for (Unit::AuraEffectList::const_iterator itr = auras.begin(); itr != auras.end();)
@@ -17032,9 +17058,12 @@ bool Unit::IsHighestExclusiveAuraEffect(SpellInfo const* spellInfo, AuraType aur
 
         if (sSpellMgr->CheckSpellGroupStackRules(spellInfo, existingAurEff->GetSpellInfo()) == SPELL_GROUP_STACK_RULE_EXCLUSIVE_HIGHEST)
         {
-            int32 diff = abs(effectAmount) - abs(existingAurEff->GetAmount());
             // Forever compares actual potency, even across ranks or different spells.
             bool const forever = EternityRules::ForeverClasses();
+            if (forever && HasOtherCounterpart(spellInfo, effectIndex, existingAurEff))
+                continue;
+
+            int32 diff = abs(effectAmount) - abs(existingAurEff->GetAmount());
             if (!forever && spellInfo->GetRank() < existingAurEff->m_spellInfo->GetRank() && spellInfo->SpellIconID == existingAurEff->m_spellInfo->SpellIconID)
                 return false;
 

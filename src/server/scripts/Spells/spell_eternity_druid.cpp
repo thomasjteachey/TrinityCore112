@@ -1173,8 +1173,9 @@ class spell_ety_dru_wild_growth : public SpellScript
 
     void FilterTargets(std::list<WorldObject*>& targets)
     {
+        // with an enemy selected the client sends that enemy: the heal is for the druid's own party then
         Unit* center = GetExplTargetUnit();
-        if (!center)
+        if (!center || !GetCaster()->IsFriendlyTo(center))
             center = GetCaster();
 
         targets.remove_if([center](WorldObject* object)
