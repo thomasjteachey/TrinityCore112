@@ -279,7 +279,7 @@ def shrine(host, guest):
     check(same.split('^')[1:6] == first.split('^')[1:6] and same.split('^')[6] == os.environ['HOST_NAME'], 'the same pet, and who was first: %s' % same)
     guest.use(SHRINE); check(guest.told(r'^SHRINE:2$', n) and guest.told(r'^WOKE:Recount\^Recount', n), 'the window of the guest knows it'); wakes_a_day(1)
     here = [g for g in host.units if g >> 24 & 0xFFFFFF == int(creature)]; names = {host.name(g, 0x80000000 | k) for k, g in enumerate(here)}; check('Recount' in names, 'it answers to its name: %s' % names)
-    menu = host.talk(int(creature), mine=True); check(menu and len(menu) == 11 and all(v <= 30 for v in skills(menu)) and sum('gifted' in t for t in menu) == 2, 'it is a pet like the others: %s' % menu)
+    menu = host.talk(int(creature), mine=True); check(menu and len(menu) == 13 and all(v <= 30 for v in skills(menu)) and sum('gifted' in t for t in menu) == 2, 'it is a pet like the others: %s' % menu)
     return {l[6:].split('^')[1]: int(l[6:].split('^')[3]) for l in host.lines if l.startswith('WAKES')}
 
 
@@ -293,7 +293,7 @@ def nicknames(host, guest, woken):
         since = len(host.said); host.talk(CAT, mine=True); host.pick('Give it a name', bad); check(host.heard('does not listen to that', since), 'no name: %s' % bad)
     since = len(host.said); host.talk(CAT, mine=True); host.pick('Give it a name', " sir Purr-O'Neil "); check(host.heard("Bombay Cat listens to the name Sir Purr-O'Neil now", since), 'a name'); guest.pump(1)
     for p in (host, guest): names = named(p, CAT); check("Sir Purr-O'Neil" in names and len(names) == 2, '%s sees it: %s' % (p.label, names))
-    menu = host.talk(CAT, mine=True); check(menu and menu[-1] == 'Call it something else.' and len(menu) == 11, 'it can have another')
+    menu = host.talk(CAT, mine=True); check(menu and menu[-1] == 'Call it something else.' and len(menu) == 13, 'it can have another')
     host.talk(KEEPER); host.pick('choose which of my pets'); check(any(t.startswith("Sir Purr-O'Neil, Bombay Cat") for _, t in host.menu[1]), 'the list knows it: %s' % [t for _, t in host.menu[1]])
     last = list(woken.values())[0]; host.talk(last, mine=True); host.pick('Give it a name', 'Biscuit'); host.talk(last, mine=True); since = len(host.said); host.pick('Call it something else', ''); check(host.heard('Biscuit is called Recount again', since), 'and it can have its own back')
 
@@ -502,7 +502,7 @@ def farm(port, keys, one, two, host, guest):
     check(host.menu and 'come back tomorrow; you have %d' % (golden - 1) in host.menu[1][0][1], 'one a day: %s' % (host.menu and host.menu[1][:1])); host.pick('Look, a golden crop'); check(marks() == was + 1, 'no second')
     sql('UPDATE pet_garden_mark SET day = day - 1 WHERE account = 990001'); host = relog(host, port, keys[0], one); poppy(host); host.pick('Look, a golden crop'); check(marks() == was + 2, 'the next day another')
     if wheat:
-        menu = host.talk(MURLOC, mine=True); check('Feed it something from your field.' in menu and len(menu) == 12, 'the pet smells it'); said = len(host.said); host.pick('from your field'); host.pick('Some wheat: Stamina 0'); check(host.heard('eats some wheat: Stamina 0 -> [12]', said), 'fed')
+        menu = host.talk(MURLOC, mine=True); check('Feed it something from your field.' in menu and len(menu) == 14, 'the pet smells it'); said = len(host.said); host.pick('from your field'); host.pick('Some wheat: Stamina 0'); check(host.heard('eats some wheat: Stamina 0 -> [12]', said), 'fed')
         if wheat > 1: was = money(); menu = poppy(host); host.pick('Sell %d wheat for %s' % (wheat - 1, ('', '4 silver 50 copper', '9 silver')[wheat - 1])); check(money() - was == 450 * (wheat - 1), 'sold'); check(not any(t.startswith('Sell') for _, t in host.menu[1]), 'the barn is empty')
     else: log('host', 'all the wheat was golden: nothing to feed or sell')
     host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again')
@@ -576,11 +576,129 @@ def busy(host):
         reload()
 
 
+CARRIER, BAG, ITEMS = 8485, 14156, 90000000    # the item that teaches the cat; a bag for them; their numbers on the private realm
+
+
+def many_before(one):
+    """a bag with five cat carriers for the host, and a cat that has learned a lot, before they log in"""
+    sql('DELETE FROM character_inventory WHERE item BETWEEN %d AND %d; DELETE FROM item_instance WHERE guid BETWEEN %d AND %d' % ((ITEMS, ITEMS + 9) * 2))
+    row = lambda k, entry: "(%d, %d, %d, '0 0 0 0 0 ', '%s')" % (ITEMS + k, entry, one, '0 0 0 ' * 12)
+    sql('DELETE FROM character_inventory WHERE guid=%d AND bag=0 AND slot=20' % one)
+    sql('INSERT INTO item_instance (guid, itemEntry, owner_guid, charges, enchantments) VALUES ' + ', '.join([row(0, BAG)] + [row(k, CARRIER) for k in range(1, 6)]))
+    sql('INSERT INTO character_inventory (guid, bag, slot, item) VALUES (%d, 0, 20, %d), ' % (one, ITEMS) + ', '.join('(%d, %d, %d, %d)' % (one, ITEMS, k - 1, ITEMS + k) for k in range(1, 6)))
+    sql('REPLACE INTO pet_garden_pet (guid, pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank) VALUES (%d, %d, 100, 100, 50, 0, 0, 0, 1, 0, 0, 0)' % (one, CAT))
+
+
+def setting(line):
+    """a setting of the private realm from now on; qa_realm.sh back puts the old file back"""
+    path = os.path.expanduser('~/wow/servers/tc-rtstest/etc/worldserver.conf')
+    with open(path) as f: lines = [l for l in f if not l.startswith(line.split(' ')[0])]
+    with open(path, 'w') as f: f.write(''.join(lines).rstrip('\n') + '\n' + line + '\n')
+    subprocess.run(['bash', os.path.expanduser('~/wow/tools/tanaris-setup/testrealm.sh'), 'cmd', 'reload config'], stdout=subprocess.DEVNULL, timeout=40)
+
+
+def along_before(one):
+    """five cats already, the first of them huge, and a group of them"""
+    many_before(one); sql('UPDATE pet_garden_pet SET stage=2 WHERE guid=%d AND pet=%d' % (one, CAT))
+    sql('REPLACE INTO pet_garden_pet (guid, pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank) VALUES ' + ', '.join('(%d, %d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)' % (one, CAT + k * 1048576) for k in range(1, 5)))
+    sql("REPLACE INTO pet_garden_group (guid, number, name, pets) VALUES (%d, 1, 'Army o\\'Cats', '%s')" % (one, ','.join('%x' % (CAT + k * 1048576) for k in range(5))))
+
+
+def many(port, keys, one, two, host, guest):
+    """many of one kind, one that grows, and mind control of them: one, all and a group; along: what comes after that"""
+    guest.sock.close(); PLAYERS.remove(guest)    # nobody else is needed, and the realm throws out who says nothing for two minutes
+    def carry(k): said = len(host.said); host.send(0xAB, struct.pack('<BBBIQIB', 20, k - 1, 1, 55884, 0x4000 << 48 | ITEMS + k, 0, 0) + struct.pack('<I', 0)); host.pump(0.8); return said
+    def have(k): return sql('SELECT COUNT(*) FROM item_instance WHERE guid=%d' % (ITEMS + k)) == '1'
+    def cats(p=host): return [g for g in p.units if g >> 24 & 0xFFFFFF == CAT]
+    def copies(): return sql('SELECT GROUP_CONCAT(pet ORDER BY pet) FROM pet_garden_pet WHERE guid=%d AND pet %% 1048576 = %d' % (one, CAT))
+    def menu_of(guid):
+        for _ in range(8):
+            host.menu = None; host.touch(guid); host.pump(0.3)
+            if host.menu and host.menu[0] == guid: return [t for _, t in host.menu[1]]
+        return []
+    def order(text): host.pump(0.25); host.ask(text); host.pump(0.3)
+    def choose(keys_): order('PICK:1^' + ','.join(keys_))
+    def listed():
+        """what the window is told: {key: (spawn, creature, stage, name, kind)}, {group: (name, keys)}"""
+        n = max(k for k, l in enumerate(host.lines) if l.startswith('PETS:')); pets = {}; groups = {}
+        for l in host.lines[n:]:
+            if l.startswith('MY:'): f = l[3:].split('^'); pets[f[0]] = int(f[1]), int(f[2]), int(f[3]), f[4], f[5]
+            if l.startswith('SET:'): f = l[4:].split('^'); groups.setdefault(int(f[0]), (f[2], []))[1].extend(f[3].split(','))
+        return pets, groups
+    def at(guid): return host.where(guid)[:2]
+    C = -800 / 3; first = '%x' % CAT
+    def meet(): return {k: next(g for g in host.units if g & 0xFFFFFF == p[0] & 0xFFFFFF and g >> 24 & 0xFFFFFF == p[1]) for k, p in listed()[0].items()}
+    if WHAT == 'along':
+        host.talk(KEEPER); host.pick('Take me to the Pet Garden'); host.wait(lambda: host.map == 1700, 15, 'in the garden'); host.pump(3); host.ask('MINE:1'); host.wait(lambda: host.told('^LISTED'), 4, 'the list')
+        guid = meet(); army = sorted(k for k, g in guid.items() if g >> 24 & 0xFFFFFF == CAT); small = next(k for k in army if k != first)
+        return along(port, keys, one, host, guid, army, small, menu_of, order, choose, listed, cats)
+    # outside: three more of them, a fourth is one too many
+    host.pump(1); setting('Centurion.PetGarden.MaxOfKind = 4')
+    for k, want in ((1, 2), (2, 3), (3, 4)):
+        said = carry(k); check(host.heard('One more Bombay Cat moves into your Pet Garden. You have %d of them now' % want, said), 'carrier %d: %d cats' % (k, want)); check(not have(k), 'it is used up')
+    check(copies() == ','.join(str(CAT + k * 1048576) for k in range(4)), 'their rows are there at once: %s' % copies())
+    said = carry(4); check(host.heard('You have 4 of Bombay Cat. No more', said) and have(4), 'a fifth finds no room, and its carrier stays')
+    check(host.talk(KEEPER) is not None, 'the keeper talks'); host.pick('Take me to the Pet Garden'); host.wait(lambda: host.map == 1700, 15, 'in the garden'); host.pump(3)
+    check(len(cats()) == 4, 'four cats are out: %d' % len(cats()))
+    setting('Centurion.PetGarden.MaxOfKind = 50'); carry(4); host.wait(lambda: len(cats()) == 5, 6, 'one more while its owner is in the garden: it comes at once'); check(not have(4), 'its carrier is gone')
+    # the window of mind control
+    n = len(host.lines); host.ask('MINE:1'); host.wait(lambda: host.told('^LISTED', n), 4, 'the list'); pets, groups = listed(); check(sum(p[1] == CAT for p in pets.values()) == 5 and len(pets) == len([g for g in host.units if g >> 24 & 0xFFFFFF != KEEPER]) and not groups, 'everybody is on it: %s' % pets)
+    guid = meet(); army = sorted(k for k, p in pets.items() if p[1] == CAT); rest = [k for k in pets if k not in army]
+    # growing
+    menu = menu_of(guid[first]); check(len(menu) == 13 and any('It is ready to grow! It will be big.' in t for t in menu), 'it is ready: %s' % menu)
+    for stage in ('big', 'huge'):
+        said = len(host.said); menu_of(guid[first]); host.pick('ready to grow'); check(host.heard('is %s now, here and wherever' % stage, said), 'it is %s' % stage)
+    menu = menu_of(guid[first]); check(any('It will be giant at 400: 260 now' in t for t in menu), 'and the next takes more: %s' % [t for t in menu if 'giant' in t]); host.pump(.5)
+    check(sql('SELECT stage FROM pet_garden_pet WHERE guid=%d AND pet=%d' % (one, CAT)) == '2', 'it is written down')
+    small = next(k for k in army if k != first); menu = menu_of(guid[small]); check(any('It will be big at 120: 0 now' in t for t in menu), 'another one of them is small'); host.pump(1.5); check(listed()[0][first][2] == 2, 'the window knows it')
+    menu_of(guid[small]); n = len(host.lines); host.pick('Mind control!'); check(host.told('^CONTROL:%s$' % small, n), 'its menu opens the window with it')
+    host.talk(KEEPER); host.pick('I want to lead my pets'); check(host.told('^CONTROL:0$', n), 'and the keeper does')
+    # one is sent
+    to = (C - 25, C + 25); was = {k: at(guid[k]) for k in army}
+    choose([small]); order('SEND:%.2f^%.2f' % to); host.pump(0.5); check(small in [k for k in army if guid[k] in host.going], 'it goes'); host.pump(11)
+    check(math.dist(at(guid[small]), to) < 1, 'one goes where it is sent: %.1f yards off' % math.dist(at(guid[small]), to))
+    # all five
+    to = (C - 8, C + 5); choose(army); order('SEND:%.2f^%.2f' % to); host.pump(0.3); ends = [host.going[guid[k]][1] + host.going[guid[k]][2] for k in army if guid[k] in host.going]; check(len(ends) == 5 and max(ends) - min(ends) < 4, 'five set off and arrive together: %.1f s apart' % (max(ends) - min(ends) if ends else -1))
+    host.pump(max(0, max(ends, default=0) - time.time()) + 1); spots = [at(guid[k]) for k in army]; gaps = [math.dist(p, q) for i, p in enumerate(spots) for q in spots[:i]]
+    check(max(math.dist(p, to) for p in spots) < 8 and min(gaps) > 1, 'they stand in ranks: %s, %.1f apart' % ([tuple(round(v - C, 1) for v in p) for p in spots], min(gaps)))
+    host.pump(12); still = [math.dist(at(guid[k]), p) for k, p in zip(army, spots)]; check(max(still) < 0.5, 'and stay there: %.2f' % max(still))
+    # places that are none
+    order('SEND:0^0'); host.pump(12); check(all(math.hypot((at(guid[k])[0] - C) / 57, (at(guid[k])[1] - C) / 65) < .95 for k in army), 'nobody leaves the garden')
+    for bad in ('SEND:nan^nan', 'SEND:x^y', 'SEND:', 'PICK:1^zz,,ffffffff', 'GROUP:1^', 'GROUP:0^Cats', 'GROUP:13^Cats', 'GROUP:1^%s' % ('a' * 25), 'UNGROUP:99', 'FOLLOW:0'): order(bad)
+    check(sql('SELECT COUNT(*) FROM pet_garden_group WHERE guid=%d' % one) == '0', 'nonsense does nothing')
+    # they follow, and the others do not
+    x, y = C - 15, C + 30; host.walk(x, y, 1); host.pump(0.5); choose(army); order('FOLLOW:0'); host.pump(8); near = [math.dist(at(guid[k]), (x, y)) for k in army]; check(max(near) < 12, 'they come: %s' % [round(v) for v in near])
+    for step in range(12): x, y = x - 1.2, y - 3; host.walk(x, y, 1); host.pump(0.45)
+    host.pump(4); near = [math.dist(at(guid[k]), (x, y)) for k in army]; check(max(near) < 12, 'and march along: %s' % [round(v) for v in near]); behind = sum((at(guid[k])[1] - y) > 0 for k in army); check(behind == 5, 'behind their owner: %d' % behind)
+    order('STAY:0'); spots = [at(guid[k]) for k in army]; host.walk(C - 20, C + 40, 1); host.pump(6); check(max(math.dist(at(guid[k]), p) for k, p in zip(army, spots)) < 1.5, 'told to stay, they stay')
+    order('FREE:0'); host.pump(25); check(sum(math.dist(at(guid[k]), p) > 2 for k, p in zip(army, spots)) >= 2, 'set free, they wander')
+    # groups
+    n = len(host.lines); choose(army); order("GROUP:1^Army o'Cats"); choose(rest); order('GROUP:2^Others'); host.pump(2); groups = listed()[1]; check(groups == {1: ("Army o'Cats", sorted(army, key=lambda k: int(k, 16))), 2: ('Others', sorted(rest, key=lambda k: int(k, 16)))}, 'two groups: %s' % groups)
+    order('UNGROUP:2'); host.pump(1.5); check(list(listed()[1]) == [1], 'one is broken up')
+
+
+def along(port, keys, one, host, guid, army, small, menu_of, order, choose, listed, cats):
+    C = -800 / 3; first = '%x' % CAT
+    # one of them gets a name and is the one that comes along; a race takes one out of the ranks
+    menu_of(guid[small]); host.pick('Give it a name', 'Shadow'); host.pump(1); g = next(g for g in cats() if host.name(g, 0x80000200 | g & 0xff) == 'Shadow'); menu = menu_of(g); check('You are the one I want with me out in the world.' in menu and len(menu) == 14, 'it could come along: %s' % menu)
+    said = len(host.said); host.pick('You are the one I want'); check(host.heard('Shadow comes along now when you call a Bombay Cat outside', said), 'and will'); check('You are the one I want with me out in the world.' not in menu_of(g), 'nothing more to ask')
+    host.pump(1); choose(army); order('SEND:%.2f^%.2f' % (C - 10, C + 8)); said = len(host.said); menu_of(g); host.pick('Race!'); host.pick('A friendly race: Meadow Dash'); host.wait(lambda: host.heard('The finish:', said), 90, 'one of them races in between')
+    # all of it is remembered
+    host = relog(host, port, keys[0], one); n = len(host.lines); check(len(cats(host)) == 5, 'five cats after logging in again: %d' % len(cats(host))); host.ask('MINE:1'); host.wait(lambda: host.told('^LISTED', n), 4, 'the list'); pets, groups = listed()
+    check(groups == {1: ("Army o'Cats", sorted(army, key=lambda k: int(k, 16)))} and pets[first][2] == 2 and pets[small][3] == 'Shadow', 'the group, the big one and the name: %s %s' % (groups, pets))
+    # out in the world
+    host.ask('MINE:0'); host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again'); host.pump(1)
+    host.units = {g: p for g, p in host.units.items() if g >> 24 & 0xFFFFFF != CAT}; host.send(0x12E, struct.pack('<BIBI', 1, 10673, 0, 0)); host.wait(lambda: 'Shadow' in named(host, CAT), 6, 'Shadow comes along: %s' % named(host, CAT))
+
+
 def main():
     port, one, two = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); keys = [l.split() for l in sys.stdin.read().strip().split('\n')]
+    if WHAT == 'many': many_before(one)
+    if WHAT == 'along': along_before(one)
     host = Player('host', port, *keys[0], one); PLAYERS.append(host); guest = Player('guest', port, *keys[1], two); PLAYERS.append(guest)
     home = (guest.map, *guest.pos[:2]); host.pump(2); guest.pump(1)
     if WHAT in ('farm', 'earn'): sql("REPLACE INTO pet_garden_pet (guid, pet, run, swim, fly, power, stamina, races, wins, wish, race_rank, battle_rank) VALUES (%d, 15186, 100, 100, 100, 100, 0, 0, 0, 0, 0, 0), (%d, 7385, 100, 100, 100, 100, 100, 0, 0, 0, 4, 0)" % (one, one))
+    if WHAT in ('many', 'along'): return many(port, keys, one, two, host, guest)
     check(host.talk(KEEPER) is not None, 'the keeper outside talks'); host.pick('Take me to the Pet Garden')
     host.wait(lambda: host.map == 1700, 15, 'in the garden'); host.pump(3)
     if WHAT == 'logout': return logouts(port, keys, one, two, host, guest)

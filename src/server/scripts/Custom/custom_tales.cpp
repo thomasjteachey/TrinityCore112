@@ -510,6 +510,8 @@ namespace
         Phase Now = Phase::Gather;
         uint32 PhaseSince = 0;
         uint32 Until = 0;
+        uint32 Ticked = 0;              // when it was last looked at
+        uint32 Held = 0;                // how long it has waited for a fight of theirs
         uint8 Tries = 0;
         PveManager::SceneRefusals Refusals;     // why the cast could not be landed so far
         bool AtSpot = false;            // staged on a spot, not at the person's side
@@ -3696,9 +3698,36 @@ namespace
             scene.Refusals.LastSpot.empty() ? "none" : scene.Refusals.LastSpot);
     }
 
+    // They are in a fight that has nothing to do with the tale: nobody goes on
+    // talking over it. What was to be said is said afterwards.
+    bool WaitsForThem(Scene& scene, Player* person, uint32 passed)
+    {
+        if ((scene.Now != Phase::Play && scene.Now != Phase::Ask) || !person->IsInCombat() || scene.Held > 90 * IN_MILLISECONDS)
+            return false;
+        // Those that are about a fight.
+        if (IsRescue(scene.What) || IsErrand(scene.What) || scene.What == Tale::DebtRepaid || scene.Quarry)
+            return false;
+        for (size_t i = 0; i < scene.Cast.size(); ++i)
+            if (Player* bot = scene.Cast[i].Here() ? BotOf(scene, i) : nullptr)
+                if (bot->IsInCombatWith(person))
+                    return false;
+        if (!scene.Held)
+            TC_LOG_INFO("scripts.tales", "Tale {} ({}) waits for {}, who is in a fight.", scene.Id, Tales::KeyOf(scene.What), scene.PersonName);
+        scene.Held += std::max<uint32>(1, passed);
+        for (Beat& beat : scene.Beats)
+            beat.Due += passed;
+        scene.Cursor += passed;
+        scene.PhaseSince += passed;
+        if (scene.Until)
+            scene.Until += passed;
+        return true;
+    }
+
     void RunScene(Scene& scene)
     {
         uint32 const now = Now();
+        uint32 const passed = scene.Ticked ? now - scene.Ticked : 0;
+        scene.Ticked = now;
         Player* person = PersonOf(scene);
 
         for (Actor& actor : scene.Cast)
@@ -3729,6 +3758,8 @@ namespace
         if (scene.Now != Phase::Gather)
             KeepThePeace(scene);
 
+        if (WaitsForThem(scene, person, passed))
+            return;
         RunBeats(scene);
 
         TickSky(scene, person);
