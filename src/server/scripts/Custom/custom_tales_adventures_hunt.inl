@@ -30,7 +30,7 @@
         enum Stage : uint8 { WALK = 1, CLEARING };
         enum Sitting : uint8 { WALKING = 1, TALKING, MUD, WATCHED, GATHERING, BAITING, WAITING, COMING, FIGHTING, COUNTING, DONE };
         constexpr uint32 LOG_FELL = 1;
-        constexpr float BLAST = 30.0f;
+        constexpr float BLAST = 45.0f;
     }
 
     constexpr uint32 FACE_MURLOC = 757;
@@ -79,22 +79,11 @@
     void HuntOffers(Scene& scene)
     {
         Player* person = PersonOf(scene);
-        Site clearing;
-        if (!person || !MayBegin(person, Tale::Hunt))
+        if (!person || !MayBegin(person, Tale::Hunt) || (scene.Yards <= 0.0f && scene.Tries > 24))
             return TrophyGoesOn(scene);
-        switch (FindClearing(person, 165.0f, clearing))
-        {
-            case PveManager::SceneLanding::Done:
-                break;
-            case PveManager::SceneLanding::Retry:
-                if (++scene.Tries < 24)
-                    return After(scene, 300, HuntOffers);
-                [[fallthrough]];
-            default:
-                return TrophyGoesOn(scene);
-        }
+        if (scene.Yards <= 0.0f)
+            return After(scene, 300, HuntOffers);       // still being looked for (ScoutAhead)
         scene.Tries = 0;
-        scene.Goal = WorldLocation(person->GetMapId(), clearing.X, clearing.Y, clearing.Z);
         Tell(scene, Hunt::CAPTAIN, "hunt.ask");
         Ask(scene, 40, HuntBegins, TrophyGoesOn, TrophyGoesOn);
     }
@@ -555,11 +544,11 @@
             return bot ? Position(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()) : Position(scene.X, scene.Y, scene.Z);
         }();
         Burst(scene, middle, Kit::Boom);
-        for (uint8 i = 0; i < 12; ++i)
+        for (uint8 i = 0; i < 18; ++i)
         {
-            float const around = float(M_PI) / 3.0f * float(i), far = i < 6 ? 8.0f : 17.0f;
+            float const around = float(M_PI) / 3.0f * float(i) + 0.4f * float(i / 6), far = i < 6 ? 9.0f : i < 12 ? 20.0f : 33.0f;
             Position at(middle.GetPositionX() + far * std::cos(around), middle.GetPositionY() + far * std::sin(around), middle.GetPositionZ());
-            Later(scene, 120 * i, [at](Scene& s)
+            Later(scene, 100 * i, [at](Scene& s)
             {
                 Position ground = at;
                 if (Player* person = PersonOf(s))

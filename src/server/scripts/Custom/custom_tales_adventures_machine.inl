@@ -176,21 +176,11 @@
     void MachineOffers(Scene& scene)
     {
         Player* person = PersonOf(scene);
-        Site safe;
-        if (!person || !MayBegin(person, Tale::Machine))
+        if (!person || !MayBegin(person, Tale::Machine) || (scene.Yards <= 0.0f && scene.Tries > 24))
             return ProtectorGoesHome(scene);
-        switch (FindClearing(person, 185.0f, safe))
-        {
-            case PveManager::SceneLanding::Done:
-                break;
-            case PveManager::SceneLanding::Retry:
-                if (++scene.Tries < 24)
-                    return After(scene, 250, MachineOffers);
-                [[fallthrough]];
-            default:
-                return ProtectorGoesHome(scene);
-        }
-        scene.Goal = WorldLocation(person->GetMapId(), safe.X, safe.Y, safe.Z);
+        if (scene.Yards <= 0.0f)
+            return After(scene, 300, MachineOffers);    // still being looked for (ScoutAhead)
+        scene.Tries = 0;
         scene.Watching = false;
         Tell(scene, Machine::PROTECTOR, "machine.ask");
         Ask(scene, 45, MachineBegins, ProtectorGoesHome, ProtectorGoesHome);

@@ -6647,8 +6647,9 @@ public:
             return true;
         }
         float const x = person->GetPositionX() + 2.0f, y = person->GetPositionY() + 2.0f, z = person->GetPositionZ();
-        one->TeleportTo(person->GetMapId(), x, y, z + 0.5f, person->GetOrientation());
         KeepThere(one, x, y, z);
+        if (PveManager::LandAt(one, person->GetMap(), x, y, z + 0.3f) != PveManager::SceneLanding::Done)
+            handler->SendSysMessage("It cannot be put there.");
         for (Adventure& a : g_adventures)
             if (a.Person == person->GetGUID().GetCounter() && !a.Over && !IsCompany(a, one->GetGUID()))
             {
@@ -6820,7 +6821,7 @@ public:
             if (which >= current->Sites.size())
                 return false;
             Site const& site = current->Sites[which];
-            float const from = std::atan2(person->GetPositionY() - site.Y, person->GetPositionX() - site.X), yards = near ? 11.0f : how == 2 ? 45.0f : 255.0f;
+            float const from = std::atan2(person->GetPositionY() - site.Y, person->GetPositionX() - site.X), yards = near ? 11.0f : how == 2 ? 70.0f : 255.0f;
             float x = site.X + yards * std::cos(from), y = site.Y + yards * std::sin(from);
             float z = person->GetMap()->GetHeight(PHASEMASK_NORMAL, x, y, site.Z + (near ? 4.0f : 60.0f), true, 200.0f);
             if (z <= INVALID_HEIGHT)

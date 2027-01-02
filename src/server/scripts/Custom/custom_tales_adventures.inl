@@ -440,6 +440,29 @@
         return IsRoomForWagon(person, site.X, site.Y, site.Z) ? found : PveManager::SceneLanding::Retry;
     }
 
+    // Looked for while they are still talking, so that nobody stands about waiting for the answer: scene.Yards
+    // is how far it is, once there is one.
+    void ScoutAhead(Scene& scene, float yards)
+    {
+        Player* person = PersonOf(scene);
+        Site site;
+        if (!person || scene.Yards > 0.0f || ++scene.Tries > 24)
+            return;
+        switch (FindClearing(person, yards, site))
+        {
+            case PveManager::SceneLanding::Done:
+                scene.Goal = WorldLocation(person->GetMapId(), site.X, site.Y, site.Z);
+                scene.Yards = std::max(1.0f, person->GetExactDist2d(scene.Goal));
+                return;
+            case PveManager::SceneLanding::Retry:
+                scene.Beats.push_front({ Now() + 250, [yards](Scene& s) { ScoutAhead(s, yards); } });
+                return;
+            default:
+                scene.Tries = 25;
+                return;
+        }
+    }
+
     // --- who is in it ------------------------------------------------------------------
 
     size_t By(Scene const& scene, uint8 role)

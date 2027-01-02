@@ -443,6 +443,7 @@
         Wait(scene, 35, Finishing(0, Moment::F));
     }
 
+    void ScoutAhead(Scene& scene, float yards); // custom_tales_adventures.inl
     void MachineOffers(Scene& scene);           // custom_tales_adventures_machine.inl
 
     void ProtectorWasRight(Scene& scene, Player* person)
@@ -450,6 +451,8 @@
         Close(scene);
         if (Creature* spot = person->SummonCreature(TRIGGER_CREATURE, scene.X, scene.Y, scene.Z, 0.0f, TEMPSUMMON_TIMED_DESPAWN, 20s))
             scene.Rival = spot->GetGUID();
+        scene.Tries = 0;
+        ScoutAhead(scene, 185.0f);
         Say(scene, 0, Moment::C);
         After(scene, 200, [](Scene& s)
         {
@@ -622,6 +625,7 @@
 
     void PlayTrophy(Scene& scene)
     {
+        ScoutAhead(scene, 165.0f);
         Say(scene, 0, Moment::A);
         Say(scene, 1, Moment::B);
         Say(scene, 2, Moment::C);
