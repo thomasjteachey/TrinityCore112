@@ -7,7 +7,7 @@ import sys, re, time, subprocess, os, threading, http.client, html, random
 H = os.path.expanduser('~')
 T = os.environ.get('ADV_REALM', H + '/wow/servers/tc-talestest_adv')
 RS = os.environ.get('ADV_SCRIPT', H + '/wow/tools/adventures/testrealm.sh')
-LINES = os.environ.get('ADV_LINES', H + '/wow/tools/tanaris-setup/build/src/src/server/scripts/Custom/custom_tales_adventures_lines.cpp')
+LINES = os.environ.get('ADV_LINES', os.path.dirname(RS) + '/custom_tales_adventures_lines.cpp')       # a copy: the build's sources change hands
 LOG = T + '/logs/Server.log'
 PORT = int(re.search(r'^SOAP\.Port\s*=\s*(\d+)', open(T + '/etc/worldserver.conf').read(), re.M)[1])
 AUTH = 'Basic ' + __import__('base64').b64encode(('CLAUDEOPS:' + open(H + '/wow/bin/.claudeops_soap').read().strip()).encode()).decode()
@@ -275,8 +275,12 @@ class Run:
                 self.once('offer', 'answer %s %s' % (P, 'yes' if 'sold' in how else 'no'), 0.5)
         elif st == 5:
             if sit == 1 and 'mute' not in how:
-                self.once('sits', 'story %s down' % P if 'sits' in how else 'answer %s yes' % P, 0.5)
+                if 'sits' in how and self.once('to the table', 'step %s spot' % P, 0.5):
+                    return
+                self.once('sits', 'story %s down' % P if 'sits' in how else 'answer %s yes' % P, 1)
             elif sit == 4 and 'mute' not in how:
+                if self.did('to the table') and self.once('up again', 'story %s down' % P):
+                    return
                 self.once('chair', 'answer %s %s' % (P, 'burn' if 'burn' in how else 'no' if 'no' in how else 'sit' if 'word' in how else 'yes'), 0.5)
 
     def machine(self, a, s, phase, sit, closing):
