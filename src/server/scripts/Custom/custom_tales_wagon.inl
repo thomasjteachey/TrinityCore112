@@ -549,7 +549,12 @@
         {
             if (i >= 2)
                 Hide(scene, i, false);
-            if (Player* bot = BotOf(scene, i); bot && bot->IsAlive() && alone)
+            if (!alone)
+                continue;
+            // At the wagon three of them start at once. That is over in five seconds, unless they hit like two.
+            if (sprung && scene.Cast[i].Here())
+                EditCast(scene.Cast[i].Guid, [](CastInfo& info) { info.Strength = 60; });
+            if (Player* bot = BotOf(scene, i); bot && bot->IsAlive())
                 bot->SetHealth(std::min<uint32>(bot->GetHealth(), bot->CountPctFromMaxHealth(i == 1 ? 60 : i ? 40 : 50)));
         }
     }

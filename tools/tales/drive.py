@@ -73,10 +73,14 @@ V=[
 ('wagon','trap.pays',[GO,FOLLOW,('hand it over',a('yes'),1)],['hand it over','pays them|MY BOOT|my boot']),
 ('wagon','trap.refuses',[GO,FOLLOW,('hand it over',a('no'),1)],['Leg it']),
 ('wagon','trap.bolts',[GO,FOLLOW,('like a twig|Seven years|apples',a('liar'),0)],['have the PURSE|Have the PURSE','has the purse']),
+('wagon','trap.idle',[GO,FOLLOW],['are fighting']),      # how long somebody lasts who does nothing about it
+('wagon','trap.idleroad',[GO,FOLLOW,('like a twig|Seven years|apples',('strike',1),0)],['are fighting']),
+('blooddebt','idle',[],['are fighting| attacks ']),               # and the same for the two that are a fair fight
 ('gentleman','killed',[('write it down',('strike',200),1)],['dies|are fighting','writes to']),
 ]
 PEACE={'trap.pays','trap.refuses','trap.bolts'}     # played only when asked for by name, with their War Mode off
-ALONE=PEACE|{'after'}                               # and a debt, for somebody honest.killed was played to
+IDLE={'trap.idle','trap.idleroad','idle'}              # by name too, 4 of each, and a blow is a whole blow
+ALONE=PEACE|IDLE|{'after'}                               # and a debt, for somebody honest.killed was played to
 REP={'favour':2,'gentleman':3}
 lines=[]   # (time,text)
 def tail():
@@ -177,6 +181,10 @@ def play(P,v):
             if m and m[5]=='alive' and (m[4]!='seen'): bad.append('left hidden')
             if m and m[5]=='alive' and m[1]!=m[2]: trace.append('model differs (shape or sheep?)')
     txt='\n'.join(got)
+    if name in IDLE:
+        at={k:next((w for w,l in lines[i0:] if 'Tale %s ('%tid in l and re.search(k,l)),None) for k in('are fighting| attacks ','is dead')}
+        trace.append('LASTED %s'%('%.1f s'%(at['is dead']-at['are fighting| attacks ']) if all(at.values()) else at))
+        print(name,P,trace[-1],'against',len(cast),flush=True)
     for m in must:
         if not re.search(m,txt): bad.append('missing: '+m)
     if todo: bad.append('unused: %r'%(todo[0][0],))
@@ -184,6 +192,8 @@ def play(P,v):
 def main():
     want=sys.argv[1:]; q=[v for v in V if v[0]+'.'+v[1] in want or ((not want or v[0] in want) and v[1] not in ALONE)]
     if want==['gentleman.last']: q=q*8      # the right bot is free for one of them
+    if len({v[1] in PEACE for v in q})>1: sys.exit('War Mode is off for every stand-in or for none: play '+', '.join(sorted(PEACE))+' in a run of their own')
+    idle=any(v[1] in IDLE for v in q); q=q*4 if idle else q
     q.sort(key=lambda v:-(v[1] in('serial','unkind')))
     threading.Thread(target=tail,daemon=True).start(); threading.Thread(target=poll,daemon=True).start()
     cmd('tales person')
@@ -193,7 +203,7 @@ def main():
         if len(people)==8: break
         if 'stands in' in cmd('tales person '+n): people.append(n)
     peace=any(v[1] in PEACE for v in q)
-    if 'win now' not in cmd('tales strong'): cmd('tales strong')
+    if ('win now' in cmd('tales strong'))==idle: cmd('tales strong')
     if ('not at war' in cmd('tales peaceful'))!=peace: cmd('tales peaceful')
     say('stand-ins',people,'scenes',len(q)); ql=threading.Lock()
     def work(P):
@@ -211,8 +221,11 @@ def main():
                 fails+=1
             if v[1]=='honest.killed' and res=='ok':      # and whoever was under that wagon comes to see them
                 with ql: q.insert(0,next(x for x in V if x[1]=='after')); mine=q.pop(0)
-                try: r2,_,tr2=play(P,mine)
-                except Exception as e: r2,tr2='EXC %r'%e,[]
+                for _ in range(4):      # once it has nothing else on: until then somebody else comes, about somebody else
+                    time.sleep(20)
+                    try: r2,_,tr2=play(P,mine)
+                    except Exception as e: r2,tr2='EXC %r'%e,[]
+                    if r2=='ok': break
                 res+=', and after that '+r2; tr+=tr2
             say('=== %s.%s [%s, %.0f s] %s'%(v[0],v[1],P,time.time()-t,res)); 
             with plock: [print('    ',x,file=out) for x in tr]; out.flush()

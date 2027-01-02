@@ -413,6 +413,7 @@ namespace
         std::vector<uint64> Foes;       // people it is already fighting
         std::string How;
         uint32 FireAt = 0;              // when a person last burned it
+        uint8 Strength = 100;           // per cent of a blow that reaches a person
     };
 
     std::shared_mutex g_castLock;
@@ -5411,6 +5412,13 @@ namespace
         Player* striker = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
         if (!struck || struck == striker)
             return;
+
+        if (striker && !IsPerson(striker) && IsPerson(struck))
+        {
+            std::shared_lock<std::shared_mutex> guard(g_castLock);
+            if (auto const itr = g_cast.find(striker->GetGUID().GetRawValue()); itr != g_cast.end() && itr->second.Strength < 100)
+                damage = std::max<uint32>(1, CalculatePct(damage, itr->second.Strength));
+        }
 
         if (g_testStrong.load(std::memory_order_relaxed) && IsTestPerson(struck))
         {
