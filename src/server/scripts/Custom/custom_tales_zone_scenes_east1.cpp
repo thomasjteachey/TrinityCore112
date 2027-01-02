@@ -964,12 +964,4 @@ wait 3000
     };
     return texts;
 }
-
-std::vector<ZoneText> ZoneTexts()
-{
-    std::vector<ZoneText> all;
-    for (std::vector<ZoneText> const* part : { &ZoneTextsEast1() })
-        all.insert(all.end(), part->begin(), part->end());
-    return all;
-}
 }

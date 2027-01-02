@@ -73,6 +73,7 @@
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "PassiveAI.h"
 #include "Pet.h"
 #include "Player.h"
 #include "Random.h"
