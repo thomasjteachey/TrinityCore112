@@ -45,6 +45,7 @@
  * Off unless Centurion.PetGarden.Enable = 1.
  */
 
+#include "PetGarden.h"
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "Config.h"
@@ -1976,9 +1977,7 @@ namespace
             if (ShrinePet const* shrine = companion.key & SHRINE_PET ? _shrine.Find(companion.key) : nullptr)
             {
                 pet->SetObjectScale(pet->GetObjectScale() * shrine->scale);
-                for (uint32 const glow : { GLOWS[shrine->glow].aura, GLOWS[shrine->glow].more })
-                    if (glow)
-                        pet->AddAura(glow, pet);
+                PetGarden::Glow(pet, shrine->glow);
             }
             return pet;
         }
@@ -5349,6 +5348,25 @@ namespace
             CharacterDatabase.Execute(Trinity::StringFormat("DELETE FROM pet_garden_pet WHERE guid = {}", guid.GetCounter()).c_str());
         }
     };
+}
+
+bool PetGarden::IsOpen()
+{
+    return Enabled();
+}
+
+uint32 PetGarden::CompanionOf(uint32 spell)
+{
+    auto itr = _companions.find(spell);
+    return itr != _companions.end() ? itr->second.entry : 0;
+}
+
+void PetGarden::Glow(Creature* pet, uint8 glow)
+{
+    ::Glow const& light = GLOWS[std::min<size_t>(glow, GLOWS.size() - 1)];
+    for (uint32 const aura : { light.aura, light.more })
+        if (aura)
+            pet->AddAura(aura, pet);
 }
 
 // PETG:<what>:<argument>, from CENTURION_PetGarden.lua. On the world thread.
