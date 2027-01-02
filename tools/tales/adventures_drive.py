@@ -36,7 +36,7 @@ def cmd(c):
 SAID = {}       # key: patterns, one for every part of every alternative
 for m in re.finditer(r'\{\s*"((?:hunt|family|machine|witness)\.[^"]+)",\s*"((?:[^"\\]|\\.)*)"', open(LINES, encoding='utf-8').read()):
     text = m[2].replace('\\"', '"').split('\\n')
-    SAID.setdefault(m[1], []).extend(re.compile('^' + re.sub(r'\\?\{\w+\\?\}', '.+', re.escape(p)) + '$', re.I) for p in text if p)
+    SAID.setdefault(m[1], []).extend(re.compile('^' + re.sub(r'\\?\{(\w+)\\?\}', lambda x: '.+' if x[1] == 'where' else r"\w[\w' ]*", re.escape(p)) + '$', re.I) for p in text if p)
 heard = set()
 
 log, story, scenes, sitting = [], {}, {}, {}
