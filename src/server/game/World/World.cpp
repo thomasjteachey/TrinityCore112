@@ -1722,6 +1722,15 @@ void World::LoadConfigSettings(bool reload)
     m_bool_configs[CONFIG_ETERNITY_FREE_GEAR] = EternityRules::ForeverClasses()
         && sConfigMgr->GetBoolDefault("Eternity.FreeGear", false, true);
 
+    // Every player character has the teleport quests done and their spells
+    // known, and at least this much honor and this many Warchief's Socks.
+    bool const hadHeadStart = getBoolConfig(CONFIG_ETERNITY_HEAD_START);
+    m_bool_configs[CONFIG_ETERNITY_HEAD_START] = EternityRules::ForeverClasses()
+        && sConfigMgr->GetBoolDefault("Eternity.HeadStart", false, true);
+    // Both are added to or compared with signed counts.
+    m_int_configs[CONFIG_ETERNITY_HEAD_START_HONOR] = std::clamp(sConfigMgr->GetIntDefault("Eternity.HeadStart.Honor", 1000000, true), 0, 1000000000);
+    m_int_configs[CONFIG_ETERNITY_HEAD_START_SOCKS] = std::clamp(sConfigMgr->GetIntDefault("Eternity.HeadStart.Socks", 1000000, true), 0, 1000000000);
+
     // World-mode vs tournament-mode characters (Miscellaneous/TournamentMode.h).
     // Its lists live in that module; reloading here keeps `.reload config` live.
     uint32 const worldPriceRevision = Tournament::GetWorldPriceRevision();
@@ -1753,6 +1762,13 @@ void World::LoadConfigSettings(bool reload)
     {
         TC_LOG_INFO("server.loading", "Rate.Honor or Centurion.Marks.* changed: reloading `npc_vendor` to re-price the Mark of Honor.");
         sObjectMgr->LoadVendors();
+    }
+
+    if (reload && !hadHeadStart && getBoolConfig(CONFIG_ETERNITY_HEAD_START))
+    {
+        for (auto const& entry : m_sessions)
+            if (entry.second && entry.second->GetPlayer() && entry.second->GetPlayer()->IsInWorld())
+                entry.second->GetPlayer()->ApplyEternityHeadStart();
     }
 
     // Use the newly loaded quest counts even if prices changed in the same reload.

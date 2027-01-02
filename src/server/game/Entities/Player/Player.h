@@ -2226,6 +2226,8 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         uint32 GetHonorPoints() const { return GetUInt32Value(PLAYER_FIELD_HONOR_CURRENCY); }
         uint32 GetMaxHonorPoints() const;
         void SupplyEternityQuestSocks();
+        // Eternity.HeadStart: teleport quests done, their spells known, honor and socks topped up.
+        void ApplyEternityHeadStart();
         // The next rung of the honor cap ladder: the lowest cap above the one
         // this character already holds, and the spell or quest that opens it.
         // 0 when the character stands on the top rung - or is not on the ladder
