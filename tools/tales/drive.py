@@ -56,8 +56,27 @@ V=[
 ('favour','no',[('it.s yours',a('no'),1)],['worked that out']),
 ('gentleman','serial',[('write it down',a('yes'),1),('Ought somebody',a('no'),1)],['generally do','ends at a well','very nicely','spell it','writes to']),
 ('gentleman','last',[],['very nicely','spell it','writes to']),
+('wagon','trap.hit',[('carry|Accept|Keep up|come ON',('follow',0),0),('are fighting',('strike',200),0),('dies',('strike',200),0),('dies',('strike',200),0)],['Hurry|this way!|FAR|LOOKING|wait for you','under here|leave me here','ants|miracle','are fighting','only do the running','has the purse']),
+('wagon','trap.caught',[('like a twig|Seven years|apples',a('liar'),0)],['write it down|BOTHER','are fighting']),
+('wagon','trap.doubt',[('unlucky with|glad to see|the arm I',a('373'),0)],['write it down|BOTHER','are fighting']),
+('wagon','trap.struck',[('like a twig|Seven years|apples',('strike',30),0),('are fighting',('wait',18),0)],['GUESSED','are fighting']),
+('wagon','trap.threat',[('RUN!|will you come|Please\\?',a('threat'),1)],['write it down|BOTHER','are fighting']),
+('wagon','trap.left',[],['LOOKING|this way!|FAR|wait for you','You SAID']),
+('wagon','trap.no',[('RUN!|will you come|Please\\?',a('no'),1)],['Somebody else, then']),
+('wagon','honest.lift',[('Keep up|come ON',('follow',0),0),('got hold of it',a('yes'),1)],['looked at|Buttercup|Forty stone','stitch|breath|a minute','HEAVE','my FOOT|came back','Nine']),
+('wagon','honest.alone',[('Keep up|come ON',('follow',0),0),('got hold of it',a('no'),1)],['do it myself']),
+('wagon','honest.accused',[('looked at|Buttercup|Forty stone',a('liar'),0),('make it UP',a('trap'),0)],['make it UP','You SAID']),
+('wagon','honest.killed',[('looked at|Buttercup|Forty stone',('strike',200),0)],['somebody under','will remember','writes to']),
+('wagon','honest.near',[('Keep up|come ON',('follow',0),0),('got hold of it',('strike',200),1)],['somebody under','will remember','What have you DONE']),
+('blooddebt','after',[],['I was UNDER it']),
+('wagon','trap.pays',[('Keep up|come ON',('follow',0),0),('hand it over',a('yes'),1)],['hand it over','pays them|MY BOOT|my boot']),
+('wagon','trap.refuses',[('Keep up|come ON',('follow',0),0),('hand it over',a('no'),1)],['Leg it']),
+('wagon','trap.bolts',[('like a twig|Seven years|apples',a('liar'),0)],['have the PURSE|Have the PURSE','has the purse']),
+('wagon','trap.fair',[('Keep up|come ON',('follow',0),0)],['are fighting']),
 ('gentleman','killed',[('write it down',('strike',200),1)],['dies|are fighting','writes to']),
 ]
+PEACE={'trap.pays','trap.refuses','trap.bolts'}     # played only when asked for by name, with their War Mode off
+ALONE=PEACE|{'trap.fair','after'}                   # and these: a fair fight; a debt, for somebody honest.killed was played to
 REP={'favour':2,'gentleman':3}
 lines=[]   # (time,text)
 def tail():
@@ -88,7 +107,7 @@ def play(P,v):
     for r in range(rep):
         tries=0
         while True:
-            pos=len(lines); ans=cmd('tales force %s %s near'%(tale,P))
+            pos=len(lines); ans=cmd('tales force %s %s near%s'%(tale,P,' '+name.split('.')[0] if tale=='wagon' else ''))
             if 'set out' in ans:
                 t0=time.time(); tid=None
                 while time.time()-t0<8 and not tid:
@@ -111,8 +130,8 @@ def play(P,v):
             tries+=1
             if tries>=(28 if r else 3): return 'NOLAND','',trace
             time.sleep(10 if r else 3)
-        seen=pos; t0=time.time(); looked=False; over=None; used=pos; pend=None; movetxt=None
-        while time.time()-t0<170 and not over:
+        seen=pos; t0=time.time(); looked=False; over=None; used=pos; pend=None; movetxt=None; follow=0
+        while time.time()-t0<(330 if tale=='wagon' else 170) and not over:
             n=len(lines)
             for k in range(seen,n):
                 l=lines[k][1]; who=l.split(': ',1)[0].split(' ')[-1]
@@ -130,11 +149,18 @@ def play(P,v):
             if asking and not looked:
                 looked=True
                 lk=[cmd('tales look '+c) for c in cast]; trace.append('LOOK '+' | '.join(lk))
-                if not all('in costume' in x for x in (lk[3:] if tale=='trophy' else lk)): bad.append('not in costume')
+                if tale not in('wagon','blooddebt') and not all('in costume' in x for x in (lk[3:] if tale=='trophy' else lk)): bad.append('not in costume')
+            if follow and not over and time.time()-follow>1.2:
+                follow=time.time(); txt=got[-1] if got else ''
+                if re.search('are fighting|on three|got hold|ants|miracle|hand it over',' '.join(got)): follow=0
+                elif re.search("LOOKING|this way! *$|FAR|wait for you",' '.join(got)): cmd('tales step %s lead'%P)
             if pend and (asking or not pend[2]):
                 act=pend[1]; pend=None
                 if act:
                     kind,x=act
+                    if kind=='follow': follow=time.time(); trace.append('> follows once it has waited'); continue
+                    if kind=='wait': time.sleep(x); trace.append('STATUS '+str(status.get(P))); continue
+                    if kind=='strike' and tale=='wagon': time.sleep(1.5)
                     if x=='right' and movetxt: x=str(MOVES[movetxt])
                     elif x=='wrong' and movetxt: x=str(WAVE if MOVES[movetxt]!=WAVE else BOW)
                     if kind=='strike' and tale=='flesh': time.sleep(1.8)
@@ -156,7 +182,8 @@ def play(P,v):
     if todo: bad.append('unused: %r'%(todo[0][0],))
     return ('FAIL '+'; '.join(bad)) if bad else 'ok','',trace
 def main():
-    want=sys.argv[1:]; q=[v for v in V if not want or v[0] in want or v[0]+'.'+v[1] in want]
+    want=sys.argv[1:]; q=[v for v in V if v[0]+'.'+v[1] in want or ((not want or v[0] in want) and v[1] not in ALONE)]
+    reps=int(os.environ.get('TIMES','1')); q=q*reps
     if want==['gentleman.last']: q=q*8      # the right bot is free for one of them
     q.sort(key=lambda v:-(v[1] in('serial','unkind')))
     threading.Thread(target=tail,daemon=True).start(); threading.Thread(target=poll,daemon=True).start()
@@ -166,7 +193,9 @@ def main():
     for n in names:
         if len(people)==8: break
         if 'stands in' in cmd('tales person '+n): people.append(n)
-    if 'win now' not in cmd('tales strong'): cmd('tales strong')
+    fair=any(v[1]=='trap.fair' for v in q); peace=any(v[1] in PEACE for v in q)
+    if ('win now' in cmd('tales strong'))==fair: cmd('tales strong')
+    if ('not at war' in cmd('tales peaceful'))!=peace: cmd('tales peaceful')
     say('stand-ins',people,'scenes',len(q)); ql=threading.Lock()
     def work(P):
         fails=0
@@ -181,6 +210,11 @@ def main():
                 with ql:
                     if len(v)==4 and not getattr(work,v[0]+v[1],0)>=3: setattr(work,v[0]+v[1],getattr(work,v[0]+v[1],0)+1); q.append(v)
                 fails+=1
+            if v[1]=='honest.killed' and res=='ok':      # and whoever was under that wagon comes to see them
+                with ql: q.insert(0,next(x for x in V if x[1]=='after')); mine=q.pop(0)
+                try: r2,_,tr2=play(P,mine)
+                except Exception as e: r2,tr2='EXC %r'%e,[]
+                res+=', and after that '+r2; tr+=tr2
             say('=== %s.%s [%s, %.0f s] %s'%(v[0],v[1],P,time.time()-t,res)); 
             with plock: [print('    ',x,file=out) for x in tr]; out.flush()
             if fails>=3: say('%s stands in a bad place, leaves'%P); return
