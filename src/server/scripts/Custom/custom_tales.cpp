@@ -122,6 +122,8 @@ namespace
         uint32 MaxMinutes = 18;
         uint32 MaxAtOnce = 6;
         uint32 RivalChance = 50;
+        uint32 PeacefulFights = 35;     // % of its usual rate, for somebody whose War Mode is off
+        uint32 PeacefulGangs = 2;
         uint32 LevelsBelow = 2;
         uint32 LevelsAbove = 2;
         bool Attack = true;
@@ -189,6 +191,8 @@ namespace
                 TC_LOG_ERROR("scripts.tales", "Centurion.Tales.Asides.Off names '{}', which is no aside.", key);
         }
         c.RivalChance = number("Centurion.Tales.RivalChance", 50, 0, 100);
+        c.PeacefulFights = number("Centurion.Tales.WarModeOff.FightPercent", 35, 0, 100);
+        c.PeacefulGangs = number("Centurion.Tales.WarModeOff.GangPercent", 2, 0, 100);
         c.LevelsBelow = number("Centurion.Tales.LevelsBelow", 2, 0, 80);
         c.LevelsAbove = number("Centurion.Tales.LevelsAbove", 2, 0, 80);
         c.Attack = sConfigMgr->GetBoolDefault("Centurion.Tales.Attack", true);
@@ -5002,8 +5006,86 @@ namespace
         return true;
     }
 
+    // ---- who comes looking for somebody whose War Mode is off
+
+    enum class Menace : uint8
+    {
+        None = 0,
+        Fight,      // one of them, spoiling for it
+        Gang        // several, and it ends with all of them on one person
+    };
+
+    Menace MenaceOf(Tale tale)
+    {
+        switch (tale)
+        {
+            case Tale::Twins:
+            case Tale::LastStand:
+            case Tale::Captive:
+            case Tale::Deserter:
+            case Tale::BloodDebt:
+            case Tale::Marked:      // and whoever is after it
+            case Tale::Kingpin:
+                return Menace::Gang;
+            case Tale::Rhymer:
+            case Tale::Scorekeeper:
+            case Tale::Coward:
+            case Tale::Herald:
+            case Tale::Preacher:
+            case Tale::Collector:
+            case Tale::Mimic:
+            case Tale::Deathless:
+            case Tale::Duelist:
+            case Tale::Drunk:
+            case Tale::Seer:
+            case Tale::Cultist:
+            case Tale::Sellsword:
+            case Tale::Whisperer:
+            case Tale::Beastmaster:
+            case Tale::Berserker:
+            case Tale::Apprentice:
+            case Tale::Blade:
+            case Tale::Toll:
+            case Tale::Flesh:
+            case Tale::Trophy:
+                return Menace::Fight;
+            default:
+                return Menace::None;
+        }
+    }
+
+    // What may come this time. Rolled once each time a tale is due, rather than
+    // weighed against the others: those with nothing but fights left unseen
+    // would otherwise be sent one every time.
+    struct Mood
+    {
+        bool Fights = true;
+        bool Gangs = true;
+
+        bool Allows(Tale tale) const
+        {
+            switch (MenaceOf(tale))
+            {
+                case Menace::Fight: return Fights;
+                case Menace::Gang:  return Gangs;
+                default:            return true;
+            }
+        }
+    };
+
+    Mood MoodFor(Player const* person)
+    {
+        Mood mood;
+        if (!BarracksHardcore::IsWarModeOptedIn(person))
+        {
+            mood.Fights = roll_chance_i(int32(s_cfg.PeacefulFights));
+            mood.Gangs = roll_chance_i(int32(s_cfg.PeacefulGangs));
+        }
+        return mood;
+    }
+
     // Somebody they have met before, who is free tonight.
-    bool BringBack(Player* person)
+    bool BringBack(Player* person, Mood const& mood)
     {
         auto const known = g_bonds.find(person->GetGUID().GetCounter());
         if (known == g_bonds.end())
@@ -5023,7 +5105,7 @@ namespace
                 tale = Tale::DebtRepaid;
             else if (tale != Tale::Any && bond.Outcome == Last::Spared && !urand(0, 4))
                 tale = Tale::DebtRepaid;
-            if (tale == Tale::Any || s_cfg.Off.count(tale) || SeenLately(person, tale))
+            if (tale == Tale::Any || s_cfg.Off.count(tale) || SeenLately(person, tale) || !mood.Allows(tale))
                 continue;
             Player* bot = Find(ObjectGuid::Create<HighGuid::Player>(low));
             if (IsForFollowing(tale) && !MayFollow(bot, person))
@@ -5224,22 +5306,34 @@ namespace
 
             state.NextAt = now + urand(s_cfg.MinMinutes, s_cfg.MaxMinutes) * MINUTE * IN_MILLISECONDS;
             bool begun = false;
+            bool spared = false;    // there was only trouble to be had, and not this time
             if (person->HasRestFlag(REST_FLAG_IN_TAVERN))
                 begun = !s_cfg.Off.count(Tale::Tavern) && !person->isMoving() && !Gossip::IsTalkingTo(person) && !SeenLately(person, Tale::Tavern) && Begin(person, Tale::Tavern, nullptr, false, false);
             else if (!person->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_RESTING))
             {
-                begun = roll_chance_i(int32(s_cfg.RivalChance)) && BringBack(person);
+                Mood const mood = MoodFor(person);
+                begun = roll_chance_i(int32(s_cfg.RivalChance)) && BringBack(person, mood);
                 for (uint32 tries = 0; !begun && tries < 4; ++tries)
                 {
                     uint32 total = 0;
-                    for (uint8 i = 1; i < uint8(Tale::Max); ++i)
-                        total += Weight(Tale(i), person, state);
-                    if (!total)
-                        break;
-                    uint32 pick = urand(1, total);
+                    bool withheld = false;
                     for (uint8 i = 1; i < uint8(Tale::Max); ++i)
                     {
                         uint32 const weight = Weight(Tale(i), person, state);
+                        if (mood.Allows(Tale(i)))
+                            total += weight;
+                        else
+                            withheld |= weight != 0;
+                    }
+                    if (!total)
+                    {
+                        spared = withheld;
+                        break;
+                    }
+                    uint32 pick = urand(1, total);
+                    for (uint8 i = 1; i < uint8(Tale::Max); ++i)
+                    {
+                        uint32 const weight = mood.Allows(Tale(i)) ? Weight(Tale(i), person, state) : 0;
                         if (pick <= weight)
                         {
                             begun = Begin(person, Tale(i), nullptr, false, false);
@@ -5251,7 +5345,7 @@ namespace
             }
             if (begun)
                 ++running;
-            else
+            else if (!spared)
                 state.NextAt = now + 2 * MINUTE * IN_MILLISECONDS;
         }
     }

@@ -131,6 +131,7 @@ namespace
         uint32 ReturnMinHours = 1;
         uint32 ReturnMaxHours = 8;
         uint32 ReturnStrikeChance = 5;     // % per 5 s once its slayer is out in the world
+        uint32 ReturnWarModeOffPercent = 35;   // % of those due that come at all, its slayer's War Mode being off
         uint32 ReturnGiveUpDays = 7;       // its slayer never came back out: it stays down
         uint32 VendettaMinutes = 20;
         uint32 VendettaDamage = 10;        // % more damage to its slayer while hunting them
@@ -200,6 +201,7 @@ namespace
         s_cfg.ReturnMinHours = num("Return.MinHours", 1, 0, 24 * 30);
         s_cfg.ReturnMaxHours = std::max(s_cfg.ReturnMinHours, num("Return.MaxHours", 8, 0, 24 * 30));
         s_cfg.ReturnStrikeChance = num("Return.StrikeChance", 5, 1, 100);
+        s_cfg.ReturnWarModeOffPercent = num("Return.WarModeOffPercent", 35, 0, 100);
         s_cfg.ReturnGiveUpDays = num("Return.GiveUpDays", 7, 1, 365);
         s_cfg.VendettaMinutes = num("Return.VendettaMinutes", 20, 1, 24 * 60);
         s_cfg.VendettaDamage = num("Return.VendettaDamage", 10, 0, 100);
@@ -1346,6 +1348,16 @@ namespace
 
                 if (!roll_chance_i(int32(s_cfg.ReturnStrikeChance)))
                     continue;
+
+                // It comes whatever their War Mode says, but to somebody who has
+                // it off only now and then. Asked once, as it is about to rise:
+                // the rest stay down.
+                if (!BarracksHardcore::IsWarModeOptedIn(slayer) && !roll_chance_i(int32(s_cfg.ReturnWarModeOffPercent)))
+                {
+                    record.ReturnAt = 0;
+                    SaveRecord(record);
+                    continue;
+                }
 
                 std::string const grave = BountyBoard::ZoneName(record.ZoneId);
 

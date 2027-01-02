@@ -5485,6 +5485,13 @@ Centurion.Painter.PerPerson = 3
 #        Description: Chance (%) that somebody the person has met before comes back, when one is free.
 #        Default:     50
 #
+#    Centurion.Tales.WarModeOff.FightPercent
+#    Centurion.Tales.WarModeOff.GangPercent
+#        Description: How often (%) somebody whose War Mode is off may be sent a tale about a bot
+#                     spoiling for a fight, and one where several end up on one person, each time a
+#                     tale is due. 100 is as often as with War Mode on.
+#        Default:     35, 2
+#
 #    Centurion.Tales.LevelsBelow
 #    Centurion.Tales.LevelsAbove
 #        Description: How far from the person's level the bots in a tale may be. Up to six levels
@@ -5572,6 +5579,8 @@ Centurion.Tales.Asides.MinMinutes = 3
 Centurion.Tales.Asides.MaxMinutes = 7
 Centurion.Tales.Asides.MaxAtOnce = 5
 Centurion.Tales.RivalChance = 50
+Centurion.Tales.WarModeOff.FightPercent = 35
+Centurion.Tales.WarModeOff.GangPercent = 2
 Centurion.Tales.LevelsBelow = 2
 Centurion.Tales.LevelsAbove = 2
 Centurion.Tales.Attack = 1
@@ -5754,6 +5763,11 @@ Centurion.BountyBoard.Hirelings.Gossip.Enable = 1
 #                     sanctuary or a duel, and not in a raid (see StrikeInRaid).
 #        Default:     5
 #
+#    Centurion.Nemesis.Return.WarModeOffPercent
+#        Description: How many (%) of those about to strike do so when their slayer has War Mode
+#                     off. The rest stay down for good.
+#        Default:     35
+#
 #    Centurion.Nemesis.Return.GiveUpDays
 #        Description: If its slayer never comes out where it can reach them for this long, it
 #                     stays down.
@@ -5881,6 +5895,7 @@ Centurion.Nemesis.Return.ChanceLossPerScar = 15
 Centurion.Nemesis.Return.MinHours = 1
 Centurion.Nemesis.Return.MaxHours = 8
 Centurion.Nemesis.Return.StrikeChance = 5
+Centurion.Nemesis.Return.WarModeOffPercent = 35
 Centurion.Nemesis.Return.GiveUpDays = 7
 Centurion.Nemesis.Return.VendettaMinutes = 20
 Centurion.Nemesis.Return.VendettaDamage = 10

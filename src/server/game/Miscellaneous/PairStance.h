@@ -26,7 +26,7 @@ class WorldObject;
 // One bot and one person, set apart from the realm's ordinary rules.
 //
 // Whether a world bot and a person can fight is otherwise a property of the
-// person alone: War Mode on, the whole fleet is red; off, all of it is green
+// person alone: War Mode on, the whole fleet is red; off, all of it is yellow
 // and neither side can land a blow. A bounty-board notice needs exceptions for
 // exactly one pair:
 //

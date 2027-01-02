@@ -16538,6 +16538,47 @@ namespace
         static bool const enabled = sConfigMgr->GetBoolDefault("Centurion.WarMode.TrackBots", true);
         return enabled;
     }
+
+    // A player flag the stock client gives no meaning to. Ours takes it, on a
+    // player who is friendly to the viewer, as "paint this one yellow"
+    // (Bystander::Is), on their pets and totems as well.
+    constexpr uint32 PLAYER_FLAGS_BYSTANDER_VIEW = PLAYER_FLAGS_UNK30;
+
+    // Whether this is a world bot, or a bot's pet or totem, in front of somebody
+    // it is nothing to: War Mode off, or not armed where they stand, and no
+    // party, contract, feud or tale between the two. Neither can land a blow on
+    // the other (IsPlayerbotAndUnarmedPlayer in Object.cpp).
+    bool IsBystanderBotUnit(Unit const* unit, Player const* viewer)
+    {
+        if (unit == viewer || (viewer->IsFFAPvP() && !Tournament::IsTournamentCharacter(viewer)))
+            return false;
+
+        Player const* bot = unit->GetTypeId() == TYPEID_PLAYER ? unit->ToPlayer() : unit->GetAffectingPlayer();
+        if (!bot || bot == viewer || !bot->GetSession() ||
+            !IsManagedPlayerbotAccountIdForDisplay(bot->GetSession()->GetAccountId()) ||
+            (viewer->GetSession() && IsManagedPlayerbotAccountIdForDisplay(viewer->GetSession()->GetAccountId())))
+            return false;
+
+        Map const* map = unit->FindMap();
+        if (!map || map->IsBattlegroundOrArena() || bot->IsInRaidWith(viewer))
+            return false;
+
+        if (Hirelings::Any())
+        {
+            Hirelings::Relation const relation = Hirelings::Between(unit, viewer);
+            if (relation == Hirelings::Relation::Ally || relation == Hirelings::Relation::Enemy)
+                return false;
+        }
+
+        if (PairStance::Any())
+        {
+            PairStance::Stance const stance = PairStance::Between(unit, viewer);
+            if (stance == PairStance::Stance::Feud || stance == PairStance::Stance::Peace)
+                return false;
+        }
+
+        return true;
+    }
 }
 
 void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player const* target) const
@@ -16577,11 +16618,22 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player const* t
         PairStance::Between(this, target) == PairStance::Stance::Peace;
     bool const peacefulPlayer = atPeace && GetTypeId() == TYPEID_PLAYER;
 
+    // A world bot in front of somebody with War Mode off is yellow as well, but
+    // in colour only. The neutral faction a bot at peace is shown with would let
+    // the client swing at it and take Invite, Trade and Follow off its menu, so
+    // this one stays friendly and carries a flag our client paints yellow. The
+    // flag goes out again whenever the faction does, since everything that
+    // changes the one changes the other.
+    bool const bystander = IsBystanderBotUnit(this, target);
+    bool const bystanderPlayer = bystander && GetTypeId() == TYPEID_PLAYER;
+    bool const sendPlayerFlags = GetTypeId() == TYPEID_PLAYER && (updateType == UPDATETYPE_VALUES ?
+        _changesMask.GetBit(UNIT_FIELD_FACTIONTEMPLATE) : peacefulPlayer || bystanderPlayer);
+
     Creature const* creature = ToCreature();
     for (uint16 index = 0; index < m_valuesCount; ++index)
     {
         if (_fieldNotifyFlags & flags[index] ||
-            (peacefulPlayer && index == PLAYER_FLAGS && updateType != UPDATETYPE_VALUES) ||
+            (sendPlayerFlags && index == PLAYER_FLAGS) ||
             ((flags[index] & visibleFlag) & UF_FLAG_SPECIAL_INFO) ||
             ((updateType == UPDATETYPE_VALUES ? _changesMask.GetBit(index) : m_uint32Values[index]) && (flags[index] & visibleFlag)) ||
             (index == UNIT_FIELD_AURASTATE && HasFlag(UNIT_FIELD_AURASTATE, PER_CASTER_AURA_STATE_MASK)))
@@ -16630,6 +16682,8 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player const* t
             }
             else if (peacefulPlayer && index == PLAYER_FLAGS)
                 fieldBuffer << (m_uint32Values[PLAYER_FLAGS] | uint32(PLAYER_FLAGS_UBER));
+            else if (bystanderPlayer && index == PLAYER_FLAGS)
+                fieldBuffer << (m_uint32Values[PLAYER_FLAGS] | PLAYER_FLAGS_BYSTANDER_VIEW);
             // use modelid_a if not gm, _h if gm for CREATURE_FLAG_EXTRA_TRIGGER creatures
             else if (index == UNIT_FIELD_DISPLAYID)
             {
@@ -16749,8 +16803,8 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player const* t
                 // nameplates it cannot click, on units that will not fight back.
                 // They are shown their OWN faction instead, which is the same
                 // trick the two-side-raid branch below uses to make a
-                // cross-faction unit read as friendly: green, whatever team the
-                // bot happens to be.
+                // cross-faction unit read as friendly, whatever team the bot
+                // happens to be - and the flag above paints it yellow.
                 Player const* ffaBotOwner = GetTypeId() == TYPEID_PLAYER ? ToPlayer() : GetAffectingPlayer();
                 bool const isArmedBotUnit = ffaBotOwner && IsFFAPvP() && ffaBotOwner->IsFFAPvP() &&
                     !GetMap()->IsBattlegroundOrArena() && ffaBotOwner->GetSession() &&
@@ -16823,6 +16877,12 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player const* t
                 {
                     fieldBuffer << ((m_uint32Values[UNIT_FIELD_BYTES_2] & ~(uint32(UNIT_BYTE2_FLAG_FFA_PVP) << 8)) |
                         (uint32(UNIT_BYTE2_FLAG_PVP) << 8));
+                }
+                else if (index == UNIT_FIELD_FACTIONTEMPLATE && bystander)
+                {
+                    // War Mode off. Armed or not: a bot of the other side in a
+                    // capital is no more an enemy than one out in the world.
+                    fieldBuffer << uint32(target->GetFaction());
                 }
                 else if (index == UNIT_FIELD_FACTIONTEMPLATE && target != this && isArmedBotUnit &&
                     pairStance != PairStance::Stance::Feud &&
