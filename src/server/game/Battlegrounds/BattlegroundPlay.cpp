@@ -34,8 +34,10 @@
 #include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "StringConvert.h"
 #include "UpdateFieldFlags.h"
 #include "UpdateFields.h"
+#include "Util.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "Zones/BattlegroundTRT.h"
@@ -1074,6 +1076,7 @@ uint32 BattlegroundPlay::SendCard()
             return;
         player->SendDirectMessage(&packet);
         _receivers.push_back(player->GetGUID());
+        TC_LOG_DEBUG("bg.battleground", "Play of the Game: map {} instance {} goes to {}.", _bg->GetMapId(), _bg->GetInstanceID(), player->GetName());
     });
 
     TC_LOG_INFO("bg.battleground", "Play of the Game: map {} instance {}, {} points, {} bytes to {} players.", _bg->GetMapId(),
@@ -1364,4 +1367,26 @@ void PlayOfTheGame::OnConfigLoad()
 void PlayOfTheGame::HandleRequest(Player* player, std::string_view argument)
 {
     player->SetShowsPlays(argument == "1");
+}
+
+// How it went there: "<ms seen>:<ms from the card to the whole clip, -1: it never was>:<1: the interface was put away by
+// force>:<why it ended>". Only for the log, and only while there can be one to see: words from a client.
+void PlayOfTheGame::HandleEnd(Player* player, std::string_view argument)
+{
+    Battleground const* const bg = MatchOf(player);
+    if (!bg || bg->GetStatus() != STATUS_WAIT_LEAVE)
+        return;
+
+    std::vector<std::string_view> const parts = Trinity::Tokenize(argument, ':', true);
+    if (parts.size() != 4 || parts[3].empty() || parts[3].size() > 40
+        || !std::all_of(parts[3].begin(), parts[3].end(), [](char letter) { return letter == ' ' || (letter >= 'a' && letter <= 'z'); }))
+        return;
+
+    Optional<uint32> const seen = Trinity::StringTo<uint32>(parts[0]);
+    Optional<int32> const whole = Trinity::StringTo<int32>(parts[1]);
+    if (!seen || !whole)
+        return;
+
+    TC_LOG_INFO("bg.battleground", "Play of the Game: map {} instance {}, {} saw {} ms of it: {}. Clip whole {} ms after the card{}.", bg->GetMapId(),
+        bg->GetInstanceID(), player->GetName(), *seen, parts[3], *whole, parts[2] == "1" ? ", interface put away by force in combat" : "");
 }

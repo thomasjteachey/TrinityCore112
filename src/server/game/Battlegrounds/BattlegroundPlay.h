@@ -341,6 +341,8 @@ namespace PlayOfTheGame
     TC_GAME_API void OnConfigLoad();
     // CCGAMEREQ PLAY:1 - this client shows plays - and PLAY:0.
     TC_GAME_API void HandleRequest(Player* player, std::string_view argument);
+    // CCGAMEREQ PLAYEND:... - how a play went on this client, for the log: why somebody did not see it.
+    TC_GAME_API void HandleEnd(Player* player, std::string_view argument);
 }
 
 #endif

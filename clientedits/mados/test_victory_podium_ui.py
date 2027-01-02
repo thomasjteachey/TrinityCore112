@@ -149,6 +149,14 @@ for kind in ("pvp", "arena"):
     lua.execute(f'Enter("{kind}"); Decided(false); Wait(1)')
     check(kind + ": the next match has its own", see(lua), ("alone", False))
 
+# The match ends in the middle of a fight, with an addon's hands in our code (test_play_of_the_game_ui.py).
+for play in ("true", "false"):
+    lua = client()
+    lua.execute(f"TOUCHED, COMBAT, REFUSED = true, true, 0; Decided({play}); Until(99); Wait(1)")
+    check(f"in combat, play {play}: the podium, alone", see(lua), ("alone", False))
+    check(f"in combat, play {play}: then the scores beside it", see(lua, "Wait(10)"), ("beside", True))
+    check(f"in combat, play {play}: nothing is left outside", (see(lua, "Outside()"), lua.eval("VISIBLE"), lua.eval("REFUSED")), (("game", False), True, 0))
+
 # the play once more, from the scores
 for order in (("CenturionPlayOfTheGame", "CenturionVictoryPodium"), ("CenturionVictoryPodium", "CenturionPlayOfTheGame")):
     tag = " (podium loaded first)" if order[0] == "CenturionVictoryPodium" else ""

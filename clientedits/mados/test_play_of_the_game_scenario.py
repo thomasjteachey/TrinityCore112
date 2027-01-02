@@ -1,6 +1,6 @@
 """python test_play_of_the_game_scenario.py: qa/scenarios/play_of_the_game.lua against a pretend client, in a few seconds.
 
-A good client has to pass every check of all eight kinds of match, each kind of bad one has to fail one of them, and the
+A good client has to pass every check of all nine kinds of match, each kind of bad one has to fail one of them, and the
 scenario has to quit by itself whatever happens: a run on the shared client is too dear to find that out there.
 """
 
@@ -12,11 +12,15 @@ from lupa.lua51 import LuaRuntime
 
 MOCK = r'''
 T, CV, SHOTS, UPD, EV, QUITS = 0, { playOfTheGame = "1" }, 0, {}, {}, 0
-MATCHES, MATCH = { "keyoff", "watch", "escape", "leave", "late", "off", "cancel", "empty" }, 0
+MATCHES, MATCH = { "keyoff", "watch", "escape", "leave", "late", "off", "combat", "cancel", "empty" }, 0
 MadosSelfTestLog = {}
 MAX_BATTLEFIELD_QUEUES = 2
 function GetTime() return T end
 function seterrorhandler() end
+FIGHT = false
+function InCombatLockdown() return FIGHT and 1 or nil end
+function issecurevariable() return BAD == "nottouched" and 1 or nil end
+function SendChatMessage(text) if text:find("combatstop") then FIGHT = false end end
 function tostringall(...) local t = { ... } for i = 1, select("#", ...) do t[i] = tostring(t[i]) end return unpack(t, 1, select("#", ...)) end
 ActionStatus = { UnregisterAllEvents = function() end }
 function SetCVar(k, v) CV[k] = v end  function GetCVar(k) return CV[k] end  function GetCVarDefault() return "1" end
@@ -45,6 +49,7 @@ function GetGossipOptions() return nil end
 function GetBattlefieldStatus(n) return n == 1 and QUEUED and T > QUEUED + 3 and KIND == "none" and BAD ~= "noqueue" and "confirm" or "none" end
 function MadosQASecure(t)
     if t:find("INTERACTTARGET") then ARENA = true
+    elseif t:find("AttackTarget") then FIGHT = BAD ~= "nofight"
     elseif t:find("^TargetNearestEnemy") or t:find('^TargetUnit%("Star') then if BAD == "tab" then TARGET = "Star" end
     elseif t:find("JoinBattlefield") then QUEUED, NEXT, MATCH = T, t:find("2") and "arena" or "pvp", MATCH + 1; ARENA = false
     elseif t:find("LeaveBattlefield") then Out()
@@ -82,7 +87,7 @@ function MadosQAPlayOfTheGame(command)
     if command then LATE = command == "late" end
     local up, off = PLAYING and T - PLAYING or 0, BAD == "camera" and 40 or 6
     if not PLAYING then return LATE and "came too late" or "over", 0, 0, 0, BAD == "leftover" and 900 or 0, 0, 0, 0, BAD == "leftover" and 5 or 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, CV.playOfTheGame == "1" and 1 or 0, 300 end
-    return "playing", up * 1000, 2000, 7000, 9000, 50, up > 6 and BAD ~= "packets" and 50 or 10, 5, (BAD == "missing" or BAD == "summoned" and up < 4) and 3 or 5, 400, (BAD == "missing" or BAD == "summoned") and 2 or 0, off, 0, 0, 0, 0, 0, 3, 0, 0, 1, BAD == "slow" and 1400 or 300
+    return "playing", up * 1000, 2000, 7000, 9000, 50, up > 6 and BAD ~= "packets" and 50 or 10, 5, (BAD == "missing" or BAD == "summoned" and up < 4) and 3 or 5, 400, (BAD == "missing" or BAD == "summoned") and 2 or 0, off, 0, 0, 0, 0, 0, 3, 0, 0, 1, BAD == "slow" and 1400 or 300, false, FIGHT
 end
 function ForceQuit() QUITS = QUITS + 1 end
 '''
@@ -92,7 +97,7 @@ for i = 1, 60000 do
     local left = MATCHES[MATCH] == "cancel" or MATCHES[MATCH] == "empty"
     if KIND ~= "none" and not WINNER and T > SINCE + 20 and BAD ~= "endless" and (not left or BAD == "tooearly") then
         WINNER, SCORES, OVERAT = 0, BAD ~= "noscores", nil
-        if (CV.playOfTheGame == "1" or BAD == "notoff") and BAD ~= "noplay" and (MATCHES[MATCH] ~= "keyoff" or BAD == "keyignored") then PLAYING, UI = T, false end
+        if (CV.playOfTheGame == "1" or BAD == "notoff") and BAD ~= "noplay" and (MATCHES[MATCH] ~= "keyoff" or BAD == "keyignored") then PLAYING, UI = T, BAD == "oldclient" and FIGHT end
         if PLAYING and BAD == "log" then for _, f in ipairs(EV) do f(nil, "COMBAT_LOG_EVENT_UNFILTERED", T, "UNIT_DIED", "0xF000000000000101", "Star", 0, "0x0", "", 0) end end
     end
     if PLAYING and (OVERAT and T > OVERAT or T > PLAYING + 7.8 or LATE and BAD ~= "waits" and T > PLAYING + 1.5) and BAD ~= "endlessplay" then
@@ -113,6 +118,7 @@ BAD = {     # what is wrong with the client, and what the scenario has to say ab
     "missing": "stand-ins came", "summoned": None, "arena": "nor the arena frames", "camera": "the camera stayed", "packets": "packets were played", "falls": "the player stood still",
     "log": "combat log", "leftover": "nothing of it is left", "uilost": "the interface is there", "endlessplay": "it ended",
     "keyignored": "FAIL keyoff: nothing plays", "tooearly": "still under way when we left",
+    "oldclient": "FAIL combat: the interface is away", "nofight": "FAIL combat: in combat", "nottouched": "an addon has touched",
     "noreplay": "is on the scoreboard", "outofit": "inside the scoreboard", "podiumhovers": "stands on the podium", "podiumlost": "what was there before",
     "podium": None, "podiumnone": None, "podiumflash": "nothing between them", "podiumcovers": "no podium over the scores",
     "podiumstays": "then the final scores", "nopage": "on the page that opened", "noqueue": "quit: never invited", "endless": "quit: the match never ended", "stuck": "quit: never got out",

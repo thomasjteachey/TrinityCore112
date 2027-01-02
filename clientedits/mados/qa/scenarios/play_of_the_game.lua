@@ -4,6 +4,8 @@
 --   watch    Arathi Basin, the player at the own base and the play far away: seen to its end, filmed for the GIF
 --   escape   a 3v3 arena skirmish: Escape two seconds into the picture
 --   camera   Arathi Basin: the camera is turned a quarter to the right and moved 5 yd away in the middle of it, filmed too
+--   combat   Arathi Basin: the match ends in the middle of a fight, after an addon has touched what our code reads; the podium follows.
+--            Before 2027-01-02 the client refused to put the interface away then, and there was no play
 --   leave    Arathi Basin: Leave Battleground pressed two seconds into the picture
 --   late     Arathi Basin: the card comes and the clip does not: the final scores as soon as the card is over
 --   off      Arathi Basin with the option off: the stock end of a match
@@ -40,7 +42,7 @@ end
 local function QA()
     local q = {}
     q.why, q.clock, q.from, q.to, q.size, q.packets, q.handled, q.actors, q.here, q.loaded, q.missing,
-        q.cx, q.cy, q.cz, q.sx, q.sy, q.sz, q.tx, q.ty, q.tz, q.said, q.arrived, q.own = MadosQAPlayOfTheGame()
+        q.cx, q.cy, q.cz, q.sx, q.sy, q.sz, q.tx, q.ty, q.tz, q.said, q.arrived, q.own, q.forced = MadosQAPlayOfTheGame()
     return q
 end
 local function Describe(q)
@@ -73,21 +75,64 @@ local function TheyStand(seen)
     end
 end
 
+local function WaitFor(seconds, condition)
+    local until_ = GetTime() + seconds
+    while GetTime() < until_ do
+        if condition() then return true end
+        Sleep(0.1)
+    end
+    return condition()
+end
+
+-- What any addon may do, then a fight to the end of the match. Asked for again once a second: out of combat nothing is refused,
+-- and every check would pass on a client that loses the play.
+local fighter, since, refused = CreateFrame("Frame"), 0, 0
+fighter:SetScript("OnUpdate", function(_, elapsed)
+    since = since + elapsed
+    if MODE ~= "combat" or not fighter.on or since < 1 then return end
+    since = 0
+    if not InCombatLockdown() then MadosQASecure("TargetNearestEnemy(); AttackTarget()") end
+end)
+local function Say(text) SendChatMessage(text, "SAY") Sleep(0.5) end
+local function Fight()
+    RAID_CLASS_COLORS = RAID_CLASS_COLORS
+    Check(not issecurevariable("RAID_CLASS_COLORS"), "an addon has touched what our code reads")
+    Say(".cheat god on")
+    Say(".gm off")
+    Say(".npc add temp noloot 12179")
+    fighter.on, refused = true, 0
+    Check(WaitFor(15, function() return InCombatLockdown() end), "in combat")
+end
+local function Peace()
+    fighter.on = false
+    Say(".cheat god off")
+    Say(".combatstop Madosprobe")
+end
+
 -- What the play must not cause: the interface hearing of its stand-ins, whose GUIDs begin with F000.
 local heard = { log = 0, arena = 0 }
 local events = CreateFrame("Frame")
-for _, event in ipairs({ "UI_ERROR_MESSAGE", "CHAT_MSG_SYSTEM", "CHAT_MSG_MONSTER_YELL", "COMBAT_LOG_EVENT_UNFILTERED", "ARENA_OPPONENT_UPDATE" }) do events:RegisterEvent(event) end
+for _, event in ipairs({ "UI_ERROR_MESSAGE", "CHAT_MSG_SYSTEM", "CHAT_MSG_MONSTER_YELL", "COMBAT_LOG_EVENT_UNFILTERED", "ARENA_OPPONENT_UPDATE", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "CHAT_MSG_ADDON" }) do events:RegisterEvent(event) end
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "COMBAT_LOG_EVENT_UNFILTERED" then
         local _, _, source, _, _, dest = ...
         if tostring(source):find("^0x[fF]000") or tostring(dest):find("^0x[fF]000") then heard.log = heard.log + 1 end
+    elseif event == "CHAT_MSG_ADDON" then
+        local prefix, text = ...
+        -- A realm that knows PLAYEND keeps it and writes it down; an older one sends it back.
+        if prefix == "CCGAMEREQ" and tostring(text):find("^PLAYEND") then L("told the realm: " .. text) end
+    elseif event:find("^ADDON_ACTION") then
+        -- The raid window reads the same colours, and is drawn anew for every bot that leaves: Blizzard's, and only for what Fight does.
+        if tostring(select(2, ...)):find("^RaidGroupButton") then return end
+        refused = refused + 1
+        L(("%s %s %s"):format(event, tostringall(...)))
     elseif event == "ARENA_OPPONENT_UPDATE" then
         if Showing() then
             local token, what = ...
             L(("ARENA_OPPONENT_UPDATE %s %s: %s %s"):format(tostring(token), tostring(what), tostring(token and UnitName(token)), tostring(token and UnitGUID(token))))
             heard.arena = heard.arena + 1
         end
-    else
+    elseif not tostring((...)):find("^GM mode is") then       -- Fight's own .gm off
         L(event .. " " .. tostring((...)))
     end
 end)
@@ -115,8 +160,10 @@ watch:SetScript("OnUpdate", function(_, elapsed)
         if not (Inside() and GetBattlefieldWinner()) then return end
         seen.ended = now
         seen.x, seen.y, seen.z = MadosQAMovement()
+        seen.fighting = InCombatLockdown()
+        fighter.on = false
         L("the match is over at shot " .. shotCount)
-        if MODE == "watch" or MODE == "escape" or MODE == "camera" then
+        if MODE == "watch" or MODE == "escape" or MODE == "camera" or MODE == "combat" then
             L(("burst from shot %d"):format(shotCount + 1))
             burstNext, burstUntil = now, now + (MODE == "escape" and 25 or 45)
         end
@@ -132,6 +179,9 @@ watch:SetScript("OnUpdate", function(_, elapsed)
             L(("begins %.2f s after the end: star %s, class %s, bot %s, reason %s, value %s, target %s, carried %s"):format(now - seen.ended, tostringall(unpack(seen.play, 1, 7))))
             Check(CenturionPlayOfTheGameSkip:IsVisible() and CenturionPlayOfTheGameLeave:IsVisible(), "both buttons are there from the first moment")
             Check(not UIParent:IsShown(), "the interface is away")
+            if MODE == "combat" then
+                Check(QA().forced, ("the client would have refused to put it away (in combat as it ended: %s)"):format(tostring(seen.fighting)))
+            end
         end
         seen.frames, seen.longest, seen.maxDark = seen.frames + 1, math.max(seen.longest, elapsed), math.max(seen.maxDark, dark)
         if seen.maxDark == 1 and dark < 1 and not seen.picture then
@@ -251,15 +301,6 @@ local function JoinArena()
     JoinSkirmish()
 end
 
-local function WaitFor(seconds, condition)
-    local until_ = GetTime() + seconds
-    while GetTime() < until_ do
-        if condition() then return true end
-        Sleep(0.1)
-    end
-    return condition()
-end
-
 -- Wherever it ended: nothing of it is left, the interface is as it was. The clip itself is kept until the match is left.
 local function Clean(where)
     local q = QA()
@@ -331,6 +372,7 @@ local function Verdict()
     Check(seen.picture and seen.picture - seen.began < 5.5, ("the picture was there in time (%.2f s)"):format(seen.picture and seen.picture - seen.began or -1))
     if not seen.picture then return end
     Check(seen.arrived and seen.arrived < 1200, ("the clip was whole %d ms after the card"):format(seen.arrived or -1))
+    if MODE == "combat" then Check(refused == 0, ("%d actions were refused, the raid window's aside"):format(refused)) end
     if MODE == "watch" then Check(seen.tabbed and not seen.target, "nobody in it can be targeted " .. tostring(seen.target or "")) end
     if MODE == "camera" then
         local from, to = seen.before, seen.after
@@ -389,7 +431,7 @@ local function Match(mode)
     Forget()
     heard.log, heard.arena = 0, 0
     SetCVar("playOfTheGame", mode == "off" and "0" or "1")
-    pcall(SetCVar, "victoryPodium", (mode == "watch" or mode == "escape" or mode == "camera") and "1" or "0")
+    pcall(SetCVar, "victoryPodium", (mode == "watch" or mode == "escape" or mode == "camera" or mode == "combat") and "1" or "0")
     MadosQAPlayOfTheGame(mode == "late" and "late" or "in time")
     Sleep(2)
     L("begins: " .. Describe(QA()))
@@ -408,6 +450,7 @@ local function Match(mode)
     Sleep(4)
     CameraZoomOut(6)
     L(("in %s, %s"):format(tostring((GetInstanceInfo())), tostring(select(2, IsInInstance()))))
+    if mode == "combat" then Fight() end
     if mode == "cancel" or mode == "empty" then
         Sleep(18)       -- the realm's console opens the gates within a few seconds
         Check(not seen.ended, "the match was still under way when we left")
@@ -417,6 +460,7 @@ local function Match(mode)
     else
         if not WaitFor(200, function() return seen.ended end) then return Quit("the match never ended") end
         Verdict()
+        if mode == "combat" then Peace() end
     end
     if Inside() then
         WorldStateScoreFrameLeaveButton:Click()

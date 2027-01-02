@@ -74,17 +74,25 @@ function GetBattlefieldWinner() return WINNER end
 function IsActiveBattlefieldArena() return ARENA end
 function LeaveBattlefield() LEFT = LEFT + 1 end
 function SetUIVisibility(shown) VISIBLE = shown end
+-- In combat, with an addon's hands in our code (TOUCHED), the client refuses these two; the key bindings (ToggleGameMenu, ToggleUI) are its own.
+TOUCHED, COMBAT, REFUSED = false, false, 0
+for _, name in ipairs({ "Hide", "Show" }) do
+    UIParent[name] = function(self) if TOUCHED and COMBAT then REFUSED = REFUSED + 1 else methods[name](self) end end
+end
+function Trusted(f) return function(...) local touched = TOUCHED; TOUCHED = false; f(...); TOUCHED = touched end end
+CenturionShowInterface = Trusted(function(shown) if shown then UIParent:Show() elseif STATE == "playing" or WINNER then UIParent:Hide() end end)
 function WorldStateScoreFrame_Update() if WINNER then WorldStateScoreFrame:Show() end end
 function ToggleGameMenu() if not UIParent:IsShown() then UIParent:Show(); SetUIVisibility(true) else MENU = true end end
 function ToggleUI() if UIParent:IsShown() then UIParent:Hide(); SetUIVisibility(false) else UIParent:Show(); SetUIVisibility(true) end end
+ToggleGameMenu, ToggleUI = Trusted(ToggleGameMenu), Trusted(ToggleUI)
 
 -- the client: 0.3 s to black, 1.5 s of card, 5 s of play, 0.3 s to black, half a second to load the player's own place
 STATE, STOPS, DARK, CLOCK, CLOSING, MOVED, ZOOMED = "idle", 0, 0, 0, nil, false, 0
 KEPT = false            -- the clip is here: it can be seen again
 PLAY = { "Star", 1, false, 1, 3, "Victim", 0 }
-function CenturionPlayOfTheGame(command)
+function CenturionPlayOfTheGame(command, why)
     if command == "stop" then
-        STOPS = STOPS + 1
+        STOPS, WHY = STOPS + 1, why
         if STATE == "playing" and not CLOSING then
             if CLOCK < 0.3 then STATE, DARK = "idle", 0 else CLOSING = CLOCK - (DARK >= 1 and 0.3 or 0) end
         end
@@ -273,6 +281,29 @@ def main(root):
 
         run(f"Enter('pvp'); Over({{ 'Star', 1, false, 1, 3, 'Victim', 0 }}); Until({clock}); Leave()")
         check(f"taken out {when}: nothing is left outside", (ev(here), ev("UIParent.shown"), ev("VISIBLE")), (False, True, True))
+
+    # The match ends in the middle of a fight, with an addon's hands in our code: the client refuses to put the interface away the
+    # usual way. It stayed up then, which looked like Escape, and the play was over before it had begun (Eternity, 2027-01-01).
+    for name, ends in (("combat over at once", 0.1), ("combat over in the play", 4.0), ("combat to the end", None)):
+        run("REFUSED = 0; Enter('pvp'); TOUCHED, COMBAT = true, true; Over({ 'Star', 1, false, 1, 3, 'Victim', 0 })")
+        check(f"{name}: the interface is away all the same", (ev("UIParent.shown"), ev(here), ev("STOPS")), (False, True, 0))
+        run(f"Until({ends or 4.0}); COMBAT = {'false' if ends else 'true'}; Until(4.0)")
+        check(f"{name}: the play is seen", (ev("STATE"), ev("DARK"), ev("STOPS"), ev("UIParent.shown")), ("playing", 0, 0, False))
+        run("Until(99); Tick(20)")
+        back(name)
+        check(f"{name}: nothing was refused", ev("REFUSED"), 0)
+        run("Leave(); TOUCHED, COMBAT = false, false")
+    for way, press, why in (("Escape", "ToggleGameMenu(); Tick()", "interface"), ("Show Scoreboard", "Press('CenturionPlayOfTheGameSkip')", "scores"), ("Leave Battleground", "Press('CenturionPlayOfTheGameLeave')", "leave")):
+        run(f"Enter('pvp'); TOUCHED, COMBAT = true, true; Over({{ 'Star', 1, false, 1, 3, 'Victim', 0 }}); Until(4.0); {press}")
+        check(f"{way} in combat: says why", ev("WHY"), why)
+        run("Tick(80)")
+        back(f"{way} in combat")
+        run("Leave()")
+        check(f"{way} in combat: nothing is left outside", (ev(here), ev("UIParent.shown"), ev("VISIBLE")), (False, True, True))
+        run("TOUCHED, COMBAT = false, false")
+    run("TOUCHED, COMBAT = true, true; Enter('pvp'); Over({ 'Star', 1, false, 1, 3, 'Victim', 0 }); Until(4.0); Leave()")
+    check("taken out in combat: nothing is left outside", (ev(here), ev("UIParent.shown"), ev("VISIBLE")), (False, True, True))
+    run("TOUCHED, COMBAT = false, false")
 
     # A slow connection: the card, then the scores, without a picture in between.
     run("LATE = true; Enter('pvp'); Over({ 'Star', 1, false, 1, 3, 'Victim', 0 }); Until(1.4)")

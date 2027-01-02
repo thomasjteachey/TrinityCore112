@@ -21,5 +21,6 @@ public:
 void AddSC_custom_play_of_the_game()
 {
     AddonRequestRoutes::Register("PLAY", &PlayOfTheGame::HandleRequest);
+    AddonRequestRoutes::Register("PLAYEND", &PlayOfTheGame::HandleEnd);
     new custom_play_of_the_game_world();
 }
