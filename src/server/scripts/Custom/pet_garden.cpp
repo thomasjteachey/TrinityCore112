@@ -82,6 +82,7 @@
 #include "TournamentMode.h"
 #include "WorldSession.h"
 #include "ScriptedGossip.h"
+#include "Playerbot/Pvp/PlayerbotResourceGovernor.h"
 #include "StringConvert.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -92,6 +93,7 @@
 #include <array>
 #include <cmath>
 #include <deque>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <set>
@@ -366,7 +368,18 @@ namespace
     bool Enabled() { return sConfigMgr->GetBoolDefault("Centurion.PetGarden.Enable", false, true); }
     // Of one player; 0 is as many as they have. Everybody's together stop at GardenMax(): each pet looks at all those around it when it
     // moves, so ten visitors with every pet there is would cost a hundred times what one of them does.
-    uint32 MaxPets() { return uint32(std::max(sConfigMgr->GetIntDefault("Centurion.PetGarden.MaxPets", 0, true), 0)); }
+    uint32 MaxPets() { return uint32(std::max(sConfigMgr->GetIntDefault("Centurion.PetGarden.MaxPets", 232, true), 0)); }
+    // While the realm's ticks are long: the two levels of the bots' governor (Playerbot.Governor.SoftUpdateTimeMs and HardUpdateTimeMs).
+    using Pressure = playerbot::ResourcePressureLevel;
+    uint32 MaxPetsAt(Pressure pressure)
+    {
+        uint32 const most = MaxPets() ? MaxPets() : std::numeric_limits<uint32>::max();
+        if (pressure == Pressure::Normal)
+            return most;
+        return std::min(most, uint32(std::max(pressure == Pressure::Soft ? sConfigMgr->GetIntDefault("Centurion.PetGarden.MaxPetsSlow", 60, true)
+            : sConfigMgr->GetIntDefault("Centurion.PetGarden.MaxPetsVerySlow", 12, true), 1)));
+    }
+    uint32 CalmSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.CalmSeconds", 60, true), 0, 3600)); }
     uint32 GardenMax() { return uint32(std::max(sConfigMgr->GetIntDefault("Centurion.PetGarden.MaxPetsTogether", 500, true), 0)); }
     uint32 FruitSeconds() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.FruitMinutes", 120, true), 1, 10080)) * MINUTE; }
     uint32 FruitMax() { return uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.PetGarden.FruitPerTree", 3, true), 1, 20)); }
@@ -1683,15 +1696,92 @@ namespace
         // For one more pet of this visitor.
         bool HasRoom(Visitor const& visitor) const
         {
-            if (uint32 const most = MaxPets(); most && visitor.out.size() >= most)
+            if (visitor.out.size() >= MaxPetsAt(_pressure))
                 return false;
-            if (visitor.out.size() < PETS_ALWAYS)
-                return true;
+            return visitor.out.size() < PETS_ALWAYS || Together() < TogetherMax();
+        }
 
+        size_t Together() const
+        {
             size_t together = 0;
             for (auto const& [guid, other] : _visitors)
                 together += other.out.size();
-            return together < GardenMax();
+            return together;
+        }
+
+        // A slow realm has room for two visitors' worth.
+        size_t TogetherMax() const
+        {
+            return _pressure == Pressure::Normal ? GardenMax() : std::min<size_t>(GardenMax(), size_t(MaxPetsAt(_pressure)) * 2);
+        }
+
+        bool IsThrottled() const { return _pressure != Pressure::Normal; }
+
+        // Those who want to be out and are not: asked out first, then the ones that were raised, then whoever turns up.
+        static std::vector<uint32> Waiting(Visitor& visitor)
+        {
+            std::vector<uint32> order;
+            for (auto const& [entry, spell] : visitor.owned)
+                if (!visitor.out.count(entry) && visitor.pets[entry].wish != 2 && !visitor.pets[entry].place)
+                    order.push_back(entry);
+            Trinity::Containers::RandomShuffle(order);
+            Rank(visitor, order);
+            return order;
+        }
+
+        static void Rank(Visitor& visitor, std::vector<uint32>& keys)
+        {
+            std::stable_sort(keys.begin(), keys.end(), [&](uint32 left, uint32 right)
+            {
+                PetRecord const& a = visitor.pets[left];
+                PetRecord const& b = visitor.pets[right];
+                return std::make_pair(a.wish, Total(a.skills)) > std::make_pair(b.wish, Total(b.skills));
+            });
+        }
+
+        // Every two seconds. Ticks that stay long for six send pets home, a single long one does not; they come back a few at a time after
+        // a minute without. What their owner wants stays as it is.
+        void Throttle()
+        {
+            Pressure const now = playerbot::ResourceGovernor::GetPressureLevel();
+            _slow = now > _pressure ? _slow + 1 : 0;
+            _calm = now < _pressure ? _calm + 1 : 0;
+            if (_slow >= 3)
+            {
+                _pressure = now;
+                _slow = 0;
+            }
+            else if (_calm && _calm * 2 >= CalmSeconds())
+            {
+                _pressure = now;
+                _calm = 0;
+            }
+
+            for (auto& [guid, visitor] : _visitors)
+            {
+                Player* player = visitor.loaded ? instance->GetPlayer(guid) : nullptr;
+                if (!player)
+                    continue;
+
+                if (IsThrottled())
+                {
+                    std::vector<uint32> out;
+                    for (auto const& [key, pet] : visitor.out)
+                        out.push_back(key);
+                    Rank(visitor, out);
+                    uint32 sent = 0;
+                    for (auto key = out.rbegin(); key != out.rend() && (visitor.out.size() > MaxPetsAt(_pressure) || (visitor.out.size() > PETS_ALWAYS && Together() > TogetherMax())); ++key)
+                        sent += SendHome(visitor, *key);
+                    if (sent)
+                        ChatHandler(player->GetSession()).PSendSysMessage("The realm is very busy. %u of your pets went home and come back when it is calmer.", sent);
+                }
+                else if (now == Pressure::Normal && HasRoom(visitor))
+                {
+                    std::vector<uint32> const waiting = Waiting(visitor);
+                    for (size_t i = 0; i < std::min<size_t>(waiting.size(), 10) && HasRoom(visitor); ++i)
+                        BringOut(player, visitor, waiting[i]);
+                }
+            }
         }
 
         // A box opened in here: the new friend comes out at once.
@@ -1776,6 +1866,7 @@ namespace
             {
                 _homecoming = 2 * IN_MILLISECONDS;
                 Homecomings();
+                Throttle();
             }
         }
 
@@ -1842,19 +1933,10 @@ namespace
             if (_bout.stage != BoutStage::None)
                 TellRing(player);
 
-            // Those asked out first, then the ones that were raised, then whoever turns up.
-            std::vector<uint32> order;
-            for (auto const& [entry, spell] : visitor.owned)
-                if (visitor.pets[entry].wish != 2 && !visitor.pets[entry].place)
-                    order.push_back(entry);
-            Trinity::Containers::RandomShuffle(order);
-            std::stable_sort(order.begin(), order.end(), [&](uint32 left, uint32 right)
-            {
-                PetRecord const& a = visitor.pets[left];
-                PetRecord const& b = visitor.pets[right];
-                return std::make_pair(a.wish, Total(a.skills)) > std::make_pair(b.wish, Total(b.skills));
-            });
-            for (uint32 entry : order)
+            // Into an empty garden nobody has measured anything yet.
+            if (_visitors.size() == 1)
+                _pressure = playerbot::ResourceGovernor::GetPressureLevel();
+            for (uint32 entry : Waiting(visitor))
             {
                 if (!HasRoom(visitor))
                     break;
@@ -4248,6 +4330,8 @@ namespace
         QueryCallbackProcessor _queries;
         ObjectGuid _keeper;
         uint32 _homecoming = 2 * IN_MILLISECONDS;
+        Pressure _pressure = Pressure::Normal;          // what the limits go by: the realm's own goes up and down faster
+        uint32 _slow = 0, _calm = 0;                    // how often in a row the realm was worse, or better, than that
         uint32 _fruitShown = 0;
 
         RaceStage _stage = RaceStage::None;
@@ -4911,7 +4995,7 @@ namespace
                 }
             }
             else if (!garden->HasRoom(*visitor))
-                player->GetSession()->SendAreaTriggerMessage("The garden is full. Send one of your pets home first.");
+                player->GetSession()->SendAreaTriggerMessage(garden->IsThrottled() ? "The realm is very busy. Send one of your pets home first, or wait until it is calmer." : "The garden is full. Send one of your pets home first.");
             else
             {
                 garden->BringOut(player, *visitor, entry);

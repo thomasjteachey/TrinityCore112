@@ -7825,7 +7825,18 @@ Centurion.ArenaScreen.Replay.AutoLength = 120
 #
 #    Centurion.PetGarden.MaxPets
 #        How many pets of one player are out at a time.
-#        Default:     0 - (All they have)
+#        Default:     232
+#                     0 - (All they have)
+#
+#    Centurion.PetGarden.MaxPetsSlow
+#    Centurion.PetGarden.MaxPetsVerySlow
+#        The same while the realm's ticks are long for six seconds: from Playerbot.Governor.SoftUpdateTimeMs
+#        (110) and from HardUpdateTimeMs (180) on. The others go home and come back by themselves.
+#        Default:     60, 12
+#
+#    Centurion.PetGarden.CalmSeconds
+#        How long the ticks have to be short again before they do (0-3600).
+#        Default:     60
 #
 #    Centurion.PetGarden.MaxPetsTogether
 #        How many pets are out in one garden, those of all its visitors together. Twelve of each find room anyway.
@@ -7873,7 +7884,10 @@ Centurion.ArenaScreen.Replay.AutoLength = 120
 #
 
 Centurion.PetGarden.Enable = 0
-Centurion.PetGarden.MaxPets = 0
+Centurion.PetGarden.MaxPets = 232
+Centurion.PetGarden.MaxPetsSlow = 60
+Centurion.PetGarden.MaxPetsVerySlow = 12
+Centurion.PetGarden.CalmSeconds = 60
 Centurion.PetGarden.MaxPetsTogether = 500
 Centurion.PetGarden.FruitMinutes = 120
 Centurion.PetGarden.FruitPerTree = 3
