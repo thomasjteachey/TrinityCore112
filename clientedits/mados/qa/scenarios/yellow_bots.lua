@@ -1,0 +1,186 @@
+-- World bots are yellow to somebody whose War Mode is off, and only the ones who mean them harm are red. On the private test realm:
+--   tools/tanaris/realm/rts-qa.ps1 -Scenario ...\yellow_bots.lua -Drive ...\yellow_bots_drive.sh -Map 1 -Place '-7426.87,1005.31,1.13,2.97'
+-- which needs Centurion.Tales.Enable = 1 there. Silithus: open world, and a zone a level 60 is not too big for.
+-- Checks: name, nameplate and tooltip with War Mode off, on and off again on a bot already in sight; that a yellow bot cannot be attacked and
+-- keeps its menu; its pet; a duelist out of the tales, yellow until it is bowed to and red and fighting after; a bot in the party, not yellow.
+local function Log(text) table.insert(MadosSelfTestLog, ("%.2f YELLOW %s"):format(GetTime(), text)) end
+local function Check(ok, text) Log(("CHECK %s %s"):format(ok and "ok" or "FAIL", text)) return ok end
+seterrorhandler(function(message)
+    if tostring(message):find("'CharacterSelect'", 1, true) then return end        -- the login screen's, in every test of this realm
+    Log("CHECK FAIL LUA ERROR " .. tostring(message))
+end)
+local Secure = MadosQASecure
+local function wait(seconds) coroutine.yield(GetTime() + seconds) end
+local function Shot(label) Log("shot " .. label) Screenshot() wait(0.7) end
+local function GM(text, seconds) SendChatMessage(text, "SAY") wait(seconds or 1) end
+
+local bots = {}
+local ears = CreateFrame("Frame")
+ears:RegisterEvent("CHAT_MSG_SYSTEM") ears:RegisterEvent("CHAT_MSG_SAY") ears:RegisterEvent("UI_ERROR_MESSAGE")
+ears:SetScript("OnEvent", function(_, event, text, who)
+    local names = text:match("QABOT (.*)")
+    if names then
+        bots = {}
+        for name in names:gmatch("%a+") do table.insert(bots, name) end
+        return
+    end
+    Log(event .. " " .. tostring(who) .. ": " .. tostring(text):gsub("|", "!"))
+end)
+
+local function Named(r, g, b)
+    if r > 0.9 and g > 0.9 and b < 0.1 then return "yellow" end
+    if r > 0.9 and g < 0.3 and b < 0.3 then return "red" end
+    if r < 0.1 and g > 0.9 and b < 0.1 then return "green" end
+    if r < 0.1 and g < 0.1 and b > 0.9 then return "blue" end
+    return ("%.2f %.2f %.2f"):format(r, g, b)
+end
+local function Plate(name)
+    for _, frame in ipairs({ WorldFrame:GetChildren() }) do
+        if frame:IsShown() and frame.GetRegions then
+            for _, region in ipairs({ frame:GetRegions() }) do
+                if region.GetText and region:GetText() == name then
+                    for _, child in ipairs({ frame:GetChildren() }) do
+                        if child.GetStatusBarColor then return Named(child:GetStatusBarColor()) end
+                    end
+                end
+            end
+        end
+    end
+    return "none"
+end
+local function Look(unit, label)
+    local look = { name = Named(UnitSelectionColor(unit)), plate = Plate(UnitName(unit)), hit = UnitCanAttack("player", unit) and true or false,
+        hits = UnitCanAttack(unit, "player") and true or false, menu = UnitCanCooperate("player", unit) and true or false, reaction = UnitReaction(unit, "player") }
+    GameTooltip:SetOwner(UIParent, "ANCHOR_NONE") GameTooltip:SetPoint("CENTER") GameTooltip:SetUnit(unit)
+    look.tip = Named(GameTooltipTextLeft1:GetTextColor())
+    GameTooltip:Hide()
+    Log(("LOOK %s %s: name %s, plate %s, tooltip %s, reaction %s, I can hit %s, it can hit %s, menu %s, pvp %s, ffa me %s it %s"):format(label,
+        tostring(UnitName(unit)), look.name, look.plate, look.tip, tostring(look.reaction), tostring(look.hit), tostring(look.hits), tostring(look.menu),
+        tostring(UnitIsPVP(unit)), tostring(UnitIsPVPFreeForAll("player")), tostring(UnitIsPVPFreeForAll(unit))))
+    return look
+end
+local function Yellow(unit, label)
+    local look = Look(unit, label)
+    Check(look.name == "yellow", label .. ": the name is yellow (" .. look.name .. ")")
+    Check(look.plate == "yellow" or look.plate == "none", label .. ": so is the nameplate (" .. look.plate .. ")")
+    Check(look.tip == "yellow", label .. ": and the tooltip (" .. look.tip .. ")")
+    Check(not look.hit and not look.hits, label .. ": neither can attack the other")
+    return look
+end
+
+local function Fetch()
+    for _ = 1, 12 do
+        for _, name in ipairs(bots) do
+            GM(".summon " .. name, 3)
+            Secure(('TargetUnit("%s")'):format(name))
+            wait(0.4)
+            if UnitName("target") == name and not UnitIsDead("target") then return name end
+        end
+        wait(3)
+    end
+end
+local function WarMode(on)
+    GM(".npc add temp 900201", 1.5)
+    Secure('TargetUnit("Grix Warbrand")') wait(0.5)
+    Secure('InteractUnit("target")') wait(1.5)
+    local found
+    local options = { GetGossipOptions() }
+    for i = 1, #options, 2 do
+        if options[i]:find(on and "^Flag me" or "^Remove my") then found = (i + 1) / 2 end
+    end
+    Check(found, "the flagger offers to switch War Mode " .. (on and "on" or "off"))
+    if found then SelectGossipOption(found) end
+    wait(1)
+    CloseGossip()
+    Secure('TargetUnit("Grix Warbrand")') wait(0.3)
+    GM(".npc delete", 1.5)
+end
+-- Whoever a tale has sent: the one that speaks to us.
+local function Comer(seconds)
+    local who
+    local ear = CreateFrame("Frame")
+    ear:RegisterEvent("CHAT_MSG_SAY") ear:RegisterEvent("CHAT_MSG_EMOTE") ear:RegisterEvent("CHAT_MSG_TEXT_EMOTE")
+    ear:SetScript("OnEvent", function(_, _, _, name) if name and name ~= "" and name ~= UnitName("player") then who = who or name end end)
+    local till = GetTime() + seconds
+    while not who and GetTime() < till do wait(0.5) end
+    ear:UnregisterAllEvents()
+    return who
+end
+
+local function Script()
+    wait(4)
+    for _, name in ipairs({ "nameplateShowFriends", "nameplateShowEnemies", "UnitNameFriendlyPlayerName", "UnitNameEnemyPlayerName" }) do SetCVar(name, 1) end
+    GM(".gm off") GM(".cheat god on")
+    local bot = Fetch()
+    if not Check(bot, "a world bot is here") then return end
+
+    Look("target", "as logged in")
+    if UnitIsPVPFreeForAll("player") then WarMode(false) Secure(('TargetUnit("%s")'):format(bot)) wait(1) end
+    local off = Yellow("target", "off")
+    Check(off.menu, "off: Invite, Trade and Follow stay on its menu")
+    Shot("war mode off")
+    Secure("StartAttack()") wait(1.5)
+    Check(not UnitAffectingCombat("player"), "off: swinging at it starts no fight")
+    Secure("StopAttack()")
+    if UnitExists("targetpet") then Yellow("targetpet", "its pet, off") else Log("no pet to look at") end
+
+    WarMode(true)
+    Secure(('TargetUnit("%s")'):format(bot)) wait(2)
+    if UnitName("target") ~= bot then bot = Fetch() end
+    local on = Look("target", "on")
+    Check(UnitIsPVPFreeForAll("player"), "on: armed")
+    Check(on.name == "red" and on.hit and on.hits, "on: red, and a fight")
+    Shot("war mode on")
+    WarMode(false)
+    Secure(('TargetUnit("%s")'):format(bot)) wait(2)
+    if UnitName("target") ~= bot then bot = Fetch() end
+    Yellow("target", "off again")
+    Shot("war mode off again")
+
+    GM(".tales force duelist " .. UnitName("player") .. " near", 1)
+    local duelist = Comer(45)
+    if Check(duelist, "a duelist has come") then
+        Secure(('TargetUnit("%s")'):format(duelist)) wait(1)
+        local before = Look("target", "duelist")
+        Check(before.name == "yellow" and before.hit, "duelist: yellow, and open to a blow")
+        Shot("duelist")
+        for _ = 1, 4 do
+            DoEmote("BOW", "target")
+            for _ = 1, 8 do if UnitCanAttack("target", "player") then break end wait(1) end
+            if UnitCanAttack("target", "player") then break end
+        end
+        local after = Look("target", "duelist, bowed to")
+        Check(after.name == "red" and after.hit and after.hits, "duelist: red once the fight is on")
+        wait(5)
+        Check(UnitAffectingCombat("player") or UnitAffectingCombat("target"), "duelist: and it fights")
+        Shot("duelist fights")
+        GM(".tales stop", 3)
+    end
+
+    GM(".tales force friend " .. UnitName("player") .. " near", 1)
+    local friend = Comer(45)
+    if Check(friend, "a friend has come") then
+        Secure(('TargetUnit("%s")'):format(friend)) wait(5)
+        DoEmote("NOD", "target")
+        for _ = 1, 20 do if UnitInParty(friend) then break end wait(1) end
+        if Check(UnitInParty(friend), "friend: in the party") then
+            wait(2)
+            Secure(('TargetUnit("%s")'):format(friend)) wait(0.5)
+            local look = Look("target", "friend in the party")
+            Check(look.name ~= "yellow" and look.name ~= "red", "friend: keeps the colour of a party member (" .. look.name .. ")")
+            Shot("friend")
+        end
+    end
+    LeaveParty()
+end
+
+local script = coroutine.create(function() Script() Log("done") wait(1) ForceQuit() end)
+local wake = 0
+CreateFrame("Frame"):SetScript("OnUpdate", function()
+    if script and GetTime() >= wake then
+        local fine, at = coroutine.resume(script)
+        if not fine then Log("CHECK FAIL LUA ERROR " .. tostring(at)) script = nil ForceQuit() return end
+        if coroutine.status(script) == "dead" then script = nil else wake = at or 0 end
+    end
+end)
+MadosSelfTestScenario = { {"wait", 285}, {"quit"} }
