@@ -5073,10 +5073,10 @@ namespace
         }
     };
 
-    Mood MoodFor(Player const* person)
+    Mood MoodFor(bool warMode)
     {
         Mood mood;
-        if (!BarracksHardcore::IsWarModeOptedIn(person))
+        if (!warMode)
         {
             mood.Fights = roll_chance_i(int32(s_cfg.PeacefulFights));
             mood.Gangs = roll_chance_i(int32(s_cfg.PeacefulGangs));
@@ -5157,6 +5157,36 @@ namespace
             case Tale::Traveller:   return 60;
             default:                return 100;
         }
+    }
+
+    // What comes next. Any when nothing is left to come: `spared` then says that
+    // there was something, and it was trouble they are not to have this time.
+    Tale Choose(Player* person, PersonState const& state, Mood const& mood, bool& spared)
+    {
+        std::array<uint32, size_t(Tale::Max)> weights{};
+        uint32 total = 0;
+        bool withheld = false;
+        for (uint8 i = 1; i < uint8(Tale::Max); ++i)
+        {
+            uint32 const weight = Weight(Tale(i), person, state);
+            if (mood.Allows(Tale(i)))
+                total += weights[i] = weight;
+            else
+                withheld |= weight != 0;
+        }
+
+        spared = !total && withheld;
+        if (!total)
+            return Tale::Any;
+
+        uint32 pick = urand(1, total);
+        for (uint8 i = 1; i < uint8(Tale::Max); ++i)
+        {
+            if (pick <= weights[i])
+                return Tale(i);
+            pick -= weights[i];
+        }
+        return Tale::Any;
     }
 
     void TickErrands()
@@ -5311,36 +5341,14 @@ namespace
                 begun = !s_cfg.Off.count(Tale::Tavern) && !person->isMoving() && !Gossip::IsTalkingTo(person) && !SeenLately(person, Tale::Tavern) && Begin(person, Tale::Tavern, nullptr, false, false);
             else if (!person->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_RESTING))
             {
-                Mood const mood = MoodFor(person);
+                Mood const mood = MoodFor(BarracksHardcore::IsWarModeOptedIn(person));
                 begun = roll_chance_i(int32(s_cfg.RivalChance)) && BringBack(person, mood);
                 for (uint32 tries = 0; !begun && tries < 4; ++tries)
                 {
-                    uint32 total = 0;
-                    bool withheld = false;
-                    for (uint8 i = 1; i < uint8(Tale::Max); ++i)
-                    {
-                        uint32 const weight = Weight(Tale(i), person, state);
-                        if (mood.Allows(Tale(i)))
-                            total += weight;
-                        else
-                            withheld |= weight != 0;
-                    }
-                    if (!total)
-                    {
-                        spared = withheld;
+                    Tale const tale = Choose(person, state, mood, spared);
+                    if (tale == Tale::Any)
                         break;
-                    }
-                    uint32 pick = urand(1, total);
-                    for (uint8 i = 1; i < uint8(Tale::Max); ++i)
-                    {
-                        uint32 const weight = mood.Allows(Tale(i)) ? Weight(Tale(i), person, state) : 0;
-                        if (pick <= weight)
-                        {
-                            begun = Begin(person, Tale(i), nullptr, false, false);
-                            break;
-                        }
-                        pick -= weight;
-                    }
+                    begun = Begin(person, tale, nullptr, false, false);
                 }
             }
             if (begun)
@@ -5832,6 +5840,7 @@ public:
             { "body",   HandleBody,   rbac::RBAC_PERM_COMMAND_GM, Console::No },
             { "aside",  HandleAside,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "seen",   HandleSeen,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "odds",   HandleOdds,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "answer", HandleAnswer, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "person", HandlePerson, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "strong", HandleStrong, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -5950,6 +5959,30 @@ public:
                 names += (names.empty() ? "" : ", ") + std::string(Tales::KeyOf(Tale(i)));
             }
         handler->PSendSysMessage("Open: %u - %s.", open, names.c_str());
+        return true;
+    }
+
+    // .tales odds <person> - what would come to them, and to them with War Mode
+    // the other way, in ten thousand goes. Nothing is staged.
+    static bool HandleOdds(ChatHandler* handler, std::string who)
+    {
+        Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
+        if (!person || !IsPerson(person))
+            return false;
+        constexpr uint32 kGoes = 10000;
+        PersonState const& state = g_people[person->GetGUID().GetRawValue()];
+        for (bool const war : { true, false })
+        {
+            std::array<uint32, 4> came{};   // by Menace, then nothing at all
+            for (uint32 i = 0; i < kGoes; ++i)
+            {
+                bool spared = false;
+                Tale const tale = Choose(person, state, MoodFor(war), spared);
+                ++came[tale == Tale::Any ? came.size() - 1 : size_t(MenaceOf(tale))];
+            }
+            handler->PSendSysMessage("War Mode %s%s: %u harmless, %u a fight, %u a gang, %u nothing, of %u.", war ? "on" : "off",
+                war == BarracksHardcore::IsWarModeOptedIn(person) ? " (theirs)" : "", came[0], came[1], came[2], came[3], kGoes);
+        }
         return true;
     }
 
