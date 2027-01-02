@@ -482,8 +482,11 @@ public:
         SceneRefusals* refusals = nullptr, float const* towards = nullptr);
     // Put one of a cast down somewhere of its own. Refused when anybody would see it arrive.
     static SceneLanding LandAt(Player* bot, Map* map, float x, float y, float z);
+    // Whether nobody may strike anybody there: a town that is a sanctuary.
+    static bool IsSheltered(Map const* map, float x, float y, float z);
     // Dry ground about this far from the person, near this direction, that they
     // can see and could walk to. With inView false it may be over the next hill.
+    // Never in such a town, unless that is where they are.
     static SceneLanding FindSceneSpot(Player* person, float yards, float angle, float& x, float& y, float& z,
         bool inView = true);
 

@@ -3778,7 +3778,9 @@ namespace
             if (!bot)
                 continue;
             // The wagon's come running all the way from it.
-            near |= bot->GetMapId() == person->GetMapId() && bot->GetDistance(person) < (scene.What == Tale::Wagon ? 180.0f : 90.0f);
+            // Nor is anybody to be had behind the gates of a town where nobody may be struck.
+            near |= bot->GetMapId() == person->GetMapId() && bot->GetDistance(person) < (scene.What == Tale::Wagon ? 180.0f : 90.0f) &&
+                !person->IsInSanctuary();
 
             size_t const voice = scene.What == Tale::Herald ? 0 : i;
             if (!IsRescue(scene.What))
@@ -5194,14 +5196,14 @@ namespace
     {
         if (!person || !person->IsInWorld() || !person->IsAlive() || !IsPerson(person) || !InOpenWorld(person) ||
             person->IsInCombat() || person->IsInFlight() || person->isAFK() || person->duel || person->IsBeingTeleported() ||
-            InQuietPlace(person) || Timeslip::IsIn(person->GetGUID()))
+            InQuietPlace(person) || Timeslip::IsIn(person->GetGUID()) || person->IsInSanctuary())
             return false;
         if (IsTestPerson(person))
             return true;
         // Paused War Mode cannot be fought at all, either way; and a tale whose
         // people cannot be touched is not one of these.
         if (person->IsMounted() || person->pvpInfo.IsInNoPvPArea || BarracksHardcore::IsWarModePaused(person) ||
-            BarracksHardcore::IsInGurubashiArena(person) || person->IsInSanctuary())
+            BarracksHardcore::IsInGurubashiArena(person))
             return false;
         if (Group const* group = Hirelings::SharedGroup(person); group && group->isRaidGroup())
             return false;
@@ -6608,9 +6610,9 @@ public:
         }
         Player* bot = normalizePlayerName(*who) ? ObjectAccessor::FindPlayerByName(*who) : nullptr;
         auto const free = std::find_if(g_testPeople.begin(), g_testPeople.end(), [](std::atomic<uint64> const& one) { return !one.load(); });
-        if (!bot || !IsWorldBot(bot) || Tales::IsInTale(bot->GetGUID()) || free == g_testPeople.end())
+        if (!bot || !IsWorldBot(bot) || Tales::IsInTale(bot->GetGUID()) || free == g_testPeople.end() || bot->IsInSanctuary())
         {
-            handler->SendSysMessage("Not a free world bot, or 24 stand in already.");
+            handler->SendSysMessage("Not a free world bot, or in a town where nobody may fight, or 24 stand in already.");
             return true;
         }
         free->store(bot->GetGUID().GetRawValue());
@@ -6668,7 +6670,8 @@ public:
             if (may)
                 Unit::DealDamage(person, bot, bot->CountPctFromMaxHealth(int32(std::min<uint32>(percent, 200))));
             handler->PSendSysMessage("%s %s %s: %.0f%% health left.", person->GetName().c_str(),
-                may ? "strikes" : "MAY NOT STRIKE", bot->GetName().c_str(), bot->GetHealthPct());
+                may ? "strikes" : person->IsInSanctuary() || bot->IsInSanctuary() ? "MAY NOT STRIKE (no fighting in this town)" : "MAY NOT STRIKE",
+                bot->GetName().c_str(), bot->GetHealthPct());
             return true;
         };
         for (Scene const& scene : g_scenes)

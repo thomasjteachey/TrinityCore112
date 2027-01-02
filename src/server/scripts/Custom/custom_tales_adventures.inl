@@ -410,7 +410,8 @@
             if (z <= INVALID_HEIGHT || std::fabs(z - from.GetPositionZ()) > 5.0f || std::fabs(z - person->GetPositionZ()) > 20.0f + away * 0.3f ||
                 map->IsInWater(PHASEMASK_NORMAL, x, y, z))
                 continue;
-            if (sMapMgr->GetZoneId(PHASEMASK_NORMAL, WorldLocation(person->GetMapId(), x, y, z)) != person->GetZoneId())
+            if (sMapMgr->GetZoneId(PHASEMASK_NORMAL, WorldLocation(person->GetMapId(), x, y, z)) != person->GetZoneId() ||
+                IsByShelter(map, x, y, z, 60.0f))
                 continue;
             bool flat = true;
             for (uint8 i = 0; i < 12 && flat; ++i)
@@ -1090,7 +1091,8 @@
             Player* bot = actor.Here() && actor.Fights && actor.Side == 1 ? BotOf(scene, i) : nullptr;
             if (!bot)
                 continue;
-            near |= bot->GetMapId() == person->GetMapId() && bot->GetDistance(person) < 90.0f;
+            // Behind the gates of a town nobody can be struck: got away, as far as that goes.
+            near |= bot->GetMapId() == person->GetMapId() && bot->GetDistance(person) < 90.0f && !person->IsInSanctuary() && !bot->IsInSanctuary();
             if (!actor.SaidLow && bot->HealthBelowPct(25))
             {
                 actor.SaidMid = actor.SaidLow = true;

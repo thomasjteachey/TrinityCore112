@@ -75,8 +75,27 @@
     // --- where it is -----------------------------------------------------------
 
     // Level ground in the open, with room for a wagon, and nobody living on it.
+    // Within so many yards of a town where nobody may lift a hand. A fight is not to be had there, nor
+    // one that is a step away from ending at the gate.
+    bool IsByShelter(Map const* map, float x, float y, float z, float yards)
+    {
+        if (PveManager::IsSheltered(map, x, y, z))
+            return true;
+        for (uint8 i = 0; i < 8; ++i)
+        {
+            float const around = float(M_PI) / 4.0f * float(i);
+            for (float const out : { yards * 0.5f, yards })
+                if (PveManager::IsSheltered(map, x + out * std::cos(around), y + out * std::sin(around), z))
+                    return true;
+        }
+        return false;
+    }
+
     bool IsRoomForWagon(Player* person, float x, float y, float z)
     {
+        if (IsByShelter(person->GetMap(), x, y, z, 45.0f))
+            return false;
+
         for (uint8 i = 0; i < 6; ++i)
         {
             float const around = float(M_PI) / 3.0f * float(i);

@@ -21206,6 +21206,13 @@ namespace playerbot
         return SceneLanding::Done;
     }
 
+    bool PveManager::IsSheltered(Map const* map, float x, float y, float z)
+    {
+        // As Player::UpdateArea has it. Most of the towns on this realm are one.
+        AreaTableEntry const* area = map ? sAreaTableStore.LookupEntry(map->GetAreaId(PHASEMASK_NORMAL, x, y, z)) : nullptr;
+        return area && area->IsSanctuary();
+    }
+
     PveManager::SceneLanding PveManager::FindSceneSpot(Player* person, float yards, float angle,
         float& x, float& y, float& z, bool inView /*= true*/)
     {
@@ -21230,6 +21237,9 @@ namespace playerbot
             if (std::fabs(z - person->GetPositionZ()) > yards * 0.5f ||
                 person->GetMap()->IsInWater(PHASEMASK_NORMAL, x, y, z) ||
                 (inView && !person->IsWithinLOS(x, y, z + 1.5f)))
+                continue;
+            // Nobody may lift a hand in there, whatever it was they came for.
+            if (!person->IsInSanctuary() && IsSheltered(person->GetMap(), x, y, z))
                 continue;
 
             WalkPathResult const path = CheckWalkPath(person, x, y, z);
