@@ -15,7 +15,10 @@ print(' '.join(sorted({str(row[2]) for row in rows if row[1]==778})))" "$T/data/
 cases=(); K=$(head -c 40 /dev/urandom | xxd -p -c 80); W=eternitytest_${N}_world
 for i in 0 1 2; do name=${NAMES[$i]}; g=$(M $C -e "SELECT guid FROM characters WHERE name='$name'"); a=990100; [ "${WHAT:-}" != milestones ] || a=99010$i; k=$K; IFS=, read -r map x y z <<< "${PLACES[$i]}"
   sql="UPDATE characters SET account=$a, map=$map, position_x=$x, position_y=$y, position_z=$z, instance_id=0, online=0, health=3000, at_login=0 WHERE guid=$g; DELETE FROM character_aura WHERE guid=$g;"; n=0
-  for s in $SETSLOTS; do [ $n -lt ${PIECES[$i]} ] || break; n=$((n+1)); slot=${s%:*}; it=$(M $C -e "SELECT item FROM character_inventory WHERE guid=$g AND bag=0 AND slot=$slot"); [ -n "$it" ] || { echo "$name wears nothing in slot $slot"; exit 1; }
+  for s in $SETSLOTS; do [ $n -lt ${PIECES[$i]} ] || break; n=$((n+1)); slot=${s%:*}; id=${s#*:}
+    it=$(M $C -e "SELECT item FROM character_inventory WHERE guid=$g AND bag=0 AND slot=$slot"); [ -n "$it" ] || it=$(M $C -e "SELECT guid FROM item_instance WHERE owner_guid=$g AND itemEntry=$id LIMIT 1")
+    [ -n "$it" ] || it=$(M $C -e "CREATE TEMPORARY TABLE i SELECT * FROM item_instance WHERE owner_guid=$g LIMIT 1; SET @n=(SELECT MAX(guid)+1 FROM item_instance); UPDATE i SET guid=@n, count=1; INSERT INTO item_instance SELECT * FROM i; SELECT @n")
+    sql+="DELETE FROM character_inventory WHERE item=$it; INSERT INTO character_inventory (guid, bag, slot, item) VALUES ($g, 0, $slot, $it);"
     sql+="UPDATE item_instance SET itemEntry=${s#*:}, randomPropertyId=0 WHERE guid=$it;"; done
   if [ $i -gt 0 ]; then sql+="INSERT IGNORE INTO character_spell (guid, spell, active, disabled) VALUES $(for s in $ALL; do printf '(%s,%s,1,0),' $g $s; done | sed 's/,$//');"; fi
   M $C -e "$sql"
@@ -35,7 +38,7 @@ grep -q '^Centurion.KingsMenagerie.Account' $T/etc/worldserver.conf || echo 'Cen
 if [ "${WHAT:-}" = milestones ]; then her=${cases[0]#*:}; her=${her#*:}; her=${her%%:*}
   M $C -e "UPDATE characters SET map=0, position_x=-13221, position_y=224, position_z=33.3 WHERE name IN ('King','Alistair'); DELETE FROM pet_garden_farm WHERE guid=$her; DELETE FROM pet_garden_game WHERE guid=$her;
     UPDATE pet_garden_pet SET stage=0, race_rank=0, battle_rank=0 WHERE guid=$her; REPLACE INTO pet_garden (guid,fruit0,fruit1,fruit2,fruit3,fruit4,picked0,picked1,picked2,picked3,picked4,prize_day,ornaments) VALUES ($her,0,0,0,0,0,0,0,0,0,0,0,0);
-    UPDATE item_instance SET itemEntry=6096 WHERE owner_guid=$her AND itemEntry BETWEEN 305920 AND 305927; DELETE FROM kings_menagerie WHERE guid=$her" || [ $? = 1 ]; fi
+    DELETE i FROM character_inventory i JOIN item_instance t ON t.guid=i.item WHERE t.owner_guid=$her AND t.itemEntry BETWEEN 305920 AND 305927; DELETE FROM item_instance WHERE owner_guid=$her AND itemEntry BETWEEN 305920 AND 305927; DELETE FROM kings_menagerie WHERE guid=$her" || [ $? = 1 ]; fi
 cd $T/bin; rm -f $T/logs/*; setsid nohup nice -n 5 $T/bin/worldserver -c $T/etc/worldserver.conf < /dev/null > $T/logs/boot.out 2>&1 &
 trap 'pkill -TERM -f "^$T/bin/worldserver" || true' EXIT; sleep 3
 for i in $(seq 150); do ss -ltn | grep -q ":$PORT " && { echo "up after $((i + 3)) s"; break; }; running || { echo "the realm did not start"; tail -5 $T/logs/boot.out; exit 1; }; sleep 1; done
