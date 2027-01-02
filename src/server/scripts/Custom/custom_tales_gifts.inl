@@ -183,6 +183,30 @@
     std::mutex g_useLock;
     std::vector<Use> g_uses;                    // left by the map threads
 
+    // Most of them share one spell that does nothing, and the game keeps one wait
+    // for a spell, whatever it was cast from: one thing used would have put all the
+    // others away with it. So each has a wait of its own here, and the spell's is
+    // set to that before every cast.
+    constexpr uint32 SPELL_KEEPSAKE = 67429;    // NOTHING in keepsakes.py
+    std::map<std::pair<ObjectGuid, uint32>, TimePoint> g_waits;     // whose and which -> until; under g_useLock
+
+    // Whether it may be used now. If so its wait has begun.
+    bool BeginWait(Player* person, ItemTemplate const& thing)
+    {
+        TimePoint const now = GameTime::Now();
+        TimePoint& until = g_waits[{ person->GetGUID(), thing.ItemId }];
+        SpellHistory* history = person->GetSpellHistory();
+        history->ResetCooldown(SPELL_KEEPSAKE);
+        if (until > now)
+        {
+            // The cast will say so.
+            history->AddCooldown(SPELL_KEEPSAKE, thing.ItemId, std::chrono::duration_cast<Milliseconds>(until - now));
+            return false;
+        }
+        until = now + Milliseconds(std::max<int32>(thing.Spells[0].SpellCooldown, 0));
+        return true;
+    }
+
     struct Utterance
     {
         ObjectGuid Person;

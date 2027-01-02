@@ -18,6 +18,8 @@ Only one test realm runs at a time.
   at the end which lines nobody ever said. `PEACE=1`: with their War Mode off. Speech is three times as fast without `slow`.
 - `odd_gear.py [minutes]`: dresses world bots in the odd gear and counts what it does while they go about their day. Needs
   `Logger.scripts.oddgear = 2,Console Server`.
+- `gift_fight.sh [stand-in] [tale]`: from the PC, on the War for Tanaris test realm (`tc-rtstest`): a fight won brings the keepsake, and
+  money for whoever has it already. `keepsakes.py` makes the rows they come from.
 - `r2.sh`, `last.sh <build>`: start the realm, play, always stop it.
 
 Stand-ins are strong and held in place, so a fight against them may never end: not a fault of the tale.

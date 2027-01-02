@@ -6222,9 +6222,10 @@ public:
             return true;
         }
         int32 const own = item->GetTemplate()->Spells[0].SpellId;
-        if (own > 0 && player->GetSpellHistory()->HasCooldown(uint32(own), item->GetEntry()))
-            return false;       // the cast will say so
         std::lock_guard<std::mutex> guard(g_useLock);
+        if (own == int32(SPELL_KEEPSAKE) ? !BeginWait(player, *item->GetTemplate())
+            : own > 0 && player->GetSpellHistory()->HasCooldown(uint32(own), item->GetEntry()))
+            return false;       // the cast will say so
         g_uses.push_back({ player->GetGUID(), item->GetEntry(), item->GetGuidValue(ITEM_FIELD_CREATOR) });
         return false;
     }
