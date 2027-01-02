@@ -107,9 +107,10 @@ local function Tip(bag, slot)
 end
 local PICTURES = { rhymer = true, crate = true, marked = true, unseen = true, verdict = true, laststand = true, blooddebt = true, sisters = true, pills = true }
 
-local function Things()
+-- The mug is used last of all: whoever has drunk from it slurs, and a slurred command is no command.
+local function Things(drunk)
     for _, thing in ipairs(THINGS) do Destroy(thing[2]) end
-    for _, thing in ipairs(THINGS) do
+    for _, thing in ipairs(THINGS) do if (thing[1] == "drunk") == (drunk or false) then
         local tale, item, name, speaks = unpack(thing)
         GM(".tales gift " .. tale .. " " .. ME, 0.5)
         local bag, slot
@@ -134,9 +135,10 @@ local function Things()
             end
             Check(not wrong, tale .. ": can be used" .. (wrong and " (" .. wrong .. ")" or ""))
             if speaks then Check(said > 0, tale .. ": says something") end
+            if PICTURES[tale] then wait(1.5) Shot(tale .. " used") end
+            for _ = 1, 30 do if not UnitCastingInfo("player") and not UnitChannelInfo("player") then break end wait(0.5) end
             local start, length = GetContainerItemCooldown(bag, slot)
             Check((length or 0) >= 10, tale .. ": has to wait after (" .. tostring(length) .. " s)")
-            if PICTURES[tale] then wait(1.5) Shot(tale .. " used") end
             if tale == "crate" or tale == "marked" then GM(".damage 1", 0.5) end
             local auras = {}
             for i = 1, 40 do local aura = UnitAura("player", i) if aura then table.insert(auras, aura) end end
@@ -144,9 +146,8 @@ local function Things()
             if tale == "verdict" or tale == "pills" or tale == "wits" or tale == "mimic" or tale == "sisters" or tale == "unseen" then GM(".unaura all", 0.5) end
             Destroy(item)
         end
-    end
-    wait(5)
-    Shot("themselves again")
+    end end
+    if not drunk then wait(5) Shot("themselves again") end
 end
 
 local ITEM = {}
@@ -164,10 +165,11 @@ local function Tale(tale, seconds, act, done)
     end
     return done()
 end
-local function Nod() DoEmote("NOD") wait(2) end
-local function Slay(who)
-    Secure(('TargetUnit("%s") StartAttack()'):format(who)) wait(1.5)
-    if UnitCanAttack("target", "player") and UnitAffectingCombat("target") then wait(1) GM(".die", 1) end
+local function Nod() ClearTarget() DoEmote("NOD") wait(2) end
+-- The duelist asks for a bow first, War Mode or not.
+local function Duel(who)
+    Secure(('TargetUnit("%s")'):format(who)) wait(0.5)
+    if UnitCanAttack("target", "player") then wait(1) Log("fighting " .. who) GM(".die", 1) else DoEmote("BOW") wait(2) end
 end
 local function Tales()
     for _, thing in ipairs(THINGS) do Destroy(thing[2]) end
@@ -175,16 +177,16 @@ local function Tales()
     Check(Tale("tomorrow", 60, Nod, has("tomorrow")), "tomorrow: nodding at it brings the receipt")
     Check(Tale("traveller", 75, Nod, has("traveller")), "traveller: helping brings the bandage")
     GM(".tales stop", 2)
-    Check(Tale("scorekeeper", 75, Slay, has("scorekeeper")), "scorekeeper: winning brings its page")
-    local bag, slot = Where(ITEM.scorekeeper)
+    Check(Tale("duelist", 75, Duel, has("duelist")), "duelist: winning brings its glove")
+    local bag, slot = Where(ITEM.duelist)
     if bag then Log("signed: " .. Tip(bag, slot)) GameTooltip:Hide() end
-    GM(".tales stop", 2)
+    wait(3) GM(".revive", 2) GM(".tales stop", 2)
     local money = GetMoney()
-    Check(Tale("scorekeeper", 75, Slay, function() return GetMoney() > money end), "scorekeeper: winning again brings a purse (" .. GetMoney() - money .. " copper)")
-    local pages = 0
-    for bag = 0, 4 do for slot = 1, GetContainerNumSlots(bag) do if GetContainerItemID(bag, slot) == ITEM.scorekeeper then pages = pages + 1 end end end
-    Check(pages == 1, "scorekeeper: and not a second page")
-    GM(".tales stop", 2)
+    Check(Tale("duelist", 75, Duel, function() return GetMoney() > money end), "duelist: winning again brings a purse (" .. GetMoney() - money .. " copper)")
+    local gloves = 0
+    for bag = 0, 4 do for slot = 1, GetContainerNumSlots(bag) do if GetContainerItemID(bag, slot) == ITEM.duelist then gloves = gloves + 1 end end end
+    Check(gloves == 1, "duelist: and not a second glove")
+    wait(3) GM(".revive", 2) GM(".tales stop", 2)
     Check(Tale("double", 60, Nod, function() for _, line in ipairs(heard) do if line.text:find("WROTE", 1, true) then return true end end end), "double: the card is in the letter")
     for _, thing in ipairs(THINGS) do Destroy(thing[2]) end
 end
@@ -194,6 +196,7 @@ local function Script()
     GM(".gm off") GM(".cheat god on")
     if TALE_GIFTS_PART ~= "tales" then Things() end
     if TALE_GIFTS_PART ~= "things" then Tales() end
+    if TALE_GIFTS_PART ~= "tales" then Things(true) end
 end
 
 local script = coroutine.create(function() Script() Log("done") wait(1) ForceQuit() end)
