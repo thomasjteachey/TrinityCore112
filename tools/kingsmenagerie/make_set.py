@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""The King's Menagerie: eight cloth items (305920-305927), their set (1080) and its spells (94720-94726).
+"""The King's Menagerie: eight cloth items (305920-305927), their set (1080) and its spells (94720-94727).
 
     make_set.py <out> [Item.dbc | ItemSet.dbc | Spell.dbc ...]
 
 Writes <out>/kings_menagerie.sql for a realm's world database, and for every table given <out>/<same name> with our rows added, or put in
 place of those it has. Everything else in the file stays as it is; that is checked. What the bonuses do is in
-src/server/scripts/Custom/kings_menagerie.cpp. The items have no spell power on purpose: the set is a toy, whatever its pets have learned.
+src/server/scripts/Custom/kings_menagerie.cpp. The items have no spell power on purpose: that comes
+from the pets. With the best ones the set stays a little below the realm's own PvP sets.
 """
 import struct
 import sys
@@ -35,7 +36,7 @@ BONUSES = [(2, 94720), (4, 94721), (6, 94722), (8, 94723)]
 PASSIVE = 0x40 | 0x80                                          # and not in the spell book
 CAT, STOMP = 10673, 20549                                      # whose icons they take: Bombay Cat, War Stomp
 AURA, DAMAGE = 6, 2
-DUMMY, PERIODIC_DUMMY, MOD_STAT = 4, 226, 29
+DUMMY, PERIODIC_DUMMY, MOD_STAT, SPELL_DAMAGE, SPELL_HEALING = 4, 226, 29, 13, 135
 # the bites: no line of sight or stealth needed, no crit, no spell power, always hit, set nothing off, push no cast back
 BITE = {5: 0x20, 6: 0x4 | 0x20000000, 7: 0x10000 | 0x40000 | 0x80000 | 0x20000000, 11: 0x40, 46: 13, 71: DAMAGE, 74: 1, 86: 6}
 
@@ -46,14 +47,15 @@ def bonus(aura, period=0):
 
 # id: name, text, icon of, fields by their number in DBCStructure.h's SpellEntry
 SPELLS = {
-    94720: ("Royal Escort", "In combat, the best trained of your companion pets fights at your side. In the Pet Garden it learns to bite harder (Power) and more often (Run). Your pets stay out of battlegrounds and arenas.",
+    94720: ("Royal Escort", "In combat, the best trained of your companion pets fights at your side. In the Pet Garden it learns to bite harder (Power) and more often (Run).",
             CAT, bonus(PERIODIC_DUMMY, 1000)),
-    94721: ("Royal Lessons", "Your ten best pets lend you up to 20 Stamina, Intellect and Spirit, by the Stamina, Fly and Swim they have learned in the Pet Garden.", CAT, bonus(DUMMY)),
+    94721: ("Royal Lessons", "Your ten best pets lend you what they have learned in the Pet Garden: up to 40 Stamina (by their Stamina), 20 Intellect (Fly), 20 Spirit (Swim) and 100 spell power (Power).", CAT, bonus(DUMMY)),
     94722: ("Royal Court", "The more companion pets you own, the more of them fight at your side: 4 if you own 16, 7 if you own 49, 10 if you own 100.", CAT, bonus(DUMMY)),
     94723: ("Royal Stampede", "Once a minute in combat, up to 25 of your companion pets stampede through your target.", STOMP, bonus(DUMMY)),
     94724: ("Lent by Your Pets", "", CAT, {4: PASSIVE, 40: 21, 46: 1, 71: AURA, 72: AURA, 73: AURA, 86: 1, 87: 1, 88: 1, 95: MOD_STAT, 96: MOD_STAT, 97: MOD_STAT, 110: 2, 111: 3, 112: 4}),
     94725: ("Nibble", "", CAT, BITE),
     94726: ("Stampede", "", STOMP, BITE),
+    94727: ("Lent by Your Pets", "", CAT, {4: PASSIVE, 40: 21, 46: 1, 71: AURA, 72: AURA, 86: 1, 87: 1, 95: SPELL_DAMAGE, 96: SPELL_HEALING, 110: 126}),
 }
 
 

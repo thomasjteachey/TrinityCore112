@@ -2,17 +2,20 @@
  * Centurion: the King's Menagerie, a cloth set (item set 1080, items 305920-305927) whose bonuses are its wearer's companion pets.
  *
  *   2 pieces   in combat one companion pet fights at their side; the best trained one
- *   4 pieces   their ten best pets lend them Stamina, Intellect and Spirit, by the Stamina, Fly and Swim they have in the Pet Garden
+ *   4 pieces   their ten best pets lend them Stamina, Intellect, Spirit and spell power, by the Stamina, Fly, Swim and Power they have in the
+ *              Pet Garden
  *   6 pieces   a gang instead of one pet: the square root of how many they own, ten at most
  *   8 pieces   once a minute of fighting the pets they own stampede through the target
  *
- * It is a toy and has to stay one: whatever somebody collects and trains, real gear of level 60 does more. So the items carry no spell
- * power, everything here has a ceiling (the constants below; about 32 damage a second with everything, before armor), and nothing
- * scales with the wearer: the bites cannot crit, take no spell power, set off nothing and push back no cast.
+ * It works everywhere, battlegrounds and arenas too, and with everything collected and trained it stays a little below the realm's own PvP
+ * sets (Lucifer's Fall, Gabriel's Ascent, Trapper's Rig and so on). Counted as items are, eight of their pieces are worth about 550 and a
+ * bonus that changes how a class plays; these eight are worth about 305 without any pets and 470 with the best ones, and have the pets
+ * instead of that bonus. So everything here has a ceiling (the constants below; about 32 damage a second with everything, before armor), and
+ * the bites do not scale with the wearer: they cannot crit, take no spell power, set off nothing and push back no cast.
  *
  * It was made for one person: only the characters of one account (Miscellaneous/KingsMenagerie.h) can earn and wear it. Each of the eight
  * pieces comes from another part of the Pet Garden (PIECE): whoever it is for is looked at every few seconds in there, and the keeper
- * tells them how far they are. In battlegrounds and arenas the pets stay at home, as nothing from the garden may help anybody there.
+ * tells them how far they are. Where a match dresses everybody in the tournament's gear, these pieces stay on (TournamentLoadout.cpp).
  *
  * The pets themselves cannot be hurt, clicked or targeted, so they are in nobody's way, and they bite only what their owner is already
  * fighting. Nothing happens to the pets a player owns: those who fight are copies, gone after the fight.
@@ -70,7 +73,8 @@ namespace
         SPELL_STAMPEDE      = 94723,
         SPELL_LENT_STATS    = 94724,    // hidden; Stamina, Intellect, Spirit
         SPELL_NIBBLE        = 94725,    // damage
-        SPELL_TRAMPLE       = 94726
+        SPELL_TRAMPLE       = 94726,
+        SPELL_LENT_POWER    = 94727     // hidden; damage and healing of spells
     };
 
     enum Skill : uint8 { RUN, SWIM, FLY, POWER, STAMINA, SKILLS };      // as in pet_garden.cpp, 0-100 each
@@ -86,7 +90,8 @@ namespace
     constexpr float BITE_EVERY = 4000.0f;
     constexpr float BITE_RUN = 800.0f;
     constexpr size_t LENDERS = 10;                      // the best ten lend their skills, those who are missing count as 0
-    constexpr float LENT_MAX = 20.0f;                   // of each of the three
+    constexpr std::array<Skill, 4> LENT_BY = { STAMINA, FLY, SWIM, POWER };
+    constexpr std::array<float, 4> LENT_MAX = { 40.0f, 20.0f, 20.0f, 100.0f };     // Stamina, Intellect, Spirit, spell power
     constexpr size_t HERD_MAX = 25;                     // a stampede: 25 times 6 to 10, another 4 a second
     constexpr float TRAMPLE = 6.0f;
     constexpr float TRAMPLE_SKILL = 4.0f;
@@ -388,7 +393,7 @@ namespace
 
         bool Validate(SpellInfo const* /*spell*/) override
         {
-            return ValidateSpellInfo({ SPELL_LESSONS, SPELL_GANG, SPELL_STAMPEDE, SPELL_LENT_STATS, SPELL_NIBBLE, SPELL_TRAMPLE });
+            return ValidateSpellInfo({ SPELL_LESSONS, SPELL_GANG, SPELL_STAMPEDE, SPELL_LENT_STATS, SPELL_NIBBLE, SPELL_TRAMPLE, SPELL_LENT_POWER });
         }
 
         // Copies of players in battlegrounds wear what their original wears, but have no pets.
@@ -419,14 +424,12 @@ namespace
                 return;
 
             size_t const size = GangSize(owner, *roster);
-            bool const match = owner->InBattleground();             // arenas are some too
-            Lend(owner, *roster, match);
-            if (!match)
-                Report(owner, *roster, size);
+            Lend(owner, *roster);
+            Report(owner, *roster, size);
 
             if (_herd < HERD_EVERY)
                 ++_herd;
-            Unit* target = owner->IsAlive() && !match && _map != MAP_GARDEN ? FindTarget(owner) : nullptr;
+            Unit* target = owner->IsAlive() && _map != MAP_GARDEN ? FindTarget(owner) : nullptr;
             _gang->target = target ? target->GetGUID() : ObjectGuid::Empty;
             _fighting = target ? _fighting + 1 : 0;
             if (!target)
@@ -449,6 +452,7 @@ namespace
         {
             _gang->over = true;
             GetUnitOwner()->RemoveAurasDueToSpell(SPELL_LENT_STATS);
+            GetUnitOwner()->RemoveAurasDueToSpell(SPELL_LENT_POWER);
         }
 
         static size_t GangSize(Player const* owner, Roster const& roster)
@@ -467,10 +471,10 @@ namespace
                 if (guid)
                     if (Unit* unit = ObjectAccessor::GetUnit(*owner, guid); unit && IsFoe(owner, unit))
                         return unit;
-            for (auto const& [guid, combat] : owner->GetCombatManager().GetPvECombatRefs())
+            for (auto const& [guid, combat] : owner->GetCombatManager().GetPvPCombatRefs())
                 if (Unit* unit = combat->GetOther(owner); IsFoe(owner, unit))
                     return unit;
-            for (auto const& [guid, combat] : owner->GetCombatManager().GetPvPCombatRefs())
+            for (auto const& [guid, combat] : owner->GetCombatManager().GetPvECombatRefs())
                 if (Unit* unit = combat->GetOther(owner); IsFoe(owner, unit))
                     return unit;
             return nullptr;
@@ -523,34 +527,35 @@ namespace
             }
         }
 
-        static std::array<int32, 3> Lent(Roster const& roster)
+        using Loan = std::array<int32, LENT_BY.size()>;
+
+        static Loan Lent(Roster const& roster)
         {
-            std::array<float, 3> sums = {};
-            for (size_t i = 0; i < std::min(roster.pets.size(), LENDERS); ++i)
-            {
-                sums[0] += float(roster.pets[i].skills[STAMINA]);
-                sums[1] += float(roster.pets[i].skills[FLY]);
-                sums[2] += float(roster.pets[i].skills[SWIM]);
-            }
-            std::array<int32, 3> lent = {};
+            Loan lent = {};
             for (size_t i = 0; i < lent.size(); ++i)
-                lent[i] = int32(std::lround(sums[i] * LENT_MAX / (SKILL_MAX * float(LENDERS))));
+            {
+                float sum = 0.0f;
+                for (size_t pet = 0; pet < std::min(roster.pets.size(), LENDERS); ++pet)
+                    sum += float(roster.pets[pet].skills[LENT_BY[i]]);
+                lent[i] = int32(std::lround(sum * LENT_MAX[i] / (SKILL_MAX * float(LENDERS))));
+            }
             return lent;
         }
 
-        void Lend(Player* owner, Roster const& roster, bool match)
+        void Lend(Player* owner, Roster const& roster)
         {
-            std::array<int32, 3> lent = {};
-            if (!match && owner->HasAura(SPELL_LESSONS))
-                lent = Lent(roster);
-            bool const any = lent != std::array<int32, 3>();
-            if (lent == _lent && any == owner->HasAura(SPELL_LENT_STATS))
+            Loan const lent = owner->HasAura(SPELL_LESSONS) ? Lent(roster) : Loan();
+            bool const stats = lent[0] || lent[1] || lent[2], power = lent[3] != 0;
+            if (lent == _lent && stats == owner->HasAura(SPELL_LENT_STATS) && power == owner->HasAura(SPELL_LENT_POWER))
                 return;
 
             _lent = lent;
             owner->RemoveAurasDueToSpell(SPELL_LENT_STATS);
-            if (any)
+            owner->RemoveAurasDueToSpell(SPELL_LENT_POWER);
+            if (stats)
                 owner->CastSpell(owner, SPELL_LENT_STATS, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(lent[0]).AddSpellBP1(lent[1]).AddSpellBP2(lent[2]));
+            if (power)
+                owner->CastSpell(owner, SPELL_LENT_POWER, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(lent[3]).AddSpellBP1(lent[3]));
         }
 
         // The tooltip cannot know how far they are, so they are told when something changes.
@@ -567,7 +572,7 @@ namespace
                 else
                     line += Trinity::StringFormat("{} fight at your side, {} first.", size, roster.pets.front().name);
                 if (owner->HasAura(SPELL_LESSONS))
-                    line += Trinity::StringFormat(" They lend you {} Stamina, {} Intellect and {} Spirit.", _lent[0], _lent[1], _lent[2]);
+                    line += Trinity::StringFormat(" They lend you {} Stamina, {} Intellect, {} Spirit and {} spell power.", _lent[0], _lent[1], _lent[2], _lent[3]);
             }
 
             // Pieces go on one by one: only what is still true two seconds later is said.
@@ -591,7 +596,7 @@ namespace
         size_t _spells = 0;
         uint32 _fighting = 0;
         uint32 _herd = HERD_EVERY;
-        std::array<int32, 3> _lent = {};
+        Loan _lent = {};
         mutable std::string _line;
         mutable uint32 _steady = 0;
     };

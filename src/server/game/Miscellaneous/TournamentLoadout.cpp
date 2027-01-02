@@ -90,6 +90,7 @@
 #include "DatabaseEnv.h"
 #include "Item.h"
 #include "ItemTemplate.h"
+#include "KingsMenagerie.h"
 #include "Log.h"
 #include "Mail.h"
 #include "ObjectMgr.h"
@@ -631,6 +632,13 @@ namespace
 
         if (IsKeptItem(proto->ItemId))
             return;                      // on the whitelist by entry: left alone
+
+        // Made for one person, weaker than what the tournament sells, and works
+        // in every match (scripts/Custom/kings_menagerie.cpp) but the Rift,
+        // where everybody starts over in a level-10 kit.
+        if (KingsMenagerie::IsPiece(proto->ItemId) && KingsMenagerie::IsFor(player)
+            && !(player->GetBattleground() && player->GetBattleground()->GetTypeID(true) == BATTLEGROUND_SRF))
+            return;
 
         uint32 const twin = GetItemForMode(proto->ItemId, true);
         if (twin == proto->ItemId)
