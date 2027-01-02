@@ -246,7 +246,7 @@ namespace
 
     // On a test realm a few bots can stand in for people (.tales person), so
     // tales can be watched from the log with nobody logged in. Never saved.
-    std::array<std::atomic<uint64>, 8> g_testPeople{};
+    std::array<std::atomic<uint64>, 24> g_testPeople{};
     std::atomic<bool> g_testStrong{ false };    // they barely feel a blow, so they win
 
     bool IsTestPerson(Player const* player)
@@ -6009,7 +6009,7 @@ public:
         PveManager::SetSceneErrand(person->GetGUID(), order);
     }
 
-    // .tales person <bot> - a bot stands in for a person (up to eight do),
+    // .tales person <bot> - a bot stands in for a person (up to 24 do),
     // until the realm restarts or this is called with nobody.
     static bool HandlePerson(ChatHandler* handler, Optional<std::string> who)
     {
@@ -6029,7 +6029,7 @@ public:
         auto const free = std::find_if(g_testPeople.begin(), g_testPeople.end(), [](std::atomic<uint64> const& one) { return !one.load(); });
         if (!bot || !IsWorldBot(bot) || Tales::IsInTale(bot->GetGUID()) || free == g_testPeople.end())
         {
-            handler->SendSysMessage("Not a free world bot, or eight stand in already.");
+            handler->SendSysMessage("Not a free world bot, or 24 stand in already.");
             return true;
         }
         free->store(bot->GetGUID().GetRawValue());
@@ -6125,11 +6125,11 @@ public:
         if (!bot)
             return false;
         auto const look = g_looks.find(bot->GetGUID().GetRawValue());
-        handler->PSendSysMessage("%s: emote %u, weapon %s, standing %u, stance flags %u; model %u (own %u), size %.2f, %s, %s%s, %s", bot->GetName().c_str(),
+        handler->PSendSysMessage("%s: emote %u, weapon %s, standing %u, stance flags %u; model %u (own %u), size %.2f, %s, %s%s, at %.1f %.1f %.1f, %s", bot->GetName().c_str(),
             bot->GetUInt32Value(UNIT_NPC_EMOTESTATE), !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) ||
                 bot->GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + EQUIPMENT_SLOT_MAINHAND * 2) ? "shown" : "MISSING",
             uint32(bot->GetStandState()), uint32(bot->GetByteValue(UNIT_FIELD_BYTES_1, 2)), bot->GetDisplayId(),
-            bot->GetNativeDisplayId(), bot->GetObjectScale(), bot->IsVisible() ? "seen" : "hidden", bot->IsAlive() ? "alive" : "dead", bot->IsInCombat() ? " fighting" : "",
+            bot->GetNativeDisplayId(), bot->GetObjectScale(), bot->IsVisible() ? "seen" : "hidden", bot->IsAlive() ? "alive" : "dead", bot->IsInCombat() ? " fighting" : "", bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
             look == g_looks.end() ? "itself" : look->second.ShedAt ? "in costume, its part over" : "in costume");
         return true;
     }

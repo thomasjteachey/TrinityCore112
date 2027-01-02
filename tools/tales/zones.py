@@ -2,6 +2,7 @@
 # Checks the scenes that only happen in one zone (custom_tales_zone_scenes_*.cpp) before they are compiled:
 #   zones.py <facts.json.gz> <items.txt> [zone ...]     mistakes, and how long each scene takes
 #   zones.py --list [zone ...]                          reads them out, one per line
+#   zones.py --json <facts.json.gz>                     what zone_scenes.py needs to play them: lines, who says them, the answer wanted
 # facts.json.gz comes from facts.py on the server (creatures, areas and objects by zone); items.txt is "entry name/class.level" per line.
 import re,sys,glob,gzip,json,os,collections
 ROOT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','src','server','scripts','Custom')
@@ -33,6 +34,20 @@ def main():
         for s in scenes():
             if len(a)<2 or s['zk'] in a[1:]: print(s['key'],s['size'],*s['opt'],'|',' / '.join(c for c in s['cues'] if SAY.match(c)))
         return
+    if a and a[0]=='--json':
+        ct=json.load(gzip.open(a[1]))['ct']; E=''.join(open(p,encoding='utf8',errors='replace').read() for p in glob.glob(os.path.join(ROOT,'..','..','shared','SharedDefines.h')))
+        ids=dict(re.findall(r'TEXT_EMOTE_(\w+)\s*=\s*(\d+)',E)); out=[]
+        for s in scenes():
+            names={}; br=''; lines=[]; ask=''; moved=set()
+            for c in s['cues']:
+                m=SAY.match(c); w=c.split()
+                if m: lines.append([m[1],names.get(m[1],''),m[4],br])
+                elif w[0]=='beast': names[w[1]]=ct[w[2]][1]
+                elif w[0]=='ask': ask=ids[w[2].upper()] if len(w)>2 else 'yes'
+                elif w[0] in('yes','no'): br=w[0]
+                elif w[0]=='then': br=''
+            out.append(dict(key=s['key'],size=s['size'],lines=lines,ask=ask))
+        json.dump(out,sys.stdout); return
     d=json.load(gzip.open(a[0])); A,ct,gt,Z=d['A'],d['ct'],d['gt'],d['Z']
     items={}
     for l in open(a[1],encoding='utf8',errors='replace'):
