@@ -1999,7 +1999,7 @@ namespace
 
     // ---------------------------------------------------------------- errands
 
-    bool IsFree(Player* bot);
+    bool IsFree(Player* bot, bool evenHunting = false);
     bool InBand(Player const* bot, Player const* person);
     bool Unwatched(Player const* bot, Player const* person);
     Recruit* RecruitOf(ObjectGuid bot);
@@ -5100,9 +5100,11 @@ namespace
         }
     }
 
-    bool IsFree(Player* bot)
+    // evenHunting: a fight with something that lives there is no reason to stay away.
+    bool IsFree(Player* bot, bool evenHunting)
     {
-        if (!bot || !IsWorldBot(bot) || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight() ||
+        if (!bot || !IsWorldBot(bot) || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInFlight() ||
+            (bot->IsInCombat() && (!evenHunting || bot->GetCombatManager().HasPvPCombat())) ||
             bot->InBattleground() || bot->InBattlegroundQueue() || bot->GetGroup() || bot->duel || bot->IsBeingTeleported() ||
             !InOpenWorld(bot) || bot->GetVehicle())
             return false;

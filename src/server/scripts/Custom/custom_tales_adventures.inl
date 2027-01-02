@@ -502,7 +502,7 @@
         uint32 const no = (1u << CLASS_DRUID) | (1u << CLASS_HUNTER) | (1u << CLASS_WARLOCK);
         auto const fits = [&](Player* bot, int32 levels)
         {
-            return bot && bot != person && !taken.count(bot->GetGUID()) && IsFree(bot) && Unwatched(bot, person) &&
+            return bot && bot != person && !taken.count(bot->GetGUID()) && IsFree(bot, true) && Unwatched(bot, person) &&
                 (near || bot->GetMapId() != person->GetMapId() || bot->GetExactDist2d(person) > 130.0f) &&
                 int32(bot->GetLevel()) - int32(person->GetLevel()) <= (part.Fights ? 1 : levels) &&
                 int32(person->GetLevel()) - int32(bot->GetLevel()) <= levels;
@@ -547,6 +547,7 @@
         uint32 const id = scene.Id;
         EditCast(actor.Guid, [id](CastInfo& info) { info = CastInfo(); info.Scene = id; });
         PveManager::SetNoticeHeld(actor.Guid, true);
+        LeaveAlone(bot, true);
     }
 
     // The next scene of it. At a site, or with nullptr coming to them.
@@ -1195,8 +1196,7 @@
                 if (bot && !bot->InBattleground())
                 {
                     // A wolf on the way is no reason to be late.
-                    if (scene.Now != Phase::Gather || actor.Landed)
-                        LeaveAlone(bot, true);
+                    LeaveAlone(bot, true);
                     continue;
                 }
                 if (ObjectAccessor::FindConnectedPlayer(actor.Guid) && !(bot && bot->InBattleground()))

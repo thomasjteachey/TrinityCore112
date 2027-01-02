@@ -219,6 +219,8 @@ class Run:
         elif sit in (3, 4):
             if 'mud' in how:
                 self.once('down', 'story %s down' % P, 0.5)
+            elif 'stand' in how and not re.search(r'standing 0,', cmd('.tales look ' + P)):
+                self.do('story %s down' % P)        # a bot sits down to eat whenever it likes: up again
         elif self.did('down') and self.once('up', 'story %s down' % P):
             pass
         elif sit == 5:
