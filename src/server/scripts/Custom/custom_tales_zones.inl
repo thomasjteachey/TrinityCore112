@@ -934,10 +934,14 @@
     // Somebody near a question has made a gesture. True when it was for this.
     bool ZoneAnswer(Player* person, ObjectGuid target, Answer answer, uint32 textEmote)
     {
+        // Two may be asking side by side: the one that is there for them comes first.
+        std::vector<Sketch*> asking;
         for (Sketch& s : g_sketches)
+            if (s.AskUntil && s.Now == Sketch::Stage::Playing)
+                asking.insert(s.Person == person->GetGUID() ? asking.begin() : asking.end(), &s);
+        for (Sketch* asked : asking)
         {
-            if (!s.AskUntil || s.Now != Sketch::Stage::Playing)
-                continue;
+            Sketch& s = *asked;
             Player* lead = On(s, 0);
             if (!lead || lead->GetMap() != person->GetMap() || lead->GetExactDist2d(person) > 40.0f)
                 continue;

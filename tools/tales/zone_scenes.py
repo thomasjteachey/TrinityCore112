@@ -44,7 +44,7 @@ def play(P,k,answer):
             # the line that asks is the last one before the branches
             before=[l for l in S['lines']]; n=next((n for n,l in enumerate(before) if l[3]),len(before)); q=before[n-1]
             if any(w==q[0] and same(q[2],x) for w,x in said):
-                time.sleep(2.5); answered=cmd('tales answer %s %s'%(P,S['ask'] if answer=='yes' else 'no'))
+                time.sleep(2.5); answered=cmd('tales answer %s %s'%(P,S['ask'] if answer=='yes' else '66'))
         time.sleep(0.25)
     if not over: return 'FAIL never over '+str(whys[-2:]),tr
     time.sleep(2.0)
