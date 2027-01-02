@@ -130,9 +130,9 @@ local function Script()
     for _, name in ipairs(bots) do GM(".unfreeze " .. name, 0.5) end            -- gear_paint.lua leaves them frozen
     if not Check(bot, "a world bot is here") then return end
 
-    -- From the side: a summoned bot stands right behind us as the camera sees it.
+    -- A step aside: a summoned bot stands right behind us as the camera sees it.
     Secure(('TargetUnit("%s")'):format(bot))
-    MoveViewRightStart(1) wait(0.5) MoveViewRightStop() wait(0.3)
+    Secure("StrafeRightStart()") wait(0.5) Secure("StrafeRightStop()") wait(0.5)
     Shot("its outline") wait(0.5)
     if YELLOW_BOTS_PART ~= "duelist" then
     Look("target", "as logged in")
