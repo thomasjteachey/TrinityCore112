@@ -3080,8 +3080,9 @@ bool IsFriendlySupportTarget(Player const* player, Unit const* target, SpellInfo
     if (target == player)
         return true;
 
+    // Somebody else's fight: a passer-by keeps its heals to itself.
     if (player->IsValidAssistTarget(target, spellInfo))
-        return true;
+        return playerbot::PveManager::MayLendAid(player, target);
 
     if (!targetPlayer || !player->InBattleground() || !targetPlayer->InBattleground())
         return false;
