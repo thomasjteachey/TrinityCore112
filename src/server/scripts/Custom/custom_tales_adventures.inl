@@ -104,6 +104,7 @@
         std::vector<ObjectGuid> With;   // whoever was there when it began, and has it in the log too
         uint32 NextTry = 0;
         uint32 Refused = 0;             // the nods it did not get
+        uint32 Sent = 0;                // how often somebody was sent after them
     };
     std::list<Adventure> g_adventures;  // world thread
 
@@ -1293,6 +1294,17 @@
                 {
                     if (now - scene.PhaseSince > 170 * IN_MILLISECONDS || (now - scene.PhaseSince > 10 * IN_MILLISECONDS && yards > 340.0f))
                         return EndStory(scene, "they could not be caught up with", 90);
+                    // Left behind, or put down where no path leads on. Too far off for anybody to see them go.
+                    if (yards > 110.0f && scene.Landings < 3 && !person->IsInCombat() && !person->IsInFlight() &&
+                        now - scene.PhaseSince > (scene.Near ? 15000u : 45000u))
+                    {
+                        ++scene.Landings;
+                        for (Actor& actor : scene.Cast)
+                            actor.Landed = false;
+                        Enter(scene, Phase::Gather);
+                        scene.Tries = 0;
+                        break;
+                    }
                     if (person->IsInCombat() || !person->IsAlive() || !Arrived(scene, 0) || (!all && now - scene.PhaseSince < 60 * IN_MILLISECONDS))
                         break;
                 }

@@ -358,10 +358,11 @@
 
     // --- all of it ------------------------------------------------------------------------------------
 
-    // All three of them are at home at the same time: nobody knows whom they will go to first.
+    // All three of them are at home at the same time: nobody knows whom they will go to first. And whoever
+    // is paid to stop it may be on the way meanwhile.
     bool WaitsSomewhereElse(Scene const& scene)
     {
-        return scene.What == Tale::Witness && scene.AtSite && scene.Story == Witness::THREE && scene.Now <= Phase::Approach;
+        return scene.What == Tale::Witness && scene.Story == Witness::THREE && scene.Now <= Phase::Approach;
     }
 
     bool IsAtHome(Player const* person, uint8 role)
@@ -386,11 +387,13 @@
                     if (Site const& site = a.Sites[role - 1]; !WasAsked(a, role) && !IsAtHome(person, role) && NearSite(a, person, site))
                         if (float const yards = person->GetExactDist2d(site.X, site.Y); yards < best)
                             nearest = role, best = yards;
-                if (HowManyAsked(a) >= 2 && !(a.Choices & Witness::AMBUSHED) && MayBeVisited(person))
-                    return StageStory(a, person, { { Witness::ROPE, 2361, 1.0f, 7.0f, 0.0f, 1 }, { Witness::OTHER_ROPE, 2362, 1.0f, 9.0f, 0.0f, 1 } }, nullptr);
-                if (!nearest)
+                if (nearest)
+                    return StageStory(a, person, { { nearest, WitnessFace(nearest), 1.0f, 2.5f, 1.0f, 0, false } }, &a.Sites[nearest - 1]);
+                // Whoever cannot be found three times is not worth the money.
+                if (HowManyAsked(a) < 2 || (a.Choices & Witness::AMBUSHED) || a.Sent >= 3 || IsAtHome(person, Witness::ROPE) || !MayBeVisited(person))
                     return nullptr;
-                return StageStory(a, person, { { nearest, WitnessFace(nearest), 1.0f, 2.5f, 1.0f, 0, false } }, &a.Sites[nearest - 1]);
+                ++a.Sent;
+                return StageStory(a, person, { { Witness::ROPE, 2361, 1.0f, 7.0f, 0.0f, 1 }, { Witness::OTHER_ROPE, 2362, 1.0f, 9.0f, 0.0f, 1 } }, nullptr);
             }
             case Witness::TREE:
                 if (a.Sites.size() < 4 || !NearSite(a, person, a.Sites[3]))
@@ -437,10 +440,10 @@
 
     void WitnessPlay(Scene& scene, Adventure const& a)
     {
-        if (a.Stage == Witness::TREE)
-            return WitnessTreePlay(scene);
         if (scene.Cast[0].Role == Witness::ROPE)
             return WitnessAmbush(scene);
+        if (a.Stage == Witness::TREE)
+            return WitnessTreePlay(scene);
         WitnessHomePlay(scene);
     }
 

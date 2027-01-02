@@ -73,7 +73,7 @@ def poll():
                     a.setdefault(m[1], {})[m[2]] = dict(stage=int(m[3]), quest=int(m[4]), status=int(m[5]), choices=int(m[6]), when=m[7])
             # Three witnesses wait at the same time: whoever plays, or else the nearest.
             for P, l in every.items():
-                b[P] = min(l, key=lambda s: (s['phase'] in ('gathering', 'walking in'), s['far']))
+                b[P] = min(l, key=lambda s: (s['phase'] in ('gathering', 'walking in'), s['phase'] != 'fighting', s['far']))
                 b[P]['all'] = {n for s in l for n in s['cast']}
                 c[P], w[P] = b[P]['sit'], b[P]['waits']
             for old, new in ((story, a), (scenes, b), (sitting, c), (waits, w)):
@@ -253,8 +253,17 @@ class Run:
                 if 'family.ask' in self.keys:
                     return self.once('ask', 'answer %s yes' % P, 0.5)
                 return self.every('favour', 6, 'answer %s %s' % (P, 'lovely' if self.favours > 1 else 'yes'), False)
-            if not s and self.every('force', 25, 'force favour %s near' % P, False):
-                self.favours += 1
+            if not s and time.time() - self.last.get('force', 0) > 6:
+                self.last['force'] = time.time()
+                r = self.do('force favour %s near' % P)
+                if 'set out' in r:
+                    self.favours, self.refused = self.favours + 1, 0
+                else:
+                    self.note('  ' + r.replace('\n', ' ')[:200])
+                    self.refused += 1
+                    if self.refused > 4 and self.favours:       # whoever began it has something on: from the top, with another
+                        self.favours = self.refused = 0
+                        self.do('story %s forget' % P)
             return
         st = a['stage']
         site = {1: 0, 3: 1, 5: 2}.get(st)
@@ -378,7 +387,7 @@ class Run:
 
     # --- from the beginning to the end of it ------------------------------------------------------------------
     def play(self, start, must, limit):
-        self.favours = 0
+        self.favours = self.refused = 0
         self.scene = None
         self.do('story %s forget' % self.P)
         time.sleep(1.2)             # or the last look still shows the one before

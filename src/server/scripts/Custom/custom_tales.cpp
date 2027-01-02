@@ -5209,7 +5209,8 @@ namespace
             if (Chapter const* chapter = ChapterOf(person, tale); chapter && chapter->Number < ChaptersOf(tale))
             {
                 Player* teller = Find(ObjectGuid::Create<HighGuid::Player>(chapter->Bot));
-                if (teller && teller != person && IsFree(teller) && Unwatched(teller, person) &&
+                // Hunting is what they do all day: no reason to be a week late with it.
+                if (teller && teller != person && IsFree(teller, true) && Unwatched(teller, person) &&
                     std::abs(int32(teller->GetLevel()) - int32(person->GetLevel())) <= 6 &&
                     (near || teller->GetMapId() != person->GetMapId() || teller->GetExactDist2d(person) > 130.0f))
                 {
@@ -5491,7 +5492,7 @@ namespace
                 return GameTime::GetGameTime() - chapter->At > 30 * DAY ? 60 : 0;       // told to the end
             // Whoever it is may have something on, or be past all sense of their level.
             Player* teller = Find(ObjectGuid::Create<HighGuid::Player>(chapter->Bot));
-            return IsGivenUp(*chapter) ? 60 : teller && IsFree(teller) ? 200 : 0;
+            return IsGivenUp(*chapter) ? 60 : teller && IsFree(teller, true) ? 200 : 0;
         }
         switch (tale)
         {
@@ -6403,6 +6404,16 @@ public:
         g_wagonForced = 0;
         handler->SendSysMessage(begun ? "It has set out."
             : "Nobody free, near enough in level, to play it, or it is one that follows and they have no room.");
+        if (Chapter const* chapter = begun || !IsSerial(tale) ? nullptr : ChapterOf(person, tale); chapter && chapter->Number < ChaptersOf(tale))
+        {
+            Player* teller = Find(ObjectGuid::Create<HighGuid::Player>(chapter->Bot));
+            if (!teller)
+                handler->PSendSysMessage("Whoever began it (%u) is not here.", chapter->Bot);
+            else
+                handler->PSendSysMessage("%s began it: level %u, %s%s%s%s%s%s%s", teller->GetName().c_str(), uint32(teller->GetLevel()), IsFree(teller, true) ? "free" : "busy",
+                    Unwatched(teller, person) ? "" : ", somebody is looking", teller->IsAlive() ? "" : ", dead", teller->IsInCombat() ? ", fighting" : "",
+                    teller->GetGroup() ? ", in a group" : "", PveManager::IsSpokenFor(teller) ? ", spoken for" : "", Tales::IsInTale(teller->GetGUID()) ? ", in another" : "");
+        }
         return true;
     }
 
@@ -6782,7 +6793,9 @@ public:
                 if (a.Person == low)
                     DropQuest(a);
             g_adventures.remove_if([low](Adventure const& a) { return a.Person == low; });
-            if (!IsTestPerson(person))
+            if (IsTestPerson(person))
+                g_chapters.erase(low);
+            else
                 CharacterDatabase.PExecute("DELETE FROM character_tales_adventure WHERE person = {}", low);
             handler->SendSysMessage("None of it happened.");
             return true;
@@ -6866,10 +6879,16 @@ public:
                 return false;
             Site const& site = current->Sites[which];
             float const from = std::atan2(person->GetPositionY() - site.Y, person->GetPositionX() - site.X), yards = near ? 11.0f : how == 2 ? 70.0f : 255.0f;
-            float x = site.X + yards * std::cos(from), y = site.Y + yards * std::sin(from);
-            float z = person->GetMap()->GetHeight(PHASEMASK_NORMAL, x, y, site.Z + (near ? 4.0f : 60.0f), true, 200.0f);
-            if (z <= INVALID_HEIGHT)
-                z = site.Z;
+            // On about the same level: nobody walks there over a mountain top.
+            float x = site.X, y = site.Y, z = site.Z, best = 9999.0f;
+            for (uint8 i = 0; i < (near ? 1 : 24) && best > 12.0f; ++i)
+            {
+                float const turn = from + (i % 2 ? 1.0f : -1.0f) * float((i + 1) / 2) * float(M_PI) / 12.0f;
+                float const px = site.X + yards * std::cos(turn), py = site.Y + yards * std::sin(turn);
+                float const pz = person->GetMap()->GetHeight(PHASEMASK_NORMAL, px, py, site.Z + (near ? 4.0f : 60.0f), true, 200.0f);
+                if (float const off = std::fabs(pz - site.Z); pz > INVALID_HEIGHT && off < best && !person->GetMap()->IsInWater(PHASEMASK_NORMAL, px, py, pz))
+                    x = px, y = py, z = pz, best = off;
+            }
             person->NearTeleportTo(x, y, z + 0.3f, person->GetOrientation());
             KeepThere(person, x, y, z);
             handler->PSendSysMessage("%s is %.0f yards from it.", person->GetName().c_str(), yards);
