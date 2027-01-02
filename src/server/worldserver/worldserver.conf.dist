@@ -5293,6 +5293,132 @@ Centurion.BountyBoard.Writs.TellTarget = 1
 Centurion.BountyBoard.Writs.Gossip.Enable = 1
 
 ###################################################################################################
+# TIME SLIPS (custom_timeslip.cpp, custom_timeslip_scenes.inl)
+#
+#    Somebody crosses a stretch of road, the sky changes color, and for two minutes it is decades
+#    earlier there: other banners, other people. Whoever is near is in it with them. Nothing
+#    announces it and nothing is paid for it. Needs the people of tools/timeslip/world.sql, and no
+#    bots. Every key is read on .reload config; ".timeslip" starts and stops one.
+#
+#    Centurion.Timeslip.Enable
+#        Description: The whole feature. Off ends one that is running at once.
+#        Default:     0
+#
+#    Centurion.Timeslip.Chance
+#        Description: Chance (%) each time somebody who has not seen it lately comes near the place.
+#        Default:     20
+#
+#    Centurion.Timeslip.RepeatDays
+#        Description: Days before an account can be in the same one again.
+#        Default:     21
+#
+#    Centurion.Timeslip.Off
+#        Description: Scenes that are not played, by their names with commas: hillsbrad.
+#        Default:     ""
+#
+
+Centurion.Timeslip.Enable = 0
+Centurion.Timeslip.Chance = 20
+Centurion.Timeslip.RepeatDays = 21
+Centurion.Timeslip.Off = ""
+
+#
+###################################################################################################
+
+###################################################################################################
+# THE SKY OVER AN EVENT (custom_atmosphere.cpp)
+#
+#    Centurion.Atmosphere.Enable
+#        Description: Events may change the light, the music and the weather for whoever they happen
+#                     to, for as long as they last (time slips, some of the tales, the nemesis). Off
+#                     takes it from everybody at once and leaves the events plain.
+#        Default:     1
+#
+
+Centurion.Atmosphere.Enable = 1
+
+#
+###################################################################################################
+# CENTURION TAVERN GOSSIP (custom_gossip.cpp, custom_gossip_lines.cpp)
+#
+#    Two world bots in an inn talk about what real players did lately (kills, deaths, duels, matches,
+#    pictures, how a tale ended) and get some of it wrong. Each thing that happened is told to an
+#    account once. A place is never named while the player it is about is in it, and nothing is kept
+#    of what staff does with .gm on. Every key below is read on .reload config.
+#
+#    Needs Centurion.BountyBoard.Notices.Stances.Enable, like the tales.
+#
+#    Centurion.Gossip.Enable
+#        Description: The whole feature. Off, nothing is recorded, told or written.
+#        Default:     0
+#
+#    Centurion.Gossip.FirstMinutes
+#    Centurion.Gossip.MinMinutes
+#    Centurion.Gossip.MaxMinutes
+#        Description: How long after logging in the first conversation may come to somebody who is in
+#                     an inn or rides up to one, and how long between one and the next.
+#        Default:     4, 25, 50
+#
+#    Centurion.Gossip.OldMinutes
+#        Description: How old a story is before anybody tells it. Never under 15.
+#        Default:     20
+#
+#    Centurion.Gossip.MaxAtOnce
+#        Description: Conversations at the same time on the whole realm.
+#        Default:     3
+#
+
+Centurion.Gossip.Enable = 0
+Centurion.Gossip.FirstMinutes = 4
+Centurion.Gossip.MinMinutes = 25
+Centurion.Gossip.MaxMinutes = 50
+Centurion.Gossip.OldMinutes = 20
+Centurion.Gossip.MaxAtOnce = 3
+
+###################################################################################################
+# CENTURION PAINTER (custom_painter.cpp)
+#
+#    A world bot sets up an easel near a player who fights out in the world and draws the next fight.
+#    Later the picture hangs in an inn with the player's name under it. Only the Mados client shows
+#    the pictures. Every key below is read on .reload config.
+#
+#    Needs Centurion.BountyBoard.Notices.Stances.Enable, like the tales.
+#
+#    Centurion.Painter.Enable
+#        Description: The whole feature. Off, nobody paints and the walls are bare; the pictures are
+#                     kept and are back when it is switched on again.
+#        Default:     0
+#
+#    Centurion.Painter.FirstMinutes
+#    Centurion.Painter.MinMinutes
+#    Centurion.Painter.MaxMinutes
+#        Description: How long after logging in the painter may come to somebody, and how long between
+#                     one visit and the next.
+#        Default:     12, 45, 100
+#
+#    Centurion.Painter.MaxAtOnce
+#        Description: Painters at work at the same time on the whole realm.
+#        Default:     2
+#
+#    Centurion.Painter.DriesMinutes
+#        Description: How long a picture is not shown to anybody, and up to ten minutes more. Never
+#                     under 15: what is behind it gives away where somebody was.
+#        Default:     15
+#
+#    Centurion.Painter.PerPerson
+#        Description: Pictures of one character that hang at the same time, over all inns.
+#        Default:     3
+#
+
+Centurion.Painter.Enable = 0
+Centurion.Painter.FirstMinutes = 12
+Centurion.Painter.MinMinutes = 45
+Centurion.Painter.MaxMinutes = 100
+Centurion.Painter.MaxAtOnce = 2
+Centurion.Painter.DriesMinutes = 15
+Centurion.Painter.PerPerson = 3
+
+###################################################################################################
 # CENTURION TALES (custom_tales.cpp, custom_tales_lines.cpp)
 #
 #    Small things that happen to people on the road: characters who remember them (one hunts them
@@ -5677,6 +5803,12 @@ Centurion.BountyBoard.Hirelings.Gossip.Enable = 1
 #                     the slayer hears when it rises, and the sound around it when it arrives.
 #        Default:     35847, 5174, 4795
 #
+#    Centurion.Nemesis.Return.Sky
+#    Centurion.Nemesis.Return.Sky.Music
+#        Description: The light (Light.dbc) over the slayer while it is near them, and the music
+#                     (SoundEntries.dbc). 0 as the light for neither.
+#        Default:     584, 6075
+#
 #    Centurion.Nemesis.Struggles.Enable
 #    Centurion.Nemesis.Struggles.CheckMinutes
 #    Centurion.Nemesis.Struggles.Chance
@@ -5763,6 +5895,8 @@ Centurion.Nemesis.Return.AllyYards = 40
 Centurion.Nemesis.Return.VisualSpell = 35847
 Centurion.Nemesis.Return.Sound.Rise = 5174
 Centurion.Nemesis.Return.Sound.Arrive = 4795
+Centurion.Nemesis.Return.Sky = 584
+Centurion.Nemesis.Return.Sky.Music = 6075
 Centurion.Nemesis.Struggles.Enable = 1
 Centurion.Nemesis.Struggles.CheckMinutes = 60
 Centurion.Nemesis.Struggles.Chance = 25

@@ -31,6 +31,19 @@ constexpr float Gravity = 19.29110527f;
 constexpr float JumpSpeed = 7.9555473f;     // what the client gives a player's jump
 constexpr float Pi = 3.14159265358979f;
 
+// A cast on the move ends facing its target. The bot leaves the ground this
+// long before the end: turned round after 200 to 300 ms, done casting at the
+// top of the jump, turned back before it lands. With less than the second left
+// it would not be round in time.
+constexpr int FinishLeadMs = 400;
+constexpr int FinishLatestMs = 250;
+
+// A jump shorter than this is not worth it for an instant.
+constexpr float MinJumpLength = 1.5f;
+// Moving Starfire slows a druid to a crawl, so its jump is nearly on the spot.
+// The client does not play a flight under a sixth of a yard.
+constexpr float MinSlowedJumpLength = 0.25f;
+
 struct Point
 {
     float x = 0.0f;
@@ -105,9 +118,8 @@ struct Flight
 // landing is ground the bot could walk to and whatever is steering it carries
 // on from there. False when the path is too short, too steep, or bends away
 // from the straight line a jump has to take.
-inline bool PlanFlight(std::vector<Point> const& route, float speed, Flight& flight)
+inline bool PlanFlight(std::vector<Point> const& route, float speed, Flight& flight, float minLength = MinJumpLength)
 {
-    constexpr float MinDistance = 1.5f;
     constexpr float MaxRise = 1.0f;
     constexpr float MaxDrop = 2.5f;
     constexpr float MaxSideways = 0.75f;
@@ -154,7 +166,7 @@ inline bool PlanFlight(std::vector<Point> const& route, float speed, Flight& fli
 
     float const length = Distance2d(flight.from, flight.landing);
     // The second half: a path that doubles back lands closer than it ran.
-    if (length < MinDistance || length < speed * duration * 0.9f)
+    if (length < minLength || length < speed * duration * 0.9f)
         return false;
 
     float const dx = (flight.landing.x - flight.from.x) / length;

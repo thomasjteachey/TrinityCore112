@@ -407,3 +407,26 @@ The YouTube screen over the Gurubashi Arena: client `WorldClient/ArenaScreen.cpp
   `ArenaStage.cpp`, server `custom_arena_live.cpp`): sixty bots, eight of them put on the screen in turn with `.arenascreen show`, and what each picture costs in milliseconds.
 - `scenarios/arena_replay.lua` with `-Drive scenarios/arena_replay_drive.sh` (the command is at its top, five minutes): saved arena
   matches (server `custom_arena_film.cpp`). One comes on by itself, one is queued at the goblin with a video behind it, then a live fight.
+
+## Tavern gossip and the painter
+
+Server `scripts/Custom/custom_gossip*.cpp`, `custom_painter.cpp` and what they share, `custom_troupe.cpp`; client `InnPictures.cpp`,
+`OilPaint.cpp`. Off unless `Centurion.Gossip.Enable` and `Centurion.Painter.Enable` are 1.
+
+- `../test_oil_paint.py` paints two pictures without a game and says how long it took.
+- `scenarios/gossip_painter.lua` with `-Drive scenarios/gossip_painter_drive.sh -Map 0 -Place '-9462.66,13.2,57.05,1.57'`: two bots
+  talk in Goldshire's inn, one paints a fight in a field, the picture hangs in that inn, a fall is remembered. About five minutes.
+- `.gossip sample <story> all` on the realm composes every way a story can be told; read those after you touched a line.
+- `.painter walls <part of the innkeeper's name>` prints candidates for `custom_painter_walls.inl`. It only knows what collides, so
+  look at each in the client. The scenario can hang a picture anywhere by itself: `MadosQAPicture("HANG:...")`.
+- The bots need their accounts (76 to 78) in the realm's login database, or nobody is in the world.
+
+## Choosing the monitor (2027-01-01)
+
+Two runs, one after the other, on a PC with two monitors: `monitor_select.lua`, then the same with `-KeepConfig
+-GlueScript scenarios\monitor_select_login.lua`. Start `watch_window.ps1` before each: it writes down where Windows has
+the client's window, which the client cannot tell. The first run picks the second monitor in Video > Resolution, goes to
+windowed fullscreen there, comes back to the primary one and quits with the second saved; the second run has to start on
+the second monitor and uses the login screen's copy of the drop-down. Real fullscreen is not in it: it would hold the
+mouse of whoever is using the PC. The headless half is `..\test_monitor_option.py <centurion-mados checkout>`: the real
+script against the stock options and drop-down code, over three pretend monitors.

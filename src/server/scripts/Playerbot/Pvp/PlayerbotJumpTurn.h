@@ -44,6 +44,11 @@ namespace JumpTurn
     // facing.
     Outcome TryStart(Player* player, Unit* target, PvpClassSpellContext const& context, SpellInfo const* spellInfo);
 
+    // Call when a Starfire has just been begun on the move. Shortly before it
+    // is done the bot jumps and turns, so that it ends facing the target, and
+    // turns back to run on.
+    void WatchMovingCast(Player* player);
+
     // Would TryStart jump right now? Starts nothing.
     bool HasRoom(Player const* player, Unit const* target, PvpClassSpellContext const& context, SpellInfo const* spellInfo);
 
@@ -64,7 +69,7 @@ namespace JumpTurn
     // stops, plants or steers a bot has to wait for this to end.
     bool IsActive(Player const* player);
 
-    // The jump has started and its spell has not been cast yet.
+    // The jump has started and its spell has not been cast, or finished, yet.
     bool IsCastPending(Player const* player);
 }
 }

@@ -44,7 +44,7 @@ Copy-Item (Join-Path $PSScriptRoot 'addon\MadosSelfTest\*') $selfTest -Force
 # Config: the owner's graphics settings, but CenturionDev, a 1600x900 window, full texture
 # resolution and lossless screenshots.
 $overrides = [ordered]@{
-    realmName = 'CenturionDev'; gxMaximize = '0'; gxWindow = '1'; gxResolution = '1600x900'
+    realmName = 'CenturionDev'; gxMaximize = '0'; gxWindow = '1'; gxResolution = '1600x900'; gxMonitor = '0'
     baseMip = '0'; screenshotFormat = 'tga'; movie = '0'; readTOS = '1'; readEULA = '1'
 }
 $lines = Get-Content (Join-Path $Client 'WTF\Config.wtf') | Where-Object {

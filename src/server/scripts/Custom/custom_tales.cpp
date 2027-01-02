@@ -40,11 +40,14 @@
 
 #include "custom_tales.h"
 
+#include "custom_atmosphere.h"
 #include "custom_barracks_hardcore.h"
 #include "custom_bounty_board.h"
 #include "custom_challenge.h"
+#include "custom_gossip.h"
 #include "custom_hirelings.h"
 #include "custom_nemesis.h"
+#include "custom_timeslip.h"
 #include "Playerbot/Pve/PlayerbotPveManager.h"
 #include "Playerbot/Pvp/PlayerbotResourceGovernor.h"
 
@@ -522,6 +525,9 @@ namespace
         WorldLocation Goal;             // where somebody wants to be walked
         uint32 Place = 0;               // the battleground a crew has booked
         bool Quarry = false;            // waits where it is, however long that takes
+        Atmosphere::Owner Sky = 0;      // what is over those who are in it
+        bool OwnSky = false;            // a beat put it there, not the phase
+        uint32 Looks = 0;               // and on the cast
         std::set<std::string> Said;
     };
 
@@ -1016,6 +1022,8 @@ namespace
         }
     }
 
+    #include "custom_tales_moods.inl"
+
     // ---------------------------------------------------------------- letting go
 
     void Release(Scene& scene, Actor& actor, bool linger)
@@ -1075,6 +1083,7 @@ namespace
                 if (!state->second.Recent.empty())
                     state->second.Recent.pop_front();
             }
+        ClearSky(scene);
         for (Actor& actor : scene.Cast)
             Release(scene, actor, linger);
         scene.Beats.clear();
@@ -1159,6 +1168,9 @@ namespace
                 bond.How = how.substr(0, 90);
         }
         SaveBond(bond, scene.Testing);
+        // Something to talk about in the taverns (custom_gossip.cpp).
+        if (outcome == Last::Spared || outcome == Last::Mocked || outcome == Last::YouFled)
+            Gossip::TaleEnded(person, scene.Cast[who].Name, outcome == Last::Spared ? Gossip::Kind::Spared : outcome == Last::Mocked ? Gossip::Kind::Mocked : Gossip::Kind::Fled);
     }
 
     Moment Greeting(Scene const& scene, Player const* person)
@@ -3668,6 +3680,8 @@ namespace
 
         RunBeats(scene);
 
+        TickSky(scene, person);
+
         // How they stand, or what they have put away, can be the answer.
         TrySecret(scene, person, 0, "", false, false);
         if (IsPicture(scene.What) && (scene.Now == Phase::Play || scene.Now == Phase::Ask))
@@ -4836,7 +4850,7 @@ namespace
     {
         if (!person || !person->IsInWorld() || !person->IsAlive() || !IsPerson(person) || !InOpenWorld(person) ||
             person->IsInCombat() || person->IsInFlight() || person->isAFK() || person->duel || person->IsBeingTeleported() ||
-            InQuietPlace(person))
+            InQuietPlace(person) || Timeslip::IsIn(person->GetGUID()))
             return false;
         if (IsTestPerson(person))
             return true;
@@ -5211,7 +5225,7 @@ namespace
             state.NextAt = now + urand(s_cfg.MinMinutes, s_cfg.MaxMinutes) * MINUTE * IN_MILLISECONDS;
             bool begun = false;
             if (person->HasRestFlag(REST_FLAG_IN_TAVERN))
-                begun = !s_cfg.Off.count(Tale::Tavern) && !person->isMoving() && !SeenLately(person, Tale::Tavern) && Begin(person, Tale::Tavern, nullptr, false, false);
+                begun = !s_cfg.Off.count(Tale::Tavern) && !person->isMoving() && !Gossip::IsTalkingTo(person) && !SeenLately(person, Tale::Tavern) && Begin(person, Tale::Tavern, nullptr, false, false);
             else if (!person->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_RESTING))
             {
                 begun = roll_chance_i(int32(s_cfg.RivalChance)) && BringBack(person);
@@ -5388,6 +5402,14 @@ namespace Tales
             return false;
         std::shared_lock<std::shared_mutex> guard(g_castLock);
         return g_cast.count(bot.GetRawValue()) != 0;
+    }
+
+    bool IsWith(ObjectGuid person)
+    {
+        return std::any_of(g_scenes.begin(), g_scenes.end(), [person](Scene const& scene)
+        {
+            return scene.Person == person && scene.Now != Phase::Done;
+        });
     }
 }
 

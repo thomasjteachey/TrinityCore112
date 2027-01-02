@@ -259,6 +259,9 @@ namespace Tales
     // Playing a part right now, or walking with somebody: other features leave
     // it to it. Any thread.
     bool IsInTale(ObjectGuid bot);
+
+    // One is being played for this person right now. World thread.
+    bool IsWith(ObjectGuid person);
 }
 
 #endif // CUSTOM_TALES_H

@@ -7,6 +7,7 @@ Only one test realm runs at a time.
 - `testrealm.sh create|world|chars|start|stop|status|cmd|sql`: the realm.
 - `drive.py [tale | tale.variant ...]`: plays the strangers to bot stand-ins, answers, strikes, and checks lines, costume and the clean-up.
 - `aside.py near|far [name | name! ...]`: the same for the background scenes. `far` lands the cast the way live does.
+- `sky.py [tale ...]`, `skies.sh`: whether each tale's sky, music and look comes on when it should, and off again.
 - `r2.sh`, `last.sh <build>`: start the realm, play, always stop it.
 
 Stand-ins are strong and held in place, so a fight against them may never end: not a fault of the tale.

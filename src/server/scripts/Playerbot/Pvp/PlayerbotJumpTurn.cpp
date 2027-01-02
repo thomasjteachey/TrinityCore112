@@ -34,6 +34,7 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "Random.h"
+#include "Spell.h"
 #include "SpellInfo.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -169,9 +170,17 @@ bool IsFlightClear(Player const* player, Flight const& flight)
     return true;
 }
 
-bool PlanJump(Player const* player, Flight& flight)
+bool PlanJump(Player const* player, Flight& flight, float minLength = MinJumpLength)
 {
-    return PlanFlight(RemainingRoute(player), player->movespline->Velocity(), flight) && IsFlightClear(player, flight);
+    return PlanFlight(RemainingRoute(player), player->movespline->Velocity(), flight, minLength) && IsFlightClear(player, flight);
+}
+
+// The Starfire this bot is casting while it walks, if it is.
+Spell const* GetMovingCast(Player const* player)
+{
+    Spell const* spell = player->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    return spell && spell->getState() == SPELL_STATE_PREPARING && spell->GetRemainingCastTime() > 0 &&
+        spell->GetSpellInfo()->IsStarfire() && player->GetStarfireSnareSpeedRate() > 0.0f ? spell : nullptr;
 }
 
 // Height above the ground when the bot is hanging in the air, 0 otherwise.
@@ -224,6 +233,13 @@ public:
 
     explicit JumpTurnMovementGenerator(playerbot::PvpClassSpellContext const& context) : _context(context)
     {
+        Setup();
+    }
+
+    // For a cast that is nearly done: turn to the target and let it finish.
+    explicit JumpTurnMovementGenerator(ObjectGuid const& finishAt) : _finishing(true)
+    {
+        _context.targetGuid = finishAt;
         Setup();
     }
 
@@ -340,7 +356,7 @@ private:
     {
         // Again, from here: the bot ran on for a tick since TryStart looked.
         if (!player->IsAlive() || player->HasUnitState(NoJumpUnitStates & ~UNIT_STATE_JUMPING) ||
-            player->HasUnitMovementFlag(NoJumpMovementFlags) || !PlanJump(player, _flight))
+            player->HasUnitMovementFlag(NoJumpMovementFlags) || !PlanJump(player, _flight, _finishing ? MinSlowedJumpLength : MinJumpLength))
         {
             _phase = Phase::CastOnly;
             return;
@@ -398,6 +414,13 @@ private:
         if (!IsOwnSplineFlying(player))
             return false;
 
+        // Done, or interrupted.
+        if (_finishing && !_castDone && !GetMovingCast(player))
+        {
+            _castDone = true;
+            _castAtMs = _elapsedMs;
+        }
+
         float wanted = _travelFacing;
         bool const turnBack = _castDone && (_elapsedMs >= _castAtMs + HoldFacingMs || _elapsedMs * 10 >= _durationMs * 7);
         if (_elapsedMs < TurnStartMs)
@@ -419,7 +442,7 @@ private:
             ShowFacing(player, _shownFacing);
         }
 
-        if (!_castDone && std::fabs(TurnDelta(_shownFacing, wanted)) <= 0.05f)
+        if (!_castDone && !_finishing && std::fabs(TurnDelta(_shownFacing, wanted)) <= 0.05f)
             Cast(player);
         return true;
     }
@@ -431,7 +454,7 @@ private:
 
         _castDone = true;
         _castAtMs = _elapsedMs;
-        if (player->IsAlive() && player->IsInWorld())
+        if (!_finishing && player->IsAlive() && player->IsInWorld())
             playerbot::PvpClassActions::Execute(player, _context);
     }
 
@@ -500,6 +523,7 @@ private:
     bool _justLaunched = false;
     bool _castDone = false;
     bool _dropOnly = false;
+    bool _finishing = false;                // the cast runs by itself, the jump only turns the bot for the end of it
 };
 
 JumpTurnMovementGenerator const* CurrentJump(Player const* player)
@@ -575,6 +599,26 @@ bool IsJumpTurnSpell(Player const* player, playerbot::PvpClassSpellContext const
     return true;
 }
 
+// Running on its own feet, with nothing wrong with it.
+bool IsFreeToJump(Player const* player)
+{
+    // Ordinary running only, so that there is a generator underneath that
+    // knows where the bot was going and takes it there after the landing.
+    switch (player->GetMotionMaster()->GetCurrentMovementGeneratorType())
+    {
+        case POINT_MOTION_TYPE:
+        case CHASE_MOTION_TYPE:
+        case FOLLOW_MOTION_TYPE:
+            break;
+        default:
+            return false;
+    }
+
+    return !player->HasUnitMovementFlag(NoJumpMovementFlags) && !player->HasUnitState(NoJumpUnitStates) && !player->IsMounted() &&
+        !player->GetVehicle() && !player->GetTransport() && !player->IsServerPlacedGameObjectPassenger() && !player->IsInFlight() &&
+        !player->IsInWater() && !player->IsCharmed() && !const_cast<Player*>(player)->IsTaunted() && !player->IsBeingTeleported();
+}
+
 // Everything but the chance. Started: there is a jump, and this is its flight.
 playerbot::JumpTurn::Outcome CheckJump(Player const* player, Unit const* target, playerbot::PvpClassSpellContext const& context,
     SpellInfo const* spellInfo, Flight& flight)
@@ -585,8 +629,7 @@ playerbot::JumpTurn::Outcome CheckJump(Player const* player, Unit const* target,
         !IsBotSession(player))
         return Outcome::NotApplicable;
 
-    MotionMaster const* motionMaster = player->GetMotionMaster();
-    if (!motionMaster)
+    if (!player->GetMotionMaster())
         return Outcome::NotApplicable;
 
     float const minRange = spellInfo->GetMinRange(false);
@@ -600,21 +643,7 @@ playerbot::JumpTurn::Outcome CheckJump(Player const* player, Unit const* target,
     if (CurrentJump(player))
         return Outcome::NoRoom;
 
-    // Ordinary running only, so that there is a generator underneath that
-    // knows where the bot was going and takes it there after the landing.
-    switch (motionMaster->GetCurrentMovementGeneratorType())
-    {
-        case POINT_MOTION_TYPE:
-        case CHASE_MOTION_TYPE:
-        case FOLLOW_MOTION_TYPE:
-            break;
-        default:
-            return Outcome::NotApplicable;
-    }
-
-    if (player->HasUnitMovementFlag(NoJumpMovementFlags) || player->HasUnitState(NoJumpUnitStates) || player->IsMounted() ||
-        player->GetVehicle() || player->GetTransport() || player->IsServerPlacedGameObjectPassenger() || player->IsInFlight() ||
-        player->IsInWater() || player->IsCharmed() || const_cast<Player*>(player)->IsTaunted() || player->IsBeingTeleported())
+    if (!IsFreeToJump(player))
         return Outcome::NotApplicable;
 
     if (!PlanJump(player, flight))
@@ -630,10 +659,60 @@ playerbot::JumpTurn::Outcome CheckJump(Player const* player, Unit const* target,
 
     return Outcome::Started;
 }
+
+// Jump now, if the cast would otherwise end behind the bot's back.
+void TryFinishJump(Player* player, Spell const* spell)
+{
+    Unit const* target = spell->m_targets.GetUnitTarget();
+    if (!target || target == player || !target->IsAlive() || !player->IsAlive() || !IsFreeToJump(player) ||
+        playerbot::JumpTurn::IsSeenInFront(player, target, spell->GetSpellInfo()))
+        return;
+
+    Flight flight;
+    if (!PlanJump(player, flight, MinSlowedJumpLength))
+        return;
+
+    player->GetMotionMaster()->Add(new JumpTurnMovementGenerator(target->GetGUID()));
+    TC_LOG_DEBUG("playerbots.pvp.jumpturn", "Jump turn: bot={} target={} finishes spell={} with {} ms left, length={:.1f} flight={:.2f}s",
+        player->GetGUID().ToString(), target->GetGUID().ToString(), spell->GetSpellInfo()->Id, spell->GetRemainingCastTime(),
+        Distance2d(flight.from, flight.landing), flight.duration);
+}
+
+// Looks at the cast again when its end is near, later if it was set back by a
+// hit, and every tick from there on while there is no room to jump.
+void ScheduleFinishCheck(Player* player, uint32 begunMs)
+{
+    Spell const* spell = GetMovingCast(player);
+    if (!spell)
+        return;
+
+    int32 const wait = std::max(spell->GetRemainingCastTime() - FinishLeadMs, 1);
+    player->m_Events.AddEventAtOffset([player, begunMs]()
+    {
+        // Another cast than the one this was for has its own check. Two hits
+        // at most set a cast back, by half a second each.
+        constexpr uint32 MostSetBackMs = 1200;
+        Spell const* spell = player->IsInWorld() ? GetMovingCast(player) : nullptr;
+        if (!spell || GameTime::GetGameTimeMS() - begunMs > uint32(spell->GetCastTimeElapsed()) + MostSetBackMs)
+            return;
+
+        int32 const left = spell->GetRemainingCastTime();
+        if (left <= FinishLeadMs && left >= FinishLatestMs && !CurrentJump(player))
+            TryFinishJump(player, spell);
+        ScheduleFinishCheck(player, begunMs);
+    }, std::chrono::milliseconds(wait));
+}
 }
 
 namespace playerbot::JumpTurn
 {
+void WatchMovingCast(Player* player)
+{
+    if (player && player->GetMotionMaster() && IsBotSession(player) && GetMovingCast(player) &&
+        roll_chance_i(int32(PvpCore::GetConfig().jumpTurnPct)))
+        ScheduleFinishCheck(player, GameTime::GetGameTimeMS());
+}
+
 bool IsActive(Player const* player)
 {
     return CurrentJump(player) != nullptr;

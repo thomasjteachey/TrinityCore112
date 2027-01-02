@@ -52,6 +52,7 @@
 
 #include "custom_nemesis.h"
 
+#include "custom_atmosphere.h"
 #include "custom_barracks_hardcore.h"
 #include "custom_bounty_board.h"
 #include "custom_bounty_notices.h"
@@ -137,6 +138,8 @@ namespace
         uint32 RestRewardMultiplier = 2;   // laying it to rest for good pays more
         uint32 RevenantVisual = 35847;     // Ghost Visual Red - looks only, 0 for none
         uint32 RiseSound = 5174;           // Moment-Haunted02, to the slayer only
+        uint32 Sky = 584;                  // Light.dbc, over the slayer while it is near; 0 for none
+        uint32 SkyMusic = 6075;            // Moment - Gloomy02, with it
         uint32 ArriveSound = 4795;         // G_GraveBurstDespawn, around the revenant
         bool HuntGroupStance = true;       // fair game to its slayer's whole party, War Mode or not
         bool HuntDispatch = true;          // landed near its slayer when it is far away
@@ -205,6 +208,8 @@ namespace
         s_cfg.RevenantVisual = num("Return.VisualSpell", 35847, 0, 1000000);
         s_cfg.RiseSound = num("Return.Sound.Rise", 5174, 0, 1000000);
         s_cfg.ArriveSound = num("Return.Sound.Arrive", 4795, 0, 1000000);
+        s_cfg.Sky = num("Return.Sky", 584, 0, 1000000);
+        s_cfg.SkyMusic = num("Return.Sky.Music", 6075, 0, 1000000);
         s_cfg.HuntGroupStance = flag("Return.GroupStance", true);
         s_cfg.HuntDispatch = flag("Return.Dispatch", true);
         s_cfg.StrikeInRaid = flag("Return.StrikeInRaid", false);
@@ -1437,6 +1442,63 @@ namespace
         }
     }
 
+    // Once a revenant has found them, the day goes cold over whoever it is after, for as
+    // long as it is near: until it is dead again, or they are, or it has lost them. Which
+    // of these it was is not asked here; whoever is not near one any more has their sky
+    // back. World thread, maps idle.
+    struct Chill
+    {
+        Atmosphere::Owner Sky = 0;
+        bool Wanted = false;
+    };
+    std::unordered_map<uint64, Chill> g_chills;         // bot -> what it put over its slayer
+
+    void TickChills()
+    {
+        for (auto& [raw, chill] : g_chills)
+            chill.Wanted = false;
+
+        if (s_cfg.Sky && g_anyHunt.load(std::memory_order_relaxed))
+        {
+            std::shared_lock<std::shared_mutex> guard(g_lock);
+            for (auto const& [raw, record] : g_records)
+            {
+                if (!HuntingLocked(record) || !record.HuntStage)
+                    continue;
+                Player* bot = ObjectAccessor::FindPlayer(record.Bot);
+                Player* slayer = ObjectAccessor::FindPlayer(record.Hunting);
+                auto const had = g_chills.find(raw);
+                if (!bot || !slayer || !bot->IsAlive() || !slayer->IsAlive() || bot->GetMap() != slayer->GetMap() ||
+                    !bot->InSamePhase(slayer) || bot->GetDistance(slayer) > (had == g_chills.end() ? 120.0f : 170.0f))
+                    continue;
+                Chill& chill = g_chills[raw];
+                chill.Wanted = true;
+                if (!chill.Sky)
+                    chill.Sky = Atmosphere::NewOwner();
+                if (!Atmosphere::IsOver(slayer->GetGUID(), chill.Sky))
+                {
+                    Atmosphere::Mood mood;
+                    mood.Light = s_cfg.Sky;
+                    mood.Music = s_cfg.SkyMusic;
+                    mood.InMs = 6000;
+                    mood.OutMs = 5000;
+                    Atmosphere::Put(slayer, chill.Sky, mood, 10 * MINUTE);
+                }
+            }
+        }
+
+        for (auto itr = g_chills.begin(); itr != g_chills.end(); )
+        {
+            if (itr->second.Wanted)
+            {
+                ++itr;
+                continue;
+            }
+            Atmosphere::LiftAll(itr->second.Sky);
+            itr = g_chills.erase(itr);
+        }
+    }
+
     // Every second: each revenant on the hunt, staged as it closes in, and ended
     // when its time runs out or its slayer is gone. World thread, maps idle.
     void TickHunts()
@@ -1485,7 +1547,8 @@ namespace
                     EndHuntLocked(record, bot);
                     continue;
                 }
-                if (!bot->IsAlive() || !slayer->IsAlive() || bot->GetMap() != slayer->GetMap())
+                // Nor while the slayer is somewhen else (custom_timeslip.h).
+                if (!bot->IsAlive() || !slayer->IsAlive() || bot->GetMap() != slayer->GetMap() || !bot->InSamePhase(slayer))
                     continue;
 
                 float const distance = bot->GetDistance(slayer);
@@ -2135,6 +2198,7 @@ public:
             _sinceOutbox = 0;
             FlushOutbox();
             TickHunts();
+            TickChills();
             // The core follows shared stances onto parties and re-sends colours;
             // the notices call it too, and either may be switched off.
             PairStance::Update();

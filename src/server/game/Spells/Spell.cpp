@@ -54,6 +54,7 @@
 #include "Miscellaneous/TournamentMode.h"
 #include "LootMgr.h"
 #include "Map.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -4576,8 +4577,16 @@ void Spell::update(uint32 difftime)
         {
             if (Unit* target = m_targets.GetUnitTarget())
             {
-                playerCaster->SetFacingToObject(target);
-                playerCaster->SetInFront(target);
+                // In a jump: the bot is turning to the target by itself (see
+                // PlayerbotJumpTurn.cpp), and a facing spline would leave it
+                // hanging in the air.
+                if (playerCaster->movespline->isParabolic() && !playerCaster->movespline->Finalized())
+                    playerCaster->UpdateOrientation(playerCaster->GetAbsoluteAngle(target));
+                else
+                {
+                    playerCaster->SetFacingToObject(target);
+                    playerCaster->SetInFront(target);
+                }
             }
         }
 

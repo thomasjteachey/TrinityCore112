@@ -36,6 +36,7 @@
 #include <cmath>
 
 #include "ChallengeModes.h"
+#include "custom_atmosphere.h"
 #include "custom_barracks_hardcore.h"
 
 using namespace Trinity::ChatCommands;
@@ -154,6 +155,9 @@ public:
     void OnDuelStart(Player* first, Player* second) override
     {
         Mokgora::OnDuelStart(first, second);
+        // A war drum, for everybody in earshot: somebody here is about to die.
+        if (Atmosphere::IsOn() && Mokgora::IsMokgoraDuel(first))
+            first->PlayDirectSound(11773);
     }
 
     void OnDuelEnd(Player* winner, Player* loser, DuelCompleteType type) override
