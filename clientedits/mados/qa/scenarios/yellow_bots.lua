@@ -33,6 +33,7 @@ end)
 
 local function Named(r, g, b)
     if r > 0.9 and g > 0.9 and b < 0.1 then return "yellow" end
+    if math.abs(r - 0.9) < 0.02 and math.abs(g - 0.7) < 0.02 and b < 0.1 then return "yellow" end       -- the tooltip's, FACTION_BAR_COLORS[4]
     if r > 0.9 and g < 0.3 and b < 0.3 then return "red" end
     if r < 0.1 and g > 0.9 and b < 0.1 then return "green" end
     if r < 0.1 and g < 0.1 and b > 0.9 then return "blue" end
@@ -136,13 +137,20 @@ local function Script()
     Check(UnitIsPVPFreeForAll("player"), "on: armed")
     Check(on.name == "red" and on.hit and on.hits, "on: red, and a fight")
     Shot("war mode on")
+    for _, name in ipairs(bots) do                    -- the others in sight: which of them are armed
+        Secure(('ClearTarget() TargetUnit("%s")'):format(name)) wait(0.4)
+        if UnitExists("target") and not Same(UnitName("target"), bot) then
+            local other = Look("target", "on, another")
+            Check(other.hit == (other.name == "red"), "on, another: red if it can be fought (" .. other.name .. ")")
+        end
+    end
     WarMode(false)
     Secure(('TargetUnit("%s")'):format(bot)) wait(2)
     if not Same(UnitName("target"), bot) then bot = Fetch() end
     Yellow("target", "off again")
     Shot("war mode off again")
 
-    GM(".tales force duelist " .. UnitName("player") .. " near", 1)
+    GM(".tales force duelist " .. First(UnitName("player")) .. " near", 1)
     local duelist = Comer(45)
     if Check(duelist, "a duelist has come") then
         Secure(('TargetUnit("%s")'):format(duelist)) wait(1)
@@ -162,7 +170,7 @@ local function Script()
         GM(".tales stop", 3)
     end
 
-    GM(".tales force friend " .. UnitName("player") .. " near", 1)
+    GM(".tales force friend " .. First(UnitName("player")) .. " near", 1)
     local friend = Comer(45)
     if Check(friend, "a friend has come") then
         Secure(('TargetUnit("%s")'):format(friend)) wait(5)
