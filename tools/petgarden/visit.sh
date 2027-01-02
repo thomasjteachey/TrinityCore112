@@ -16,8 +16,8 @@ M rtstest_characters -e "UPDATE characters SET account=990001, money=1000000, ma
   UPDATE characters SET health=5000, playerFlags=playerFlags & ~16 WHERE guid IN ($one,$two); DELETE FROM character_aura WHERE guid IN ($one,$two) AND spell IN (8326, 20584); DELETE FROM corpse WHERE guid IN ($one,$two);    -- alive, whatever the last visit did to them
   DELETE FROM character_spell WHERE guid IN ($one,$two) AND spell IN ($pets);
   INSERT INTO character_spell (guid, spell, active, disabled) SELECT g.g, s.s, 1, 0 FROM (SELECT $one g UNION SELECT $two) g, (SELECT ${pets/,/ s UNION SELECT }) s;"
-# full: every companion there is for the host, and for the guest; both forget them again
-if [ "${WHAT:-}" = full ]; then
+# full, busy: every companion there is for the host, and for the guest; both forget them again
+if [ "${WHAT:-}" = full ] || [ "${WHAT:-}" = busy ]; then
   ALL=$(python3 -c "
 import struct,sys
 b=open(sys.argv[1],'rb').read(); n,f,r,s=struct.unpack_from('<4I',b,4); rows=(struct.unpack_from('<3i',b,20+i*r) for i in range(n))

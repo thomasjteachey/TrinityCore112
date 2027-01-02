@@ -554,6 +554,28 @@ def crowd(one, two, host, guest):
     host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again'); guest.pump(2)
 
 
+def busy(host):
+    """a realm that is slow, or says so: a second of it changes nothing, a while sends pets home, and they come back when it is over"""
+    etc = os.path.expanduser('~/wow/servers/tc-rtstest/etc/'); before = open(etc + 'playerbots.conf').read()
+    def pets(): return sum(1 for g in host.units if g >> 24 & 0xFFFFFF != KEEPER)
+    def reload(): subprocess.run(['bash', os.path.expanduser('~/wow/tools/tanaris-setup/testrealm.sh'), 'cmd', 'reload config'], stdout=subprocess.DEVNULL, timeout=40)
+    def slow(soft, hard):    # from how many ms on a tick is long
+        text = re.sub(r'(?m)^(Playerbot.Governor.SoftUpdateTimeMs = ).*', r'\g<1>%d' % soft, before); text = re.sub(r'(?m)^(Playerbot.Governor.HardUpdateTimeMs = ).*', r'\g<1>%d' % hard, text)
+        with open(etc + 'playerbots.conf', 'w') as f: f.write(text)
+        reload()
+    with open(etc + 'worldserver.conf', 'a') as f: f.write('\nCenturion.PetGarden.CalmSeconds = 4\n')    # qa_realm.sh back puts the old one back
+    try:
+        slow(110, 180); host.pump(1); all_ = pets(); check(200 < all_ <= 232, '%d pets are out' % all_)
+        said = len(host.said); slow(1, 100000); host.pump(1); slow(110, 180); host.pump(5); check(pets() == all_ and not host.heard('realm is very busy', said), 'a second of it changes nothing: %d' % pets())
+        slow(1, 100000); host.wait(lambda: pets() == 60, 12, 'a slow realm: sixty stay'); check(host.heard('The realm is very busy. %d of your pets went home' % (all_ - 60), said), 'and it says so')
+        slow(1, 2); host.wait(lambda: pets() == 12, 12, 'a very slow one: twelve stay')
+        host.talk(KEEPER); host.pick('choose which of my pets'); home = [t for _, t in host.menu[1] if 'garden)' not in t and t not in ('Next page', 'That is all.')]; host.pick(home[0]); check(pets() == 12, 'no more than that, whoever is asked')
+        slow(110, 180); start = time.time(); host.wait(lambda: pets() > 60, 30, 'they come back'); log('CHECK', '%d after %d s' % (pets(), time.time() - start)); host.pump(4); check(pets() > 80, 'and go on coming: %d' % pets())
+    finally:
+        with open(etc + 'playerbots.conf', 'w') as f: f.write(before)
+        reload()
+
+
 def main():
     port, one, two = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); keys = [l.split() for l in sys.stdin.read().strip().split('\n')]
     host = Player('host', port, *keys[0], one); PLAYERS.append(host); guest = Player('guest', port, *keys[1], two); PLAYERS.append(guest)
@@ -564,6 +586,7 @@ def main():
     if WHAT == 'logout': return logouts(port, keys, one, two, host, guest)
     if WHAT == 'day': return days(port, keys, one, host, guest)
     if WHAT == 'full': return crowd(one, two, host, guest)
+    if WHAT == 'busy': return busy(host)
     if WHAT == 'farm': return farm(port, keys, one, two, host, guest)
     if WHAT == 'earn': return earnings(one, host)
     # a refusal, then the invitation

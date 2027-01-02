@@ -21,7 +21,7 @@ try {
     $archives = if ($Packs) { @{ Packs = $Packs } } else { @{ Pack = "$Out\petgarden.MPQ" } }      # -Packs: the packs of a release, in the places of the installed ones
     if ($Profile) { $archives.Profile = $Profile }
     foreach ($part in $Parts -split ' ') {
-        if ($part -in 'visit', 'quick', 'logout', 'day', 'farm', 'earn', 'full') {    # two scripted players, no client; quick: without the battle, the race and the drills; logout: only logging out and in again; farm: the field; earn: what cups, games and expeditions pay; full: every companion there is, out at once; day: the shrine's one addon a day (before visit, or without it)
+        if ($part -in 'visit', 'quick', 'logout', 'day', 'farm', 'earn', 'full', 'busy') {    # two scripted players, no client; quick: without the battle, the race and the drills; logout: only logging out and in again; farm: the field; earn: what cups, games and expeditions pay; full: every companion there is, out at once; busy: the same while the realm is slow; day: the shrine's one addon a day (before visit, or without it)
             if ($first) { $first = $false; & $bash $rts install $Server; if ($LASTEXITCODE) { throw 'that server build is not there' }; & $bash -c "'$rts' sql world < '$("$Out\world.sql" -replace '\\','/')'" }
             & $bash $rts start; & $bash $lend visit $(if ($part -ne 'visit') { $part }); & $bash $rts stop; continue
         }

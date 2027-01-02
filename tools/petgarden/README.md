@@ -21,8 +21,9 @@ best score; what a window reports has to be possible in the time it took.
 5 silver for rank E up to 30 for S. Games: 3 silver with each fruit. Expeditions: 2 silver an hour, half or half as much again by the day. A **depleted Centurion Mark** comes from a
 golden crop, a cup of rank A or S or (15 %) a great day on an expedition: one a day for an account, whichever is first (`GiveMark`).
 
-**How many are out.** All a player has (`Centurion.PetGarden.MaxPets` = 0), and 500 in one garden with everybody's together (`MaxPetsTogether`; twelve of each
-find room anyway). Measured 2027-01-01 on the private realm: 232 pets of one player cost under 1 ms a tick (peak 5), 464 of two cost 1 ms (peak 18, as the guest
+**How many are out.** Up to 232 of a player (`Centurion.PetGarden.MaxPets`), and 500 in one garden with everybody's together (`MaxPetsTogether`; twelve of each
+find room anyway). While the realm is slow by the bots' governor (ticks of 110 ms on average, 180 ms) it is 60 and 12: the others go home after six seconds of it
+and come back, ten every two seconds, after a calm minute. `visit`'s part `busy` tries that. Measured 2027-01-01 on the private realm: 232 pets of one player cost under 1 ms a tick (peak 5), 464 of two cost 1 ms (peak 18, as the guest
 arrives). In a client at 1600 x 900: 60 frames a second with a dozen, 42 with all. `visit`'s part `full` and part 11 measure it again.
 
 **The field.** Everybody has twelve tiles of their own on the same ground and sees only those: till, plant,
