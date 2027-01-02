@@ -84,6 +84,7 @@ namespace
     constexpr uint32 HERD_AFTER = 5;                    // of fighting
 
     constexpr float REACH = 3.0f;                       // from hull to hull
+    constexpr float HERD_REACH = 7.0f;                  // somebody who fights does not stand still for them
     constexpr float LEASH = 45.0f;                      // how far from their owner they go for somebody
     constexpr float HERD_RUN = 14.0f;                   // yards before and behind the target
     constexpr uint32 IDLE_LEAVES = 6 * IN_MILLISECONDS;
@@ -322,7 +323,7 @@ namespace
 
             Player* owner = ObjectAccessor::GetPlayer(*me, _owner);
             Unit* target = ObjectAccessor::GetUnit(*me, _target);
-            if (!owner || !owner->IsAlive() || !target || !me->IsWithinDist(target, REACH))
+            if (!owner || !owner->IsAlive() || !target || !me->IsWithinDist(target, HERD_REACH))
                 return;
 
             _done = true;
@@ -479,11 +480,12 @@ namespace
                 // A loose crowd, a few yards deep and wide, that comes from behind the owner's side of the target.
                 float const deep = frand(0.0f, 7.0f), wide = frand(-2.5f, 2.5f);
                 Position from = target->GetPosition();
-                target->MovePositionToFirstCollision(from, HERD_RUN + deep, Position::NormalizeOrientation(along + float(M_PI) - target->GetOrientation()));
-                from.m_positionX -= wide * std::sin(along);
-                from.m_positionY += wide * std::cos(along);
+                auto go = [&](Position& at, float far, float angle) { target->MovePositionToFirstCollision(at, far, Position::NormalizeOrientation(angle - target->GetOrientation())); };
+                go(from, std::fabs(wide), along + (wide < 0.0f ? -1.0f : 1.0f) * float(M_PI) / 2.0f);
+                Position to = from;
+                go(from, HERD_RUN + deep, along + float(M_PI));
+                go(to, HERD_RUN + deep, along);
                 from.SetOrientation(along);
-                owner->UpdateAllowedPositionZ(from.m_positionX, from.m_positionY, from.m_positionZ);
 
                 TempSummon* creature = Call(owner, *pet, from, HERD_LEAVES);
                 if (!creature)
@@ -491,10 +493,6 @@ namespace
 
                 creature->SetSpeedRate(MOVE_RUN, 1.5f);
                 creature->AIM_Initialize(new HerdAI(creature, owner->GetGUID(), target->GetGUID(), *pet));
-                Position to = target->GetPosition();
-                to.m_positionX += (HERD_RUN + deep) * std::cos(along) - wide * std::sin(along);
-                to.m_positionY += (HERD_RUN + deep) * std::sin(along) + wide * std::cos(along);
-                owner->UpdateAllowedPositionZ(to.m_positionX, to.m_positionY, to.m_positionZ);
                 creature->GetMotionMaster()->MovePoint(1, to, false);
             }
         }

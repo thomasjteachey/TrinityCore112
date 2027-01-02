@@ -1,6 +1,6 @@
 #!/bin/bash
 # On the game box: fight.sh <slug> <world port> [seconds]    fight.py on the private realm tc-eternitytest_<slug>, which has to be stopped; it is
-# started and stopped here. King is the copy of the character the set was made for, with the pets she has; the two others get every companion there is.
+# started and stopped here. ONLY=hers,two    plays those alone: a realm gathers everybody at one spot, where one's enemies come for the others. King is the copy of the character the set was made for, with the pets she has; the two others get every companion there is.
 set -euo pipefail
 N=$1 PORT=$2 SECS=${3:-80}; T=$HOME/wow/servers/tc-eternitytest_$N; H=$(cd "$(dirname "$0")" && pwd); M() { mysql --defaults-file="$HOME/itemforge/my.cnf" --default-character-set=utf8mb4 -N -B "$@"; }
 C=eternitytest_${N}_characters A=eternitytest_${N}_auth; running() { pgrep -f "^$T/bin/worldserver" > /dev/null; }; ! running || { echo "$T is running"; exit 1; }
@@ -32,5 +32,6 @@ M $C < /tmp/menagerie-pets.$$; rm /tmp/menagerie-pets.$$
 cd $T/bin; rm -f $T/logs/*; setsid nohup nice -n 5 $T/bin/worldserver -c $T/etc/worldserver.conf < /dev/null > $T/logs/boot.out 2>&1 &
 trap 'pkill -TERM -f "^$T/bin/worldserver" || true' EXIT; sleep 3
 for i in $(seq 150); do ss -ltn | grep -q ":$PORT " && { echo "up after $((i + 3)) s"; break; }; running || { echo "the realm did not start"; tail -5 $T/logs/boot.out; exit 1; }; sleep 1; done
-grep -hiE "9472[0-6]|30592[0-7]|kings_menagerie|itemset.*1080" $T/logs/*.log | head || true
-REALM=$(awk -F= '/^RealmID/{gsub(/[ \r]/,"",$2);print $2}' $T/etc/worldserver.conf) timeout 240 python3 "$H/fight.py" $PORT $SECS "${cases[@]}"
+grep -hE '(spell|Spell|item|Item|set).*\b(9472[0-6]|30592[0-7]|1080)\b' $T/logs/DBErrors.log | head -5 || true
+REALM=$(awk -F= '/^RealmID/{gsub(/[ \r]/,"",$2);print $2}' $T/etc/worldserver.conf); r=0; REALM=$REALM timeout 240 python3 "$H/fight.py" $PORT $SECS "${cases[@]}" || r=1
+sleep 4; running && echo 'the realm is still up' || { echo 'THE REALM IS GONE'; r=1; }; exit $r
