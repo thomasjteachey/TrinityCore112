@@ -9,7 +9,7 @@ online() { echo "SELECT CONCAT('bot ', name) FROM characters WHERE online = 1 AN
 # The tales are on for this run only: other sessions use this realm too. The line is taken out again as soon as the realm has read it.
 CONF='~/wow/servers/tc-rtstest/etc/worldserver.conf'
 server() { plink -agent -batch brokilodeluxe@192.168.1.226 "$1" >> "$LOG" 2>&1; }
-until gm "server info" | grep -qi "connected players"; do sleep 3; done
+until gm "server info" | grep -qi "online players"; do sleep 3; done
 server "printf '# yellow_bots\\nCenturion.Tales.Enable = 1\\n' >> $CONF"
 say "reload config"
 server "sed -i '/^# yellow_bots\$/,+1d' $CONF"

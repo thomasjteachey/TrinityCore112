@@ -69,7 +69,7 @@ local function Yellow(unit, label)
 end
 
 local function Fetch()
-    for _ = 1, 12 do
+    for _ = 1, 30 do
         for _, name in ipairs(bots) do
             GM(".summon " .. name, 3)
             Secure(('TargetUnit("%s")'):format(name))
