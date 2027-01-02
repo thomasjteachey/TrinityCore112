@@ -334,6 +334,14 @@ public:
     static bool TryCastOpenWorldBuff(Player* player);
     static bool CanMageBlinkOutOfControl(Player const* player);
     static bool CanHunterBestialWrathOutOfControl(Player const* player);
+    // The mechanics an on-use PvP trinket or a racial takes off its user, read
+    // from the spell itself; 0 for any other spell.
+    static uint32 GetControlBreakMechanics(SpellInfo const* spellInfo);
+    // Will of the Forsaken or this class's Every Man for Himself, 0 if the bot
+    // has neither.
+    static uint32 GetControlBreakingRacial(Player const* player);
+    // Something on the bot that this spell would end, and worth its cooldown.
+    static bool ShouldBreakControl(Player const* player, SpellInfo const* breakerInfo);
     static bool IsEffectivelyImmuneTarget(Player const* player, Unit const* target);
     // Whether damage from THIS bot would break crowd control on the target:
     // the core's take-damage CCs, plus - under
@@ -416,10 +424,10 @@ public:
     // outside - the bot simply runs - so the values have to be captured where
     // they are computed. Read back through ".playerbot pvp movediag".
     static std::string GetLastWarriorGapCloserDiagnostic(Player const* player);
-    // Persists until the next time the racial is chosen, unlike the gap-closer
-    // slot which is rewritten every decision tick. Every Man for Himself fires
-    // once and is over, so a per-tick slot could never be read in time.
-    static std::string GetLastEveryManForHimselfDiagnostic(Player const* player);
+    // What last freed the bot from control, and what was on it then. Persists,
+    // unlike the gap-closer slot, which is rewritten every decision tick.
+    static void NoteControlBreak(Player const* player, uint32 spellId);
+    static std::string GetLastControlBreak(Player const* player);
 
 private:
     static bool IsLifecycleEnabled();

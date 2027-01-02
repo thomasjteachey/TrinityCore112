@@ -2016,7 +2016,7 @@ void Aura::HandleAuraSpecificMods(AuraApplication const* aurApp, Unit* caster, b
         //stoneform
         case 20594:
             if (apply)
-                target->CastSpell(target, 20612);
+                target->CastSpell(target, 20612, true); // a dwarf still blinded or asleep cannot cast it
             else
                 target->RemoveAurasDueToSpell(20612);
             break;

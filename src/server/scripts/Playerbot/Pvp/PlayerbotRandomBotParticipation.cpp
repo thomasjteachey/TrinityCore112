@@ -318,74 +318,30 @@ void EmitLifecycleGmDebug(Player const* player, std::string const& detail, uint3
     (void)throttleMs;
 }
 
-uint32 GetHumanInsigniaRacialSpell(uint8 classId)
-{
-    // Custom human racials mirror the five class-specific PvP insignia
-    // variants granted via character_action - keep this mapping in lockstep
-    // with the class-group CASE in that insert (Warrior/Hunter/Shaman = 89149,
-    // Rogue/Warlock = 89148, Paladin/Priest = 89150, Mage = 89151, everything
-    // else/Druid = 89152).
-    switch (classId)
-    {
-        case CLASS_ROGUE:
-        case CLASS_WARLOCK:
-            return 89148;
-        case CLASS_WARRIOR:
-        case CLASS_HUNTER:
-        case CLASS_SHAMAN:
-            return 89149;
-        case CLASS_PALADIN:
-        case CLASS_PRIEST:
-            return 89150;
-        case CLASS_MAGE:
-            return 89151;
-        default: // Druid and anything else
-            return 89152;
-    }
-}
-
-bool HasClassInsigniaBreakableAura(Player const* player)
+// Whether a bot may use a control break now: in a running match, in a duel, or
+// in any fight in the open world.
+bool CanBreakControlNow(Player const* player)
 {
     if (!player)
         return false;
 
-    bool const rooted = player->HasUnitState(UNIT_STATE_ROOT) ||
-        player->HasAuraType(SPELL_AURA_MOD_ROOT) ||
-        player->HasAuraWithMechanic(1u << MECHANIC_ROOT);
-    bool const snared = player->HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED) ||
-        player->HasAuraWithMechanic(1u << MECHANIC_SNARE);
-    bool const stunned = player->HasUnitState(UNIT_STATE_STUNNED) ||
-        player->HasAuraType(SPELL_AURA_MOD_STUN) ||
-        player->HasAuraWithMechanic(1u << MECHANIC_STUN);
-    bool const charmed = player->HasAuraType(SPELL_AURA_MOD_CHARM) ||
-        player->HasAuraWithMechanic(1u << MECHANIC_CHARM);
-    bool const feared = player->HasUnitState(UNIT_STATE_FLEEING) ||
-        player->HasAuraType(SPELL_AURA_MOD_FEAR) ||
-        player->HasAuraWithMechanic(1u << MECHANIC_FEAR);
-    bool const polymorphed = player->IsPolymorphed() ||
-        player->HasAuraWithMechanic(1u << MECHANIC_POLYMORPH);
+    playerbot::PvpCoreConfig const& config = playerbot::PvpCore::GetConfig();
+    if (!config.moduleEnabled || !config.pvpCoreEnabled || !config.pvpClassSpellsEnabled)
+        return false;
 
-    // Same per-class CC groupings as before, just re-keyed onto the five
-    // groups that actually match the character_action spell grant (see
-    // GetHumanInsigniaRacialSpell above) instead of a mismatched six-way
-    // split with no catch-all default.
-    switch (player->GetClass())
+    if (!player->IsInWorld() || !player->IsAlive() || player->HasStealthAura() ||
+        player->IsBeingTeleportedFar() || player->IsBeingTeleportedNear())
+        return false;
+
+    if (player->InBattleground())
     {
-        case CLASS_ROGUE:
-        case CLASS_WARLOCK:
-            return charmed || feared || polymorphed;
-        case CLASS_WARRIOR:
-        case CLASS_HUNTER:
-        case CLASS_SHAMAN:
-            return rooted || snared || stunned;
-        case CLASS_PALADIN:
-        case CLASS_PRIEST:
-            return feared || polymorphed || stunned;
-        case CLASS_MAGE:
-            return feared || polymorphed || snared;
-        default: // Druid and anything else
-            return charmed || feared || stunned;
+        if (!player->GetBattleground() || player->GetBattleground()->GetStatus() != STATUS_IN_PROGRESS)
+            return false;
     }
+    else if (!player->IsInCombat() && !(player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS))
+        return false;
+
+    return playerbot::IsManagedRandomBot(player) || playerbot::PlayerbotObcCloneManager::IsActiveClone(player);
 }
 
 bool IsPlayerbotInsigniaCheckReady(Player const* player)
@@ -425,32 +381,10 @@ bool HasPlayerbotInsigniaCcDelayElapsed(Player const* player, bool hasBreakableA
     return now - insertResult.first->second >= insigniaUseDelay;
 }
 
-bool TryCastHumanInsigniaRacial(Player* player)
-{
-    uint32 const spellId = GetHumanInsigniaRacialSpell(player ? player->GetClass() : 0);
-    if (!spellId || !player->HasSpell(spellId))
-        return false;
-
-    if (player->HasStealthAura())
-        return false;
-
-    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
-    if (!spellInfo || player->GetSpellHistory()->HasCooldown(spellId))
-        return false;
-
-    SpellCastResult const castResult = player->CastSpell(player, spellId, CastSpellExtraArgs(TriggerCastFlags(TRIGGERED_IGNORE_GCD | TRIGGERED_IGNORE_CAST_IN_PROGRESS)));
-    TC_LOG_DEBUG("playerbots.pvp.class",
-        "Playerbot PvP human insignia racial attempt: guid={} spell={} result={}.",
-        player->GetGUID().ToString(), spellId, uint32(castResult));
-    return castResult == SPELL_CAST_OK;
-}
-
-// Unlike the insignia/Every Man for Himself fast path, Stoneform's trigger
-// condition is "has a poison-dispel effect" (Blind included, since it is
-// classified as poison-dispel here), not the generic loss-of-control mask -
-// it cleanses poison/disease/bleed rather than breaking CC outright. It still
-// needs the same triggered cast bypass to reliably go off while the poison
-// in question (Blind) is simultaneously confusing the dwarf.
+// Stoneform's trigger is "has a poison-dispel effect" (Blind included, since it
+// is classified as poison-dispel here), not a set of mechanics. It still needs
+// the same triggered cast to reliably go off while the poison in question
+// (Blind, Wyvern Sting) holds the dwarf.
 bool PlayerHasPoisonForDwarfStoneform(Player const* player)
 {
     if (!player)
@@ -471,9 +405,6 @@ bool TryCastDwarfStoneformRacial(Player* player)
 {
     constexpr uint32 stoneformSpellId = 20594;
     if (!player || !player->HasSpell(stoneformSpellId))
-        return false;
-
-    if (player->HasStealthAura())
         return false;
 
     if (player->GetSpellHistory()->HasCooldown(stoneformSpellId))
@@ -582,176 +513,83 @@ void WhisperInsigniaDiagnostic(Player const* player, std::string const& detail)
     const_cast<Player*>(player)->Whisper("INSIGNIA DIAG: " + detail, LANG_UNIVERSAL, player->duel->Opponent);
 }
 
-bool IsLikelyInsigniaTrinketItem(Item const* item)
+// The PvP trinket the bot wears, if it is ready. Known by what its spell does,
+// not by entry or name: the match bots wear "Insignia of the Hunter" and its
+// eight sisters (200990-201002), which a list of the stock Insignias of the
+// Horde and Alliance never matched, so they never used one.
+Item* FindReadyControlBreakTrinket(Player* player, SpellInfo const*& breakerInfo)
 {
-    if (!item)
-        return false;
-
-    // Known Classic PvP insignia IDs. Keep this intentionally broad so custom
-    // class variants in either trinket slot can use the same fast path.
-    switch (item->GetEntry())
+    for (uint8 const slot : { EQUIPMENT_SLOT_TRINKET1, EQUIPMENT_SLOT_TRINKET2 })
     {
-        case 18834: // Insignia of the Horde
-        case 18846: // Insignia of the Horde
-        case 18849: // Insignia of the Horde
-        case 18850: // Insignia of the Horde
-        case 18851: // Insignia of the Horde
-        case 18852: // Insignia of the Horde
-        case 18853: // Insignia of the Horde
-        case 18854: // Insignia of the Alliance
-        case 18856: // Insignia of the Alliance
-        case 18857: // Insignia of the Alliance
-        case 18858: // Insignia of the Alliance
-        case 18859: // Insignia of the Alliance
-        case 18862: // Insignia of the Alliance
-        case 18863: // Insignia of the Alliance
-            return true;
-        default:
-            break;
+        Item* trinket = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        uint32 const spellId = trinket ? GetFirstOnUseItemSpell(trinket->GetTemplate()) : 0;
+        SpellInfo const* spellInfo = spellId ? sSpellMgr->GetSpellInfo(spellId) : nullptr;
+        if (!playerbot::PvpCore::GetControlBreakMechanics(spellInfo))
+            continue;
+
+        if (player->CanUseItem(trinket) != EQUIP_ERR_OK)
+        {
+            WhisperInsigniaDiagnostic(player, "item=" + std::to_string(trinket->GetEntry()) + " result=item_unusable");
+            continue;
+        }
+
+        if (player->GetSpellHistory()->HasCooldown(spellId) ||
+            player->GetSpellHistory()->HasCooldown(spellInfo, trinket->GetEntry()) ||
+            player->GetSpellHistory()->HasGlobalCooldown(spellInfo))
+            continue;
+
+        breakerInfo = spellInfo;
+        return trinket;
     }
 
-    ItemTemplate const* itemTemplate = item->GetTemplate();
-    if (!itemTemplate)
-        return false;
-
-    std::string const name = itemTemplate->Name1;
-    return name.find("Insignia of the Horde") != std::string::npos ||
-        name.find("Insignia of the Alliance") != std::string::npos;
+    return nullptr;
 }
 
-bool TryUseEquippedInsigniaTrinketSlot(Player* player, EquipmentSlots slot)
+bool CastControlBreak(Player* player, uint32 spellId, Item* trinket)
 {
-    if (!player)
-        return false;
+    playerbot::PvpCore::NoteControlBreak(player, spellId);
 
-    Item* trinket = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-    if (!trinket)
-        return false;
-
-    if (!IsLikelyInsigniaTrinketItem(trinket))
-        return false;
-
-    if (player->CanUseItem(trinket) != EQUIP_ERR_OK)
-    {
-        WhisperInsigniaDiagnostic(player, "slot=" + std::to_string(uint32(slot)) +
-            " item=" + std::to_string(trinket->GetEntry()) + " result=item_unusable");
-        return false;
-    }
-
-    uint32 const spellId = GetFirstOnUseItemSpell(trinket->GetTemplate());
-    SpellInfo const* spellInfo = spellId ? sSpellMgr->GetSpellInfo(spellId) : nullptr;
-    if (!spellInfo)
-    {
-        WhisperInsigniaDiagnostic(player, "slot=" + std::to_string(uint32(slot)) +
-            " item=" + std::to_string(trinket->GetEntry()) + " result=no_on_use_spell");
-        return false;
-    }
-
-    if (player->GetSpellHistory()->HasCooldown(spellId) ||
-        player->GetSpellHistory()->HasCooldown(spellInfo, trinket->GetEntry()) ||
-        player->GetSpellHistory()->HasGlobalCooldown(spellInfo))
-        return false;
-
-    SpellCastResult const castResult = player->CastSpell(player, spellId,
-        CastSpellExtraArgs(TriggerCastFlags(TRIGGERED_IGNORE_GCD | TRIGGERED_IGNORE_CAST_IN_PROGRESS)).SetCastItem(trinket));
+    CastSpellExtraArgs args(TriggerCastFlags(TRIGGERED_IGNORE_GCD | TRIGGERED_IGNORE_CAST_IN_PROGRESS));
+    if (trinket)
+        args.SetCastItem(trinket);
+    SpellCastResult const castResult = player->CastSpell(player, spellId, args);
 
     TC_LOG_DEBUG("playerbots.pvp.class",
-        "Playerbot PvP insignia trinket attempt: guid={} item={} spell={} slot={} result={}.",
-        player->GetGUID().ToString(), trinket->GetEntry(), spellId, uint32(slot), uint32(castResult));
-
-    WhisperInsigniaDiagnostic(player, "slot=" + std::to_string(uint32(slot)) +
-        " item=" + std::to_string(trinket->GetEntry()) + " spell=" + std::to_string(spellId) +
-        " result=" + std::to_string(uint32(castResult)));
-
+        "Playerbot PvP control break: guid={} spell={} item={} result={}.",
+        player->GetGUID().ToString(), spellId, trinket ? trinket->GetEntry() : 0, uint32(castResult));
+    WhisperInsigniaDiagnostic(player, "item=" + std::to_string(trinket ? trinket->GetEntry() : 0) +
+        " spell=" + std::to_string(spellId) + " result=" + std::to_string(uint32(castResult)));
     return castResult == SPELL_CAST_OK;
 }
 
-bool TryUseEquippedInsigniaTrinket(Player* player)
+// Will of the Forsaken, Every Man for Himself and the PvP trinket. They cannot
+// go through the class decisions: both lifecycle ticks stop before those while
+// the bot is under hard control, which is the one time these are for.
+bool TryBreakControl(Player* player)
 {
-    if (!player)
+    if (!CanBreakControlNow(player) || !IsPlayerbotInsigniaCheckReady(player))
         return false;
 
-    // Check both trinket slots. The previous implementation only checked
-    // EQUIPMENT_SLOT_TRINKET2 (slot 13), so a bot wearing item 18834 in the
-    // top trinket slot (EQUIPMENT_SLOT_TRINKET1 / slot 12) never attempted it.
-    if (TryUseEquippedInsigniaTrinketSlot(player, EQUIPMENT_SLOT_TRINKET1))
-        return true;
+    uint32 racialSpellId = playerbot::PvpCore::GetControlBreakingRacial(player);
+    if (racialSpellId && (player->GetSpellHistory()->HasCooldown(racialSpellId) ||
+        !playerbot::PvpCore::ShouldBreakControl(player, sSpellMgr->GetSpellInfo(racialSpellId))))
+        racialSpellId = 0;
 
-    return TryUseEquippedInsigniaTrinketSlot(player, EQUIPMENT_SLOT_TRINKET2);
+    SpellInfo const* trinketSpellInfo = nullptr;
+    Item* trinket = racialSpellId ? nullptr : FindReadyControlBreakTrinket(player, trinketSpellInfo);
+    if (trinket && !playerbot::PvpCore::ShouldBreakControl(player, trinketSpellInfo))
+        trinket = nullptr;
+
+    if (!HasPlayerbotInsigniaCcDelayElapsed(player, racialSpellId || trinket))
+        return false;
+
+    // The racial first. What it cannot break is left to the trinket.
+    return CastControlBreak(player, racialSpellId ? racialSpellId : trinketSpellInfo->Id, trinket);
 }
 
-bool TryUsePlayerbotInsigniaBreaker(Player* player)
-{
-    if (!player)
-        return false;
-
-    playerbot::PvpCoreConfig const& config = playerbot::PvpCore::GetConfig();
-    if (!config.moduleEnabled || !config.pvpCoreEnabled || !config.pvpClassSpellsEnabled)
-        return false;
-
-    if ((!playerbot::IsManagedRandomBot(player) && !playerbot::PlayerbotObcCloneManager::IsActiveClone(player)) ||
-        !player->IsInWorld() || !player->IsAlive())
-        return false;
-
-    bool const inActiveBattleground = player->InBattleground() &&
-        player->GetBattleground() &&
-        player->GetBattleground()->GetStatus() == STATUS_IN_PROGRESS;
-    bool const inActiveDuel = player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS;
-    if (!inActiveBattleground && !inActiveDuel)
-        return false;
-
-    if (player->IsBeingTeleportedFar() || player->IsBeingTeleportedNear())
-        return false;
-
-    if (!IsPlayerbotInsigniaCheckReady(player))
-        return false;
-
-    bool const hasBreakableAura = HasClassInsigniaBreakableAura(player);
-    if (!HasPlayerbotInsigniaCcDelayElapsed(player, hasBreakableAura))
-        return false;
-
-    // Humans use the custom class-specific insignia racial from
-    // GetHumanInsigniaRacialSpell() instead of looking for an equipped PvP
-    // trinket. This keeps the same 500ms CC delay/cooldown-safe fast path,
-    // but does not require a physical Insignia item in either trinket slot.
-    if (player->GetRace() == RACE_HUMAN)
-        return TryCastHumanInsigniaRacial(player);
-
-    return TryUseEquippedInsigniaTrinket(player);
-}
-
-// Stoneform's trigger (poison-dispel presence) does not overlap with the
-// generic loss-of-control mask HasClassInsigniaBreakableAura checks, so it
-// cannot share TryUsePlayerbotInsigniaBreaker's gate - a plain poison DoT
-// with no confuse component would never open that gate, and this needs to
-// fire for those too. This mirrors that function's own preamble instead.
 bool TryUsePlayerbotStoneformBreaker(Player* player)
 {
-    if (!player)
-        return false;
-
-    playerbot::PvpCoreConfig const& config = playerbot::PvpCore::GetConfig();
-    if (!config.moduleEnabled || !config.pvpCoreEnabled || !config.pvpClassSpellsEnabled)
-        return false;
-
-    if ((!playerbot::IsManagedRandomBot(player) && !playerbot::PlayerbotObcCloneManager::IsActiveClone(player)) ||
-        !player->IsInWorld() || !player->IsAlive())
-        return false;
-
-    if (player->GetRace() != RACE_DWARF)
-        return false;
-
-    bool const inActiveBattleground = player->InBattleground() &&
-        player->GetBattleground() &&
-        player->GetBattleground()->GetStatus() == STATUS_IN_PROGRESS;
-    bool const inActiveDuel = player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS;
-    if (!inActiveBattleground && !inActiveDuel)
-        return false;
-
-    if (player->IsBeingTeleportedFar() || player->IsBeingTeleportedNear())
-        return false;
-
-    return TryCastDwarfStoneformRacial(player);
+    return player && player->GetRace() == RACE_DWARF && CanBreakControlNow(player) && TryCastDwarfStoneformRacial(player);
 }
 
 enum class LifecycleObservationReason : uint8
@@ -2668,7 +2506,7 @@ void RandomBotParticipationManager::ProcessPlayerLifecycle(Player* player)
         LogShuffleBetweenRounds(player, "fence");
         return;
     }
-    TryUsePlayerbotInsigniaBreaker(player);
+    TryBreakControl(player);
     TryUsePlayerbotStoneformBreaker(player);
     TryCastPriestSpiritOfRedemption(player);
 

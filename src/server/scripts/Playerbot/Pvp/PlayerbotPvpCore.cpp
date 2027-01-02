@@ -92,7 +92,6 @@ Player const* GetInProgressDuelOpponent(Player const* player)
     return opponent && opponent->IsInWorld() && opponent->GetMapId() == player->GetMapId() ? opponent : nullptr;
 }
 void SetWarriorGapCloserDiagnostic(Player const* player, std::string const& diagnostic);
-void SetEveryManForHimselfDiagnostic(Player const* player, std::string const& diagnostic);
 uint32 ResolveKnownPlayerSpellInChain(Player const* player, uint32 spellId);
 bool IsPetSpellReady(Player const* player, uint32 spellId);
 bool IsSpellReady(Player const* player, uint32 spellId);
@@ -101,6 +100,9 @@ bool IsFriendlySupportTarget(Player const* player, Unit const* target);
 bool HasAuraFromSpellChain(Unit const* unit, uint32 baseSpellId);
 bool HasBreakableCrowdControl(Player const* observer, Unit const* unit);
 uint32 CountNearbyEnemies(Player const* player, float maxDistance);
+bool IsFightingWithinReach(Player const* player, Unit const* target);
+bool WantsWarStomp(Player const* player);
+bool WantsEscapeArtist(Player const* player, Unit const* target);
 SpellDecision SelectOutOfCombatEatDrinkOrMountSpell(Player const* player);
 SpellDecision SelectRacialSpell(Player const* player, Unit const* target, Unit const* allyTarget);
 bool HasActiveMovementEffectSpline(Player const* player);
@@ -166,13 +168,13 @@ constexpr uint32 kMageManaRubyUseSpellId = 22044;
 constexpr uint32 kMageManaRubyItemId = 8008;
 // Blood Fury has three class-flavored variants in this server's skill_line_ability
 // data (skillline 125), all Orc-only: 20572 is the base physical-attack-power
-// version (Warrior/Hunter/Rogue and anything else not covered below), 33697 is
-// the Shaman melee-AP-plus-spell-damage hybrid, and 33702 is the Warlock pure
-// spell-power version.
-constexpr uint32 kRacialOrcBloodFurySpellId = 20572;
-constexpr uint32 kRacialOrcBloodFuryShamanSpellId = 33697;
-constexpr uint32 kRacialOrcBloodFuryWarlockSpellId = 33702;
-constexpr uint32 kRacialTrollBloodlustSpellId = 20554;
+// version, 33697 the Shaman melee-AP-plus-spell-damage hybrid, and 33702 the
+// Warlock pure spell-power version. An orc knows one of them.
+// Berserking is three spells that share nothing but the name: the mana classes
+// are taught the first, warriors the second, rogues the third.
+constexpr std::array<uint32, 3> kRacialTrollBerserkingSpellIds = { 20554, 26296, 26297 };
+constexpr std::array<uint32, 3> kRacialOrcBloodFurySpellIds = { 20572, 33697, 33702 };
+constexpr uint32 kRacialGnomeEscapeArtistSpellId = 20589;
 constexpr uint32 kRacialNightElfShadowmeldSpellId = 20580;
 constexpr uint32 kRacialTaurenWarStompSpellId = 20549;
 constexpr uint32 kRacialUndeadWillOfTheForsakenSpellId = 7744;
@@ -627,79 +629,22 @@ bool IsWarlockSpellstoneItemEntry(uint32 itemEntry)
         return false;
     }
 
-    bool HasWillOfTheForsakenBreakableControl(Player const* player)
+    // Bleeds and diseases, which Stoneform ends as well.
+    bool HasBleedOrDisease(Player const* player)
     {
-        if (!player)
-            return false;
+        for (Unit::AuraApplicationMap::value_type const& appliedAura : player->GetAppliedAuras())
+        {
+            AuraApplication const* aurApp = appliedAura.second;
+            if (!aurApp || aurApp->IsPositive())
+                continue;
 
-        constexpr uint32 wotfMechanicMask =
-            (1u << MECHANIC_FEAR) |
-            (1u << MECHANIC_CHARM) |
-            (1u << MECHANIC_SLEEP);
+            SpellInfo const* spellInfo = aurApp->GetBase()->GetSpellInfo();
+            if (spellInfo->Dispel == DISPEL_DISEASE || (spellInfo->GetAllEffectsMechanicMask() & (1u << MECHANIC_BLEED)))
+                return true;
+        }
 
-        return player->HasUnitState(UNIT_STATE_FLEEING) ||
-            player->HasAuraWithMechanic(wotfMechanicMask);
-    }
-
-// Returns the aura that makes Every Man for Himself worth using, or nullptr.
-// Deliberately named rather than boolean: "it fired with nothing on me" cannot
-// be investigated without knowing what the check actually matched, and the
-// mechanic mask is broad enough that an unexpected aura carrying a snare or
-// root mechanic looks identical to real crowd control from outside.
-SpellInfo const* FindEveryManForHimselfBreakableAura(Player const* player)
-{
-    if (!player)
-        return nullptr;
-
-    for (auto const& auraPair : player->GetAppliedAuras())
-    {
-        AuraApplication const* application = auraPair.second;
-        if (!application || !application->GetBase())
-            continue;
-
-        // Helpful auras are never something to trinket out of. This is not a
-        // theoretical guard: the arena team markers ("Gold Team" 32724, "Green
-        // Team" 32725, and the 35774/35775 pair) carry MECHANIC_TURN in stock
-        // spell data, and MECHANIC_TURN sits inside the loss-of-control mask.
-        // Without this, every human in every arena reads as permanently crowd
-        // controlled and burns Every Man for Himself the moment the gate opens.
-        if (application->IsPositive())
-            continue;
-
-        SpellInfo const* spellInfo = application->GetBase()->GetSpellInfo();
-        if (!spellInfo)
-            continue;
-
-        if (spellInfo->Mechanic &&
-            (IMMUNE_TO_MOVEMENT_IMPAIRMENT_AND_LOSS_CONTROL_MASK & (1 << spellInfo->Mechanic)))
-            return spellInfo;
-
-        for (SpellEffectInfo const& effect : spellInfo->GetEffects())
-            if (application->HasEffect(effect.EffectIndex) && effect.IsEffect() && effect.Mechanic &&
-                (IMMUNE_TO_MOVEMENT_IMPAIRMENT_AND_LOSS_CONTROL_MASK & (1 << effect.Mechanic)))
-                return spellInfo;
-    }
-
-    return nullptr;
-}
-
-bool HasEveryManForHimselfBreakableControl(Player const* player)
-{
-    if (!player)
         return false;
-
-    // Same mechanic mask real spell 59752 grants immunity against (see
-    // SpellInfo::_InitializeExplicitTargetMask's SPELL_AURA_MECHANIC_IMMUNITY
-    // handling for 59752, which the custom 89148-89152 trinket spells are
-    // modeled on), so this stays in lockstep with what they actually clear.
-    //
-    // Routed through FindEveryManForHimselfBreakableAura rather than calling
-    // HasAuraWithMechanic directly, because that helper also filters out
-    // helpful auras - without which the arena team markers alone are enough to
-    // make this permanently true. See the note there.
-    return player->HasUnitState(UNIT_STATE_FLEEING) ||
-        FindEveryManForHimselfBreakableAura(player) != nullptr;
-}
+    }
 
 // The custom Every Man for Himself trinket equivalents are granted to Human
 // characters via a character_action insert keyed on class - see the class
@@ -729,23 +674,14 @@ uint32 GetCustomEveryManForHimselfSpellId(Player const* player)
     }
 }
 
-// Orc-only racial - see the kRacialOrcBloodFury* constants above for the
-// three class-flavored variants this server's skill_line_ability data grants.
-// Caller is responsible for checking RACE_ORC before using this.
-uint32 GetOrcBloodFurySpellId(Player const* player)
+// Whichever of these the bot knows and has ready; 0 if none.
+template <std::size_t N>
+uint32 FirstReadySpell(Player const* player, std::array<uint32, N> const& spellIds)
 {
-    if (!player)
-        return kRacialOrcBloodFurySpellId;
-
-    switch (player->GetClass())
-    {
-        case CLASS_SHAMAN:
-            return kRacialOrcBloodFuryShamanSpellId;
-        case CLASS_WARLOCK:
-            return kRacialOrcBloodFuryWarlockSpellId;
-        default:
-            return kRacialOrcBloodFurySpellId;
-    }
+    for (uint32 const spellId : spellIds)
+        if (IsSpellReady(player, spellId))
+            return spellId;
+    return 0;
 }
 
 bool HasCastTimeSpellTargetingPlayer(Unit const* caster, Player const* target)
@@ -814,6 +750,29 @@ bool HasCastTimeSpellTargetingPlayer(Unit const* caster, Player const* target)
             return nullptr;
 
         return candidates[urand(0u, static_cast<uint32>(candidates.size() - 1))];
+    }
+
+    // Any damage ends the grenade's stun, so it goes to somebody nobody is hitting
+    // when there is one, and to anybody otherwise.
+    Unit const* SelectSurpriseTarget(Player const* player, Unit const* target, float maxDistance)
+    {
+        if (!player || !player->FindMap())
+            return nullptr;
+
+        std::vector<Unit const*> untouched;
+        Map::PlayerList const& mapPlayers = player->FindMap()->GetPlayers();
+        for (Map::PlayerList::const_iterator itr = mapPlayers.begin(); itr != mapPlayers.end(); ++itr)
+        {
+            Player const* candidate = itr->GetSource();
+            if (candidate && candidate != target && candidate->getAttackers().empty() && HasHostileTarget(player, candidate) &&
+                player->IsWithinDistInMap(candidate, maxDistance) && player->IsWithinLOSInMap(candidate) &&
+                !HasBreakableCrowdControl(player, candidate))
+                untouched.push_back(candidate);
+        }
+
+        if (!untouched.empty())
+            return untouched[urand(0u, static_cast<uint32>(untouched.size() - 1))];
+        return SelectRandomEnemyWithoutBreakableCrowdControl(player, maxDistance);
     }
 
     bool HumanRecentlySawStealthTransition(Player const* player, float maxDistance)
@@ -1557,56 +1516,24 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
         if (player->HasStealthAura())
             return {};
 
-    // Every Man for Himself is still the Human racial - it is just implemented
-    // as five custom class-flavored variants (89148-89152) instead of the
-    // single real spell 59752, granted to Human characters via
-    // character_action based on class. Check this before the per-race switch
-    // below since it needs the class-based spell ID lookup rather than a
-    // single constant.
-    if (player->GetRace() == RACE_HUMAN && HasEveryManForHimselfBreakableControl(player))
-    {
-        if (uint32 const emfhSpellId = GetCustomEveryManForHimselfSpellId(player); emfhSpellId && IsSpellReady(player, emfhSpellId))
-        {
-            // Name what triggered it. Snares and roots are legitimate targets
-            // here, so the mask is not the suspect - but if this fires with the
-            // bot visibly untouched, the aura it matched is the only thing that
-            // can explain it.
-            {
-                SpellInfo const* trigger = FindEveryManForHimselfBreakableAura(player);
-                std::ostringstream emfhDiag;
-                emfhDiag << "spell=" << emfhSpellId
-                         << " trigger=" << (trigger ? std::to_string(trigger->Id) : std::string("none"))
-                         << " trigger_mechanic=" << (trigger ? uint32(trigger->Mechanic) : 0u)
-                         << " fleeing=" << (player->HasUnitState(UNIT_STATE_FLEEING) ? "yes" : "no")
-                         << " combat=" << (player->IsInCombat() ? "yes" : "no")
-                         << " aura_count=" << uint32(player->GetAppliedAuras().size());
-                SetEveryManForHimselfDiagnostic(player, emfhDiag.str());
-            }
-            return { "custom every man for himself", "break stun/root/fear/charm and other loss-of-control effects", emfhSpellId, playerbot::PvpClassSpellContext::TargetMode::Self };
-        }
-    }
+    // Will of the Forsaken and Every Man for Himself are not here: a bot under
+    // the control they break never gets as far as this selector. They go out from
+    // RandomBotParticipationManager::ProcessPlayerLifecycle (TryBreakControl).
 
     switch (player->GetRace())
     {
         case RACE_ORC:
-        {
-            bool const wantsThroughput = player->IsInCombat() &&
-                ((target && HasHostileTarget(player, target) && !HasBreakableCrowdControl(player, target)) ||
-                 (allyTarget && IsFriendlySupportTarget(player, allyTarget) && allyTarget->GetHealthPct() < 85.0f));
-            uint32 const bloodFurySpellId = GetOrcBloodFurySpellId(player);
-            if (wantsThroughput && IsSpellReady(player, bloodFurySpellId))
-                return { "racial blood fury", "orc racial throughput for healing or damage", bloodFurySpellId, playerbot::PvpClassSpellContext::TargetMode::Self };
+            // Attack power and spell damage: nothing in it for a healer's heals.
+            if (uint32 const bloodFurySpellId = FirstReadySpell(player, kRacialOrcBloodFurySpellIds);
+                bloodFurySpellId && IsFightingWithinReach(player, target))
+                return { "racial blood fury", "orc racial damage while hitting the target", bloodFurySpellId, playerbot::PvpClassSpellContext::TargetMode::Self };
             break;
-        }
         case RACE_TROLL:
-        {
-            bool const activelyDoingAnything = player->IsInCombat() ||
-                (target && HasHostileTarget(player, target)) ||
-                (allyTarget && IsFriendlySupportTarget(player, allyTarget) && allyTarget->GetHealthPct() < 95.0f);
-            if (activelyDoingAnything && IsSpellReady(player, kRacialTrollBloodlustSpellId))
-                return { "racial bloodlust", "troll racial haste while actively fighting or casting", kRacialTrollBloodlustSpellId, playerbot::PvpClassSpellContext::TargetMode::Self };
+            if (uint32 const berserkingSpellId = FirstReadySpell(player, kRacialTrollBerserkingSpellIds);
+                berserkingSpellId && (IsFightingWithinReach(player, target) ||
+                    (player->IsInCombat() && allyTarget && IsFriendlySupportTarget(player, allyTarget) && allyTarget->GetHealthPct() < 85.0f)))
+                return { "racial berserking", "troll racial haste while hitting the target or healing", berserkingSpellId, playerbot::PvpClassSpellContext::TargetMode::Self };
             break;
-        }
         case RACE_NIGHTELF:
         {
             Unit const* casterTargetingMe = SelectEnemyCastingAtPlayer(player, 45.0f);
@@ -1615,25 +1542,25 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
             break;
         }
         case RACE_TAUREN:
-            if (CountNearbyEnemies(player, 10.0f) >= 2 && IsSpellReady(player, kRacialTaurenWarStompSpellId))
-                return { "racial war stomp", "stomp clustered nearby enemies", kRacialTaurenWarStompSpellId, playerbot::PvpClassSpellContext::TargetMode::Self };
-            break;
-        case RACE_UNDEAD_PLAYER:
-            if (HasWillOfTheForsakenBreakableControl(player) && IsSpellReady(player, kRacialUndeadWillOfTheForsakenSpellId))
-                return { "racial will of the forsaken", "break fear charm or sleep", kRacialUndeadWillOfTheForsakenSpellId, playerbot::PvpClassSpellContext::TargetMode::Self };
+            if (IsSpellReady(player, kRacialTaurenWarStompSpellId) && WantsWarStomp(player))
+                return { "racial war stomp", "stomp the enemies around", kRacialTaurenWarStompSpellId, playerbot::PvpClassSpellContext::TargetMode::Self };
             break;
         case RACE_DWARF:
-            if (HasPoisonEffect(player) && IsSpellReady(player, kRacialDwarfStoneformSpellId))
-                return { "racial stoneform", "remove poison effects", kRacialDwarfStoneformSpellId, playerbot::PvpClassSpellContext::TargetMode::Self };
+            if (IsSpellReady(player, kRacialDwarfStoneformSpellId) &&
+                (HasPoisonEffect(player) || (player->HealthBelowPct(60) && HasBleedOrDisease(player))))
+                return { "racial stoneform", "remove poison, disease and bleed effects", kRacialDwarfStoneformSpellId, playerbot::PvpClassSpellContext::TargetMode::Self };
             break;
         case RACE_GNOME:
         {
+            if (IsSpellReady(player, kRacialGnomeEscapeArtistSpellId) && WantsEscapeArtist(player, target))
+                return { "racial escape artist", "get out of a root or snare", kRacialGnomeEscapeArtistSpellId, playerbot::PvpClassSpellContext::TargetMode::Self };
+
             // 30 yards is a deliberate subset of the spell's real 45 yard range,
             // not a bug - the castability gate in SelectClassOrUtilitySpell is
             // what stops an unusable pick from starving class selection.
-            Unit const* surpriseTarget = IsSpellReady(player, kRacialGnomeSurpriseSpellId) ? SelectRandomEnemyWithoutBreakableCrowdControl(player, 30.0f) : nullptr;
+            Unit const* surpriseTarget = IsSpellReady(player, kRacialGnomeSurpriseSpellId) ? SelectSurpriseTarget(player, target, 30.0f) : nullptr;
             if (surpriseTarget)
-                return { "racial surprise", "throw surprise grenade at random non-cc enemy", kRacialGnomeSurpriseSpellId, playerbot::PvpClassSpellContext::TargetMode::Enemy, surpriseTarget->GetGUID() };
+                return { "racial surprise", "throw surprise grenade at an enemy the team is not hitting", kRacialGnomeSurpriseSpellId, playerbot::PvpClassSpellContext::TargetMode::Enemy, surpriseTarget->GetGUID() };
             break;
         }
         case RACE_HUMAN:
@@ -6929,6 +6856,89 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
         return nearest;
     }
 
+    // In combat and able to hit this target now, so that a short damage buff is
+    // not spent on the way there or on somebody it may not hit.
+    bool IsFightingWithinReach(Player const* player, Unit const* target)
+    {
+        if (!player->IsInCombat() || !HasHostileTarget(player, target) ||
+            IsTargetInvalidByImmunity(player, target) || HasBreakableCrowdControl(player, target))
+            return false;
+
+        if (FightsByHand(player))
+            return player->IsWithinMeleeRange(target);
+        return player->IsWithinDistInMap(target, 30.0f) && player->IsWithinLOSInMap(target);
+    }
+
+    // Two enemies to catch, or one to get off a bot that should not be in melee
+    // or is losing. Whoever is stunned or sheeped already does not count.
+    bool WantsWarStomp(Player const* player)
+    {
+        if (!player->FindMap())
+            return false;
+
+        uint32 enemies = 0;
+        Map::PlayerList const& mapPlayers = player->FindMap()->GetPlayers();
+        for (Map::PlayerList::const_iterator itr = mapPlayers.begin(); itr != mapPlayers.end(); ++itr)
+        {
+            // The stomp reaches 10 yards and takes half a second.
+            Player const* enemy = itr->GetSource();
+            if (enemy && player->IsWithinDistInMap(enemy, 8.0f) && HasHostileTarget(player, enemy) &&
+                !enemy->HasUnitState(UNIT_STATE_CONTROLLED) && !IsTargetInvalidByImmunity(player, enemy) &&
+                player->IsWithinLOSInMap(enemy))
+                ++enemies;
+        }
+
+        if (enemies >= 2)
+            return true;
+        if (!enemies || (FightsByHand(player) && !player->HealthBelowPct(40)))
+            return false;
+
+        Unit const* attacker = SelectDefensiveFormThreat(player);
+        return attacker && player->IsWithinDistInMap(attacker, 8.0f);
+    }
+
+    // Everything harmful on the bot that this set of mechanics would end, as the
+    // mechanics it was found by. Helpful auras are left out: the arena team markers
+    // (32724, 32725, 35774, 35775) carry MECHANIC_TURN in stock data. So is what
+    // ends by itself within minRemainingMs.
+    uint32 GetHarmfulMechanics(Player const* player, uint32 mechanics, int32 minRemainingMs)
+    {
+        uint32 found = 0;
+        for (auto const& auraPair : player->GetAppliedAuras())
+        {
+            AuraApplication const* application = auraPair.second;
+            if (!application || application->IsPositive())
+                continue;
+
+            Aura const* aura = application->GetBase();
+            if (!aura->IsPermanent() && aura->GetDuration() < minRemainingMs)
+                continue;
+
+            SpellInfo const* spellInfo = aura->GetSpellInfo();
+            uint32 auraMechanics = spellInfo->Mechanic ? 1u << spellInfo->Mechanic : 0;
+            for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+                if (application->HasEffect(effect.EffectIndex) && effect.Mechanic)
+                    auraMechanics |= 1u << effect.Mechanic;
+            found |= auraMechanics & mechanics;
+        }
+        return found;
+    }
+
+    constexpr uint32 kMovementMechanics = (1u << MECHANIC_ROOT) | (1u << MECHANIC_SNARE);
+
+    bool WantsEscapeArtist(Player const* player, Unit const* target)
+    {
+        if (!GetHarmfulMechanics(player, kMovementMechanics, 2000))
+            return false;
+        if (playerbot::PvpCore::IsBattlegroundFlagCarrier(player))
+            return true;
+        if (!player->IsInCombat())
+            return false;
+        if (FightsByHand(player))
+            return HasHostileTarget(player, target) && !player->IsWithinMeleeRange(target);
+        return SelectDefensiveFormThreat(player) != nullptr;
+    }
+
     // Somebody to charge to get away from the melee on the bot: a lone enemy
     // that does not fight by hand, clear of everyone who does. The one that
     // leaves the most room wins.
@@ -7764,23 +7774,10 @@ struct WarriorGapCloserDiagnosticEntry
 
 std::unordered_map<uint64, WarriorGapCloserDiagnosticEntry> g_WarriorGapCloserDiagnosticByGuid;
 
-// Every Man for Himself gets its own slot rather than sharing the gap-closer
-// one. It fires once and the shared slot is rewritten on the very next decision
-// tick, so by the time anyone can type a command the evidence is gone. This
-// records only when the racial is actually chosen, so it persists until the
-// next time it happens.
-std::unordered_map<uint64, WarriorGapCloserDiagnosticEntry> g_EveryManForHimselfDiagnosticByGuid;
-
-void SetEveryManForHimselfDiagnostic(Player const* player, std::string const& diagnostic)
-{
-    if (!player)
-        return;
-
-    WarriorGapCloserDiagnosticEntry& entry =
-        playerbot::LockedGetOrCreate(g_EveryManForHimselfDiagnosticByGuid, player->GetGUID().GetRawValue());
-    entry.recordedMs = GameTime::GetGameTimeMS();
-    entry.text = diagnostic;
-}
+// What last freed the bot from control (a racial or a trinket) gets its own
+// slot rather than sharing the gap-closer one: it happens once in minutes and
+// has to be readable long after the moment.
+std::unordered_map<uint64, WarriorGapCloserDiagnosticEntry> g_ControlBreakDiagnosticByGuid;
 
 // The timestamp is not decoration. This snapshot is only refreshed when the
 // warrior selector actually runs, so a stale entry looks exactly like a live
@@ -8716,12 +8713,7 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
         return utilityDecision;
 
     if (!HasHostileTarget(player, target) && !allyTarget)
-    {
-        if (SpellDecision const racialDecision = SelectRacialSpell(player, target, allyTarget); racialDecision.spellId)
-            return racialDecision;
-
         return {};
-    }
 
     return SelectClassicClassSpell(player, target, allyTarget, profileSelection);
 }
@@ -10185,6 +10177,66 @@ float PvpCore::SpellRangeFactor(Player const* player)
 bool PvpCore::CanMageBlinkOutOfControl(Player const* player)
 {
     return IsMageBlinkableControl(player) && IsSpellReady(player, 1953);
+}
+
+uint32 PvpCore::GetControlBreakMechanics(SpellInfo const* spellInfo)
+{
+    // Only an immunity that also ends what is already there.
+    if (!spellInfo || !spellInfo->HasAttribute(SPELL_ATTR1_DISPEL_AURAS_ON_IMMUNITY))
+        return 0;
+
+    // The general trinket and the stock human racial: the data names one
+    // mechanic, SpellInfo makes it all of them.
+    if (spellInfo->Id == 42292 || spellInfo->Id == 59752)
+        return IMMUNE_TO_MOVEMENT_IMPAIRMENT_AND_LOSS_CONTROL_MASK;
+
+    uint32 mechanics = 0;
+    for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+        if (effect.IsAura(SPELL_AURA_MECHANIC_IMMUNITY) && effect.MiscValue > 0 && effect.MiscValue < 32)
+            mechanics |= 1u << effect.MiscValue;
+    return mechanics & IMMUNE_TO_MOVEMENT_IMPAIRMENT_AND_LOSS_CONTROL_MASK;
+}
+
+uint32 PvpCore::GetControlBreakingRacial(Player const* player)
+{
+    if (!player)
+        return 0;
+
+    uint32 spellId = 0;
+    switch (player->GetRace())
+    {
+        case RACE_UNDEAD_PLAYER: spellId = kRacialUndeadWillOfTheForsakenSpellId; break;
+        case RACE_HUMAN: spellId = GetCustomEveryManForHimselfSpellId(player); break;
+        default: break;
+    }
+    return spellId && player->HasSpell(spellId) ? spellId : 0;
+}
+
+bool PvpCore::ShouldBreakControl(Player const* player, SpellInfo const* breakerInfo)
+{
+    uint32 const mechanics = GetControlBreakMechanics(breakerInfo);
+    if (!player || !mechanics)
+        return false;
+
+    // Not for the last second of it.
+    uint32 const found = GetHarmfulMechanics(player, mechanics, 1000);
+    if (found & ~kMovementMechanics)
+        return true;
+    if (!found)
+        return false;
+
+    // These cool down for minutes. Spent on every Hamstring, they are gone when
+    // the stun comes, so a root or a snare has to cost the bot something.
+    if (IsBattlegroundFlagCarrier(player))
+        return true;
+
+    bool const rooted = (found & (1u << MECHANIC_ROOT)) != 0;
+    if (FightsByHand(player))
+    {
+        Unit const* target = player->GetVictim() ? player->GetVictim() : ObjectAccessor::GetUnit(*player, player->GetTarget());
+        return rooted && HasHostileTarget(player, target) && !player->IsWithinMeleeRange(target);
+    }
+    return player->HealthBelowPct(rooted ? 70 : 40) && SelectDefensiveFormThreat(player);
 }
 
 bool PvpCore::CanHunterBestialWrathOutOfControl(Player const* player)
@@ -11927,13 +11979,30 @@ FlagCarrierDirective PvpCore::SelectFlagCarrierDirectiveSkeleton(PvpValues const
         return ArenaTeamInteractionType::None;
     }
 
-std::string PvpCore::GetLastEveryManForHimselfDiagnostic(Player const* player)
+void PvpCore::NoteControlBreak(Player const* player, uint32 spellId)
+{
+    if (!player)
+        return;
+
+    std::ostringstream text;
+    text << "spell=" << spellId << " on=";
+    for (auto const& auraPair : player->GetAppliedAuras())
+        if (auraPair.second && !auraPair.second->IsPositive())
+            text << auraPair.first << ' ';
+    WarriorGapCloserDiagnosticEntry& entry =
+        playerbot::LockedGetOrCreate(g_ControlBreakDiagnosticByGuid, player->GetGUID().GetRawValue());
+    entry.recordedMs = GameTime::GetGameTimeMS();
+    entry.text = text.str();
+    TC_LOG_DEBUG("playerbots.pvp.class", "Playerbot control break: bot={} {}", player->GetName(), entry.text);
+}
+
+std::string PvpCore::GetLastControlBreak(Player const* player)
 {
     if (!player)
         return std::string();
 
     if (WarriorGapCloserDiagnosticEntry const* entry =
-            playerbot::LockedFind(g_EveryManForHimselfDiagnosticByGuid, player->GetGUID().GetRawValue()))
+            playerbot::LockedFind(g_ControlBreakDiagnosticByGuid, player->GetGUID().GetRawValue()))
     {
         uint32 const nowMs = GameTime::GetGameTimeMS();
         uint32 const ageMs = entry->recordedMs != 0 && nowMs >= entry->recordedMs ? nowMs - entry->recordedMs : 0;

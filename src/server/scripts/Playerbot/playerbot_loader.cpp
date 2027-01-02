@@ -924,8 +924,8 @@ void ReportMatchBot(ChatHandler* handler, Player* observer, Battleground* battle
     handler->PSendSysMessage("move: %s", moveDiag.c_str());
     std::string const execDiag = playerbot::PvpClassActions::GetLastExecutionStatus(bot);
     handler->PSendSysMessage("exec: %s", execDiag.c_str());
-    if (std::string const emfhDiag = playerbot::PvpCore::GetLastEveryManForHimselfDiagnostic(bot); !emfhDiag.empty())
-        handler->PSendSysMessage("emfh: %s", emfhDiag.c_str());
+    if (std::string const breakDiag = playerbot::PvpCore::GetLastControlBreak(bot); !breakDiag.empty())
+        handler->PSendSysMessage("control break: %s", breakDiag.c_str());
 
     std::vector<playerbot::PvpClassActions::ExecutionHistoryEntry> const history = playerbot::PvpClassActions::GetExecutionHistory(bot);
     constexpr size_t kHistoryShown = 12;
@@ -1797,10 +1797,10 @@ public:
             std::string const execDiag = playerbot::PvpClassActions::GetLastExecutionStatus(bot);
             handler->PSendSysMessage("   exec: %s", execDiag.empty() ? "(none recorded)" : execDiag.c_str());
 
-            // Sticky: only written when Every Man for Himself is actually
-            // chosen, so it can be read long after the moment has passed.
-            if (std::string const emfhDiag = playerbot::PvpCore::GetLastEveryManForHimselfDiagnostic(bot); !emfhDiag.empty())
-                handler->PSendSysMessage("   emfh: %s", emfhDiag.c_str());
+            // Sticky: only written when a racial or trinket is actually used,
+            // so it can be read long after the moment has passed.
+            if (std::string const breakDiag = playerbot::PvpCore::GetLastControlBreak(bot); !breakDiag.empty())
+                handler->PSendSysMessage("   control break: %s", breakDiag.c_str());
 
             // Warrior gap closers have a lot of independent gates (known rank,
             // cooldown, stance, rage, min/max range, combat) and a failure in
