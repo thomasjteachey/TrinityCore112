@@ -88,7 +88,7 @@ local function Fetch()
         wait(3)
     end
 end
-local function WarMode(on)
+local function AskFlagger(on, last)
     GM(".npc add temp 900201", 1.5)
     Secure('TargetUnit("Grix Warbrand")') wait(0.5)
     Secure('InteractUnit("target")') wait(1.5)
@@ -97,12 +97,25 @@ local function WarMode(on)
     for i = 1, #options, 2 do
         if options[i]:find(on and "^Flag me" or "^Remove my") then found = (i + 1) / 2 end
     end
-    Check(found, "the flagger offers to switch War Mode " .. (on and "on" or "off"))
+    if found or last then Check(found, "the flagger offers to switch War Mode " .. (on and "on" or "off")) end
     if found then SelectGossipOption(found) end
     wait(1)
     CloseGossip()
     Secure('TargetUnit("Grix Warbrand")') wait(0.3)
     GM(".npc delete", 1.5)
+end
+-- An armed bot fights, and nobody gets a word in while it fears them: the bots stand still for as long as this takes.
+local function WarMode(on)
+    for _, name in ipairs(bots) do GM(".freeze " .. name, 0.5) end
+    for try = 1, 5 do
+        GM(".unaura all", 0.5)
+        AskFlagger(on, try == 5)
+        for _ = 1, 6 do if (UnitIsPVPFreeForAll("player") and true or false) == on then break end wait(0.5) end
+        if (UnitIsPVPFreeForAll("player") and true or false) == on then break end
+        wait(2)
+    end
+    Check((UnitIsPVPFreeForAll("player") and true or false) == on, "War Mode is " .. (on and "on" or "off"))
+    for _, name in ipairs(bots) do GM(".unfreeze " .. name, 0.5) end
 end
 -- Whoever a tale has sent: the one that speaks to us. A bot just revived or just out of a fight is not free yet.
 local function Comer(tale, seconds)
@@ -110,14 +123,18 @@ local function Comer(tale, seconds)
     local ear = CreateFrame("Frame")
     ear:RegisterEvent("CHAT_MSG_SAY") ear:RegisterEvent("CHAT_MSG_EMOTE") ear:RegisterEvent("CHAT_MSG_TEXT_EMOTE")
     ear:SetScript("OnEvent", function(_, _, _, name) if First(name) ~= "" and not Same(name, UnitName("player")) then who = who or First(name) end end)
-    setOut = nil
-    for _ = 1, 12 do
-        GM(".tales force " .. tale .. " " .. First(UnitName("player")) .. " near", 1)
-        if setOut then break end
-        wait(4)
+    for _ = 1, 2 do
+        setOut = nil
+        for _ = 1, 12 do
+            GM(".tales force " .. tale .. " " .. First(UnitName("player")) .. " near", 1)
+            if setOut then break end
+            wait(4)
+        end
+        local till = GetTime() + seconds
+        while not who and GetTime() < till do wait(0.5) end
+        if who then break end
+        GM(".tales stop", 3)
     end
-    local till = GetTime() + seconds
-    while not who and GetTime() < till do wait(0.5) end
     ear:UnregisterAllEvents()
     return who
 end
@@ -241,4 +258,4 @@ CreateFrame("Frame"):SetScript("OnUpdate", function()
         if coroutine.status(script) == "dead" then script = nil else wake = at or 0 end
     end
 end)
-MadosSelfTestScenario = { {"wait", 380}, {"quit"} }
+MadosSelfTestScenario = { {"wait", 460}, {"quit"} }
