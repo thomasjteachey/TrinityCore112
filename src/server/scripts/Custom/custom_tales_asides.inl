@@ -23,6 +23,9 @@
 // lives. They are neutral all the while and can be attacked: then it is over, and
 // they are fighters like any other bot.
 //
+// What belongs to one zone alone is in custom_tales_zones.inl, and plays by the
+// same rules, except that it may ask something.
+//
 // An aside is a function that queues what happens (Line, Go, Then) from the spot
 // it is played on. Forward is towards the person it was staged for. What is said,
 // and by whom, is in custom_tales_lines.cpp: Line(s, 3) is the aside's line 3.
@@ -30,6 +33,7 @@
     using Tales::Aside;
 
     struct Sketch;
+    struct ZoneScene;
     using Turn = std::function<void(Sketch&)>;
 
     struct Sketch
@@ -61,6 +65,17 @@
         uint32 StepAt = 0;
         std::vector<ObjectGuid> Things;
         ObjectGuid Animal;
+
+        // One that belongs to the zone (custom_tales_zones.inl).
+        ZoneScene const* Script = nullptr;
+        std::array<ObjectGuid, 6> Beasts;
+        std::array<bool, 4> Led{};              // told where to look: it is left alone
+        uint32 Sky = 0;                         // an Atmosphere::Owner
+        bool Ghosts = false;
+        size_t AskedAt = 0;
+        uint32 AskUntil = 0;                    // waiting for somebody's answer
+        uint32 AskWants = 0;                    // a TEXT_EMOTE; 0: a nod will do
+        ObjectGuid Answerer;
     };
 
     std::list<Sketch> g_sketches;
@@ -100,6 +115,24 @@
             bot->SetStandState(state);
     }
 
+    void Utter(Sketch& s, size_t who, std::string const& text, Emote gesture, bool shout)
+    {
+        Player* bot = On(s, who);
+        if (!bot || !bot->IsAlive())
+            return;
+        Speak(bot, nullptr, text, false, shout);
+        // It may have walked out of earshot: whoever it is for has the line all the same.
+        if (Player* listener = Find(s.Person); listener && !shout && listener->GetMap() == bot->GetMap() &&
+            bot->GetExactDist(listener) > sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_SAY))
+        {
+            WorldPacket data;
+            ChatHandler::BuildChatPacket(data, CHAT_MSG_SAY, LANG_UNIVERSAL, bot, bot, text);
+            listener->SendDirectMessage(&data);
+        }
+        if (gesture != EMOTE_ONESHOT_NONE)
+            bot->HandleEmoteCommand(gesture);
+    }
+
     // The aside's line of this number, with a gesture that goes with it.
     void Line(Sketch& s, uint8 number, Emote with = EMOTE_ONESHOT_NONE, bool shout = false)
     {
@@ -118,20 +151,7 @@
             {
                 if (t.Unsaid)
                     --t.Unsaid;
-                Player* bot = On(t, who);
-                if (!bot || !bot->IsAlive())
-                    return;
-                Speak(bot, nullptr, part, false, shout);
-                // It may have walked out of earshot: whoever it is for has the line all the same.
-                if (Player* listener = Find(t.Person); listener && !shout && listener->GetMap() == bot->GetMap() &&
-                    bot->GetExactDist(listener) > sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_SAY))
-                {
-                    WorldPacket data;
-                    ChatHandler::BuildChatPacket(data, CHAT_MSG_SAY, LANG_UNIVERSAL, bot, bot, part);
-                    listener->SendDirectMessage(&data);
-                }
-                if (gesture != EMOTE_ONESHOT_NONE)
-                    bot->HandleEmoteCommand(gesture);
+                Utter(t, who, part, gesture, shout);
             });
             s.Cursor += std::clamp<uint32>(1200 + uint32(part.size()) * 40, 1700, 6000);
         }
@@ -216,7 +236,7 @@
         if (!bot || !entry)
             return;
         Position const at = Spot(s, forward, right);
-        if (GameObject* thing = bot->SummonGameObject(entry, at.GetPositionX(), at.GetPositionY(), at.GetPositionZ(), s.O, QuaternionData(), 150s, GO_SUMMON_TIMED_DESPAWN))
+        if (GameObject* thing = bot->SummonGameObject(entry, at.GetPositionX(), at.GetPositionY(), at.GetPositionZ(), s.O, QuaternionData(), 240s, GO_SUMMON_TIMED_DESPAWN))
             s.Things.push_back(thing->GetGUID());
     }
 
@@ -227,7 +247,7 @@
             return nullptr;
         Position at = Spot(s, forward, right);
         at.SetOrientation(s.O + turn);
-        Creature* animal = bot->SummonCreature(entry, at, TEMPSUMMON_TIMED_DESPAWN, 150s);
+        Creature* animal = bot->SummonCreature(entry, at, TEMPSUMMON_TIMED_DESPAWN, 240s);
         if (!animal)
             return nullptr;
         animal->SetReactState(REACT_PASSIVE);
@@ -952,6 +972,8 @@
         return std::any_of(std::begin(kAsideCostumes), std::end(kAsideCostumes), [what](AsideCostume const& costume) { return costume.What == what; });
     }
 
+#include "custom_tales_zones.inl"
+
     // --- running one --------------------------------------------------------
 
     void Enter(Sketch& s, Sketch::Stage stage)
@@ -1026,7 +1048,7 @@
     {
         if (s.Now == Sketch::Stage::Done)
             return;
-        TC_LOG_INFO("scripts.tales", "Aside {} ({}) for {} is over: {}.", s.Id, Tales::KeyOf(s.What), s.PersonName, why);
+        TC_LOG_INFO("scripts.tales", "Aside {} ({}) for {} is over: {}.", s.Id, NameOf(s), s.PersonName, why);
         for (ObjectGuid const& guid : s.Cast)
         {
             PveManager::ClearNoticeErrand(guid);
@@ -1048,6 +1070,7 @@
             if (bot->IsAlive() && !bot->IsStandState())
                 bot->SetStandState(UNIT_STAND_STATE_STAND);
         }
+        TidyUp(s);
         if (Player* bot = On(s, 0))
         {
             for (ObjectGuid const& guid : s.Things)
@@ -1058,16 +1081,17 @@
         }
         s.Beats.clear();
         s.Hook = nullptr;
+        s.AskUntil = 0;
         Enter(s, Sketch::Stage::Done);
     }
 
-    bool BeginAside(Player* person, Aside what, bool near)
+    bool BeginAside(Player* person, Aside what, bool near, ZoneScene const* script = nullptr)
     {
         AsideInfo const* info = InfoOf(what);
-        if (!info)
+        if (!info && !script)
             return false;
-        std::vector<Player*> cast;
-        bool const costumed = IsCostumed(what);
+        size_t const size = script ? script->Size : info->Size;
+        bool const costumed = script ? script->Costumed : IsCostumed(what);
         std::vector<Player*> free;
         for (auto const& pair : ObjectAccessor::GetPlayers())
             if (Player* bot = pair.second; bot != person && IsFree(bot) && Unwatched(bot, person) && bot->GetTeam() == person->GetTeam() &&
@@ -1076,14 +1100,15 @@
                 int32(bot->GetLevel()) >= int32(person->GetLevel()) - 3 && bot->GetLevel() <= person->GetLevel() + 15 &&
                 !(costumed && bot->GetClass() == CLASS_DRUID) && !(what == Aside::Blade && !bot->GetWeaponForAttack(BASE_ATTACK)))
                 free.push_back(bot);
-        if (free.size() < info->Size)
+        if (free.size() < size)
             return false;
         Trinity::Containers::RandomShuffle(free);
-        free.resize(info->Size);
+        free.resize(size);
 
         Sketch& s = g_sketches.emplace_back();
         s.Id = ++g_nextSketch;
         s.What = what;
+        s.Script = script;
         s.Since = Now();
         s.Near = near;
         s.Person = person->GetGUID();
@@ -1100,7 +1125,7 @@
             LeaveAlone(bot, true);
         }
         KeepPeace(s);
-        TC_LOG_INFO("scripts.tales", "Aside {} ({}) sets out for {}: {}.", s.Id, Tales::KeyOf(what), s.PersonName, names);
+        TC_LOG_INFO("scripts.tales", "Aside {} ({}) sets out for {}: {}.", s.Id, NameOf(s), s.PersonName, names);
         return true;
     }
 
@@ -1119,7 +1144,7 @@
         if (!s.Unsaid || (person->IsAlive() && !person->IsInCombat() && person->GetExactDist2d(s.X, s.Y) < 32.0f))
             return false;
         if (!s.Held)
-            TC_LOG_INFO("scripts.tales", "Aside {} ({}) waits for {}, {}.", s.Id, Tales::KeyOf(s.What), s.PersonName,
+            TC_LOG_INFO("scripts.tales", "Aside {} ({}) waits for {}, {}.", s.Id, NameOf(s), s.PersonName,
                 person->IsInCombat() ? "who is in a fight" : "who has gone out of earshot");
         s.Held += std::max<uint32>(1, passed);
         for (auto& beat : s.Beats)
@@ -1212,6 +1237,8 @@
                         if (Player* bot = On(s, costume.Who))
                             PutOn(bot, look);
                     }
+                if (s.Script)
+                    DressForZone(s);
                 for (size_t i = 0; i < s.Cast.size(); ++i)
                     Halt(s, i);
                 s.OrderAt = 0;
@@ -1232,9 +1259,9 @@
                         lead->GetPosition(s.X, s.Y, s.Z);
                         s.O = lead->GetAbsoluteAngle(person);
                         s.Cursor = now;
-                        TC_LOG_INFO("scripts.tales", "Aside {} ({}) begins for {}, {:.0f} yards off.", s.Id, Tales::KeyOf(s.What), s.PersonName, away);
+                        TC_LOG_INFO("scripts.tales", "Aside {} ({}) begins for {}, {:.0f} yards off.", s.Id, NameOf(s), s.PersonName, away);
                         Enter(s, Sketch::Stage::Playing);
-                        return InfoOf(s.What)->Play(s);
+                        return s.Script ? PlayZoneScene(s) : InfoOf(s.What)->Play(s);
                     }
                 }
                 if (now - s.Since > 150 * IN_MILLISECONDS || away > 400.0f)
@@ -1273,6 +1300,13 @@
                         Finish(s, "they did not stay for it");
                     return;
                 }
+                if (s.AskUntil)
+                {
+                    s.Since += passed;
+                    if (now < s.AskUntil)
+                        return;
+                    Answered(s, false);
+                }
                 if (now - s.Since > 120 * IN_MILLISECONDS)
                     return Finish(s, "it went on too long");
                 while (!s.Beats.empty() && s.Beats.front().first <= now)
@@ -1287,7 +1321,7 @@
                     Turn const hook = s.Hook;       // it may put another in its place
                     hook(s);
                 }
-                if (!s.Beats.empty() || s.Hook)
+                if (!s.Beats.empty() || s.Hook || s.AskUntil)
                     return;
                 // And on with the day, away from whoever was looking.
                 for (size_t i = 0; i < s.Cast.size(); ++i)
@@ -1356,6 +1390,17 @@
                 later(45, 90);
                 continue;
             }
+
+            // What this zone has and no other, more often than not.
+            if (urand(1, 100) <= s_cfg.ZoneChance)
+                if (ZoneScene const* scene = PickZoneScene(person))
+                {
+                    if (BeginAside(person, Aside::Any, false, scene))
+                        later(s_cfg.AsideMinMinutes * MINUTE, s_cfg.AsideMaxMinutes * MINUTE);
+                    else
+                        later(45, 90);
+                    continue;
+                }
 
             std::vector<Aside> open;
             for (AsideInfo const& info : kAsides)
