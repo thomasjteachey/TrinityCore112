@@ -27,6 +27,7 @@
 
 class Map;
 class Player;
+class Unit;
 class WorldObject;
 struct Position;
 
