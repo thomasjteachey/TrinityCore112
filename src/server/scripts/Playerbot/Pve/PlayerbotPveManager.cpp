@@ -21202,7 +21202,7 @@ namespace playerbot
     }
 
     PveManager::SceneLanding PveManager::FindSceneSpot(Player* person, float yards, float angle,
-        float& x, float& y, float& z)
+        float& x, float& y, float& z, bool inView /*= true*/)
     {
         if (!person || !person->IsInWorld() || !person->GetMap())
             return SceneLanding::Refused;
@@ -21210,11 +21210,21 @@ namespace playerbot
         // Outwards from the direction asked for, one side then the other.
         for (float const turn : { 0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.8f, -1.8f, 3.1f })
         {
-            person->GetNearPoint(person, x, y, z, yards, angle + turn);
-            person->UpdateAllowedPositionZ(x, y, z);
+            if (inView)
+            {
+                person->GetNearPoint(person, x, y, z, yards, angle + turn);
+                person->UpdateAllowedPositionZ(x, y, z);
+            }
+            else
+            {
+                // GetNearPoint would turn towards what they can see.
+                z = person->GetPositionZ();
+                person->GetNearPoint2D(person, x, y, yards, angle + turn);
+                SettleOnGround(person, x, y, z);
+            }
             if (std::fabs(z - person->GetPositionZ()) > yards * 0.5f ||
                 person->GetMap()->IsInWater(PHASEMASK_NORMAL, x, y, z) ||
-                !person->IsWithinLOS(x, y, z + 1.5f))
+                (inView && !person->IsWithinLOS(x, y, z + 1.5f)))
                 continue;
 
             WalkPathResult const path = CheckWalkPath(person, x, y, z);
