@@ -313,7 +313,7 @@ namespace
     struct HerdAI : public MenageriePetAI
     {
         HerdAI(Creature* creature, ObjectGuid owner, ObjectGuid target, Pet const& pet)
-            : MenageriePetAI(creature, owner), _target(target), _damage(TRAMPLE + TRAMPLE_SKILL * pet.Total() / (SKILL_MAX * SKILLS)) { }
+            : MenageriePetAI(creature, owner), _target(target), _damage(TRAMPLE + TRAMPLE_SKILL * pet.Total() / (SKILL_MAX * float(SKILLS))) { }
 
         void UpdateAI(uint32 /*diff*/) override
         {
