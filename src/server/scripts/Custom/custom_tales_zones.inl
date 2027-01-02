@@ -809,7 +809,11 @@
                             --t.Unsaid;
                         Speech(t, cue.Who, text, cue.N, cue.Shout, cue.AtYou);
                     });
-                    s.Cursor += std::clamp<uint32>(1300 + uint32(text.size()) * 42, 1800, 7000);
+                    // A question can be answered as soon as it has been asked; the time to read it comes on top.
+                    if (i + 1 < scene.Cues.size() && scene.Cues[i + 1].What == Verb::Ask)
+                        s.Cursor += 400;
+                    else
+                        s.Cursor += std::clamp<uint32>(1300 + uint32(text.size()) * 42, 1800, 7000);
                     break;
                 }
                 case Verb::Wait:
@@ -841,7 +845,7 @@
                         Cue const& asked = t.Script->Cues[i];
                         t.AskedAt = i;
                         t.AskWants = asked.M;
-                        t.AskUntil = Now() + asked.N * IN_MILLISECONDS;
+                        t.AskUntil = Now() + (asked.N + 4) * IN_MILLISECONDS;
                         for (uint8 who = 0; who < t.Cast.size(); ++who)
                             if (!t.Led[who])
                                 Gaze(t, who, t.Person);
@@ -863,7 +867,7 @@
     {
         size_t const asked = s.AskedAt;
         s.AskUntil = 0;
-        s.Cursor = Now();
+        s.Cursor = Now() + 900;
         ZoneScene const& scene = *s.Script;
         size_t const onYes = CueFrom(scene, asked, Verb::Yes);
         size_t const onNo = CueFrom(scene, asked, Verb::No);

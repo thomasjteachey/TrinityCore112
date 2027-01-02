@@ -1143,7 +1143,7 @@ beast a 2098 -2 3 left
 prop lantern 1 0.8
 0: I lost the road an hour ago. Then I lost the other road. That ram's been going the right way the whole time, and I've been pulling him back.
 a: Baa.
-0: I said, who's the dwarf here? I said, which of us can read?
+0: I said, who's leading who here? I said, which of us can read?
 0: And there's the sign for the harbor, and he's standing next to it.
 a: Baa.
 0: He's not even smug. That's what gets me. He's just waiting for me to be ready.
@@ -1240,7 +1240,7 @@ go 1 -1 1.5
 1: That doesn't sound like voodoo.
 0: She said "thank you, mon". And I said "no trouble at all".
 1: {0}...
-0: I've still got the sword! I've not used it! I went to shout "for the king", and it came out as "how's your mother"!
+0: I've still got the sword! I've not used it! I went to shout my war cry, and it came out as "how's your mother"!
 1: And how is she?
 0: Much better! It was only her chest! You see? It's AWFUL!
 wait 1500

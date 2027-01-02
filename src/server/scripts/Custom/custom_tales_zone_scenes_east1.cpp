@@ -760,7 +760,7 @@ beast a 12476 -4 0 front 0.5
 sky dusk 25
 pose 0 kneel
 0: There's a portal in the Twilight Grove. The trees are so big you'd think the night would be worse under them.
-0: It's the only place in Duskwood you can see what colour anything is.
+0: It's the only place in Duskwood you can see what color anything is.
 a: Mortal. You come here every day.
 0: My daughter painted Brightwood for me when she was six. Before. All green.
 0: I'd told everybody she used the wrong green. Then I came in here.
@@ -924,7 +924,7 @@ brawl 1 2 7
 pose 2 dead
 0! cheer: IT'S OVER! IT'S ALL OVER! {1} IS YOUR CHAMPION!
 1: What's in the chest?
-0: There's no chest. It comes every three hours. We're only practising.
+0: There's no chest. It comes every three hours. We're only practicing.
 2: I LET him win for a CHEST?
 wait 1500
 
