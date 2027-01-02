@@ -19,6 +19,17 @@ login, on a mode change and when the switch is enabled for connected players.
 At current prices a fresh tournament character needs 71,000 and a world character
 needs 144,000. Accepting a sock quest retries the grant. Turn in quests normally.
 
+## Head start
+
+`Eternity.HeadStart = 1` gives every player character, new or old, the finished
+teleport quests and their spells on login, on a mode change and when the switch
+is enabled for connected players. It also tops honor up to
+`Eternity.HeadStart.Honor` (default 1000000, held to the character's own cap:
+99,999 in tournament mode) and socks up to `Eternity.HeadStart.Socks` (default
+1000000) each time. Bots are left alone, the quests take no socks and the honor
+does not count in the weekly race. It is off by default, other realms ignore it,
+and turning it off takes nothing back.
+
 Apply `server/eternity_sock_quest.sql` once to eternityworld to let Arthas offer
 the final world quest in both configurations. Reload creature quest starters
 or restart the realm to pick up that row.

@@ -7853,6 +7853,10 @@ Centurion.ArenaScreen.Replay.AutoLength = 120
 #        How long the ticks have to be short again before they do (0-3600).
 #        Default:     60
 #
+#    Centurion.PetGarden.MaxOfKind
+#        How many pets of one kind a player can have: the item of one they know brings another.
+#        Default:     50
+#
 #    Centurion.PetGarden.MaxPetsTogether
 #        How many pets are out in one garden, those of all its visitors together. Twelve of each find room anyway.
 #        Default:     500
@@ -7903,6 +7907,7 @@ Centurion.PetGarden.MaxPets = 232
 Centurion.PetGarden.MaxPetsSlow = 60
 Centurion.PetGarden.MaxPetsVerySlow = 12
 Centurion.PetGarden.CalmSeconds = 60
+Centurion.PetGarden.MaxOfKind = 50
 Centurion.PetGarden.MaxPetsTogether = 500
 Centurion.PetGarden.FruitMinutes = 120
 Centurion.PetGarden.FruitPerTree = 3

@@ -18,9 +18,11 @@
 #include "Player.h"
 #include "RolledGear.h"
 #include <algorithm>
+#include <array>
 #include <iomanip>
 #include <initializer_list>
 #include <limits>
+#include <span>
 #include <sstream>
 #include <unordered_set>
 #include "AccountMgr.h"
@@ -8769,17 +8771,75 @@ bool Player::RewardHonor(Unit* victim, uint32 groupsize, int32 honor, bool pvpto
 // what the next rung of the ladder is priced in.
 static constexpr uint32 HONOR_MIRROR_ITEM_ID = 40752;
 
+// The quests that open the hubs and teach their teleports, in order. World and
+// tournament characters see different quest givers.
+static constexpr std::array<uint32, 5> WORLD_TELEPORT_QUESTS = { 60002, 60007, 60004, 60005, 60006 };
+static constexpr std::array<uint32, 4> TOURNAMENT_TELEPORT_QUESTS = { 26036, 26038, 26039, 26040 };
+
+static std::span<uint32 const> GetTeleportQuests(Player const* player)
+{
+    if (Tournament::IsTournamentCharacter(player))
+        return TOURNAMENT_TELEPORT_QUESTS;
+    return WORLD_TELEPORT_QUESTS;
+}
+
+void Player::ApplyEternityHeadStart()
+{
+    if (!sWorld->getBoolConfig(CONFIG_ETERNITY_HEAD_START))
+        return;
+
+    // Bots and borrowed characters have no use for any of it.
+    if (!GetSession() || GetSession()->IsVirtualSession() || GetSession()->IsTransientPlayerSession())
+        return;
+
+    for (uint32 id : GetTeleportQuests(this))
+    {
+        Quest const* quest = sObjectMgr->GetQuestTemplate(id);
+        if (!quest)
+            continue;
+
+        if (!IsQuestRewarded(id))
+        {
+            // Marked as done rather than handed in: no socks are taken and
+            // nobody is congratulated on a login screen.
+            uint16 const slot = FindQuestSlot(id);
+            if (slot < MAX_QUEST_LOG_SIZE)
+                SetQuestSlot(slot, 0);
+            RemoveActiveQuest(id, false);
+            SetRewardedQuest(id);
+            SendQuestUpdate(id);
+        }
+
+        // Taught directly, because a dead character cannot cast the reward.
+        // Checked on every login, so a spell lost since comes back.
+        if (quest->GetRewSpellCast() <= 0)
+            continue;
+        if (SpellInfo const* reward = sSpellMgr->GetSpellInfo(uint32(quest->GetRewSpellCast())))
+            for (SpellEffectInfo const& effect : reward->GetEffects())
+                if (effect.IsEffect(SPELL_EFFECT_LEARN_SPELL) && effect.TriggerSpell && !HasSpell(effect.TriggerSpell))
+                    LearnSpell(effect.TriggerSpell, false);
+    }
+
+    // After the quests, which raise a tournament character's honor cap. Set
+    // directly: ModifyHonorPoints would enter it in the weekly honor race.
+    uint32 const honor = std::min<uint32>(sWorld->getIntConfig(CONFIG_ETERNITY_HEAD_START_HONOR), GetMaxHonorPoints());
+    if (GetHonorPoints() < honor)
+        SetHonorPoints(honor);
+
+    uint32 const socks = sWorld->getIntConfig(CONFIG_ETERNITY_HEAD_START_SOCKS);
+    uint32 const held = GetItemCount(HONOR_MIRROR_ITEM_ID);
+    if (held < socks)
+        AddItem(HONOR_MIRROR_ITEM_ID, socks - held);
+}
+
 void Player::SupplyEternityQuestSocks()
 {
     if (!sWorld->getBoolConfig(CONFIG_ETERNITY_FREE_GEAR))
         return;
 
-    // World and tournament characters see different quest givers. Read the
-    // loaded objectives so WorldPrices overrides and reloads are respected.
-    static constexpr std::initializer_list<uint32> worldQuests = { 60002, 60007, 60004, 60005, 60006 };
-    static constexpr std::initializer_list<uint32> tournamentQuests = { 26036, 26038, 26039, 26040 };
+    // Read the loaded objectives so WorldPrices overrides and reloads are respected.
     uint64 needed = 0;
-    for (uint32 id : Tournament::IsTournamentCharacter(this) ? tournamentQuests : worldQuests)
+    for (uint32 id : GetTeleportQuests(this))
     {
         Quest const* quest = sObjectMgr->GetQuestTemplate(id);
         if (quest && !IsQuestRewarded(id) && quest->RequiredItemId[0] == HONOR_MIRROR_ITEM_ID)

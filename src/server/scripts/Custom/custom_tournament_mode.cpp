@@ -62,6 +62,7 @@ public:
         // restart in the middle of a tournament match is still wearing the
         // loadout. Give it its own gear back before it does anything with it.
         Tournament::RestoreLoadoutAfterLogin(player);
+        player->ApplyEternityHeadStart();
         player->SupplyEternityQuestSocks();
     }
 
@@ -275,6 +276,8 @@ public:
                 Tournament::ApplyCharacterKit(player);
             else
                 Tournament::ClearCharacterKit(player);
+            // First, so the phases below include the hubs its quests open.
+            player->ApplyEternityHeadStart();
             Tournament::RefreshPhase(player);
             player->SupplyEternityQuestSocks();
         }

@@ -43,6 +43,9 @@
         uint32 Cursor = 0;
         uint32 OrderAt = 0;
         uint32 AloneSince = 0;
+        uint32 Ticked = 0;                      // when it was last looked at
+        uint32 Held = 0;                        // how long it has waited for the person
+        uint32 Unsaid = 0;                      // lines still to come
         bool Near = false;
         bool Landed = false;
         ObjectGuid Person;
@@ -110,12 +113,23 @@
         {
             Emote const gesture = first ? with : EMOTE_ONESHOT_NONE;
             first = false;
+            ++s.Unsaid;
             Then(s, 0, [who, part, shout, gesture](Sketch& t)
             {
+                if (t.Unsaid)
+                    --t.Unsaid;
                 Player* bot = On(t, who);
                 if (!bot || !bot->IsAlive())
                     return;
                 Speak(bot, nullptr, part, false, shout);
+                // It may have walked out of earshot: whoever it is for has the line all the same.
+                if (Player* listener = Find(t.Person); listener && !shout && listener->GetMap() == bot->GetMap() &&
+                    bot->GetExactDist(listener) > sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_SAY))
+                {
+                    WorldPacket data;
+                    ChatHandler::BuildChatPacket(data, CHAT_MSG_SAY, LANG_UNIVERSAL, bot, bot, part);
+                    listener->SendDirectMessage(&data);
+                }
                 if (gesture != EMOTE_ONESHOT_NONE)
                     bot->HandleEmoteCommand(gesture);
             });
@@ -384,10 +398,10 @@
         Then(s, 0, [](Sketch& t) { Halt(t, 0); });
         Then(s, 1200, nullptr);
         Line(s, 2, EMOTE_ONESHOT_CRY);
-        Then(s, 800, [](Sketch& t) { Go(t, 0, 0.0f, -10.0f, RIGHT); });
-        Then(s, 7500, [](Sketch& t) { Go(t, 0, 0.0f, 12.0f); });
+        Then(s, 800, [](Sketch& t) { Go(t, 0, 0.0f, -30.0f); });       // all the way back
+        Then(s, 600, nullptr);
         Line(s, 3);
-        Then(s, 5000, nullptr);
+        Then(s, 7000, nullptr);
     }
 
     void PlayBury(Sketch& s)
@@ -500,7 +514,19 @@
 
     void PlayBows(Sketch& s)
     {
+        // Swords out, so that it is seen to be a duel, and away again when it is off.
+        auto const arms = [](SheathState state)
+        {
+            return [state](Sketch& t)
+            {
+                for (size_t i = 0; i < t.Cast.size(); ++i)
+                    if (Player* bot = On(t, i))
+                        bot->SetSheath(state);
+            };
+        };
         Opposite(s, 6.0f);
+        Then(s, 300, arms(SHEATH_STATE_MELEE));
+        Then(s, 900, nullptr);
         for (uint8 i = 0; i < 7; ++i)
         {
             Line(s, i, i == 4 ? EMOTE_ONESHOT_NONE : EMOTE_ONESHOT_BOW);
@@ -511,7 +537,8 @@
             Act(t, 0, EMOTE_ONESHOT_BOW);
             Act(t, 1, EMOTE_ONESHOT_BOW);
         });
-        Then(s, 2200, nullptr);
+        Then(s, 2200, arms(SHEATH_STATE_UNARMED));
+        Then(s, 600, nullptr);
         Line(s, 7);
         Line(s, 8, EMOTE_ONESHOT_BOW);
         Then(s, 1200, nullptr);
@@ -1077,9 +1104,37 @@
         return true;
     }
 
+    // Close enough to start, and with nothing else on their mind. Somebody riding
+    // by would have the first two lines of it, and wonder.
+    bool IsListening(Player* person, float away)
+    {
+        return away < 24.0f && person->IsAlive() && !person->IsInCombat() && !person->IsInFlight() &&
+            !(person->IsMounted() && person->isMoving());
+    }
+
+    // The person it is for is fighting, or has gone out of earshot, and there is
+    // more to say: everything waits, and goes on from the same line.
+    bool WaitsForThem(Sketch& s, Player* person, uint32 passed)
+    {
+        if (!s.Unsaid || (person->IsAlive() && !person->IsInCombat() && person->GetExactDist2d(s.X, s.Y) < 32.0f))
+            return false;
+        if (!s.Held)
+            TC_LOG_INFO("scripts.tales", "Aside {} ({}) waits for {}, {}.", s.Id, Tales::KeyOf(s.What), s.PersonName,
+                person->IsInCombat() ? "who is in a fight" : "who has gone out of earshot");
+        s.Held += std::max<uint32>(1, passed);
+        for (auto& beat : s.Beats)
+            beat.first += passed;
+        s.Cursor += passed;
+        s.Since += passed;
+        s.StepAt += passed;
+        return true;
+    }
+
     void RunSketch(Sketch& s)
     {
         uint32 const now = Now();
+        uint32 const passed = s.Ticked ? now - s.Ticked : 0;
+        s.Ticked = now;
         Player* person = Find(s.Person);
         if (!person || !person->IsInWorld())
             return Finish(s, "nobody is there any more");
@@ -1167,7 +1222,7 @@
                 Player* lead = On(s, 0);
                 float const away = lead->GetExactDist2d(person);
                 // They have come upon it, or it has come to them.
-                if (away < 34.0f && lead->IsWithinLOSInMap(person) && !person->IsInFlight())
+                if (IsListening(person, away) && lead->IsWithinLOSInMap(person))
                 {
                     bool together = true;
                     for (size_t i = 1; i < s.Cast.size(); ++i)
@@ -1188,7 +1243,7 @@
                     return;
                 s.OrderAt = now + 6000;
                 float x = 0.0f, y = 0.0f, z = 0.0f;
-                if (PveManager::FindSceneSpot(person, 26.0f, person->GetAbsoluteAngle(lead), x, y, z) != PveManager::SceneLanding::Done)
+                if (PveManager::FindSceneSpot(person, 18.0f, person->GetAbsoluteAngle(lead), x, y, z) != PveManager::SceneLanding::Done)
                     return;
                 for (size_t i = 0; i < s.Cast.size(); ++i)
                 {
@@ -1212,6 +1267,12 @@
                 s.AloneSince = watched ? 0 : s.AloneSince ? s.AloneSince : now;
                 if (s.AloneSince && now - s.AloneSince > 8 * IN_MILLISECONDS)
                     return Finish(s, "nobody is watching");
+                if (WaitsForThem(s, person, passed))
+                {
+                    if (s.Held > MINUTE * IN_MILLISECONDS)
+                        Finish(s, "they did not stay for it");
+                    return;
+                }
                 if (now - s.Since > 120 * IN_MILLISECONDS)
                     return Finish(s, "it went on too long");
                 while (!s.Beats.empty() && s.Beats.front().first <= now)

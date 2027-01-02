@@ -34,6 +34,17 @@ one player each (`GameObjectAI::IsSeenBy`), so they need no spawn numbers. Price
 Every pet can be given a **name** in its menu (2 to 16 letters, checked against the realm's list of bad words, `pet_garden_pet.nick`). It goes
 by it in the garden, in races and battles, on expeditions and as a companion out in the world.
 
+**Many of one kind.** The item of a companion its owner knows already brings one more of it to the garden (`Centurion.PetGarden.MaxOfKind`, 50). Each has its own
+skills, cups, size and name: a row in `pet_garden_pet` whose key is the creature's entry + n x 2^20. Core items go through `KnownCompanions`, called where the
+client would hear "You already know that". Of several, the one told "You are the one I want with me" answers to the spell outside.
+
+**Growing.** A pet's skills together, and 10 for each of its first ten cups, make it big at 120, huge at 260 and giant at 400 (`STAGES`): x1.5, x2.3, x3.5, tiny ones more, nobody
+wider than 6 yards. Its owner says when, in its menu. It is as big out in the world, battlegrounds included. Looks only: nothing in a race or a battle counts it.
+
+**Mind control.** `/mindcontrol`, a pet's menu or Poppy open the window: pick pets in the list, by search, by clicking them in the garden (Shift: more), or a group of one's own
+(twelve, `pet_garden_group`), and send them with a click on the ground, have them follow, stay or set them free. They go in ranks and arrive together. A race, a battle,
+a drill or an expedition ends the order for the pet that goes there.
+
 | file | what |
 |---|---|
 | `garden.py` | the ground: `World/Maps/PetGarden` (terrain, water, trees, rocks) and a preview picture |
@@ -44,8 +55,9 @@ by it in the garden, in races and battles, on expeditions and as a companion out
 | `texts.json` | what the keeper and the pets' menus say |
 | `src/server/scripts/Custom/pet_garden.cpp` | the garden itself; settings `Centurion.PetGarden.*` |
 | `src/server/game/Maps/SharedInstances.*` | instances whose script says who enters which copy: no binds, saves or hourly limit |
-| `clientedits/petgarden/CENTURION_PetGarden.lua`, `CENTURION_PetGardenGames.lua` | battle window, invitation, shrine and expedition cards; the four games. In the client they are in `WoW/Source/Ui/Centurion/Gameplay/Realm/Modules` of centurion-mados |
-| `qa_run.ps1`, `qa_realm.sh` | the tests on the private realm: parts 1 to 10 in a client (10: the field) (`clientedits/mados/qa/scenarios/pet_garden.lua`), `visit` with two scripted players, `quick` the same without the battle, the race and the drills, `farm` the field |
+| `src/server/game/Miscellaneous/KnownCompanions.*` | the item of a companion that is known already, handed to the garden |
+| `clientedits/petgarden/CENTURION_PetGarden.lua`, `CENTURION_PetGardenGames.lua`, `CENTURION_PetGardenControl.lua` | battle window, invitation, shrine and expedition cards; the four games; mind control. In the client they are in `WoW/Source/Ui/Centurion/Gameplay/Realm/Modules` of centurion-mados |
+| `qa_run.ps1`, `qa_realm.sh` | the tests on the private realm: parts 1 to 10 in a client (10: the field) (`clientedits/mados/qa/scenarios/pet_garden.lua`), `visit` with two scripted players, `quick` the same without the battle, the race and the drills, `farm` the field, `many` copies, growing and mind control; part 12 is the same in a client, with `-Chars tools\petgarden\qa_grown.sql` |
 | `visit.py`, `visit.sh` | those two: invited, arriving, a battle and a race against each other, sent home; the shrine, the games, expeditions, all five drills, and that all of it is remembered |
 | `remake.sh` | tables, packs and test archive again on what is live now, in one go; with `unmix.py` (takes our rows out of the live tables) and `compare.py` (what would change) |
 | `release_packs.sh` | the client packs for a release, made from the live ones and compared with them |
@@ -77,7 +89,7 @@ Both refuse when the live tables or packs are no longer those it was made from: 
    The profiles are mounted above patch-W and carry their own CreatureDisplayInfo and CreatureModelData, so a creature look that is only in
    patch-W is a missing model for everybody who uses one, and a table of patch-W's above a profile puts the original heads under the HD faces.
    `python clientedits/mados/qa/check_looks.py <client folder>` checks both; `run_qa.ps1` runs it before every client test.
-4. The client itself, with both modules.
+4. The client itself, with its three modules.
 5. Realm: `server-dbc/*.dbc` into `data/dbc` (replace the files, do not write into them: some are hard links), `world.sql`, a worldserver
    with this branch, and in `worldserver.conf` `Centurion.PetGarden.Enable = 1`, `925700` in `Centurion.Tournament.AllowedCreatures`,
    `1700` in `Centurion.Tournament.OpenDungeons`. The character tables `pet_garden` and `pet_garden_pet` make themselves.
