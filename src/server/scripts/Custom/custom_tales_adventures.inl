@@ -524,7 +524,7 @@
             bool const off = visits || isOff(own);
             if (off)
                 CutShort(own, person);
-            if (fits(own, part.Fights ? 2 : 14, 10, visits))
+            if (fits(own, part.Fights && part.Side == 1 ? 2 : 14, 10, visits))
                 return own;
             if (!a.Since)
                 a.Since = std::max<uint32>(1, Now());
