@@ -135,7 +135,7 @@ def play(P,v):
             if tries>=(28 if r else 3): return 'NOLAND','',trace
             time.sleep(10 if r else 3)
         seen=pos; t0=time.time(); looked=False; over=None; used=pos; pend=None; movetxt=None; follow=0
-        while time.time()-t0<(330 if tale=='wagon' else 170) and not over:
+        while time.time()-t0<(600 if tale=='wagon' else 170) and not over:
             n=len(lines)
             for k in range(seen,n):
                 l=lines[k][1]; who=l.split(': ',1)[0].split(' ')[-1]
@@ -221,7 +221,7 @@ def main():
                 fails+=1
             if v[1]=='honest.killed' and res=='ok':      # and whoever was under that wagon comes to see them
                 with ql: q.insert(0,next(x for x in V if x[1]=='after')); mine=q.pop(0)
-                for _ in range(4):      # once it has nothing else on: until then somebody else comes, about somebody else
+                for _ in range(8):      # once it has nothing else on: until then somebody else comes, about somebody else
                     time.sleep(20)
                     try: r2,_,tr2=play(P,mine)
                     except Exception as e: r2,tr2='EXC %r'%e,[]
