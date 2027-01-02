@@ -460,3 +460,10 @@ Windows.Graphics.Capture in R16G16B16A16Float (1 = 80 nits): with `hdHDR 2` that
 `auto_auction.lua` on Madosprobe: `-Map 1 -Place '1667.2,-4460.8,20.4,4.85'` (Auctioneer Wabang, Orgrimmar), no setup script.
 It sells a bag of gear by deposit and again undercutting, and logs how long each took (`TIME` lines). The same without a
 client, with refusals, deposits and an early stop: `python test_auto_auction.py <Mados source root>`.
+
+## Flags and buffs that are not drawn (2027-01-02)
+
+`undrawn.lua` on Madosprobe, `-Map 1 -Place '-5588.8,-3752.2,-58,0' -TimeoutSeconds 220`. It puts a flag and a buff on the
+salt flats and breaks them in eight ways with the QA build's `MadosQAUndrawn(entry, "how")`. The client has to name each
+reason in `Logs\UndrawnObjects.log`, load the object anew and draw it again. Pass: no `CHECK FAIL` in `MadosSelfTestLog`.
+About 3 minutes.
