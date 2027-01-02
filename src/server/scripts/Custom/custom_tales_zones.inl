@@ -809,9 +809,13 @@
                             --t.Unsaid;
                         Speech(t, cue.Who, text, cue.N, cue.Shout, cue.AtYou);
                     });
-                    // A question can be answered as soon as it has been asked; the time to read it comes on top.
-                    if (i + 1 < scene.Cues.size() && scene.Cues[i + 1].What == Verb::Ask)
-                        s.Cursor += 400;
+                    // A question can be answered as soon as it has been asked; the time to read it comes on top. Whoever asks
+                    // may still nod off or sit down after it, which must not keep the answer waiting either.
+                    size_t ask = i + 1;
+                    while (ask < scene.Cues.size() && scene.Cues[ask].What == Verb::Pose)
+                        ++ask;
+                    if (ask < scene.Cues.size() && scene.Cues[ask].What == Verb::Ask)
+                        s.Cursor += ask == i + 1 ? 400 : 1500;
                     else
                         s.Cursor += std::clamp<uint32>(1300 + uint32(text.size()) * 42, 1800, 7000);
                     break;
