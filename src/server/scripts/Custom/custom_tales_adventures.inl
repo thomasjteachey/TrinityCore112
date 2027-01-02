@@ -1418,6 +1418,8 @@
 
     bool NextScene(Adventure& a, Player* person);
 
+    bool WaitsSomewhereElse(Scene const& scene);
+
     void TickStories()
     {
         time_t const clock = GameTime::GetGameTime();
@@ -1444,9 +1446,10 @@
             }
             if (clock < a.NotBefore || Now() < a.NextTry)
                 continue;
-            if (std::any_of(g_scenes.begin(), g_scenes.end(), [person](Scene const& scene) { return scene.Person == person->GetGUID() && scene.Now != Phase::Done; }))
+            if (std::any_of(g_scenes.begin(), g_scenes.end(), [person](Scene const& scene)
+                { return scene.Person == person->GetGUID() && scene.Now != Phase::Done && !WaitsSomewhereElse(scene); }))
                 continue;
-            a.NextTry = Now() + 4 * IN_MILLISECONDS;
+            a.NextTry = Now() + (a.What == Tale::Witness ? 1 : 4) * IN_MILLISECONDS;
             if (!NextScene(a, person))
                 a.NextTry = Now() + 9 * IN_MILLISECONDS;
         }

@@ -15975,6 +15975,11 @@ namespace
             if (!bot || !bot->IsInWorld() || bot->InBattleground())
                 continue;
 
+            // Somebody is counting on it where it is: a tale it plays in, a notice
+            // it is named on. Asked again afterwards, if it still needs to go.
+            if (playerbot::PveManager::IsNoticeHeld(ObjectGuid(botRawGuid)))
+                continue;
+
             // A TRANSIENT state must not CONSUME the request.
             //
             // The pending set was drained with a swap, so a plain continue here

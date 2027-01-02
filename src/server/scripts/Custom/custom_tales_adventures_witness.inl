@@ -358,6 +358,20 @@
 
     // --- all of it ------------------------------------------------------------------------------------
 
+    // All three of them are at home at the same time: nobody knows whom they will go to first.
+    bool WaitsSomewhereElse(Scene const& scene)
+    {
+        return scene.What == Tale::Witness && scene.AtSite && scene.Story == Witness::THREE && scene.Now <= Phase::Approach;
+    }
+
+    bool IsAtHome(Player const* person, uint8 role)
+    {
+        return std::any_of(g_scenes.begin(), g_scenes.end(), [person, role](Scene const& scene)
+        {
+            return scene.Person == person->GetGUID() && WaitsSomewhereElse(scene) && !scene.Cast.empty() && scene.Cast[0].Role == role;
+        });
+    }
+
     Scene* WitnessStage(Adventure& a, Player* person)
     {
         switch (a.Stage)
@@ -369,7 +383,7 @@
                 uint8 nearest = 0;
                 float best = 9999.0f;
                 for (uint8 role = Witness::FISHER; role <= Witness::COOK; ++role)
-                    if (Site const& site = a.Sites[role - 1]; !WasAsked(a, role) && NearSite(a, person, site))
+                    if (Site const& site = a.Sites[role - 1]; !WasAsked(a, role) && !IsAtHome(person, role) && NearSite(a, person, site))
                         if (float const yards = person->GetExactDist2d(site.X, site.Y); yards < best)
                             nearest = role, best = yards;
                 if (HowManyAsked(a) >= 2 && !(a.Choices & Witness::AMBUSHED) && MayBeVisited(person))

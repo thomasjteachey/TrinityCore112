@@ -59,16 +59,23 @@ def tail():
 def poll():
     while True:
         try:
-            a, b, c, w = {}, {}, {}, {}
+            a, b, c, w, every, cur = {}, {}, {}, {}, {}, {}
             for l in cmd('.tales status').split('\n'):
                 if m := re.match(r'\s*(\d+) (\w+) for (\w+), (\w+(?: in)?): (.*)', l):
-                    b[m[3]] = dict(id=m[1], tale=m[2], phase=m[4], cast=[re.sub(r' \(.*', '', x).strip() for x in re.split(r'\), ', m[5])], raw=m[5])
+                    cur = dict(id=m[1], tale=m[2], phase=m[4], cast=[re.sub(r' \(.*', '', x).strip() for x in re.split(r'\), ', m[5])], raw=m[5], sit=(0, 0, False), waits='')
+                    cur['far'] = min([int(x) for x in re.findall(r'\((\d+) yd', m[5])] or [9999])
+                    every.setdefault(m[3], []).append(cur)
                 elif m := re.match(r'\s*(\w+) waits: (.*)', l):
-                    w[m[1]] = m[2]
+                    cur['waits'] = m[2]
                 elif m := re.match(r'\s*scene of (\w+): sitting (\d+), (\d+) things(, closing)?', l):
-                    c[m[1]] = (int(m[2]), int(m[3]), bool(m[4]))
+                    cur['sit'] = (int(m[2]), int(m[3]), bool(m[4]))
                 elif m := re.match(r'\s*story of (\w+): (\w+), stage (\d+), quest (\d+) \((\d+)\), choices (\d+), (\w+)', l):
                     a.setdefault(m[1], {})[m[2]] = dict(stage=int(m[3]), quest=int(m[4]), status=int(m[5]), choices=int(m[6]), when=m[7])
+            # Three witnesses wait at the same time: whoever plays, or else the nearest.
+            for P, l in every.items():
+                b[P] = min(l, key=lambda s: (s['phase'] in ('gathering', 'walking in'), s['far']))
+                b[P]['all'] = {n for s in l for n in s['cast']}
+                c[P], w[P] = b[P]['sit'], b[P]['waits']
             for old, new in ((story, a), (scenes, b), (sitting, c), (waits, w)):
                 old.update(new)
                 for k in [k for k in old if k not in new]:
@@ -149,7 +156,7 @@ class Run:
     def step(self):
         self.scene = scenes.get(self.P)
         if self.scene:
-            self.cast.update(self.scene['cast'])
+            self.cast.update(self.scene['all'])
         self.listen()
         a = story.get(self.P, {}).get(self.what)
         s = self.scene
@@ -191,7 +198,7 @@ class Run:
         if not s:
             if self.every('travel', 40, 'story %s go %d' % (self.P, site), False):
                 self.do('story %s next' % self.P, True)
-        elif phase == 'walking in' and self.once('at %s' % s['id'], None, 3):
+        elif phase == 'walking in' and self.once('at %s %s' % (site, s['id']), None, 3):
             self.do('story %s go %d' % (self.P, 10 + site))
 
     # --- the four of them --------------------------------------------------------------------------------
@@ -415,9 +422,9 @@ class Run:
         for bot in sorted(self.cast):
             look = cmd('.tales look ' + bot)
             self.note('AFTER ' + look[:200])
-            if 'in costume' in look and 'its part over' not in look and not any(bot in v['cast'] for v in scenes.values()):
+            if 'in costume' in look and 'its part over' not in look and not any(bot in v['all'] for v in scenes.values()):
                 self.bad.append(bot + ' kept the costume')
-            if 'hidden' in look and not any(bot in v['cast'] for v in scenes.values()):
+            if 'hidden' in look and not any(bot in v['all'] for v in scenes.values()):
                 self.bad.append(bot + ' stays hidden')
         missing = [m for m in must if not (m in self.keys if re.match(r'^(hunt|family|machine|witness)\.[\w.]+$', m) else re.search(m, '\n'.join(self.events)))]
         if missing:

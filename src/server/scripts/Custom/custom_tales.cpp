@@ -1616,6 +1616,8 @@ namespace
         scene.OnNo = std::move(no);
         scene.OnQuiet = std::move(quiet);
         Enter(scene, Phase::Ask);
+        if (scene.Testing && g_testHurry && IsAdventure(scene.What))
+            seconds = std::max<uint32>(10, seconds / 3);
         scene.Until = std::max(scene.Cursor, Now()) + seconds * IN_MILLISECONDS;
     }
 
@@ -6514,7 +6516,7 @@ public:
             if (recruit.Person == person->GetGUID())
                 target = recruit.Bot;
         for (Scene const& scene : g_scenes)
-            if (scene.Person == person->GetGUID() && scene.Now != Phase::Done)
+            if (scene.Person == person->GetGUID() && scene.Now != Phase::Done && (target.IsEmpty() || scene.Now > Phase::Approach))
                 target = scene.Cast[whom && *whom < scene.Cast.size() ? *whom : Voice(scene)].Guid;
         if (emote)
             OnAnswer(person, target, AnswerOf(emote), emote, "");
