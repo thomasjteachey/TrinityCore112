@@ -1527,6 +1527,11 @@ namespace
                 bool const botHere = bot && bot->IsInWorld();
                 Player* slayer = ObjectAccessor::FindConnectedPlayer(record.Hunting);
 
+                // On its way over from another map, which is how most of them
+                // come: out of the world for a moment, and still hunting.
+                if (On() && s_cfg.Returns && bot && bot->IsBeingTeleportedFar())
+                    continue;
+
                 if (!On() || !s_cfg.Returns || !botHere)
                 {
                     EndHuntLocked(record, botHere ? bot : nullptr);
