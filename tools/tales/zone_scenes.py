@@ -52,7 +52,7 @@ def play(P,k,answer):
     bad=[]
     for n,(w,c,text,br) in enumerate(S['lines']):
         if br and br!=answer:
-            if any(a==w and same(text,b) for a,b in said): bad.append('line %d of the other answer said'%n)
+            if not any(x==w and t==text for x,_,t,b in S['lines'] if not b or b==answer) and any(a==w and same(text,b) for a,b in said): bad.append('line %d of the other answer said'%n)
         elif not any(same(text,b) for a,b in said if a==w or c): bad.append('line %d unsaid: %s'%(n,text[:30]))
     if S['ask'] and not any('ANSWER' in x for x in tr): bad.append('no answer heard')
     for c in cast:
