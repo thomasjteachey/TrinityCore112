@@ -2030,6 +2030,7 @@ namespace
     // ---------------------------------------------------------------- errands
 
     bool IsFree(Player* bot, bool evenHunting = false);
+    std::string WhatKeeps(Player* bot, Player* person);
     bool InBand(Player const* bot, Player const* person);
     bool Unwatched(Player const* bot, Player const* person);
     Recruit* RecruitOf(ObjectGuid bot);
@@ -5140,8 +5141,21 @@ namespace
             bot->InBattleground() || bot->InBattlegroundQueue() || bot->GetGroup() || bot->duel || bot->IsBeingTeleported() ||
             !InOpenWorld(bot) || bot->GetVehicle())
             return false;
-        return !Tales::IsInTale(bot->GetGUID()) && !g_looks.count(bot->GetGUID().GetRawValue()) && !PveManager::IsPvpOnlyBot(bot) && !PveManager::IsSpokenFor(bot) &&
+        return !Tales::IsInTale(bot->GetGUID()) && !g_looks.count(bot->GetGUID().GetRawValue()) && !PveManager::IsPvpOnlyBot(bot) && !PveManager::IsSpokenFor(bot, evenHunting) &&
             !Hirelings::IsHireling(bot) && !Nemesis::IsHunting(bot->GetGUID()) && !Nemesis::IsWarchief(bot->GetGUID());
+    }
+
+    // And what it is that keeps them, for whoever reads the log.
+    std::string WhatKeeps(Player* bot, Player* person)
+    {
+        std::string const why = Trinity::StringFormat("{}{}{}{}{}{}{}{}{}{}{}", Unwatched(bot, person) ? "" : ", somebody is looking", bot->IsAlive() ? "" : ", dead",
+            bot->GetCombatManager().HasPvPCombat() ? ", fighting a person" : bot->IsInCombat() ? ", hunting" : "", bot->GetGroup() ? ", in a group" : "",
+            Tales::IsInTale(bot->GetGUID()) ? ", in another" : PveManager::IsSpokenFor(bot, true) ? ", spoken for" : "",
+            g_looks.count(bot->GetGUID().GetRawValue()) ? ", in costume" : "", bot->InBattleground() || bot->InBattlegroundQueue() ? ", at a battleground" : "",
+            bot->IsInFlight() || bot->IsBeingTeleported() ? ", on the road" : "", InOpenWorld(bot) ? "" : ", not out in the world",
+            Hirelings::IsHireling(bot) || Nemesis::IsHunting(bot->GetGUID()) || Nemesis::IsWarchief(bot->GetGUID()) ? ", at work" : "",
+            bot->GetMapId() == person->GetMapId() && bot->GetExactDist2d(person) < 250.0f ? Trinity::StringFormat(", {:.0f} yards away", bot->GetExactDist2d(person)) : std::string());
+        return Trinity::StringFormat("level {} to {}, {}{}", bot->GetLevel(), person->GetLevel(), IsFree(bot, true) ? "free" : "busy", why);
     }
 
     bool InBand(Player const* bot, Player const* person)
@@ -6453,9 +6467,7 @@ public:
             if (!teller)
                 handler->PSendSysMessage("Whoever began it (%u) is not here.", chapter->Bot);
             else
-                handler->PSendSysMessage("%s began it: level %u, %s%s%s%s%s%s%s", teller->GetName().c_str(), uint32(teller->GetLevel()), IsFree(teller, true) ? "free" : "busy",
-                    Unwatched(teller, person) ? "" : ", somebody is looking", teller->IsAlive() ? "" : ", dead", teller->IsInCombat() ? ", fighting" : "",
-                    teller->GetGroup() ? ", in a group" : "", PveManager::IsSpokenFor(teller) ? ", spoken for" : "", Tales::IsInTale(teller->GetGUID()) ? ", in another" : "");
+                handler->PSendSysMessage("%s began it: %s", teller->GetName().c_str(), WhatKeeps(teller, person).c_str());
         }
         return true;
     }

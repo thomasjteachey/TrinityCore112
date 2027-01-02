@@ -388,12 +388,11 @@
         }
         Trinity::Containers::RandomShuffle(bases);
 
-        uint32 tries = 0;
-        for (size_t const base : bases)
+        // Around each of them in turn, and then again on another side of it: in the hills most of it is too steep.
+        size_t const most = std::min<size_t>(bases.size() * 6, 600);
+        for (size_t tries = 0; tries < most && sites.size() < count; ++tries)
         {
-            if (sites.size() >= count || ++tries > 500)
-                break;
-            Position const& from = around[base].At;
+            Position const& from = around[bases[tries % bases.size()]].At;
             float const turn = frand(0.0f, 2.0f * float(M_PI)), step = frand(17.0f, 27.0f);
             float const x = from.GetPositionX() + step * std::cos(turn), y = from.GetPositionY() + step * std::sin(turn);
             float const away = person->GetExactDist2d(x, y);
@@ -410,8 +409,7 @@
             if (z <= INVALID_HEIGHT || std::fabs(z - from.GetPositionZ()) > 5.0f || std::fabs(z - person->GetPositionZ()) > 20.0f + away * 0.3f ||
                 map->IsInWater(PHASEMASK_NORMAL, x, y, z))
                 continue;
-            if (sMapMgr->GetZoneId(PHASEMASK_NORMAL, WorldLocation(person->GetMapId(), x, y, z)) != person->GetZoneId() ||
-                IsByShelter(map, x, y, z, 60.0f))
+            if (sMapMgr->GetZoneId(PHASEMASK_NORMAL, WorldLocation(person->GetMapId(), x, y, z)) != person->GetZoneId())
                 continue;
             bool flat = true;
             for (uint8 i = 0; i < 12 && flat; ++i)
@@ -426,7 +424,7 @@
                 continue;
             PositionFullTerrainStatus ground;
             map->GetFullTerrainStatusForPosition(PHASEMASK_NORMAL, x, y, z + 1.0f, ground, MAP_ALL_LIQUIDS, DEFAULT_COLLISION_HEIGHT);
-            if (!ground.outdoors || InQuietPlace(person))
+            if (!ground.outdoors || InQuietPlace(person) || IsByShelter(map, x, y, z, 60.0f))
                 continue;
             sites.push_back({ x, y, z });
         }
@@ -501,28 +499,32 @@
         bool Follows = false;           // may walk along with them afterwards, so no higher than they are
     };
 
-    Player* CastFor(Adventure& a, Player* person, Part const& part, std::set<ObjectGuid> const& taken, bool near)
+    // Visits: they come to wherever the person is, and not to a place.
+    Player* CastFor(Adventure& a, Player* person, Part const& part, std::set<ObjectGuid> const& taken, bool near, bool visits)
     {
         uint32 const no = (1u << CLASS_DRUID) | (1u << CLASS_HUNTER) | (1u << CLASS_WARLOCK);
-        auto const fits = [&](Player* bot, int32 levels)
+        auto const isOff = [&](Player* bot) { return near || bot->GetMapId() != person->GetMapId() || bot->GetExactDist2d(person) > 130.0f; };
+        auto const fits = [&](Player* bot, int32 levels, bool anywhere)
         {
-            return bot && bot != person && !taken.count(bot->GetGUID()) && IsFree(bot, true) && Unwatched(bot, person) &&
-                (near || bot->GetMapId() != person->GetMapId() || bot->GetExactDist2d(person) > 130.0f) &&
+            return bot && bot != person && !taken.count(bot->GetGUID()) && IsFree(bot, true) && Unwatched(bot, person) && (anywhere || isOff(bot)) &&
                 int32(bot->GetLevel()) - int32(person->GetLevel()) <= (part.Fights ? 1 : levels) &&
                 int32(person->GetLevel()) - int32(bot->GetLevel()) <= levels;
         };
         if (Player* own = part.Role < a.Bots.size() && a.Bots[part.Role] ? Find(ObjectGuid::Create<HighGuid::Player>(a.Bots[part.Role])) : nullptr)
         {
-            // Out of the last scene and into the next, as soon as they have gone on far enough not to see it.
-            if (near || own->GetMapId() != person->GetMapId() || own->GetExactDist2d(person) > 130.0f)
+            // Out of the last scene and into the next, as soon as they have gone on far enough not to see it. Somebody
+            // who is to come to them only has to turn round.
+            bool const off = visits || isOff(own);
+            if (off)
                 CutShort(own, person);
-            if (fits(own, 8))
+            if (fits(own, 8, visits))
                 return own;
             if (!a.Since)
                 a.Since = std::max<uint32>(1, Now());
-            if (Now() - a.Since < (a.Testing && g_testHurry ? 30u : 90u) * IN_MILLISECONDS)
+            // Longer, if it is only that nobody has left yet.
+            if (Now() - a.Since < (a.Testing && g_testHurry ? 30u : 90u) * (!off && own->IsAlive() ? 4u : 1u) * IN_MILLISECONDS)
                 return nullptr;
-            TC_LOG_INFO("scripts.tales", "The adventure {} goes on for {} without {}, who has something on.", Tales::KeyOf(a.What), person->GetName(), own->GetName());
+            TC_LOG_INFO("scripts.tales", "The adventure {} goes on for {} without {}, who has something on: {}.", Tales::KeyOf(a.What), person->GetName(), own->GetName(), WhatKeeps(own, person));
         }
         auto const promised = [&a](Player const* bot)
         {
@@ -539,7 +541,7 @@
                 break;
             std::vector<Player*> free;
             for (auto const& pair : ObjectAccessor::GetPlayers())
-                if (Player* bot = pair.second; fits(bot, levels) && (last || !promised(bot)) && !(foe && PvpCore::IsHealerSpec(bot)) && (!part.Follows || bot->GetLevel() <= person->GetLevel()) &&
+                if (Player* bot = pair.second; fits(bot, levels, false) && (last || !promised(bot)) && !(foe && PvpCore::IsHealerSpec(bot)) && (!part.Follows || bot->GetLevel() <= person->GetLevel()) &&
                     (part.Classes && a.Short < 4 ? (part.Classes & (1u << bot->GetClass())) != 0 : !(no & (1u << bot->GetClass()))) &&
                     std::find(a.Bots.begin(), a.Bots.end(), bot->GetGUID().GetCounter()) == a.Bots.end())
                     free.push_back(bot);
@@ -586,7 +588,7 @@
         std::set<ObjectGuid> taken;
         for (Part const& part : parts)
         {
-            Player* bot = CastFor(a, person, part, taken, false);
+            Player* bot = CastFor(a, person, part, taken, false, !site);
             if (!bot)
             {
                 if (!a.Since)

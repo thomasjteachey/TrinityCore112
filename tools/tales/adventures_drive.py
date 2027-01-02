@@ -429,6 +429,7 @@ class Run:
                 return 'NOPLACE'
             if 'Only' in r and self.what == 'witness':
                 return 'NOPLACE'
+            time.sleep(1.5)         # until it has been seen: nobody asks for the beginning of it again
         elif self.what != 'family':
             tale = {'hunt': 'trophy', 'machine': 'protector', 'witness': 'captive'}[self.what]
             for _ in range(6):

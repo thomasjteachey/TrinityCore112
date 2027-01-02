@@ -492,7 +492,9 @@ public:
 
     // Somebody else's already: a companion, a notice's bot, in a fight, on its
     // way to a summons, sent or raised to hunt a bounty. World thread.
-    static bool IsSpokenFor(Player const* bot);
+    // evenHunting: a fight with what lives there does not count, and that is
+    // what nearly all of them are in nearly all of the time.
+    static bool IsSpokenFor(Player const* bot, bool evenHunting = false);
 
     // --- hired fighters (scripts/Custom/custom_hirelings.cpp) ---------------
     //

@@ -153,7 +153,7 @@
     {
         Part const part{ Machine::IT, 0, 1.0f, 0.0f, 0.0f, 1, true, true, (1u << CLASS_WARRIOR) | (1u << CLASS_PALADIN) | (1u << CLASS_ROGUE) | (1u << CLASS_DEATH_KNIGHT) };
         std::set<ObjectGuid> const taken{ scene.Cast[0].Guid };
-        Player* bot = person ? CastFor(a, person, part, taken, scene.Near) : nullptr;
+        Player* bot = person ? CastFor(a, person, part, taken, scene.Near, false) : nullptr;
         if (!bot)
             return false;
         AddActor(scene, bot, part);
@@ -420,7 +420,7 @@
             float x, y, z;
             if (who < s.Cast.size() && BesideThem(person, 14.0f, float(M_PI) * 0.8f, x, y, z))
                 Appear(s, who, x, y, z);
-            bool const found = FindSites(person, 1, 240.0f, 520.0f, 0.0f, sites);
+            bool const found = FindSites(person, 1, 240.0f, 520.0f, 0.0f, sites) || FindSites(person, 1, 170.0f, 900.0f, 0.0f, sites);
             if (found)
             {
                 story->MapId = person->GetMapId();

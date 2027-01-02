@@ -21251,7 +21251,7 @@ namespace playerbot
         return SceneLanding::Refused;
     }
 
-    bool PveManager::IsSpokenFor(Player const* bot)
+    bool PveManager::IsSpokenFor(Player const* bot, bool evenHunting /*= false*/)
     {
         if (!bot || IsNoticeHeld(bot->GetGUID()) || HasPendingSummon(bot->GetGUID()))
             return true;
@@ -21264,7 +21264,7 @@ namespace playerbot
 
         PveBotState stateCopy;
         return LockedGetCopy(g_PveBotStateByGuid, bot->GetGUID().GetRawValue(), stateCopy) &&
-            (!stateCopy.masterGuid.IsEmpty() || stateCopy.engaged);
+            (!stateCopy.masterGuid.IsEmpty() || (stateCopy.engaged && (!evenHunting || bot->GetTarget().IsPlayer())));
     }
 
     void PveManager::ClearNoticeErrand(ObjectGuid bot)
