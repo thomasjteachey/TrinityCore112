@@ -7730,12 +7730,19 @@ Centurion.Sprays.BoxItem = 35721
 #        A four-sided screen hangs over the Gurubashi Arena, and everybody there with the Mados
 #        client watches the same YouTube video on it. Players pay gold to put one in the queue.
 #        What was paid for survives a restart (arena_screen_queue in the characters database,
-#        made at the start when it is missing). Staff: .arenascreen, .arenascreen remove <n>,
-#        .arenascreen block <n>, .arenascreen show <player>, .arenascreen replay <number>.
+#        made at the start when it is missing). Staff: .arenascreen, .arenascreen move <n> <to>,
+#        .arenascreen remove <n>, .arenascreen block <n>,
+#        .arenascreen show <player>, .arenascreen replay <number>.
 #        Tournament characters also need 925710, who takes the videos, in
 #        Centurion.Tournament.AllowedCreatures.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
+#
+#    Centurion.ArenaScreen.Staff
+#        Whoever may use .arenascreen puts videos and matches on for nothing, without the goblin and
+#        up to a day long, and changes the queue in the window.
+#        Default:     1
+#                     0 (staff pay and wait like everybody, and have only the commands)
 #
 #    Centurion.ArenaScreen.MaxLength
 #        The longest video that is taken, in seconds (10-3600).
@@ -7794,6 +7801,7 @@ Centurion.Sprays.BoxItem = 35721
 #
 
 Centurion.ArenaScreen.Enable = 0
+Centurion.ArenaScreen.Staff = 1
 Centurion.ArenaScreen.MaxLength = 300
 Centurion.ArenaScreen.MaxQueue = 20
 Centurion.ArenaScreen.Price.Base = 20000

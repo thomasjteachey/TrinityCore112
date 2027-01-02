@@ -6,7 +6,7 @@ far() { "/c/Program Files/PuTTY/plink.exe" -agent -batch "$H" "cd ~/wow/servers/
 gm() { echo "> $1"; $RTS_CMD "$1" 2>&1 | sed 's/&#xD;//; /^<?xml/d; /^$/d'; }
 {
   far 'for f in worldserver playerbots; do cp -p $f.conf $f.conf.before-screen; done
-    printf "\nCenturion.ArenaScreen.Enable = 1\nCenturion.ArenaScreen.Z = 38\n" >> worldserver.conf
+    printf "\nCenturion.ArenaScreen.Enable = 1\nCenturion.ArenaScreen.Staff = 0\nCenturion.ArenaScreen.Z = 38\n" >> worldserver.conf
     sed -i "s/^\(Playerbot.RandomPopulation.Target\(Min\|Max\)\) *=.*/\1 = 60/" playerbots.conf'
   gm '.reload config'
   # Read by now; the runner may end us at any moment, so the files go back at once.

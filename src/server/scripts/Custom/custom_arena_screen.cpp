@@ -15,13 +15,19 @@
  * A saved arena replay can be queued instead of a video (custom_arena_film.cpp has them). It is in the queue and in the table
  * as a video whose letters are # and its number. It costs the same, and of a long match the last minutes are shown.
  *
+ * Staff (whoever may use .arenascreen) pay nothing, need no goblin, and may show what is too long, blocked or more than the
+ * queue holds. They also change the order and take things out, in the same window.
+ *
  * What travels on the addon channel (seconds, copper; angles in radians):
  *   CCGAMEREQ  SCREEN:HI:<protocol>                              near the arena, until HERE answers
  *              SCREEN:ADD:<video>:<seconds>:<copper agreed to>:<title>
  *              SCREEN:REPLAYS                                  which there are
  *              SCREEN:REPLAY:<its number>:<copper agreed to>   into the queue with it
+ *              SCREEN:MOVE:<id>:<n, from 1>                    staff: to that place; 1 is on the screen
+ *              SCREEN:REMOVE:<id>                              staff
  *   CCGAME     SCREEN:HERE:<x>:<y>:<z>:<facing>:<width>:<seen from>
  *              SCREEN:RULES:<longest>:<most in the queue>:<copper base>:<copper a minute>:<percent more for each in front>
+ *              SCREEN:STAFF:<0|1>                              whether MOVE and REMOVE are for this player; RULES are his own too
  *              SCREEN:LIST:<count>:<ms the first has been on; under 0: it starts in as many>
  *              SCREEN:ITEM:<n, from 1>:<id>:<mine>:<video>:<seconds>:<who>:<title>      <count> of these follow
  *              SCREEN:OK:<copper paid>:<videos in front>
@@ -73,6 +79,9 @@ namespace
     // The client puts its window away sooner (ArenaScreen.cpp, kTalk).
     constexpr float NPC_YARDS = 15.0f;
     constexpr size_t TITLE_BYTES = 120;
+    // For staff. A day still fits the clocks, which count milliseconds in 32 bits; the client takes lists of up to 100.
+    constexpr uint32 STAFF_LENGTH = 24 * HOUR;
+    constexpr uint32 STAFF_QUEUE = 90;
     // Between two videos: time for the clients to load the next one.
     constexpr int32 BREAK_MS = 3000;
     // A video of 3:20 is a little longer than 200 seconds.
@@ -146,6 +155,16 @@ namespace
         return uint32(std::min<uint64>(price, MAX_MONEY_AMOUNT));
     }
 
+    bool IsStaff(Player const* player)
+    {
+        return player->GetSession()->HasPermission(rbac::RBAC_PERM_COMMAND_MUTE) && sConfigMgr->GetBoolDefault("Centurion.ArenaScreen.Staff", true, true);
+    }
+
+    uint32 MaxReplay(Player const* player)
+    {
+        return IsStaff(player) ? STAFF_LENGTH : MaxReplay();
+    }
+
     bool IsCode(std::string_view code)
     {
         return code.size() == 11 && std::all_of(code.begin(), code.end(), [](char c)
@@ -210,7 +229,12 @@ namespace
         SendLine(player, Trinity::StringFormat("SCREEN:HERE:{:.2f}:{:.2f}:{:.2f}:{:.3f}:{:.1f}:{:.0f}", place.GetPositionX(),
             place.GetPositionY(), place.GetPositionZ(), place.GetOrientation(),
             std::clamp(sConfigMgr->GetFloatDefault("Centurion.ArenaScreen.Width", 26.0f, true), 4.0f, 80.0f), SeenFrom()));
-        SendLine(player, Trinity::StringFormat("SCREEN:RULES:{}:{}:{}:{}:{}", MaxLength(), MaxQueue(), PriceBase(), PriceMinute(), PriceQueue()));
+        bool const staff = IsStaff(player);
+        SendLine(player, Trinity::StringFormat("SCREEN:STAFF:{}", staff ? 1 : 0));
+        if (staff)
+            SendLine(player, Trinity::StringFormat("SCREEN:RULES:{}:{}:0:0:0", STAFF_LENGTH, STAFF_QUEUE));
+        else
+            SendLine(player, Trinity::StringFormat("SCREEN:RULES:{}:{}:{}:{}:{}", MaxLength(), MaxQueue(), PriceBase(), PriceMinute(), PriceQueue()));
     }
 
     void SendQueue(Player* player, Listener& listener)
@@ -235,6 +259,60 @@ namespace
         ++_revision;
     }
 
+    // Both count from 0. What comes to the front begins anew, and so does later what it pushed off the screen.
+    void Move(size_t from, size_t to)
+    {
+        if (from == to)
+            return;
+
+        Video video = std::move(_queue[from]);
+        _queue.erase(_queue.begin() + from);
+        _queue.insert(_queue.begin() + to, std::move(video));
+
+        // The table is read in the order of the numbers, and a client takes a number it knows for the same showing: new ones
+        // from the first changed place on, all of them greater than any there was.
+        size_t const first = std::min(from, to);
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        for (size_t i = first; i < _queue.size(); ++i)
+        {
+            uint32 const id = _nextId++;
+            trans->Append(Trinity::StringFormat("UPDATE arena_screen_queue SET id = {} WHERE id = {}", id, _queue[i].Id).c_str());
+            _queue[i].Id = id;
+        }
+        CharacterDatabase.CommitTransaction(trans);
+
+        if (!first)
+            _firstStarts = getMSTime() + BREAK_MS;
+
+        ++_revision;
+    }
+
+    // Staff, in the window. By number and not by place: the queue may have moved on since they saw it.
+    void Arrange(Player* player, std::string_view argument, bool remove)
+    {
+        if (!IsStaff(player))
+            return;
+
+        size_t const colon = argument.find(':');
+        Optional<uint32> const id = Trinity::StringTo<uint32>(argument.substr(0, colon));
+        Optional<uint32> const place = colon == std::string_view::npos ? Optional<uint32>() : Trinity::StringTo<uint32>(argument.substr(colon + 1));
+        if (!id || (!remove && !place))
+            return;
+
+        auto const itr = std::find_if(_queue.begin(), _queue.end(), [&](Video const& video) { return video.Id == *id; });
+        if (itr == _queue.end())
+            return;
+
+        size_t const index = itr - _queue.begin();
+        size_t const to = remove ? 0 : std::clamp<size_t>(*place, 1, _queue.size()) - 1;
+        TC_LOG_INFO("entities.player", "Arena screen: {} ({}) {} {} '{}' of {}, place {}{}", player->GetName(), player->GetGUID().ToString(),
+            remove ? "removed" : "moved", itr->Code, itr->Title, itr->OwnerName, index + 1, remove ? std::string() : Trinity::StringFormat(" to {}", to + 1));
+        if (remove)
+            Remove(index);
+        else
+            Move(index, to);
+    }
+
     void Hello(Player* player, std::string_view protocol)
     {
         Listener& listener = _listeners[player->GetGUID()];
@@ -253,6 +331,17 @@ namespace
     {
         if (!IsNear(player, 0.0f))
             return "far";
+
+        if (IsStaff(player))
+        {
+            if (_queue.size() >= STAFF_QUEUE)
+                return "full";
+
+            if (!seconds || (!replay && !IsCode(code)))
+                return replay ? "replay" : "video";
+
+            return seconds > STAFF_LENGTH ? "long" : nullptr;
+        }
 
         if (!player->IsAlive() || !player->FindNearestCreature(NPC_OPERATOR, NPC_YARDS))
             return "npc";
@@ -285,7 +374,7 @@ namespace
     void Enqueue(Player* player, std::string const& code, uint32 seconds, uint32 agreed, std::string const& called, bool replay)
     {
         size_t const inFront = _queue.size();
-        uint32 const price = Price(seconds, inFront);
+        uint32 const price = IsStaff(player) ? 0 : Price(seconds, inFront);
         if (char const* why = Refusal(player, code, seconds, agreed, price, replay))
         {
             SendLine(player, Trinity::StringFormat("SCREEN:NO:{}", why));
@@ -357,7 +446,7 @@ namespace
             return;
 
         ArenaFilms::Saved const* saved = ArenaFilms::Find(*id);
-        Enqueue(player, Trinity::StringFormat("#{:010}", *id), saved ? ArenaFilms::Seconds(*saved, MaxReplay()) : 0, *agreed,
+        Enqueue(player, Trinity::StringFormat("#{:010}", *id), saved ? ArenaFilms::Seconds(*saved, MaxReplay(player)) : 0, *agreed,
             saved ? CleanTitle(saved->Names) : std::string(), true);
     }
 
@@ -376,7 +465,7 @@ namespace
 
             std::string arena = saved.Arena;
             std::replace(arena.begin(), arena.end(), ':', ' ');
-            lines.push_back(Trinity::StringFormat("SCREEN:MATCH:{}:{}:{}:{}:{}:{}", lines.size() + 1, saved.Id, ArenaFilms::Seconds(saved, MaxReplay()), saved.Day,
+            lines.push_back(Trinity::StringFormat("SCREEN:MATCH:{}:{}:{}:{}:{}:{}", lines.size() + 1, saved.Id, ArenaFilms::Seconds(saved, MaxReplay(player)), saved.Day,
                 arena, CleanTitle(saved.Names)));
         }
 
@@ -400,6 +489,8 @@ namespace
             AddReplay(player, argument.substr(colon + 1));
         else if (verb == "ADD" && colon != std::string_view::npos)
             Add(player, argument.substr(colon + 1));
+        else if ((verb == "MOVE" || verb == "REMOVE") && colon != std::string_view::npos)
+            Arrange(player, argument.substr(colon + 1), verb == "REMOVE");
     }
 
     void Load()
@@ -600,6 +691,7 @@ public:
 };
 
 // .arenascreen                  what is on and what comes, with who paid for it
+// .arenascreen move <n> <to>    the n-th to another place; to 1: at once
 // .arenascreen remove <n>       takes the n-th out; 1 is the one on the screen
 // .arenascreen block <n>        the same, and nobody can show that video again
 // .arenascreen unblock <video>  the 11 letters of its address
@@ -616,6 +708,7 @@ public:
     {
         static ChatCommandTable screenCommandTable =
         {
+            { "move",    HandleMove,    rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
             { "remove",  HandleRemove,  rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
             { "block",   HandleBlock,   rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
             { "unblock", HandleUnblock, rbac::RBAC_PERM_COMMAND_MUTE, Console::Yes },
@@ -678,6 +771,15 @@ public:
 
         handler->SendSysMessage("It comes on next, if no video is on and somebody watches.");
         return true;
+    }
+
+    static bool HandleMove(ChatHandler* handler, uint32 n, uint32 to)
+    {
+        if (!n || n > _queue.size() || !to || to > _queue.size())
+            return Refuse(handler, "There is no such place, see .arenascreen.");
+
+        Move(n - 1, to - 1);
+        return HandleShow(handler);
     }
 
     static bool HandleRemove(ChatHandler* handler, uint32 n)
