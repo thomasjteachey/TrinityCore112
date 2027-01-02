@@ -107,7 +107,7 @@ def play(P,v):
     for r in range(rep):
         tries=0
         while True:
-            pos=len(lines); ans=cmd('tales force %s %s near%s'%(tale,P,' '+name.split('.')[0] if tale=='wagon' else ''))
+            pos=len(lines); ans=cmd('tales force %s %s %s%s'%(tale,P,'far' if os.environ.get('FAR') else 'near',' '+name.split('.')[0] if tale=='wagon' else ''))
             if 'set out' in ans:
                 t0=time.time(); tid=None
                 while time.time()-t0<8 and not tid:
