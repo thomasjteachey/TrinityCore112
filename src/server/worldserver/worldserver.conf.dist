@@ -5440,7 +5440,7 @@ Centurion.Painter.PerPerson = 3
 #                     laststand, captive, deserter, blooddebt, debtrepaid, lastwords, camp, grave,
 #                     tavern, stranger, traveller, grudge, marked, homeward, census, statue, house,
 #                     double, funeral, auction, countdown, tomorrow, egg, unseen, apprentice, blade,
-#                     toll, verdict, challenge; and the strangers in costume: crate, kingpin, standoff,
+#                     toll, verdict, challenge, wagon; and the strangers in costume: crate, kingpin, standoff,
 #                     quickdraw, wiseguys, father, protector, flesh, agents, trophy, sisters, wits,
 #                     pills, master, race, favour, gentleman.
 #        Default:     ""
@@ -5566,10 +5566,16 @@ Centurion.Painter.PerPerson = 3
 #                     it never pays.
 #        Default:     "100,101,102,106" (Scarlet Chapel, Blackrock Throne, Obsidian Colosseum, Temple of Kotmogu), 50, 2
 #
+#    Centurion.Tales.Wagon.TrapChance
+#        Description: Somebody asks for help with a wagon that has broken down a little way off. How
+#                     often, in percent, nobody is under it and the rest of them are behind it.
+#        Default:     67
+#
 #    Centurion.Tales.CampfireObject
 #    Centurion.Tales.GraveObject
-#        Description: Gameobject entries set down for a camp and a grave. 0 for none.
-#        Default:     29784, 192256
+#    Centurion.Tales.WagonObject
+#        Description: Gameobject entries set down for a camp, a grave and a broken wagon. 0 for none.
+#        Default:     29784, 192256, 186807
 #
 
 Centurion.Tales.Enable = 0
@@ -5606,8 +5612,10 @@ Centurion.Tales.Secrets.CopperPerLevel = 500
 Centurion.Tales.Challenge.Battlegrounds = "100,101,102,106"
 Centurion.Tales.Challenge.ArenaChance = 50
 Centurion.Tales.Challenge.Reward = 2
+Centurion.Tales.Wagon.TrapChance = 67
 Centurion.Tales.CampfireObject = 29784
 Centurion.Tales.GraveObject = 192256
+Centurion.Tales.WagonObject = 186807
 
 ###################################################################################################
 # CENTURION HIRELINGS (custom_hirelings.cpp, addon CENTURION_BountyBoard)

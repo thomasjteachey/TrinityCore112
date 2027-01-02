@@ -483,8 +483,9 @@ public:
     // Put one of a cast down somewhere of its own. Refused when anybody would see it arrive.
     static SceneLanding LandAt(Player* bot, Map* map, float x, float y, float z);
     // Dry ground about this far from the person, near this direction, that they
-    // can see and could walk to.
-    static SceneLanding FindSceneSpot(Player* person, float yards, float angle, float& x, float& y, float& z);
+    // can see and could walk to. With inView false it may be over the next hill.
+    static SceneLanding FindSceneSpot(Player* person, float yards, float angle, float& x, float& y, float& z,
+        bool inView = true);
 
     // Somebody else's already: a companion, a notice's bot, in a fight, on its
     // way to a summons, sent or raised to hunt a bounty. World thread.
