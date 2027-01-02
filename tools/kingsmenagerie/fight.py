@@ -12,8 +12,8 @@ exec(source[:source.index("\nREALM = int(")])
 REALM, PLAYERS = int(os.environ.get('REALM', '9')), []
 NIBBLE, TRAMPLE, STAT0 = 94725, 94726, 6 + 0x4E
 DUMMY = int(os.environ.get('TARGET', '31146'))    # a dummy of level 83; armor takes two thirds of every bite there
-# language, pieces, one bite, its pause, one trample, what each stat gains; how many pets follows from how many the realm says they own
-CASES = {'hers': (1, 8, 9, 4.0, 10, None), 'perfect': (7, 8, 9, 3.2, 10, 20), 'two': (7, 2, 9, 3.2, 0, 0)}
+# language, pieces, one bite, its pause, one trample, what they lend; how many pets follows from how many the realm says they own
+CASES = {'hers': (1, 8, 9, 4.0, 10, None), 'perfect': (7, 8, 9, 3.2, 10, (40, 20, 20, 100)), 'two': (7, 2, 9, 3.2, 0, None)}
 
 
 class Fighter(Player):
@@ -51,7 +51,7 @@ def fight(port, seconds, label, account, key, guid, name, place):
     if not check(len(told) == 1 and re.search(r'you own (\d+) companion', told[0]), '%s: told once what they have' % label): n = len(p.said); say('.gps'); p.pump(1); log(label, p.said[n:]); return None
     owned = int(re.search(r'you own (\d+)', told[0]).group(1)); fighters = min(10, int(math.sqrt(owned))) if pieces >= 6 else 1; herd = min(25, owned) if pieces >= 8 else 0
     check(('%d fight at your side' % fighters if fighters > 1 else 'fights at your side') in told[0], '%s: %d of %d fight' % (label, fighters, owned))
-    if pieces >= 4 and lent is not None: check('%d Stamina, %d Intellect and %d Spirit' % (lent, lent, lent) in told[0], '%s: what the pets lend' % label)
+    if pieces >= 4 and lent is not None: check('%d Stamina, %d Intellect, %d Spirit and %d spell power' % lent in told[0], '%s: what the pets lend' % label)
     stats = [p.fields.get(STAT0 + i) for i in (2, 3, 4)]; log(label, 'Stamina, Intellect, Spirit as last sent: %s' % stats)
     quiet, static = len(p.hits), set(p.units); p.units.clear(); say('.cheat god on'); p.pump(0.3); say('.npc add temp %d' % DUMMY); p.pump(1.5)
     dummies = [g for g in p.units if g >> 24 & 0xFFFFFF == DUMMY]
