@@ -109,7 +109,12 @@ constexpr uint32 CutOffRecheckMs = 1 * IN_MILLISECONDS;
 constexpr uint32 CutOffPatienceMs = 20 * IN_MILLISECONDS;
 
 constexpr float HoldGroundReach = 120.0f;
-constexpr float HoldDecideReach = 150.0f;
+// Out in front of the tunnel and the ramp, 166 to 198 yards off in Warsong
+// Gulch: a carrier that decides halfway up one of them turns back for the other.
+constexpr float HoldDecideReach = 210.0f;
+// Once decided it stays decided until the carrier is well out in the field: the
+// way up may lead a few yards back over the line it was decided on.
+constexpr float HoldForgetReach = 250.0f;
 constexpr uint32 HoldRecheckMs = 1000;
 constexpr float HoldArrivedReach = 12.0f;
 constexpr float HoldSameFloor = 5.0f;
@@ -141,6 +146,7 @@ constexpr float HoldStairsDislike = 50.0f;
 constexpr float HoldStairsLapYards = 170.0f;
 
 constexpr float TrapRoomReach = 45.0f;
+constexpr float TrapCarrierReach = 150.0f;
 
 // An enemy is known to a bot when somebody on its side can have seen it.
 constexpr float KnownEnemyReach = 70.0f;
@@ -588,9 +594,11 @@ float TollShare(Player const* bot)
 }
 
 // Ways onto the map from where the bot stands: the nearest few nodes by the
-// crow's flight, floors counted double, each walked by the pathfinder.
-std::vector<TravelMath::Approach> BuildApproaches(Player const* bot, BattlegroundTravelMap const& travel, std::vector<uint8> const& always)
+// crow's flight, floors counted double, and those the nearest on foot leads on
+// to, each walked by the pathfinder.
+std::vector<TravelMath::Approach> BuildApproaches(Player const* bot, TravelView const& view, std::vector<uint8> const& always)
 {
+    BattlegroundTravelMap const& travel = *view.travel;
     std::vector<std::pair<float, uint8>> nearest;
     for (std::size_t i = 0; i < travel.Nodes.size(); ++i)
     {
@@ -609,19 +617,22 @@ std::vector<TravelMath::Approach> BuildApproaches(Player const* bot, Battlegroun
             nearest.emplace_back(0.0f, node);
 
     std::vector<TravelMath::Approach> approaches;
-    approaches.reserve(nearest.size());
-    for (std::pair<float, uint8> const& entry : nearest)
+    auto const walkTo = [&](uint8 node)
     {
         TravelMath::Approach approach;
-        approach.node = entry.second;
-        Position const& spot = travel.Nodes[entry.second].Spot;
+        approach.node = node;
+        Position const& spot = travel.Nodes[node].Spot;
         if (bot->GetExactDist(&spot) <= 2.0f)
             approach.points = { ToPoint(*bot) };
         else
             approach.length = WalkLength(bot, *bot, spot, &approach.points);
         if (approach.length < Unreachable)
             approaches.push_back(std::move(approach));
-    }
+    };
+    for (std::pair<float, uint8> const& entry : nearest)
+        walkTo(entry.second);
+    for (uint8 node : TravelMath::WaysOn(approaches, view.measured->links))
+        walkTo(node);
     return approaches;
 }
 
@@ -885,7 +896,7 @@ bool TravelRoutes::NextStep(Player* bot, Position const& goal, Position& walkTo)
         std::vector<uint8> always;
         if (!state.nodes.empty())
             always.push_back(state.nodes[state.next]);
-        std::vector<TravelMath::Approach> const approaches = BuildApproaches(bot, *view.travel, always);
+        std::vector<TravelMath::Approach> const approaches = BuildApproaches(bot, view, always);
         TravelMath::Planner const planner(view.travel->Nodes.size(), view.measured->links, CollectThreats(bot, view.battleground),
             bot->GetHealthPct() - CarrierHealthReserve, TollShare(bot));
         TravelMath::Route best = planner.Best(approaches, goalNode);
@@ -1110,7 +1121,9 @@ bool TravelRoutes::IsCuttingOff(Player const* bot)
 Position TravelRoutes::ChooseHoldGround(Player* bot, Position const& ownFlagStand, bool stalemate)
 {
     TravelView view;
-    if (!OpenTravelView(bot, view) || bot->GetExactDist2d(ownFlagStand.GetPositionX(), ownFlagStand.GetPositionY()) > HoldDecideReach)
+    TravelState const* known = FindState(bot);
+    float const reach = known && known->holdNode != NoNode ? HoldForgetReach : HoldDecideReach;
+    if (!OpenTravelView(bot, view) || bot->GetExactDist2d(ownFlagStand.GetPositionX(), ownFlagStand.GetPositionY()) > reach)
     {
         StopHolding(bot);
         return ownFlagStand;
@@ -1142,7 +1155,7 @@ Position TravelRoutes::ChooseHoldGround(Player* bot, Position const& ownFlagStan
 
         std::vector<uint8> grounds = base.high;
         grounds.push_back(room);
-        std::vector<TravelMath::Approach> const approaches = BuildApproaches(bot, *view.travel, grounds);
+        std::vector<TravelMath::Approach> const approaches = BuildApproaches(bot, view, grounds);
         TravelMath::Planner const planner(view.travel->Nodes.size(), view.measured->links, threats, bot->GetHealthPct() - CarrierHealthReserve);
 
         uint8 chosen = NoNode;
@@ -1208,7 +1221,7 @@ std::vector<Position> TravelRoutes::FindTrapPosts(Player const* viewer, Player c
 {
     TravelView view;
     if (!carrier || !OpenTravelView(viewer, view) ||
-        carrier->GetExactDist2d(carrierStand.GetPositionX(), carrierStand.GetPositionY()) > HoldDecideReach)
+        carrier->GetExactDist2d(carrierStand.GetPositionX(), carrierStand.GetPositionY()) > TrapCarrierReach)
         return {};
 
     HoldGrounds const base = FindHoldGrounds(*view.travel, carrierStand);

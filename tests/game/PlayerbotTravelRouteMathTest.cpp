@@ -20,7 +20,10 @@
 
 #include "../../src/server/scripts/Playerbot/Pvp/PlayerbotTravelRouteMath.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 using namespace playerbot::TravelMath;
@@ -179,4 +182,63 @@ TEST_CASE("Playerbot travel: the rest of a route costs what planning it again wo
     Route const route = planner.Best({ AtFlag }, Field);
     REQUIRE(planner.Cost(AtFlag, route.nodes, 0) == Approx(route.cost));
     REQUIRE(planner.Cost({ Landing, 0.0f, { { 27, 60, 0 } } }, route.nodes, 3) < route.cost);
+}
+
+// Warsong Gulch's own places around both tunnels. A flag carrier on its way in
+// went back and forth at the mouth: with the ledges and the field overhead
+// nearer by the crow's flight, no route could begin with the tunnel's far end.
+TEST_CASE("Playerbot travel: nobody in a tunnel has to turn back to its mouth", "[Playerbot]")
+{
+    // 0 the flag room, 1 the tunnel's far end, 2 its mouth, 3 the ramp foot, 4 the plateau, 12 the hill
+    std::vector<Point> const bases[] = {
+        { { 1540.4f, 1481.3f, 352.1f }, { 1478.0f, 1458.0f, 342.6f }, { 1365.0f, 1461.0f, 324.8f }, { 1374.0f, 1483.0f, 327.0f },
+          { 1440.0f, 1480.0f, 351.7f }, { 1415.0f, 1545.0f, 343.0f }, { 1384.3f, 1555.1f, 320.9f }, { 1412.7f, 1537.9f, 341.4f },
+          { 1401.6f, 1533.3f, 323.2f }, { 1382.4f, 1564.9f, 321.0f }, { 1408.8f, 1517.6f, 342.6f }, { 1394.8f, 1517.6f, 324.5f },
+          { 1477.0f, 1424.0f, 342.9f } },
+        { { 916.0f, 1434.4f, 345.6f }, { 981.0f, 1461.0f, 337.0f }, { 1110.0f, 1461.0f, 317.1f }, { 1081.0f, 1544.0f, 318.1f },
+          { 1000.0f, 1445.0f, 350.2f }, { 1035.0f, 1390.0f, 341.0f }, { 1070.4f, 1396.6f, 324.5f }, { 1062.1f, 1401.5f, 337.0f },
+          { 1074.1f, 1396.5f, 324.2f }, { 1077.6f, 1365.7f, 322.9f }, { 1070.5f, 1520.4f, 338.5f }, { 1084.4f, 1526.1f, 317.8f },
+          { 981.0f, 1493.0f, 339.0f } } };
+
+    for (std::vector<Point> const& at : bases)
+    {
+        std::vector<Link> const links = { Walk(0, 1, { at[0], at[1] }), Walk(1, 2, { at[1], at[2] }), Walk(2, 3, { at[2], at[3] }),
+            Walk(3, 4, { at[3], at[4] }), Walk(0, 4, { at[0], at[4] }), Walk(1, 12, { at[1], at[12] }) };
+        Planner const planner(at.size(), links, {}, 70.0f);
+
+        for (int i = 0; i <= 20; ++i)
+        {
+            float const t = float(i) / 20.0f;
+            Point const bot{ at[2].x + (at[1].x - at[2].x) * t, at[2].y + (at[1].y - at[2].y) * t, at[2].z + (at[1].z - at[2].z) * t };
+            // Out of a tunnel there are its two ends, whatever is right overhead.
+            auto const walkTo = [&](uint8_t node)
+            {
+                if (node == 1 || node == 2)
+                    return Approach{ node, Distance(bot, at[node]), { bot, at[node] } };
+                uint8_t const end = node == 0 || node == 4 || node == 12 ? 1 : 2;
+                return Approach{ node, Distance(bot, at[end]) + Distance(at[end], at[node]), { bot, at[end], at[node] } };
+            };
+
+            // The six nearest by the crow's flight, as BuildApproaches takes them.
+            std::vector<std::pair<float, uint8_t>> nearest;
+            for (std::size_t node = 0; node < at.size(); ++node)
+                nearest.emplace_back(std::hypot(at[node].x - bot.x, at[node].y - bot.y) + 2.0f * std::fabs(at[node].z - bot.z), uint8_t(node));
+            std::sort(nearest.begin(), nearest.end());
+            std::vector<Approach> approaches;
+            for (std::size_t k = 0; k < 6; ++k)
+                approaches.push_back(walkTo(nearest[k].second));
+            for (uint8_t node : WaysOn(approaches, links))
+                approaches.push_back(walkTo(node));
+
+            INFO("x " << bot.x);
+            for (uint8_t goal : { uint8_t(0), uint8_t(12) })
+            {
+                Route const route = planner.Best(approaches, goal);
+                REQUIRE(route.Found());
+                // At the mouth itself it makes no odds which of them is named.
+                REQUIRE((i == 0 || route.nodes.front() != 2));
+                REQUIRE(route.cost <= Distance(bot, at[1]) + Distance(at[1], at[goal]) + 0.5f);
+            }
+        }
+    }
 }

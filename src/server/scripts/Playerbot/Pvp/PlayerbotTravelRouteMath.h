@@ -91,6 +91,31 @@ struct Approach
     std::vector<Point> points;
 };
 
+// Where the place nearest on foot leads to, as far as no approach begins there
+// yet. Between two places a bot always has one of them nearest, and the other
+// is then a way on as well. Going by the crow's flight alone, everything up in
+// the field is nearer to somebody in a tunnel than the tunnel's far end, and
+// every route began with turning back to the mouth.
+inline std::vector<uint8_t> WaysOn(std::vector<Approach> const& approaches, std::vector<Link> const& links)
+{
+    std::vector<uint8_t> ways;
+    auto const nearest = std::min_element(approaches.begin(), approaches.end(),
+        [](Approach const& a, Approach const& b) { return a.length < b.length; });
+    if (nearest == approaches.end())
+        return ways;
+
+    for (Link const& link : links)
+    {
+        if (link.jump || !link.usable || (link.from != nearest->node && link.to != nearest->node))
+            continue;
+        uint8_t const other = link.from == nearest->node ? link.to : link.from;
+        if (std::none_of(approaches.begin(), approaches.end(), [other](Approach const& approach) { return approach.node == other; }) &&
+            std::find(ways.begin(), ways.end(), other) == ways.end())
+            ways.push_back(other);
+    }
+    return ways;
+}
+
 struct Route
 {
     std::vector<uint8_t> nodes;
