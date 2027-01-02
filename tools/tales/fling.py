@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Plays one scene and follows where its cast is, five times a second: fling.py <scene> <bot of the cast, by number>
 import sys,re,time,subprocess,os,threading
-H=os.path.expanduser('~'); T=H+'/wow/servers/tc-talestest'; D=os.path.dirname(os.path.abspath(__file__)); RS=D+'/testrealm.sh'; LOG=T+'/logs/Server.log'
+H=os.path.expanduser('~'); T=H+'/wow/servers/'+os.environ.get('TALES_TREE','tc-talestest'); D=os.path.dirname(os.path.abspath(__file__)); RS=D+'/testrealm.sh'; LOG=T+'/logs/Server.log'
 def cmd(c): return subprocess.run([RS,'cmd',c],capture_output=True,text=True).stdout.strip()
 def sql(q): return subprocess.run([RS,'sql','characters'],input=q,capture_output=True,text=True).stdout.split('\n')[1:-1]
 def one(k,w,P):
