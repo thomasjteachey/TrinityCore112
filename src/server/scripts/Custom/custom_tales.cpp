@@ -6635,14 +6635,14 @@ public:
         return true;
     }
 
-    // .tales wear <person> <item>   - a stand-in puts something on, whatever it had on there
-    // .tales wear <person> health <percent>
+    // .tales wear <bot> <item>      - a bot puts something on, whatever it had on there
+    // .tales wear <bot> health <percent>
     static bool HandleWear(ChatHandler* handler, std::string who, std::string what, Optional<uint32> percent)
     {
         Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
-        if (!person || !IsTestPerson(person))
+        if (!person || !(IsTestPerson(person) || IsWorldBot(person)))
         {
-            handler->SendSysMessage("No such stand-in.");
+            handler->SendSysMessage("No such bot.");
             return true;
         }
         if (what == "health")
