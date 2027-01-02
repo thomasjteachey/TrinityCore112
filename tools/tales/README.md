@@ -8,6 +8,8 @@ Only one test realm runs at a time.
 - `drive.py [tale | tale.variant ...]`: plays the strangers to bot stand-ins, answers, strikes, and checks lines, costume and the clean-up.
 - `aside.py near|far [name | name! ...]`: the same for the background scenes. `far` lands the cast the way live does.
 - `sky.py [tale ...]`, `skies.sh`: whether each tale's sky, music and look comes on when it should, and off again.
+- `gift_fight.sh [stand-in] [tale]`: from the PC, on the War for Tanaris test realm (`tc-rtstest`): a fight won brings the keepsake, and
+  money for whoever has it already. `keepsakes.py` makes the rows they come from.
 - `r2.sh`, `last.sh <build>`: start the realm, play, always stop it.
 
 Stand-ins are strong and held in place, so a fight against them may never end: not a fault of the tale.

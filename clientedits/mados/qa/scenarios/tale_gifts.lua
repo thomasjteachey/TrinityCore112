@@ -1,7 +1,8 @@
 -- The odd things the tales leave behind. On the private test realm, with the rows of tools/tales/keepsakes.py in its world database:
 --   tools/tanaris/realm/rts-qa.ps1 -Scenario ...\tale_gifts.lua -Drive ...\tale_gifts_drive.sh -Map 1 -Place '-7426.87,1005.31,1.13,2.97'
 -- First every one of them: that it arrives with its name, icon and signature, and does something when it is used. Then how they are come by:
--- helping somebody, a letter, a fight won, and the purse for winning it again. TALE_GIFTS_PART = "things" or "tales" runs only that half.
+-- helping somebody, a letter, a fight won, and the purse for winning it again. TALE_GIFTS_PART = "things" or "tales" runs only that half,
+-- TALE_GIFTS_ONLY = { mimic = true } only those things and the tales of that name.
 local THINGS = {       -- tale, item, name, whether using it says anything
     { "rhymer", 306000, "The Unfinished Limerick", true },
     { "scorekeeper", 306001, "Page Four Hundred and Twelve", true },
@@ -80,11 +81,18 @@ local function First(name) return tostring(name or ""):match("^%S+") or "" end
 local ME = First(UnitName("player"))
 
 local heard, setOut, speaker = {}
+local function Wanted(tale) return not TALE_GIFTS_ONLY or TALE_GIFTS_ONLY[tale] end
+local bots = {}                 -- the realm has two or three, told to us by the other half of this test
 local ears = CreateFrame("Frame")
 for _, event in ipairs({ "SAY", "YELL", "EMOTE", "TEXT_EMOTE", "SYSTEM", "LOOT" }) do ears:RegisterEvent("CHAT_MSG_" .. event) end
 ears:RegisterEvent("UI_ERROR_MESSAGE")
 ears:SetScript("OnEvent", function(_, event, text, who)
-    if text:find("^[.]") then return end
+    if text:find("^[.]%a") then return end
+    if text:find("QABOT", 1, true) then
+        bots = {}
+        for name in text:match("QABOT (.*)"):gmatch("%S+") do table.insert(bots, name) end
+        return
+    end
     if text:find("It has set out", 1, true) then setOut = true end
     if event ~= "CHAT_MSG_SYSTEM" and event ~= "CHAT_MSG_LOOT" and First(who) ~= "" and First(who) ~= ME then speaker = speaker or First(who) end
     table.insert(heard, { event = event, text = text, who = First(who) })
@@ -109,8 +117,9 @@ local PICTURES = { rhymer = true, crate = true, marked = true, unseen = true, ve
 
 -- The mug is used last of all: whoever has drunk from it slurs, and a slurred command is no command.
 local function Things(drunk)
+    GM(".cooldown")         -- the orb's is half an hour long, and lasts from one run to the next
     for _, thing in ipairs(THINGS) do Destroy(thing[2]) end
-    for _, thing in ipairs(THINGS) do if (thing[1] == "drunk") == (drunk or false) then
+    for _, thing in ipairs(THINGS) do if (thing[1] == "drunk") == (drunk or false) and Wanted(thing[1]) then
         local tale, item, name, speaks = unpack(thing)
         GM(".tales gift " .. tale .. " " .. ME, 0.5)
         local bag, slot
@@ -128,10 +137,15 @@ local function Things(drunk)
             local before = UnitAura("player", 1)
             Secure(("UseContainerItem(%d, %d)"):format(bag, slot))
             wait(speaks and 0.8 or 1)
-            local said, wrong = 0
-            for _, line in ipairs(heard) do
-                if line.event == "UI_ERROR_MESSAGE" then wrong = line.text
-                elseif line.event == "CHAT_MSG_SYSTEM" or line.who == ME then said = said + 1 end
+            local said, wrong
+            for _ = 1, speaks and 5 or 1 do
+                said, wrong = 0
+                for _, line in ipairs(heard) do
+                    if line.event == "UI_ERROR_MESSAGE" then wrong = line.text
+                    elseif line.event == "CHAT_MSG_SYSTEM" or line.who == ME then said = said + 1 end
+                end
+                if said > 0 or wrong then break end
+                wait(0.5)
             end
             Check(not wrong, tale .. ": can be used" .. (wrong and " (" .. wrong .. ")" or ""))
             if speaks then Check(said > 0, tale .. ": says something") end
@@ -155,7 +169,16 @@ for _, thing in ipairs(THINGS) do ITEM[thing[1]] = thing[2] end
 -- One tale, sent for until somebody is free to play it. act is called every second with whoever spoke first.
 local function Tale(tale, seconds, act, done)
     setOut, speaker = nil
-    for _ = 1, 12 do GM(".tales force " .. tale .. " " .. ME .. " near", 1) if setOut then break end wait(4) end
+    for _ = 1, 12 do
+        for _, name in ipairs(bots) do GM(".revive " .. name, 0.3) GM(".combatstop " .. name, 0.3) GM(".summon " .. name, 0.6) end
+        -- With War Mode on they are at our throat before anybody can ask them anything.
+        local war = UnitIsPVPFreeForAll("player")
+        if war then for _, name in ipairs(bots) do GM(".freeze " .. name, 0.3) end wait(0.5) for _, name in ipairs(bots) do GM(".combatstop " .. name, 0.3) end end
+        GM(".tales force " .. tale .. " " .. ME .. " near", 1)
+        if war then for _, name in ipairs(bots) do GM(".unfreeze " .. name, 0.3) end end
+        if setOut then break end
+        wait(2)
+    end
     if not Check(setOut, tale .. ": somebody plays it") then return end
     local till = GetTime() + seconds
     while GetTime() < till do
@@ -166,36 +189,68 @@ local function Tale(tale, seconds, act, done)
     return done()
 end
 local function Nod() ClearTarget() DoEmote("NOD") wait(2) end
--- The duelist asks for a bow first, War Mode or not.
-local function Duel(who)
+-- It only counts at war, and then it starts by itself. A bot that has been one character stays that one, and of the realm's own this is
+-- the only one that fights.
+local function Slay(who)
     Secure(('TargetUnit("%s")'):format(who)) wait(0.5)
-    if UnitCanAttack("target", "player") then wait(1) Log("fighting " .. who) GM(".die", 1) else DoEmote("BOW") wait(2) end
+    if First(UnitName("target")) == who and UnitAffectingCombat("target") and not UnitIsDeadOrGhost("target") then
+        wait(1) Log("fighting " .. who) GM(".die", 1)
+    end
+end
+local function WarMode(on)
+    local function Is() return (UnitIsPVPFreeForAll("player") and true or false) == on end
+    for _, name in ipairs(bots) do GM(".freeze " .. name, 0.5) end
+    for _ = 1, 5 do
+        if Is() then break end
+        GM(".unaura all", 0.5)
+        GM(".npc add temp 900201", 1.5)
+        Secure('TargetUnit("Grix Warbrand")') wait(0.5)
+        Secure('InteractUnit("target")') wait(1.5)
+        local options = { GetGossipOptions() }
+        for i = 1, #options, 2 do if options[i]:find(on and "^Flag me" or "^Remove my") then SelectGossipOption((i + 1) / 2) break end end
+        wait(1) CloseGossip()
+        Secure('TargetUnit("Grix Warbrand")') wait(0.3) GM(".npc delete", 1.5)
+        for _ = 1, 6 do if Is() then break end wait(0.5) end
+    end
+    Check(Is(), "War Mode is " .. (on and "on" or "off"))
+    for _, name in ipairs(bots) do GM(".unfreeze " .. name, 0.5) end
+end
+-- First, because nobody starts a fight with somebody who is away, and five minutes without a key pressed is away.
+local function Fight()
+    local has = function() return Where(ITEM.scorekeeper) end
+    WarMode(true)
+    Check(Tale("scorekeeper", 75, Slay, has), "scorekeeper: winning brings its page")
+    local bag, slot = has()
+    if bag then Log("signed: " .. Tip(bag, slot)) GameTooltip:Hide() end
+    wait(3) GM(".tales stop", 2)
+    local money = GetMoney()
+    Check(Tale("scorekeeper", 75, Slay, function() return GetMoney() > money end), "scorekeeper: winning again brings a purse (" .. GetMoney() - money .. " copper)")
+    local pages = 0
+    for bag = 0, 4 do for slot = 1, GetContainerNumSlots(bag) do if GetContainerItemID(bag, slot) == ITEM.scorekeeper then pages = pages + 1 end end end
+    Check(pages == 1, "scorekeeper: and not a second page")
+    wait(3) GM(".tales stop", 2)
+    WarMode(false)
 end
 local function Tales()
     for _, thing in ipairs(THINGS) do Destroy(thing[2]) end
+    if Wanted("scorekeeper") then Fight() end
     local has = function(tale) return function() return Where(ITEM[tale]) end end
-    Check(Tale("tomorrow", 60, Nod, has("tomorrow")), "tomorrow: nodding at it brings the receipt")
-    Check(Tale("traveller", 75, Nod, has("traveller")), "traveller: helping brings the bandage")
+    if Wanted("tomorrow") then Check(Tale("tomorrow", 100, Nod, has("tomorrow")), "tomorrow: nodding at it brings the receipt") end
+    if Wanted("traveller") then Check(Tale("traveller", 100, Nod, has("traveller")), "traveller: helping brings the bandage") end
     GM(".tales stop", 2)
-    Check(Tale("duelist", 75, Duel, has("duelist")), "duelist: winning brings its glove")
-    local bag, slot = Where(ITEM.duelist)
-    if bag then Log("signed: " .. Tip(bag, slot)) GameTooltip:Hide() end
-    wait(3) GM(".revive", 2) GM(".tales stop", 2)
-    local money = GetMoney()
-    Check(Tale("duelist", 75, Duel, function() return GetMoney() > money end), "duelist: winning again brings a purse (" .. GetMoney() - money .. " copper)")
-    local gloves = 0
-    for bag = 0, 4 do for slot = 1, GetContainerNumSlots(bag) do if GetContainerItemID(bag, slot) == ITEM.duelist then gloves = gloves + 1 end end end
-    Check(gloves == 1, "duelist: and not a second glove")
-    wait(3) GM(".revive", 2) GM(".tales stop", 2)
-    Check(Tale("double", 60, Nod, function() for _, line in ipairs(heard) do if line.text:find("WROTE", 1, true) then return true end end end), "double: the card is in the letter")
+    if Wanted("double") then
+        Check(Tale("double", 100, Nod, function() for _, line in ipairs(heard) do if line.text:find("WROTE", 1, true) then return true end end end), "double: the card is in the letter")
+    end
     for _, thing in ipairs(THINGS) do Destroy(thing[2]) end
 end
 
 local function Script()
     wait(4)
     GM(".gm off") GM(".cheat god on")
-    if TALE_GIFTS_PART ~= "tales" then Things() end
+    GM(".modify drunk 0")
+    for _ = 1, 20 do if #bots > 0 then break end wait(1) end
     if TALE_GIFTS_PART ~= "things" then Tales() end
+    if TALE_GIFTS_PART ~= "tales" then Things() end
     if TALE_GIFTS_PART ~= "tales" then Things(true) end
 end
 
