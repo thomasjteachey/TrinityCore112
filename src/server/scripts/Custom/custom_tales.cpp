@@ -277,6 +277,7 @@ namespace
     std::array<std::atomic<uint64>, 24> g_testPeople{};
     std::atomic<bool> g_testPeaceful{ false };  // their War Mode is off
     std::atomic<bool> g_testStrong{ false };    // they barely feel a blow, so they win
+    std::atomic<bool> g_testHurry{ false };     // whoever talks to them talks three times as fast
 
     bool IsTestPerson(Player const* player)
     {
@@ -846,6 +847,13 @@ namespace
         scene.Beats.push_back({ scene.Cursor, std::move(step) });
     }
 
+    // How long somebody takes over saying that.
+    uint32 TimeFor(Scene const& scene, std::string const& part)
+    {
+        uint32 const ms = std::clamp<uint32>(1300 + uint32(part.size()) * 42, 1800, 7000);
+        return scene.Testing && g_testHurry.load(std::memory_order_relaxed) ? ms / 3 : ms;
+    }
+
     Moment WagonMoment(Scene const& scene, Moment moment);
     void WagonWords(Scene const& scene, std::string& text);
 
@@ -883,7 +891,7 @@ namespace
                 if (dying || s.Cast[who].Here())
                     Speak(BotOf(s, who), PersonOf(s), part, whisper, shout);
             } });
-            scene.Cursor += std::clamp<uint32>(1300 + uint32(part.size()) * 42, 1800, 7000);
+            scene.Cursor += TimeFor(scene, part);
         }
         return true;
     }
@@ -6243,6 +6251,7 @@ public:
             { "person", HandlePerson, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "strong", HandleStrong, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "peaceful", HandlePeaceful, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "hurry",  HandleHurry,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "strike", HandleStrike, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "step",   HandleStep,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "look",   HandleLook,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -6279,7 +6288,15 @@ public:
             }
             handler->PSendSysMessage("  %u %s for %s, %s: %s", scene.Id, Tales::KeyOf(scene.What), scene.PersonName.c_str(),
                 kPhases[size_t(scene.Now)], cast.c_str());
+            if (IsAdventure(scene.What))
+                handler->PSendSysMessage("  scene of %s: sitting %u, %u things%s", scene.PersonName.c_str(), uint32(scene.Pass),
+                    uint32(scene.Props.size()), scene.Closing ? ", closing" : "");
         }
+        for (Adventure const& a : g_adventures)
+            if (Player* person = a.Testing ? Find(ObjectGuid::Create<HighGuid::Player>(a.Person)) : nullptr)
+                handler->PSendSysMessage("  story of %s: %s, stage %u, quest %u (%u), choices %u, %s", person->GetName().c_str(), Tales::KeyOf(a.What),
+                    uint32(a.Stage), a.Quest, a.Quest ? uint32(person->GetQuestStatus(a.Quest)) : 0, a.Choices,
+                    a.Over ? "over" : a.NotBefore > GameTime::GetGameTime() ? "later" : "due");
         for (Sketch const& s : g_sketches)
             handler->PSendSysMessage("  aside %u %s for %s: %s, %u to come", s.Id, NameOf(s), s.PersonName.c_str(),
                 s.Now == Sketch::Stage::Landing ? "landing" : s.Now == Sketch::Stage::Coming ? "waiting to be come by"
@@ -6441,7 +6458,7 @@ public:
     }
 
     // .tales answer <person> <yes|no|mock|threat|the number of a text emote|a word> - as if they had done or said that.
-    static bool HandleAnswer(ChatHandler* handler, std::string who, std::string what)
+    static bool HandleAnswer(ChatHandler* handler, std::string who, std::string what, Optional<uint32> whom)
     {
         Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
         if (!person)
@@ -6459,7 +6476,7 @@ public:
                 target = recruit.Bot;
         for (Scene const& scene : g_scenes)
             if (scene.Person == person->GetGUID() && scene.Now != Phase::Done)
-                target = scene.Cast[Voice(scene)].Guid;
+                target = scene.Cast[whom && *whom < scene.Cast.size() ? *whom : Voice(scene)].Guid;
         if (emote)
             OnAnswer(person, target, AnswerOf(emote), emote, "");
         else
@@ -6518,6 +6535,15 @@ public:
         return true;
     }
 
+    // .tales hurry - whoever speaks to a stand-in gets it over with.
+    static bool HandleHurry(ChatHandler* handler)
+    {
+        bool const hurry = !g_testHurry.load();
+        g_testHurry.store(hurry);
+        handler->SendSysMessage(hurry ? "They talk fast now." : "They take their time again.");
+        return true;
+    }
+
     // .tales peaceful - the stand-ins' War Mode is off, or on again.
     static bool HandlePeaceful(ChatHandler* handler)
     {
@@ -6556,6 +6582,10 @@ public:
             size_t who = Voice(scene);
             for (size_t i = 0; i < scene.Cast.size() && scene.Now == Phase::Fight && !scene.Cast[who].Fights; ++i)
                 if (scene.Cast[i].Here() && scene.Cast[i].Fights)
+                    who = i;
+            // In an adventure or a rescue, whoever is on the other side.
+            for (size_t i = 0; i < scene.Cast.size() && (IsAdventure(scene.What) || IsRescue(scene.What)); ++i)
+                if (scene.Cast[i].Here() && scene.Cast[i].Fights && scene.Cast[i].Side == 1 && !scene.Cast[i].Veiled)
                     who = i;
             if (strike(BotOf(scene, who)))
                 return true;
@@ -6642,6 +6672,7 @@ public:
     // .tales story <person> click [object]        - a stand-in uses what is lying about
     // .tales story <person> down                  - a stand-in lies down, or gets up
     // .tales story <person> go [which]            - a stand-in is suddenly 240 yards from where it happens, or there
+    // .tales story <person> abandon               - they throw the quest out of their log
     // .tales story <person> choices <bits>        - what they have done so far
     // .tales story <person> <adventure> <stage>   - straight to that chapter
     static bool HandleStory(ChatHandler* handler, std::string who, Optional<std::string> what, Optional<uint32> number)
@@ -6730,6 +6761,13 @@ public:
             handler->SendSysMessage("It is due.");
             return true;
         }
+        if (*what == "abandon")
+        {
+            if (current->Quest)
+                TakeQuest(person, current->Quest);
+            handler->SendSysMessage("Out of the log with it.");
+            return true;
+        }
         if (*what == "choices")
         {
             current->Choices = number.value_or(current->Choices);
@@ -6750,11 +6788,12 @@ public:
         if (*what == "go")
         {
             size_t const which = number ? *number % 10 : 0;
-            bool const near = number && *number >= 10;
+            uint32 const how = number ? *number / 10 : 0;
+            bool const near = how == 1;
             if (which >= current->Sites.size())
                 return false;
             Site const& site = current->Sites[which];
-            float const from = std::atan2(person->GetPositionY() - site.Y, person->GetPositionX() - site.X), yards = near ? 11.0f : 255.0f;
+            float const from = std::atan2(person->GetPositionY() - site.Y, person->GetPositionX() - site.X), yards = near ? 11.0f : how == 2 ? 45.0f : 255.0f;
             float x = site.X + yards * std::cos(from), y = site.Y + yards * std::sin(from);
             float z = person->GetMap()->GetHeight(PHASEMASK_NORMAL, x, y, site.Z + (near ? 4.0f : 60.0f), true, 200.0f);
             if (z <= INVALID_HEIGHT)

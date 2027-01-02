@@ -584,6 +584,7 @@
                 {
                     Peace(scene);
                     scene.Found = true;
+                    scene.Closing = true;
                     FinishQuest(*a);
                     scene.Pass = Hunt::DONE;
                     After(scene, 2500, HuntCaptainFalls);

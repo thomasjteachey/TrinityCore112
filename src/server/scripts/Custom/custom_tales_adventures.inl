@@ -696,11 +696,6 @@
         return text;
     }
 
-    uint32 TimeFor(std::string const& part)
-    {
-        return std::clamp<uint32>(1300 + uint32(part.size()) * 42, 1800, 7000);
-    }
-
     // In its turn.
     bool Tell(Scene& scene, uint8 role, char const* key, bool shout = false)
     {
@@ -718,7 +713,7 @@
                 if (Player* bot = BotBy(s, role))
                     Speak(bot, PersonOf(s), part, false, shout);
             } });
-            scene.Cursor += TimeFor(part);
+            scene.Cursor += TimeFor(scene, part);
         }
         return true;
     }
@@ -737,7 +732,7 @@
                 if (Player* bot = BotBy(s, role))
                     Speak(bot, PersonOf(s), part, false, shout);
             });
-            at += TimeFor(part);
+            at += TimeFor(scene, part);
         }
         return at != 0;
     }

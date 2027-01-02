@@ -548,6 +548,7 @@
     void HuntBlast(Scene& scene, Adventure& a)
     {
         scene.Pass = Hunt::DONE;
+        scene.Closing = true;           // however far they have run
         Position const middle = [&]()
         {
             Player* bot = BotBy(scene, Hunt::HUNTER);
