@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The GIF of the scars from a run of spell_scars.lua, at the speed of the game.
 
-usage: make_spell_scars_gif.py <run folder> <out.gif> [film ...]        films: frost, fire, strike (default: all)
+usage: make_spell_scars_gif.py <run folder> <out.gif> [film ...]        films: frost, fire, strike (default), heal
 """
 import re
 import sys
@@ -13,18 +13,17 @@ WIDTH, STEP = 640, 0.1
 
 
 def groups(run):
-    """The films' pictures with their times: a pause starts the next one, a still is a group of one."""
+    """The pictures of each film and still with their times: whatever was taken after its line in the log."""
     log = (run / 'MadosSelfTestLog.lua').read_text(encoding='utf-8', errors='replace')
-    log = log[log.rfind('SCARS still before'):]                     # the log goes on from run to run
+    log = log[log.rfind('\n', 0, log.rfind('SCARS still before')):]      # the log goes on from run to run
+    marks = [(float(at), name) for at, name in re.findall(r'"([\d.]+) SCARS ((?:film|still) \w+)', log)]
     files = sorted((p for p in run.iterdir() if re.fullmatch(r'\d+\.(jpe?g|tga)', p.name, re.I)), key=lambda p: int(p.stem))
-    found, last = [], None
+    start = files[0].stat().st_mtime - marks[0][0]                      # the first picture is the first still
+    found = {name: [] for _, name in marks}
     for p in files:
         at = p.stat().st_mtime
-        if last is None or at - last > 0.9:
-            found.append([])
-        found[-1].append((at, p))
-        last = at
-    return dict(zip([' '.join(n) for n in re.findall(r'SCARS (film|still) (\w+)', log)], found))
+        found[[name for since, name in marks if since <= at - start + 0.05][-1]].append((at, p))
+    return found
 
 
 def main():

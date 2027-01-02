@@ -91,9 +91,16 @@ function ScarsRun()
         Check(fire + frost <= 64, ("%d marks at most"):format(fire + frost))
         Log(("cost: %.1f fps without, %.1f with %d marks, %.3f ms on the card"):format(before, after, fire + frost, ms))
         Show("many")
-        -- Fading.
-        Gone() MadosQAScar(nil, 4, 0, 4) wait(1)
-        MadosQAScars(60) wait(4.5)                                        -- an age a second
+        -- A burn heals little by little: its three minutes in six seconds.
+        Gone() MadosQAScars(30)
+        local early, late, short, grown, _ = 0, 0, 1, 1
+        Film("heal", 3.5, function()
+            MadosQAScar(nil, 5, 0, 8) wait(1)
+            early, _, _, short = select(3, MadosQAScars()) wait(3)
+            late, _, _, grown = select(3, MadosQAScars())
+        end)
+        Check(early > 0.7 and late < 0.5 and late > 0.1, ("the burn after half a minute %.2f, after two %.2f"):format(early, late))
+        Check(grown > short + 0.2, ("its grass %.2f, then %.2f"):format(short, grown))
         fire = MadosQAScars()
         Check(fire == 0, "the mark is gone after its time") Show("healed")
         Hour(-1) GM(".modify mana 1 1") wait(0.3) GM(".cheat cooldown off") wait(0.3) GM(".gm off") wait(0.5)
