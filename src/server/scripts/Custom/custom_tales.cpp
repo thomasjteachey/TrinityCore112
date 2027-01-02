@@ -47,6 +47,7 @@
 #include "custom_gossip.h"
 #include "custom_hirelings.h"
 #include "custom_nemesis.h"
+#include "custom_odd_gear.h"
 #include "custom_timeslip.h"
 #include "Playerbot/Pve/PlayerbotPveManager.h"
 #include "Playerbot/Pvp/PlayerbotResourceGovernor.h"
@@ -136,6 +137,7 @@ namespace
         uint32 LevelsAbove = 2;
         bool Attack = true;
         bool Keepsakes = true;          // the odd things they leave behind
+        uint32 OddGearChance = 10;      // and how often it is something to wear
         bool Adventures = true;         // four of them go on, for whoever nods
         uint32 AdventureHours = 3;      // between the Don's jobs
         uint32 AdventureMinutes = 30;   // between the rest of it
@@ -219,6 +221,7 @@ namespace
         c.LevelsAbove = number("Centurion.Tales.LevelsAbove", 2, 0, 80);
         c.Attack = sConfigMgr->GetBoolDefault("Centurion.Tales.Attack", true);
         c.Keepsakes = sConfigMgr->GetBoolDefault("Centurion.Tales.Keepsakes", true);
+        c.OddGearChance = uint32(std::clamp(sConfigMgr->GetIntDefault("Centurion.Tales.OddGearChance", 10), 0, 100));
         c.Adventures = sConfigMgr->GetBoolDefault("Centurion.Tales.Adventures.Enable", true);
         c.AdventureHours = number("Centurion.Tales.Adventures.Hours", 3, 0, 168);
         c.AdventureMinutes = number("Centurion.Tales.Adventures.Minutes", 30, 0, 1440);
@@ -1762,7 +1765,7 @@ namespace
                 draft.AddItem(item);
             }
         if (copper)
-            Enclose(draft, trans, person, tale, bot);
+            Enclose(draft, trans, person, GiftFor(person, tale), bot);
         draft.AddMoney(copper).SendMailTo(trans, MailReceiver(person), MailSender(MAIL_NORMAL, bot.GetCounter()));
         CharacterDatabase.CommitTransaction(trans);
         TC_LOG_INFO("scripts.tales", "{} ({}) writes to {}.", name, Tales::KeyOf(tale), person->GetName());
@@ -6245,6 +6248,7 @@ public:
             { "look",   HandleLook,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "gift",   HandleGift,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "story",  HandleStory,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "wear",   HandleWear,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "stop",   HandleStop,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
@@ -6598,6 +6602,37 @@ public:
             return true;
         }
         handler->SendSysMessage("Nobody is playing to them.");
+        return true;
+    }
+
+    // .tales wear <person> <item>   - a stand-in puts something on, whatever it had on there
+    // .tales wear <person> health <percent>
+    static bool HandleWear(ChatHandler* handler, std::string who, std::string what, Optional<uint32> percent)
+    {
+        Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
+        if (!person || !IsTestPerson(person))
+        {
+            handler->SendSysMessage("No such stand-in.");
+            return true;
+        }
+        if (what == "health")
+        {
+            person->SetHealth(std::max<uint32>(1, person->CountPctFromMaxHealth(int32(percent.value_or(100)))));
+            handler->PSendSysMessage("%s has %u health.", person->GetName().c_str(), person->GetHealth());
+            return true;
+        }
+        uint32 const entry = uint32(std::atoi(what.c_str()));
+        uint16 dest = 0;
+        InventoryResult const result = person->CanEquipNewItem(NULL_SLOT, dest, entry, true);
+        if (result != EQUIP_ERR_OK)
+        {
+            handler->PSendSysMessage("It cannot: %u.", uint32(result));
+            return true;
+        }
+        if (person->GetItemByPos(dest))
+            person->DestroyItem(INVENTORY_SLOT_BAG_0, uint8(dest & 255), true);
+        Item const* item = person->EquipNewItem(dest, entry, true);
+        handler->PSendSysMessage("%s wears %s in slot %u.", person->GetName().c_str(), item ? item->GetTemplate()->Name1.c_str() : "nothing", uint32(dest & 255));
         return true;
     }
 

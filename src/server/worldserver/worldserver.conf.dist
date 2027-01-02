@@ -5524,6 +5524,12 @@ Centurion.Painter.PerPerson = 3
 #                     made by tools/tales/keepsakes.py. Winning a fight again pays a small purse.
 #        Default:     1
 #
+#    Centurion.Tales.OddGearChance
+#        Description: How often, in percent, some of them leave something to wear instead: blue, it
+#                     scales with its owner, and it does something nobody asked for. Made by
+#                     tools/tales/adventures.py; none of it works in battlegrounds or arenas.
+#        Default:     10
+#
 #    Centurion.Tales.LastWordsChance
 #    Centurion.Tales.BloodDebtChance
 #        Description: Chance (%) that a world bot a person kills has something to say as it dies,
@@ -5623,6 +5629,7 @@ Centurion.Tales.LevelsBelow = 2
 Centurion.Tales.LevelsAbove = 2
 Centurion.Tales.Attack = 1
 Centurion.Tales.Keepsakes = 1
+Centurion.Tales.OddGearChance = 10
 Centurion.Tales.LootNeedsWarMode = 1
 Centurion.Tales.LastWordsChance = 15
 Centurion.Tales.BloodDebtChance = 25

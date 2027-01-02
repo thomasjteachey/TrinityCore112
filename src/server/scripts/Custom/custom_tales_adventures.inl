@@ -81,16 +81,6 @@
         constexpr uint32 CookFire  = 306524;
     }
 
-    // What they can come away with (custom_odd_gear.cpp).
-    namespace Odd
-    {
-        constexpr uint32 Mask   = 306100;
-        constexpr uint32 Ring   = 306101;
-        constexpr uint32 Hand   = 306102;
-        constexpr uint32 Cheese = 306103;
-        constexpr uint32 Oar    = 306104;
-    }
-
     struct Site
     {
         float X = 0.0f, Y = 0.0f, Z = 0.0f;
@@ -773,12 +763,13 @@
         size_t const fold = text.find('\n');
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
         MailDraft draft(text.substr(0, fold), fold == std::string::npos ? text : text.substr(fold + 1));
-        if (entry && sObjectMgr->GetItemTemplate(entry) && !person->HasItemCount(entry, 1, true))
-            if (Item* item = Item::CreateItem(entry, 1, person))
-            {
-                item->SaveToDB(trans);
-                draft.AddItem(item);
-            }
+        uint32 const wanted = entry;
+        entry = OddGear::Fitting(entry, person);
+        if (entry && person->HasItemCount(entry, 1, true))
+            entry = 0;
+        if (wanted && !entry)
+            copper += 2 * PurseFor(person);
+        Enclose(draft, trans, person, entry, ObjectGuid::Create<HighGuid::Player>(low));
         draft.AddMoney(copper).SendMailTo(trans, MailReceiver(person), MailSender(MAIL_NORMAL, low));
         CharacterDatabase.CommitTransaction(trans);
         TC_LOG_INFO("scripts.tales", "{} writes to {} about the adventure {}{}.", name, person->GetName(), Tales::KeyOf(a.What), entry ? Trinity::StringFormat(", with the item {}", entry) : "");
@@ -787,7 +778,8 @@
     // Something to wear that nobody sells. The purse, for those who have it.
     void GiveOdd(Player* person, uint32 entry, ObjectGuid from)
     {
-        if (!sObjectMgr->GetItemTemplate(entry) || person->HasItemCount(entry, 1, true))
+        entry = OddGear::Fitting(entry, person);
+        if (!entry || person->HasItemCount(entry, 1, true))
             return Give(person, 2 * PurseFor(person));
         ItemPosCountVec dest;
         if (person->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, entry, 1) == EQUIP_ERR_OK)

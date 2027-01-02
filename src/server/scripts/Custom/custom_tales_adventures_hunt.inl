@@ -377,7 +377,7 @@
             {
                 FinishQuest(*story);
                 if (Player* hero = PersonOf(s))
-                    GiveOdd(hero, Odd::Mask, s.Cast[By(s, Hunt::HUNTER)].Guid);
+                    GiveOdd(hero, OddGear::FACE, s.Cast[By(s, Hunt::HUNTER)].Guid);
                 StoryOver(*story);
             }
             HuntHides(s);
@@ -534,7 +534,7 @@
             ForCompany(*story, [&](Player* one)
             {
                 if (one->GetGUID() == s.Person)
-                    GiveOdd(one, Odd::Mask, s.Cast[By(s, Hunt::CAPTAIN)].Guid);
+                    GiveOdd(one, OddGear::FACE, s.Cast[By(s, Hunt::CAPTAIN)].Guid);
                 else
                     Give(one, 2 * PurseFor(one));
             });

@@ -294,7 +294,7 @@
             cat->SetDisableGravity(true);
             cat->SetControlled(true, UNIT_STATE_ROOT);
             cat->SetImmuneToAll(true);
-            cat->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+            cat->SetUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
             scene.Props.push_back(cat->GetGUID());
         }
     }
@@ -389,7 +389,7 @@
             After(scene, 300, [](Scene& s)
             {
                 if (Player* boss = PersonOf(s))
-                    GiveOdd(boss, Odd::Ring, s.Cast[Voice(s)].Guid);
+                    GiveOdd(boss, OddGear::RING, s.Cast[Voice(s)].Guid);
             });
             Tell(scene, IsThere(scene, Family::BOY) ? Family::BOY : Family::FAINTER, "family.chair.boss");
         }
@@ -488,7 +488,7 @@
                     Letter(a, Family::BOY, Trinity::StringFormat("family.letter.{}", written).c_str(), 3 * PurseFor(person));
                 else
                 {
-                    Letter(a, Family::DEBTOR, (a.Choices & Family::KILLED) ? "family.letter.widow" : "family.letter.debtor", 0, Odd::Oar);
+                    Letter(a, Family::DEBTOR, (a.Choices & Family::KILLED) ? "family.letter.widow" : "family.letter.debtor", 0, OddGear::OAR);
                     Letter(a, Family::DON, (a.Choices & Family::SOLD) ? "family.letter.solly" : "family.letter.tomatoes", PurseFor(person));
                 }
                 a.Choices = (a.Choices & ((1u << Family::LETTER_SHIFT) - 1)) | (written << Family::LETTER_SHIFT);

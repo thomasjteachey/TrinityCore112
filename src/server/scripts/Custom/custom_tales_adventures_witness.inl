@@ -314,7 +314,7 @@
             ForCompany(*story, [&](Player* one)
             {
                 if (one->GetGUID() == s.Person)
-                    GiveOdd(one, Odd::Cheese, s.Cast[By(s, culprit)].Guid);
+                    GiveOdd(one, OddGear::CHEESE, s.Cast[By(s, culprit)].Guid);
                 else
                     Give(one, 2 * PurseFor(one));
             });

@@ -38,6 +38,7 @@ void AddSC_custom_bounty_board();
 void AddSC_custom_bounty_notices();
 void AddSC_custom_nemesis();
 void AddSC_custom_atmosphere();
+void AddSC_custom_odd_gear();
 void AddSC_custom_tales();
 void AddSC_custom_timeslip();
 void AddSC_custom_gossip();
@@ -144,6 +145,7 @@ void AddCustomScripts()
     AddSC_custom_bounty_notices();
     AddSC_custom_nemesis();
     AddSC_custom_atmosphere();
+    AddSC_custom_odd_gear();
     AddSC_custom_tales();
     AddSC_custom_timeslip();
     AddSC_custom_gossip();

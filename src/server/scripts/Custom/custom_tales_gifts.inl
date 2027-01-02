@@ -95,6 +95,16 @@
         return itr == g_keepsakeOf.end() || person->HasItemCount(itr->second, 1, true) ? 0 : itr->second;
     }
 
+    // What it gives this time: now and then something to wear (custom_odd_gear.h),
+    // and otherwise its keepsake, for those who have not got it.
+    uint32 GiftFor(Player const* person, Tale tale)
+    {
+        if (person && s_cfg.Keepsakes && roll_chance_i(int32(s_cfg.OddGearChance)))
+            if (uint32 const entry = OddGear::For(tale, person))
+                return entry;
+        return KeepsakeFor(person, tale);
+    }
+
     Item* Signed(Item* item, Player* person, ObjectGuid from)
     {
         if (item)
@@ -106,9 +116,8 @@
     }
 
     // Into a letter that is being written anyway.
-    void Enclose(MailDraft& draft, CharacterDatabaseTransaction trans, Player* person, Tale tale, ObjectGuid from)
+    void Enclose(MailDraft& draft, CharacterDatabaseTransaction trans, Player* person, uint32 entry, ObjectGuid from)
     {
-        uint32 const entry = KeepsakeFor(person, tale);
         Item* item = entry ? Item::CreateItem(entry, 1, person) : nullptr;
         if (!item)
             return;
@@ -121,7 +130,7 @@
     // Into their hands, or after them by post. False when there was nothing to give.
     bool HandOver(Player* person, Tale tale, ObjectGuid from, std::string const& name)
     {
-        uint32 const entry = KeepsakeFor(person, tale);
+        uint32 const entry = GiftFor(person, tale);
         if (!entry)
             return false;
         ItemPosCountVec dest;
@@ -136,7 +145,7 @@
         {
             CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
             MailDraft draft("You left this", "Your bags were full, so I have sent it after you.");
-            Enclose(draft, trans, person, tale, from);
+            Enclose(draft, trans, person, entry, from);
             draft.SendMailTo(trans, MailReceiver(person), MailSender(MAIL_NORMAL, from.GetCounter()));
             CharacterDatabase.CommitTransaction(trans);
         }

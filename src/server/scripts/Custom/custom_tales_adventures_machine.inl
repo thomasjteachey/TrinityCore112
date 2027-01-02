@@ -491,7 +491,7 @@
         ForCompany(*a, [&](Player* one)
         {
             if (one == person)
-                GiveOdd(one, Odd::Hand, ObjectGuid::Create<HighGuid::Player>(a->Bots[Machine::PROTECTOR]));
+                GiveOdd(one, OddGear::HAND, ObjectGuid::Create<HighGuid::Player>(a->Bots[Machine::PROTECTOR]));
             else
                 Give(one, 2 * PurseFor(one));
         });
