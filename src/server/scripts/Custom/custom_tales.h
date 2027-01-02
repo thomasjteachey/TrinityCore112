@@ -22,6 +22,7 @@
 #include "ObjectGuid.h"
 
 #include <string>
+#include <vector>
 
 class Player;
 
@@ -113,6 +114,7 @@ namespace Tales
         Toll,               // for a bridge that is not there
         Verdict,            // is a murloc a fish?
         Challenge,          // three of them, a booked arena, and nobody to fight in it
+        Wagon,              // has lost a wheel, just north of here (custom_tales_wagon.inl)
 
         // The pictures: strangers out of somebody else's story, in costume
         // (custom_tales_pictures.inl).
@@ -179,6 +181,35 @@ namespace Tales
 
         A, B, C, D, E, F, G, H,   // a scene's own beats, in the scene's order
 
+        // The wagon's, which has more of them than that. Three stories each.
+        Slip, SlipTwo, SlipThree,       // not what it said before
+        Worse, WorseTwo, WorseThree,    // and that is worse
+        True, TrueTwo, TrueThree,       // the same walk, by somebody honest
+        Stitch, StitchTwo, StitchThree, // and the second half of it
+        Hurry,              // you have fallen behind
+        Ditched,            // you said that you would come
+        Accused,            // it has been caught out
+        Innocent,           // and this one has not
+        Bolt,               // caught, and alone
+        Calls,              // from under the wagon
+        Sprung,             // which it gets up from
+        Sorry,              // says the one who fetched you
+        Robbed,             // and blades
+        Demand,             // you are not at war, so they ask
+        Paid,               // nobody ever has
+        Broke,              // you have less than they do
+        Nerve,              // and you said no
+        Surrender,          // it only does the running
+        Wounded,            // struck, and it had only asked for help
+        Wronged,            // its last words
+        Bereft,             // what is heard from under the wagon after that
+        Sorrow,             // it won, and did not want to
+        Lift,               // on three
+        Heave,
+        Freed,
+        Adopted,            // they do not look alike
+        Alone,              // it will have to do it by itself
+
         Secret,             // somebody took it at its word: who it is, and why it said that
         Letter,             // the same from one who died of it, by post
         YouFound,           // meeting whoever did
@@ -233,6 +264,15 @@ namespace Tales
         char const* Text;
     };
 
+    // The scenes that only happen in one zone, as they are written down
+    // (custom_tales_zone_scenes_*.cpp, read by custom_tales_zones.inl).
+    struct ZoneText
+    {
+        uint32 Zone;
+        char const* Key;    // "westfall"
+        char const* Text;
+    };
+
     struct Zone
     {
         uint32 Id;
@@ -252,6 +292,7 @@ namespace Tales
 
     char const* KeyOf(Aside aside);                  // "blade"
     Aside AsideFromKey(std::string const& key);      // Any when there is no such aside
+    std::vector<ZoneText> ZoneTexts();
     // One of the aside's lines of this number, or null.
     AsideLine const* PickAsideLine(Aside aside, uint8 number);
 
