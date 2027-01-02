@@ -5509,6 +5509,13 @@ Centurion.Painter.PerPerson = 3
 #                     they staked nothing in the fight either.
 #        Default:     1
 #
+#    Centurion.Tales.Keepsakes
+#        Description: A tale that goes well leaves one odd thing behind, its own and with the bot's
+#                     name on it: won or let off in a fight, helped, answered or found out. None of
+#                     them makes anybody stronger. Which ones: tales_keepsake in the world database,
+#                     made by tools/tales/keepsakes.py. Winning a fight again pays a small purse.
+#        Default:     1
+#
 #    Centurion.Tales.LastWordsChance
 #    Centurion.Tales.BloodDebtChance
 #        Description: Chance (%) that a world bot a person kills has something to say as it dies,
@@ -5584,6 +5591,7 @@ Centurion.Tales.WarModeOff.GangPercent = 2
 Centurion.Tales.LevelsBelow = 2
 Centurion.Tales.LevelsAbove = 2
 Centurion.Tales.Attack = 1
+Centurion.Tales.Keepsakes = 1
 Centurion.Tales.LootNeedsWarMode = 1
 Centurion.Tales.LastWordsChance = 15
 Centurion.Tales.BloodDebtChance = 25

@@ -127,6 +127,7 @@ namespace
         uint32 LevelsBelow = 2;
         uint32 LevelsAbove = 2;
         bool Attack = true;
+        bool Keepsakes = true;          // the odd things they leave behind
         bool LootNeedsWarMode = true;
         uint32 LastWordsChance = 15;
         uint32 BloodDebtChance = 25;
@@ -196,6 +197,7 @@ namespace
         c.LevelsBelow = number("Centurion.Tales.LevelsBelow", 2, 0, 80);
         c.LevelsAbove = number("Centurion.Tales.LevelsAbove", 2, 0, 80);
         c.Attack = sConfigMgr->GetBoolDefault("Centurion.Tales.Attack", true);
+        c.Keepsakes = sConfigMgr->GetBoolDefault("Centurion.Tales.Keepsakes", true);
         c.LootNeedsWarMode = sConfigMgr->GetBoolDefault("Centurion.Tales.LootNeedsWarMode", true);
         c.LastWordsChance = number("Centurion.Tales.LastWordsChance", 15, 0, 100);
         c.BloodDebtChance = number("Centurion.Tales.BloodDebtChance", 25, 0, 100);
@@ -527,6 +529,7 @@ namespace
         bool Watching = false;          // a debt waiting for its moment
         bool Flag = false;              // the tale's own
         bool Found = false;             // its secret is out
+        bool Gifted = false;            // it has left them something, or had nothing to leave
         bool SaidFacing = false;        // they have looked at it since it asked
         uint8 Story = 0;                // which of its stories
         ObjectGuid Rival;               // who a grudge is about; who the hunters are after
@@ -1521,6 +1524,7 @@ namespace
         Enter(scene, Phase::Play);
         TC_LOG_INFO("scripts.tales", "Tale {} ({}): {} is let go{}.", scene.Id, Tales::KeyOf(scene.What),
             scene.Cast[who].Name, mocked ? ", and laughed at" : "");
+        After(scene, 200, [who](Scene& s) { LeaveSomething(s, who, true); });
 
         // One of the characters may throw in with whoever let it live. The
         // blood debt does not: there is a stool to sit on.
@@ -1550,6 +1554,8 @@ namespace
         data << uint8(1);       // "You loot..."
         person->SendDirectMessage(&data);
     }
+
+#include "custom_tales_gifts.inl"
 
     // It was taken at its word. The fight is over, if there was one; it says
     // who it is, turns out its pockets and goes.
@@ -1583,7 +1589,7 @@ namespace
         else if (scene.What == Tale::Funeral)
             Gesture(scene, 1, EMOTE_ONESHOT_CRY);
         Say(scene, who, Moment::Secret);
-        After(scene, 200, [](Scene& s)
+        After(scene, 200, [who](Scene& s)
         {
             if (Player* finder = PersonOf(s))
             {
@@ -1593,6 +1599,7 @@ namespace
                     finder->AddItem(23435, 1);      // Elderberry Pie: "Wren's recipe"
                 else
                     Give(finder, PurseFor(finder));
+                LeaveSomething(s, who, false);
             }
         });
         After(scene, 1500, [](Scene& s) { WalkOff(s); });
@@ -1657,6 +1664,8 @@ namespace
                 item->SaveToDB(trans);
                 draft.AddItem(item);
             }
+        if (copper)
+            Enclose(draft, trans, person, tale, bot);
         draft.AddMoney(copper).SendMailTo(trans, MailReceiver(person), MailSender(MAIL_NORMAL, bot.GetCounter()));
         CharacterDatabase.CommitTransaction(trans);
         TC_LOG_INFO("scripts.tales", "{} ({}) writes to {}.", name, Tales::KeyOf(tale), person->GetName());
@@ -2506,6 +2515,7 @@ namespace
         Pose(scene, 0, UNIT_STAND_STATE_STAND);
         scene.Cast[0].Fights = true;
         Enter(scene, Phase::Play);
+        After(scene, 1000, [](Scene& s) { LeaveSomething(s, 0, true); });
         if (!MayFollow(BotOf(scene, 0), person))
         {
             Remember(scene, 0, Last::Helped);
@@ -2591,6 +2601,7 @@ namespace
             Pose(s, loser, UNIT_STAND_STATE_STAND);
             Remember(s, winner, Last::Helped);
             Remember(s, loser, Last::Helped);
+            LeaveSomething(s, winner, true);
             SayAndGo(s, winner, Moment::Spared);
         };
         // A nod, a shake of the head, a word: anything at all is enough.
@@ -2630,6 +2641,7 @@ namespace
         {
             if (Player* person = PersonOf(s); person && s_cfg.SecretCopperPerLevel)
                 Give(person, PurseFor(person));
+            LeaveSomething(s, 0, false);
         });
     }
 
@@ -2948,6 +2960,8 @@ namespace
             static Moment const kBeaten[] = { Moment::YouWon, Moment::YouSpared, Moment::YouMocked };
             static Moment const kBeat[] = { Moment::ItWon, Moment::YouFled, Moment::Hates };
             Post(Tale::Challenge, won ? kBeaten[story] : kBeat[story], caller, leader, name, testing, 0, where);
+            if (won)
+                HandOver(caller, Tale::Challenge, leader, name);
         };
         if (!Challenge::Start(std::move(terms)))
             return Finish(scene, 0, Moment::Farewell);
@@ -3306,6 +3320,7 @@ namespace
         auto const thanks = [](Scene& s)
         {
             Remember(s, 0, Last::Helped);
+            LeaveSomething(s, 0, false);
             SayAndGo(s, 0, Moment::F);
         };
         Ask(scene, 40, thanks, [](Scene& s) { SayAndGo(s, 0, Moment::E); }, [](Scene& s) { SayAndGo(s, 0, Moment::G); });
@@ -3316,7 +3331,7 @@ namespace
         Say(scene, 0, Greeting(scene, person));
         auto const answered = [](Moment moment)
         {
-            return [moment](Scene& s) { Remember(s, 0, Last::Helped); SayAndGo(s, 0, moment); };
+            return [moment](Scene& s) { Remember(s, 0, Last::Helped); LeaveSomething(s, 0, false); SayAndGo(s, 0, moment); };
         };
         Ask(scene, 40, answered(Moment::Accept), answered(Moment::Refuse),
             [](Scene& s) { SayAndGo(s, 0, Moment::Leave); });
@@ -3335,6 +3350,7 @@ namespace
                     bot->SetHealth(std::max<uint32>(bot->GetHealth(), bot->CountPctFromMaxHealth(80)));
                 Remember(s, 0, Last::Helped);
                 Pose(s, 0, UNIT_STAND_STATE_STAND);
+                LeaveSomething(s, 0, false);
                 SayAndGo(s, 0, Moment::Accept);
             },
             [](Scene& s) { Pose(s, 0, UNIT_STAND_STATE_STAND); SayAndGo(s, 0, Moment::Refuse); },
@@ -4068,6 +4084,9 @@ namespace
         TC_LOG_INFO("scripts.tales", "Tale {} ({}): {} dies.", scene.Id, Tales::KeyOf(scene.What), actor.Name);
         ErrandDeath(scene, who, theirs);
         HuntDeath(scene, who, theirs);
+        // The last of them to fall, or the one a herald does the talking for.
+        if (theirs && scene.Now == Phase::Fight && IsFighter(scene.What) && (!Standing(scene, 0) || (scene.What == Tale::Herald && who == 1)))
+            LeaveSomething(scene, who, true);
         if (theirs && IsPicture(scene.What))
             PictureDeath(scene, who);
 
@@ -5657,6 +5676,7 @@ public:
                     g_chapters[fields[0].GetUInt32()][tale] = { fields[2].GetUInt32(), fields[3].GetUInt8(), time_t(fields[4].GetUInt32()) };
             } while (result->NextRow());
 
+        uint32 const keepsakes = LoadKeepsakes();
         uint32 count = 0;
         if (QueryResult result = CharacterDatabase.Query("SELECT person, bot, persona, met, youKilled, itKilled, spared, helped, "
             "hate, outcome, how, zoneId, at FROM character_tales_bond"))
@@ -5686,8 +5706,8 @@ public:
                 ++count;
             } while (result->NextRow());
         }
-        TC_LOG_INFO("scripts.tales", "Tales: {} - {} characters know somebody, {} memories.", On() ? "on" : "OFF",
-            g_personas.size(), count);
+        TC_LOG_INFO("scripts.tales", "Tales: {} - {} characters know somebody, {} memories, {} keepsakes.", On() ? "on" : "OFF",
+            g_personas.size(), count, keepsakes);
     }
 
     void OnUpdate(uint32 diff) override
@@ -5717,6 +5737,7 @@ public:
         TickLingering();
         TickLooks();
         TickBodies();
+        TickKeepsakes();
         TickErrands();
         TickSitters();
         Challenge::Update();
@@ -5890,6 +5911,29 @@ public:
     }
 };
 
+// What a tale left behind. The item casts its own spell as well, which is where
+// its cooldown comes from.
+class item_tale_keepsake : public ItemScript
+{
+public:
+    item_tale_keepsake() : ItemScript("item_tale_keepsake") { }
+
+    bool OnUse(Player* player, Item* item, SpellCastTargets const& /*targets*/) override
+    {
+        if (!MayPlay(player))
+        {
+            player->SendEquipError(player->IsInCombat() ? EQUIP_ERR_NOT_IN_COMBAT : EQUIP_ERR_CANT_DO_RIGHT_NOW, item, nullptr);
+            return true;
+        }
+        int32 const own = item->GetTemplate()->Spells[0].SpellId;
+        if (own > 0 && player->GetSpellHistory()->HasCooldown(uint32(own), item->GetEntry()))
+            return false;       // the cast will say so
+        std::lock_guard<std::mutex> guard(g_useLock);
+        g_uses.push_back({ player->GetGUID(), item->GetEntry(), item->GetGuidValue(ITEM_FIELD_CREATOR) });
+        return false;
+    }
+};
+
 class custom_tales_commands : public CommandScript
 {
 public:
@@ -5912,6 +5956,7 @@ public:
             { "strike", HandleStrike, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "step",   HandleStep,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "look",   HandleLook,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "gift",   HandleGift,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "stop",   HandleStop,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
@@ -5965,6 +6010,25 @@ public:
                 bot && bot->GetVictim() ? ", fighting" : "", recruit.BetrayAt ? ", and means to turn" : "",
                 bot && person && bot->GetMapId() == person->GetMapId() ? bot->GetDistance(person) : -1.0f);
         }
+        return true;
+    }
+
+    // .tales gift <tale> <person> - what somebody of that tale leaves, from themselves.
+    // .tales gift reload - the tables have changed (the items themselves need .reload item_template).
+    static bool HandleGift(ChatHandler* handler, std::string key, Optional<std::string> who)
+    {
+        if (key == "reload")
+        {
+            handler->PSendSysMessage("%u keepsakes.", LoadKeepsakes());
+            return true;
+        }
+        Player* person = who && normalizePlayerName(*who) ? ObjectAccessor::FindPlayerByName(*who) : nullptr;
+        if (!person)
+            person = handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr;
+        if (!person || !HandOver(person, Tales::FromKey(key), person->GetGUID(), person->GetName()))
+            handler->SendSysMessage("No such person, no such tale, nothing to give for it, or they have it.");
+        else
+            handler->PSendSysMessage("%s has it.", person->GetName().c_str());
         return true;
     }
 
@@ -6241,4 +6305,5 @@ void AddSC_custom_tales()
     new custom_tales_player();
     new custom_tales_unit();
     new custom_tales_commands();
+    new item_tale_keepsake();
 }
