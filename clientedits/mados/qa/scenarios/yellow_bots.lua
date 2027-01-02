@@ -14,6 +14,10 @@ local function wait(seconds) coroutine.yield(GetTime() + seconds) end
 local function Shot(label) Log("shot " .. label) Screenshot() wait(0.7) end
 local function GM(text, seconds) SendChatMessage(text, "SAY") wait(seconds or 1) end
 
+-- The realm and the chat know a character by the first name; UnitName and the nameplate add the surname.
+local function First(name) return tostring(name or ""):match("^%S+") or "" end
+local function Same(a, b) return First(a) ~= "" and First(a) == First(b) end
+
 local bots = {}
 local ears = CreateFrame("Frame")
 ears:RegisterEvent("CHAT_MSG_SYSTEM") ears:RegisterEvent("CHAT_MSG_SAY") ears:RegisterEvent("UI_ERROR_MESSAGE")
@@ -38,7 +42,7 @@ local function Plate(name)
     for _, frame in ipairs({ WorldFrame:GetChildren() }) do
         if frame:IsShown() and frame.GetRegions then
             for _, region in ipairs({ frame:GetRegions() }) do
-                if region.GetText and region:GetText() == name then
+                if region.GetText and Same(region:GetText(), name) then
                     for _, child in ipairs({ frame:GetChildren() }) do
                         if child.GetStatusBarColor then return Named(child:GetStatusBarColor()) end
                     end
@@ -69,12 +73,13 @@ local function Yellow(unit, label)
 end
 
 local function Fetch()
-    for _ = 1, 30 do
+    for _ = 1, 12 do
         for _, name in ipairs(bots) do
             GM(".summon " .. name, 3)
-            Secure(('TargetUnit("%s")'):format(name))
+            Secure(('ClearTarget() TargetUnit("%s")'):format(name))
             wait(0.4)
-            if UnitName("target") == name and not UnitIsDead("target") then return name end
+            if Same(UnitName("target"), name) and not UnitIsDead("target") then return name end
+            Log(("not %s: target %s, dead %s"):format(name, tostring(UnitName("target")), tostring(UnitIsDead("target"))))
         end
         wait(3)
     end
@@ -100,7 +105,7 @@ local function Comer(seconds)
     local who
     local ear = CreateFrame("Frame")
     ear:RegisterEvent("CHAT_MSG_SAY") ear:RegisterEvent("CHAT_MSG_EMOTE") ear:RegisterEvent("CHAT_MSG_TEXT_EMOTE")
-    ear:SetScript("OnEvent", function(_, _, _, name) if name and name ~= "" and name ~= UnitName("player") then who = who or name end end)
+    ear:SetScript("OnEvent", function(_, _, _, name) if First(name) ~= "" and not Same(name, UnitName("player")) then who = who or First(name) end end)
     local till = GetTime() + seconds
     while not who and GetTime() < till do wait(0.5) end
     ear:UnregisterAllEvents()
@@ -126,14 +131,14 @@ local function Script()
 
     WarMode(true)
     Secure(('TargetUnit("%s")'):format(bot)) wait(2)
-    if UnitName("target") ~= bot then bot = Fetch() end
+    if not Same(UnitName("target"), bot) then bot = Fetch() end
     local on = Look("target", "on")
     Check(UnitIsPVPFreeForAll("player"), "on: armed")
     Check(on.name == "red" and on.hit and on.hits, "on: red, and a fight")
     Shot("war mode on")
     WarMode(false)
     Secure(('TargetUnit("%s")'):format(bot)) wait(2)
-    if UnitName("target") ~= bot then bot = Fetch() end
+    if not Same(UnitName("target"), bot) then bot = Fetch() end
     Yellow("target", "off again")
     Shot("war mode off again")
 
@@ -162,8 +167,9 @@ local function Script()
     if Check(friend, "a friend has come") then
         Secure(('TargetUnit("%s")'):format(friend)) wait(5)
         DoEmote("NOD", "target")
-        for _ = 1, 20 do if UnitInParty(friend) then break end wait(1) end
-        if Check(UnitInParty(friend), "friend: in the party") then
+        local function Joined() return Same(UnitName("party1"), friend) end
+        for _ = 1, 20 do if Joined() then break end wait(1) end
+        if Check(Joined(), "friend: in the party") then
             wait(2)
             Secure(('TargetUnit("%s")'):format(friend)) wait(0.5)
             local look = Look("target", "friend in the party")
@@ -183,4 +189,4 @@ CreateFrame("Frame"):SetScript("OnUpdate", function()
         if coroutine.status(script) == "dead" then script = nil else wake = at or 0 end
     end
 end)
-MadosSelfTestScenario = { {"wait", 285}, {"quit"} }
+MadosSelfTestScenario = { {"wait", 380}, {"quit"} }
