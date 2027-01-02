@@ -8,6 +8,7 @@ CENTURION_Options.lua, in Lua 5.1 (lupa) on a frame mock. Checks
   * every stock setting is on exactly one page, on one that is in the list, and that page's
     Defaults button resets it,
   * every section fits the 413 x 428 panel and no two sections of a column overlap,
+  * on the Video pages no label of the first column runs into the second,
   * every control shows its setting and writes it back,
   * Centurion Graphics is a page of the Video window,
   * pages still open by their old names,
@@ -449,6 +450,18 @@ for _, name in ipairs({ "InterfaceOptionsControlsPanel", "InterfaceOptionsCombat
             bottoms[column] = y - section.used
             check(name .. "." .. slot.key .. " ends inside the panel", bottoms[column] >= -(PANEL_HEIGHT - MARGIN), true)
             check(name .. "." .. slot.key .. " starts inside the panel", x >= MARGIN and x + section:GetWidth() <= 413 - MARGIN, true)
+        end
+    end
+end
+-- a box's label in the first of two columns ends before the second one starts (6 px a letter)
+for _, name in ipairs({ "CenturionGraphicsPacksPanel", "CenturionEffectsPanel" }) do
+    local panel = _G[name]
+    for _, slot in ipairs(panel.slots) do
+        for _, widget in ipairs(slot.column == 1 and panel.widgets or {}) do
+            if widget.kind == "CheckButton" and widget:GetParent() == panel.sections[slot.key] then
+                local label = _G[widget:GetName() .. "Text"]
+                check(name .. ": \"" .. label:GetText() .. "\" stays in its column", 24 + label:GetStringWidth() <= 195, true)
+            end
         end
     end
 end
