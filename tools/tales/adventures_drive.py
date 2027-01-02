@@ -222,6 +222,11 @@ class Run:
         elif phase == 'walking in' and self.once('at %s %s' % (site, s['id']), None, 3):
             self.do('story %s go %d' % (self.P, 10 + site))
 
+    def keep_standing(self):
+        """A bot sits down to eat whenever it likes: up again."""
+        if not re.search(r'standing 0,', cmd('.tales look ' + self.P)):
+            self.do('story %s down' % self.P)
+
     # --- the four of them --------------------------------------------------------------------------------
     def hunt(self, a, s, phase, sit, closing):
         P, how = self.P, self.how
@@ -244,11 +249,13 @@ class Run:
                 return self.every('hit', 3, 'strike %s 5' % P, False)
             if 'late' not in how:
                 self.every('lead', 1.5, 'step %s lead' % P)
+            if 'stand' in how:
+                self.keep_standing()
         elif sit in (3, 4):
             if 'mud' in how:
                 self.once('down', 'story %s down' % P, 0.5)
-            elif 'stand' in how and not re.search(r'standing 0,', cmd('.tales look ' + P)):
-                self.do('story %s down' % P)        # a bot sits down to eat whenever it likes: up again
+            elif 'stand' in how:
+                self.keep_standing()
         elif self.did('down') and self.once('up', 'story %s down' % P):
             pass
         elif sit == 5:
@@ -446,6 +453,8 @@ class Run:
                     break
             except Exception as e:
                 self.note('EXC %r' % e)
+            if 'stand' in self.how and 'hunt.hunter.mud' in self.keys:
+                return 'NOSTAND'        # it was sitting when the hunter looked, all by itself: once more, with another
             a = story.get(self.P, {}).get(self.what)
             begun |= bool(a)
             if not begun and not self.scene and self.what != 'family':
