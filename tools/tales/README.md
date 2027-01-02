@@ -16,6 +16,8 @@ Only one test realm runs at a time.
   about, and the things to wear). Without it in the world database the adventures stay switched off.
 - `adventures_drive.py [slow] [hunt | hunt.mud | ...]`: plays the adventures to every ending, ten stand-ins at once (`AT_ONCE`), and says
   at the end which lines nobody ever said. `PEACE=1`: with their War Mode off. Speech is three times as fast without `slow`.
+- `adv.sh <build> <label> <command>`: waits for that build and for the one test-realm slot, runs the command on `tc-talestest_adv`
+  (`~/wow/tools/adventures/`), and always stops the realm.
 - `odd_gear.py [minutes]`: dresses world bots in the odd gear and counts what it does while they go about their day. Needs
   `Logger.scripts.oddgear = 2,Console Server`.
 - `gift_fight.sh [stand-in] [tale]`: from the PC, on the War for Tanaris test realm (`tc-rtstest`): a fight won brings the keepsake, and
