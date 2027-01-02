@@ -106,6 +106,54 @@ TEST_CASE("Playerbot jump turn: turns the short way and fits in the air", "[Play
     }
 }
 
+TEST_CASE("Playerbot jump turn: a slowed druid hops nearly on the spot", "[Playerbot]")
+{
+    Flight flight;
+    std::vector<Point> const route{ { 0.f, 0.f, 0.f }, { 20.f, 0.f, 0.f } };
+    // Feral Aggression lets a druid walk at 5 to 25 percent during Starfire.
+    for (float rate : { 0.05f, 0.10f, 0.15f, 0.20f, 0.25f })
+    {
+        CHECK_FALSE(PlanFlight(route, 7.0f * rate, flight));
+        REQUIRE(PlanFlight(route, 7.0f * rate, flight, MinSlowedJumpLength));
+        CHECK(flight.duration == Approx(0.8248).margin(0.001));
+        CHECK(flight.landing.x == Approx(7.0f * rate * flight.duration).margin(0.001));
+    }
+    CHECK_FALSE(PlanFlight(route, 0.1f, flight, MinSlowedJumpLength));
+}
+
+TEST_CASE("Playerbot jump turn: a cast on the move ends facing the target", "[Playerbot]")
+{
+    // The jump starts on the first tick with FinishLeadMs or less to go, or a
+    // little later when there was no room at first.
+    int const flightMs = int(FlightTime(0.0f) * 1000.0f);
+    for (int tick : { 10, 50, 100 })
+        for (int left = FinishLatestMs; left <= FinishLeadMs; left += 10)
+        {
+            float facing = 0.0f;
+            int castAt = -1;
+            int backAt = -1;
+            for (int now = tick; now < flightMs; now += tick)
+            {
+                // The spell is updated first, the jump after it.
+                if (castAt < 0 && now >= left)
+                {
+                    castAt = now;
+                    // Round, or within a quarter turn on a slow tick at the latest start.
+                    CHECK(std::fabs(TurnDelta(facing, Pi)) <= (left >= FinishLeadMs - tick ? 0.05f : Pi / 2.0f));
+                }
+                if (now < 90)
+                    continue;
+                bool const back = castAt >= 0 && (now >= castAt + 130 || now * 10 >= flightMs * 7);
+                facing = StepTurn(facing, back ? 0.0f : Pi, 0.024f * tick);
+                if (back && backAt < 0 && std::fabs(TurnDelta(facing, 0.0f)) <= 0.05f)
+                    backAt = now;
+            }
+            CHECK(castAt > 0);
+            CHECK(backAt > castAt);
+            CHECK(backAt <= flightMs);
+        }
+}
+
 TEST_CASE("Playerbot jump turn: the drop is a free fall", "[Playerbot]")
 {
     float const height = 1.6f;

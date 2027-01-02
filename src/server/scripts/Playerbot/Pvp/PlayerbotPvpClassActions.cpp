@@ -5699,6 +5699,7 @@ bool CastDirectSpell(Player* player, playerbot::PvpClassSpellContext const& cont
     if (castResult == SPELL_CAST_OK)
     {
         NotifyWandDiagnostic(player, target, "cast_ok", resolvedSpellId);
+        playerbot::JumpTurn::WatchMovingCast(player);
         if (resolvedSpellId == 82419)
         {
             EmitRehgarsFuryServerDiagnostic(player, target, "cast_ok");

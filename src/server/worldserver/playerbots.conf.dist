@@ -344,6 +344,8 @@ Playerbot.PvpClassSpells.Interrupt.OffTargetNoticePct = 50
 #                     behind it jumps, turns to it in the air, casts, turns back and lands
 #                     running. Without the jump it casts while it runs on, facing away.
 #                     Only for spells that need the target in front (not Hunter's Mark).
+#                     Also how often a druid walking through a Starfire turns to its target
+#                     in a jump just before the cast is done.
 #        Default:     100 - (Whenever there is room to jump)
 #                     0   - (Never)
 
