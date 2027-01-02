@@ -1193,6 +1193,31 @@ Playerbot.Pve.ProactiveBountyStacks = 5
 
 Playerbot.Pve.ResurrectGraceSeconds = 60
 
+#
+#    Playerbot.Pve.KillBreatherSeconds
+#        Description: Seconds after a person kills a world bot in which no other bot may
+#                     START a fight with them, so one fight is not simply followed by the
+#                     next. Every bounty stack shortens it, down to nothing at the cap.
+#                     Bots already fighting them, self-defence, a board feud and a
+#                     revenant are unaffected. 0 disables it.
+#        Default:     120
+#
+
+Playerbot.Pve.KillBreatherSeconds = 120
+
+#
+#    Playerbot.Pve.HunterSpacingMinutes
+#        Description: Minutes, up to half as long again, between two bots that travel to
+#                     one person on their own idea (the aggression clock, a zone guardian
+#                     closing the gap). Every bot in a zone keeps its own clock, and it
+#                     runs while nobody is there, so without this whoever arrives in a
+#                     quiet zone is visited by all of them in a row. The bounty's hunters
+#                     keep to Centurion.Bounty.RelentlessIntervalSeconds. 0 disables it.
+#        Default:     6
+#
+
+Playerbot.Pve.HunterSpacingMinutes = 6
+
 
 #    Playerbot.Pve.RebirthAtMaxLevel.Percent
 #        Description: This percent of the managed fleet (guid-keyed, deterministic) is reborn

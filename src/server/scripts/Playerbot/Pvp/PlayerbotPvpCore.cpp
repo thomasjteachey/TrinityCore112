@@ -3426,8 +3426,9 @@ bool MeetsCasterAuraStateRequirements(Player const* player, uint32 spellId)
     if (target == player)
         return true;
 
+        // Somebody else's fight: a passer-by keeps its heals to itself.
         if (player->IsValidAssistTarget(target))
-            return true;
+            return playerbot::PveManager::MayLendAid(player, target);
 
     if (!targetPlayer || !player->InBattleground() || !targetPlayer->InBattleground())
         return false;

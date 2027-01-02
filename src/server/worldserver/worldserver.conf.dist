@@ -5783,6 +5783,12 @@ Centurion.BountyBoard.Hirelings.Gossip.Enable = 1
 #        Description: The earliest it can come back: a random time between these after it died.
 #        Default:     1, 8
 #
+#    Centurion.Nemesis.Return.SpacingHours
+#        Description: Hours between two revenants for the same person, at the least: when one
+#                     rises, every other that waits for them is put off for this long, up to
+#                     twice as long. 0 - they come as they fall due, one after the other.
+#        Default:     4
+#
 #    Centurion.Nemesis.Return.StrikeChance
 #        Description: From then on, % chance every 5 seconds that it strikes while its slayer is
 #                     in the open world - not resting at an inn or in a city, not flying, not in a
@@ -5920,6 +5926,7 @@ Centurion.Nemesis.Return.ChancePerRank = 5
 Centurion.Nemesis.Return.ChanceLossPerScar = 15
 Centurion.Nemesis.Return.MinHours = 1
 Centurion.Nemesis.Return.MaxHours = 8
+Centurion.Nemesis.Return.SpacingHours = 4
 Centurion.Nemesis.Return.StrikeChance = 5
 Centurion.Nemesis.Return.WarModeOffPercent = 35
 Centurion.Nemesis.Return.GiveUpDays = 7

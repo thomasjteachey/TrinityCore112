@@ -27,6 +27,7 @@
 
 class Map;
 class Player;
+class Unit;
 class WorldObject;
 struct Position;
 
@@ -331,6 +332,14 @@ struct PveConfig
     // Seconds after a person resurrects in which no bot may start a fight with
     // them. 0 disables it.
     uint32 resurrectGraceSeconds = 60;
+    // Seconds after a person kills a world bot in which no other bot may start
+    // on them. Shortened by their bounty, down to nothing at the cap. 0
+    // disables it.
+    uint32 killBreatherSeconds = 120;
+    // Minutes between two hunters that come for one person on their own idea:
+    // the aggression clock and the zone guardian's approach. The bounty's
+    // dispatch has its own clock. 0 disables it.
+    uint32 hunterSpacingMinutes = 6;
     // How close a guardian tries to get to a real player. Guardians go to the
     // people rather than waiting to be found: the server already knows where
     // every player is, so this needs no searching. 0 disables the approach and
@@ -614,6 +623,18 @@ public:
     // that runs outside the manager's engagement, and it must ask the same
     // question rather than keep a second answer.
     static bool MayProactivelyEngage(Player const* bot, Player const* human);
+
+    // May this bot heal, shield, cleanse or buff this target right now?
+    //
+    // No while the target is in a fight with another player that is not the
+    // bot's own: a passer-by looks on, whichever of the two it likes. Yes for
+    // whoever it travels with, in battlegrounds and arenas, and whenever the
+    // target is fighting no player. Map thread of the two.
+    static bool MayLendAid(Player const* bot, Unit const* target);
+
+    // A person had a hand in killing a world bot: nobody starts on them for a
+    // while (killBreatherSeconds). Any thread.
+    static void NoteBotSlainBy(Player const* person);
 
     // A validated patch of ground between minYards and maxYards of (fromX, fromY),
     // preferring preferredZoneId and falling back to the rest of the map.

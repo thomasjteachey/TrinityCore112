@@ -130,6 +130,7 @@ namespace
         uint32 ReturnChanceLossPerScar = 15;
         uint32 ReturnMinHours = 1;
         uint32 ReturnMaxHours = 8;
+        uint32 ReturnSpacingHours = 4;     // between two revenants for one person, at the least
         uint32 ReturnStrikeChance = 5;     // % per 5 s once its slayer is out in the world
         uint32 ReturnWarModeOffPercent = 35;   // % of those due that come at all, its slayer's War Mode being off
         uint32 ReturnGiveUpDays = 7;       // its slayer never came back out: it stays down
@@ -200,6 +201,7 @@ namespace
         s_cfg.ReturnChanceLossPerScar = num("Return.ChanceLossPerScar", 15, 0, 100);
         s_cfg.ReturnMinHours = num("Return.MinHours", 1, 0, 24 * 30);
         s_cfg.ReturnMaxHours = std::max(s_cfg.ReturnMinHours, num("Return.MaxHours", 8, 0, 24 * 30));
+        s_cfg.ReturnSpacingHours = num("Return.SpacingHours", 4, 0, 24 * 30);
         s_cfg.ReturnStrikeChance = num("Return.StrikeChance", 5, 1, 100);
         s_cfg.ReturnWarModeOffPercent = num("Return.WarModeOffPercent", 35, 0, 100);
         s_cfg.ReturnGiveUpDays = num("Return.GiveUpDays", 7, 1, 365);
@@ -303,6 +305,7 @@ namespace
     std::unordered_map<uint64, std::vector<Victim>> g_victims;                      // bot -> who it killed
     std::deque<Rumour> g_rumours;                                                   // newest first
     std::vector<Struggle> g_struggles;
+    std::unordered_map<uint64, time_t> g_revenantFreeAt;                            // person -> when another may come
     std::atomic<bool> g_anyActive{ false };
     std::atomic<bool> g_anyHunt{ false };
     bool s_tablesReady = false;
@@ -980,7 +983,13 @@ namespace
                         int32(s_cfg.ReturnChancePerRank) * int32(record.Rank) -
                         int32(s_cfg.ReturnChanceLossPerScar) * int32(record.Scars), 0, 95);
                     if (chance && roll_chance_i(chance))
+                    {
                         record.ReturnAt = now + time_t(urand(s_cfg.ReturnMinHours * HOUR, s_cfg.ReturnMaxHours * HOUR + 1));
+                        // Not on the heels of the one that came last.
+                        if (auto const free = g_revenantFreeAt.find(slayer->GetGUID().GetRawValue());
+                            free != g_revenantFreeAt.end())
+                            record.ReturnAt = std::max(record.ReturnAt, free->second);
+                    }
                 }
 
                 record.Warchief = false;
@@ -1281,6 +1290,33 @@ namespace
                         : Trinity::StringFormat("{} has come back from the dead for {}.", display, slayer->GetName()));
     }
 
+    // One has just risen for this person: every other that is waiting for them
+    // waits for some hours more. Written into the records, so a restart keeps
+    // it; the map is for those who fall in the meantime. Caller holds g_lock.
+    //
+    // Without it a busy evening came due all at once: three in six minutes, each
+    // as soon as the last was back in its grave (2027-01-02).
+    void SpaceRevenantsLocked(ObjectGuid person, time_t now)
+    {
+        if (!s_cfg.ReturnSpacingHours)
+            return;
+
+        for (auto itr = g_revenantFreeAt.begin(); itr != g_revenantFreeAt.end(); )
+            itr = now >= itr->second ? g_revenantFreeAt.erase(itr) : std::next(itr);
+
+        time_t const spacing = time_t(s_cfg.ReturnSpacingHours) * HOUR;
+        time_t const freeAt = now + spacing;
+        g_revenantFreeAt[person.GetRawValue()] = freeAt;
+
+        for (auto& [raw, record] : g_records)
+        {
+            if (!record.Fallen || !record.ReturnAt || record.SlainBy != person || record.ReturnAt >= freeAt)
+                continue;
+            record.ReturnAt = freeAt + time_t(urand(0, uint32(spacing)));
+            SaveRecord(record);
+        }
+    }
+
     // Every few seconds: a slain nemesis that is coming back picks its moment.
     // Its slayer has to be out where it can reach them; then it is a roll, so
     // nobody can say when. World thread, maps idle.
@@ -1375,6 +1411,7 @@ namespace
                 record.HuntAllies = 0;
                 record.HuntParty.clear();
                 hunted.insert(record.Hunting.GetRawValue());
+                SpaceRevenantsLocked(record.Hunting, now);
 
                 PutHuntStance(record);
                 playerbot::PveManager::SetNoticeHeld(record.Bot, true);

@@ -598,6 +598,9 @@ namespace
         // level gates that guard an unasked-for hunter do not apply. The
         // 210 yard landing rule still does.
         bool NoticeErrand = false;
+        // The bot's own idea - its aggression clock, or a guardian closing the
+        // gap - and so held to one arrival per person every hunterSpacingMinutes.
+        bool OwnIdea = false;
     };
     std::unordered_map<uint64, GuardianTeleportRequest> g_PendingGuardianTeleports;
     // Bots that need a vendor with none in walking range: the world thread
@@ -3626,6 +3629,10 @@ namespace
         // Decided once a second on the world thread, where reading the opt-in
         // set is legal, rather than per bot on the 250 ms path.
         bool Huntable = true;
+        // A hunter came for this person a short while ago (hunterSpacingMinutes):
+        // no other sets out for them on its own idea yet. Somebody they walk
+        // into is not a hunter, and is not held back by this.
+        bool HuntersHold = false;
     };
 
     // Sized on the world thread, where reading Group is legal.
@@ -3804,7 +3811,7 @@ namespace
 
         std::vector<HumanSpot const*> inZone;
         for (HumanSpot const& spot : g_HumanSpots)
-            if (spot.ZoneId == zoneId && spot.Huntable &&
+            if (spot.ZoneId == zoneId && spot.Huntable && !spot.HuntersHold &&
                 IsProactivePlayerLevelAcceptable(bot, spot.Level, spot.Bounty))
                 inZone.push_back(&spot);
 
@@ -3879,6 +3886,41 @@ namespace
         return true;
     }
 
+    // Take one of this person's slots for a bot that is about to start on them,
+    // or learn that the last one has just gone.
+    //
+    // The figure is counted once a second and the bots choose ten times a
+    // second, so everybody in reach used to read the same free slot: five of
+    // them opened on one person in the same instant (2027-01-02), each sure it
+    // was the only one. What is taken here lasts until the next count, which
+    // finds the bot on its target or gives the slot back.
+    bool ClaimAggroSlot(ObjectGuid humanGuid)
+    {
+        std::lock_guard<std::mutex> guard(g_HumanSpotLock);
+        for (HumanSpot& spot : g_HumanSpots)
+        {
+            if (spot.Guid != humanGuid)
+                continue;
+            if (spot.AggroSlotsFree <= 0)
+                return false;
+            if (spot.AggroSlotsFree != std::numeric_limits<int32>::max())
+                --spot.AggroSlotsFree;
+            return true;
+        }
+
+        return true;
+    }
+
+    // People who have just killed a world bot, and until when that earns them
+    // some peace. Written by whichever map it happened on, read on the world
+    // thread's once-a-second pass.
+    std::mutex g_KillBreatherLock;
+    std::unordered_map<uint64, PveTimePoint> g_KillBreatherUntil;
+
+    // When the next hunter may set out for somebody on its own idea. World
+    // thread only.
+    std::unordered_map<uint64, PveTimePoint> g_NextOwnIdeaHunterAt;
+
     // Deliberately the OPPOSITE default to the one above. An absent spot means
     // sanctuary, a fresh login, or a snapshot that has not caught up - and the
     // question here is "may I start on this person", where not knowing has to
@@ -3906,7 +3948,9 @@ namespace
     // meant to be leaving people alone. A bounty overrides that, and only a
     // bounty: hiding behind the corpses of the bots you already beat was the one
     // way to carry a price on your head and still be left in peace.
-    Player* PickHuntTarget(Player* bot, float radius, bool bountiedOnly = false)
+    //
+    // claimSlot: false only for a question that starts nothing (a diagnostic).
+    Player* PickHuntTarget(Player* bot, float radius, bool bountiedOnly = false, bool claimSlot = true)
     {
         // Read the snapshot instead of sweeping the grid. This was a
         // Cell::VisitWorldObjects over a 120 yard radius, run per guardian on the
@@ -3924,6 +3968,7 @@ namespace
 
         Player* nearest = nullptr;
         float nearestDistance = 0.0f;
+        bool nearestIsFeud = false;
         for (HumanSpot const& spot : candidates)
         {
             if (spot.MapId != bot->GetMapId())
@@ -4004,8 +4049,15 @@ namespace
             {
                 nearest = candidate;
                 nearestDistance = distance;
+                nearestIsFeud = feud;
             }
         }
+
+        // One that is on them already is in the count; anybody else takes a slot.
+        if (claimSlot && nearest && !nearestIsFeud && bot->GetTarget() != nearest->GetGUID() &&
+            !ClaimAggroSlot(nearest->GetGUID()))
+            return nullptr;
+
         return nearest;
     }
 
@@ -9800,7 +9852,7 @@ namespace
         // defensively, but asking for the real policy here keeps diagnostics/logs
         // honest: the bot lands at 210y, then walks the rest under normal class AI.
         g_PendingGuardianTeleports[bot->GetGUID().GetRawValue()] =
-        { destination.Guid.GetRawValue(), PvePlayerTeleportMinimumDistance };
+        { destination.Guid.GetRawValue(), PvePlayerTeleportMinimumDistance, false, true };
     }
 
     void RunZoneGuardianTick(Player* bot, PveBotState& state, playerbot::PveConfig const& cfg)
@@ -10053,8 +10105,9 @@ namespace
             {
                 // Inside the trigger: walk the rest of the way. Visible travel
                 // always beats a port.
-                StartWalkedJourney(state, bot->GetMapId(), nearestHuman.X, nearestHuman.Y,
-                    nearestHuman.Z, 0, humanDistance);
+                if (!nearestHuman.HuntersHold)
+                    StartWalkedJourney(state, bot->GetMapId(), nearestHuman.X, nearestHuman.Y,
+                        nearestHuman.Z, 0, humanDistance);
             }
             else if (HumanSpot destination; PickHumanSpotInZone(bot, zone.zoneId, destination))
             {
@@ -10066,7 +10119,7 @@ namespace
                         bot->GetName(), idleMinutes, dropDistance);
 
                 std::lock_guard<std::mutex> guard(g_PvePendingLock);
-                g_PendingGuardianTeleports[botRawGuid] = { destination.Guid.GetRawValue(), dropDistance };
+                g_PendingGuardianTeleports[botRawGuid] = { destination.Guid.GetRawValue(), dropDistance, false, true };
             }
         }
 
@@ -14996,6 +15049,11 @@ namespace
             if (!Bounty::IsHuntedRelentlessly(spot.Bounty))
                 continue;
 
+            // Catching their breath (after a kill or a resurrection). Whoever is
+            // sent now is turned away on the doorstep, and the turn is spent.
+            if (!spot.Huntable)
+                continue;
+
             auto const next = s_nextHuntAt.find(humanGuid);
             if (next != s_nextHuntAt.end() && now < next->second)
                 continue;
@@ -15519,6 +15577,14 @@ namespace
             if (request.NoticeErrand ? !playerbot::PveManager::HasNoticeErrand(bot->GetGUID()) : !HumanMayBeHunted(human->GetGUID()))
                 continue;
 
+            // One hunter at a time on its own idea. Several may have made up
+            // their minds in the same second, so it is settled here, where they
+            // arrive one by one.
+            if (request.OwnIdea && g_PveConfig.hunterSpacingMinutes)
+                if (auto const held = g_NextOwnIdeaHunterAt.find(request.HumanRawGuid);
+                    held != g_NextOwnIdeaHunterAt.end() && PveClock::now() < held->second)
+                    continue;
+
             // The hunting rules above already keep an ordinary hunter out of
             // dungeons and off a flight path; a notice errand skipped them, so
             // it asks for itself. The errand asks again in a while.
@@ -15633,6 +15699,13 @@ namespace
                 state.engaged = false;
                 StartWalkedJourney(state, human->GetMapId(), human->GetPositionX(), human->GetPositionY(),
                     human->GetPositionZ(), 0, dropDistance);
+
+                // And the next one waits its turn: the configured gap, up to
+                // half as long again so nobody can set a watch by it. A hunter
+                // the bounty sent counts as well.
+                if (!request.NoticeErrand && g_PveConfig.hunterSpacingMinutes)
+                    g_NextOwnIdeaHunterAt[request.HumanRawGuid] = PveClock::now() + std::chrono::seconds(
+                        g_PveConfig.hunterSpacingMinutes * 60 + urand(0, g_PveConfig.hunterSpacingMinutes * 30));
 
                 TC_LOG_INFO("playerbots.pve",
                     "Hunter {} teleported to a path-connected point {:.0f}y from {}; generic travel closes into normal acquisition range.",
@@ -19567,7 +19640,7 @@ namespace
             hunt << " path=" << WalkPathResultName(askerPath);
         }
 
-        if (Player* picked = PickHuntTarget(bot, g_PveConfig.guardianPlayerApproachYards))
+        if (Player* picked = PickHuntTarget(bot, g_PveConfig.guardianPlayerApproachYards, false, false))
             hunt << " picked=" << picked->GetName() << "@" << uint32(bot->GetDistance(picked)) << "y";
         else
             hunt << " picked=none";
@@ -21544,6 +21617,8 @@ namespace playerbot
         g_PveConfig.proactiveMaxLevelsBelow = uint32(std::clamp(sConfigMgr->GetIntDefault("Playerbot.Pve.ProactiveMaxLevelsBelow", 4), 0, 60));
         g_PveConfig.proactiveBountyStacks = uint32(std::clamp(sConfigMgr->GetIntDefault("Playerbot.Pve.ProactiveBountyStacks", 5), 0, 255));
         g_PveConfig.resurrectGraceSeconds = uint32(std::clamp(sConfigMgr->GetIntDefault("Playerbot.Pve.ResurrectGraceSeconds", 60), 0, 600));
+        g_PveConfig.killBreatherSeconds = uint32(std::clamp(sConfigMgr->GetIntDefault("Playerbot.Pve.KillBreatherSeconds", 120), 0, 3600));
+        g_PveConfig.hunterSpacingMinutes = uint32(std::clamp(sConfigMgr->GetIntDefault("Playerbot.Pve.HunterSpacingMinutes", 6), 0, 720));
 
         // Accounts whose bots are PvP-only: parked in their sanctuary, never
         // touched by any PvE system (no grind, errands, gear, talents, economy),
@@ -21703,6 +21778,85 @@ namespace playerbot
                 return false;
 
         return HumanMayBeHunted(human->GetGUID());
+    }
+
+    void PveManager::NoteBotSlainBy(Player const* person)
+    {
+        if (!person || !g_PveConfig.killBreatherSeconds || playerbot::IsManagedRandomBot(person))
+            return;
+
+        // A bounty buys the attention back, a little with every stack.
+        float const share = 1.0f - Bounty::Fraction(Bounty::GetStacks(person));
+        uint32 const seconds = uint32(float(g_PveConfig.killBreatherSeconds) * share);
+        if (!seconds)
+            return;
+
+        std::lock_guard<std::mutex> guard(g_KillBreatherLock);
+        g_KillBreatherUntil[person->GetGUID().GetRawValue()] = PveClock::now() + std::chrono::seconds(seconds);
+    }
+
+    bool PveManager::MayLendAid(Player const* bot, Unit const* target)
+    {
+        if (!bot || !target || target == bot || !playerbot::IsManagedRandomBot(bot))
+            return true;
+
+        Map const* map = bot->FindMap();
+        if (!map || map->IsBattlegroundOrArena())
+            return true;
+
+        Player const* helped = target->GetCharmerOrOwnerPlayerOrPlayerItself();
+        if (!helped || helped == bot)
+            return true;
+
+        // Whoever it travels with: an employer, a person it follows, their party.
+        if (bot->IsInSameRaidWith(helped) &&
+            (Hirelings::IsHireling(bot) || !playerbot::IsManagedRandomBot(helped)))
+            return true;
+
+        // Who the target is fighting, and whether any of that is the bot's own
+        // business. It is when the bot is in that fight itself, never because it
+        // is fond of one of the two.
+        bool fighting = false;
+        bool mine = false;
+        for (auto const& reference : helped->GetCombatManager().GetPvPCombatRefs())
+        {
+            Unit const* other = reference.second->GetOther(helped);
+            Player const* foe = other ? other->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+            if (!foe || foe == bot || foe == helped)
+                continue;
+
+            fighting = true;
+            switch (PairStance::Between(bot, foe))
+            {
+                case PairStance::Stance::Truce:
+                case PairStance::Stance::Peace:
+                    return false;
+                case PairStance::Stance::Feud:
+                    mine = true;
+                    continue;
+                default:
+                    break;
+            }
+
+            if (Hirelings::Between(bot, foe) == Hirelings::Relation::Enemy)
+            {
+                mine = true;
+                continue;
+            }
+
+            // Two bots only fight by way of a feud or a hire, both asked above.
+            if (playerbot::IsManagedRandomBot(foe))
+                continue;
+
+            // A person the bot may not start on is yellow to it, or it to them.
+            if (!bot->IsValidAttackTarget(foe))
+                return false;
+            if (bot->GetVictim() == foe || bot->GetTarget() == foe->GetGUID() || IsSwingingAt(bot, foe))
+                mine = true;
+        }
+
+        // A bot party answers for its own, whichever of them was set upon.
+        return !fighting || mine || bot->IsInSameRaidWith(helped);
     }
 
     bool PveManager::AnyPersonWithin(WorldObject const* of, float yards)
@@ -22810,6 +22964,17 @@ namespace playerbot
             PveTimePoint const spotNow = PveClock::now();
             for (auto itr = s_graceUntil.begin(); itr != s_graceUntil.end();)
                 itr = spotNow >= itr->second ? s_graceUntil.erase(itr) : std::next(itr);
+            for (auto itr = g_NextOwnIdeaHunterAt.begin(); itr != g_NextOwnIdeaHunterAt.end();)
+                itr = spotNow >= itr->second ? g_NextOwnIdeaHunterAt.erase(itr) : std::next(itr);
+
+            // And one after winning a fight: see NoteBotSlainBy.
+            std::unordered_map<uint64, PveTimePoint> breathers;
+            {
+                std::lock_guard<std::mutex> guard(g_KillBreatherLock);
+                for (auto itr = g_KillBreatherUntil.begin(); itr != g_KillBreatherUntil.end();)
+                    itr = spotNow >= itr->second ? g_KillBreatherUntil.erase(itr) : std::next(itr);
+                breathers = g_KillBreatherUntil;
+            }
 
             std::vector<HumanSpot> spots;
             for (auto const& pair : ObjectAccessor::GetPlayers())
@@ -22883,9 +23048,16 @@ namespace playerbot
                         huntable = false;
                 }
 
+                // Just won a fight: nobody new starts on them for a moment. Not
+                // while a bot is still on them, or the one they are in the
+                // middle of fighting would put its weapon away.
+                if (breathers.count(human->GetGUID().GetRawValue()) &&
+                    !humansFightingABot.count(human->GetGUID().GetRawValue()))
+                    huntable = false;
+
                 spots.push_back({ human->GetGUID(), human->GetMapId(), human->GetZoneId(), human->GetLevel(),
                     human->GetPositionX(), human->GetPositionY(), human->GetPositionZ(), slotsFree, bounty,
-                    huntable });
+                    huntable, g_NextOwnIdeaHunterAt.count(human->GetGUID().GetRawValue()) != 0 });
             }
 
             // Nobody left alone. Walked here rather than in the loop above
