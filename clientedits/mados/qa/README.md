@@ -467,3 +467,10 @@ client, with refusals, deposits and an early stop: `python test_auto_auction.py 
 salt flats and breaks them in eight ways with the QA build's `MadosQAUndrawn(entry, "how")`. The client has to name each
 reason in `Logs\UndrawnObjects.log`, load the object anew and draw it again. Pass: no `CHECK FAIL` in `MadosSelfTestLog`.
 About 3 minutes.
+
+## Spell scars
+
+- `scenarios/spell_scars.lua` (80 s, `-Map 1 -Place '-1777.2,-198.8,-9.0,0.8' -TimeoutSeconds 240`): Frost Nova, Blast Wave, Flamestrike and
+  Fireball cast through the realm and the marks they leave (`SpellScars.cpp`), the grass, the switch, night, 64 marks and their cost, and
+  the healing with the clock sped up. The warrior is given mana first: a realm that refuses the spell leaves no mark to look at.
+- `make_spell_scars_gif.py <run folder> <out.gif>` makes the GIF of the three films.
