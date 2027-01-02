@@ -66,7 +66,7 @@
         Later(scene, 600, [line](Scene& s)
         {
             size_t const who = By(s, Machine::IT);
-            if (who >= s.Cast.size())
+            if (who >= s.Cast.size() || s.Closing)
                 return;
             s.Cast[who].Veiled = false;
             Hide(s, who, false);
@@ -138,6 +138,19 @@
 
     // --- the run -------------------------------------------------------------------------
 
+    // Whoever plays the other one: a good way off yet, and nobody sees it get ready.
+    bool MachineFindsIt(Scene& scene, Adventure& a, Player* person)
+    {
+        Part const part{ Machine::IT, 0, 1.0f, 0.0f, 0.0f, 1, true, true, (1u << CLASS_WARRIOR) | (1u << CLASS_PALADIN) | (1u << CLASS_ROGUE) | (1u << CLASS_DEATH_KNIGHT) };
+        std::set<ObjectGuid> const taken{ scene.Cast[0].Guid };
+        Player* bot = person ? CastFor(a, person, part, taken, scene.Near) : nullptr;
+        if (!bot)
+            return false;
+        AddActor(scene, bot, part);
+        Wear(scene, scene.Cast.size() - 1, 0, 1.0f, true);
+        return true;
+    }
+
     void MachineLeads(Scene& scene)
     {
         scene.Pass = Machine::RUNNING;
@@ -156,14 +169,7 @@
         scene.Pass = Machine::TALKING;
         scene.Hot = true;
         scene.Yards = std::max(1.0f, person ? person->GetExactDist2d(scene.Goal) : 1.0f);
-        // Whoever plays the other one is a good way off yet.
-        Part const part{ Machine::IT, 0, 1.0f, 0.0f, 0.0f, 1, true, true, (1u << CLASS_WARRIOR) | (1u << CLASS_PALADIN) | (1u << CLASS_ROGUE) | (1u << CLASS_DEATH_KNIGHT) };
-        std::set<ObjectGuid> const taken{ scene.Cast[0].Guid };
-        if (Player* bot = person ? CastFor(a, person, part, taken, scene.Near) : nullptr)
-        {
-            AddActor(scene, bot, part);
-            Wear(scene, scene.Cast.size() - 1, 0, 1.0f, true);
-        }
+        MachineFindsIt(scene, a, person);
         Tell(scene, Machine::PROTECTOR, "machine.yes");
         After(scene, 0, [](Scene& s)
         {
@@ -189,12 +195,18 @@
     }
 
     // Until it has been brought: from 210 yards out, behind them.
-    void MachineFetchesIt(Scene& scene, Player* person)
+    void MachineFetchesIt(Scene& scene, Player* person, Adventure& a)
     {
         size_t const it = By(scene, Machine::IT);
-        if (it >= scene.Cast.size() || scene.Cast[it].Landed || Now() < scene.NextAim)
+        if (Now() < scene.NextAim || (it < scene.Cast.size() && scene.Cast[it].Landed))
             return;
         scene.NextAim = Now() + 1500;
+        // Everybody had something on when it began.
+        if (it >= scene.Cast.size())
+        {
+            MachineFindsIt(scene, a, person);
+            return;
+        }
         Player* bot = BotOf(scene, it);
         if (bot && PveManager::LandSceneCast({ bot }, person, &scene.Refusals) == PveManager::SceneLanding::Done)
         {
@@ -213,8 +225,7 @@
         StorySet(scene);
         SendTo(scene, By(scene, Machine::PROTECTOR), SpotOf(scene, -14.0f, 3.0f), scene.Person);
         Blurt(scene, Machine::PROTECTOR, "machine.powder", true);
-        if (scene.Walker == Machine::HIDDEN)
-            Later(scene, 5000, [](Scene& s) { MachineShows(s, 27.0f, float(M_PI), "machine.it.hello"); });
+        scene.NextAim = Now() + 5000;
     }
 
     void MachineRuns(Scene& scene, Player* person, Adventure& a)
@@ -651,15 +662,20 @@
         switch (scene.Pass)
         {
             case Machine::RUNNING:
-                MachineFetchesIt(scene, person);
+                MachineFetchesIt(scene, person, a);
                 MachineRuns(scene, person, a);
                 if (scene.Pass == Machine::RUNNING)
                     MachineChases(scene, person);
                 return;
             case Machine::POWDER:
                 MachineChases(scene, person);
-                if (size_t const it = By(scene, Machine::IT); it < scene.Cast.size() && !scene.Cast[it].Landed)
-                    MachineFetchesIt(scene, person);
+                // It may be later than they are, and there may be no room for it just there.
+                MachineFetchesIt(scene, person, a);
+                if (scene.Walker == Machine::HIDDEN && Now() > scene.NextAim)
+                {
+                    scene.NextAim = Now() + 3000;
+                    MachineShows(scene, 27.0f, float(M_PI), "machine.it.hello");
+                }
                 return;
             case Machine::GUISE:
             {

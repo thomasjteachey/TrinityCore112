@@ -34,7 +34,19 @@ for n in rows:
         break
 print('worn by', {k: count[k] for k in GEAR}, 'refused', refused, flush=True)
 seen, end, odd = {}, time.time() + 60 * float(sys.argv[1] if len(sys.argv) > 1 else 5), set()
+# Some of it only works on somebody who is badly off: see to that. And of the gauntlet there is a smaller wearer to be seen.
+LOW, size, turn, next_low = {25801: 1, 33162: 50, 24566: 20, 3896: 30}, {}, 0, 0.0
 while time.time() < end:
+    if time.time() > next_low:
+        next_low, turn = time.time() + 2, turn + 1
+        for n, worn in wears.items():
+            for k in LOW:
+                if k in worn and (k != 25801 or (25801, 'comes apart') not in seen) and turn % 3 == hash(n) % 3:
+                    cmd('.tales wear %s health %d' % (n, LOW[k]))
+        for n, worn in wears.items():
+            if 24566 in worn and turn % 3 == 0:
+                if m := re.search(r'size ([\d.]+)', cmd('.tales look ' + n)):
+                    size.setdefault(n, set()).add(float(m[1]))
     for l in f.readlines():
         for k, says in GEAR.items():
             for s in says:
@@ -42,9 +54,10 @@ while time.time() < end:
                     seen[(k, s)] = seen.get((k, s), 0) + 1
         if 'could not be' in l:
             odd.add(l.strip())
-    if all((k, s) in seen or (s == 'rows') for k, ss in GEAR.items() for s in ss):
+    if any(len(v) > 1 for v in size.values()) and all((k, s) in seen or (s == 'rows') for k, ss in GEAR.items() for s in ss):
         break
     time.sleep(0.5)
 for k, ss in GEAR.items():
     print(k, {s: seen.get((k, s), 0) for s in ss})
+print('sizes with the gauntlet', {n: sorted(v) for n, v in size.items()})
 print('odd', odd)

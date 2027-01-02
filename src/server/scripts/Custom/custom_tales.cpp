@@ -447,6 +447,7 @@ namespace
         std::string How;
         uint32 FireAt = 0;              // when a person last burned it
         uint8 Strength = 100;           // per cent of a blow that reaches a person
+        uint8 Mends = 100;              // and of what heals it
     };
 
     std::shared_mutex g_castLock;
@@ -1014,7 +1015,7 @@ namespace
             if (other.Guid != actor.Guid)
                 PairStance::Clear(actor.Guid, other.Guid);
         actor.Target.Clear();
-        EditCast(actor.Guid, [](CastInfo& info) { info.Foes.clear(); info.CanYield = false; info.Beaten = false; });
+        EditCast(actor.Guid, [](CastInfo& info) { info.Foes.clear(); info.CanYield = false; info.Beaten = false; info.Mends = 100; });
     }
 
     // Nothing left burning: a poison running its course must not start the
@@ -6185,8 +6186,19 @@ public:
         OnBlow(attacker, victim, damage);
     }
 
-    void OnHeal(Unit* healer, Unit* receiver, uint32& /*gain*/) override
+    void OnHeal(Unit* healer, Unit* receiver, uint32& gain) override
     {
+        // It has happened already: what is too much of it is taken back.
+        if (gain && receiver && receiver->GetTypeId() == TYPEID_PLAYER && g_anyCast.load(std::memory_order_relaxed))
+        {
+            std::shared_lock<std::shared_mutex> guard(g_castLock);
+            if (auto const itr = g_cast.find(receiver->GetGUID().GetRawValue()); itr != g_cast.end() && itr->second.Mends < 100 && receiver->GetHealth() > gain)
+            {
+                uint32 const back = gain - CalculatePct(gain, itr->second.Mends);
+                receiver->SetHealth(receiver->GetHealth() - back);
+                gain -= back;
+            }
+        }
         if (!g_anyCast.load(std::memory_order_relaxed) || !healer || !receiver || healer == receiver ||
             receiver->GetTypeId() != TYPEID_PLAYER || !Tales::IsInTale(receiver->GetGUID()))
             return;

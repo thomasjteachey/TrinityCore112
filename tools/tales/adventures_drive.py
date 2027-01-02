@@ -191,7 +191,12 @@ class Run:
             middle = not ('beside' in self.how and 'machine.beside' not in self.keys)
             self.every('middle', 4, ('step %s spot' if middle else 'story %s go 20') % self.P)
         if self.once('first blow %s' % s['id'], None, 3) or self.did('first blow %s' % s['id']):
-            self.every('blow', 2.0, 'strike %s %d' % (self.P, HURT[self.what]))
+            if time.time() - self.last.get('blow', 0) > 2:
+                self.last['blow'] = time.time()
+                r = self.do('strike %s %d' % (self.P, HURT[self.what]), True)
+                if time.time() - self.last.get('said blow', 0) > (3 if 'strikes' not in r else 15):
+                    self.last['said blow'] = time.time()
+                    self.note('  blow: ' + r[:120])
 
     def travel(self, site, s, phase):
         """To where it happens: from a distance, so that they are set down there, and then up to it."""
@@ -366,6 +371,8 @@ class Run:
             return self.travel(3, s, phase)
         if closing:
             return
+        if 'right' in how and 'witness.which' not in self.keys:
+            return          # all of it is listened to
         other = [r for r in (1, 2, 3) if r != guilty][0]
         wrong = 'wrong' in how
         if sit == 3 and phase == 'asking':

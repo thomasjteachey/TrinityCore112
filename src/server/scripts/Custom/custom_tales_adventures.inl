@@ -105,6 +105,7 @@
         uint32 NextTry = 0;
         uint32 Refused = 0;             // the nods it did not get
         uint32 Sent = 0;                // how often somebody was sent after them
+        uint32 Short = 0;               // how often there was nobody of the right kind
     };
     std::list<Adventure> g_adventures;  // world thread
 
@@ -517,7 +518,7 @@
             std::vector<Player*> free;
             for (auto const& pair : ObjectAccessor::GetPlayers())
                 if (Player* bot = pair.second; fits(bot, levels) && (!part.Follows || bot->GetLevel() <= person->GetLevel()) &&
-                    (part.Classes ? (part.Classes & (1u << bot->GetClass())) != 0 : !(no & (1u << bot->GetClass()))) &&
+                    (part.Classes && a.Short < 4 ? (part.Classes & (1u << bot->GetClass())) != 0 : !(no & (1u << bot->GetClass()))) &&
                     std::find(a.Bots.begin(), a.Bots.end(), bot->GetGUID().GetCounter()) == a.Bots.end())
                     free.push_back(bot);
             if (free.empty())
@@ -526,8 +527,13 @@
             if (a.Bots.size() <= part.Role)
                 a.Bots.resize(part.Role + 1);
             a.Bots[part.Role] = bot->GetGUID().GetCounter();
+            if (part.Classes)
+                a.Short = 0;
             return bot;
         }
+        // Somebody will have to do.
+        if (part.Classes)
+            ++a.Short;
         return nullptr;
     }
 
@@ -923,7 +929,8 @@
                 continue;
             bot->SetFullHealth();
             bot->SetPower(POWER_MANA, bot->GetMaxPower(POWER_MANA));
-            EditCast(actor.Guid, [](CastInfo& info) { info.Beaten = false; info.GraceUntil = 0; });
+            // Somebody who heals all day would stand there until tomorrow.
+            EditCast(actor.Guid, [mends = uint8(actor.Side == 1 ? 25 : 100)](CastInfo& info) { info.Beaten = false; info.GraceUntil = 0; info.Mends = mends; });
             actor.SaidMid = actor.SaidLow = false;
             sides[actor.Side == 1].push_back(i);
             for (Player* one : people)
