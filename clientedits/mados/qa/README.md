@@ -430,3 +430,17 @@ windowed fullscreen there, comes back to the primary one and quits with the seco
 the second monitor and uses the login screen's copy of the drop-down. Real fullscreen is not in it: it would hold the
 mouse of whoever is using the PC. The headless half is `..\test_monitor_option.py <centurion-mados checkout>`: the real
 script against the stock options and drop-down code, over three pretend monitors.
+
+## The 16-bit float world and HDR (2027-01-01)
+
+Client settings `hdHDRWorld` (the world in 16-bit float, tone mapped), `hdHDR` (0 off, 1 on a monitor Windows runs in
+HDR, 2 always) and `hdHDRShow 1` (light past white in colour: blue just above, green about 1.5, yellow 2, red 3).
+
+| Scenario | What it shows |
+| --- | --- |
+| `hdr_world.lua`, `-Map 1 -Place '1629.4,-4373.4,31.5,3.5'` | 8-bit, float, past white, forced HDR, frame rates, the HDR options page |
+| `hdr_scenes.lua`, `-Place '-7524,-1228,285.7,2.1'` | the sunset coast, Orgrimmar and three bright spells, each 8-bit, float and past white |
+| `hdr_upscale.lua`, `-Map 1 -Place '1572,-4395,16,0.4'` | the float world through FSR and DLSS, and HDR standing back for frame generation |
+
+A screenshot is always a plain picture. To read the real HDR picture in nits, capture the window with
+Windows.Graphics.Capture in R16G16B16A16Float (1 = 80 nits): with `hdHDR 2` that works on a monitor without HDR too.
