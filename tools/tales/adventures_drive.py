@@ -274,7 +274,7 @@ class Run:
             if sit == 1 and 'mute' not in how:
                 self.once('regards', 'answer %s regards' % P, 0.5)
             elif sit == 2 and 'mute' not in how:
-                self.once('offer', 'answer %s %s' % (P, 'yes' if 'sold' in how else 'no'), 0.5)
+                self.every('offer', 2, 'answer %s %s' % (P, 'yes' if 'sold' in how else 'no'), False)       # not heard before it was asked
         elif st == 5:
             if sit == 1 and 'mute' not in how:
                 if 'sits' in how and self.once('to the table', 'step %s spot' % P, 0.5):
@@ -283,7 +283,7 @@ class Run:
             elif sit == 4 and 'mute' not in how:
                 if self.did('to the table') and self.once('up again', 'story %s down' % P):
                     return
-                self.once('chair', 'answer %s %s' % (P, 'burn' if 'burn' in how else 'no' if 'no' in how else 'sit' if 'word' in how else 'yes'), 0.5)
+                self.every('chair', 2, 'answer %s %s' % (P, 'burn' if 'burn' in how else 'no' if 'no' in how else 'sit' if 'word' in how else 'yes'), False)
 
     def machine(self, a, s, phase, sit, closing):
         P, how = self.P, self.how
@@ -317,7 +317,7 @@ class Run:
             if self.once('chased %s' % s['id'], None, 12 if 'chased' in how else 3) or self.did('chased %s' % s['id']):
                 self.every('blow', 2, 'strike %s 25' % P)
         elif st == 4 and sit == 7 and phase == 'asking' and 'mute' not in how:
-            self.once('last', 'answer %s %s' % (P, 'no' if 'spare' in how else 'yes'), 0.5)
+            self.every('last', 2, 'answer %s %s' % (P, 'no' if 'spare' in how else 'yes'), False)
 
     def witness(self, a, s, phase, sit, closing):
         P, how = self.P, self.how
@@ -374,6 +374,7 @@ class Run:
         self.favours = 0
         self.scene = None
         self.do('story %s forget' % self.P)
+        time.sleep(1.2)             # or the last look still shows the one before
         if start:
             r = self.do('story %s %s' % (self.P, start))
             if 'stage' not in r:

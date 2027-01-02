@@ -744,6 +744,14 @@
         return true;
     }
 
+    // Too much hangs on the next question for a nod that came before it: most of what was just told has to have
+    // been said.
+    void MustBeHeard(Scene& scene)
+    {
+        uint32 const now = Now();
+        scene.Heard = scene.Cursor > now ? now + (scene.Cursor - now) * 6 / 10 : 0;
+    }
+
     // And now, over whoever else is talking.
     bool Blurt(Scene& scene, uint8 role, char const* key, bool shout = false)
     {
@@ -1109,7 +1117,7 @@
             beat.Due += passed;
         scene.Cursor += passed;
         scene.PhaseSince += passed;
-        for (uint32* clock : { &scene.Until, &scene.WaitSince, &scene.Mark, &scene.Next })
+        for (uint32* clock : { &scene.Until, &scene.WaitSince, &scene.Mark, &scene.Next, &scene.Heard })
             if (*clock)
                 *clock += passed;
         return true;

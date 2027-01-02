@@ -657,6 +657,8 @@
         Adventure* a = StoryOf(scene);
         if (!a || scene.Closing || !IsCompany(*a, person->GetGUID()))
             return true;
+        if (answer && scene.Now == Phase::Ask && Now() < scene.Heard)
+            return true;
         bool done = false;
         switch (a->What)
         {

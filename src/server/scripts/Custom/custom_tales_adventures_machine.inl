@@ -494,6 +494,7 @@
     {
         scene.Pass = Machine::LAST;
         Tell(scene, Machine::PROTECTOR, "machine.last");
+        MustBeHeard(scene);
         Ask(scene, 50, [](Scene& s)
         {
             StopAsking(s);

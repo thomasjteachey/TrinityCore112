@@ -235,6 +235,7 @@
         Tell(scene, Family::GUARD, "family.guard.faint");
         Tell(scene, Family::SOLLY, "family.solly.regards");
         Tell(scene, Family::SOLLY, "family.solly.offer");
+        MustBeHeard(scene);
         Ask(scene, 50, [](Scene& s) { FamilyRegardsGiven(s, true, "family.solly.sold"); },
             [](Scene& s) { FamilyRegardsGiven(s, false, "family.solly.loyal"); },
             [](Scene& s) { FamilyRegardsGiven(s, false, "family.solly.quiet"); });
@@ -446,6 +447,7 @@
                 return;
             GiveQuest(*story, QUEST_FAMILY_CHAIR, { });
             Tell(s, sold ? Family::SOLLY : Family::DON, sold ? "family.chair.solly" : "family.chair.don");
+            MustBeHeard(s);
             s.Pass = Family::CHOOSING;
             Ask(s, 75, [](Scene& t) { FamilyEnds(t, Family::CHAIR); }, [](Scene& t) { FamilyEnds(t, Family::BURNED); },
                 [](Scene& t) { FamilyEnds(t, 0); });

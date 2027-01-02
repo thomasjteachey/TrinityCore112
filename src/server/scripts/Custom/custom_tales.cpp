@@ -598,6 +598,7 @@ namespace
         uint8 Walker = 0;               // what comes after them is doing
         uint8 Strikes = 0;              // at somebody who meant no harm
         uint8 Landings = 0;             // how often it was brought here again, for not getting there
+        uint32 Heard = 0;               // a nod before this was about something else
         uint32 Count = 0;
         uint32 Mark = 0;
         uint32 Next = 0;
