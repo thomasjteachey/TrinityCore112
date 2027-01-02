@@ -149,6 +149,9 @@ namespace
         uint32 AsideMinMinutes = 3;
         uint32 AsideMaxMinutes = 7;
         uint32 AsidesAtOnce = 5;
+        std::set<std::string> ZoneScenesOff;
+        uint32 ZoneChance = 75;
+        uint32 ZoneRepeatHours = 20;
     };
 
     Config s_cfg;
@@ -185,9 +188,13 @@ namespace
             key.erase(std::remove_if(key.begin(), key.end(), [](unsigned char ch) { return std::isspace(ch) != 0; }), key.end());
             if (Tales::Aside const aside = Tales::AsideFromKey(key); aside != Tales::Aside::Any)
                 c.AsidesOff.insert(aside);
+            else if (key.find('.') != std::string::npos)
+                c.ZoneScenesOff.insert(key);
             else if (!key.empty())
                 TC_LOG_ERROR("scripts.tales", "Centurion.Tales.Asides.Off names '{}', which is no aside.", key);
         }
+        c.ZoneChance = number("Centurion.Tales.Asides.ZoneChance", 75, 0, 100);
+        c.ZoneRepeatHours = number("Centurion.Tales.Asides.ZoneRepeatHours", 20, 0, 168);
         c.RivalChance = number("Centurion.Tales.RivalChance", 50, 0, 100);
         c.LevelsBelow = number("Centurion.Tales.LevelsBelow", 2, 0, 80);
         c.LevelsAbove = number("Centurion.Tales.LevelsAbove", 2, 0, 80);
@@ -4352,8 +4359,13 @@ namespace
         return Answer::None;
     }
 
+    bool ZoneAnswer(Player* person, ObjectGuid target, Answer answer, uint32 textEmote);      // custom_tales_zones.inl
+
     void OnAnswer(Player* person, ObjectGuid target, Answer answer, uint32 textEmote, std::string const& said, bool loud = false)
     {
+        if (ZoneAnswer(person, target, answer, textEmote))
+            return;
+
         // What is done to somebody's animal is done to them.
         bool atPet = false;
         if (target.IsPet())
@@ -5537,13 +5549,17 @@ public:
             return;
         }
 
+        LoadZoneScenes();
+
         // Longer ago than the longest wait there is.
         CharacterDatabase.DirectPExecute("DELETE FROM character_tales_seen WHERE at < {}", uint32(GameTime::GetGameTime() - 8 * DAY));
         if (QueryResult result = CharacterDatabase.Query("SELECT account, tale, at FROM character_tales_seen"))
             do
             {
                 Field* fields = result->Fetch();
-                if (Tale const tale = Tales::FromKey(fields[1].GetString()); tale != Tale::Any)
+                if (std::string const key = fields[1].GetString(); key.find('.') != std::string::npos)
+                    g_zoneSeen[fields[0].GetUInt32()][key] = time_t(fields[2].GetUInt32());
+                else if (Tale const tale = Tales::FromKey(key); tale != Tale::Any)
                     g_seen[fields[0].GetUInt32()][tale] = time_t(fields[2].GetUInt32());
             } while (result->NextRow());
 
@@ -5802,6 +5818,7 @@ public:
             { "force",  HandleForce,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "body",   HandleBody,   rbac::RBAC_PERM_COMMAND_GM, Console::No },
             { "aside",  HandleAside,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "zone",   HandleZone,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "seen",   HandleSeen,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "answer", HandleAnswer, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "person", HandlePerson, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -5841,9 +5858,9 @@ public:
                 kPhases[size_t(scene.Now)], cast.c_str());
         }
         for (Sketch const& s : g_sketches)
-            handler->PSendSysMessage("  aside %u %s for %s: %s, %u to come", s.Id, Tales::KeyOf(s.What), s.PersonName.c_str(),
+            handler->PSendSysMessage("  aside %u %s for %s: %s, %u to come", s.Id, NameOf(s), s.PersonName.c_str(),
                 s.Now == Sketch::Stage::Landing ? "landing" : s.Now == Sketch::Stage::Coming ? "waiting to be come by"
-                    : s.Now == Sketch::Stage::Playing ? "playing" : "leaving", uint32(s.Beats.size()));
+                    : s.AskUntil ? "asking" : s.Now == Sketch::Stage::Playing ? "playing" : "leaving", uint32(s.Beats.size()));
         for (Sitter const& sitter : g_sitters)
         {
             Player* person = Find(sitter.Person);
@@ -5885,17 +5902,33 @@ public:
         return true;
     }
 
-    // .tales aside <name> <person> [near] - something small by the road.
+    // .tales zone <person> - what only happens where they are, and what of it is still to come.
+    static bool HandleZone(ChatHandler* handler, std::string who)
+    {
+        Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
+        if (!person)
+            return false;
+        for (ZoneScene const& scene : g_zoneScenes)
+            if (scene.Zone == person->GetZoneId())
+                handler->PSendSysMessage("  %s, %u bots%s%s", scene.Key.c_str(), uint32(scene.Size),
+                    Fits(scene, person) ? "" : scene.Areas.empty() ? ", for the other side" : ", in another part of it",
+                    SeenLately(person->GetSession()->GetAccountId(), scene) ? ", seen lately" : "");
+        return true;
+    }
+
+    // .tales aside <name> <person> [near] - something small by the road. The
+    // zones' own go by "westfall.scarecrow", and play wherever that person is.
     static bool HandleAside(ChatHandler* handler, std::string key, std::string who, Optional<std::string> how)
     {
         Tales::Aside const aside = Tales::AsideFromKey(key);
+        ZoneScene const* scene = ZoneSceneNamed(key);
         Player* person = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
-        if (aside == Tales::Aside::Any || !person || !IsPerson(person) || !InOpenWorld(person) || !On())
+        if ((aside == Tales::Aside::Any && !scene) || !person || !IsPerson(person) || !InOpenWorld(person) || !On())
         {
             handler->SendSysMessage("No such aside, or that is not a person in the open world, or the tales are off.");
             return true;
         }
-        handler->SendSysMessage(BeginAside(person, aside, how && *how == "near") ? "They have set out." : "Nobody is free to play it.");
+        handler->SendSysMessage(BeginAside(person, aside, how && *how == "near", scene) ? "They have set out." : "Nobody is free to play it.");
         return true;
     }
 

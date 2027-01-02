@@ -22,6 +22,7 @@
 #include "ObjectGuid.h"
 
 #include <string>
+#include <vector>
 
 class Player;
 
@@ -233,6 +234,15 @@ namespace Tales
         char const* Text;
     };
 
+    // The scenes that only happen in one zone, as they are written down
+    // (custom_tales_zone_scenes_*.cpp, read by custom_tales_zones.inl).
+    struct ZoneText
+    {
+        uint32 Zone;
+        char const* Key;    // "westfall"
+        char const* Text;
+    };
+
     struct Zone
     {
         uint32 Id;
@@ -252,6 +262,7 @@ namespace Tales
 
     char const* KeyOf(Aside aside);                  // "blade"
     Aside AsideFromKey(std::string const& key);      // Any when there is no such aside
+    std::vector<ZoneText> ZoneTexts();
     // One of the aside's lines of this number, or null.
     AsideLine const* PickAsideLine(Aside aside, uint8 number);
 
