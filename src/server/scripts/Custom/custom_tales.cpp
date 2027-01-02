@@ -50,6 +50,7 @@
 #include "custom_odd_gear.h"
 #include "custom_timeslip.h"
 #include "Playerbot/Pve/PlayerbotPveManager.h"
+#include "Playerbot/Pvp/PlayerbotPvpCore.h"
 #include "Playerbot/Pvp/PlayerbotResourceGovernor.h"
 
 #include "CharacterCache.h"
@@ -119,6 +120,7 @@ namespace
     using Tales::Tale;
     using PairStance::Stance;
     using playerbot::PveManager;
+    using playerbot::PvpCore;
 
     // ---------------------------------------------------------------- switches
 
@@ -618,6 +620,7 @@ namespace
         std::set<uint64> People;
         uint32 Until = 0;
         bool Fighting = false;
+        ObjectGuid Story = ObjectGuid::Empty;   // whose adventure it was in, and may be wanted for again
     };
     std::vector<Lingering> g_lingering;
 
@@ -1173,13 +1176,36 @@ namespace
             for (uint64 raw : actor.Touched)
                 PairStance::Set(actor.Guid, ObjectGuid(raw), Stance::Peace);
             EditCast(actor.Guid, [](CastInfo& info) { info = CastInfo(); });
-            g_lingering.push_back({ actor.Guid, actor.Touched, Now() + 3 * MINUTE * IN_MILLISECONDS, false });
+            g_lingering.push_back({ actor.Guid, actor.Touched, Now() + (scene.Testing && g_testHurry ? 8 : 180) * IN_MILLISECONDS, false, IsAdventure(scene.What) ? scene.Person : ObjectGuid::Empty });
             return;
         }
 
         for (uint64 raw : actor.Touched)
             PairStance::Clear(actor.Guid, ObjectGuid(raw));
         DropCast(actor.Guid);
+    }
+
+    // It has said goodbye to them, and is wanted for the next chapter: as itself again, and with nothing left over.
+    void CutShort(Player* bot, Player const* person)
+    {
+        ObjectGuid const guid = bot->GetGUID();
+        if (auto const itr = std::find_if(g_lingering.begin(), g_lingering.end(), [&](Lingering const& one)
+            { return one.Bot == guid && one.Story == person->GetGUID() && !one.Fighting; }); itr != g_lingering.end())
+        {
+            for (uint64 raw : itr->People)
+                PairStance::Clear(guid, ObjectGuid(raw));
+            BarracksHardcore::SetDeathChestSuppressed(bot, false);
+            DropCast(guid);
+            *itr = g_lingering.back();
+            g_lingering.pop_back();
+        }
+        if (Tales::IsInTale(guid))
+            return;
+        if (auto const look = g_looks.find(guid.GetRawValue()); look != g_looks.end() && look->second.ShedAt)
+        {
+            TakeOff(bot);
+            g_looks.erase(look);
+        }
     }
 
     // What an adventure has put down goes with it.
@@ -5253,6 +5279,9 @@ namespace
                     return false;
                 if (tale == Tale::Beastmaster && !bot->GetPet())
                     return false;
+                // Somebody they may have to beat, if it goes on (the thing in the trees, the Don).
+                if (((tale == Tale::Trophy && cast.size() == 3) || (tale == Tale::Favour && cast.empty())) && PvpCore::IsHealerSpec(bot))
+                    return false;
                 // A character is that character to everybody.
                 auto const persona = g_personas.find(bot->GetGUID().GetCounter());
                 return !character || persona == g_personas.end() || persona->second == tale;
@@ -6936,6 +6965,8 @@ public:
             uint32(bot->GetStandState()), uint32(bot->GetByteValue(UNIT_FIELD_BYTES_1, 2)), bot->GetDisplayId(),
             bot->GetNativeDisplayId(), bot->GetObjectScale(), bot->IsVisible() ? "seen" : "hidden", bot->IsAlive() ? "alive" : "dead", bot->IsInCombat() ? " fighting" : "", bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
             look == g_looks.end() ? "itself" : look->second.ShedAt ? "in costume, its part over" : "in costume");
+        handler->PSendSysMessage("  class %u%s, %u of %u health, after %s%s", uint32(bot->GetClass()), PvpCore::IsHealerSpec(bot) ? " (heals)" : "", bot->GetHealth(), bot->GetMaxHealth(),
+            bot->GetVictim() ? bot->GetVictim()->GetName().c_str() : "nobody", bot->HasUnitState(UNIT_STATE_CONTROLLED) ? ", cannot move" : "");
         return true;
     }
 

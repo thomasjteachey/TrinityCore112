@@ -9,6 +9,10 @@ exec > "run_$L.txt" 2>&1
 trap './testrealm.sh stop; echo FINISHED' EXIT
 trap 'exit 1' TERM INT
 cp "$HOME/wow/tools/tanaris-setup/build/kept/$K" "$T/bin/worldserver.new" && mv -f "$T/bin/worldserver.new" "$T/bin/worldserver"
+# Nobody wears or keeps what the last session handed out.
+echo "DELETE m FROM mail_items m JOIN item_instance i ON i.guid=m.item_guid WHERE i.itemEntry IN (43483,24535,26602,25798,25801,29455,18438,33799,24566,38693,13472,38738,35485,21759,33162,32191,3896,21036);
+DELETE c FROM character_inventory c JOIN item_instance i ON i.guid=c.item WHERE i.itemEntry IN (43483,24535,26602,25798,25801,29455,18438,33799,24566,38693,13472,38738,35485,21759,33162,32191,3896,21036);
+DELETE FROM item_instance WHERE itemEntry IN (43483,24535,26602,25798,25801,29455,18438,33799,24566,38693,13472,38738,35485,21759,33162,32191,3896,21036);" | ./testrealm.sh sql characters
 ./testrealm.sh start 5400 || exit 1
 for i in $(seq 1 60); do n=$(echo "SELECT COUNT(*) n FROM characters WHERE online=1" | ./testrealm.sh sql characters | tail -1); [ "$n" -ge 130 ] && break; sleep 3; done
 echo "$n bots"; grep -aE "Tales: .*adventures" "$T/logs/Server.log" | tail -1

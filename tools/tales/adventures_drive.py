@@ -183,6 +183,12 @@ class Run:
         return False
 
     def fights(self, s, a, sit):
+        if self.once('fight %s' % s['id'], None, 40) or self.did('fight %s' % s['id']):
+            if time.time() - self.last.get('long fight', 0) > 30:       # what is keeping them?
+                self.last['long fight'] = time.time()
+                self.note('  long fight: %s' % s['raw'][:200])
+                for who in [self.P] + s['cast']:
+                    self.note('    ' + cmd('.tales look ' + who).replace('\n', ' ')[:330])
         if 'flee' in self.how and not self.did('fled') and self.once('fight seen', None, 5):
             self.done.add('fled')
             self.do('story %s go 0' % self.P)
@@ -251,6 +257,8 @@ class Run:
                     q = rows.pop(0)[0]
                     if 'stands in' in cmd('.tales person ' + q):
                         self.Q = q
+                self.do('beside %s %s' % (self.Q, P))
+            if self.Q and self.once('beside again', None, 1.5):
                 self.do('beside %s %s' % (self.Q, P))
             for i, k in enumerate((306500, 306501, 306502)):
                 if self.once('click %d %s' % (k, s['id']), None, 3 + 2 * i):
@@ -330,7 +338,7 @@ class Run:
         if not s or closing:
             return
         if 'struck' in how:
-            return self.every('hit', 3, 'strike %s 5' % P, False)
+            return self.every('hit', 1.2, 'strike %s 5' % P, False)
         if st == 1 and sit == 2:
             if 'shot' in how and 'machine.it.hello' in self.keys and 'machine.it.rises' not in self.keys:
                 self.every('shot', 1.5, 'strike %s 40' % P, False)
@@ -456,6 +464,9 @@ class Run:
                 self.bad.append(bot + ' kept the costume')
             if 'hidden' in look and not any(bot in v['all'] for v in scenes.values()):
                 self.bad.append(bot + ' stays hidden')
+        for e in self.events:
+            if 'who has something on' in e:
+                self.bad.append(e)
         missing = [m for m in must if not (any(k in self.keys for k in m.split('|')) if re.match(r'^(hunt|family|machine|witness)\.[\w.|]+$', m) else re.search(m, '\n'.join(self.events)))]
         if missing:
             self.bad.append('missing: ' + ', '.join(missing))

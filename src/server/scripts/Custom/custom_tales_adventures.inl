@@ -106,6 +106,7 @@
         uint32 Refused = 0;             // the nods it did not get
         uint32 Sent = 0;                // how often somebody was sent after them
         uint32 Short = 0;               // how often there was nobody of the right kind
+        uint32 Since = 0;               // waiting that long for somebody who is in it already
     };
     std::list<Adventure> g_adventures;  // world thread
 
@@ -509,15 +510,35 @@
                 int32(bot->GetLevel()) - int32(person->GetLevel()) <= (part.Fights ? 1 : levels) &&
                 int32(person->GetLevel()) - int32(bot->GetLevel()) <= levels;
         };
-        if (part.Role < a.Bots.size() && a.Bots[part.Role])
-            if (Player* own = Find(ObjectGuid::Create<HighGuid::Player>(a.Bots[part.Role])); fits(own, 8))
-                return own;
-        // Everybody is somebody from then on.
-        for (int32 const levels : { 2, 5, 9 })
+        if (Player* own = part.Role < a.Bots.size() && a.Bots[part.Role] ? Find(ObjectGuid::Create<HighGuid::Player>(a.Bots[part.Role])) : nullptr)
         {
+            // Out of the last scene and into the next, as soon as they have gone on far enough not to see it.
+            if (near || own->GetMapId() != person->GetMapId() || own->GetExactDist2d(person) > 130.0f)
+                CutShort(own, person);
+            if (fits(own, 8))
+                return own;
+            if (!a.Since)
+                a.Since = std::max<uint32>(1, Now());
+            if (Now() - a.Since < (a.Testing && g_testHurry ? 30u : 90u) * IN_MILLISECONDS)
+                return nullptr;
+            TC_LOG_INFO("scripts.tales", "The adventure {} goes on for {} without {}, who has something on.", Tales::KeyOf(a.What), person->GetName(), own->GetName());
+        }
+        auto const promised = [&a](Player const* bot)
+        {
+            return std::any_of(g_adventures.begin(), g_adventures.end(), [&](Adventure const& other)
+                { return &other != &a && !other.Over && std::find(other.Bots.begin(), other.Bots.end(), bot->GetGUID().GetCounter()) != other.Bots.end(); });
+        };
+        // Everybody is somebody from then on. And somebody who heals for a living neither beats anybody nor is ever
+        // beaten: not for whoever they fight, nor for one of three who may have done it.
+        bool const foe = (part.Fights && part.Side == 1) || (a.What == Tale::Witness && part.Role != 0);
+        for (int32 const levels : { 2, 5, 9, 14 })
+        {
+            bool const last = levels == 14;
+            if (last && part.Fights)
+                break;
             std::vector<Player*> free;
             for (auto const& pair : ObjectAccessor::GetPlayers())
-                if (Player* bot = pair.second; fits(bot, levels) && (!part.Follows || bot->GetLevel() <= person->GetLevel()) &&
+                if (Player* bot = pair.second; fits(bot, levels) && (last || !promised(bot)) && !(foe && PvpCore::IsHealerSpec(bot)) && (!part.Follows || bot->GetLevel() <= person->GetLevel()) &&
                     (part.Classes && a.Short < 4 ? (part.Classes & (1u << bot->GetClass())) != 0 : !(no & (1u << bot->GetClass()))) &&
                     std::find(a.Bots.begin(), a.Bots.end(), bot->GetGUID().GetCounter()) == a.Bots.end())
                     free.push_back(bot);
@@ -567,12 +588,14 @@
             Player* bot = CastFor(a, person, part, taken, false);
             if (!bot)
             {
-                TC_LOG_INFO("scripts.tales", "The adventure {} has nobody to play its part {} for {}.", Tales::KeyOf(a.What), uint32(part.Role), person->GetName());
+                if (!a.Since)
+                    TC_LOG_INFO("scripts.tales", "The adventure {} has nobody to play its part {} for {}.", Tales::KeyOf(a.What), uint32(part.Role), person->GetName());
                 return nullptr;
             }
             taken.insert(bot->GetGUID());
             cast.push_back(bot);
         }
+        a.Since = 0;
         Scene& scene = g_scenes.emplace_back();
         scene.Id = ++g_nextScene;
         scene.What = a.What;
@@ -1470,7 +1493,7 @@
                 continue;
             a.NextTry = Now() + (a.What == Tale::Witness ? 1 : 4) * IN_MILLISECONDS;
             if (!NextScene(a, person))
-                a.NextTry = Now() + 9 * IN_MILLISECONDS;
+                a.NextTry = Now() + (a.Since ? 3 : 9) * IN_MILLISECONDS;
         }
     }
 

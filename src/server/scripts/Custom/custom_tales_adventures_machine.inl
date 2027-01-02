@@ -57,9 +57,19 @@
     {
         size_t const it = By(scene, Machine::IT);
         Player* person = PersonOf(scene);
+        Player* bot = BotOf(scene, it);
         float x, y, z;
-        if (it >= scene.Cast.size() || !person || !BesideThem(person, yards, turn, x, y, z))
+        if (!bot || !person)
             return;
+        // On a hillside there may be no such place, nor any nearer: then from where it is.
+        bool found = false;
+        for (float const part : { 1.0f, 0.75f, 0.5f })
+            for (float const more : { 0.0f, 1.7f, -1.7f, float(M_PI) })
+                found = found || BesideThem(person, yards * part, turn + more, x, y, z);
+        if (!found && (bot->GetMap() != person->GetMap() || bot->GetDistance(person) > 60.0f))
+            return;
+        if (!found)
+            bot->GetPosition(x, y, z);
         Hide(scene, it, true);
         Appear(scene, it, x, y, z);
         std::string const line = key;
