@@ -522,8 +522,10 @@ def main():
     threading.Thread(target=poll, daemon=True).start()
     cmd('.tales person')
     got = subprocess.run([RS, 'sql', 'characters'], input="SELECT name, guid FROM characters WHERE online=1 AND level BETWEEN 20 AND 50 AND map IN (0,1) AND zone NOT IN "
-                          "(1519,1537,1637,1638,1497,1657,15,1,12,14,85,141,215) ORDER BY RAND() LIMIT 60;", capture_output=True, text=True).stdout.split('\n')[1:]
-    rows[:] = [r.split('\t') for r in got if r]
+                          "(1519,1537,1637,1638,1497,1657,15,1,12,14,85,141,215) ORDER BY RAND() LIMIT 90;", capture_output=True, text=True).stdout.split('\n')[1:]
+    # Whoever was given something in an earlier round does not get it a second time.
+    used = set(open('used.txt').read().split()) if os.path.exists('used.txt') else set()
+    rows[:] = [r for r in (r.split('\t') for r in got if r) if r[0] not in used]
     if ('talk fast' in cmd('.tales hurry')) == ('slow' in sys.argv):
         cmd('.tales hurry')
     if 'win now' not in cmd('.tales strong'):
@@ -544,6 +546,8 @@ def main():
                 P, guid = rows.pop(0)
             if 'stands in' not in cmd('.tales person ' + P):
                 continue
+            with ql, open('used.txt', 'a') as f:
+                f.write(P + '\n')
             fails = 0
             while fails < 2:
                 with ql:
@@ -553,7 +557,7 @@ def main():
                 t = time.time()
                 r = Run(P, guid, v[0], v[1].split(' '))
                 try:
-                    res = r.play(v[2], v[3], 1500 if 'slow' in sys.argv else 600)
+                    res = r.play(v[2], v[3], 1500 if 'slow' in sys.argv else 840)
                 except Exception as e:
                     res = 'EXC %r' % e
                 if res.startswith('NO'):
