@@ -7,6 +7,7 @@
 #include "EventProcessor.h"
 #include "Map.h"
 #include "Player.h"
+#include "SpellAuraDefines.h"
 #include <atomic>
 
 namespace
@@ -22,11 +23,17 @@ namespace
         return sConfigMgr->GetBoolDefault("Centurion.Flop.Enable", true, true);
     }
 
+    // Plainsrunning is a mount to the game, but there is nothing to get off: whoever flops just stops running.
+    bool OnlyPlainsrunning(Player const* player)
+    {
+        return player->GetMountDisplayId() == 0 && player->HasAura(89153);
+    }
+
     bool MayLie(Player const* player)
     {
         return IsEnabled() && player->IsAlive() && !player->IsInCombat() && !player->duel &&
             !player->InBattleground() && !player->GetMap()->IsBattlegroundOrArena() &&
-            !player->IsMounted() && !player->GetVehicle() && !player->GetTransport() && !player->IsInFlight() &&
+            (!player->IsMounted() || OnlyPlainsrunning(player)) && !player->GetVehicle() && !player->GetTransport() && !player->IsInFlight() &&
             !player->IsInWater() && !player->IsCharmed() &&
             !player->HasUnitState(UNIT_STATE_LOST_CONTROL | UNIT_STATE_ROOT);
     }
@@ -55,6 +62,9 @@ void Flop::Start(Player* player)
 {
     if (!player->IsInWorld() || !MayLie(player) || player->IsNonMeleeSpellCast(false))
         return;
+
+    if (player->IsMounted())
+        player->RemoveAurasByType(SPELL_AURA_MOUNTED);
 
     uint8 const mark = MARK | (++s_count & 0x0F);
     player->SetStandState(UNIT_STAND_STATE_SLEEP);
