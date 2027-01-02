@@ -72,6 +72,7 @@
 #include "Mail.h"
 #include "Map.h"
 #include "Miscellaneous/DepletedMarks.h"
+#include "Miscellaneous/KingsMenagerie.h"
 #include "Miscellaneous/KnownCompanions.h"
 #include "MapManager.h"
 #include "MiscPackets.h"
@@ -5358,7 +5359,7 @@ namespace
     {
         npc_pet_garden_keeper(Creature* creature) : ScriptedAI(creature) { }
 
-        enum Actions : uint32 { GO_IN = 1, GO_OUT, HOW, CHOOSE, BACK, INVITE, VISITORS, PLAY, FARM, LEAD, GAME_FIRST = 20, SEEDS = 40, SELL = 50, GOLDEN = 60, SEND_HOME = 100, PAGE = 1000, TOGGLE = 10000 };
+        enum Actions : uint32 { GO_IN = 1, GO_OUT, HOW, CHOOSE, BACK, INVITE, VISITORS, PLAY, FARM, LEAD, GAME_FIRST = 20, SEEDS = 40, SELL = 50, GOLDEN = 60, MENAGERIE = 70, LOST_PIECE, SEND_HOME = 100, PAGE = 1000, TOGGLE = 10000 };
         static constexpr size_t PER_PAGE = 12;
 
         void MoveInLineOfSight(Unit* /*who*/) override { }
@@ -5379,6 +5380,8 @@ namespace
                     if (garden->_visitors.size() > 1)
                         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "A visitor should go home now.", GOSSIP_SENDER_MAIN, VISITORS);
                 }
+                if (KingsMenagerie::IsFor(player))
+                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Tell me about the King's Menagerie.", GOSSIP_SENDER_MAIN, MENAGERIE);
                 AddGossipItemFor(player, GOSSIP_ICON_CHAT, "What is there to do here?", GOSSIP_SENDER_MAIN, HOW);
                 AddGossipItemFor(player, GOSSIP_ICON_TAXI, "Take me back.", GOSSIP_SENDER_MAIN, GO_OUT);
                 SendGossipMenuFor(player, TEXT_INSIDE, me);
@@ -5430,6 +5433,14 @@ namespace
             {
                 AddGossipItemFor(player, GOSSIP_ICON_CHAT, "I see.", GOSSIP_SENDER_MAIN, BACK);
                 SendGossipMenuFor(player, TEXT_HOW, me);
+                return true;
+            }
+
+            if (garden && action >= LOST_PIECE && action < LOST_PIECE + KingsMenagerie::PIECES && KingsMenagerie::IsFor(player))
+                KingsMenagerie::Replace(player, action - LOST_PIECE);
+            if (garden && action >= MENAGERIE && action < LOST_PIECE + KingsMenagerie::PIECES && KingsMenagerie::IsFor(player))
+            {
+                KingsMenagerie::ShowTo(player, me, LOST_PIECE, BACK);
                 return true;
             }
 
@@ -6039,6 +6050,16 @@ uint32 PetGarden::CompanionOf(uint32 spell)
 {
     auto itr = _companions.find(spell);
     return itr != _companions.end() ? itr->second.entry : 0;
+}
+
+uint32 PetGarden::KindOf(uint32 pet)
+{
+    return pet & SHRINE_PET ? 0 : ::KindOf(pet);
+}
+
+void PetGarden::Grown(Creature* pet, uint8 stage)
+{
+    pet->SetObjectScale(GrownScale(pet->GetDisplayId(), pet->GetObjectScale(), stage));
 }
 
 void PetGarden::Glow(Creature* pet, uint8 glow)

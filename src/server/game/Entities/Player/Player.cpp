@@ -98,6 +98,7 @@
 #include "InstanceScript.h"
 #include "Item.h"
 #include "KillRewarder.h"
+#include "KingsMenagerie.h"
 #include "Language.h"
 #include "LFGMgr.h"
 #include "Log.h"
@@ -13921,6 +13922,10 @@ InventoryResult Player::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool
 
             // Rolled gear is for world characters: no tournament character
             if (not_loading && RolledGear::IsRolled(pProto->ItemId) && !RolledGear::MayHave(this))
+                return EQUIP_ERR_YOU_CAN_NEVER_USE_THAT_ITEM;
+
+            // Made for one person. A copy of theirs in a battleground may look like them.
+            if (KingsMenagerie::IsPiece(pProto->ItemId) && !KingsMenagerie::IsFor(this) && !GetSession()->IsVirtualSession())
                 return EQUIP_ERR_YOU_CAN_NEVER_USE_THAT_ITEM;
 
             // check count of items (skip for auto move for same player from bank)

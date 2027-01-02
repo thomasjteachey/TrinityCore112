@@ -15,17 +15,20 @@ SET, SET_NAME = 1080, "The King's Menagerie"
 ALL_TEXT = 16712190                                            # the mask behind a text in sixteen languages
 STAMINA, INTELLECT, SPIRIT = 7, 5, 6
 
-# entry, name, slot, look, armor, Intellect, Spirit, Stamina, sell price, yellow text
+# entry, name, slot, look, armor, Intellect, Spirit, Stamina, yellow text
 ITEMS = [
-    (305920, "King's Crown", 1, 26224, 71, 20, 14, 15, 5000, "Long live the King, and all the King's little friends."),
-    (305921, "King's Mantle", 3, 26229, 64, 15, 10, 11, 5000, ""),
-    (305922, "King's Robe", 20, 26226, 89, 20, 14, 15, 5000, ""),
-    (305923, "King's Cuffs", 9, 26216, 35, 9, 8, 7, 2500, ""),
-    (305924, "King's Petting Gloves", 10, 26222, 52, 13, 11, 10, 2500, ""),
-    (305925, "King's Treat Belt", 6, 26221, 46, 13, 9, 9, 2500, ""),
-    (305926, "King's Leggings", 7, 26223, 76, 19, 14, 14, 5000, ""),
-    (305927, "King's Slippers", 8, 26225, 58, 13, 11, 10, 2500, ""),
+    (305920, "King's Crown", 1, 26224, 71, 20, 14, 15, "Long live the King, and all the King's little friends."),
+    (305921, "King's Mantle", 3, 26229, 64, 15, 10, 11, "They went far to bring you this."),
+    (305922, "King's Robe", 20, 26226, 89, 20, 14, 15, "Won in the ring, by somebody very small."),
+    (305923, "King's Cuffs", 9, 26216, 35, 9, 8, 7, "All six games, and the cards are still up there."),
+    (305924, "King's Petting Gloves", 10, 26222, 52, 13, 11, 10, "For a pet that has grown too big for one hand."),
+    (305925, "King's Treat Belt", 6, 26221, 46, 13, 9, 9, "Smells of redberries."),
+    (305926, "King's Leggings", 7, 26223, 76, 19, 14, 14, "Hard to keep up with."),
+    (305927, "King's Slippers", 8, 26225, 58, 13, 11, 10, "Twenty-five pets have slept in them."),
 ]
+# what the keeper of the Pet Garden says above the list of the pieces (kings_menagerie.cpp)
+TEXT = ("Eight pieces, made for one person only, and that is you! Every part of the garden has one of them to give: your pets, the field, my games, "
+        "the roads they travel, the track and the ring.$B$BThe more pets you have and the better you raise them, the more the set can do.")
 # pieces, spell
 BONUSES = [(2, 94720), (4, 94721), (6, 94722), (8, 94723)]
 
@@ -43,7 +46,7 @@ def bonus(aura, period=0):
 
 # id: name, text, icon of, fields by their number in DBCStructure.h's SpellEntry
 SPELLS = {
-    94720: ("Royal Escort", "In combat, the best trained of your companion pets fights at your side. In the Pet Garden it learns to bite harder (Power) and more often (Run).",
+    94720: ("Royal Escort", "In combat, the best trained of your companion pets fights at your side. In the Pet Garden it learns to bite harder (Power) and more often (Run). Your pets stay out of battlegrounds and arenas.",
             CAT, bonus(PERIODIC_DUMMY, 1000)),
     94721: ("Royal Lessons", "Your ten best pets lend you up to 20 Stamina, Intellect and Spirit, by the Stamina, Fly and Swim they have learned in the Pet Garden.", CAT, bonus(DUMMY)),
     94722: ("Royal Court", "The more companion pets you own, the more of them fight at your side: 4 if you own 16, 7 if you own 49, 10 if you own 100.", CAT, bonus(DUMMY)),
@@ -136,9 +139,10 @@ def sql():
     first, last = ITEMS[0][0], ITEMS[-1][0]
     lines = ["-- Made by tools/kingsmenagerie/make_set.py", f"DELETE FROM item_template WHERE entry BETWEEN {first} AND {last};", f"DELETE FROM item_set_names WHERE entry BETWEEN {first} AND {last};",
              f"DELETE FROM spell_script_names WHERE spell_id IN ({', '.join(map(str, SPELLS))});", f"DELETE FROM spell_bonus_data WHERE entry IN ({', '.join(map(str, SPELLS))});"]
-    for entry, name, slot, look, armor, intellect, spirit, stamina, price, yellow in ITEMS:
-        lines.append(insert("item_template", {
-            "entry": entry, "class": 4, "subclass": 1, "SoundOverrideSubclass": -1, "name": name, "displayid": look, "Quality": 4, "BuyCount": 1, "SellPrice": price,
+    for entry, name, slot, look, armor, intellect, spirit, stamina, yellow in ITEMS:
+        lines.append(insert("item_template", {                                    # worth nothing: a lost one is given again
+            "entry": entry, "class": 4, "subclass": 1, "SoundOverrideSubclass": -1, "name": name, "displayid": look, "Quality": 4, "BuyCount": 1, "SellPrice": 0, "maxcount": 1,                  # lost ones are given again
+           
             "InventoryType": slot, "AllowableClass": -1, "AllowableRace": -1, "ItemLevel": 60, "RequiredLevel": 60, "stackable": 1, "StatsCount": 3,
             "stat_type1": INTELLECT, "stat_value1": intellect, "stat_type2": SPIRIT, "stat_value2": spirit, "stat_type3": STAMINA, "stat_value3": stamina,
             "armor": armor, "bonding": 1, "description": yellow, "Material": 7, "itemset": SET, "RequiredDisenchantSkill": -1, "VerifiedBuild": 12340}))
@@ -146,6 +150,7 @@ def sql():
     lines.append(insert("spell_script_names", {"spell_id": 94720, "ScriptName": "spell_kings_menagerie"}))
     for key in (94725, 94726):
         lines.append(insert("spell_bonus_data", {"entry": key, "direct_bonus": 0, "dot_bonus": 0, "ap_bonus": 0, "ap_dot_bonus": 0, "comments": "King's Menagerie: nothing makes the pets stronger but training"}))
+    lines += ["DELETE FROM npc_text WHERE ID = 947200;", insert("npc_text", {"ID": 947200, "text0_0": TEXT, "text0_1": TEXT, "Probability0": 1, "VerifiedBuild": 12340})]
     return "\n".join(lines) + "\n"
 
 

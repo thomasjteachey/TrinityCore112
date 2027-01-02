@@ -10,8 +10,14 @@
  * power, everything here has a ceiling (the constants below; about 32 damage a second with everything, before armor), and nothing
  * scales with the wearer: the bites cannot crit, take no spell power, set off nothing and push back no cast.
  *
+ * It was made for one person: only the characters of one account (Miscellaneous/KingsMenagerie.h) can earn and wear it. Each of the eight
+ * pieces comes from another part of the Pet Garden (PIECE): whoever it is for is looked at every few seconds in there, and the keeper
+ * tells them how far they are. In battlegrounds and arenas the pets stay at home, as nothing from the garden may help anybody there.
+ *
  * The pets themselves cannot be hurt, clicked or targeted, so they are in nobody's way, and they bite only what their owner is already
  * fighting. Nothing happens to the pets a player owns: those who fight are copies, gone after the fight.
+ *
+ * kings_menagerie, in the characters database: which pieces a character was given.
  *
  * The rows of items, set and spells: tools/kingsmenagerie/make_set.py. All of a wearer's state is in the aura of the first bonus and runs on
  * their map's thread; what the database says about their pets comes in by the session and is read through a lock.
@@ -26,8 +32,11 @@
 #include "CreatureAI.h"
 #include "DatabaseEnv.h"
 #include "GameTime.h"
+#include "Item.h"
 #include "Log.h"
+#include "Mail.h"
 #include "Map.h"
+#include "Miscellaneous/KingsMenagerie.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -36,6 +45,7 @@
 #include "QueryCallback.h"
 #include "Random.h"
 #include "ScriptMgr.h"
+#include "ScriptedGossip.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
 #include "StringFormat.h"
@@ -97,6 +107,7 @@ namespace
         std::array<uint32, SKILLS> skills = {};
         float scale = 1.0f;
         uint8 glow = 0;
+        uint8 stage = 0;                                // how far it has grown
         std::string name;
 
         uint32 Total() const
@@ -163,7 +174,7 @@ namespace
             }
 
             player->GetSession()->GetQueryProcessor().AddCallback(CharacterDatabase.AsyncQuery(Trinity::StringFormat(
-                "SELECT p.pet, p.run, p.swim, p.fly, p.power, p.stamina, p.place, p.nick, s.entry, s.name, s.scale, s.glow "
+                "SELECT p.pet, p.run, p.swim, p.fly, p.power, p.stamina, p.place, p.nick, s.entry, s.name, s.scale, s.glow, p.stage "
                 "FROM pet_garden_pet p LEFT JOIN pet_garden_shrine s ON s.pet = p.pet WHERE p.guid = {}", player->GetGUID().GetCounter()).c_str())
                 .WithCallback([this, guid = player->GetGUID(), pets = std::move(pets)](QueryResult result) mutable
             {
@@ -174,6 +185,16 @@ namespace
                         Field* fields = result->Fetch();
                         uint32 const key = fields[0].GetUInt32();
                         auto itr = pets.find(key);
+                        if (itr == pets.end() && PetGarden::KindOf(key) != key)
+                            // One more of a kind they know.
+                            if (auto kind = pets.find(PetGarden::KindOf(key)); kind != pets.end())
+                            {
+                                Pet another;
+                                another.key = key;
+                                another.entry = kind->second.entry;
+                                another.name = sObjectMgr->GetCreatureTemplate(another.entry)->Name;
+                                itr = pets.emplace(key, std::move(another)).first;
+                            }
                         if (itr == pets.end())
                         {
                             // A kind they no longer know keeps its row. One of the shrine's is theirs by the row alone.
@@ -189,6 +210,7 @@ namespace
 
                         for (uint8 skill = 0; skill < SKILLS; ++skill)
                             itr->second.skills[skill] = std::min<uint32>(fields[1 + skill].GetUInt32(), uint32(SKILL_MAX));
+                        itr->second.stage = uint8(std::min<uint32>(fields[12].GetUInt32(), 255));
                         if (fields[6].GetUInt32())
                             away.insert(key);
                         if (std::string const nick = fields[7].GetString(); !nick.empty())
@@ -355,6 +377,7 @@ namespace
             creature->SetObjectScale(creature->GetObjectScale() * pet.scale);
             PetGarden::Glow(creature, pet.glow);
         }
+        PetGarden::Grown(creature, pet.stage);
         return creature;
     }
 
@@ -371,7 +394,8 @@ namespace
         // Copies of players in battlegrounds wear what their original wears, but have no pets.
         bool Load() override
         {
-            return GetUnitOwner() && GetUnitOwner()->GetTypeId() == TYPEID_PLAYER && !GetUnitOwner()->ToPlayer()->GetSession()->IsVirtualSession();
+            return GetUnitOwner() && GetUnitOwner()->GetTypeId() == TYPEID_PLAYER && !GetUnitOwner()->ToPlayer()->GetSession()->IsVirtualSession()
+                && KingsMenagerie::IsFor(GetUnitOwner()->ToPlayer());
         }
 
         // Every second.
@@ -395,12 +419,14 @@ namespace
                 return;
 
             size_t const size = GangSize(owner, *roster);
-            Lend(owner, *roster);
-            Report(owner, *roster, size);
+            bool const match = owner->InBattleground();             // arenas are some too
+            Lend(owner, *roster, match);
+            if (!match)
+                Report(owner, *roster, size);
 
             if (_herd < HERD_EVERY)
                 ++_herd;
-            Unit* target = owner->IsAlive() && _map != MAP_GARDEN ? FindTarget(owner) : nullptr;
+            Unit* target = owner->IsAlive() && !match && _map != MAP_GARDEN ? FindTarget(owner) : nullptr;
             _gang->target = target ? target->GetGUID() : ObjectGuid::Empty;
             _fighting = target ? _fighting + 1 : 0;
             if (!target)
@@ -512,10 +538,10 @@ namespace
             return lent;
         }
 
-        void Lend(Player* owner, Roster const& roster)
+        void Lend(Player* owner, Roster const& roster, bool match)
         {
             std::array<int32, 3> lent = {};
-            if (owner->HasAura(SPELL_LESSONS))
+            if (!match && owner->HasAura(SPELL_LESSONS))
                 lent = Lent(roster);
             bool const any = lent != std::array<int32, 3>();
             if (lent == _lent && any == owner->HasAura(SPELL_LENT_STATS))
@@ -570,17 +596,223 @@ namespace
         mutable uint32 _steady = 0;
     };
 
+    // ------------------------------------------------------------------------------------------------ how the pieces are earned
+
+    struct Piece
+    {
+        uint32 item;
+        char const* name;                               // as the keeper lists it
+        char const* task;
+        uint32 need;
+        char const* given;                              // what the keeper says with it
+    };
+
+    // Each from another part of the garden. What counts is what somebody has by now, so what was done before the set was there counts too.
+    enum Part : uint32 { COLLECTING, GROWING, FARMING, PLAYING, EXPLORING, RACING, FIGHTING, CHAMPION, PARTS };
+    static_assert(PARTS == KingsMenagerie::PIECES);
+
+    constexpr std::array<Piece, PARTS> PIECE =
+    {{
+        { 305927, "Slippers",       "Own 25 companion pets",                                    25, "So many little feet! These are for yours." },
+        { 305924, "Petting Gloves", "Let a pet grow big",                                       1,  "Look how big it is! You will need both hands now." },
+        { 305925, "Treat Belt",     "Have something growing on all 12 tiles of your field",     12, "Not one weed left! Somewhere to keep all those treats." },
+        { 305923, "Cuffs",          "Score in all six of my games",                             6,  "You have tried them all! You have earned something up your sleeve." },
+        { 305921, "Mantle",         "Have 3 ornaments brought home from expeditions",           3,  "They have seen the world for you. Wear some of it." },
+        { 305926, "Leggings",       "Race one pet up to the cup of rank C, and win it",         3,  "What a race! These are made for running." },
+        { 305922, "Robe",           "Fight with one pet up to the cup of rank C, and win it",   3,  "What a fight! Nobody will take you for a beginner in this." },
+        { 305920, "Crown",          "Win the cup of rank S with a pet, in races or in battles", 6,  "There is nothing above this one. Long live the King!" }
+    }};
+
+    constexpr uint32 NPC_KEEPER = 925700;
+    constexpr uint32 TEXT_KEEPER = 947200;
+    constexpr uint32 LOOK_EVERY = 8 * IN_MILLISECONDS;
+
+    struct Progress
+    {
+        std::array<uint32, PARTS> have = {};
+        uint32 given = 0;                               // a bit for each
+        uint32 next = 0;                                // until they are looked at again
+        bool known = false;
+    };
+
+    std::mutex _progressLock;
+    std::unordered_map<ObjectGuid, Progress> _progress;
+
+    // Into the bags, or by mail when they are full.
+    void HandOver(Player* player, uint32 number)
+    {
+        Piece const& piece = PIECE[number];
+        ItemPosCountVec dest;
+        InventoryResult const room = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, piece.item, 1);
+        ChatHandler chat(player->GetSession());
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        if (room == EQUIP_ERR_OK)
+        {
+            player->AddItem(piece.item, 1);
+            player->SaveInventoryAndGoldToDB(trans);
+        }
+        else if (Item* item = Item::CreateItem(piece.item, 1, player))
+        {
+            item->SaveToDB(trans);
+            MailDraft("The King's Menagerie", std::string(piece.given) + " Your bags were full, so I am sending it this way.").AddItem(item)
+                .SendMailTo(trans, player, MailSender(MAIL_CREATURE, NPC_KEEPER));
+            chat.SendSysMessage("Your bags are full: it is in your mailbox.");
+        }
+        // With the item or not at all.
+        trans->Append(Trinity::StringFormat("INSERT INTO kings_menagerie (guid, pieces) VALUES ({0}, {1}) ON DUPLICATE KEY UPDATE pieces = pieces | {1}",
+            player->GetGUID().GetCounter(), 1u << number).c_str());
+        CharacterDatabase.CommitTransaction(trans);
+    }
+
+    void Look(Player* player, QueryResult const& result)
+    {
+        if (!result || !player->IsInWorld() || player->GetMapId() != MAP_GARDEN)
+            return;
+
+        Progress progress;
+        progress.known = true;
+        for (auto const& [spell, state] : player->GetSpellMap())
+            if (state.state != PLAYERSPELL_REMOVED && state.active && !state.disabled && PetGarden::CompanionOf(spell))
+                ++progress.have[COLLECTING];
+        Field* fields = result->Fetch();
+        auto number = [&](size_t i) { return uint32(fields[i].GetUInt64()); };
+        progress.have[COLLECTING] += number(0);
+        progress.have[GROWING] = number(1);
+        progress.have[RACING] = number(2);
+        progress.have[FIGHTING] = number(3);
+        progress.have[CHAMPION] = std::max(number(2), number(3));
+        progress.have[FARMING] = number(4);
+        progress.have[PLAYING] = number(5);
+        progress.have[EXPLORING] = number(6);
+        progress.given = number(7);
+
+        // One at a time.
+        uint32 give = PARTS;
+        {
+            std::lock_guard<std::mutex> guard(_progressLock);
+            Progress& known = _progress[player->GetGUID()];
+            progress.given |= known.given;
+            progress.next = known.next;
+            for (uint32 i = 0; i < PARTS && give == PARTS; ++i)
+                if (progress.have[i] >= PIECE[i].need && !(progress.given >> i & 1) && sObjectMgr->GetItemTemplate(PIECE[i].item))
+                    give = i;
+            if (give != PARTS)
+                progress.given |= 1u << give;
+            known = progress;
+        }
+        if (give == PARTS)
+            return;
+
+        uint32 count = 0;
+        for (uint32 i = 0; i < PARTS; ++i)
+            count += progress.given >> i & 1;
+        HandOver(player, give);
+        ChatHandler(player->GetSession()).SendSysMessage(Trinity::StringFormat("Poppy has something for you, a part of the King's Menagerie ({} of {}): \"{}\"", count, uint32(PARTS), PIECE[give].given).c_str());
+        player->GetSession()->SendAreaTriggerMessage("The King's Menagerie: %s (%u of %u)", PIECE[give].name, count, uint32(PARTS));
+        TC_LOG_INFO("scripts", "King's Menagerie: {} gets item {}, {} of {}.", player->GetGUID().ToString(), PIECE[give].item, count, uint32(PARTS));
+    }
+
     class kings_menagerie_player : public PlayerScript
     {
     public:
         kings_menagerie_player() : PlayerScript("kings_menagerie_player") { }
 
-        void OnLogout(Player* player) override { _rosters.Forget(player->GetGUID()); }
+        void OnUpdate(Player* player, uint32 diff) override
+        {
+            if (player->GetMapId() != MAP_GARDEN || !KingsMenagerie::IsFor(player) || player->GetSession()->IsVirtualSession() || !PetGarden::IsOpen())
+                return;
+
+            {
+                std::lock_guard<std::mutex> guard(_progressLock);
+                uint32& next = _progress[player->GetGUID()].next;
+                if (next > diff)
+                {
+                    next -= diff;
+                    return;
+                }
+                next = LOOK_EVERY;
+            }
+
+            // 1048576: one more of a kind, or one of the shrine's (pet_garden.cpp, COPY and SHRINE_PET); the first of each kind are spells
+            player->GetSession()->GetQueryProcessor().AddCallback(CharacterDatabase.AsyncQuery(Trinity::StringFormat(
+                "SELECT CAST(COALESCE(SUM(pet >= 1048576), 0) AS UNSIGNED), CAST(COALESCE(MAX(stage), 0) AS UNSIGNED), CAST(COALESCE(MAX(race_rank), 0) AS UNSIGNED), "
+                "CAST(COALESCE(MAX(battle_rank), 0) AS UNSIGNED), CAST((SELECT COUNT(*) FROM pet_garden_farm WHERE guid = {0} AND crop > 0) AS UNSIGNED), "
+                "CAST((SELECT COUNT(*) FROM pet_garden_game WHERE guid = {0} AND best > 0) AS UNSIGNED), CAST(COALESCE((SELECT BIT_COUNT(ornaments) FROM pet_garden WHERE guid = {0}), 0) AS UNSIGNED), "
+                "CAST(COALESCE((SELECT pieces FROM kings_menagerie WHERE guid = {0}), 0) AS UNSIGNED) FROM pet_garden_pet WHERE guid = {0}", player->GetGUID().GetCounter()).c_str())
+                .WithCallback([session = player->GetSession(), guid = player->GetGUID()](QueryResult result)
+            {
+                if (Player* owner = session->GetPlayer(); owner && owner->GetGUID() == guid)
+                    Look(owner, result);
+            }));
+        }
+
+        void OnLogout(Player* player) override
+        {
+            _rosters.Forget(player->GetGUID());
+            std::lock_guard<std::mutex> guard(_progressLock);
+            _progress.erase(player->GetGUID());
+        }
+
+        void OnDelete(ObjectGuid guid, uint32 accountId) override
+        {
+            if (accountId == KingsMenagerie::Account())
+                CharacterDatabase.Execute(Trinity::StringFormat("DELETE FROM kings_menagerie WHERE guid = {}", guid.GetCounter()).c_str());
+        }
     };
+
+    class kings_menagerie_world : public WorldScript
+    {
+    public:
+        kings_menagerie_world() : WorldScript("kings_menagerie_world") { }
+
+        void OnConfigLoad(bool /*reload*/) override
+        {
+            CharacterDatabase.DirectExecute("CREATE TABLE IF NOT EXISTS kings_menagerie (guid INT UNSIGNED NOT NULL PRIMARY KEY, "
+                "pieces INT UNSIGNED NOT NULL COMMENT 'a bit for each piece of the set that was given: slippers, gloves, belt, cuffs, mantle, leggings, robe, crown') ENGINE=InnoDB");
+        }
+    };
+}
+
+void KingsMenagerie::ShowTo(Player* player, Creature* keeper, uint32 lost, uint32 back)
+{
+    Progress progress;
+    {
+        std::lock_guard<std::mutex> guard(_progressLock);
+        if (auto itr = _progress.find(player->GetGUID()); itr != _progress.end())
+            progress = itr->second;
+    }
+
+    ClearGossipMenuFor(player);
+    if (progress.known)
+        for (uint32 i = 0; i < PARTS; ++i)
+        {
+            Piece const& piece = PIECE[i];
+            if (!(progress.given >> i & 1))
+                AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, Trinity::StringFormat("{}: {}. ({} of {})", piece.name, piece.task, std::min(progress.have[i], piece.need), piece.need), GOSSIP_SENDER_MAIN, back);
+            else if (player->HasItemCount(piece.item, 1, true))
+                AddGossipItemFor(player, GOSSIP_ICON_CHAT, Trinity::StringFormat("{}: yours!", piece.name), GOSSIP_SENDER_MAIN, back);
+            else
+                AddGossipItemFor(player, GOSSIP_ICON_CHAT, Trinity::StringFormat("{}: lost. May I have another?", piece.name), GOSSIP_SENDER_MAIN, lost + i);
+        }
+    AddGossipItemFor(player, GOSSIP_ICON_CHAT, progress.known ? "Thank you, Poppy." : "I will ask again in a moment.", GOSSIP_SENDER_MAIN, back);
+    SendGossipMenuFor(player, TEXT_KEEPER, keeper);
+}
+
+void KingsMenagerie::Replace(Player* player, uint32 piece)
+{
+    bool given = false;
+    {
+        std::lock_guard<std::mutex> guard(_progressLock);
+        if (auto itr = _progress.find(player->GetGUID()); itr != _progress.end())
+            given = piece < PARTS && itr->second.given >> piece & 1;
+    }
+    if (given && !player->HasItemCount(PIECE[piece].item, 1, true))
+        HandOver(player, piece);
 }
 
 void AddSC_kings_menagerie()
 {
     RegisterSpellScript(spell_kings_menagerie);
     new kings_menagerie_player();
+    new kings_menagerie_world();
 }
