@@ -6258,6 +6258,7 @@ public:
             { "gift",   HandleGift,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "story",  HandleStory,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "wear",   HandleWear,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "beside", HandleBeside, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "stop",   HandleStop,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
@@ -6632,6 +6633,32 @@ public:
             return true;
         }
         handler->SendSysMessage("Nobody is playing to them.");
+        return true;
+    }
+
+    // .tales beside <stand-in> <stand-in> - the first goes where the second is, and is in its adventure with it.
+    static bool HandleBeside(ChatHandler* handler, std::string who, std::string whom)
+    {
+        Player* one = normalizePlayerName(who) ? ObjectAccessor::FindPlayerByName(who) : nullptr;
+        Player* person = normalizePlayerName(whom) ? ObjectAccessor::FindPlayerByName(whom) : nullptr;
+        if (!one || !person || one == person || !IsTestPerson(one) || !IsTestPerson(person))
+        {
+            handler->SendSysMessage("Two stand-ins are needed.");
+            return true;
+        }
+        float const x = person->GetPositionX() + 2.0f, y = person->GetPositionY() + 2.0f, z = person->GetPositionZ();
+        one->TeleportTo(person->GetMapId(), x, y, z + 0.5f, person->GetOrientation());
+        KeepThere(one, x, y, z);
+        for (Adventure& a : g_adventures)
+            if (a.Person == person->GetGUID().GetCounter() && !a.Over && !IsCompany(a, one->GetGUID()))
+            {
+                a.With.push_back(one->GetGUID());
+                if (a.Quest)
+                    GiveQuest(a, a.Quest, MarksFor(a, a.Quest));
+                handler->PSendSysMessage("%s is in it with %s.", one->GetName().c_str(), person->GetName().c_str());
+                return true;
+            }
+        handler->PSendSysMessage("%s is beside %s.", one->GetName().c_str(), person->GetName().c_str());
         return true;
     }
 
