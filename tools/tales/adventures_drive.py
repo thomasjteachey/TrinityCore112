@@ -12,6 +12,7 @@ LOG = T + '/logs/Server.log'
 PORT = int(re.search(r'^SOAP\.Port\s*=\s*(\d+)', open(T + '/etc/worldserver.conf').read(), re.M)[1])
 AUTH = 'Basic ' + __import__('base64').b64encode(('CLAUDEOPS:' + open(H + '/wow/bin/.claudeops_soap').read().strip()).encode()).decode()
 lock = threading.Lock()
+rows = []
 
 
 def cmd(c):
@@ -90,6 +91,7 @@ HURT = {'hunt': 9, 'machine': 9, 'family': 11, 'witness': 11}
 
 class Run:
     def __init__(self, P, guid, what, how):
+        self.Q = None
         self.P, self.guid, self.what, self.how = P, guid, what, how
         self.pos, self.keys, self.trace, self.events, self.bad, self.cast = len(log), set(), [], [], [], set()
         self.t0, self.done, self.last = time.time(), set(), {}
@@ -134,7 +136,7 @@ class Run:
                 self.keys.update(found)
                 heard.update(found)
                 self.note('%s: %s   [%s]' % (m[1], m[2][:110], ','.join(found)))
-            elif me or re.search(r'\b(%s|%s)\b' % (self.P, self.guid), l) or (re.search(r'writes to ' + self.P, l)):
+            elif me or re.search(r'\b(%s|%s|%s)\b' % (self.P, self.guid, self.Q), l) or (re.search(r'writes to ' + self.P, l)):
                 if 'refus' in l.lower() and 'sets out' not in l:
                     continue
                 self.events.append(l)
@@ -211,6 +213,12 @@ class Run:
         elif self.did('down') and self.once('up', 'story %s down' % P):
             pass
         elif sit == 5:
+            if 'party' in how and self.once('beside', None, 1):
+                while rows and not self.Q:
+                    q = rows.pop(0)[0]
+                    if 'stands in' in cmd('.tales person ' + q):
+                        self.Q = q
+                self.do('beside %s %s' % (self.Q, P))
             for i, k in enumerate((306500, 306501, 306502)):
                 if self.once('click %d %s' % (k, s['id']), None, 3 + 2 * i):
                     self.do('story %s click %d' % (P, k))
@@ -409,6 +417,7 @@ V = [
     ('hunt', 'stand singed', '', 'hunt.hunter.sees hunt.mud.bad hunt.comes hunt.end.singed is~flung'.split() + [FACE]),
     ('hunt', 'late', '', 'hunt.hurry hunt.ahead hunt.clearing hunt.end'.split()),
     ('hunt', 'flee', 'hunt 2', 'hunt.clearing hunt.3.chase hunt.again hunt.end'.split()),
+    ('hunt', 'party', 'hunt 2', ['hunt.end', 'flung', FACE]),
     ('hunt', 'no', '', ['hunt.ask']),
     ('hunt', 'struck abandon', '', ['given up', 'hunt.yes']),
     ('hunt', 'struck', '', 'hunt.struck hunt.struck.enough hunt.end'.split()),
@@ -439,9 +448,9 @@ def main():
     threading.Thread(target=tail, daemon=True).start()
     threading.Thread(target=poll, daemon=True).start()
     cmd('.tales person')
-    rows = subprocess.run([RS, 'sql', 'characters'], input="SELECT name, guid FROM characters WHERE online=1 AND level BETWEEN 20 AND 50 AND map IN (0,1) AND zone NOT IN "
+    got = subprocess.run([RS, 'sql', 'characters'], input="SELECT name, guid FROM characters WHERE online=1 AND level BETWEEN 20 AND 50 AND map IN (0,1) AND zone NOT IN "
                           "(1519,1537,1637,1638,1497,1657,15,1,12,14,85,141,215) ORDER BY RAND() LIMIT 60;", capture_output=True, text=True).stdout.split('\n')[1:]
-    people, rows = [], [r.split('\t') for r in rows if r]
+    rows[:] = [r.split('\t') for r in got if r]
     if ('talk fast' in cmd('.tales hurry')) == ('slow' in sys.argv):
         cmd('.tales hurry')
     if 'win now' not in cmd('.tales strong'):
