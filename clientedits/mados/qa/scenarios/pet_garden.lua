@@ -9,6 +9,7 @@
 -- PART 8  the six games: hide and seek and the barrels in the garden, the four windows played through, each with its score and its prize
 -- PART 2  boxes opened, the pets in them learned and called; every one of Forever's companions beside the player, one picture each
 -- PART 11  every companion there is, out at once: frames a second with a dozen, with sixty and with all
+-- PART 12  several of one kind, a cat that grows, and mind control: the window, groups, sent, following (-Chars tools\petgarden\qa_grown.sql)
 -- "CHECK ok" and "CHECK FAIL" lines are the result; every screenshot is logged as "shot N ...".
 local PART = 1
 
@@ -160,7 +161,7 @@ parts[1] = function()
     Go(-15, 10, 3, 0)
     local pet = TwoOut()
     menu = Talk(pet)
-    Check(#menu == 11, "a pet's menu has its eleven lines: " .. #menu) Shot("a pet's menu")
+    Check(#menu == 13, "a pet's menu has its thirteen lines: " .. #menu) Shot("a pet's menu")
     Pick(menu, "Pet it") Shot("petted") Wait(0.7) Shot("petted, later")
     menu = Talk(pet) Pick(menu, "Run:") Check(Heard("eats the orange", 3), "it ate") Shot("fed")
     Pick(Options(), "Power:")
@@ -181,7 +182,7 @@ parts[1] = function()
     Check(math.abs(x - wantX) < 0.01 and math.abs(y - wantY) < 0.01, ("I am on it at %.3f %.3f, expected %.3f %.3f"):format(x, y, wantX, wantY))
     Shot("the map") Secure('ToggleFrame(WorldMapFrame)') Wait(0.5)
     -- choosing
-    menu = Talk(KEEPER) Check(#menu == 5, "the keeper inside has five lines: " .. #menu) Shot("the keeper inside")
+    menu = Talk(KEEPER) Check(#menu == 7, "the keeper inside has seven lines: " .. #menu) Shot("the keeper inside")
     Pick(menu, "choose") Shot("choosing") Pick(Options(), "Bombay") Shot("choosing, one changed")
     menu = Talk(KEEPER) Pick(menu, "Take me back")
     Check(Until(40, function() return GetRealZoneText() ~= "Pet Garden" end), "back outside: " .. tostring(GetRealZoneText()))
@@ -470,7 +471,7 @@ parts[7] = function()
     window:Hide() Wait(0.5) Look(0, 9) Shot("the new one beside the shrine")
     Go(-20, 8, 3, 0) DoEmote("WHISTLE") Wait(7) Look(180, 8) Shot("whistled for")
     -- its name and its menu
-    local menu = Talk(names[1]) Check(#menu == 11, "its menu has eleven lines: " .. #menu) Check(UnitName("target") == names[1], "it has its own name: " .. tostring(UnitName("target")))
+    local menu = Talk(names[1]) Check(#menu == 13, "its menu has thirteen lines: " .. #menu) Check(UnitName("target") == names[1], "it has its own name: " .. tostring(UnitName("target")))
     Shot("the menu of a shrine pet") Look(180, 4) Shot("a shrine pet, close")
     -- a name of its own for one that has none, here and out in the world
     -- one that can also be called by its spell
@@ -758,6 +759,80 @@ parts[11] = function()
     DoEmote("WHISTLE") Wait(8) Look(180, 25) Shot("whistled for, from the front") Look(0, 40) Shot("whistled for, from above")
     Check(learned > 190, learned .. " companions learned")
     Forget()
+end
+
+-- Several of one kind, one that grows, and the window of mind control. Run it with -Chars tools\petgarden\qa_grown.sql
+parts[12] = function()
+    local CARRIER, CAT = 8485, "Bombay Cat"
+    local function Find(item) for b = 0, 4 do for s = 1, GetContainerNumSlots(b) do if GetContainerItemID(b, s) == item then return b, s end end end end
+    GM(".learn 10673") GM(".additem " .. CARRIER .. " -20") GM(".additem " .. CARRIER .. " 4") Wait(1)
+    local bag, slot = Find(CARRIER)
+    if not Check(bag, "a cat carrier is in the bags") then return end
+    GameTooltip:SetOwner(UIParent, "ANCHOR_CENTER") GameTooltip:SetBagItem(bag, slot) Wait(1)
+    local line for i = 1, GameTooltip:NumLines() do local text = _G["GameTooltipTextLeft" .. i]:GetText() or "" if text:find("another one moves into") then line = text end Check(text ~= ITEM_SPELL_KNOWN, "no red line: " .. text) end
+    Check(line, "the tooltip says what it does: " .. tostring(line)) Shot("a carrier of a cat that is known") GameTooltip:Hide()
+    Arrive()
+    local window = CenturionPetControl
+    if not Check(window, "the window is loaded") then return end
+    local function Row(words) for i = 1, 13 do local row = _G["CenturionPetControlRow" .. i] if row:IsShown() and ((row.name:GetText() or "") .. " " .. (row.state:GetText() or "")):find(words, 1, true) then return row end end end
+    local control = CenturionPetGarden.control
+    local function Picked() local n = 0 for _ in pairs(control.picked) do n = n + 1 end return n end
+    -- a cat grows
+    Go(-20, 8, 3, 0)
+    local function Cats() for _ = 1, 12 do local menu = Talk(CAT) for _, text in ipairs(menu) do if text:find("ready to grow") then return menu end end Secure("TargetNearestFriend()") Secure('InteractUnit("target")') Wait(0.8) menu = Options() for _, text in ipairs(menu) do if text:find("ready to grow") then return menu end end end end
+    local menu = Cats()
+    if Check(menu, "one of them is ready to grow") then
+        Shot("ready to grow")
+        for i, stage in ipairs({ "big", "huge", "giant" }) do
+            local from = #system + 1
+            if i > 1 then Secure('InteractUnit("target")') Wait(0.8) menu = Options() end
+            Pick(menu, "ready to grow") Check(Heard("is " .. stage .. " now, here and wherever", 4, from), "it is " .. stage) Wait(1.5) Shot("it is " .. stage)
+        end
+        Secure('InteractUnit("target")') Wait(0.8) menu = Options() local more for _, text in ipairs(menu) do if text:find("grow!", 1, true) or text:find("It will be") then more = text end end Check(not more, "that is as big as it gets") Shot("the menu of a giant") Wait(6) local hearts for i = 1, 40 do local name = UnitBuff("target", i) or UnitDebuff("target", i) if name and name:find("Love") then hearts = name end end Check(not hearts, "its hearts are gone")
+        -- its menu opens the window with it
+        Secure('InteractUnit("target")') Wait(0.8) Pick(Options(), "Mind control!") Check(Until(3, function() return window:IsShown() end) and Picked() == 1 and control.picked["1cd9"], "its menu opens the window with it")
+    end
+    window:Hide() control.Pick({}) Wait(0.5)
+    -- and four more move in
+    for k = 2, 5 do
+        local from = #system + 1
+        bag, slot = Find(CARRIER) if not bag then break end
+        Secure(("UseContainerItem(%d, %d)"):format(bag, slot))
+        Check(Heard("You have " .. k .. " of them now", 4, from), "cat number " .. k) Wait(0.5)
+    end
+    Check(not Find(CARRIER), "the carriers are used up")
+    -- the window, by its command
+    Go(-15, 10, 3, 3.1) Look(0, 14)
+    SlashCmdList["CENTURIONMINDCONTROL"]() Check(window:IsShown() and Until(4, function() return #control.pets > 12 end), "the window lists " .. #control.pets .. " pets") Wait(0.5) Shot("mind control, nobody picked")
+    Check(CenturionPetControlSend:IsEnabled() ~= 1, "no orders without a pet")
+    CenturionPetControlSearch:SetText("bombay") Wait(0.3) Check(#control.shown == 5, "the search finds five cats: " .. #control.shown)
+    CenturionPetControlAll:Click() Check(Picked() == 5, "all of these: " .. Picked()) Shot("five cats picked")
+    -- a group of them
+    CenturionPetControlSave:Click() Wait(0.3)
+    local box = _G[StaticPopup_Visible("CENTURION_PETGARDEN_GROUP") or ""]
+    if Check(box, "it asks for a name") then _G[box:GetName() .. "EditBox"]:SetText("Army of Cats") Shot("the group's name") _G[box:GetName() .. "Button1"]:Click() end
+    Check(Until(4, function() return control.groups[1] end) and control.groups[1].name == "Army of Cats" and #control.groups[1].pets == 5, "the group is there")
+    CenturionPetControlSearch:SetText("") CenturionPetControlRow1:Click() Check(Picked() == 1, "a click picks one") Wait(0.3) Shot("one picked")
+    CenturionPetControlGroup1:Click() Check(Picked() == 5, "the group picks five") Wait(0.3) Shot("the group picked")
+    -- sent with a click on the ground
+    Go(-30, 10, 3, 0) Look(0, 16)
+    CenturionPetControlSend:Click() Check(control.aiming, "where to?")
+    PetMoveTo("hover", CENTRE - 14, CENTRE + 10, 1) Wait(0.5) Shot("the reticle")
+    PetMoveTo(CENTRE - 14, CENTRE + 10, 1) Wait(0.3) PetMoveTo("hover", CENTRE - 20, CENTRE + 4, 1) Wait(0.5) Check(control.aiming, "and the reticle is there again") Wait(1) Shot("on their way") Wait(8)
+    CenturionPetControlSend:Click() PetMoveTo("hover") Check(not control.aiming, "done sending") Go(-20, 10, 3, 0) Look(0, 7) Shot("there, in ranks") Look(180, 12) Look(0, 12) Shot("there, in ranks, from further off")
+    -- they follow
+    window:Show() CenturionPetControlGroup1:Click() Go(-30, 12, 3, 1.3) CenturionPetControlFollow:Click() Wait(4) Look(0, 14)
+    Secure("MoveForwardStart()") Wait(2) Shot("the army marches") Wait(1.5) Secure("MoveForwardStop()") Wait(2.5) Look(180, 14) Shot("the army has followed") Look(0, 14)
+    Check(Row("Bombay Cat") ~= nil, "the cats are in the list")
+    -- everybody
+    CenturionPetControlAll:Click() Check(Picked() == #control.pets, "everybody is picked: " .. Picked()) CenturionPetControlFollow:Click() Wait(6) Look(180, 20) Shot("everybody follows") CenturionPetControlStay:Click() Wait(0.5) CenturionPetControlFree:Click()
+    -- a click on one of them
+    control.Pick({}) Secure('TargetUnit("player")') Wait(0.3) Secure(("TargetUnit(%q)"):format(CAT)) Wait(0.5) Check(Picked() == 1, "a pet that is my target is picked: " .. Picked())
+    window:Hide() Wait(0.3)
+    -- out in the world it is as big
+    Pick(Talk(KEEPER), "Take me back") Check(Until(40, function() return GetRealZoneText() ~= "Pet Garden" end), "back outside") Wait(5) Check(not window:IsShown(), "no window outside")
+    for i = 1, GetNumCompanions("CRITTER") do local _, name, spell = GetCompanionInfo("CRITTER", i) if spell == 10673 then Secure(('CallCompanion("CRITTER", %d)'):format(i)) end end
+    Wait(3) Look(115, 9) Shot("the giant comes along")
 end
 
 local thread, wakeAt = nil, 0

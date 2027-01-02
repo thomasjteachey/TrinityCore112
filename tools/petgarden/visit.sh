@@ -5,7 +5,7 @@ set -eu
 M() { mysql --defaults-file="$HOME/itemforge/my.cnf" --default-character-set=utf8mb4 -N -B "$@"; }
 HERE=$(cd "$(dirname "$0")" && pwd); HOST=Madoshunt; GUEST=Madosshape
 one=$(M rtstest_characters -e "SELECT guid FROM characters WHERE name='$HOST'"); two=$(M rtstest_characters -e "SELECT guid FROM characters WHERE name='$GUEST'")
-back() { M rtstest_characters -e "UPDATE characters SET account=440 WHERE guid IN ($one,$two)"; M rtstest_auth -e "DELETE FROM account WHERE id IN (990001,990002)"; }
+back() { M rtstest_characters -e "DELETE FROM character_inventory WHERE item BETWEEN 90000000 AND 90000009; DELETE FROM item_instance WHERE guid BETWEEN 90000000 AND 90000009; UPDATE characters SET account=440 WHERE guid IN ($one,$two)"; M rtstest_auth -e "DELETE FROM account WHERE id IN (990001,990002)"; }
 trap back EXIT; [ -n "$one" ] && [ -n "$two" ] || { echo "no $HOST or $GUEST on the test realm"; exit 1; }
 pets=10673,24696   # Bombay Cat and Murky
 k1=$(head -c 40 /dev/urandom | xxd -p -c 80); k2=$(head -c 40 /dev/urandom | xxd -p -c 80)

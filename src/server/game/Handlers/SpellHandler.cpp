@@ -23,6 +23,7 @@
 #include "Creature.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
+#include "Miscellaneous/KnownCompanions.h"
 #include "Miscellaneous/Sprays.h"
 #include "Miscellaneous/TournamentMode.h"
 #include "DBCStores.h"
@@ -145,6 +146,15 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
     InventoryResult msg = pUser->CanUseItem(pItem);
     if (msg != EQUIP_ERR_OK)
     {
+        // what it teaches is known: of a companion, one more moves into the Pet Garden
+        if (msg == EQUIP_ERR_NONE && KnownCompanions::Use(pUser, pItem))
+        {
+            // the client waits for a cast
+            if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId))
+                Spell::SendCastResult(pUser, spellInfo, castCount, SPELL_FAILED_DONT_REPORT);
+            return;
+        }
+
         pUser->SendEquipError(msg, pItem, nullptr);
         return;
     }
