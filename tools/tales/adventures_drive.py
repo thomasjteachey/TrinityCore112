@@ -376,6 +376,9 @@ class Run:
         if a['stage'] == 1:
             if not s or phase == 'walking in':
                 left = [r for r in (1, 2, 3) if not ch & (1 << (3 + r))]
+                # On foot it is half a minute from the second to the third, and that is when they come.
+                if len(left) == 1 and 'right' in how and 'witness.ropes' not in self.keys and not (self.did('on foot') or self.once('on foot', None, 60)):
+                    return
                 if left:
                     self.travel(left[0] - 1, s, phase)
                 return
