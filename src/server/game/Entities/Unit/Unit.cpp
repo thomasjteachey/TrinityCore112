@@ -11195,6 +11195,8 @@ void Unit::AtTargetAttacked(Unit* target, bool canInitialAggro)
 {
     if (!target->IsEngaged() && !canInitialAggro)
         return;
+    // Ahead of the fight itself: two who are friendly cannot be in one.
+    PairStance::Provoke(this, target);
     target->EngageWithTarget(this);
 
     //Patch 3.0.8: All player spells which cause a creature to become aggressive to you will now also immediately cause the creature to be tapped.
@@ -16544,10 +16546,15 @@ namespace
     // (Bystander::Is), on their pets and totems as well.
     constexpr uint32 PLAYER_FLAGS_BYSTANDER_VIEW = PLAYER_FLAGS_UNK30;
 
+    // And another one: this viewer may attack it all the same. It is still
+    // friendly to the client in every other way, which is what keeps Invite,
+    // Trade and Follow on its menu until the first blow.
+    constexpr uint32 PLAYER_FLAGS_BYSTANDER_OPEN = PLAYER_FLAGS_UNK31;
+
     // Whether this is a world bot, or a bot's pet or totem, in front of somebody
     // it is nothing to: War Mode off, or not armed where they stand, and no
-    // party, contract, feud or tale between the two. Neither can land a blow on
-    // the other (IsPlayerbotAndUnarmedPlayer in Object.cpp).
+    // party, contract, feud or tale between the two. It never starts on them;
+    // they may start on it (PairStance::IsOpenTo), and then it is a feud.
     bool IsBystanderBotUnit(Unit const* unit, Player const* viewer)
     {
         if (unit == viewer || (viewer->IsFFAPvP() && !Tournament::IsTournamentCharacter(viewer)))
@@ -16618,12 +16625,12 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player const* t
         PairStance::Between(this, target) == PairStance::Stance::Peace;
     bool const peacefulPlayer = atPeace && GetTypeId() == TYPEID_PLAYER;
 
-    // A world bot in front of somebody with War Mode off is yellow as well, but
-    // in colour only. The neutral faction a bot at peace is shown with would let
-    // the client swing at it and take Invite, Trade and Follow off its menu, so
-    // this one stays friendly and carries a flag our client paints yellow. The
-    // flag goes out again whenever the faction does, since everything that
-    // changes the one changes the other.
+    // A world bot in front of somebody with War Mode off is yellow as well,
+    // but not by the neutral faction a bot at peace is shown with: that would
+    // take Invite, Trade and Follow off its menu. It stays friendly and carries
+    // a flag our client paints yellow, and a second one where the viewer may
+    // start a fight with it. The flags go out again whenever the faction does,
+    // since everything that changes the one changes the others.
     bool const bystander = IsBystanderBotUnit(this, target);
     bool const bystanderPlayer = bystander && GetTypeId() == TYPEID_PLAYER;
     bool const sendPlayerFlags = GetTypeId() == TYPEID_PLAYER && (updateType == UPDATETYPE_VALUES ?
@@ -16683,7 +16690,8 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player const* t
             else if (peacefulPlayer && index == PLAYER_FLAGS)
                 fieldBuffer << (m_uint32Values[PLAYER_FLAGS] | uint32(PLAYER_FLAGS_UBER));
             else if (bystanderPlayer && index == PLAYER_FLAGS)
-                fieldBuffer << (m_uint32Values[PLAYER_FLAGS] | PLAYER_FLAGS_BYSTANDER_VIEW);
+                fieldBuffer << (m_uint32Values[PLAYER_FLAGS] | PLAYER_FLAGS_BYSTANDER_VIEW |
+                    (PairStance::IsOpenTo(target, this, true) ? PLAYER_FLAGS_BYSTANDER_OPEN : 0));
             // use modelid_a if not gm, _h if gm for CREATURE_FLAG_EXTRA_TRIGGER creatures
             else if (index == UNIT_FIELD_DISPLAYID)
             {

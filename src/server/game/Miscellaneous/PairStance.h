@@ -21,14 +21,15 @@
 #include "Define.h"
 #include "ObjectGuid.h"
 
+class Unit;
 class WorldObject;
 
 // One bot and one person, set apart from the realm's ordinary rules.
 //
 // Whether a world bot and a person can fight is otherwise a property of the
-// person alone: War Mode on, the whole fleet is red; off, all of it is yellow
-// and neither side can land a blow. A bounty-board notice needs exceptions for
-// exactly one pair:
+// person alone: War Mode on, the whole fleet is red; off, all of it is yellow,
+// starts nothing, and is theirs to start on (IsOpenTo and Provoke, below). A
+// bounty-board notice needs exceptions for exactly one pair:
 //
 //   TRUCE  A Mok'gora challenger is walking up to the person who took its
 //          notice. It is not red to them, it cannot be hit and it hits nobody
@@ -89,6 +90,19 @@ namespace PairStance
     // group either of them is in. Always None inside a battleground or an
     // arena, where the match decides who is on whose side.
     TC_GAME_API Stance Between(WorldObject const* a, WorldObject const* b);
+
+    // Whether this person, War Mode off, may open a fight with this ordinary
+    // world bot: armed, and neither side sheltered. With `anywhere` the shelter
+    // is left out - what a client is told ahead of time, since it sees the
+    // sanctuaries for itself. Not the other way round: a bot never may.
+    TC_GAME_API bool IsOpenTo(WorldObject const* person, WorldObject const* bot, bool anywhere = false);
+
+    // A blow has been struck. If it was a person with War Mode off opening on a
+    // bot that is open to them, the two are a feud from here: red to that one
+    // person, and free to hit back. Nobody else is in it, on either side. It is
+    // over when one of them is dead or gone, or 20 seconds after they stopped
+    // fighting. Any other stance put on the pair meanwhile takes it over.
+    TC_GAME_API void Provoke(Unit* attacker, Unit* victim);
 
     // One relaxed atomic load. Every caller on a hot path asks this first, so a
     // realm with no notice out pays nothing else. False while switched off.

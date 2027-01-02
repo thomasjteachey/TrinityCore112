@@ -3517,7 +3517,8 @@ namespace
         return bot->IsFFAPvP();
     }
 
-    // A real player with War Mode OFF and a playerbot are nothing to each other.
+    // A real player with War Mode OFF and a playerbot leave each other alone,
+    // until the player decides otherwise (PairStance::IsOpenTo).
     //
     // FFA-ARMED is this library's view of "War Mode on": ApplyFfaState arms the
     // byte for opted-in players in eligible zones, and every managed bot is armed
@@ -3563,6 +3564,26 @@ namespace
             return true;
 
         return !human->IsFFAPvP();
+    }
+
+    // Whether a blow at somebody yellow is meant for them. A person who turned
+    // War Mode off picks their own fights, so the bot that happens to stand next
+    // to their wolf is not in the way of a Blizzard, a cleave, a bounce or a
+    // totem: it has to be the one they have targeted, or the one target of their
+    // own spell.
+    bool IsMeantFor(WorldObject const* self, WorldObject const* target, SpellInfo const* bySpell)
+    {
+        Player const* person = self->GetAffectingPlayer();
+        if (person && person->GetTarget() == target->GetGUID())
+            return true;
+
+        if (self != person || !bySpell || bySpell->IsAffectingArea())
+            return false;
+
+        for (SpellEffectInfo const& effect : bySpell->GetEffects())
+            if (effect.ChainTarget > 1)
+                return false;
+        return true;
     }
 
     // Bots and tournament characters do not help each other either: no heals,
@@ -3704,6 +3725,30 @@ namespace
             IsManagedPlayerbotAccountId(selfSession->GetAccountId()) &&
             IsManagedPlayerbotAccountId(targetSession->GetAccountId());
     }
+}
+
+// Declared in Miscellaneous/PairStance.h; here because it is made of the
+// open-world rules above.
+bool PairStance::IsOpenTo(WorldObject const* person, WorldObject const* bot, bool anywhere /*= false*/)
+{
+    // Without feuds the bot could not hit back.
+    if (!IsEnabled() || !IsPlayerbotAndUnarmedPlayer(person, bot))
+        return false;
+
+    Player const* human = person->GetAffectingPlayer();
+    Player const* other = bot->GetAffectingPlayer();
+    if (human->GetSession() && IsManagedPlayerbotAccountId(human->GetSession()->GetAccountId()))
+        return false;       // the other way round: a bot never opens on them
+
+    if (Tournament::IsTournamentCharacter(human) || human->IsWarModePaused() || human->IsInRaidWith(other))
+        return false;
+
+    if (Between(person, bot) != Stance::None ||
+        (Hirelings::Any() && Hirelings::Between(person, bot) != Hirelings::Relation::None))
+        return false;
+
+    // Armed: where somebody with War Mode on could fight it, and nowhere else.
+    return anywhere ? other->IsFFAPvP() : IsHostilePlayerbotPvpPair(person, bot);
 }
 
 // Declared in Miscellaneous/Hirelings.h; here because the rules between two
@@ -3937,14 +3982,16 @@ bool WorldObject::IsValidAttackTarget(WorldObject const* target, SpellInfo const
             break;
     }
 
-    // War Mode off: the fleet is scenery, in both directions.
+    // War Mode off: the fleet starts nothing with them, and they may start
+    // something with any one of it. The first blow makes the two of them a feud
+    // (PairStance::Provoke), which is answered above.
     //
     // Checked BEFORE the pseudo-faction so it cannot be overridden by it, and
     // before the ordinary PvP ladder so a cross-faction bot is not attackable
     // either - this realm keeps every player permanently flagged, so without
     // this an opposite-faction bot would still be fair game.
     if (IsPlayerbotAndUnarmedPlayer(this, target))
-        return false;
+        return PairStance::IsOpenTo(this, target) && IsMeantFor(this, target, bySpell);
 
     // Hardcore pseudo-faction: an armed playerbot and a real player are
     // mutually attackable regardless of faction or the player's own flag.

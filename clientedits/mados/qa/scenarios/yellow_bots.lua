@@ -1,8 +1,8 @@
 -- World bots are yellow to somebody whose War Mode is off, and only the ones who mean them harm are red. On the private test realm:
 --   tools/tanaris/realm/rts-qa.ps1 -Scenario ...\yellow_bots.lua -Drive ...\yellow_bots_drive.sh -Map 1 -Place '-7426.87,1005.31,1.13,2.97'
 -- which needs Centurion.Tales.Enable = 1 there. Silithus: open world, and a zone a level 60 is not too big for.
--- Checks: name, nameplate and tooltip with War Mode off, on and off again on a bot already in sight; that a yellow bot cannot be attacked and
--- keeps its menu; its pet; a duelist out of the tales, yellow until it is bowed to and red and fighting after; a bot in the party, not yellow.
+-- Checks: name, nameplate and tooltip with War Mode off, on and off again on a bot already in sight; that a yellow bot keeps its
+-- menu, is left alone by Tab and by an area spell, and is ours to start on, which makes it red and nobody else; its pet; a duelist out of the tales, yellow until it is bowed to and red and fighting after; a bot in the party, not yellow.
 local function Log(text) table.insert(MadosSelfTestLog, ("%.2f YELLOW %s"):format(GetTime(), text)) end
 local function Check(ok, text) Log(("CHECK %s %s"):format(ok and "ok" or "FAIL", text)) return ok end
 seterrorhandler(function(message)
@@ -69,7 +69,7 @@ local function Yellow(unit, label)
     Check(look.name == "yellow", label .. ": the name is yellow (" .. look.name .. ")")
     Check(look.plate == "yellow" or look.plate == "none", label .. ": so is the nameplate (" .. look.plate .. ")")
     Check(look.tip == "yellow", label .. ": and the tooltip (" .. look.tip .. ")")
-    Check(not look.hit and not look.hits, label .. ": neither can attack the other")
+    Check(look.hit and not look.hits, label .. ": we may start on it, and it not on us")
     return look
 end
 
@@ -125,9 +125,12 @@ local function Script()
     local off = Yellow("target", "off")
     Check(off.menu, "off: Invite, Trade and Follow stay on its menu")
     Shot("war mode off")
-    Secure("StartAttack()") wait(1.5)
-    Check(not UnitAffectingCombat("player"), "off: swinging at it starts no fight")
-    Secure("StopAttack()")
+    Secure("ClearTarget() TargetNearestEnemy()") wait(0.5)
+    Check(not UnitIsPlayer("target"), "off: Tab does not pick it out (" .. tostring(UnitName("target")) .. ")")
+    Secure("ClearTarget()") wait(0.3)
+    GM(".cast self 11581 triggered", 1.5)            -- Thunder Clap
+    Secure(('TargetUnit("%s")'):format(bot)) wait(0.5)
+    Yellow("target", "after an area spell beside it")
     if UnitExists("targetpet") then Yellow("targetpet", "its pet, off") else Log("no pet to look at") end
 
     WarMode(true)
@@ -149,6 +152,32 @@ local function Script()
     if not Same(UnitName("target"), bot) then bot = Fetch() end
     Yellow("target", "off again")
     Shot("war mode off again")
+
+    -- Our choice: one blow, and that one is an enemy until it is over.
+    bot = Fetch()
+    if Check(bot, "a bot to start on") then
+        for _ = 1, 8 do
+            Secure(('TargetUnit("%s") StartAttack()'):format(bot)) wait(2)
+            if UnitCanAttack("target", "player") then break end
+            if not CheckInteractDistance("target", 3) then GM(".summon " .. bot, 1.5) end
+        end
+        local struck = Look("target", "struck")
+        Check(struck.name == "red" and struck.hit and struck.hits, "struck: red, and it may hit back")
+        local back
+        for _ = 1, 10 do if UnitIsUnit("targettarget", "player") and UnitAffectingCombat("target") then back = true break end wait(1) end
+        Check(back, "struck: it turns on us")
+        Shot("struck")
+        for _, name in ipairs(bots) do
+            Secure(('ClearTarget() TargetUnit("%s")'):format(name)) wait(0.4)
+            if UnitExists("target") and not Same(UnitName("target"), bot) then Yellow("target", "another bot, meanwhile") end
+        end
+        Secure(('TargetUnit("%s")'):format(bot)) wait(0.5)
+        if Same(UnitName("target"), bot) then
+            GM(".die", 3) GM(".revive", 3)
+            Secure(('TargetUnit("%s")'):format(bot)) wait(1)
+            Yellow("target", "after its death")
+        end
+    end
 
     GM(".tales force duelist " .. First(UnitName("player")) .. " near", 1)
     local duelist = Comer(45)

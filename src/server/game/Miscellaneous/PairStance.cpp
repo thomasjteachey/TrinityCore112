@@ -66,6 +66,13 @@ namespace
     std::atomic<bool> g_enabled{ true };
     std::atomic<bool> g_sharedDirty{ false };
 
+    // The feuds a person with War Mode off opened (Provoke), and when the two
+    // were last seen fighting. Under g_lock; the clock is Update's.
+    std::map<PairKey, uint32> g_quarrels;
+    uint32 g_lastQuarrelCheckMs = 0;
+    constexpr uint32 kQuarrelCheckMs = 1000;
+    constexpr uint32 kQuarrelColdMs = 20000;
+
     // Update's own, world thread only: who was in each group when its entry was
     // built, so a change of members re-sends the bot's colour.
     std::map<GroupKey, uint64> g_groupMembers;
@@ -93,6 +100,7 @@ namespace
             --g_sharedCount;
             g_sharedDirty.store(true, std::memory_order_relaxed);
         }
+        g_quarrels.erase(itr->first);
         g_stances.erase(itr);
         g_any.store(!g_stances.empty(), std::memory_order_relaxed);
         g_anyShared.store(g_sharedCount != 0, std::memory_order_relaxed);
@@ -112,6 +120,7 @@ namespace
         PairKey const key = KeyOf(a, b);
         {
             std::unique_lock<std::shared_mutex> guard(g_lock);
+            g_quarrels.erase(key);      // whoever sets a stance decides when it ends
             Entry& entry = g_stances[key];
             if (entry.Stance == stance && entry.SharedBy == sharedBy)
                 return;
@@ -224,6 +233,48 @@ namespace
             MarkStale(bot, 0);
     }
 
+    // World thread. The quarrels that are over.
+    void EndQuarrels()
+    {
+        uint32 const now = GameTime::GetGameTimeMS();
+        if (now - g_lastQuarrelCheckMs < kQuarrelCheckMs)
+            return;
+        g_lastQuarrelCheckMs = now;
+
+        std::vector<std::pair<PairKey, uint32>> quarrels;
+        {
+            std::shared_lock<std::shared_mutex> guard(g_lock);
+            quarrels.assign(g_quarrels.begin(), g_quarrels.end());
+        }
+
+        for (auto const& [key, since] : quarrels)
+        {
+            Player* a = ObjectAccessor::FindConnectedPlayer(ObjectGuid(key.first));
+            Player* b = ObjectAccessor::FindConnectedPlayer(ObjectGuid(key.second));
+            bool const gone = !a || !b || !a->IsAlive() || !b->IsAlive();
+            bool const fighting = !gone && a->IsInWorld() && b->IsInWorld() && a->IsInCombatWith(b);
+            if (!gone && !fighting && now - since < kQuarrelColdMs)
+                continue;
+
+            {
+                std::unique_lock<std::shared_mutex> guard(g_lock);
+                auto const quarrel = g_quarrels.find(key);
+                if (quarrel == g_quarrels.end())
+                    continue;       // somebody else's stance by now
+                if (fighting)
+                {
+                    quarrel->second = now;
+                    continue;
+                }
+                if (auto const itr = g_stances.find(key); itr != g_stances.end())
+                    ForgetLocked(itr);
+                else
+                    g_quarrels.erase(quarrel);
+            }
+            MarkStale(key.first, key.second);
+        }
+    }
+
     // World thread. Re-send the faction view of everybody marked stale, and
     // drop the fights that just stopped being legal.
     void FlushStaleViews()
@@ -290,6 +341,19 @@ namespace PairStance
         }
 
         MarkStale(key.first, key.second);
+    }
+
+    void Provoke(Unit* attacker, Unit* victim)
+    {
+        if (!attacker || !victim || !IsOpenTo(attacker, victim))
+            return;
+
+        ObjectGuid const person = attacker->GetAffectingPlayer()->GetGUID();
+        ObjectGuid const bot = victim->GetAffectingPlayer()->GetGUID();
+        Put(person, bot, Stance::Feud, 0);
+
+        std::unique_lock<std::shared_mutex> guard(g_lock);
+        g_quarrels[KeyOf(person, bot)] = GameTime::GetGameTimeMS();
     }
 
     void ClearAllFor(ObjectGuid who)
@@ -393,6 +457,7 @@ namespace PairStance
 
     void Update()
     {
+        EndQuarrels();
         RebuildGroups();
         FlushStaleViews();
     }
