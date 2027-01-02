@@ -9161,7 +9161,7 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
         // The fastest form for what is underfoot: water, open ground, or the
         // keep, where Travel Form is refused and a carrier runs as a cat for
         // Dash. A runner not carrying yet only shifts where it gains speed,
-        // and the flag click takes the form off again anyway.
+        // and outside Eternity the flag click takes the form off again.
         uint32 movementForm = 0;
         ShapeshiftForm wantedForm = FORM_NONE;
         char const* formAction = nullptr;

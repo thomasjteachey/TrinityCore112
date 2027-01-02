@@ -24,6 +24,7 @@
 #include "Containers.h"
 #include "CreatureAISelector.h"
 #include "DatabaseEnv.h"
+#include "EternityClassRules.h"
 #include "GameObjectAI.h"
 #include "GameObjectModel.h"
 #include "GameTime.h"
@@ -1763,6 +1764,31 @@ void GameObject::SwitchDoorOrButton(bool activate, bool alternative /* = false *
         SetGoState(GO_STATE_READY);
 }
 
+namespace
+{
+// Clicking a battleground flag takes the clicker out of an animal form. Not a druid on a realm with Forever's classes: there
+// "most doors and objects can be opened and interacted with while shapeshifted without cancelling the Druid's shapeshift".
+void LeaveFormForFlag(Player* player)
+{
+    if (player->GetClass() == CLASS_DRUID && EternityRules::ForeverClasses())
+        return;
+
+    switch (player->GetShapeshiftForm())
+    {
+        case FORM_CAT:
+        case FORM_BEAR:
+        case FORM_DIREBEAR:
+        case FORM_MOONKIN:
+        case FORM_TRAVEL:
+        case FORM_GHOSTWOLF:
+            player->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
+            break;
+        default:
+            break;
+    }
+}
+}
+
 void GameObject::Use(Unit* user)
 {
     // by default spell caster is user
@@ -2270,19 +2296,7 @@ void GameObject::Use(Unit* user)
                 player->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
                 player->RemoveAurasByType(SPELL_AURA_MOD_INVISIBILITY);
 
-                switch (player->GetShapeshiftForm())
-                {
-                    case FORM_CAT:
-                    case FORM_BEAR:
-                    case FORM_DIREBEAR:
-                    case FORM_MOONKIN:
-                    case FORM_TRAVEL:
-                    case FORM_GHOSTWOLF:
-                        player->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
-                        break;
-                    default:
-                        break;
-                }
+                LeaveFormForFlag(player);
                 // BG flag click
                 // AB:
                 // 15001
@@ -2328,19 +2342,7 @@ void GameObject::Use(Unit* user)
                 player->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
                 player->RemoveAurasByType(SPELL_AURA_MOD_INVISIBILITY);
 
-                switch (player->GetShapeshiftForm())
-                {
-                    case FORM_CAT:
-                    case FORM_BEAR:
-                    case FORM_DIREBEAR:
-                    case FORM_MOONKIN:
-                    case FORM_TRAVEL:
-                    case FORM_GHOSTWOLF:
-                        player->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
-                        break;
-                    default:
-                        break;
-                }
+                LeaveFormForFlag(player);
                 // BG flag dropped
                 // WS/TP:
                 // 179785 - Silverwing Flag
