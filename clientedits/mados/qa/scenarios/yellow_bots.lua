@@ -3,6 +3,7 @@
 -- which needs Centurion.Tales.Enable = 1 there. Silithus: open world, and a zone a level 60 is not too big for.
 -- Checks: name, nameplate and tooltip with War Mode off, on and off again on a bot already in sight; that a yellow bot keeps its
 -- menu, is left alone by Tab and by an area spell, and is ours to start on, which makes it red and nobody else; its pet; a duelist out of the tales, yellow until it is bowed to and red and fighting after; a bot in the party, not yellow.
+-- With -Lua a file that says YELLOW_BOTS_PART = "duelist", only that tale.
 local function Log(text) table.insert(MadosSelfTestLog, ("%.2f YELLOW %s"):format(GetTime(), text)) end
 local function Check(ok, text) Log(("CHECK %s %s"):format(ok and "ok" or "FAIL", text)) return ok end
 seterrorhandler(function(message)
@@ -18,7 +19,7 @@ local function GM(text, seconds) SendChatMessage(text, "SAY") wait(seconds or 1)
 local function First(name) return tostring(name or ""):match("^%S+") or "" end
 local function Same(a, b) return First(a) ~= "" and First(a) == First(b) end
 
-local bots = {}
+local bots, setOut = {}
 local ears = CreateFrame("Frame")
 ears:RegisterEvent("CHAT_MSG_SYSTEM") ears:RegisterEvent("CHAT_MSG_SAY") ears:RegisterEvent("UI_ERROR_MESSAGE")
 ears:SetScript("OnEvent", function(_, event, text, who)
@@ -28,6 +29,7 @@ ears:SetScript("OnEvent", function(_, event, text, who)
         for name in names:gmatch("%a+") do table.insert(bots, name) end
         return
     end
+    if text:find("It has set out", 1, true) then setOut = true end
     Log(event .. " " .. tostring(who) .. ": " .. tostring(text):gsub("|", "!"))
 end)
 
@@ -102,12 +104,18 @@ local function WarMode(on)
     Secure('TargetUnit("Grix Warbrand")') wait(0.3)
     GM(".npc delete", 1.5)
 end
--- Whoever a tale has sent: the one that speaks to us.
-local function Comer(seconds)
+-- Whoever a tale has sent: the one that speaks to us. A bot just revived or just out of a fight is not free yet.
+local function Comer(tale, seconds)
     local who
     local ear = CreateFrame("Frame")
     ear:RegisterEvent("CHAT_MSG_SAY") ear:RegisterEvent("CHAT_MSG_EMOTE") ear:RegisterEvent("CHAT_MSG_TEXT_EMOTE")
     ear:SetScript("OnEvent", function(_, _, _, name) if First(name) ~= "" and not Same(name, UnitName("player")) then who = who or First(name) end end)
+    setOut = nil
+    for _ = 1, 12 do
+        GM(".tales force " .. tale .. " " .. First(UnitName("player")) .. " near", 1)
+        if setOut then break end
+        wait(4)
+    end
     local till = GetTime() + seconds
     while not who and GetTime() < till do wait(0.5) end
     ear:UnregisterAllEvents()
@@ -122,6 +130,7 @@ local function Script()
     for _, name in ipairs(bots) do GM(".unfreeze " .. name, 0.5) end            -- gear_paint.lua leaves them frozen
     if not Check(bot, "a world bot is here") then return end
 
+    if YELLOW_BOTS_PART ~= "duelist" then
     Look("target", "as logged in")
     if UnitIsPVPFreeForAll("player") then WarMode(false) Secure(('TargetUnit("%s")'):format(bot)) wait(1) end
     local off = Yellow("target", "off")
@@ -181,8 +190,8 @@ local function Script()
         end
     end
 
-    GM(".tales force duelist " .. First(UnitName("player")) .. " near", 1)
-    local duelist = Comer(45)
+    end
+    local duelist = Comer("duelist", 45)
     if Check(duelist, "a duelist has come") then
         Secure(('TargetUnit("%s")'):format(duelist)) wait(1)
         local before = Look("target", "duelist")
@@ -201,8 +210,8 @@ local function Script()
         GM(".tales stop", 3)
     end
 
-    GM(".tales force friend " .. First(UnitName("player")) .. " near", 1)
-    local friend = Comer(45)
+    if YELLOW_BOTS_PART == "duelist" then return end
+    local friend = Comer("friend", 45)
     if Check(friend, "a friend has come") then
         Secure(('TargetUnit("%s")'):format(friend)) wait(5)
         DoEmote("NOD", "target")
