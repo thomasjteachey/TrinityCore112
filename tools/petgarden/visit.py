@@ -525,6 +525,35 @@ def earnings(one, host):
     host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again')
 
 
+def crowd(one, two, host, guest):
+    """every companion there is, of one player and then of two: all out, the whistle, the list, hide and seek, and what it costs the realm"""
+    def pets(p): return [g for g in p.units if g >> 24 & 0xFFFFFF not in (KEEPER, 925711)]
+    def tick(what):
+        said = subprocess.run(['bash', os.path.expanduser('~/wow/tools/tanaris-setup/testrealm.sh'), 'cmd', 'tick'], capture_output=True, text=True, timeout=40).stdout
+        for line in said.strip().split('\n'): log('TICK', what + ': ' + line)
+    def load(what, seconds):
+        bytes_ = [0, 0]; old = host.handle
+        def count(op, d): bytes_[0] += 1; bytes_[1] += len(d); old(op, d)
+        host.handle = count; end = time.time() + seconds
+        while time.time() < end: [p.pump(0.05) for p in PLAYERS if p.map == 1700]
+        host.handle = old; log('LOAD', '%s: %d packets and %.1f KB a second for one player' % (what, bytes_[0] / seconds, bytes_[1] / seconds / 1024))
+    known = int(sql('SELECT COUNT(*) FROM character_spell WHERE guid=%d AND spell IN (SELECT spell FROM character_spell WHERE guid=%d)' % (one, two)))
+    alone = len(pets(host)); check(alone > 190, '%d pets of one player are out (the two know %d spells in common)' % (alone, known)); load('one', 11); tick('one')
+    # the whistle: all of them near, in rows
+    x, y = -800 / 3 - 15, -800 / 3 + 10; host.walk(x, y, 1); host.send(0x104, struct.pack('<IIQ', 104, 0, 0)); host.pump(9)
+    far = sorted(math.dist(host.where(g)[:2], (x, y)) for g in pets(host)); check(far[len(far) * 9 // 10] < 32, 'whistled for: half within %.0f yards, nine of ten within %.0f' % (far[len(far) // 2], far[len(far) * 9 // 10]))
+    # one sent home, and room for it again
+    host.talk(KEEPER); host.pick('choose which of my pets'); name = next(t for _, t in host.menu[1] if '(in the garden)' in t).split(' |c')[0]; host.pick(name); here = len(pets(host))
+    check(here == alone - 1 and not any(t.startswith(name) and '(in the garden)' in t for _, t in host.menu[1]), '%s went home' % name); host.pick(name); check(len(pets(host)) == alone, 'and came out again')
+    # nobody is left who is not here already
+    said = len(host.said); play(host, 'Hide and seek'); host.wait(lambda: host.heard('They are all hiding now', said), 4, 'hide and seek with the whole collection out'); hidden = len(pets(host)) - alone; check(hidden > 3, '%d are hiding' % hidden)
+    # and somebody with as many
+    host.talk(KEEPER); host.pick('invite', os.environ['GUEST_NAME'].lower()); guest.wait(lambda: guest.told('^INVITE:'), 5, 'got the invitation')
+    guest.ask('ACCEPT:' + re.match(r'INVITE:(\d+)', next(l for l in guest.lines if l.startswith('INVITE')))[1]); guest.wait(lambda: guest.map == 1700, 15, 'in the garden'); guest.pump(4); host.pump(1)
+    both = len(pets(guest)) - hidden; check(min(2 * alone, 500) - 2 <= both <= 500, 'both together: %d, no more than 500' % both); load('two', 11); tick('two')
+    host.talk(KEEPER); host.pick('Take me back'); host.wait(lambda: host.map == 0, 15, 'outside again'); guest.pump(2)
+
+
 def main():
     port, one, two = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); keys = [l.split() for l in sys.stdin.read().strip().split('\n')]
     host = Player('host', port, *keys[0], one); PLAYERS.append(host); guest = Player('guest', port, *keys[1], two); PLAYERS.append(guest)
@@ -534,6 +563,7 @@ def main():
     host.wait(lambda: host.map == 1700, 15, 'in the garden'); host.pump(3)
     if WHAT == 'logout': return logouts(port, keys, one, two, host, guest)
     if WHAT == 'day': return days(port, keys, one, host, guest)
+    if WHAT == 'full': return crowd(one, two, host, guest)
     if WHAT == 'farm': return farm(port, keys, one, two, host, guest)
     if WHAT == 'earn': return earnings(one, host)
     # a refusal, then the invitation

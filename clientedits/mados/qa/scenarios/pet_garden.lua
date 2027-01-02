@@ -8,6 +8,7 @@
 -- PART 9  every pet of the addon shrine, eight to a picture (tools\petgarden\qa_gallery.sql puts them up)
 -- PART 8  the six games: hide and seek and the barrels in the garden, the four windows played through, each with its score and its prize
 -- PART 2  boxes opened, the pets in them learned and called; every one of Forever's companions beside the player, one picture each
+-- PART 11  every companion there is, out at once: frames a second with a dozen, with sixty and with all
 -- "CHECK ok" and "CHECK FAIL" lines are the result; every screenshot is logged as "shot N ...".
 local PART = 1
 
@@ -736,6 +737,27 @@ parts[10] = function()
     from = #system + 1
     Stand(6) if Until(70, function() Click() return Heard("You harvest", 0.4, from) end) then Log("redberries harvested") end
     Field("at the end")
+end
+
+parts[11] = function()
+    for name, value in pairs({ maxFPS = "0", maxfpsbk = "0", gxVSync = "0" }) do pcall(SetCVar, name, value) end
+    local all = {}
+    for spell in (PetGardenAllSpells or ""):gmatch("%d+") do all[#all + 1] = spell end
+    local function Forget() for _, spell in ipairs(all) do SendChatMessage(".unlearn " .. spell, "SAY") Wait(0.05) end Wait(2) end
+    Forget()
+    Arrive()
+    local function Frames(label)
+        Go(-45, 25, 3, -0.5) Look(0, 14) Wait(3)
+        local from, count = GetTime(), 0
+        while GetTime() < from + 6 do count = count + 1 Wait(0) end
+        Log(("FPS %s: %.0f"):format(label, count / (GetTime() - from))) Shot(label)
+    end
+    local learned = 0
+    local function Learn(upTo) while learned < math.min(upTo, #all) do learned = learned + 1 SendChatMessage(".learn " .. all[learned], "SAY") Wait(0.06) end Wait(5) end
+    Learn(12) Frames("a dozen pets") Learn(60) Frames("sixty pets") Learn(#all) Frames("all " .. #all .. " pets")
+    DoEmote("WHISTLE") Wait(8) Look(180, 25) Shot("whistled for, from the front") Look(0, 40) Shot("whistled for, from above")
+    Check(learned > 190, learned .. " companions learned")
+    Forget()
 end
 
 local thread, wakeAt = nil, 0

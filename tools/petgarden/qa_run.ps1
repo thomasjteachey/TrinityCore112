@@ -21,12 +21,17 @@ try {
     $archives = if ($Packs) { @{ Packs = $Packs } } else { @{ Pack = "$Out\petgarden.MPQ" } }      # -Packs: the packs of a release, in the places of the installed ones
     if ($Profile) { $archives.Profile = $Profile }
     foreach ($part in $Parts -split ' ') {
-        if ($part -in 'visit', 'quick', 'logout', 'day', 'farm', 'earn') {    # two scripted players, no client; quick: without the battle, the race and the drills; logout: only logging out and in again; farm: the field; earn: what cups, games and expeditions pay; day: the shrine's one addon a day (before visit, or without it)
+        if ($part -in 'visit', 'quick', 'logout', 'day', 'farm', 'earn', 'full') {    # two scripted players, no client; quick: without the battle, the race and the drills; logout: only logging out and in again; farm: the field; earn: what cups, games and expeditions pay; full: every companion there is, out at once; day: the shrine's one addon a day (before visit, or without it)
             if ($first) { $first = $false; & $bash $rts install $Server; if ($LASTEXITCODE) { throw 'that server build is not there' }; & $bash -c "'$rts' sql world < '$("$Out\world.sql" -replace '\\','/')'" }
             & $bash $rts start; & $bash $lend visit $(if ($part -ne 'visit') { $part }); & $bash $rts stop; continue
         }
         $lua = "$env:TEMP\pet_garden_part$part.lua"
         [IO.File]::WriteAllText($lua, ([IO.File]::ReadAllText("$repo\clientedits\mados\qa\scenarios\pet_garden.lua") -replace '(?m)^local PART = \d', "local PART = $part"))
+        if ($part -eq '11') {    # every companion spell there is
+            $b = [IO.File]::ReadAllBytes("$Out\server-dbc\SkillLineAbility.dbc"); $size = [BitConverter]::ToInt32($b, 12)
+            $spells = 0..([BitConverter]::ToInt32($b, 4) - 1) | ForEach-Object { $at = 20 + $_ * $size; if ([BitConverter]::ToInt32($b, $at + 4) -eq 778) { [BitConverter]::ToInt32($b, $at + 8) } } | Sort-Object -Unique
+            [IO.File]::WriteAllText($lua, "PetGardenAllSpells = '$($spells -join ' ')'`n" + [IO.File]::ReadAllText($lua))
+        }
         $sql = "$Out\world.sql"
         if ($part -eq '9') {    # all of the shrine's pets stand in the arena for this one
             if ($first) { $sql = "$env:TEMP\pet_garden_gallery.sql"; Get-Content "$Out\world.sql", "$PSScriptRoot\qa_gallery.sql" | Set-Content $sql } else { & $bash -c "'$rts' sql world < '$("$PSScriptRoot\qa_gallery.sql" -replace '\\','/')'" }

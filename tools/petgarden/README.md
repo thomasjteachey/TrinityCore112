@@ -21,6 +21,10 @@ best score; what a window reports has to be possible in the time it took.
 5 silver for rank E up to 30 for S. Games: 3 silver with each fruit. Expeditions: 2 silver an hour, half or half as much again by the day. A **depleted Centurion Mark** comes from a
 golden crop, a cup of rank A or S or (15 %) a great day on an expedition: one a day for an account, whichever is first (`GiveMark`).
 
+**How many are out.** All a player has (`Centurion.PetGarden.MaxPets` = 0), and 500 in one garden with everybody's together (`MaxPetsTogether`; twelve of each
+find room anyway). Measured 2027-01-01 on the private realm: 232 pets of one player cost under 1 ms a tick (peak 5), 464 of two cost 1 ms (peak 18, as the guest
+arrives). In a client at 1600 x 900: 60 frames a second with a dozen, 42 with all. `visit`'s part `full` and part 11 measure it again.
+
 **The field.** Everybody has twelve tiles of their own on the same ground and sees only those: till, plant,
 water, harvest, a click for each. A plant grows only while the soil is wet, a watering lasts a day, and a dry one waits. Five crops take 6 hours to 7 days;
 a full field tended well earns about a gold a day whatever grows on it, or the crops are fed to the pets. A golden crop (1 to 30 %) is worth a depleted Centurion Mark. Idle pets water thirsty tiles, trained ones more often. Seeds and harvest are at the keeper's. The objects are put up by the script for
