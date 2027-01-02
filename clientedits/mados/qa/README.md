@@ -454,3 +454,9 @@ HDR, 2 always) and `hdHDRShow 1` (light past white in colour: blue just above, g
 
 A screenshot is always a plain picture. To read the real HDR picture in nits, capture the window with
 Windows.Graphics.Capture in R16G16B16A16Float (1 = 80 nits): with `hdHDR 2` that works on a monitor without HDR too.
+
+## Auto Auction (2027-01-02)
+
+`auto_auction.lua` on Madosprobe: `-Map 1 -Place '1667.2,-4460.8,20.4,4.85'` (Auctioneer Wabang, Orgrimmar), no setup script.
+It sells a bag of gear by deposit and again undercutting, and logs how long each took (`TIME` lines). The same without a
+client, with refusals, deposits and an early stop: `python test_auto_auction.py <Mados source root>`.
